@@ -173,11 +173,11 @@
           "checks": "A daily fingerprint of the receipts, written to Base."
         },
         {
-          "name": "eIDAS qualified timestamp",
+          "name": "EU time stamp (eIDAS)",
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "A qualified time stamp on the same daily fingerprint."
+          "checks": "A time stamp on the same daily fingerprint, from an EU time-stamping authority (RFC 3161)."
         },
         {
           "name": "Solana",

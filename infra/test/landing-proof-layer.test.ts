@@ -32,7 +32,7 @@ describe("home page: the proof layer", () => {
       "Signed",
       "One link",
       "On-chain on Base",
-      "EU qualified timestamp",
+      "EU time stamp",
     ]);
     for (const c of cards) expect(c.match(/<span class="tag">At launch<\/span>/g)).toHaveLength(1);
   });
@@ -48,13 +48,15 @@ describe("home page: the proof layer", () => {
     );
     expect(t[2]).toContain("Solana: planned.");
     expect(t[3]).toContain(
-      "The same daily fingerprint gets a qualified electronic time stamp (eIDAS) from a provider on the EU trusted list.",
+      "The same daily fingerprint gets a time stamp from an EU time-stamping authority (eIDAS, RFC 3161).",
     );
   });
 
   it("makes no certification, compliance or legal claim, and names no token or price", () => {
     const t = text(proof);
-    expect(t).not.toMatch(/certified|compliant|compliance|legally binding|token|partner/i);
+    expect(t).not.toMatch(
+      /qualified|certified|compliant|compliance|legally binding|token|partner/i,
+    );
     expect(t).not.toMatch(/[$€£]\s?\d|\bUSD\b|\bEUR\b|\bETH\b|\bSOL\b/);
     expect(proof).not.toMatch(/<img|<svg/);
   });

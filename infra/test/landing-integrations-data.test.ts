@@ -43,7 +43,7 @@ describe("integrations data", () => {
 
   it("anchoring stays Coming soon until it has evidence; Solana is Later", () => {
     const by = (n: string) => items.find((i) => i.name === n);
-    for (const n of ["Base", "eIDAS qualified timestamp"])
+    for (const n of ["Base", "EU time stamp (eIDAS)"])
       if (by(n)?.evidence == null) expect(by(n)?.label, n).toBe("Coming soon");
     expect(by("Solana")?.label).toBe("Later");
   });
@@ -56,7 +56,7 @@ describe("integrations data", () => {
       expect(i.logo.retrieved, i.name).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(i.logo.file, i.name).not.toMatch(/eu|trust|flag/i);
     }
-    expect(items.find((i) => i.name.startsWith("eIDAS"))?.logo).toBeNull();
+    expect(items.find((i) => i.name.startsWith("EU time stamp"))?.logo).toBeNull();
   });
 
   it("the home page shows one row: the names in home, in order, each in the file, without labels", () => {

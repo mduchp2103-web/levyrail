@@ -1553,7 +1553,7 @@ pre code {
 }
 .hero-links a {
   display: inline-block;
-  padding: 6px 0;
+  padding: 10px 0; /* 44px tap target: 15px x 1.6 line + 2 x 10px */
   color: var(--ink);
 }
 .hero-proof {
@@ -1897,5 +1897,27 @@ pre code {
     top: -14px;
     width: 2px;
     height: 14px;
+  }
+}
+
+/* Below 360px the logo and its name, the call to action and the menu button share 320px: the
+   gaps and the button shrink so nothing overlaps. */
+@media (max-width: 359px) {
+  .top .wrap {
+    gap: 8px;
+  }
+  .top .brand {
+    gap: 6px;
+    font-size: 17px;
+  }
+  .top-end {
+    gap: 6px;
+  }
+  .top-end .btn {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .menu-btn {
+    padding: 0 10px;
   }
 }
