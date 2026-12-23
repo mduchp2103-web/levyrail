@@ -2,6 +2,7 @@
 // and the error never carries the value. Unset: it starts (the verify-only route, a later PR, answers
 // 503). Usable: it starts. Same pattern as ready-env.test.ts: development, a lazy pool on a closed port.
 import { describe, expect, it } from "vitest";
+import { startupDiagnostic } from "../src/main.js";
 import { VerifyHashKeyError } from "../src/verification-ports.js";
 
 const base = {
@@ -24,6 +25,9 @@ describe("main() and LEVYRAIL_VERIFY_HASH_KEY", () => {
     );
     expect(err).toBeInstanceOf(VerifyHashKeyError);
     expect(String(err)).not.toContain(bad);
+    // what the entry point prints names the variable (the operator can act on it), never the value
+    expect(startupDiagnostic(err)).toContain("LEVYRAIL_VERIFY_HASH_KEY");
+    expect(startupDiagnostic(err)).not.toContain(bad);
   });
 
   it("the vault's own key is refused", async () => {
@@ -35,6 +39,7 @@ describe("main() and LEVYRAIL_VERIFY_HASH_KEY", () => {
       LEVYRAIL_PII_KEK: same,
     }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(VerifyHashKeyError);
+    expect(startupDiagnostic(err)).toContain("must differ from LEVYRAIL_PII_KEK");
   });
 
   it.each([

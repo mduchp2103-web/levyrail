@@ -22,7 +22,7 @@ export function verifyHashKeyFromEnv(
     throw new VerifyHashKeyError("LEVYRAIL_VERIFY_HASH_KEY is not 64 lower-case hex digits");
   const key = Buffer.from(raw, "hex");
   const kek = env.LEVYRAIL_PII_KEK ?? "";
-  if (kek !== "" && (kek === raw || Buffer.from(kek, "base64").equals(key)))
+  if (kek !== "" && (kek.toLowerCase() === raw || Buffer.from(kek, "base64").equals(key)))
     throw new VerifyHashKeyError("LEVYRAIL_VERIFY_HASH_KEY must differ from LEVYRAIL_PII_KEK");
   return new Uint8Array(key);
 }
@@ -31,7 +31,7 @@ const LABEL = Buffer.from("levyrail/verification-expected/v1\0", "utf8");
 
 /**
  * HMAC-SHA256 hex of the JCS (RFC 8785) of `expected` under a key derived for this org:
- * `HKDF-SHA256(ikm = key, salt = empty, info = label ‖ 0x00 ‖ the org id's 16 bytes, L = 32)`. A
+ * `HKDF-SHA256(ikm = key, salt = empty, info = label (which ends in its one 0x00) ‖ the org id's 16 bytes, L = 32)`. A
  * short title cannot be guessed from its hash, and two orgs' hashes of the same `expected` differ
  * (ADR-032 §3.5, as C13 specified on 7999910314).
  */

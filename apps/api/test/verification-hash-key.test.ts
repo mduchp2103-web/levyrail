@@ -66,6 +66,12 @@ describe("LEVYRAIL_VERIFY_HASH_KEY", () => {
     expect(() =>
       verifyHashKeyFromEnv({ LEVYRAIL_VERIFY_HASH_KEY: KEY_HEX, LEVYRAIL_PII_KEK: asBase64 }),
     ).toThrow(VerifyHashKeyError);
+    expect(() =>
+      verifyHashKeyFromEnv({
+        LEVYRAIL_VERIFY_HASH_KEY: KEY_HEX,
+        LEVYRAIL_PII_KEK: KEY_HEX.toUpperCase(),
+      }),
+    ).toThrow(VerifyHashKeyError);
     expect(
       verifyHashKeyFromEnv({
         LEVYRAIL_VERIFY_HASH_KEY: KEY_HEX,
