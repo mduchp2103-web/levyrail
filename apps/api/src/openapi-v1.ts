@@ -861,9 +861,9 @@ const DEFS: readonly Def[] = [
     id: "createVerification",
     status: "implemented",
     summary:
-      "Verify an action Levyrail did not run (ADR-032, spec §4.20): Levyrail reads the source and answers a verdict, signed within seconds. An agent key or a human key with verifications:write, or a session of an approver or above",
+      "Verify an action Levyrail did not run (ADR-032, spec §4.20): Levyrail reads the source and answers a verdict, signed within seconds. An agent key (actions:write), or a person of role approver or above by human key (approvals:decide) or session, the role read at each call (ADR-032 §3.2: no new scope)",
     credential: "any",
-    scope: "verifications:write",
+    scopes: ["actions:write", "approvals:decide"],
     request: "CreateVerificationRequest",
     idempotent: true,
     ok: [
@@ -873,7 +873,7 @@ const DEFS: readonly Def[] = [
     ],
     errors: {
       "403":
-        "csrf_failed (a session without its token), forbidden_scope (a key without verifications:write), insufficient_role (below approver; required_role names it) or account_locked",
+        "csrf_failed (a session without its token), forbidden_scope (an agent key without actions:write), insufficient_role (below approver; required_role names it) or account_locked",
       "404": "not_found (an unknown account, or another org's)",
       "409": "idempotency_key_mismatch",
       "422":
@@ -889,8 +889,8 @@ const DEFS: readonly Def[] = [
     summary:
       "A verification's current state, verdict and signature (agent key: its own agent's; a person: the org's)",
     credential: "any",
-    // a key that verifies can poll its own 202 without actions:read (spec §4.20)
-    scopes: ["actions:read", "verifications:write"],
+    // every key holds actions:read, so a key that verifies can poll its own 202 (spec §4.20)
+    scope: "actions:read",
     params: [pathParam("id", undefined, "The verification_id.")],
     ok: [["200", "State", "VerificationV1"]],
   },

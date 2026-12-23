@@ -10,7 +10,7 @@
   - **C6:** the quickstart page on the landing and its words;
   - **C4:** the recording script (`scripts/video/**`), the demo's end-to-end test (`tests/e2e/**`),
     and step 0 of §7;
-  - **C2:** key creation with the `verifications:write` scope, and the generator that puts example
+  - **C2:** the route's key check (`actions:write`, ADR-032 §3.2 amended), and the generator that puts example
     files into the static page (§3.5);
   - **C1:** the demo source of §4, if the maintainer picks it.
 - Gate: C9 (spec only).
@@ -159,14 +159,14 @@ until then (§5).
 
 ### 3.2 Troubleshooting (on the page)
 
-| What the reader sees                      | Why, and what to do                                                                                                          |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `NOT_FOUND`                               | The parent page is not shared with Levyrail's Notion connection. Share it, then verify the same page again (no second write) |
-| `UNVERIFIABLE`, `object_older_than_token` | The page was made before `since`, for example by hand earlier. Make the page in the same run as `verify`                     |
-| `UNVERIFIABLE`, `same_second_as_token`    | The page was made in the same second as `since`. Verify the same page again with a `since` a few seconds earlier             |
-| `403 forbidden_scope`                     | The key lacks `verifications:write`. Make a key with it                                                                      |
-| `UNVERIFIABLE`, `credential_can_write`    | Levyrail's Notion connection can write. Reconnect it with read-only access                                                   |
-| No verdict yet (`202`, "still reading")   | Read it again with the verification's id; nothing is wrong yet                                                               |
+| What the reader sees                      | Why, and what to do                                                                                                                            |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NOT_FOUND`                               | The parent page is not shared with Levyrail's Notion connection. Share it, then verify the same page again (no second write)                   |
+| `UNVERIFIABLE`, `object_older_than_token` | The page was made before `since`, for example by hand earlier. Make the page in the same run as `verify`                                       |
+| `UNVERIFIABLE`, `same_second_as_token`    | The page was made in the same second as `since`. Verify the same page again with a `since` a few seconds earlier                               |
+| `403 forbidden_scope`                     | The key is neither an agent key (`actions:write`) nor a person's key. Use an agent key; a person below `approver` gets `403 insufficient_role` |
+| `UNVERIFIABLE`, `credential_can_write`    | Levyrail's Notion connection can write. Reconnect it with read-only access                                                                     |
+| No verdict yet (`202`, "still reading")   | Read it again with the verification's id; nothing is wrong yet                                                                                 |
 
 ### 3.3 The one-line MCP install
 
@@ -255,7 +255,7 @@ The SDK makes the `Idempotency-Key` that the route requires (ADR-032 §3.2). The
 | `verify()` in both SDKs                                     | ADR-032 §5, C3                                     |
 | `verify` in the MCP server, deployed at the remote endpoint | agent-discovery §10 step 1, C3; the deploy is C2's |
 | n8n "Verify" operation                                      | ADR-032 §5, C3                                     |
-| Key creation offers `verifications:write`                   | C2 (route), C5 (UI)                                |
+| An agent key calls the route with `actions:write`           | C2 (route)                                         |
 | The owner's verification page `<app>/v/<id>`                | ADR-032, C5/C8                                     |
 | The ADR-033 Claude Agent SDK package                        | ADR-033 §5, C3                                     |
 | The free-tier number of verifications                       | ADR-032 §9 point 4, maintainer                     |
