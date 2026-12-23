@@ -73,6 +73,13 @@ const COST_COLUMNS = [
   "Actions with cost still pending",
 ] as const;
 
+const X402_COLUMNS = [
+  "Network",
+  "Token contract",
+  "Amount, in the token's smallest unit",
+  "Payments",
+] as const;
+
 /** "2026-12-03T10:00:00Z" → "2026-12-03 10:00"; anything else is shown as given. */
 const minuteOf = (iso: string) => {
   const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso);
@@ -430,24 +437,39 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
         ) : (
           <>
             <div className="lr-table-frame">
-              <table tabIndex={0} aria-label="Payments made by your agent (x402)">
-                <thead>
-                  <tr>
-                    <th scope="col">Network</th>
-                    <th scope="col">Token contract</th>
-                    <th scope="col">Amount, in the token&apos;s smallest unit</th>
-                    <th scope="col">Payments</th>
+              {/* On a phone each payment is a block, each value under its column's name
+                  (report.css), so the long token contract never sits off-screen. The roles are
+                  stated because a WebKit drops them when a phone changes the cells' display. */}
+              <table
+                tabIndex={0}
+                aria-label="Payments made by your agent (x402)"
+                className="report-x402"
+                role="table"
+              >
+                <thead role="rowgroup">
+                  <tr role="row">
+                    {X402_COLUMNS.map((c) => (
+                      <th key={c} scope="col" role="columnheader">
+                        {c}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {x402.map((p) => (
-                    <tr key={`${p.network} ${p.asset}`}>
-                      <td>{p.network}</td>
-                      <td>
+                    <tr key={`${p.network} ${p.asset}`} role="row">
+                      <td role="cell" data-label={X402_COLUMNS[0]}>
+                        {p.network}
+                      </td>
+                      <td role="cell" data-label={X402_COLUMNS[1]}>
                         <code>{p.asset}</code>
                       </td>
-                      <td>{p.amount}</td>
-                      <td>{p.payments}</td>
+                      <td role="cell" data-label={X402_COLUMNS[2]}>
+                        {p.amount}
+                      </td>
+                      <td role="cell" data-label={X402_COLUMNS[3]}>
+                        {p.payments}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

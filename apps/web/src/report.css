@@ -80,10 +80,11 @@
     white-space: normal;
   }
 }
-/* On a phone the cost table stacks like ui/Table's stack: one block per currency, each value under
-   its column's name, so nothing sits off-screen. */
+/* On a phone the cost and x402 tables stack like ui/Table's stack: one block per currency or
+   payment, each value under its column's name, so nothing sits off-screen. */
 @media screen and (max-width: 640px) {
-  .report-cost thead {
+  .report-cost thead,
+  .report-x402 thead {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -95,15 +96,26 @@
   .report-cost tbody,
   .report-cost tr,
   .report-cost th,
-  .report-cost td {
+  .report-cost td,
+  .report-x402,
+  .report-x402 tbody,
+  .report-x402 tr,
+  .report-x402 td {
     display: block;
   }
-  .report-cost.report-cost td {
+  .report-cost.report-cost td,
+  .report-x402.report-x402 td {
     border: 0;
     text-align: left;
     padding: var(--lr-space-1) var(--lr-space-3);
   }
-  .report-cost td::before {
+  /* The 42-character token contract wraps inside its block. */
+  .report-x402 td code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .report-cost td::before,
+  .report-x402 td::before {
     content: attr(data-label);
     content: attr(data-label) / "";
     display: block;
