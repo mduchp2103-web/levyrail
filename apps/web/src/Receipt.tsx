@@ -26,6 +26,7 @@ import { StatusBadge } from "./ui/Badge.js";
 import { VerificationBadge } from "./StateBadge.js";
 import { receiptSteps } from "./receipt-steps.js";
 import { Timeline } from "./ui/Timeline.js";
+import { APPROVALS_PATH } from "./routes.js";
 
 type Receipt = ActionReceipt & ReceiptAdditions;
 type State =
@@ -139,7 +140,7 @@ export function ReceiptPage({
         <h1>Receipt</h1>
         <p role="alert">
           Not found. The receipt does not exist or is not visible to you.{" "}
-          <Link className="go" to="/">
+          <Link className="go" to={APPROVALS_PATH}>
             Back to approvals
           </Link>
         </p>

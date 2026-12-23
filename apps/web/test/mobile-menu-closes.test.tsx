@@ -13,7 +13,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 beforeEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
 });
 
 const session = (org: string) => ({
@@ -71,7 +71,7 @@ describe.each(["a", "b"])("the ☰ menu closes by itself (workspace %s)", (org) 
   it("on a change of page that is not a click in it (a redirect, Back)", async () => {
     const { toggle, nav } = await opened(org);
     act(() => {
-      navigate("/keys");
+      navigate("/settings/api-keys");
     });
     expect(nav.hasAttribute("data-open")).toBe(false);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -89,14 +89,14 @@ describe.each(["a", "b"])("the ☰ menu closes by itself (workspace %s)", (org) 
   it("does not open again by itself on coming back to the page it was opened on", async () => {
     const { toggle, nav } = await opened(org);
     act(() => {
-      navigate("/keys");
+      navigate("/settings/api-keys");
     });
     expect(nav.hasAttribute("data-open")).toBe(false);
     act(() => {
       window.history.back();
     });
     await vi.waitFor(() => {
-      expect(window.location.pathname).toBe("/");
+      expect(window.location.pathname).toBe("/approvals");
     });
     act(() => {
       window.dispatchEvent(new PopStateEvent("popstate"));

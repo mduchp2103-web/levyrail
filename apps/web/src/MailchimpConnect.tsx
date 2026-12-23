@@ -40,7 +40,7 @@ export function mailchimpSentence(err: unknown): string {
 }
 
 /**
- * The Mailchimp card of `/connectors` (spec §6.6g). Shown only while the org has no live Mailchimp
+ * The Mailchimp card of `/connections` (spec §6.6g). Shown only while the org has no live Mailchimp
  * account. The note of docs/connectors/mailchimp.md §5 guard 5 comes first, and connecting needs
  * the box that says it was read. The key field is emptied after every attempt, so the page never
  * shows it again. A connect whose outcome is unclear is never sent again by the page: the list is

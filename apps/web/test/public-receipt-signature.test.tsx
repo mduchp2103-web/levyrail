@@ -292,7 +292,7 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
   });
 
   it("while checking, the line is in place and says so; the checks below do not move", async () => {
-    let release: (r: Response) => void = () => undefined;
+    let release: ((r: Response) => void) | null = null;
     show(
       {
         "/public/receipts/pub_a": () => json(200, SIGNED_A),
@@ -311,8 +311,13 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
       headers: { "Content-Type": "application/json" },
     });
     Object.defineProperty(keys, "text", { value: () => Promise.resolve(JSON.stringify(JWKS)) });
+    // The keys are asked for after the receipt is shown; on a busy runner that can come later
+    // than this line, so the answer is given only once they have been asked for.
+    await waitFor(() => {
+      expect(release).not.toBeNull();
+    });
     await act(async () => {
-      release(keys);
+      release?.(keys);
       await Promise.resolve();
     });
     await waitFor(

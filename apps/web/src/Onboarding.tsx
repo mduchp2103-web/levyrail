@@ -6,6 +6,7 @@ import type { PlannedApi } from "./planned.js";
 import { QuickstartTs } from "./QuickstartTs.js";
 import { Link } from "./router.js";
 import { type SetupApi, SetupChecklist } from "./SetupChecklist.js";
+import { APPROVALS_PATH } from "./routes.js";
 
 type Api = Pick<AccountApi, "createApiKey"> & Pick<PlannedApi, "listActions">;
 const GOAL_SECONDS = 600;
@@ -283,7 +284,7 @@ export function Onboarding({
             </p>
           ) : phase.kind === "had-actions" ? (
             <p>
-              Your actions are on the <Link to="/">approvals page</Link>.
+              Your actions are on the <Link to={APPROVALS_PATH}>approvals page</Link>.
             </p>
           ) : phase.kind === "checking" && lookFailed ? (
             // Nothing is known yet: the first look failed. The watch looks again on its own.

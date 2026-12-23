@@ -1309,3 +1309,274 @@ html.no-splash #splash {
     padding-top: calc(var(--lr-topbar-height) + var(--lr-above-app, 0px));
   }
 }
+
+/* IA v2 Settings hub (SettingsHub.tsx): the sections beside the page on a desktop, above it on a
+   phone; the hub stays drawn while a section loads. */
+.lr-settings {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  gap: var(--lr-space-8);
+  align-items: start;
+}
+.lr-settings-nav {
+  position: sticky;
+  top: calc(56px + var(--lr-space-4));
+  display: grid;
+  gap: var(--lr-space-5);
+}
+.lr-settings-group-title {
+  margin: 0 0 var(--lr-space-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--lr-color-text-muted);
+}
+.lr-settings-nav ul {
+  display: grid;
+  gap: var(--lr-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lr-settings-nav a.go {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  padding: 0 var(--lr-space-3);
+  border-radius: var(--lr-radius-md);
+  color: inherit;
+  text-decoration: none;
+}
+.lr-settings-nav a.go[aria-current="page"] {
+  background: var(--lr-color-surface-sunken);
+  font-weight: 600;
+}
+.lr-settings-nav a.go:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--lr-ring);
+}
+.lr-settings-fields {
+  display: grid;
+  grid-template-columns: 10rem minmax(0, 1fr);
+  gap: var(--lr-space-3) var(--lr-space-4);
+  margin: 0;
+}
+.lr-settings-fields dt {
+  color: var(--lr-color-text-muted);
+}
+.lr-settings-fields dd {
+  margin: 0;
+}
+.lr-settings-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2);
+}
+.lr-settings-id code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 959px) {
+  .lr-settings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--lr-space-4);
+  }
+  .lr-settings-nav {
+    position: static;
+    display: flex;
+    gap: var(--lr-space-4);
+    overflow-x: auto;
+    /* A fade at the right edge: an item cut there reads as "more to scroll". */
+    mask-image: linear-gradient(to right, #000 85%, transparent);
+  }
+  .lr-settings-nav ul {
+    display: flex;
+  }
+  .lr-settings-nav a.go {
+    min-height: 44px;
+    white-space: nowrap;
+  }
+  .lr-settings-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--lr-space-1);
+  }
+  .lr-settings-fields dd {
+    margin-bottom: var(--lr-space-3);
+  }
+}
+@media (hover: hover) {
+  .lr-settings-nav a.go:hover {
+    background: var(--lr-color-surface-sunken);
+  }
+}
+
+/* IA v2: the phone's bottom bar (BottomBar.tsx), up to 768px; the page keeps room above it. */
+.lr-bottombar {
+  display: none;
+}
+@media (max-width: 768px) {
+  .lr-bottombar {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 20;
+    display: block;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--lr-color-border);
+    background: var(--lr-color-surface);
+  }
+  .lr-bottombar ul {
+    display: flex;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .lr-bottombar li {
+    flex: 1;
+  }
+  .lr-bottombar a.go,
+  .lr-bottombar button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    width: 100%;
+    min-height: 56px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--lr-color-text-muted);
+    font: inherit;
+    font-size: 0.75rem;
+    text-decoration: none;
+  }
+  .lr-bottombar a.go[aria-current="page"],
+  .lr-bottombar button[aria-expanded="true"] {
+    color: var(--lr-color-accent);
+    font-weight: 600;
+  }
+  .lr-bottombar a.go:focus-visible,
+  .lr-bottombar button:focus-visible {
+    outline: 2px solid transparent;
+    box-shadow: var(--lr-ring);
+  }
+  .lr-app-page {
+    padding-bottom: calc(56px + env(safe-area-inset-bottom) + var(--lr-space-4));
+  }
+}
+
+/* IA v2: while the org's kill switch is on, a red banner above every page (PauseAll.tsx). It
+   appears once the state is read, so on the first load of a paused org it moves the page down
+   once; after that it stays from page to page. */
+.lr-paused-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-3);
+  margin: 0 0 var(--lr-space-4);
+  padding: var(--lr-space-3) var(--lr-space-4);
+  border: 1px solid var(--lr-color-danger-border);
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-danger-soft);
+  color: var(--lr-color-danger);
+}
+.lr-paused-banner p {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+/* The confirm sheet's reason: the label above a full-width field. */
+.lr-pause-form label {
+  display: grid;
+  gap: var(--lr-space-2);
+}
+.lr-pause-form input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* While the first kill switch read is on its way (at most PAUSE_HOLD_MS), the page is laid out
+   but not shown: a paused org's banner then arrives above it without moving anything seen. */
+.lr-app-page[data-holding] {
+  visibility: hidden;
+}
+
+/* IA v2: Ctrl+K, the page search (CommandPalette.tsx). */
+.lr-palette {
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: min(28rem, calc(100vh - 6rem));
+  margin: 12vh auto auto;
+  padding: 0;
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  background: var(--lr-color-surface);
+  color: inherit;
+  box-shadow: var(--lr-shadow-lg);
+}
+.lr-palette::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+.lr-palette-box {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+.lr-palette-field {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  margin: 0;
+  padding: var(--lr-space-3) var(--lr-space-4);
+  border-bottom: 1px solid var(--lr-color-border);
+}
+.lr-palette-field input {
+  flex: 1;
+  min-width: 0;
+}
+/* The panel frames the field, so it has no box of its own (stronger than the form rules); its
+   focus is the accent line under the whole field. */
+.lr-palette .lr-palette-field > .lr-palette-input {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  outline: none;
+  font-size: 1rem;
+}
+.lr-palette-field:focus-within {
+  box-shadow: inset 0 -2px 0 var(--lr-color-accent);
+}
+.lr-palette-list {
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--lr-space-2);
+  list-style: none;
+}
+.lr-palette-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-3);
+  min-height: 44px;
+  padding: 0 var(--lr-space-3);
+  border-radius: var(--lr-radius-md);
+  cursor: pointer;
+}
+.lr-palette-list li[aria-selected="true"] {
+  background: var(--lr-color-surface-sunken);
+  box-shadow: inset 2px 0 0 var(--lr-color-accent);
+}
+.lr-palette-icon {
+  display: inline-flex;
+  color: var(--lr-color-text-muted);
+}
+.lr-palette-group {
+  margin-left: auto;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+.lr-palette-empty {
+  margin: 0;
+  padding: var(--lr-space-4);
+  color: var(--lr-color-text-muted);
+}

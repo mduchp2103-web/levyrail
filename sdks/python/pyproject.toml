@@ -20,6 +20,8 @@ classifiers = [
 [project.optional-dependencies]
 # Only `levyrail.verify_receipt` needs it (Ed25519, ADR-018 §6); the base package needs nothing.
 verify = ["cryptography>=42"]
+# `levyrail.verify_after.claude_agent_sdk` builds the SDK's `HookMatcher`s (ADR-033 §2.1).
+claude-agent-sdk = ["claude-agent-sdk>=0.2.204"]
 
 [project.urls]
 Source = "https://github.com/mduchp2103-web/levyrail/tree/main/sdks/python"

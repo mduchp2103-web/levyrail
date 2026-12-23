@@ -317,7 +317,7 @@ describe("the client version of the report (F3 §2, §6)", () => {
     render(<ClientReport api={fake("a", {}, null)} now={DEC_8} />);
     await screen.findByText(/No branding is saved yet/);
     expect(screen.getByRole("link", { name: "the report page" }).getAttribute("href")).toBe(
-      "/report",
+      "/reports",
     );
     expect(screen.queryByRole("table")).toBeNull();
   });
@@ -346,7 +346,7 @@ describe("the client version of the report (F3 §2, §6)", () => {
     render(<ClientReport api={fake("a")} now={DEC_8} />);
     await ready();
     const hrefs = screen.getAllByRole("link").map((l) => l.getAttribute("href"));
-    expect(hrefs).toEqual(["/report"]);
+    expect(hrefs).toEqual(["/reports"]);
   });
 });
 
@@ -381,7 +381,7 @@ describe("the print stylesheet and the route", () => {
   });
 
   it("is reached from the report page and is drawn without the app's header", async () => {
-    window.history.replaceState(null, "", "/report");
+    window.history.replaceState(null, "", "/reports");
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
     const client = createApiClient(

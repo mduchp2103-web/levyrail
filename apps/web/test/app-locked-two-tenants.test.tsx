@@ -19,7 +19,7 @@ import {
 
 afterEach(cleanup);
 beforeEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
 });
 
 const session = (orgId: string, name: string, email: string) => ({
@@ -50,7 +50,15 @@ describe("app shell: a lock while org A's rows are shown", () => {
       "/v1/actions": () =>
         json(200, { data: [action(ACTION_A1, SITE_A, HASH_A).status], next_cursor: null }),
       "/v1/usage": () => json(403, { code: "account_locked" }),
-      "/v1/kill-switch": () => json(403, { code: "account_locked" }),
+      // The top bar's first read (IA v2 Pause all agents) is answered; the usage screen's is not.
+      "/v1/kill-switch": ((n) => () =>
+        n++ === 0
+          ? json(200, {
+              org: { state: "off", since: null },
+              api_keys: [],
+              global: { state: "off" },
+            })
+          : json(403, { code: "account_locked" }))(0),
     });
     render(<App client={orgA} humanCheck={noHumanCheck} />);
     await screen.findByText(SITE_A, { selector: "td" });
@@ -68,7 +76,7 @@ describe("app shell: a lock while org A's rows are shown", () => {
       "/v1/actions": () =>
         json(200, { data: [action(ACTION_B1, SITE_B, HASH_B).status], next_cursor: null }),
     });
-    window.history.replaceState(null, "", "/");
+    window.history.replaceState(null, "", "/approvals");
     render(<App client={orgB} humanCheck={noHumanCheck} />);
     await screen.findByText(SITE_B, { selector: "td" });
     for (const ofA of [SITE_A, ACTION_A1, "anna@a.example", "Client Anna", LOCKED_TEXT])
