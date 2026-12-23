@@ -18,6 +18,7 @@ import {
   APPROVALS_PATH,
   BUDGETS_PATH,
   GENERAL_PATH,
+  PROFILE_PATH,
   POLICIES_PATH,
 } from "./routes.js";
 import { VERIFIED_RATE_PAGE, verifiedRateOn } from "./verified-rate.js";
@@ -30,7 +31,8 @@ const PAGES: Readonly<Record<string, string>> = {
   "/install": "Install in two minutes",
   "/start": "Get started",
   [API_KEYS_PATH]: "API keys",
-  [GENERAL_PATH]: "Usage and kill switch",
+  [GENERAL_PATH]: "General",
+  [PROFILE_PATH]: "Profile",
   [BUDGETS_PATH]: "Budget",
   // A tab's own heading, then its page (C12, 7994949024): the three Policies tabs differ.
   [POLICIES_PATH]: "Policy in force · Policies",
@@ -41,6 +43,16 @@ const PAGES: Readonly<Record<string, string>> = {
   [NOTIFICATIONS_PATH]: "Notifications",
   [CONNECTORS_PATH]: "Connectors",
 };
+
+/** The Settings hub's sections: their tabs read "<section> · Settings" (C12 7996047988 S1). */
+const SETTINGS: ReadonlySet<string> = new Set([
+  PROFILE_PATH,
+  GENERAL_PATH,
+  MEMBERS_PATH,
+  NOTIFICATIONS_PATH,
+  API_KEYS_PATH,
+  WEBHOOKS_PATH,
+]);
 
 /** The same paths as the signed-in routes in App.tsx; anything else is "Page not found". */
 export function titleOf(path: string): string {
@@ -65,7 +77,8 @@ export function titleOf(path: string): string {
                 : path === ACTIVITY_PATH && activityOn()
                   ? "Activity"
                   : undefined;
-  return `${page ?? "Page not found"} · Levyrail`;
+  if (page === undefined) return "Page not found · Levyrail";
+  return SETTINGS.has(path) ? `${page} · Settings · Levyrail` : `${page} · Levyrail`;
 }
 
 /** As App.tsx's routes: an id with a malformed escape is no action, and its page is "not found". */
