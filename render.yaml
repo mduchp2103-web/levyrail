@@ -447,6 +447,25 @@ services:
       - key: LEVYRAIL_PROBE_API_URL # the API's public https address
         sync: false
 
+  # ------------------------------------------------------------------ the weekly SEO live check
+  # docs/marketing/seo-automation.md §1.1: reads the public sitemap and every page in it on one
+  # origin (infra/seo/live-check.ts), no credential, writes one JSON report to this job's log. Exit
+  # 1 means findings, 2 an unreadable sitemap; a person reads the log and posts the summary on the
+  # ops tracker. Monday 06:23 UTC.
+  - type: cron
+    name: levyrail-seo-check
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    schedule: "23 6 * * 1"
+    dockerfilePath: ./infra/docker/tools.Dockerfile
+    dockerContext: .
+    dockerCommand: tsx infra/seo/live-check.ts
+    autoDeployTrigger: "off"
+    envVars:
+      - key: SEO_CHECK_ORIGIN
+        value: https://levyrail.com
+
   # ------------------------------------------------------------------ the nightly backup
   - type: cron
     name: levyrail-backup

@@ -52,16 +52,17 @@ stage, and `docker compose` builds the same files.
 
 ## 3. Services (`render.yaml`, Frankfurt, workspace Hobby)
 
-| Name               | Render type / runtime                     | Plan        | Notes                                                                                                                                                          |
-| ------------------ | ----------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `levyrail-api`     | `web`, `api.Dockerfile`                   | `starter`   | `healthCheckPath: /ready`; `autoDeployTrigger: off`; port 8080                                                                                                 |
-| `levyrail-worker`  | `worker`, `worker.Dockerfile`             | `starter`   | no port; `autoDeployTrigger: off`; `maxShutdownDelaySeconds` ≥ the worker's job budget so a SIGTERM does not cut a dispatch (rule 5)                           |
-| `levyrail-migrate` | `cron`, `tools.Dockerfile`                | `starter`   | schedule never fires; run by hand per release (§7); secrets: `MIGRATION_DATABASE_URL`, `LEVYRAIL_RUNTIME_ROLE_PASSWORD`, `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` |
-| `levyrail-backup`  | `cron`, `infra/backup/Dockerfile`         | `starter`   | nightly (§5)                                                                                                                                                   |
-| `levyrail-probe`   | `cron`, `tools.Dockerfile`                | `starter`   | every 5 minutes (§6)                                                                                                                                           |
-| `levyrail-web`     | `web`, `runtime: static`                  | free static | rewrites `/v1/*`, `/public/*`; security headers (§4); built from `apps/web` by C5's build command                                                              |
-| `levyrail-landing` | `web`, `runtime: static`                  | free static | placeholder only (§9); content later                                                                                                                           |
-| `levyrail-db`      | `databases`, `postgresMajorVersion: "17"` | `basic-1gb` | database `levyrail`, user is the owner role; `ipAllowList` is a Scale/Enterprise feature, so network exposure is limited by credentials only (§8, check 1)     |
+| Name                 | Render type / runtime                     | Plan        | Notes                                                                                                                                                          |
+| -------------------- | ----------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `levyrail-api`       | `web`, `api.Dockerfile`                   | `starter`   | `healthCheckPath: /ready`; `autoDeployTrigger: off`; port 8080                                                                                                 |
+| `levyrail-worker`    | `worker`, `worker.Dockerfile`             | `starter`   | no port; `autoDeployTrigger: off`; `maxShutdownDelaySeconds` ≥ the worker's job budget so a SIGTERM does not cut a dispatch (rule 5)                           |
+| `levyrail-migrate`   | `cron`, `tools.Dockerfile`                | `starter`   | schedule never fires; run by hand per release (§7); secrets: `MIGRATION_DATABASE_URL`, `LEVYRAIL_RUNTIME_ROLE_PASSWORD`, `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` |
+| `levyrail-backup`    | `cron`, `infra/backup/Dockerfile`         | `starter`   | nightly (§5)                                                                                                                                                   |
+| `levyrail-probe`     | `cron`, `tools.Dockerfile`                | `starter`   | every 5 minutes (§6)                                                                                                                                           |
+| `levyrail-seo-check` | `cron`, `tools.Dockerfile`                | `starter`   | weekly, Monday 06:23 UTC; public pages only, no secret (docs/marketing/seo-automation.md §1.1); created by hand in Render, `autoDeployTrigger: off`            |
+| `levyrail-web`       | `web`, `runtime: static`                  | free static | rewrites `/v1/*`, `/public/*`; security headers (§4); built from `apps/web` by C5's build command                                                              |
+| `levyrail-landing`   | `web`, `runtime: static`                  | free static | placeholder only (§9); content later                                                                                                                           |
+| `levyrail-db`        | `databases`, `postgresMajorVersion: "17"` | `basic-1gb` | database `levyrail`, user is the owner role; `ipAllowList` is a Scale/Enterprise feature, so network exposure is limited by credentials only (§8, check 1)     |
 
 `autoDeployTrigger: off` on every Git-based service; a release is one commit SHA of `main` with CI
 green, deployed on purpose (§7). Domains are not declared until the founder owns them (comment

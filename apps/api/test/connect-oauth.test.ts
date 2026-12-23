@@ -156,7 +156,7 @@ const callback = async (provider: string, query: URLSearchParams, cookie: string
   // Every answer clears the binding cookie and lands on the configured origin.
   expect(r.headers.get("Set-Cookie")).toMatch(/^__Host-levyrail_oauth=; Path=\/; Max-Age=0;/);
   const at = r.headers.get("Location") ?? "";
-  expect(at.startsWith(`${ORIGIN}/connectors?`)).toBe(true);
+  expect(at.startsWith(`${ORIGIN}/connections?`)).toBe(true);
   return at.slice(ORIGIN.length);
 };
 const notion = (state: string, cookie: string | null) =>
@@ -179,7 +179,7 @@ describe("connect buttons (ADR-011 §2.5, fake flow store)", () => {
     expect([...flows.values()]).toMatchObject([
       { orgId: A.org, userId: A.user, sessionId: A.session, host: null },
     ]);
-    expect(await notion(state, cookie)).toBe("/connectors?connected=notion");
+    expect(await notion(state, cookie)).toBe("/connections?connected=notion");
     expect(fetched).toEqual([{ method: "POST", url: "https://api.notion.com/v1/oauth/token" }]);
     expect(asked).toEqual([{ host: "api.notion.com", path: "/v1/users/me" }]);
     expect(accounts).toMatchObject([
@@ -202,12 +202,12 @@ describe("connect buttons (ADR-011 §2.5, fake flow store)", () => {
     const flowA = await begun(A, "notion");
     const flowB = await begun(B, "notion");
     for (const cookie of [flowB.cookie, null, "__Host-levyrail_oauth=short"])
-      expect(await notion(flowA.state, cookie)).toBe("/connectors?error=oauth_failed");
+      expect(await notion(flowA.state, cookie)).toBe("/connections?error=oauth_failed");
     expect(fetched).toEqual([]); // refused before any call to the provider
     expect(accounts).toEqual([]);
-    expect(await notion(flowA.state, flowA.cookie)).toBe("/connectors?connected=notion");
+    expect(await notion(flowA.state, flowA.cookie)).toBe("/connections?connected=notion");
     fetched = [];
-    expect(await notion(flowA.state, flowA.cookie)).toBe("/connectors?error=oauth_failed");
+    expect(await notion(flowA.state, flowA.cookie)).toBe("/connections?error=oauth_failed");
     expect(fetched).toEqual([]);
     expect(accounts.map((x) => x.orgId)).toEqual([A.org]);
   });
@@ -215,10 +215,10 @@ describe("connect buttons (ADR-011 §2.5, fake flow store)", () => {
   it("the flow's session revoked before the callback, or the store failing: nothing", async () => {
     let f = await begun(A, "notion");
     revoked.add(A.session);
-    expect(await notion(f.state, f.cookie)).toBe("/connectors?error=oauth_failed");
+    expect(await notion(f.state, f.cookie)).toBe("/connections?error=oauth_failed");
     f = await begun(B, "notion");
     findThrows = true;
-    expect(await notion(f.state, f.cookie)).toBe("/connectors?error=oauth_failed");
+    expect(await notion(f.state, f.cookie)).toBe("/connections?error=oauth_failed");
     expect(accounts).toEqual([]);
     expect(logged).toEqual([["connect callback: database error"]]);
   });
@@ -226,7 +226,7 @@ describe("connect buttons (ADR-011 §2.5, fake flow store)", () => {
   it("denied, a refused code, a provider down, an expiring grant: the closed codes", async () => {
     let f = await begun(A, "notion");
     const denied = new URLSearchParams({ error: "access_denied", state: f.state });
-    expect(await callback("notion", denied, f.cookie)).toBe("/connectors?error=oauth_denied");
+    expect(await callback("notion", denied, f.cookie)).toBe("/connections?error=oauth_denied");
     for (const [status, extra, code] of [
       [400, {}, "oauth_failed"],
       [503, {}, "provider_unavailable"],
@@ -236,14 +236,14 @@ describe("connect buttons (ADR-011 §2.5, fake flow store)", () => {
       tokenStatus = status;
       grant = { access_token: TOKEN, ...extra };
       f = await begun(A, "notion");
-      expect(await notion(f.state, f.cookie)).toBe(`/connectors?error=${code}`);
+      expect(await notion(f.state, f.cookie)).toBe(`/connections?error=${code}`);
     }
     expect(asked).toEqual([]);
     scopes = { status: 401, body: null };
     tokenStatus = 200;
     grant = { access_token: TOKEN };
     f = await begun(A, "notion");
-    expect(await notion(f.state, f.cookie)).toBe("/connectors?error=credential_refused");
+    expect(await notion(f.state, f.cookie)).toBe("/connections?error=credential_refused");
     expect(accounts).toEqual([]);
   });
 
@@ -256,19 +256,19 @@ describe("connect buttons (ADR-011 §2.5, fake flow store)", () => {
     const q = (shop: string, secret?: string) =>
       shopifyQuery({ code: "c", shop, state: f.state }, secret);
     // B's shop, a bad HMAC: refused before the exchange
-    expect(await callback("shopify", q(B.shop), f.cookie)).toBe("/connectors?error=oauth_failed");
+    expect(await callback("shopify", q(B.shop), f.cookie)).toBe("/connections?error=oauth_failed");
     expect(await callback("shopify", q(A.shop, "wrong"), f.cookie)).toBe(
-      "/connectors?error=oauth_failed",
+      "/connections?error=oauth_failed",
     );
     expect(fetched).toEqual([]);
     scopes = { status: 200, body: { access_scopes: [{ handle: "write_orders" }] } };
-    expect(await callback("shopify", q(A.shop), f.cookie)).toBe("/connectors?error=scope_refused");
+    expect(await callback("shopify", q(A.shop), f.cookie)).toBe("/connections?error=scope_refused");
     expect(accounts).toEqual([]);
     const g = await begun(B, "shopify", { shop: B.shop });
     scopes = { status: 200, body: { access_scopes: [{ handle: "read_orders" }] } };
     fetched = [];
     const ok = shopifyQuery({ code: "c", shop: B.shop, state: g.state });
-    expect(await callback("shopify", ok, g.cookie)).toBe("/connectors?connected=shopify");
+    expect(await callback("shopify", ok, g.cookie)).toBe("/connections?connected=shopify");
     expect(fetched.map((x) => x.url)).toEqual([`https://${B.shop}/admin/oauth/access_token`]);
     expect(asked.at(-1)).toEqual({ host: B.shop, path: "/admin/oauth/access_scopes.json" });
     expect(accounts).toMatchObject([
