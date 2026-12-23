@@ -461,6 +461,8 @@ audience)`.
   - `jwks.json` is a convenience copy, for off-line use and retired keys. A key from it is used only
     after its `kid` and `x` match the trusted set, and the README says so in one line;
   - a pack re-signed with a foreign key carried in its own `jwks.json` never verifies as `valid`.
+  - a matched key's `status`, `retired_at`, `revoked_at` and `untrusted_from` are read from the
+    trusted set, never from the pack's copy. A pack made before a revocation still says `active`.
 
   With those keys they check:
   - the receipt's signature (Ed25519 JWS);
@@ -564,6 +566,8 @@ audience)`.
     - every JWS in the pack verifies with keys matched against the live set, including one signed
       with a retired key;
     - a pack re-signed with a foreign key carried in its own `jwks.json` never verifies as `valid`;
+    - a pack whose copy says `active` for a key the live set has revoked, with a signature after
+      `untrusted_from`, never verifies as `valid`;
     - a key's pack and a `viewer`'s pack have no `snapshot/`.
 15. **The public pack:**
     - it has no `evidence/`, `snapshot/` or `rechecks/` and no client name;
