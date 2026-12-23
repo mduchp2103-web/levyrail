@@ -89,6 +89,8 @@ export function useMobileMenu(path: string) {
       const at = e.target instanceof Node ? e.target : null;
       if (nav.current?.contains(at) || button.current?.contains(at) || after.current?.contains(at))
         return;
+      // The phone's bottom bar has its own Menu button: its press is the toggle, not "outside".
+      if (at instanceof Element && at.closest("[data-menu-toggle]") !== null) return;
       // The backdrop closes the drawer on its own click, so the tap does not reach the page.
       if (at instanceof Element && at.closest(".menu-scrim") !== null) return;
       // Who is signed in sits at the drawer's foot on a phone: a press on it is inside.
