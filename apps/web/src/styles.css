@@ -1588,7 +1588,8 @@ html.no-splash #splash {
   justify-content: center;
   min-width: 44px;
   min-height: 44px;
-  margin-inline-start: var(--lr-space-1);
+  /* Apart from the "Start" link beside it, so the two focus rings never touch (C12 on #1903). */
+  margin-inline-start: var(--lr-space-2);
   padding: 0;
   border: 0;
   border-radius: var(--lr-radius-md);
@@ -1628,4 +1629,98 @@ html.no-splash #splash {
 }
 .overview-setup .overview-setup-hidden .overview-setup-show {
   margin: 0;
+}
+
+/* IA v2 lists (point 6): the whole row opens the action. The row's one link is stretched over
+   the row, so a keyboard meets one link per row, and the row shows the link's focus. */
+tr:has(a[data-row-link]) {
+  position: relative;
+  cursor: pointer;
+}
+a[data-row-link]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  /* Above a phone card's cells, which are positioned for their labels and paint later. */
+  z-index: 1;
+}
+/* A time keeps its exact time on hover (ui/Time's title): it sits above the overlay. */
+tr:has(a[data-row-link]) time {
+  position: relative;
+  z-index: 2;
+}
+a[data-row-link]:focus-visible {
+  outline: none;
+}
+tr:has(a[data-row-link]:focus-visible) {
+  outline: 2px solid var(--lr-color-focus);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  tr:has(a[data-row-link]):hover {
+    background: var(--lr-color-surface-sunken);
+  }
+}
+/* The cell holding the link must not be the overlay's box: on a phone, table.cards td is
+   position: relative (for its label), which would cut the overlay to the first line. That cell
+   has no label (table.cards td:first-child::before is none). */
+tr:has(a[data-row-link]) > td:has(> a[data-row-link]) {
+  position: static;
+}
+
+/* IA v2 empty states (FirstRunCases.tsx): three use-case cards, then one primary button and the
+   docs. One column on a phone, three from 768px. */
+.first-run-cases {
+  margin-top: var(--lr-space-5);
+}
+.first-run-cards {
+  display: grid;
+  gap: var(--lr-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (min-width: 768px) {
+  .first-run-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.first-run-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lr-space-2);
+  padding: var(--lr-space-5);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  background: var(--lr-color-surface);
+}
+.first-run-card p {
+  flex: 1;
+  margin: 0;
+  color: var(--lr-color-text-muted);
+}
+.first-run-card-title {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  margin: 0;
+  font-size: 1rem;
+}
+.first-run-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-4);
+  margin: var(--lr-space-5) 0 0;
+}
+.first-run-actions a.go {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+}
+/* On the narrowest phones the docs link goes under the button rather than squeeze it. */
+@media (max-width: 399px) {
+  .first-run-actions a.go {
+    flex-basis: 100%;
+  }
 }

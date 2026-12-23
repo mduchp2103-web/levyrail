@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { absoluteUtc } from "./ui/Time.js";
 
 const writeToClipboard = (text: string) => navigator.clipboard.writeText(text);
 
@@ -6,7 +7,7 @@ const writeToClipboard = (text: string) => navigator.clipboard.writeText(text);
 export const badgeCode = (origin: string, publicId: string) =>
   `<a href="${origin}/r/${encodeURIComponent(publicId)}">Verified by Levyrail</a>`;
 
-/** The check time furthest in the future of those that parse; the string is shown as the API sent it. */
+/** The check time furthest in the future of those that parse; the exact string stays in `dateTime`. */
 function latest(checks: readonly { readonly checked_at: string }[]): string | null {
   let best: { at: string; ms: number } | null = null;
   for (const c of checks) {
@@ -73,7 +74,13 @@ export function VerifiedBadge({
       </p>
       <p>
         {n} independent {n === 1 ? "check" : "checks"} passed
-        {at === null ? "." : `, the last at ${at}.`}
+        {at === null ? (
+          "."
+        ) : (
+          <>
+            , the last at <time dateTime={at}>{absoluteUtc(at)}</time>.
+          </>
+        )}
       </p>
       <label htmlFor={codeId}>Badge code</label>
       <textarea id={codeId} readOnly rows={2} value={code} spellCheck={false} />
