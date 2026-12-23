@@ -1387,6 +1387,8 @@ html.no-splash #splash {
     display: flex;
     gap: var(--lr-space-4);
     overflow-x: auto;
+    /* A fade at the right edge: an item cut there reads as "more to scroll". */
+    mask-image: linear-gradient(to right, #000 85%, transparent);
   }
   .lr-settings-nav ul {
     display: flex;

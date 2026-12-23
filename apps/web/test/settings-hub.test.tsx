@@ -230,3 +230,18 @@ describe("tab titles (WCAG 2.4.2; C12 7996047988 S1): the section, then Settings
     expect(titleOf("/settings/members")).toBe("Page not found · Levyrail");
   });
 });
+
+describe("the phone's section row (C12 7996047988 nit)", () => {
+  it("fades at its right edge, so a cut-off item reads as more to scroll", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const css = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "src", "styles.css"),
+      "utf8",
+    );
+    const narrow = /\.lr-settings-nav \{\s*position: static;[^}]*\}/.exec(css)?.[0] ?? "";
+    expect(narrow).toMatch(/overflow-x: auto;/);
+    expect(narrow).toMatch(/mask-image: linear-gradient\(to right, #000 85%, transparent\);/);
+  });
+});
