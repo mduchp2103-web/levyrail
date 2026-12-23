@@ -65,7 +65,7 @@ export interface paths {
         /** List the actions the key may see, newest first (spec §4.8) */
         get: operations["listActions"];
         put?: never;
-        /** Propose an action (agent key). Delegated, generic: the public contract (spec §4.1). The managed cms.publish_post body is the internal demo. */
+        /** Propose an action (agent key). Delegated, generic: the public contract (spec §4.1). */
         post: operations["proposeAction"];
         delete?: never;
         options?: never;
@@ -1114,6 +1114,23 @@ export interface paths {
         };
         /** The addresses that anchor receipts on chain, each with its validity window (spec §6.6e; ADR-023 §5.4) */
         get: operations["getAnchorAddresses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/openapi.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The public projection of this document: the operations that are live and meant for agents (spec §6.6h) */
+        get: operations["getOpenApi"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3104,6 +3121,20 @@ export interface components {
                 from: string;
                 until: string | null;
             }[];
+        };
+        PublicOpenApiDocument: {
+            openapi: string;
+            info: {
+                title: string;
+                version: string;
+            } & {
+                [key: string]: unknown;
+            };
+            paths: {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
         };
         PolicyDocumentRead: {
             /** @constant */
@@ -7410,7 +7441,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description To `/connectors?connected=<provider>` or `/connectors?error=<code>` */
+            /** @description To `/connections?connected=<provider>` or `/connections?error=<code>` */
             303: {
                 headers: {
                     /** @description The web's connectors page. */
@@ -7656,7 +7687,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description To `/connectors?connected=woocommerce` or `/connectors?error=<code>` */
+            /** @description To `/connections?connected=woocommerce` or `/connections?error=<code>` */
             303: {
                 headers: {
                     /** @description The web's connectors page. */
@@ -10442,6 +10473,51 @@ export interface operations {
                 headers: {
                     /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
                     "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getOpenApi: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description This document without its `planned` and `internal` operations, its dashboard routes and the components only they used */
+            200: {
+                headers: {
+                    /** @description `public, max-age=300` (spec §6.6h). */
+                    "Cache-Control"?: "public, max-age=300";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicOpenApiDocument"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
                     [name: string]: unknown;
                 };
                 content: {

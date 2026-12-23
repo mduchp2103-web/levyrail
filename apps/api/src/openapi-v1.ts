@@ -264,6 +264,14 @@ const RESPONSES = {
   ReceiptSignature: api.ReceiptSignature,
   ReceiptKeysResponse: api.ReceiptKeysResponse,
   AnchorAddressesResponse: api.AnchorAddressesResponse,
+  // the public projection of this very document (spec §6.6h): its parts are the document's own
+  PublicOpenApiDocument: z
+    .object({
+      openapi: z.string(),
+      info: z.object({ title: z.string(), version: z.string() }).loose(),
+      paths: z.record(z.string(), z.unknown()),
+    })
+    .loose(),
 } as const;
 /** Query objects: each property becomes a query parameter. */
 const QUERIES = {
@@ -795,8 +803,7 @@ const DEFS: readonly Def[] = [
     path: "/v1/actions",
     id: "proposeAction",
     status: "implemented",
-    summary:
-      "Propose an action (agent key). Delegated, generic: the public contract (spec §4.1). The managed cms.publish_post body is the internal demo.",
+    summary: "Propose an action (agent key). Delegated, generic: the public contract (spec §4.1).",
     credential: "agent",
     scope: "actions:write",
     request: ["ProposeGenericActionRequest", "ProposeActionRequest"],
@@ -1469,7 +1476,7 @@ const DEFS: readonly Def[] = [
     ok: [
       [
         "303",
-        "To `/connectors?connected=<provider>` or `/connectors?error=<code>`",
+        "To `/connections?connected=<provider>` or `/connections?error=<code>`",
         undefined,
         LOCATION("The web's connectors page."),
       ],
@@ -1526,7 +1533,7 @@ const DEFS: readonly Def[] = [
     ok: [
       [
         "303",
-        "To `/connectors?connected=woocommerce` or `/connectors?error=<code>`",
+        "To `/connections?connected=woocommerce` or `/connections?error=<code>`",
         undefined,
         LOCATION("The web's connectors page."),
       ],
@@ -2058,6 +2065,28 @@ const DEFS: readonly Def[] = [
       "503":
         "service_unavailable (retryable), with `Cache-Control: no-store` and a constant `Retry-After` (this deployment has no list of anchor addresses, or its list was refused at start: no list is guessed or trimmed)",
     },
+  },
+  {
+    method: "get",
+    path: "/openapi.json",
+    id: "getOpenApi",
+    status: "implemented",
+    summary:
+      "The public projection of this document: the operations that are live and meant for agents (spec §6.6h)",
+    credential: "none",
+    ok: [
+      [
+        "200",
+        "This document without its `planned` and `internal` operations, its dashboard routes and the components only they used",
+        "PublicOpenApiDocument",
+        {
+          "Cache-Control": {
+            description: "`public, max-age=300` (spec §6.6h).",
+            schema: { type: "string", const: "public, max-age=300" },
+          },
+        },
+      ],
+    ],
   },
 ];
 
