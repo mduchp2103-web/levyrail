@@ -15,7 +15,10 @@
     methods;
   - **C1:** the tables, their RLS and the database functions (§3.9), and the worker's read (§3.4);
   - **C2:** the routes (C3 writes their spec and contract);
-  - **C13:** the signer for the new schema, the verifiers' vectors and anchoring;
+  - **C1:** also the signer job for the new schema (`apps/worker/**`);
+  - **C3:** also both offline verifiers, the shared vectors and the leaf form, written into the
+    ADR-023 §2.1 amendment;
+  - **C13:** gates each of these on its signing and anchoring claims, and writes no product code;
   - **C5/C8:** the counter on the dashboard and the receipt page.
 - Builds on:
   - ADR-018 and ADR-018a (signed receipts and their keys);
@@ -200,6 +203,7 @@ The result then comes by webhook (`verify_only.completed`, §3.5) and from
 | `202`  | A new verification whose read has not ended: `state: "reading"`, no verdict yet                                                                                                            |
 | `200`  | A replay of the same key and body. It answers the record's **current** state, as `GET` does, so a replay after a `202` gives the verdict once there is one. This amends api-spec §1.6 here |
 | `400`  | `idempotency_key_missing`, `validation_failed`                                                                                                                                             |
+| `403`  | `insufficient_role` (a role below `approver`), `forbidden_scope` (a key without `verifications:write`)                                                                                     |
 | `404`  | An unknown or foreign `account`                                                                                                                                                            |
 | `409`  | `idempotency_key_mismatch`                                                                                                                                                                 |
 | `422`  | `type_not_verifiable`, `object_required`, `object_mismatch`, `object_not_accepted`, `invalid_since`, `account_mismatch`, `sandbox_not_verifiable`, and the adapter's `invalid_payload`     |
@@ -219,13 +223,13 @@ a **verdict**, written once when the state becomes `done` and never changed afte
 The verdict comes from the judge's result and its code, by this closed table. Any code not listed
 is `UNVERIFIABLE`.
 
-| Verdict        | The judge's result and code                                                                                                                                                                                                                                                                                                                               | Meaning                                                                                                                                 |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `VERIFIED`     | at least one planned read, and every one `pass`                                                                                                                                                                                                                                                                                                           | The object is there as expected, read at the source, and made or changed at or after `since`                                            |
-| `MISMATCH`     | `fail` with `failed` of `title`, `status`, `text`, `properties`, `wrong_parent`, `author`, `amount` or `currency`                                                                                                                                                                                                                                         | The object is there but differs. `failed` names the first failing check (§3.5)                                                          |
-| `NOT_FOUND`    | `unknown` with `item_not_found`, `page_not_found`, `reported_not_in_channel` or `reported_not_in_payment`, on a read that answered                                                                                                                                                                                                                        | The connected read-only account cannot see such an object. It may not exist, or it may not be shared with that account (a Notion `404`) |
-| `PENDING`      | `unknown` with `pending` (a refund still pending) or `not_published` (scheduled), or the port error `provider_unavailable`                                                                                                                                                                                                                                | Not decided yet (below)                                                                                                                 |
-| `UNVERIFIABLE` | `fail` with `object_older_than_token`; `unknown` with `same_second_as_token`, `ambiguous`, `read_truncated`, `list_truncated`, `reported_missing`, `malformed`, `invalid_plan`, `account_mismatch`, `scope_missing` or `no_unpublish_event`; the port errors `no_credential`, `read_failed`, `credential_can_write`, and `item_not_found` as a port error | Levyrail cannot say. It is never shown as a pass                                                                                        |
+| Verdict        | The judge's result and code                                                                                                                                                                                                                                                                                                                                                      | Meaning                                                                                                                                 |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `VERIFIED`     | at least one planned read, and every one `pass`                                                                                                                                                                                                                                                                                                                                  | The object is there as expected, read at the source, and made or changed at or after `since`                                            |
+| `MISMATCH`     | `fail` with `failed` of `title`, `status`, `text`, `properties`, `wrong_parent`, `author`, `amount` or `currency`                                                                                                                                                                                                                                                                | The object is there but differs. `failed` names the first failing check (§3.5)                                                          |
+| `NOT_FOUND`    | `unknown` with `item_not_found`, `page_not_found`, `reported_not_in_channel` or `reported_not_in_payment`, on a read that answered                                                                                                                                                                                                                                               | The connected read-only account cannot see such an object. It may not exist, or it may not be shared with that account (a Notion `404`) |
+| `PENDING`      | `unknown` with `pending` (a refund still pending) or `not_published` (scheduled), or the port error `provider_unavailable`                                                                                                                                                                                                                                                       | Not decided yet (below)                                                                                                                 |
+| `UNVERIFIABLE` | `fail` with `object_older_than_token`; `unknown` with `same_second_as_token`, `ambiguous`, `read_truncated`, `list_truncated`, `reported_missing`, `malformed`, `invalid_plan`, `account_mismatch`, `scope_missing` or `no_unpublish_event`; the port errors `no_credential`, `read_failed`, `credential_can_write`, and `item_not_found` as a port error; `payload_gone` (§3.5) | Levyrail cannot say. It is never shown as a pass                                                                                        |
 
 - **The age check.** `object_older_than_token` is a `fail` in every judge. Here it is
   `UNVERIFIABLE`, not `MISMATCH`: the object exists, but this call cannot show it was made by the
@@ -343,9 +347,9 @@ Its keys are exactly these:
 | `verification_id` | The record's UUID                                                                                                             |
 | `type`            | The type, as ADR-018 §2's `type`                                                                                              |
 | `provider`        | The connector provider label                                                                                                  |
-| `object_sha256`   | The sha256 of `<provider>:<object_id>`; the id itself is the provider's string and stays out                                  |
+| `object_sha256`   | The sha256 of `<provider>:<object_id>`. It binds the object; it does not hide it (below)                                      |
 | `since`           | The caller's `since`, RFC 3339 with three fraction digits, `Z`                                                                |
-| `since_by`        | `"caller"`, always: the receipt never presents `since` as Levyrail's                                                          |
+| `since_by`        | `"caller"`, a fixed marker: it carries no choice, it says in the payload whose `since` it is                                  |
 | `expected_sha256` | As §3.5                                                                                                                       |
 | `verdict`         | One of the five verdicts                                                                                                      |
 | `code`            | The judge's code that decided, or `null` for `VERIFIED`                                                                       |
@@ -363,6 +367,18 @@ What is never in it:
   Levyrail authorised and ran nothing;
 - **no signing time:** as ADR-018 §2, a re-signature gives the same bytes.
 
+**What the hashes do and do not hide.** `object_sha256` and `external_sha256` are plain sha256.
+They bind the receipt to one object and one set of caller ids. They do not hide them: a short id
+(`wordpress:123`) can be found again by trying ids, and two orgs that check the same object get
+the same `object_sha256`. Only `expected_sha256` is keyed (§3.5). §9 point 5 is to be weighed with
+this in mind.
+
+**The JWS header.** `{"alg":"EdDSA","kid":…,"typ":"levyrail-verification+jws"}`. A verifier of
+action receipts refuses it at the header step (`malformed`) before reading any payload, and a
+verifier of verifications refuses an action receipt's header the same way. The SDKs give
+verifications their own entry point (`verifyVerificationReceipt` / `verify_verification_receipt`),
+never one call that takes both kinds. The shared vectors hold both cross-kind cases.
+
 **The builder.** It is a new source of ADR-018a §2.5, `verification_sign_input(verification_id)`
 (C1), the only builder of this schema. It is an allowlist copy, as `receipt_sign_input` is.
 
@@ -373,11 +389,14 @@ verdict never changes.
 **The verifiers.** Both offline verifiers (TS, Python) accept the new schema with exactly its keys
 and compare `verification_id` where they now compare `action_id`. A verifier that knows only v1 and
 v2 answers **`malformed`** (ADR-018 §6: the schema is unknown), never `valid`. The shared vectors
-gain the new schema (C13 with C3).
+gain the new schema (C3; C13 gates them).
 
 **Anchoring (ADR-023 §2.1, amended).** A leaf is either a `receipt_signatures` row or a
-`verification_signatures` row. The leaf's bytes add one domain byte, so the two kinds can never
-collide. C13 writes the exact leaf form.
+`verification_signatures` row. A verification's leaf is exactly the ADR-023 §2.1 form,
+`SHA-256(0x00 ‖ salt ‖ jws_ascii)`, with no extra byte, and receipt leaves and their proofs are
+unchanged. Its salt is a fresh 32-byte CSPRNG value per signature, kept in the verification's own
+leaf row and never in the batch row. The two kinds cannot collide: the JWS signs `schema` and its
+header's `typ` differs. C3 writes this into the ADR-023 amendment; C13 gates it.
 
 **The page.** A verification is private to its org, and the owner sees it at `<app>/v/<id>`. A
 public page needs the same act of publishing as an action's (spec §6.6). It is out of scope here and
@@ -388,17 +407,17 @@ within seconds of `done`, and `GET` then carries the JWS. Lite does not wait for
 
 ### 3.7 The full tier
 
-| Part                                     | In full                                                                                                                                                                                                                                                                          | Owner                               |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| 2. A second source                       | One more read per type where one exists: the public URL answers `200` and its content hash matches (WordPress, Webflow, Shopify), a Stripe event, a mail in Sent. Each type's spec lists its second read; a type without one says `second_source: none`, never a pass by default | C3 (spec per type), C1 (reads)      |
-| 3. A snapshot at check time              | Opt-in per org: the read's object is stored with the evidence. The hash is always stored                                                                                                                                                                                         | C1                                  |
-| 4. Duplicates                            | §3.4 in both tiers. A duplicate at the provider (two refunds of one order) is that type's own check, where its read already lists them                                                                                                                                           | C3, C1                              |
-| 7. Anchoring and eIDAS                   | The day's root, as §3.6. "Fast anchor" and the eIDAS RFC 3161 timestamp are must-have 4                                                                                                                                                                                          | C13                                 |
-| 8. Re-checks at 7 and 30 days            | A new linked verification each time (`rechecks_of`), with the first one's `expected_sha256` and `since`. A verdict different from the first one's sets `drifted: true` in its webhook body. Must-have 5 sets the rest                                                            | C1 (scheduler), C3 (spec)           |
-| 9. JSON, a proof page with QR, and a PDF | JSON is the answer. The page is §3.6 once publishing exists, with the ADR-031 QR. The PDF is must-have 7's evidence pack                                                                                                                                                         | C3 (JSON), C5/C8 (page), C13 (pack) |
-| 10. Seconds, or async                    | §3.2                                                                                                                                                                                                                                                                             | C3                                  |
-| `PENDING` re-reads                       | §3.3. Each read is recorded before it is made, and no read is ever a write                                                                                                                                                                                                       | C1                                  |
-| A per-field diff                         | Needs judges and ports to return each compared field's keyed hash: a change to every adapter, in its own ADR                                                                                                                                                                     | C3                                  |
+| Part                                     | In full                                                                                                                                                                                                                                                                          | Owner                                               |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| 2. A second source                       | One more read per type where one exists: the public URL answers `200` and its content hash matches (WordPress, Webflow, Shopify), a Stripe event, a mail in Sent. Each type's spec lists its second read; a type without one says `second_source: none`, never a pass by default | C3 (spec per type), C1 (reads)                      |
+| 3. A snapshot at check time              | Opt-in per org: the read's object is stored with the evidence. The hash is always stored                                                                                                                                                                                         | C1                                                  |
+| 4. Duplicates                            | §3.4 in both tiers. A duplicate at the provider (two refunds of one order) is that type's own check, where its read already lists them                                                                                                                                           | C3, C1                                              |
+| 7. Anchoring and eIDAS                   | The day's root, as §3.6. "Fast anchor" and the eIDAS RFC 3161 timestamp are must-have 4                                                                                                                                                                                          | C13                                                 |
+| 8. Re-checks at 7 and 30 days            | A new linked verification each time (`rechecks_of`), with the first one's `expected_sha256` and `since`. A verdict different from the first one's sets `drifted: true` in its webhook body. Must-have 5 sets the rest                                                            | C1 (scheduler), C3 (spec)                           |
+| 9. JSON, a proof page with QR, and a PDF | JSON is the answer. The page is §3.6 once publishing exists, with the ADR-031 QR. The PDF is must-have 7's evidence pack                                                                                                                                                         | C3 (JSON), C5/C8 (page), must-have 7's owner (pack) |
+| 10. Seconds, or async                    | §3.2                                                                                                                                                                                                                                                                             | C3                                                  |
+| `PENDING` re-reads                       | §3.3. Each read is recorded before it is made, and no read is ever a write                                                                                                                                                                                                       | C1                                                  |
+| A per-field diff                         | Needs judges and ports to return each compared field's keyed hash: a change to every adapter, in its own ADR                                                                                                                                                                     | C3                                                  |
 
 ### 3.8 The counter and the quota
 
@@ -515,7 +534,8 @@ Every source calls the same route and sets `external.source`:
 3. **C1:** the migration (§3.9, the `event_types` CHECK included), then the db functions.
 4. **C1:** the port's union, the worker's read and the synthetic plan (§3.4).
 5. **C2:** the routes.
-6. **C13 with C3:** the builder, the signer job, both verifiers and the shared vectors.
+6. **C1:** the builder and the signer job. **C3:** both verifiers and the shared vectors. C13 gates
+   both.
 7. **C3:** SDK `verify()`, MCP `verify`, the n8n operation; then the framework wrappers' spec.
 8. **C5/C8:** the counter and the owner's page.
 9. **Full:** second sources per type, re-checks, the snapshot opt-in and `PENDING` re-reads, each
@@ -540,4 +560,5 @@ Lite (steps 1–7) is due by 12/1 (7887667318). Full follows in the same window 
    written.
 4. **The free tier's daily number of verifications** (§3.8).
 5. **A public page for a verification:** publishing as for an action (proposed, a later PR), or
-   never public.
+   never public. A published page shows `object_sha256`, which a short object id can be recovered
+   from (§3.6).
