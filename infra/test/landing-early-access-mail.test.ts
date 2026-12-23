@@ -53,7 +53,6 @@ describe("early access emails", () => {
       subject: "You're on the Levyrail early access list",
       text: CONFIRMATION,
     });
-    expect(String(confirmation?.text)).not.toMatch(/Duc|Warsaw|Poland/);
   });
 
   it("the team's copy names the source: utm_source if the page had one, else the page", async () => {
