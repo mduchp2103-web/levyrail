@@ -1,3 +1,4 @@
+import type { RuntimeEnv } from "@levyrail/contracts";
 import { MIGRATIONS_FOLDER, latestWorkerHeartbeat, schemaHas, schemaVersion } from "@levyrail/db";
 import type { Db } from "@levyrail/db";
 import { sql } from "drizzle-orm";
@@ -34,11 +35,11 @@ export interface ReadyDeps {
   readonly readyCacheMs?: number;
   /**
    * The environment this process runs as (`LEVYRAIL_ENV`, already checked at start-up): sent as the
-   * `Levyrail-Env` header of every answer, so that an operator can see from outside which one is
+   * `Levyrail-Env` header of every answer of this route, so that an operator can see from outside which one is
    * running (`curl -sI <api>/ready`). One of three fixed words, never a variable's value; absent in
    * a test app that does not name it.
    */
-  readonly runtimeEnv?: "development" | "staging" | "production";
+  readonly runtimeEnv?: RuntimeEnv;
 }
 
 type Outcome =
