@@ -235,8 +235,8 @@ class Run:
         """For an adapter (ADR-033 §2.3): send the adapter's own ``external.source`` instead of the
         default ``sdk_python``. A source chosen on the factory is kept, and so is any source once a
         call has been recorded, so one run never reports two."""
-        if not isinstance(source, str) or not source:
-            raise ValueError("source must be a non-empty string")
+        if source not in text.SOURCES:  # a typo fails here, not as a 400 on the first call
+            raise ValueError(f"source must be one of {', '.join(text.SOURCES)}")
         with self._lock:
             if self._source == DEFAULT_SOURCE and not self.calls:
                 self._source = source

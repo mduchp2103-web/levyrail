@@ -17,9 +17,12 @@ const hasUsage = <T extends Partial<ReceiptCounterApi>>(api: T): api is T & Rece
 export function Overview({
   api,
   now = () => new Date(),
+  who,
 }: {
   api: OverviewStatsApi & OnboardingApi & Partial<ReceiptCounterApi>;
   now?: () => Date;
+  /** `org:user` of the signed-in person: lets them dismiss a recommendation (OverviewSetup). */
+  who?: string;
 }) {
   return (
     <div className="overview">
@@ -47,7 +50,7 @@ export function Overview({
       </div>
       {/* Last, as spec v1 lists it: it appears only once its read answers, so nothing below it
           can move when it does (C12, Lighthouse CLS on #1718). */}
-      <OverviewSetup api={api} />
+      <OverviewSetup api={api} {...(who !== undefined ? { who } : {})} />
     </div>
   );
 }

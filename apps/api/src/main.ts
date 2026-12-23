@@ -481,6 +481,7 @@ async function startApi(
   const app = createApp({
     db,
     apiKey: apiKeyOptions(runtimeEnv, config.apiKeyPepper),
+    runtimeEnv,
     costCurrency: config.costCurrency,
     timeoutMs: config.requestTimeoutMs,
     killSwitchWaitMs: config.killSwitchWaitMs,
