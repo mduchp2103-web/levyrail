@@ -803,8 +803,7 @@ const DEFS: readonly Def[] = [
     path: "/v1/actions",
     id: "proposeAction",
     status: "implemented",
-    summary:
-      "Propose an action (agent key). Delegated, generic: the public contract (spec §4.1). The managed cms.publish_post body is the internal demo.",
+    summary: "Propose an action (agent key). Delegated, generic: the public contract (spec §4.1).",
     credential: "agent",
     scope: "actions:write",
     request: ["ProposeGenericActionRequest", "ProposeActionRequest"],

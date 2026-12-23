@@ -62,6 +62,10 @@ export function publicOpenApi(doc: Json): Json {
     if (!isObject(node)) return node;
     const r = refOf(node);
     if (r !== undefined) {
+      // An `internal` component is only ever dropped as a branch of a oneOf/anyOf; anywhere else the
+      // projection would leave a reference that points at nothing, so it refuses to build.
+      if (isInternalRef(node))
+        throw new Error(`public OpenAPI: ${node.$ref as string} is internal`);
       const set = reached.get(r.kind) ?? new Set<string>();
       reached.set(r.kind, set);
       if (!set.has(r.name)) {

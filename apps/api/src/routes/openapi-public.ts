@@ -14,6 +14,9 @@ const PUBLIC_CACHE = { "Cache-Control": "public, max-age=300" } as const;
 export const PUBLIC_OPENAPI_PATH = "/openapi.json";
 
 export function registerPublicOpenApiRoute(app: Hono<Env>): void {
-  const body = publicOpenApi(buildOpenApi());
-  app.get(PUBLIC_OPENAPI_PATH, (c) => c.json(body, 200, PUBLIC_CACHE));
+  // Serialised once: the document is the same for every caller, so it is not rebuilt per request.
+  const body = JSON.stringify(publicOpenApi(buildOpenApi()));
+  app.get(PUBLIC_OPENAPI_PATH, (c) =>
+    c.body(body, 200, { ...PUBLIC_CACHE, "Content-Type": "application/json" }),
+  );
 }

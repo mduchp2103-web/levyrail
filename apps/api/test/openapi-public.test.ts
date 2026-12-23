@@ -36,7 +36,7 @@ const doc: Json = {
     "/soon": { get: op("planned") },
     "/inner": { get: op("internal") },
     "/choice": {
-      parameters: [{ name: "x", in: "query", schema: { type: "string" } }],
+      parameters: [{ $ref: "#/components/parameters/X" }],
       get: {
         "x-levyrail-status": "implemented",
         security: [],
@@ -58,12 +58,22 @@ const doc: Json = {
     },
   },
   components: {
+    parameters: {
+      X: { name: "x", in: "query", schema: { type: "string" } },
+      UnusedP: { name: "u", in: "query", schema: { type: "string" } },
+    },
     securitySchemes: {
       apiKey: { type: "http", scheme: "bearer" },
       sessionCookie: { type: "apiKey", in: "cookie", name: "s" },
     },
     schemas: {
-      A: { type: "object", properties: { b: { $ref: "#/components/schemas/B" } } },
+      A: {
+        type: "object",
+        properties: {
+          b: { $ref: "#/components/schemas/B" },
+          c: { anyOf: [{ $ref: "#/components/schemas/Inner" }, { type: "null" }] },
+        },
+      },
       B: { type: "string" },
       OnlyDashboard: { type: "object" },
       Inner: { type: "object", "x-levyrail-status": "internal" },
@@ -105,8 +115,21 @@ describe("publicOpenApi (agent discovery §4.2)", () => {
   it("keeps only the security schemes a kept operation names, and a path-level parameter", () => {
     expect(Object.keys(out.components.securitySchemes)).toEqual(["apiKey"]);
     expect((out.paths["/choice"] as Json).parameters).toEqual([
-      { name: "x", in: "query", schema: { type: "string" } },
+      { $ref: "#/components/parameters/X" },
     ]);
+    // a reached component of another kind is kept, and an unreached one is not
+    expect(Object.keys((out.components as Json).parameters as Json)).toEqual(["X"]);
+  });
+
+  it("an anyOf branch that is internal goes too, inside a reached component", () => {
+    const a = out.components.schemas.A as { properties: { c: { anyOf: Json[] } } };
+    expect(a.properties.c.anyOf).toEqual([{ type: "null" }]);
+  });
+
+  it("refuses to build when an internal component is referenced outside a oneOf or anyOf", () => {
+    const bad = JSON.parse(JSON.stringify(doc)) as { components: { schemas: Json } };
+    bad.components.schemas.B = { type: "array", items: { $ref: "#/components/schemas/Inner" } };
+    expect(() => publicOpenApi(bad)).toThrow(/internal/);
   });
 
   it("copies: the document it is given is not changed", () => {
@@ -152,6 +175,12 @@ describe("the public projection of the real document", () => {
     expect(pub.paths["/v1/actions"]).toBeDefined();
     expect(pub.paths["/.well-known/levyrail-receipt-keys.json"]).toBeDefined();
     expect(pub.paths["/openapi.json"]).toBeDefined();
+  });
+
+  it("no kept summary or description names the internal demo or an internal body", () => {
+    const text = JSON.stringify(pub.paths).toLowerCase();
+    expect(text).not.toContain("internal demo");
+    expect(text).not.toContain("managed cms.publish_post");
   });
 
   it("every reference resolves inside the projection", () => {

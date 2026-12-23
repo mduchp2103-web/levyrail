@@ -42,6 +42,8 @@ route on `main` yet stays `planned`. `planned` →
 SDKs, the MCP server and the templates are generated from the **public projection** of the
 OpenAPI document: operations marked `x-levyrail-audience: dashboard`, operations and request
 variants marked `internal` are removed first. The dashboard may still call them.
+`GET /openapi.json` (§6.6h) is a narrower projection of the same document: it also removes
+`planned` operations, so it lists only what is live.
 
 Names, paths and fields of `planned` endpoints are **proposals by C3** until the ADR or spec that
 owns them is merged. Where this file and such an ADR differ, the ADR wins and this file is fixed in
@@ -3009,7 +3011,9 @@ document of the deployed commit (§0): the same document as `apps/api/openapi.js
 
 "Live" therefore means implemented in the document built from the commit that is deployed. The
 document is built once when the process starts and is the same for every caller. The route reads
-no table and sets no cookie; the per-IP limiter of `GET /public/*` applies (`429 rate_limited`).
+no table and sets no cookie; the per-IP limiter of `GET /public/*` applies (`429 rate_limited`), and a
+database login that has not been checked yet, or a limiter that cannot count, answers `503
+service_unavailable` with `Retry-After: 5`.
 The projection is one function (`apps/api/src/openapi-public.ts`), which the generator of
 `llms-full.txt` shares, so the two cannot disagree.
 
