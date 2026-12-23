@@ -139,7 +139,8 @@ def test_the_earlier_attempt_stays_on_the_handle_and_the_latest_decides() -> Non
     c = call(run)
     run.gate()
     run.gate()
-    assert [o.state for o in c.history] == ["NOT_FOUND"] and c.outcome.state == "VERIFIED"
+    assert [o.state for o in c.history] == ["NOT_FOUND"]
+    assert c.outcome is not None and c.outcome.state == "VERIFIED"
     assert c.attempt == 2
 
 
