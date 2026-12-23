@@ -100,11 +100,15 @@ describe("the connect exchange against the documented answers (ADR-011 §2.5)", 
   });
 
   it("the refusal carries a closed reason and no value of the answer", async () => {
-    const e = await exchange("notion", { ...documented(REFRESH), expires_in: 3600 }).catch(
-      (x: unknown) => x as Error & { reason: string },
-    );
-    expect(e.reason).toMatch(/^[a-z_]+$/);
-    expect(String(e.message) + String(e.reason)).not.toContain(TOKEN);
-    expect(String(e.message) + String(e.reason)).not.toContain(REFRESH);
+    let caught: unknown;
+    try {
+      await exchange("notion", { ...documented(REFRESH), expires_in: 3600 });
+    } catch (e) {
+      caught = e;
+    }
+    const { reason, message } = caught as { reason: string; message: string };
+    expect(reason).toMatch(/^[a-z_]+$/);
+    expect(message + reason).not.toContain(TOKEN);
+    expect(message + reason).not.toContain(REFRESH);
   });
 });
