@@ -11,7 +11,7 @@ pnpm install --frozen-lockfile
 pnpm exec vitest run examples/
 ```
 
-**No CI job runs these tests.** Run them by hand before you change an example, and say so in the pull request.
+**No CI job runs these tests, the Python ones below included.** Run them by hand before you change an example, and say so in the pull request. Right now one case in `examples/examples.test.js` is red on `main` (the list of MCP tools it expects is out of date); a fix is pending.
 
 To try an example yourself against the mock, start it as "Try it first on the contract mock" in [the quickstart](../docs/integrations/quickstart.md) says, and set `LEVYRAIL_BASE_URL` to the address it prints.
 
