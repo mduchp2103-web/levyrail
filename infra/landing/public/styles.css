@@ -337,6 +337,19 @@ h3 {
   color: var(--muted);
   margin-top: 16px !important;
 }
+.guard .card {
+  display: flex;
+  flex-direction: column;
+}
+.guard .card-link {
+  margin-top: auto;
+  padding-top: 14px;
+}
+.guard .card-link a {
+  display: inline-block;
+  min-height: 24px;
+  padding-block: 2px;
+}
 
 /* Steps */
 .steps {
