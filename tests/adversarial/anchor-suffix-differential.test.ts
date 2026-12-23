@@ -6,7 +6,8 @@
 // language and fails in the other (and a missed refusal is an anchor that is not exactly the record).
 //
 // The Python side runs through `python3` on the module file alone (standard library only, as the
-// module says); the file is skipped where there is no `python3`.
+// module says); the comparison is skipped where there is no `python3`, except in CI (`CI` set), where a missing
+// `python3` is a failure of its own, so the comparison cannot go quiet.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -140,6 +141,12 @@ function mutations(): string[] {
 }
 
 const suite = hasPython ? describe : describe.skip;
+
+describe("the Python side of the comparison", () => {
+  it("is present wherever CI runs (a skipped comparison is not a pass)", () => {
+    if (process.env["CI"] !== undefined && process.env["CI"] !== "") expect(hasPython).toBe(true);
+  });
+});
 
 suite("the ERC-8021 suffix rule: TypeScript and Python never disagree (ADR-035 §5)", () => {
   const tails = mutations();
