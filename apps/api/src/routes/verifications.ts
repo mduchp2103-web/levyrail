@@ -20,6 +20,8 @@ import {
   users,
   verificationOf,
   withOrg,
+  connectorAccountFor,
+  type ConnectorProvider,
 } from "@levyrail/db";
 import { AdapterPayloadError } from "@levyrail/actions-core";
 import { and, eq } from "drizzle-orm";
@@ -208,10 +210,21 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
       )
         return fail(c, "invalid_since");
 
-      let created: { verificationId: string; replayed: boolean };
+      let created: { verificationId: string; replayed: boolean } | "unknown_account";
       try {
-        created = await withOrg(deps.db, orgId, (tx) =>
-          createVerification(tx, {
+        created = await withOrg(deps.db, orgId, async (tx) => {
+          // The credential's account: the org's live one for the provider, never another org's
+          // (RLS) and never picked by the worker. A named `account` must be that one, else 404 as
+          // for an unknown or foreign one (ADR-032 §3.2). None live: stored as null, and the read
+          // ends `no_credential` (C1, 8006596640).
+          const account = await connectorAccountFor(
+            tx,
+            orgId,
+            verifiable.provider as ConnectorProvider,
+            null,
+          );
+          if (body.account !== undefined && account?.id !== body.account) return "unknown_account";
+          return createVerification(tx, {
             id: uuidv7(),
             orgId,
             agentId: key.agentId ?? null,
@@ -219,7 +232,7 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
             userId: key.userId ?? null,
             type: body.type,
             provider: verifiable.provider,
-            accountId: body.account ?? null,
+            accountId: account?.id ?? null,
             objectId,
             since,
             tier: body.tier,
@@ -229,8 +242,8 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
             requestSha256: requestSha256(hashKey, orgId, body),
             expectedSha256: expectedSha256(hashKey, orgId, body.expected),
             payload,
-          }),
-        );
+          });
+        });
       } catch (e) {
         if (e instanceof VerificationRefused) return refusal(c, e.refusal);
         if (e instanceof VerificationDbError) {
@@ -239,14 +252,16 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
         }
         throw e;
       }
+      if (created === "unknown_account") return fail(c, "not_found");
+      const made = created;
 
       const read = () =>
         withOrg(deps.db, orgId, (tx) =>
-          verificationOf(tx, created.verificationId, { agentId: key.agentId ?? null }),
+          verificationOf(tx, made.verificationId, { agentId: key.agentId ?? null }),
         );
       let row = await read();
       // `sync` waits for the worker's read, up to the limit; the answer is never a guess (§3.2).
-      if (!created.replayed && body.wait === "sync") {
+      if (!made.replayed && body.wait === "sync") {
         const until = Date.now() + syncWaitMs;
         while (row !== null && row.state !== "done" && Date.now() < until) {
           await sleep(pollMs);
@@ -255,7 +270,7 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
       }
       if (row === null) throw new Error("verification not found after create");
       const answer = verificationBody(row);
-      const status = created.replayed ? 200 : row.state === "done" ? 201 : 202;
+      const status = made.replayed ? 200 : row.state === "done" ? 201 : 202;
       return c.json(answer, status, {
         "Cache-Control": "no-store",
         ...(status === 201 ? { Location: `/v1/verifications/${row.id}` } : {}),

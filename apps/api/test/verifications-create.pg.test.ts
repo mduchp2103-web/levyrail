@@ -13,6 +13,7 @@ import {
   claimVerificationJobs,
   createApiKey,
   recordVerificationRead,
+  revokeConnectorAccount,
 } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -231,6 +232,37 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
       expect(await problem(r)).toEqual({ status: 400, code: "validation_failed" });
     }
     expect([await stored(a), await stored(b)]).toEqual([0, 0]);
+  });
+
+  it("the credential's account is the org's live one for the type's provider, never picked by the worker", async () => {
+    const [a, b] = await w.pair();
+    const key = await agentKey(a);
+    const accountOf = async (o: Org) =>
+      (
+        await queryRows<{ account_id: string | null }>(
+          pgx.admin,
+          sql`select account_id from verifications where org_id = ${o.org}::uuid order by created_at desc limit 1`,
+        )
+      )[0]?.account_id;
+    // none named: the org's own Notion account, never B's
+    expect((await post(app, key, body(a, { account: undefined }))).status).toBe(202);
+    expect(await accountOf(a)).toBe(a.notion);
+    // named: the org's account of another provider is not the type's account: a 404, nothing stored
+    expect(await problem(await post(app, key, body(a, { account: a.slack })))).toEqual({
+      status: 404,
+      code: "not_found",
+    });
+    expect(await stored(a)).toBe(1);
+    // revoked (reconnect pending): nothing named stores no account, and the named one is a 404
+    await revokeConnectorAccount(pgx.app, a.org, { userId: a.user, accountId: a.notion });
+    expect((await post(app, key, body(a, { account: undefined, expected: { parent: { page_id: PAGE }, title: "after revoke" } }))).status).toBe(202); // prettier-ignore
+    expect(await accountOf(a)).toBeNull();
+    expect(await problem(await post(app, key, body(a, { account: a.notion })))).toEqual({
+      status: 404,
+      code: "not_found",
+    });
+    // B's data is untouched by A's calls
+    expect(await stored(b)).toBe(0);
   });
 
   it("refuses before storing: key, scope, sandbox, type, payload, object rule, account and since", async () => {
