@@ -1,16 +1,24 @@
 # ADR-032 — Verify only: one call, a signed verdict on an action Levyrail did not run
 
-- Status: **Proposed** on 23/12/2026; needs maintainer approval. §8 lists the decisions that need
-  the maintainer. Pre-debut must-have 1 (levyrail-ops #4, 7886360251) and decision A of 20/12
-  (7887667318).
+- Status: **Proposed** on 23/12/2026; needs maintainer approval. §9 lists the points that need a
+  maintainer decision. This is pre-debut must-have 1 (levyrail-ops #4, 7886360251) and decision A
+  of 20/12 (7887667318).
 - Date: 2026-12-23
-- Ticket: pre-Product-Hunt item 1, the verify-only API · hard rules 1, 2, 3, 6, 7, 8 and 16
-- Owner of what follows: the spec, the contract, the OpenAPI, the SDK, MCP and n8n methods are C3's;
-  the table, its RLS and the database functions are C1's; the route is C2's (C3 writes its spec and
-  contract); the worker's read is C1's; the signer, the receipt standard's new schema and anchoring
-  are C13's (ADR-018, ADR-023); the dashboard counter is C5/C8's.
-- Builds on: ADR-018 (signed receipts), ADR-018a (keys), ADR-023 (anchoring), ADR-028 (outbound
-  webhooks), F1 §4a (the connector read, its evidence and its key), ADR-020 §3.2 (reads by id).
+- Ticket: pre-Product-Hunt item 1, the verify-only API · hard rules 1, 2, 3, 5, 6, 7, 8 and 16
+- Amends, once accepted (§7): ADR-018 §2 and §6 (a second payload schema), ADR-018a §2.5 (its
+  builder), ADR-023 §2.1 (a second leaf source), ADR-028 §2.2 and §2.3 (one new event type) and
+  api-spec §1.6 (a replay after `202`) and §6.5 (`verifications` in `GET /v1/usage`).
+- Owner of what follows:
+  - **C3:** the spec, the contract, the OpenAPI, the verdict table, and the SDK, MCP and n8n
+    methods;
+  - **C1:** the tables, their RLS and the database functions (§3.9), and the worker's read (§3.4);
+  - **C2:** the routes (C3 writes their spec and contract);
+  - **C13:** the signer for the new schema, the verifiers' vectors and anchoring;
+  - **C5/C8:** the counter on the dashboard and the receipt page.
+- Builds on:
+  - ADR-018 and ADR-018a (signed receipts and their keys);
+  - ADR-023 (anchoring) and ADR-028 (outbound webhooks);
+  - F1 §4a (the connector read, its evidence and its key) and ADR-020 §3.2 (reads by id).
 
 ## 1. What exists today (asked in 7886360251 item 1)
 
@@ -20,276 +28,483 @@ Nothing does this. Every verification today starts from a **proposal**:
   runs it (managed) or issues an execution token (delegated).
 - In delegated mode the agent acts and reports with `POST /v1/actions/{id}/result`. The worker then
   reads the source with a read-only credential, and the receipt is signed.
-- The read proves "made for this action" by time: the object's own time must be **after the
-  execution token** (F1 §4a.1). Without a token there is no such bound.
+- The read proves "made for this action" by time: the object's own time must be after the
+  execution token (F1 §4a.1). With no token there is no such bound.
 - **Every source starts from a proposal:** the MCP tools (`propose_action`, `report_result`), the
   n8n node, both SDKs and x402 (§4.14). None verifies an action that Levyrail never saw.
 
-What can be reused as it is:
+**Reused unchanged:**
 
-- every verifier adapter's `verification_plan` and judge in `packages/connectors-verified`, and the
-  worker's reads through the `ConnectorPort`;
+- each adapter's `prepare` (to validate `expected`) and its judge;
 - the read-only connector accounts and their `credential_ref`;
-- the signer, the keys and the offline verifiers (ADR-018, ADR-018a);
-- the daily Merkle root (ADR-023);
-- outbound webhooks (ADR-028).
+- the signing keys (ADR-018a) and the canonicalizer;
+- the outbound webhook sender (ADR-028 §2.5).
+
+**Reused with a change:** each of these is keyed by `action_id` today, and §3 says what replaces
+it.
+
+- **The plan:** `verification_plan(snapshot)` takes an action snapshot (§3.4).
+- **The port:** every `ConnectorReadRequest` carries `action_id`, and the worker builds the read
+  context and credential from the action's token and report (`actionFacts` in
+  `apps/worker/src/verify/connector-read.ts`) (§3.4).
+- **The signer:** `receipt_sign_input` and `receipt_signatures` (ADR-018a) (§3.6).
+- **The Merkle leaves:** each leaf is a `receipt_signatures` row (ADR-023 §2.1) (§3.6).
+- **The offline verifiers:** they check `action_id` against the receipt (ADR-018 §6 step 2)
+  (§3.6).
 
 ## 2. Context
 
-The maintainer's decision A (7887667318): "one call, full proof" is the core per-call product. An
+The maintainer's decision A (7887667318) makes "one call, full proof" the core per-call product. An
 agent acts with its own tools, then asks Levyrail "is it really there?". Levyrail reads the source
 and answers with a signed verdict. No proposal comes first. This is the pay-per-verification entry
-point, and "bring your own control plane": Levyrail adds verification, it does not replace what
-the customer already runs (Agent 365, n8n, LangSmith, OpenTelemetry).
+point, and it lets customers bring their own control plane: Levyrail adds verification and does
+not replace what they already run (Agent 365, n8n, LangSmith, OpenTelemetry).
 
-The ten parts of decision A are delivered in two tiers. **Lite** is parts 1, 5 and 6: the source
-read with a field diff, the verdict, and the signed receipt. **Full** adds parts 2–4 and 7–10. This
-ADR fixes the call, the verdict, what is stored and the receipt for both tiers, and specifies
-lite completely. Each full part is either in this ADR (§3.7) or named with the ADR that owns it.
+The ten parts of decision A come in two tiers:
+
+- **Lite:** parts 1, 5 and 6, the source read, the verdict and the signed receipt. This ADR
+  specifies lite completely.
+- **Full:** adds parts 2–4 and 7–10. Each full part is either specified here (§3.7) or named with
+  the ADR that owns it.
 
 ## 3. Decision
 
 ### 3.1 A verification is its own record, not an action
 
-A verify-only call writes one row of a new table, `verifications` (C1, §6), never an `actions` row.
+A verify-only call writes one row of a new table, `verifications` (§3.9), never an `actions` row.
 
 - **Why not an action.** An action carries a policy decision, an approval, an execution and a cost
   hold, and its receipt says who allowed it (ADR-018 §2). A verification has none of these.
-  Writing it as an action with empty fields would make every action reader handle "no policy, no
-  approval", and the receipt would say less than it seems to. A verification's receipt says
-  exactly one thing: what an independent read found, at what time, against what the caller
-  expected.
-- **What it shares with actions.** The adapter registry and its judges, the connector accounts,
-  the worker's reads, the signer and keys, the Merkle root, the webhooks, the public receipt page,
-  and the org's receipt counter (§3.8).
+  Writing it as an action with empty fields would make every reader of actions handle "no policy,
+  no approval", and the receipt would seem to say more than it does.
+- **What a verification's receipt says.** Exactly one thing: what an independent read found, when,
+  against what the caller expected.
 
 ### 3.2 The call
 
-`POST /v1/verifications`, with an agent key (scope `verifications:write`, new) or a person's key.
-`Idempotency-Key` is required (spec §1.6). The tenant (org, client, agent) comes from the key,
-never from the body (rule 2).
+`POST /v1/verifications` takes two kinds of credential:
+
+- **an agent key** with the new scope `verifications:write`;
+- **a human key or a session** of a user with the role `operator` or above.
+
+A sandbox key gets `422 sandbox_type_unsupported`. ADR-018 §3 signs no sandbox receipt, and a
+verification is nothing without one.
+
+`Idempotency-Key` is required (spec §1.6). A missing key is `400 idempotency_key_missing`. A
+person's key is stored as `user:<user id>:<key>`, as on ADR-020 §2.1. The tenant (org, client,
+agent) comes from the credential, never from the body (rule 2).
 
 ```json
 {
   "type": "notion.create_page",
   "account": "<connector account id, optional>",
   "expected": { "parent": { "kind": "page", "id": "…" }, "title": "Launch notes" },
-  "object": { "id": "<the provider's object id, optional for types that find it>" },
-  "since": "2026-12-23T09:00:00Z",
+  "object": { "id": "<the provider's object id>" },
+  "since": "2026-12-23T09:00:00.000Z",
   "tier": "lite",
-  "mode": "sync",
+  "wait": "sync",
   "external": {
     "source": "n8n",
-    "action_id": "<the caller's own id, ≤ 255>",
-    "trace_id": "<W3C trace-id, 32 hex>"
+    "action_id": "<the caller's own id, 1–255 printable ASCII>",
+    "trace_id": "<W3C trace-id, 32 lower-case hex>"
   }
 }
 ```
 
-- **`type`**: an action type whose adapter has a connector read (F1 §4a). The registry lists which
-  types accept verify-only. An adapter marked `undo_only` is accepted too, because a reverse read
-  is a read. A type with no read (`http.request`) is `422 type_not_verifiable`.
-- **`expected`**: the same payload the type's adapter takes on `POST /v1/actions`, validated by its
-  `prepare`. It is the claimed end state, never a command: Levyrail sends nothing to the provider
-  except reads.
-- **`object.id`**: the provider's id when the agent has it. A type that finds its object by a
-  payload key (a Shopify handle, a WordPress slug) may leave it out. A type that needs it and does
-  not get it is `422 object_required`.
-- **`since`**: the time before which the object must not have been made or changed, in place of
-  the execution token (§3.4). It is required, no more than 7 days back, and not in the future
-  (`422 invalid_since`). The receipt names it as the caller's claim, never as Levyrail's
-  observation.
-- **`account`**: one of the org's connector accounts for the type's provider. The rules are those
-  of `POST /v1/actions` (F1 §5, `account_mismatch`). Another org's account is `404`, the same
-  answer as for none.
-- **`tier`**: `lite` (the default) or `full` (§3.7).
-- **`mode`**: `sync` (the default) waits up to 10 seconds. `async` answers `202` at once. A sync
-  call whose read has not ended in 10 seconds also answers `202`, never a guess. The result then
-  comes by webhook (`verification.completed`, ADR-028 allowlist) and from
-  `GET /v1/verifications/{id}`.
-- **`external`**: ids the caller gives so the receipt can be joined to its own system. They are
-  stored and shown as the caller's (`claimed_by_caller`), are never used to find or authorise
-  anything, and are length- and pattern-checked. `source` is one of `api`, `mcp`, `n8n`, `sdk_ts`,
-  `sdk_python`, `x402`, `langchain`, `openai_agents`, `vercel_ai`, `claude_agent_sdk` or `other`.
-  The client libraries set it themselves (§5).
+**`type`** is an action type that the registry lists as verifiable.
 
-Answers: `201` (a new verification, with its verdict), `200` (a replay of the same key and body),
-`202` (pending), `409 idempotency_key_mismatch`, `422` (the codes above and the adapter's
-`invalid_payload`), `429 rate_limited` / `quota_exceeded`, and `404` for an unknown account.
+- A type is verifiable when its adapter has a connector read and one of these object rules:
+  - **id in the payload:** the object id is already in `expected` (`notion.update_page`'s
+    `page.id`, the reverse types' ids);
+  - **id from the caller:** the caller must give `object.id` (`notion.create_page`,
+    `slack.post_message`);
+  - **found by key:** the object is found by a key in the payload (a Shopify handle, a WordPress
+    slug).
+- The registry records which of these rules each type uses.
+- A type with no read (`http.request`) is `422 type_not_verifiable`.
+- A reverse type (`undo_only`) is `422 type_not_verifiable` in this version. Its pass is an
+  absence, and a verify-only absence proves nothing about who removed the object.
+
+**`expected`** is the payload the type's adapter takes on `POST /v1/actions`, validated by its
+`prepare`.
+
+- **What is used:** only `payload` and `payload_schema` from `prepare`. Its `target` and its
+  estimate are not used.
+- **`expected.account`** must be absent or equal to the top-level `account`
+  (`422 account_mismatch`).
+- **It is not a command:** `expected` is the claimed end state. Levyrail sends the provider nothing
+  but reads.
+
+**`object.id`** depends on the type's object rule:
+
+- **required** for "id from the caller" (`422 object_required` when absent);
+- **refused** for "id in the payload" when it differs from the payload's id
+  (`422 object_mismatch`);
+- **refused** for "found by key" (`422 object_not_accepted`).
+
+It is passed to the judge as `reported_object_id`.
+
+**`since`** stands in for the execution token's time: the object must not have been made or
+changed before it.
+
+- **Format:** RFC 3339 UTC with three fraction digits.
+- **Range:** required; at most 7 days before the server's clock; no more than 60 seconds after it.
+  Anything else is `422 invalid_since`.
+- **Precision:** the judges compare it as they compare the token: by the second, or by the minute
+  where the provider rounds (Notion). The receipt names it as the caller's claim, never as
+  Levyrail's observation.
+
+**`account`** is one of the org's connector accounts for the type's provider, under the rules of
+`POST /v1/actions` (F1 §5). Another org's account answers `404`, the same as one that does not
+exist.
+
+**`tier`** is `lite` (the default) or `full` (§3.7).
+
+**`wait`**:
+
+- **`sync`** (the default) waits up to 10 seconds. A read that has not ended by then answers `202`;
+  the answer is never a guess.
+- **`async`** answers `202` at once.
+
+The result then comes by webhook (`verify_only.completed`, §3.5) and from
+`GET /v1/verifications/{id}`.
+
+**`external`** holds the caller's own ids, so the record can be joined to its own system.
+
+- **Use:** they are stored and shown on the private record as the caller's. They are never used to
+  find or authorise anything.
+- **Not signed:** they are not in the signed payload, which carries `external_sha256` instead
+  (§3.6).
+- **`source`:**
+  - the values are `api`, `mcp`, `n8n`, `sdk_ts`, `sdk_python`, `x402`, `langchain`,
+    `openai_agents`, `vercel_ai`, `claude_agent_sdk` and `other`;
+  - the client libraries set it themselves (§5);
+  - a value outside this list is `400 validation_failed`.
+
+**Answers:**
+
+| Status | When                                                                                                                                                                                       |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `201`  | A new verification with its final verdict and its receipt id; the signature follows within seconds (§3.6)                                                                                  |
+| `202`  | A new verification whose read has not ended: `state: "reading"`, no verdict yet                                                                                                            |
+| `200`  | A replay of the same key and body. It answers the record's **current** state, as `GET` does, so a replay after a `202` gives the verdict once there is one. This amends api-spec §1.6 here |
+| `400`  | `idempotency_key_missing`, `validation_failed`                                                                                                                                             |
+| `404`  | An unknown or foreign `account`                                                                                                                                                            |
+| `409`  | `idempotency_key_mismatch`                                                                                                                                                                 |
+| `422`  | `type_not_verifiable`, `object_required`, `object_mismatch`, `object_not_accepted`, `invalid_since`, `account_mismatch`, `sandbox_type_unsupported`, and the adapter's `invalid_payload`   |
+| `429`  | `rate_limited`, `quota_exceeded` (§3.8)                                                                                                                                                    |
+
+`GET /v1/verifications/{id}` answers under the same rules as `GET /v1/actions/{id}` (spec §1.4):
+
+- an agent key sees its own agent's verifications;
+- a person sees the org's;
+- anything else is `404`.
 
 ### 3.3 The verdict
 
-Each verification ends in one of five verdicts. They map onto the judges' existing results, so no
-judge changes meaning:
+A verification has a **state**: `reading` while a read is due or running, then `done`. It also has
+a **verdict**, written once when the state becomes `done` and never changed after (§3.5).
 
-| Verdict        | From the judge                                                                                                                                  | Meaning                                                                                                 |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `VERIFIED`     | every planned read is `pass`                                                                                                                    | the object is there as expected, read at the source after `since`                                       |
-| `MISMATCH`     | any read is `fail` (`mismatch`), with its `failed` code                                                                                         | the object is there but differs: `diff` lists each field read, as expected and as found (§3.5)          |
-| `NOT_FOUND`    | `unknown` / `item_not_found` (or the type's equivalent), on a read that succeeded                                                               | the source answered and has no such object                                                              |
-| `PENDING`      | `unknown` with a code the adapter marks as transient: `not_published` (scheduled), a provider `429` or `5xx`, `same_second_as_token` on `since` | not decided yet. With `full`, Levyrail reads again by itself (§3.7). With `lite` the caller calls again |
-| `UNVERIFIABLE` | any other `unknown`: no credential, a read error that is not transient, a broken answer, `ambiguous`, `object_older_than_token`                 | Levyrail cannot say. It is never shown as a pass                                                        |
+The verdict comes from the judge's result and its code, by this closed table. Any code not listed
+is `UNVERIFIABLE`.
 
-Rule 6 holds as it does for actions. `VERIFIED` needs stored evidence of a read that passed. A
-missing read, or missing evidence, is never `VERIFIED`. `object_older_than_token` (the object
-predates `since`) is `UNVERIFIABLE`, not `MISMATCH`: the object exists, but this call cannot show it
-was made by the action the caller means.
+| Verdict        | The judge's result and code                                                                                                                                                                                                                                                                                                                               | Meaning                                                                                                                                 |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `VERIFIED`     | every planned read is `pass`                                                                                                                                                                                                                                                                                                                              | The object is there as expected, read at the source, and made or changed at or after `since`                                            |
+| `MISMATCH`     | `fail` with `failed` of `title`, `status`, `text`, `properties`, `wrong_parent`, `author`, `amount` or `currency`                                                                                                                                                                                                                                         | The object is there but differs. `failed` names the first failing check (§3.5)                                                          |
+| `NOT_FOUND`    | `unknown` with `item_not_found`, `page_not_found`, `reported_not_in_channel` or `reported_not_in_payment`, on a read that answered                                                                                                                                                                                                                        | The connected read-only account cannot see such an object. It may not exist, or it may not be shared with that account (a Notion `404`) |
+| `PENDING`      | `unknown` with `pending` (a refund still pending) or `not_published` (scheduled), or the port error `provider_unavailable`                                                                                                                                                                                                                                | Not decided yet (below)                                                                                                                 |
+| `UNVERIFIABLE` | `fail` with `object_older_than_token`; `unknown` with `same_second_as_token`, `ambiguous`, `read_truncated`, `list_truncated`, `reported_missing`, `malformed`, `invalid_plan`, `account_mismatch`, `scope_missing` or `no_unpublish_event`; the port errors `no_credential`, `read_failed`, `credential_can_write`, and `item_not_found` as a port error | Levyrail cannot say. It is never shown as a pass                                                                                        |
 
-### 3.4 "Made for this action" without a token
+- **The age check.** `object_older_than_token` is a `fail` in every judge. Here it is
+  `UNVERIFIABLE`, not `MISMATCH`: the object exists, but this call cannot show it was made by the
+  action the caller means.
+  - **The order of checks.** The judges check in different orders. Shopify checks the age before
+    the title; Notion checks the title first. So an old object with a wrong title is
+    `UNVERIFIABLE` for Shopify and `MISMATCH` for Notion. The receipt names the code that decided,
+    so a reader sees which check came first.
+- **The same second as `since`.** `same_second_as_token` is not transient: `since` and the object's
+  time are both fixed, so reading again gives the same answer. The answer adds
+  `hint: "send an earlier since"`.
+- **`PENDING`:**
+  - in `lite`, `PENDING` is the final verdict of that verification, and it is signed. The caller
+    may send a new verification later;
+  - in `full`, the state stays `reading`. Levyrail reads again after 2, 5 and 15 minutes (§3.7),
+    then writes the verdict of the last read. If that is still `PENDING`, the verdict is
+    `UNVERIFIABLE`.
+- **Rule 6.** `VERIFIED` needs a stored read that passed. A missing read or missing evidence is
+  never `VERIFIED`.
 
-The judges take the token's time from the read's context (`token_issued_at`, port.ts). For a
-verification, the worker passes `since` in that field, and the judge is not changed.
+### 3.4 The read without an action
 
-The proof is therefore weaker than an action's, and the receipt says so in words. "Made after
-<since>, as the caller stated" replaces "made after Levyrail issued the execution token". A caller
-that sets `since` too early gets a weaker proof, never a false one: the object's own time is still
-read at the source.
+The worker reads for a verification through the same `ConnectorPort`, with three differences.
 
-The F1 §4a.3 evidence key `(org, provider, object_id)`, "used once", does **not** apply. Verifying
-the same object twice is normal: it is how a re-check works. A verification's evidence is keyed by
-its own id. A second `VERIFIED` of the same object in the same org within 30 days answers with
-`duplicate_of`, the earlier verification's id (part 4, in lite as well). That is information, not a
-refusal.
+1. **The plan.** It comes from `adapter.verification_plan(s)`, where `s` is a **synthetic
+   snapshot**:
+   `{ schema: ACTION_SNAPSHOT_SCHEMA, action_type: type, payload: <prepare's payload>, payload_schema }`.
+   It is built in memory and never stored or signed. No adapter changes.
+2. **The read request.** It carries `verification_id` in place of `action_id`. The two are
+   exclusive, and the port's type becomes a union. The worker's read context comes from the
+   verification row, not `actionFacts`:
+   - `token_issued_at` = `since`;
+   - `reported_object_id` = `object.id`, or `null`;
+   - the credential = the row's `account`, or the org's single account for the provider (F1 §5).
+3. **The evidence key.** The F1 §4a.3 key `(org, provider, object_id)`, "used once", does not
+   apply. Verifying the same object twice is normal: it is how a re-check works. The evidence is
+   stored with the verification (§3.9).
 
-### 3.5 What is stored, and the diff
+**Duplicates (part 4, both tiers).** A `VERIFIED` result checks whether an earlier verification is
+also `VERIFIED` for the same object within 30 days.
 
-- **The row:**
-  - the org, client and agent (from the key) and the key's id;
-  - `type`, `account`, `object_id`, `since`, `tier`, `external` and the caller's
-    `Idempotency-Key`;
-  - the verdict and the time the read ended;
-  - `request_hash`, the sha256 of the canonical body.
-- **`expected` is not stored as sent.** Only its hash is stored, plus the fields the judge compared
-  (the field name and the expected value's sha256). Customer content stays out by default
-  (decision A part 10). With `snapshot: true` (full only, an opt-in the org sets once), the read's
-  object is stored as the evidence's snapshot (§3.7).
-- **The diff:** one entry per compared field: `field`, `expected_sha256`, `found_sha256` and
-  `equal`. Values are shown only where the adapter already shows them on a receipt (a status, a
-  time, a count). A title or a body is compared by hash only.
-- **Events:** `verification.created`, `verification.completed`, and in full `verification.rechecked`
-  and `verification.drifted`. They are written in the same transaction as the state change
-  (rule 3). The table is append-only for its outcome: a re-check is a new linked row (§3.7), never
-  an update of the old verdict.
+- **The match:** on `(org, client, provider, account, object key)`, where the object key is the
+  evidence's `object_id`, also for types found by handle or slug.
+- **The answer:** if one exists, it carries `duplicate_of`.
+- **Read rights:** the lookup runs with the caller's read rights. An agent key sees only its own
+  agent's earlier verifications, so it never learns the id of one it could not `GET`.
+
+**What the receipt adds.** It carries `matched_by` (`reported`, or `search` for types found by key).
+A match by search within a 7-day `since` can find an object a person made, and the receipt says so.
+
+### 3.5 What is stored, the diff, and the events
+
+- **The row (§3.9):**
+  - the tenant, from the credential;
+  - `type`, `account`, `object_id`, `since`, `tier`, `wait` and `external`;
+  - the stored idempotency key and `request_sha256`, the sha256 of the body's JCS;
+  - `state`, and the `verdict` with its code and `decided_at`.
+- **What is not stored:** `expected` is not stored as sent. Only `expected_sha256` is kept, an
+  HMAC-SHA256 under a per-org key, so a short title cannot be guessed from its hash. The object
+  itself is stored only in full, when the org has opted in (§3.7).
+- **The diff, in lite:** what the judges give today, and no more:
+  - `failed`, the code of the first check that failed, or `null`;
+  - the counts each judge already reports (`properties_checked`, for example).
+
+  No field names or values are added. A per-field diff needs a change to judges and ports, which
+  §3.7 leaves to full.
+
+- **The verdict is written once.** A row moves from `reading` to `done` once, in the same
+  transaction as its event. A re-check is a new linked row (§3.7), never an update of an old
+  verdict (rule 3).
+- **Events** (the `verification_events` ledger, §3.9):
+  - `verify_only.created` and `verify_only.completed`, and in full `verify_only.rechecked`;
+  - only `verify_only.completed` is sent as an outbound webhook. The others are ledger only.
+- **Amendment of ADR-028 §2.2 and §2.3:** the webhook type is `verify_only.completed`.
+  - **Sent when:** the state becomes `done`.
+  - **Body fields:** `verification_id`, `type`, `verdict`, `code`, `tier`, `rechecks_of`,
+    `drifted` (full re-checks, §3.7) and `verification_url` (`<app>/v/<verification_id>`, the
+    owner's page; nothing is public unless published, §3.6).
+  - **Event id:** `verify_only:<event id>`. The `verification:` prefix is already taken by
+    `action.verification`.
+  - **Its migration:** the `event_types` CHECK gains the type, in C1's migration.
 
 ### 3.6 The receipt
 
-A verification is signed under a **new schema**, `levyrail.verification_receipt.v1` (ADR-018 §2
-allows a new schema; an action's `levyrail.signed_receipt.v1/v2` is unchanged). Its keys:
+A verification is signed under a **new schema**, `levyrail.verification_receipt.v1`. This is an
+amendment of ADR-018 §2, which so far has one schema per receipt kind. An action's
+`levyrail.signed_receipt.v1` and `v2` are unchanged.
 
-- `schema`, `verification_id`, `org`, `issued_at` and `verdict`;
-- `type`, `provider`, `object_id` and `since`, marked as the caller's;
-- `expected_sha256`;
-- `checks`: each read with its `checked_at`, the judge's verdict code and the evidence fields of
-  ADR-018 §2;
-- `diff` (§3.5);
-- `external`, marked `claimed_by_caller`;
-- `duplicate_of` and `rechecks_of` (a re-check names the first);
-- `tier`.
+The payload follows every rule of ADR-018 §2:
 
-There is no `policy`, `approval`, `execution` or `cost`. Its absence is what this schema says: "no
-action was authorised or run by Levyrail".
+- it is ASCII;
+- every value is a string, `null` or the one integer;
+- it is at most 16 KiB;
+- it never holds a tenant, client, user, agent, key, site or wallet id, and never free text.
 
-Both offline verifiers (TS, Python) accept the new schema with exactly its own keys, as ADR-020
-§3.6 did for v2. A v1-only verifier answers `unsupported_schema` (ADR-018 §6), never `valid`.
+Its keys are exactly these:
 
-The receipt joins the daily Merkle root like any other receipt (ADR-023). Its public page is the
-one an action's uses, with words of its own: "Checked by Levyrail. Not run or approved by
-Levyrail."
+| Key               | Value                                                                                                                         |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `iss`             | As ADR-018 §2                                                                                                                 |
+| `schema`          | `levyrail.verification_receipt.v1`                                                                                            |
+| `verification_id` | The record's UUID                                                                                                             |
+| `type`            | The type, as ADR-018 §2's `type`                                                                                              |
+| `provider`        | The connector provider label                                                                                                  |
+| `object_sha256`   | The sha256 of `<provider>:<object_id>`; the id itself is the provider's string and stays out                                  |
+| `since`           | The caller's `since`, RFC 3339 with three fraction digits, `Z`                                                                |
+| `since_by`        | `"caller"`, always: the receipt never presents `since` as Levyrail's                                                          |
+| `expected_sha256` | As §3.5                                                                                                                       |
+| `verdict`         | One of the five verdicts                                                                                                      |
+| `code`            | The judge's code that decided, or `null` for `VERIFIED`                                                                       |
+| `checks`          | Each read's `check`, `result` and `checked_at`, and the judge's evidence fields that ADR-018 §2 already allows for that check |
+| `matched_by`      | `reported` or `search`                                                                                                        |
+| `failed`          | As §3.5, or `null`                                                                                                            |
+| `external_sha256` | The sha256 of the JCS of `external`, or `null`                                                                                |
+| `duplicate_of`    | A verification UUID or `null`                                                                                                 |
+| `rechecks_of`     | A verification UUID or `null`                                                                                                 |
+| `tier`            | `lite` or `full`                                                                                                              |
+
+What is never in it:
+
+- **no `policy`, `approval`, `execution` or `cost`:** their absence is what this schema says, that
+  Levyrail authorised and ran nothing;
+- **no signing time:** as ADR-018 §2, a re-signature gives the same bytes.
+
+**The builder.** It is a new source of ADR-018a §2.5, `verification_sign_input(verification_id)`
+(C1), the only builder of this schema. It is an allowlist copy, as `receipt_sign_input` is.
+
+**The store.** Signatures go in `verification_signatures` (`verification_id`, `kid`, the JWS),
+written by the same signer job kind with the same keys (ADR-018a). There is one version, since the
+verdict never changes.
+
+**The verifiers.** Both offline verifiers (TS, Python) accept the new schema with exactly its keys
+and compare `verification_id` where they now compare `action_id`. A verifier that knows only v1 and
+v2 answers **`malformed`** (ADR-018 §6: the schema is unknown), never `valid`. The shared vectors
+gain the new schema (C13 with C3).
+
+**Anchoring (ADR-023 §2.1, amended).** A leaf is either a `receipt_signatures` row or a
+`verification_signatures` row. The leaf's bytes add one domain byte, so the two kinds can never
+collide. C13 writes the exact leaf form.
+
+**The page.** A verification is private to its org, and the owner sees it at `<app>/v/<id>`. A
+public page needs the same act of publishing as an action's (spec §6.6). It is out of scope here and
+listed in §9. Its words are "Checked by Levyrail. Not run or approved by Levyrail."
+
+**When it is signed.** A `201` carries the receipt id and `signature: "pending"`. The signer runs
+within seconds of `done`, and `GET` then carries the JWS. Lite does not wait for the signature.
 
 ### 3.7 The full tier
 
-Each full part has one owner:
-
-| Part                                     | In full                                                                                                                                                                                                                                                                                                  | Owner                               |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| 2. A second source                       | One more read per type where one exists: the public URL answers `200` and its content hash matches (WordPress, Webflow, Shopify), a Stripe event, a mail in Sent. Each type lists its second read in its adapter. A type without one says `second_source: none` on the receipt, never a pass by default. | C3 (spec per type), C1 (reads)      |
-| 3. A snapshot at check time              | Opt-in, §3.5. The hash is always stored                                                                                                                                                                                                                                                                  | C1                                  |
-| 4. Duplicates                            | §3.4 in both tiers. Provider-level duplicates (two refunds of one order) where the read already lists them (ADR-011c)                                                                                                                                                                                    | C3, C1                              |
-| 7. Anchoring and eIDAS                   | The day's root as today (ADR-023). "Fast anchor" and the eIDAS RFC 3161 timestamp follow must-have 4                                                                                                                                                                                                     | C13                                 |
-| 8. Re-checks at 7 and 30 days            | One new linked verification each time (`rechecks_of`), with a webhook on any verdict change (`verification.drifted`). Must-have 5 fixes the rest                                                                                                                                                         | C1 (scheduler), C3 (spec)           |
-| 9. JSON, a proof page with QR, and a PDF | JSON is the answer. The page is §3.6 with the ADR-031 QR. The PDF is the evidence pack of must-have 7                                                                                                                                                                                                    | C3 (JSON), C5/C8 (page), C13 (pack) |
-| 10. Seconds, or async                    | §3.2                                                                                                                                                                                                                                                                                                     | C3                                  |
-| `PENDING` re-reads                       | Full only: Levyrail reads again after 2, 5 and 15 minutes, then the verdict stands as `UNVERIFIABLE`. Each read is recorded before it is made. No read is ever a write                                                                                                                                   | C1                                  |
+| Part                                     | In full                                                                                                                                                                                                                                                                          | Owner                               |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| 2. A second source                       | One more read per type where one exists: the public URL answers `200` and its content hash matches (WordPress, Webflow, Shopify), a Stripe event, a mail in Sent. Each type's spec lists its second read; a type without one says `second_source: none`, never a pass by default | C3 (spec per type), C1 (reads)      |
+| 3. A snapshot at check time              | Opt-in per org: the read's object is stored with the evidence. The hash is always stored                                                                                                                                                                                         | C1                                  |
+| 4. Duplicates                            | §3.4 in both tiers. A duplicate at the provider (two refunds of one order) is that type's own check, where its read already lists them                                                                                                                                           | C3, C1                              |
+| 7. Anchoring and eIDAS                   | The day's root, as §3.6. "Fast anchor" and the eIDAS RFC 3161 timestamp are must-have 4                                                                                                                                                                                          | C13                                 |
+| 8. Re-checks at 7 and 30 days            | A new linked verification each time (`rechecks_of`), with the first one's `expected_sha256` and `since`. A verdict different from the first one's sets `drifted: true` in its webhook body. Must-have 5 sets the rest                                                            | C1 (scheduler), C3 (spec)           |
+| 9. JSON, a proof page with QR, and a PDF | JSON is the answer. The page is §3.6 once publishing exists, with the ADR-031 QR. The PDF is must-have 7's evidence pack                                                                                                                                                         | C3 (JSON), C5/C8 (page), C13 (pack) |
+| 10. Seconds, or async                    | §3.2                                                                                                                                                                                                                                                                             | C3                                  |
+| `PENDING` re-reads                       | §3.3. Each read is recorded before it is made, and no read is ever a write                                                                                                                                                                                                       | C1                                  |
+| A per-field diff                         | Needs judges and ports to return each compared field's keyed hash: a change to every adapter, in its own ADR                                                                                                                                                                     | C3                                  |
 
 ### 3.8 The counter and the quota
 
-Each verification counts once on the org's receipt counter (must-have 3), on its own line next to
-actions. A replay does not count, and neither does a re-check Levyrail made itself.
+- **`GET /v1/usage`** (spec §6.5, amended) gains `verifications: { used, limit, resets_at }` next to
+  `actions`.
+- **What counts:** a verification counts when it is created (`201` or `202`), whatever its verdict.
+  A replay does not count, and neither does a re-check Levyrail made itself.
+- **The free tier's daily number** is a maintainer decision (§9). Over it, the answer is
+  `429 quota_exceeded`.
+- **The dashboard's receipt counter** (must-have 3, built by C5/C8) shows verifications on their
+  own line.
+- **Cost (rule 7).** Lite has no model cost. The reads have a declared cost of `0`, which
+  `GET /v1/verifications/{id}` shows as `cost: { state: "known", amount_micros: "0" }`, never as
+  missing. A verification receipt carries no cost (§3.6). Nothing is charged before there is a
+  legal entity.
 
-The free tier's daily quota counts verifications separately from actions (spec §6.5). The number is
-a maintainer decision (§8). Nothing is charged before there is a legal entity. Lite has no model
-cost: the reads are provider API calls with a declared cost of `0` (rule 7: shown as a known zero,
-never as a missing value).
+### 3.9 The data (C1)
+
+C1's migration, with RLS on each table (rule 2) and a two-tenant test:
+
+- **`verifications`:**
+  - `id`, `org_id`, `client_id`, `agent_id` (null for a person), `api_key_id`,
+    `created_by_user_id` (null for an agent);
+  - `type`, `provider`, `account_id` (same-tenant check against the connector accounts),
+    `object_id`, `since`, `tier`, `wait`, `external` (jsonb, the bounded fields of §3.2);
+  - `idempotency_key`, `request_sha256`, `expected_sha256`;
+  - `state`, `verdict`, `code`, `failed`, `matched_by`, `decided_at`;
+  - `duplicate_of` and `rechecks_of`, each with a same-tenant check;
+  - `created_at`.
+  - **Constraints:**
+    - unique `(org_id, agent_id, idempotency_key)` for agents, and `(org_id, idempotency_key)` for
+      people's `user:` keys;
+    - the verdict columns are set once: a trigger refuses any change after `done`.
+- **`verification_checks`:** each read and its evidence. They are written before the verdict, in
+  the same transaction as it, by `record_verification_read`.
+- **`verification_events`:** the ledger, append-only.
+- **`verification_signatures`:** §3.6.
+- **Jobs:** one `verify_only` job per verification, unique by verification. A full re-read or
+  re-check is a new job.
+- **Erasure:** an org's erasure removes `external` and any snapshot. The hashes, verdicts and
+  signatures stay, as for actions.
 
 ## 4. Hard rules
 
 - **Rule 1:** no money moves. The quota counts calls, never amounts.
-- **Rule 2:** the tenant comes from the key. `account` is checked against the key's org. Another
-  org's id answers `404`. `external` never finds anything.
-- **Rule 3:** the row, its event and its read job commit in one transaction.
-- **Rule 5:** reads only. Nothing in this ADR sends a write to a provider, so there is nothing to
-  resend.
-- **Rule 6:** §3.3. `VERIFIED` only on a stored passing read. An HTTP `200` from the caller's own
-  tool means nothing here.
-- **Rule 7:** declared zero, §3.8.
-- **Rule 16:** two orgs and two sites in every test, below.
+- **Rule 2:** the tenant comes from the credential. `account` is checked against the credential's
+  org, and another org's id is `404`. `external` never finds anything. `duplicate_of` respects the
+  caller's read rights (§3.4).
+- **Rule 3:** the row, its event and its job commit in one transaction. So do the verdict, its
+  checks and its event.
+- **Rule 5:** reads only. Nothing here sends a write to a provider.
+- **Rule 6:** §3.3. A `200` from the caller's own tool means nothing here.
+- **Rule 7:** a declared zero, §3.8.
+- **Rule 16:** two orgs and two sites in every test (§6).
 
 ## 5. Where calls come from
 
-Every source calls the same route, and each sets `external.source`:
+Every source calls the same route and sets `external.source`:
 
-| Source                                                                               | Method                                                                                                                                                              | Owner                 |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| API                                                                                  | `POST /v1/verifications`, `GET /v1/verifications/{id}`                                                                                                              | C2 (route), C3 (spec) |
-| MCP                                                                                  | tool `verify`, written so a model calls it after any write it made with another tool (decision B), and `get_verification`                                           | C3                    |
-| n8n                                                                                  | the node's operation "Verify", after any node that writes                                                                                                           | C3                    |
-| SDK (TS, Python)                                                                     | `verify()`, `getVerification()`                                                                                                                                     | C3                    |
-| Framework wrappers (OpenAI Agents, LangChain/LangGraph, Vercel AI, Claude Agent SDK) | an after-tool hook that calls `verify()` for each write tool mapped to a type, and a completion gate that refuses "done" without a `VERIFIED` receipt (must-have 2) | C3, C11               |
-| x402                                                                                 | pay-per-verification without an account. It needs its own ADR, because the payer's wallet would be the principal, against rule 2 as written (§8 question 3)         | C3, C13               |
+| Source                                                                               | Method                                                                                                                                                                             | Owner                                    |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| API                                                                                  | `POST /v1/verifications`, `GET /v1/verifications/{id}`                                                                                                                             | C2 (route), C3 (spec)                    |
+| MCP                                                                                  | Tool `verify`, described so a model calls it after any write it made with another tool (decision B); tool `get_verification`                                                       | C3                                       |
+| n8n                                                                                  | The node's operation "Verify", placed after any node that writes                                                                                                                   | C3                                       |
+| SDK (TS, Python)                                                                     | `verify()`, `getVerification()`                                                                                                                                                    | C3                                       |
+| Framework wrappers (OpenAI Agents, LangChain/LangGraph, Vercel AI, Claude Agent SDK) | An after-tool hook that calls `verify()` for each write tool mapped to a type, and a completion gate that refuses "done" without a `VERIFIED` verification (must-have 2). Own spec | C3, with the owner the coordinator names |
+| x402                                                                                 | Pay-per-verification without an account needs its own ADR: the payer's wallet would be the principal, which rule 2 as written does not cover (§9)                                  | C3, C13                                  |
 
 ## 6. Acceptance tests (two orgs, two sites each)
 
-1. **Lite, `VERIFIED`:** a `notion.create_page` made after `since` gives `VERIFIED` and a signed
-   `levyrail.verification_receipt.v1` that both offline verifiers accept. Org B's key on org A's
-   verification id answers `404`.
-2. **`MISMATCH`:** a different title gives `MISMATCH`, whose `diff` holds `title` with
-   `equal: false` and hashes only, never the title.
+1. **Lite, `VERIFIED`:** a `notion.create_page` made after `since` gives `VERIFIED`, and a signed
+   `levyrail.verification_receipt.v1` that both offline verifiers accept. Org B's key on org A's id
+   answers `404`, and so does another agent of org A.
+2. **`MISMATCH`:** a different title gives `MISMATCH` with `failed: "title"`. No title is in the
+   record or the receipt.
 3. **`NOT_FOUND`:** an id the source does not have.
-4. **`UNVERIFIABLE`:** no credential; a broken answer; an object older than `since`.
-5. **`PENDING`:** a scheduled post. `lite` answers `PENDING` and stops; `full` reads again and ends.
-6. **Sync timeout:** a read longer than 10 seconds answers `202`, and the webhook brings the result.
-7. **Idempotency:** a replay is `200` with the same id and is not counted again. The same key with
-   another body is `409`.
-8. **Duplicate:** a second `VERIFIED` of the same object within 30 days carries `duplicate_of`.
-9. **Rule 2:** org A's key with org B's `account` answers `404`, and the body's `external` changes
-   nothing.
-10. **No write:** the fake provider of every test records zero writes.
-11. **Old verifiers:** a v1-only verifier given the new schema answers `unsupported_schema`.
-12. **Counter:** the dashboard counts one per verification, none per replay, and the free quota
+4. **`UNVERIFIABLE`:** no credential; a broken answer; an object older than `since` (Notion with the
+   right title, and Shopify); the same second as `since`, with its hint.
+5. **`PENDING`:** a scheduled post. `lite` ends `PENDING`, signed. `full` reads again and ends with
+   the last read's verdict.
+6. **Wait:** a read longer than 10 seconds answers `202`. Then `GET` and a replay both give the
+   verdict, and the webhook is sent once.
+7. **Idempotency:** a replay is `200` and is not counted again. The same key with another body is
+   `409`. A missing key is `400`.
+8. **Duplicates:** a second `VERIFIED` of the same object within 30 days carries `duplicate_of`.
+   One made by another agent of the same org does not appear to an agent key; two clients of one
+   org never see each other's.
+9. **Rule 2:** org A's key with org B's `account` is `404`. A body naming another org in `external`
+   changes nothing.
+10. **The request checks:** `type_not_verifiable`, `object_required`, `object_mismatch`,
+    `object_not_accepted`, `invalid_since` (8 days back, 2 minutes ahead), `account_mismatch` and
+    `sandbox_type_unsupported`.
+11. **No write:** the fake provider of every test records zero writes.
+12. **Old verifiers:** a v1/v2-only verifier given the new schema answers `malformed`.
+13. **Usage:** `GET /v1/usage` counts one per verification and none per replay, and the free quota
     answers `429 quota_exceeded` past its number.
+14. **Verdict once:** an update of a `done` row's verdict is refused by the database.
 
 ## 7. Plan (rule 11, each PR stands alone)
 
-1. C3: the contract and spec (`POST`/`GET /v1/verifications`, the verdicts, the receipt schema),
-   with the OpenAPI marked `planned` and the mock.
-2. C1: the migration (`verifications`, events, RLS, two-tenant tests), then the db functions.
-3. C1: the worker's read with `since` in place of the token.
-4. C2: the routes.
-5. C13 with C3: the signer and both verifiers for the new schema, with shared vectors.
-6. C3: SDK `verify()`, MCP `verify`, the n8n operation, then the framework wrappers.
-7. C5/C8: the counter, and the receipt page's wording.
-8. Full: second sources per type, re-checks, snapshot opt-in, pending re-reads; each its own PR.
+1. **C3:** the contract and spec (§3.2–§3.8), the OpenAPI marked `planned`, and the mock. The
+   amendments of api-spec §1.6 and §6.5 ride along.
+2. **C3:** the amendments of ADR-018 §2/§6, ADR-018a §2.5, ADR-023 §2.1 and ADR-028 §2.2/§2.3, in
+   one docs PR that each owner reviews.
+3. **C1:** the migration (§3.9, the `event_types` CHECK included), then the db functions.
+4. **C1:** the port's union, the worker's read and the synthetic plan (§3.4).
+5. **C2:** the routes.
+6. **C13 with C3:** the builder, the signer job, both verifiers and the shared vectors.
+7. **C3:** SDK `verify()`, MCP `verify`, the n8n operation; then the framework wrappers' spec.
+8. **C5/C8:** the counter and the owner's page.
+9. **Full:** second sources per type, re-checks, the snapshot opt-in and `PENDING` re-reads, each
+   its own PR.
 
-Lite (steps 1–6) is due by 12/1 (7887667318). Full follows in the same window where it can.
+Lite (steps 1–7) is due by 12/1 (7887667318). Full follows in the same window where it can.
 
-## 8. Needs maintainer decision
+## 8. Rejected
+
+- **A verification as an action with empty policy, approval and execution:** §3.1.
+- **A v3 of the action receipt:** it would hold keys that never apply, and readers of the action
+  schema would have to learn that "no approval" can be valid.
+- **Keeping F1's "used once" key:** a re-check could then never pass.
+
+## 9. Needs maintainer decision
 
 1. **The route's name:** `POST /v1/verifications` (proposed: a verification has an id, a state and
-   a `GET`) or the `POST /v1/verify` of the request.
+   a `GET`) or the `POST /v1/verify` named in the request.
 2. **`since`:** required, at most 7 days back (proposed); or optional, with a receipt that then
    claims nothing about when the object was made.
 3. **x402 without an account** (§5): a separate ADR (proposed), so this one stays inside rule 2 as
    written.
 4. **The free tier's daily number of verifications** (§3.8).
-5. **The new receipt schema** (proposed) rather than a v3 of the action receipt with empty
-   policy, approval and execution.
+5. **A public page for a verification:** publishing as for an action (proposed, a later PR), or
+   never public.
