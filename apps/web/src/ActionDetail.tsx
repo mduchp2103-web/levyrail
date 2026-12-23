@@ -8,7 +8,8 @@ import {
   verificationLabel,
   verifiedHolds,
 } from "./evidence.js";
-import { describeTarget, targetKnown } from "./levyrail-api.js";
+import { targetRows } from "./approved-target.js";
+import { targetKnown } from "./levyrail-api.js";
 import type { ActionReceipt, ActionStatus, LevyrailApi, ReceiptTarget } from "./levyrail-api.js";
 import type { StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
@@ -18,6 +19,7 @@ import type { Resolution, ResolutionApi } from "./resolution.js";
 import { refocus } from "./focus.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
+import { Time } from "./ui/Time.js";
 import { VerificationBadge } from "./StateBadge.js";
 import { APPROVALS_PATH } from "./routes.js";
 
@@ -286,12 +288,14 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       )}
       {waitingLine !== null && <p>{waitingLine}</p>}
       <dl>
-        {describeTarget(target).map(([label, text]) => (
-          <Fragment key={label}>
-            <dt>{label}</dt>
-            <dd>{text}</dd>
-          </Fragment>
-        ))}
+        {targetRows(target, snapshot.content, status.status.authorization === "AUTHORIZED").map(
+          ([label, text]) => (
+            <Fragment key={label}>
+              <dt>{label}</dt>
+              <dd>{text}</dd>
+            </Fragment>
+          ),
+        )}
         <dt>Snapshot hash</dt>
         <dd data-testid="snapshot-hash">{snapshot.hash}</dd>
         {/* The API's word as given; the tone never carries the meaning alone. */}
@@ -330,13 +334,15 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           )}
         </dd>
         <dt>Offer ends</dt>
-        <dd>{authorization.expires_at}</dd>
+        <dd>
+          <Time at={authorization.expires_at} />
+        </dd>
         {approval !== null && (
           <>
             <dt>Decision</dt>
             <dd>
               {approval.decision} by {approverLabel(approval.approver.display_name)} at{" "}
-              {approval.decided_at}
+              <Time at={approval.decided_at} />
             </dd>
           </>
         )}
