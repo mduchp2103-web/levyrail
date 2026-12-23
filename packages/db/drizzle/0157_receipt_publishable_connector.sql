@@ -18,6 +18,7 @@ DECLARE
   readback boolean;
   page boolean;
   connector integer;
+  site text;
 BEGIN
   SELECT x.id, x.org_id, x.target_kind, split_part(x.type, '.', 1) AS provider INTO a
     FROM public.actions x
@@ -26,6 +27,16 @@ BEGIN
       AND x.evidence_level = 'verified' AND x.sandbox IS FALSE
       AND NOT EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = x.org_id);
   IF NOT FOUND THEN RETURN false; END IF;
+  -- The host of a per-host provider, as the read used it: the store, the guild or the site of the
+  -- action's own snapshot (Teams binds the team instead, below). Only for deriving an older row.
+  SELECT CASE a.provider
+           WHEN 'woocommerce' THEN s.content->'payload'->>'store'
+           WHEN 'discord' THEN s.content->'payload'->>'guild_id'
+           WHEN 'search_console' THEN s.content->'payload'->>'site_url'
+           WHEN 'teams' THEN s.content->'payload'->>'team_id'
+         END INTO site
+    FROM public.action_snapshots s
+    WHERE s.action_id = a.id AND s.org_id = a.org_id;
   SELECT e.to_status, e.data INTO ev
     FROM public.action_events e
     WHERE e.action_id = a.id AND e.org_id = a.org_id AND e.axis = 'verification'
@@ -53,7 +64,9 @@ BEGIN
   -- ADR-037 §2 (b): connector reads (every cited check passed, above) whose reading account is of the action's org and of the
   -- type's provider, and was live at the read: made at or before it, not revoked before it. A later
   -- revoke does not undo a read made while the account was live. A row written before the reading
-  -- account was recorded (0156) counts only when exactly one such account was live at its read.
+  -- account was recorded (0156) counts only when exactly one such account was live at its read;
+  -- for a per-host provider, of the action's host (a Teams team bound to it at the read), so two
+  -- live stores of one org each keep their own receipts.
   SELECT count(*) INTO connector
     FROM public.verification_results r
     WHERE r.id = ANY (ids) AND r.action_id = a.id AND r.org_id = a.org_id
@@ -68,7 +81,18 @@ BEGIN
         ELSE (SELECT count(*) FROM public.connector_accounts c
                WHERE c.org_id = a.org_id AND c.provider = a.provider
                  AND c.created_at <= r.checked_at
-                 AND (c.revoked_at IS NULL OR c.revoked_at > r.checked_at)) = 1
+                 AND (c.revoked_at IS NULL OR c.revoked_at > r.checked_at)
+                 AND CASE
+                   WHEN a.provider IN ('woocommerce', 'discord', 'search_console') THEN
+                     c.host = site
+                   WHEN a.provider = 'teams' THEN EXISTS (
+                     SELECT 1 FROM public.connector_account_objects o
+                      WHERE o.account_id = c.id AND o.org_id = a.org_id
+                        AND o.provider = 'teams' AND o.object_id = site
+                        AND o.created_at <= r.checked_at
+                        AND (o.released_at IS NULL OR o.released_at > r.checked_at))
+                   ELSE true
+                 END) = 1
       END;
   RETURN coalesce(n > 0 AND n = cardinality(ids) AND passed = n
     AND (open_class >= 1 OR connector >= 1) AND other_class = 0

@@ -173,6 +173,14 @@ describePg("receipt_publishable for a connector read (ADR-037, real Postgres)", 
     expect(await publishable(other)).toBe(false);
   });
 
+  /** The action's snapshot, holding only the payload field that names the read's host. */
+  const snapshot = (t: DelegatedTenant, actionId: string, payload: Record<string, string>) =>
+    pgx.admin.execute(
+      sql`insert into action_snapshots (id, org_id, action_id, schema_version, content, hash)
+          values (gen_random_uuid(), ${t.org}::uuid, ${actionId}::uuid, 'levyrail.action.v1',
+                  ${JSON.stringify({ payload })}::jsonb, ${"0".repeat(64)})`,
+    );
+
   it("a read with no recorded account counts only when exactly one account of the provider was live at it", async () => {
     const [a, b] = await pair();
     // A: one account then, revoked and reconnected since: the read rests on the first, live then.
@@ -181,15 +189,90 @@ describePg("receipt_publishable for a connector read (ADR-037, real Postgres)", 
     const old = await delegated(a);
     await run(a, old, [{ checkedAt: at(-2) }]);
     expect(await publishable(old)).toBe(true);
-    // B: no account of its own (A's do not count), then two stores live at once: never.
+    // B: no account of its own (A's do not count).
     const none = await delegated(b);
     await run(b, none, [{}]);
     expect(await publishable(none)).toBe(false);
-    await account(b, at(-24), null, "woocommerce", "one.example");
-    await account(b, at(-24), null, "woocommerce", "two.example");
-    const two = await delegated(b, "woocommerce.create_product");
-    await run(b, two, [{}]);
-    expect(await publishable(two)).toBe(false);
+  });
+
+  it("a per-host provider derives by the action's host: two live stores, guilds or sites of one org each keep their receipts", async () => {
+    const [a, b] = await pair();
+    const cases = [
+      [
+        "woocommerce",
+        "woocommerce.create_product",
+        "store",
+        "one.example",
+        "two.example",
+        "three.example",
+      ],
+      [
+        "discord",
+        "discord.post_message",
+        "guild_id",
+        "100000000000000001",
+        "100000000000000002",
+        "100000000000000003",
+      ],
+      [
+        "search_console",
+        "search_console.submit_sitemap",
+        "site_url",
+        "https://one.example/",
+        "https://two.example/",
+        "https://three.example/",
+      ],
+    ] as const;
+    for (const [provider, type, field, one, two, three] of cases) {
+      await account(a, at(-24), null, provider, one);
+      await account(a, at(-24), null, provider, two);
+      const mine = await delegated(a, type);
+      await snapshot(a, mine, { [field]: two });
+      await run(a, mine, [{}]);
+      expect([provider, await publishable(mine)]).toEqual([provider, true]);
+      // A host with no live account of the org (B's, or none), or no snapshot: never.
+      await account(b, at(-24), null, provider, three);
+      const elsewhere = await delegated(a, type);
+      await snapshot(a, elsewhere, { [field]: three });
+      await run(a, elsewhere, [{}]);
+      const bare = await delegated(a, type);
+      await run(a, bare, [{}]);
+      expect([provider, await publishable(elsewhere), await publishable(bare)]).toEqual([
+        provider,
+        false,
+        false,
+      ]);
+    }
+  });
+
+  it("Teams derives by the team bound to an account at the read: two tenants, one bound team", async () => {
+    const [a] = await pair();
+    await account(a, at(-24), null, "teams", "11111111-1111-4111-8111-111111111111");
+    const bound = await account(a, at(-24), null, "teams", "22222222-2222-4222-8222-222222222222");
+    // As stored by connect_connector_binding and a later release (its guard is not the subject here).
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`insert into connector_account_objects (account_id, org_id, provider, host, object_id, created_at, released_at)
+            values (${bound}::uuid, ${a.org}::uuid, 'teams', '22222222-2222-4222-8222-222222222222', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', ${at(-24).toISOString()}::timestamptz, null),
+                   (${bound}::uuid, ${a.org}::uuid, 'teams', '22222222-2222-4222-8222-222222222222', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', ${at(-24).toISOString()}::timestamptz, ${at(-3).toISOString()}::timestamptz),
+                   (${bound}::uuid, ${a.org}::uuid, 'teams', '22222222-2222-4222-8222-222222222222', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', ${at(1).toISOString()}::timestamptz, null)`,
+      );
+    });
+    const live = await delegated(a, "teams.post_message");
+    await snapshot(a, live, { team_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" });
+    await run(a, live, [{}]);
+    expect(await publishable(live)).toBe(true);
+    // Released before the read: no account had the team then.
+    const gone = await delegated(a, "teams.post_message");
+    await snapshot(a, gone, { team_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" });
+    await run(a, gone, [{ checkedAt: at(-2) }]);
+    expect(await publishable(gone)).toBe(false);
+    // Bound only after the read: no account had the team then either.
+    const early = await delegated(a, "teams.post_message");
+    await snapshot(a, early, { team_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" });
+    await run(a, early, [{ checkedAt: at(0) }]);
+    expect(await publishable(early)).toBe(false);
   });
 
   it("a type with no connector provider (a public read with no account) is never publishable by gate (b)", async () => {
