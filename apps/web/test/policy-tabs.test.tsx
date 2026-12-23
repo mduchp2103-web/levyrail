@@ -82,20 +82,24 @@ describe("Policies tabs", () => {
 
 describe("on the three Policies pages", () => {
   const never = () => new Promise<never>(() => undefined);
-  const underH1 = async (heading: string) => {
-    const h1 = await screen.findByRole("heading", { level: 1, name: heading });
+  // One title for the three tabs (C12's S1 on #1881): the h1 "Policies", the tabs, then the
+  // tab's own h2, so neither the title nor the strip moves from tab to tab.
+  const underH1 = async (own: string) => {
+    const h1 = await screen.findByRole("heading", { level: 1, name: "Policies" });
     expect(h1.nextElementSibling).toBe(nav());
+    expect(nav().nextElementSibling).toBe(screen.getByRole("heading", { level: 2, name: own }));
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   };
 
-  it("Policy: the tabs sit under its h1, Policy current; the preview link stays", async () => {
+  it("Policy: Policies, the tabs, then 'Policy in force'; Policy current; the preview link stays", async () => {
     const { PolicyScreen } = await import("../src/PolicyScreen.js");
     at("/policies");
     render(<PolicyScreen api={{ getPolicy: never }} />);
-    await underH1("Policy");
+    await underH1("Policy in force");
     expect(current()).toEqual(["Policy"]);
   });
 
-  it("Preview: under its h1, Preview current; 'Back to the policy' gave way to the tabs", async () => {
+  it("Preview: Policies, the tabs, then its own h2; Preview current; no 'Back to the policy'", async () => {
     const { PolicyPreview } = await import("../src/PolicyPreview.js");
     at("/policies/preview");
     render(<PolicyPreview api={{ previewPolicy: never }} />);
@@ -104,7 +108,7 @@ describe("on the three Policies pages", () => {
     expect(screen.queryByRole("link", { name: "Back to the policy" })).toBeNull();
   });
 
-  it("Templates: under its h1, Templates current; 'Back to the policy' gave way to the tabs", async () => {
+  it("Templates: Policies, the tabs, then its own h2; Templates current; no 'Back to the policy'", async () => {
     vi.stubEnv("VITE_POLICY_TEMPLATES", "1");
     const { default: PolicyTemplatesPage } = await import("../src/PolicyTemplatesPage.js");
     at("/policies/templates");

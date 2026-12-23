@@ -178,8 +178,9 @@ export function PolicyPreview({
 
   return (
     <section aria-label="Policy preview">
-      <h1>Preview a draft policy</h1>
+      <h1>Policies</h1>
       <PolicyTabs />
+      <h2>Preview a draft policy</h2>
       <p>
         A preview. It changes nothing and does not predict what agents will propose next. It decides
         your recent actions again under the draft; the actions, approvals and budget stay as they

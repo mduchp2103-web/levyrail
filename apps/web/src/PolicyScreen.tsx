@@ -80,8 +80,9 @@ export function PolicyScreen({
 
   return (
     <section>
-      <h1>Policy</h1>
+      <h1>Policies</h1>
       <PolicyTabs />
+      <h2>Policy in force</h2>
       {state.kind === "loading" && <Loading>Loading the policy…</Loading>}
       {state.kind === "failed" && (
         <LoadFailed onRetry={() => void read()}>Could not read the policy.</LoadFailed>

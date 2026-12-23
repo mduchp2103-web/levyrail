@@ -23,10 +23,11 @@ export default function PolicyTemplatesPage({
   const title = useRef<HTMLHeadingElement>(null);
   return (
     <section aria-labelledby="templates-title" className="templates-page">
-      <h1 id="templates-title" ref={title} tabIndex={-1}>
-        Policy templates
-      </h1>
+      <h1>Policies</h1>
       <PolicyTabs />
+      <h2 id="templates-title" ref={title} tabIndex={-1}>
+        Policy templates
+      </h2>
       <div hidden={rendered !== null}>
         <PolicyTemplates catalog={liveCatalog} onReview={setRendered} />
       </div>
