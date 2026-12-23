@@ -147,7 +147,7 @@ curl -sS "$LEVYRAIL/actions/$ACTION_ID/result" \
   }'
 ```
 
-The answer is `201` (`200` on a replay) with `execution_status`, `evidence_level` and `cost`. `outcome` is `succeeded`, `failed` (it was **not** applied) or `unknown`. A report is **your
+The answer is `201` (`200` on a replay) with, among others, `execution_status`, `evidence_level` and `cost`. `outcome` is `succeeded`, `failed` (it was **not** applied) or `unknown`. A report is **your
 word**: the receipt shows `evidence_level: "self_reported"`, never `verified`. To make it
 verifiable, name a public URL the proposal can be checked at (`payload.verification`): Levyrail
 reads it anonymously from outside after you report, and only a passing independent read produces
