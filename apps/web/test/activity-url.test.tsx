@@ -87,4 +87,16 @@ describe.each(ORGS)("Activity in the address, %s", (_name, org) => {
     expect(push).not.toHaveBeenCalled();
     expect(window.history.length).toBe(before);
   });
+  it("the empty message names the view", async () => {
+    openAt(org, `${ACTIVITY_PATH}?view=verified&type=cms.publish_post`);
+    await screen.findByText("No verified cms.publish_post actions.");
+    fireEvent.click(screen.getByRole("tab", { name: "Failed" }));
+    await screen.findByText("No failed cms.publish_post actions.");
+    expect(screen.queryByText(/actions here\./)).toBeNull();
+  });
+
+  it("with a type that finds nothing, the Waiting tab names the view", async () => {
+    openAt(org, `${ACTIVITY_PATH}?view=waiting&type=http.request`);
+    await screen.findByText("No waiting http.request actions.");
+  });
 });

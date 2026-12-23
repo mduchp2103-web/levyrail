@@ -23,22 +23,30 @@ const PAGE = 25;
  * run that failed (execution FAILED); a failed verification shows in All with its own pill, since
  * the route takes one value per filter.
  */
-const VIEWS: readonly (Tab & { query: ActionListQuery; empty: string })[] = [
+const VIEWS: readonly (Tab & {
+  query: ActionListQuery;
+  empty: string;
+  /** Names the view in the empty message of a type filter ("No waiting http.request actions."). */
+  word?: string;
+})[] = [
   { id: "all", label: "All", query: {}, empty: "No actions yet." },
   {
     id: "waiting",
+    word: "waiting",
     label: "Waiting",
     query: { authorization_status: "PENDING" },
     empty: "Nothing is waiting for a decision.",
   },
   {
     id: "verified",
+    word: "verified",
     label: "Verified",
     query: { verification_status: "VERIFIED" },
     empty: "No verified actions yet.",
   },
   {
     id: "failed",
+    word: "failed",
     label: "Failed",
     query: { execution_status: "FAILED" },
     empty: "No failed actions.",
@@ -227,7 +235,13 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
               loadingRows={5}
               empty={
                 <EmptyState
-                  message={type === "" ? (current?.empty ?? "") : `No ${type} actions here.`}
+                  message={
+                    type === ""
+                      ? (current?.empty ?? "")
+                      : current?.word === undefined
+                        ? `No ${type} actions here.`
+                        : `No ${current.word} ${type} actions.`
+                  }
                 />
               }
             />
