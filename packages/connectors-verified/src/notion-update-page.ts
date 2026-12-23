@@ -6,7 +6,16 @@ import {
   type ObserveResult,
   type PlannedCheck,
 } from "@levyrail/actions-core";
-import { UUID, isObj, isTime, length, type Obj, parseTime, zeroCostEstimate } from "./common.js";
+import {
+  UUID,
+  canonicalNotionId,
+  isObj,
+  isTime,
+  length,
+  type Obj,
+  parseTime,
+  zeroCostEstimate,
+} from "./common.js";
 import {
   CONNECTOR_CHECK,
   CONNECTOR_READ_PORT,
@@ -79,6 +88,7 @@ export const notionUpdatePageAdapter: Adapter = {
     rule: {
       kind: "in_payload",
       objectIdOf: (p) => (typeof p.page_id === "string" ? p.page_id : null),
+      canonicalObjectId: canonicalNotionId,
     },
   },
   prepare(payload) {

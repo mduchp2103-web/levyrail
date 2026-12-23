@@ -6,7 +6,16 @@ import {
   type ObserveResult,
   type PlannedCheck,
 } from "@levyrail/actions-core";
-import { UUID, isObj, isTime, length, type Obj, parseTime, zeroCostEstimate } from "./common.js";
+import {
+  UUID,
+  canonicalNotionId as canonicalId,
+  isObj,
+  isTime,
+  length,
+  type Obj,
+  parseTime,
+  zeroCostEstimate,
+} from "./common.js";
 import { plainFieldValue, validFieldName } from "./notion-update-page.js";
 import {
   CONNECTOR_CHECK,
@@ -59,20 +68,15 @@ function parentOf(v: Json | undefined): { kind: "page" | "database"; id: string 
   return { kind: v.page_id !== undefined ? "page" : "database", id };
 }
 
-/** A Notion id as one spelling: lower-case, dashed. Undashed ids are Notion's other form. */
-function canonicalId(v: string | null): string | null {
-  if (v === null) return null;
-  const hex = v.toLowerCase().replace(/-/g, "");
-  if (!/^[0-9a-f]{32}$/.test(hex)) return null;
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
 export const notionCreatePageAdapter: Adapter = {
   types: ["notion.create_page"],
   modes: ["delegated"],
   capabilities: { execute: false, observe: true, verify: true, report_cost: false },
   /** Verify only (ADR-032 §3.2): a new page's id is not in the payload, so the caller gives it. */
-  verify_only: { provider: "notion", rule: { kind: "from_caller" } },
+  verify_only: {
+    provider: "notion",
+    rule: { kind: "from_caller", canonicalObjectId: canonicalId },
+  },
   prepare(payload) {
     for (const k of Object.keys(payload))
       if (!["parent", "title", "properties", "account"].includes(k))

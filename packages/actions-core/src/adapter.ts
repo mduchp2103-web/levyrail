@@ -118,17 +118,25 @@ export interface Adapter {
  * - `in_payload`: the id is in `expected`; `object.id` is refused when it differs.
  * - `from_caller`: the caller must give `object.id`.
  * - `by_key`: the object is found by a key in the payload; `object.id` is refused.
+ *
+ * `canonicalObjectId`, when present, gives the provider's one spelling of an id (Notion's dashed
+ * lower case), or `null` for a value that is no id; the route compares `object.id` with
+ * `objectIdOf` only after it. Absent, ids compare as exact strings.
  */
 export type VerifyObjectRule =
   | {
       readonly kind: "in_payload";
       objectIdOf(payload: { readonly [key: string]: Json }): string | null;
+      readonly canonicalObjectId?: CanonicalObjectId;
     }
-  | { readonly kind: "from_caller" }
+  | { readonly kind: "from_caller"; readonly canonicalObjectId?: CanonicalObjectId }
   | {
       readonly kind: "by_key";
       objectKeyOf(payload: { readonly [key: string]: Json }): string | null;
     };
+
+/** The provider's one spelling of an object id, or `null` for a value that is no id. Pure. */
+export type CanonicalObjectId = (id: string) => string | null;
 
 /** A type's verify-only declaration (ADR-032 §3.2): the connector provider read, and its object rule. */
 export interface VerifyOnly {

@@ -85,30 +85,65 @@ describe("registry.verifiable", () => {
     expect(registry.verifiable(42 as unknown as string)).toBeNull();
   });
 
-  it("stops at start-up on a wrong declaration", () => {
-    const wrong: [string, Adapter][] = [
-      ["domain", stub({ types: { domain: "demo" }, verify_only: fromCaller })],
-      ["reverse", stub({ types: ["demo.undo"], undo_only: true, verify_only: fromCaller })],
-      ["no verify", stub({ capabilities: { ...READ, verify: false }, verify_only: fromCaller })],
+  it("stops at start-up on a wrong declaration, each at its own guard", () => {
+    const wrong: [string, Adapter, RegExp][] = [
+      [
+        "domain",
+        stub({ types: { domain: "demo" }, verify_only: fromCaller }),
+        /exact forward types/,
+      ],
+      [
+        "reverse",
+        stub({ types: ["demo.undo"], undo_only: true, verify_only: fromCaller }),
+        /exact forward types/,
+      ],
+      [
+        "no verify",
+        stub({ capabilities: { ...READ, verify: false }, verify_only: fromCaller }),
+        /verify and observe capabilities/,
+      ],
       [
         "no observe",
         withoutObserve(
           stub({ capabilities: { ...READ, observe: false }, verify_only: fromCaller }),
         ),
+        /verify and observe capabilities/,
       ],
-      ["provider", stub({ verify_only: { ...fromCaller, provider: "Not valid" } })],
-      ["provider type", stub({ verify_only: { ...fromCaller, provider: 7 as unknown as string } })],
+      [
+        "provider",
+        stub({ verify_only: { ...fromCaller, provider: "Not valid" } }),
+        /invalid provider/,
+      ],
+      [
+        "provider of 33 characters",
+        stub({ verify_only: { ...fromCaller, provider: `p${"a".repeat(32)}` } }),
+        /invalid provider/,
+      ],
+      [
+        "provider type",
+        stub({ verify_only: { ...fromCaller, provider: 7 as unknown as string } }),
+        /invalid provider/,
+      ],
+      ["null declaration", stub({ verify_only: null as unknown as VerifyOnly }), /not an object/],
+      [
+        "null rule",
+        stub({ verify_only: { provider: "demo", rule: null as never } }),
+        /invalid object rule/,
+      ],
       [
         "kind",
-        stub({ verify_only: { provider: "demo", rule: { kind: "by_id" } as unknown as never } }),
+        stub({ verify_only: { provider: "demo", rule: { kind: "by_id" } as never } }),
+        /invalid object rule/,
       ],
       [
         "in_payload without objectIdOf",
         stub({ verify_only: { provider: "demo", rule: { kind: "in_payload" } as never } }),
+        /invalid object rule/,
       ],
       [
         "by_key without objectKeyOf",
         stub({ verify_only: { provider: "demo", rule: { kind: "by_key" } as never } }),
+        /invalid object rule/,
       ],
       [
         "from_caller with objectIdOf",
@@ -118,6 +153,7 @@ describe("registry.verifiable", () => {
             rule: { kind: "from_caller", objectIdOf: () => "x" } as never,
           },
         }),
+        /invalid object rule/,
       ],
       [
         "in_payload with objectKeyOf",
@@ -127,8 +163,64 @@ describe("registry.verifiable", () => {
             rule: { ...inPayload.rule, objectKeyOf: () => "x" } as never,
           },
         }),
+        /invalid object rule/,
+      ],
+      [
+        "by_key with canonicalObjectId",
+        stub({
+          verify_only: {
+            provider: "shop",
+            rule: { ...byKey.rule, canonicalObjectId: (x: string) => x } as never,
+          },
+        }),
+        /invalid object rule/,
+      ],
+      [
+        "canonicalObjectId not a function",
+        stub({
+          verify_only: {
+            provider: "demo",
+            rule: { kind: "from_caller", canonicalObjectId: "lower" } as never,
+          },
+        }),
+        /invalid object rule/,
       ],
     ];
-    for (const [name, a] of wrong) expect(() => createRegistry([a]), name).toThrow(/verify_only/);
+    for (const [name, a, message] of wrong)
+      expect(() => createRegistry([a]), name).toThrow(message);
+    // A shorter provider of the same letters, and a canonical spelling on both id rules, are fine.
+    createRegistry([stub({ verify_only: { ...fromCaller, provider: `p${"a".repeat(31)}` } })]);
+    createRegistry([
+      stub({
+        types: ["demo.a"],
+        verify_only: {
+          provider: "demo",
+          rule: {
+            kind: "in_payload",
+            objectIdOf: () => "x",
+            canonicalObjectId: (x) => x,
+          },
+        },
+      }),
+      stub({
+        types: ["demo.b"],
+        verify_only: {
+          provider: "demo",
+          rule: { kind: "from_caller", canonicalObjectId: (x) => x },
+        },
+      }),
+    ]);
+  });
+
+  it("answers the declaration checked at start-up, not a later change to the adapter", () => {
+    const a = stub({ types: ["demo.live"], verify_only: fromCaller });
+    const r = createRegistry([a]);
+    (a as { verify_only?: VerifyOnly }).verify_only = {
+      provider: "other",
+      rule: { kind: "from_caller" },
+    };
+    expect(r.verifiable("demo.live")?.provider).toBe("demo");
+    delete (a as { verify_only?: VerifyOnly }).verify_only;
+    expect(r.verifiable("demo.live")?.provider).toBe("demo");
   });
 });

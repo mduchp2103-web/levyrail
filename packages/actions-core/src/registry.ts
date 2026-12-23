@@ -14,7 +14,7 @@ export interface AdapterRegistry {
   undoOnly(type: string): boolean;
   /**
    * The adapter, provider and object rule of a type a verify-only call may name (ADR-032 §3.2);
-   * `null` for an unknown type, a type with no connector read, and a reverse type, which the route
+   * `null` for an unknown type, a type with no verify-only declaration and a reverse type, which the route
    * answers as `422 type_not_verifiable`.
    */
   verifiable(type: string): Verifiable | null;
@@ -38,6 +38,7 @@ const isDomain = (t: Adapter["types"]): t is { readonly domain: string } => !Arr
  */
 export function createRegistry(adapters: readonly Adapter[]): AdapterRegistry {
   const exact = new Map<string, Adapter>();
+  const verifiables = new Map<string, Verifiable>();
   const domains = new Map<string, Adapter>();
   for (const a of adapters) {
     if (a.modes.length === 0) throw new Error("adapter registry: an adapter has no mode");
@@ -57,20 +58,37 @@ export function createRegistry(adapters: readonly Adapter[]): AdapterRegistry {
     if (a.undo_only !== undefined && ((a.undo_only as unknown) !== true || isDomain(a.types)))
       throw new Error("adapter registry: undo_only is true, on exact types only");
     if (a.verify_only !== undefined) {
-      const v = a.verify_only;
+      const v = a.verify_only as unknown;
+      if (v === null || typeof v !== "object")
+        throw new Error("adapter registry: verify_only is not an object");
+      const r = (v as { rule?: unknown }).rule;
+      if (r === null || typeof r !== "object")
+        throw new Error("adapter registry: verify_only has an invalid object rule");
       if (isDomain(a.types) || a.undo_only !== undefined)
         throw new Error("adapter registry: verify_only is on exact forward types only");
       if (!c.verify || !c.observe)
         throw new Error("adapter registry: verify_only needs the verify and observe capabilities");
-      if (typeof v.provider !== "string" || !PROVIDER_PATTERN.test(v.provider))
+      const provider = (v as { provider?: unknown }).provider;
+      if (typeof provider !== "string" || !PROVIDER_PATTERN.test(provider))
         throw new Error("adapter registry: verify_only has an invalid provider");
-      const r = v.rule as { kind?: unknown; objectIdOf?: unknown; objectKeyOf?: unknown };
+      const rule = r as {
+        kind?: unknown;
+        objectIdOf?: unknown;
+        objectKeyOf?: unknown;
+        canonicalObjectId?: unknown;
+      };
       if (
-        !RULE_KINDS.includes(r.kind as string) ||
-        (r.kind === "in_payload") !== (typeof r.objectIdOf === "function") ||
-        (r.kind === "by_key") !== (typeof r.objectKeyOf === "function")
+        !RULE_KINDS.includes(rule.kind as string) ||
+        (rule.kind === "in_payload") !== (typeof rule.objectIdOf === "function") ||
+        (rule.kind === "by_key") !== (typeof rule.objectKeyOf === "function") ||
+        (rule.canonicalObjectId !== undefined &&
+          (rule.kind === "by_key" || typeof rule.canonicalObjectId !== "function"))
       )
         throw new Error("adapter registry: verify_only has an invalid object rule");
+      // The value checked here is the one answered: a later change to the adapter is not seen.
+      if (!isDomain(a.types))
+        for (const t of a.types)
+          verifiables.set(t, { adapter: a, provider, rule: a.verify_only.rule });
     }
     if (isDomain(a.types)) {
       const d = a.types.domain;
@@ -99,10 +117,7 @@ export function createRegistry(adapters: readonly Adapter[]): AdapterRegistry {
     },
     verifiable(type) {
       if (typeof type !== "string" || !ACTION_TYPE_PATTERN.test(type)) return null;
-      const adapter = find(type);
-      const v = adapter?.verify_only;
-      if (adapter === undefined || v === undefined) return null;
-      return { adapter, provider: v.provider, rule: v.rule };
+      return verifiables.get(type) ?? null;
     },
     resolve(type, mode) {
       if (typeof type !== "string" || !ACTION_TYPE_PATTERN.test(type)) {
