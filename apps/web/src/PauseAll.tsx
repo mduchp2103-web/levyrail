@@ -31,18 +31,25 @@ const UNKNOWN =
  */
 export function usePauseAll(api: Api, path: string, who: string | null) {
   // The state is kept with the session it was read under: another org or user never sees it.
-  const [read_, setRead] = useState<{ who: string; value: KillSwitchStatus | null } | null>(null);
+  // `refused`: the API said no to the read (a locked org, a missing permission). Then the bar
+  // offers no switch at all, since the API would refuse it too; any other failure keeps it.
+  const [read_, setRead] = useState<{
+    who: string;
+    value: KillSwitchStatus | null;
+    refused: boolean;
+  } | null>(null);
   const status = read_ !== null && read_.who === who ? read_.value : null;
+  const refused = read_ !== null && read_.who === who && read_.refused;
   const [asking, setAsking] = useState<"on" | "off" | null>(null);
   const read = useCallback(() => {
     if (who === null) return undefined;
     let live = true;
     api.getKillSwitch().then(
       (value) => {
-        if (live) setRead({ who, value });
+        if (live) setRead({ who, value, refused: false });
       },
-      () => {
-        if (live) setRead({ who, value: null });
+      (err: unknown) => {
+        if (live) setRead({ who, value: null, refused: isDefiniteRefusal(err) });
       },
     );
     return () => {
@@ -59,7 +66,7 @@ export function usePauseAll(api: Api, path: string, who: string | null) {
       window.removeEventListener(KILL_SWITCH_CHANGED, again);
     };
   }, [read]);
-  if (who === null) return { button: null, banner: null, dialog: null };
+  if (who === null || refused) return { button: null, banner: null, dialog: null };
   const paused = status?.org.state === "on";
   const button = (
     <Button
