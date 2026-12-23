@@ -108,7 +108,7 @@ describe("dashboard UX pass", () => {
     let now = new Date("2026-12-31T23:59:00Z");
     const api = { getReport: (m?: string) => Promise.resolve(report(m ?? "2026-12")) };
     const { rerender } = render(<Report api={api} now={() => now} />);
-    await screen.findByText("2026-12, counted at 2026-12-28T12:00:00Z.");
+    await screen.findByText("2026-12, counted at 28 Dec 2026, 12:00 UTC.");
     now = new Date("2027-01-01T00:01:00Z");
     rerender(<Report api={{ ...api }} now={() => now} />);
     await waitFor(() => {
@@ -123,7 +123,7 @@ describe("dashboard UX pass", () => {
     await screen.findByText(/No single budget to show for this month/);
     expect(screen.getByRole("link", { name: "Budget" }).getAttribute("href")).toBe("/budgets");
     fireEvent.change(screen.getByLabelText("Month (UTC)"), { target: { value: "2026-11" } });
-    await screen.findByText("2026-11, counted at 2026-11-28T12:00:00Z.");
+    await screen.findByText("2026-11, counted at 28 Nov 2026, 12:00 UTC.");
     expect(screen.queryByText(/No single budget/)).toBeNull();
   });
 
@@ -177,9 +177,9 @@ describe("dashboard UX pass", () => {
       },
     };
     const { rerender } = render(<Report api={api} now={() => now} />);
-    await screen.findByText("2026-12, counted at 2026-12-28T12:00:00Z.");
+    await screen.findByText("2026-12, counted at 28 Dec 2026, 12:00 UTC.");
     fireEvent.change(screen.getByLabelText("Month (UTC)"), { target: { value: "2026-01" } });
-    await screen.findByText("2026-01, counted at 2026-01-28T12:00:00Z.");
+    await screen.findByText("2026-01, counted at 28 Jan 2026, 12:00 UTC.");
     now = new Date("2027-01-01T00:01:00Z");
     rerender(<Report api={api} now={() => now} />);
     await screen.findByRole("option", { name: "2027-01" });

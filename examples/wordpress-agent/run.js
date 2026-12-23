@@ -4,6 +4,11 @@ import process from "node:process";
 import { setTimeout as wait } from "node:timers/promises";
 import { URL } from "node:url";
 import { clientFromEnv, receiptLink, required, runAction } from "../typescript-sdk/run.js";
+import { APPROVAL_MINUTES, waitMessages } from "../typescript-sdk/wait.js";
+
+/** @typedef {import("../typescript-sdk/wait.js").Phase} Phase */
+
+export const { interruptedMessage, failedMessage, onInterrupt } = waitMessages("WordPress", "post");
 
 /** @param {{origin: string, postId: string, publicUrl: string, marker: string, username: string, password: string}} config */
 export function publishing(config) {
@@ -56,16 +61,42 @@ if (import.meta.main) {
     password: required("WORDPRESS_APP_PASSWORD"),
   });
   const client = clientFromEnv();
-  let receipt = await runAction(client, proposal, {
-    announced: (id) => process.stdout.write(`Approve the publish: ${receiptLink(id)}\n`),
-    work,
-    requireHuman: true,
-  });
-  for (let attempt = 0; receipt.verification.status === "NOT_CHECKED" && attempt < 10; attempt++) {
-    await wait(3000);
-    receipt = await client.actions.receipt(receipt.action_id);
+  /** @type {{ phase: Phase, id?: string }} */
+  const state = { phase: "proposing" };
+  const say = (/** @type {string} */ line) => process.stdout.write(line);
+  onInterrupt(process, state, say);
+  try {
+    let receipt = await runAction(client, proposal, {
+      announced: (id) => {
+        state.id = id;
+        state.phase = "waiting";
+        say(
+          `Approve the publish: ${receiptLink(id)}\n` +
+            `Keep this window open: the script waits ${APPROVAL_MINUTES} minutes for your approval, then stops.\n` +
+            "Press Ctrl+C to stop; nothing is written to WordPress until you approve.\n",
+        );
+      },
+      beforeToken: () => {
+        state.phase = "handed";
+      },
+      work: () => {
+        state.phase = "writing";
+        return work();
+      },
+      requireHuman: true,
+    });
+    state.phase = "checking";
+    for (
+      let attempt = 0;
+      receipt.verification.status === "NOT_CHECKED" && attempt < 10;
+      attempt++
+    ) {
+      await wait(3000);
+      receipt = await client.actions.receipt(receipt.action_id);
+    }
+    say(`Verification ${receipt.verification.status} · ${receiptLink(receipt.action_id)}\n`);
+  } catch (error) {
+    say(`${failedMessage(error, state.id)}\n`);
+    process.exitCode = 1;
   }
-  process.stdout.write(
-    `Verification ${receipt.verification.status} · ${receiptLink(receipt.action_id)}\n`,
-  );
 }

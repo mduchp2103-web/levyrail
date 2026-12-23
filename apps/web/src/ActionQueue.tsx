@@ -6,7 +6,7 @@ import { isSandboxFlag, SANDBOX } from "./SandboxNote.js";
 import { EmptyState } from "./EmptyState.js";
 import { FirstRunCases } from "./FirstRunCases.js";
 import { noAccessState, LoadFailed, Loading, NoAccess } from "./PageState.js";
-import { StatusBadge } from "./ui/Badge.js";
+import { StatusBadge, statusLabel } from "./ui/Badge.js";
 import { Time } from "./ui/Time.js";
 import { Button } from "./ui/Button.js";
 
@@ -99,7 +99,9 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           >
             <option value="">All</option>
             {STATES.map((s) => (
-              <option key={s}>{s}</option>
+              <option key={s} value={s}>
+                {statusLabel(s)}
+              </option>
             ))}
           </select>
         </label>
@@ -153,17 +155,20 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
                 <td role="cell" data-label="Post">
                   {a.post_id ?? "none"}
                 </td>
-                <td role="cell" data-label="Authorization">
-                  {/* The API's word as given; the tone never carries the meaning alone. */}
-                  <StatusBadge status={a.status.authorization} label={a.status.authorization} />
+                <td role="cell" data-label="Authorization" data-status={a.status.authorization}>
+                  {/* The state's word; the enum stays in data-status. The tone never carries the
+                  meaning alone. */}
+                  <StatusBadge status={a.status.authorization} />
                 </td>
-                <td role="cell" data-label="Execution">
-                  {/* The API's word as given; the tone never carries the meaning alone. */}
-                  <StatusBadge status={a.status.execution} label={a.status.execution} />
+                <td role="cell" data-label="Execution" data-status={a.status.execution}>
+                  {/* The state's word; the enum stays in data-status. The tone never carries the
+                  meaning alone. */}
+                  <StatusBadge status={a.status.execution} />
                 </td>
-                <td role="cell" data-label="Verification">
-                  {/* The API's word as given; the tone never carries the meaning alone. */}
-                  <StatusBadge status={a.status.verification} label={a.status.verification} />
+                <td role="cell" data-label="Verification" data-status={a.status.verification}>
+                  {/* The state's word; the enum stays in data-status. The tone never carries the
+                  meaning alone. */}
+                  <StatusBadge status={a.status.verification} />
                 </td>
                 <td role="cell" data-label="Offer ends">
                   <Time at={a.expires_at} />

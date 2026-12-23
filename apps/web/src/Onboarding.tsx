@@ -186,7 +186,7 @@ export function Onboarding({
         !isDefiniteRefusal(err)
           ? "No clear answer arrived, so a key may have been created. Check the API keys page and revoke any key you do not recognise."
           : err.problem.code === "key_limit_reached"
-            ? "This workspace has the maximum number of live keys. Revoke one on the API keys page."
+            ? "This workspace has the maximum number of live keys. A live key is one that is not revoked: revoke a key you no longer use on the API keys page, then create the new one."
             : `The key was not created (${err.problem.code}).`,
       );
     }

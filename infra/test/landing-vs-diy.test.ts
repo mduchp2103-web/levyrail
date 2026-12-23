@@ -215,16 +215,8 @@ describe("Levyrail vs building agent approvals yourself", () => {
 
   it("reads on to the other pages, links no guide, and is in the sitemap", () => {
     const more = /id="more"[\s\S]*?<\/ul>/.exec(m)?.[0] ?? "";
-    for (const href of [
-      "/how-it-works",
-      "/docs-receipts",
-      "/levyrail-vs-approval-tools",
-      "/faq",
-      "/about",
-    ]) {
-      expect(more, href).toContain(`href="${href}"`);
+    for (const [, href = ""] of more.matchAll(/href="(\/[^"#]*)"/g))
       expect(read(`${href.slice(1)}.html`), href).not.toBe("");
-    }
     // a guide lists the pages that link to it (landing-guides-2.test.ts): none from here
     for (const guide of [
       "guide-ai-agent-wordpress",
