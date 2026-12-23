@@ -1432,6 +1432,20 @@ html.no-splash #splash {
   flex: 1;
   min-width: 0;
 }
+/* The panel frames the field, so it has no box of its own (stronger than the form rules); its
+   focus is the accent line under the whole field. */
+.lr-palette .lr-palette-field > .lr-palette-input {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  outline: none;
+  font-size: 1rem;
+}
+.lr-palette-field:focus-within {
+  box-shadow: inset 0 -2px 0 var(--lr-color-accent);
+}
 .lr-palette-list {
   overflow-y: auto;
   margin: 0;
