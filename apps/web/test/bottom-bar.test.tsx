@@ -153,4 +153,11 @@ describe("its CSS", () => {
     expect(narrow).toMatch(/min-height: 56px;/);
     expect(narrow).toMatch(/\.lr-app-page \{\s*padding-bottom: calc\(56px/);
   });
+
+  it("the current item's colour wins over the link colour (same selector weight or more)", () => {
+    const narrow = /@media \(max-width: 768px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+    expect(narrow).toMatch(
+      /\.lr-bottombar a\.go\[aria-current="page"\][^{]*\{[^}]*color: var\(--lr-color-accent\)/,
+    );
+  });
 });

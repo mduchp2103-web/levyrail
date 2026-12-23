@@ -1350,7 +1350,7 @@ html.no-splash #splash {
     font-size: 0.75rem;
     text-decoration: none;
   }
-  .lr-bottombar [aria-current="page"],
+  .lr-bottombar a.go[aria-current="page"],
   .lr-bottombar button[aria-expanded="true"] {
     color: var(--lr-color-accent);
     font-weight: 600;
