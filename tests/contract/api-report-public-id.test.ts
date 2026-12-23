@@ -41,7 +41,7 @@ describe("GET /v1/report row: public_id", () => {
 
   it("is in the OpenAPI document as an optional nullable string with the same pattern", async () => {
     const doc = (await import("../../apps/api/openapi.json", { with: { type: "json" } }))
-      .default as {
+      .default as unknown as {
       components: {
         schemas: Record<
           string,
