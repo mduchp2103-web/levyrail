@@ -4,150 +4,31 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { type Db, apiKeys, withOrg } from "../src/index.js";
-import { hex } from "./action-fixtures.js";
-import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
-import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
-
-const H = "a".repeat(64);
-const H2 = "b".repeat(64);
+import { type Db, withOrg } from "../src/index.js";
+import { type FreshPostgres, describePg, expectDbError, freshPostgres } from "./pg.js";
+import { H2, verificationWorld } from "./verification-fixtures.js";
 
 describePg("create_verification and claim_verification_job (0153, real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: Db;
-  let n = 0;
+  let w: ReturnType<typeof verificationWorld>;
 
   beforeAll(async () => {
     pgx = await freshPostgres();
     app = pgx.app;
+    w = verificationWorld(pgx, "Vn");
   });
   afterAll(async () => {
     await pgx.close();
   });
-
-  interface Org extends DelegatedTenant {
-    notion: string;
-    slack: string;
-  }
-  const account = async (t: DelegatedTenant, provider: string): Promise<string> => {
-    const id = randomUUID();
-    await queryRows(
-      pgx.admin,
-      sql`insert into connector_accounts (id, org_id, provider, label, credential_ref, created_by_user_id)
-          values (${id}::uuid, ${t.org}::uuid, ${provider}, 'Main', ${`connector/${id}`}, ${t.user}::uuid)`,
-    );
-    return id;
-  };
-  const pair = async (): Promise<[Org, Org]> => {
-    const k = String(++n);
-    const out: Org[] = [];
-    for (const name of [`VnA${k}`, `VnB${k}`]) {
-      const t = await delegatedTenant(pgx, name, 1_000_000n);
-      out.push({ ...t, notion: await account(t, "notion"), slack: await account(t, "slack") });
-    }
-    return [out[0] as Org, out[1] as Org];
-  };
-  /** A person of `t` with `role`, signed in (a user row with a person). */
-  const person = async (t: DelegatedTenant, role: string): Promise<string> => {
-    const [p] = await queryRows<{ id: string }>(
-      pgx.admin,
-      sql`insert into people (id, email) values (gen_random_uuid(), ${`p-${randomUUID()}@example.test`})
-          returning id`,
-    );
-    const [u] = await queryRows<{ id: string }>(
-      pgx.admin,
-      sql`insert into users (id, org_id, display_name, person_id, role)
-          values (gen_random_uuid(), ${t.org}::uuid, 'Person', ${p?.id ?? ""}::uuid, ${role}) returning id`,
-    );
-    return u?.id ?? "";
-  };
-  const key = async (
-    t: DelegatedTenant,
-    o: { agent?: string; user?: string; sandbox?: boolean },
-  ) => {
-    const tag = (0xd0000000 + ++n).toString(16);
-    const [k] = await pgx.admin
-      .insert(apiKeys)
-      .values({
-        orgId: t.org,
-        prefix: `lr_test_${tag}`,
-        secretHash: hex(`verification-functions:${tag}`),
-        scopes: ["actions:write"],
-        ...(o.agent === undefined ? {} : { agentId: o.agent }),
-        ...(o.user === undefined ? {} : { userId: o.user }),
-        ...(o.sandbox === true ? { sandbox: true } : {}),
-      })
-      .returning({ id: apiKeys.id });
-    return k?.id ?? "";
-  };
-
-  interface Call {
-    org: string;
-    agent: string | null;
-    key: string | null;
-    user: string | null;
-    account: string | null;
-    since: string;
-    idem: string;
-    sha: string;
-    provider: string;
-  }
-  /** create_verification in the session of `session` (the credential's org), as the app. */
-  const create = async (session: Org, over: Partial<Call> = {}) => {
-    const c: Call = {
-      org: session.org,
-      agent: session.agent,
-      key: session.keys[0],
-      user: null,
-      account: session.notion,
-      since: new Date(Date.now() - 60_000).toISOString(),
-      idem: `k-${randomUUID()}`,
-      sha: H,
-      provider: "notion",
-      ...over,
-    };
-    const [r] = await withOrg(app, session.org, (tx) =>
-      queryRows<{ verification_id: string; replay: boolean }>(
-        tx,
-        sql`select * from create_verification(gen_random_uuid(), ${c.org}::uuid, ${c.agent}::uuid,
-              ${c.key}::uuid, ${c.user}::uuid, 'notion.create_page', ${c.provider}, ${c.account}::uuid,
-              'obj-1', ${c.since}::timestamptz, 'lite', 'sync', '{"source":"n8n"}'::jsonb, ${c.idem},
-              ${c.sha}, ${H}, '{"title":"Launch notes"}'::jsonb)`,
-      ),
-    );
-    return { id: r?.verification_id ?? "", replay: r?.replay, idem: c.idem };
-  };
-  const rows = (table: string, v: string) =>
-    queryRows<Record<string, unknown>>(
-      pgx.admin,
-      sql`select * from `.append(sql.raw(table)).append(sql` where verification_id = ${v}::uuid`),
-    );
-  const verification = async (v: string) =>
-    (
-      await queryRows<Record<string, unknown>>(
-        pgx.admin,
-        sql`select * from verifications where id = ${v}::uuid`,
-      )
-    )[0];
-  const claim = (limit = 100, lease = 60) =>
-    queryRows<{
-      job_id: string;
-      claim_token: string;
-      claims: number;
-      verification_id: string;
-      org_id: string;
-      payload: unknown;
-      since: string;
-    }>(pgx.worker, sql`select * from claim_verification_job(${limit}, ${lease})`);
-  /** Ends the lease of every claimed job of `v` (triggers off: only the clock would do it). */
-  const expire = (v: string) =>
-    pgx.admin.transaction(async (tx) => {
-      await tx.execute(sql`set local session_replication_role = replica`);
-      await tx.execute(
-        sql`update verification_jobs set lease_until = now() - interval '1 second'
-            where verification_id = ${v}::uuid and status = 'claimed'`,
-      );
-    });
+  const pair = () => w.pair();
+  const person = (...a: Parameters<typeof w.person>) => w.person(...a);
+  const key = (...a: Parameters<typeof w.key>) => w.key(...a);
+  const create = (...a: Parameters<typeof w.create>) => w.create(...a);
+  const rows = (...a: Parameters<typeof w.rows>) => w.rows(...a);
+  const verification = (v: string) => w.verification(v);
+  const claim = (...a: Parameters<typeof w.claim>) => w.claim(...a);
+  const expire = (v: string) => w.expire(v);
 
   it("an agent's call: one reading row, its created event and one queued job; a replay changes nothing", async () => {
     const [a, b] = await pair();
