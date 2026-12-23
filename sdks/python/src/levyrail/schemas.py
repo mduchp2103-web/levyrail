@@ -1132,6 +1132,15 @@ class AnchorAddressesResponse(TypedDict):
     issuer: str
     addresses: list[AnchorAddressesResponseAddresses]
 
+class PublicOpenApiDocumentInfo(TypedDict):
+    title: str
+    version: str
+
+class PublicOpenApiDocument(TypedDict):
+    openapi: str
+    info: PublicOpenApiDocumentInfo
+    paths: dict[str, Any]
+
 class _PolicyDocumentReadRulesWhenEstimatedCostRequired(TypedDict):
     currency: str
 

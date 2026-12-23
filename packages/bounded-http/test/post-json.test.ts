@@ -98,6 +98,19 @@ describe("boundedPostJson", () => {
     expect(down).toMatchObject({ kind: "response", status: 503 });
   });
 
+  it("sends caller headers to the one URL; accept and content-type stay its own (ADR-023a §4)", async () => {
+    const headers = { authorization: "Bearer fake-test-token", "x-wallet-auth": "fake", "content-type": "text/plain" }; // prettier-ignore
+    const r = await boundedPostJson(url("/check"), { ...dev(), headers }, json);
+    expect(r).toMatchObject({ kind: "response", status: 200 });
+    expect(seen[0]?.headers.authorization).toBe("Bearer fake-test-token");
+    expect(seen[0]?.headers["x-wallet-auth"]).toBe("fake");
+    expect(seen[0]?.headers["content-type"]).toBe("application/json");
+    // a redirect is refused with the credential sent once, to the first URL only
+    seen = [];
+    expect(await boundedPostJson(url("/redirect"), { ...dev(), headers }, json)).toMatchObject({ kind: "error", error: "redirect_limit" }); // prettier-ignore
+    expect(seen.map((x) => x.path)).toEqual(["/redirect"]);
+  });
+
   it("refuses a redirect without a second request", async () => {
     const r = await boundedPostJson(url("/redirect"), dev(), json);
     expect(r).toMatchObject({ kind: "error", error: "redirect_limit" });

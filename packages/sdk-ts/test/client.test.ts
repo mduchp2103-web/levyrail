@@ -197,6 +197,7 @@ describe("the routes are those of the OpenAPI document", () => {
           op.operationId !== "getPublicReceipt" &&
           op.operationId !== "getReceiptKeys" &&
           op.operationId !== "getAnchorAddresses" &&
+          op.operationId !== "getOpenApi" &&
           op.operationId !== "health",
       )
       .map(([method, op]) => ({
