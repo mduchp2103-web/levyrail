@@ -5107,3 +5107,154 @@ export const receiptAnchorJobs = pgTable(
     index("receipt_anchor_jobs_due_idx").on(t.status, t.runAfter),
   ],
 );
+
+// ---------- Verify-only (ADR-032 §3.9) ----------
+
+export const VERIFICATION_TIERS = ["lite", "full"] as const;
+export const VERIFICATION_WAITS = ["sync", "async"] as const;
+export const VERIFICATION_STATES = ["reading", "done"] as const;
+export const VERIFICATION_VERDICTS = [
+  "VERIFIED",
+  "MISMATCH",
+  "NOT_FOUND",
+  "PENDING",
+  "UNVERIFIABLE",
+] as const;
+export const VERIFICATION_MATCHED_BY = ["reported", "search"] as const;
+export const VERIFICATION_EVENT_TYPES = [
+  "verify_only.created",
+  "verify_only.completed",
+  "verify_only.rechecked",
+] as const;
+const CODE = "'^[a-z][a-z0-9_]{0,63}$'";
+
+/**
+ * One verification: what an independent read found against what the caller claimed (ADR-032
+ * §3.1, §3.5). Never an action. The tenant (the org: an agency's client is its own org) and the
+ * caller come from the credential. Written only by owner functions; the verdict is set once, with
+ * `state` going from `reading` to `done`, and never changed after (a re-check is a new row,
+ * `rechecks_of`). `payload` (prepare's payload) lives only while a read can use it; `expected`
+ * itself is never stored, only its keyed hash. An erasure tombstones `payload` and `external`.
+ */
+export const verifications = pgTable(
+  "verifications",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** The agent of an agent key; null for a person. */
+    agentId: uuid("agent_id").references(() => actionAgents.id),
+    /** The key used, agent or human; null for a session. A re-check keeps its original's. */
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id),
+    /** The person (a user of exactly `org_id`); null for an agent. */
+    createdByUserId: uuid("created_by_user_id").references(() => users.id),
+    type: text("type").notNull(),
+    provider: text("provider").notNull(),
+    /** The connector account read with; null when the org has none (`no_credential`). */
+    accountId: uuid("account_id").references(() => connectorAccounts.id),
+    objectId: text("object_id"),
+    since: tstz("since").notNull(),
+    tier: text("tier").notNull(),
+    wait: text("wait").notNull(),
+    /** The caller's own ids (§3.2), never used to find or authorise anything. */
+    external: jsonb("external"),
+    /** Null only on a re-check, which Levyrail makes without a caller's key. */
+    idempotencyKey: text("idempotency_key"),
+    requestSha256: text("request_sha256"),
+    /** HMAC-SHA256 of `expected` under a per-org key (§3.5). */
+    expectedSha256: text("expected_sha256").notNull(),
+    payload: jsonb("payload"),
+    state: text("state").notNull(),
+    verdict: text("verdict"),
+    code: text("code"),
+    failed: text("failed"),
+    matchedBy: text("matched_by"),
+    decidedAt: tstz("decided_at"),
+    duplicateOf: uuid("duplicate_of").references((): AnyPgColumn => verifications.id),
+    rechecksOf: uuid("rechecks_of").references((): AnyPgColumn => verifications.id),
+    createdAt: tstz("created_at").notNull(),
+  },
+  (t) => [
+    oneOf("verifications", t.tier, "tier", VERIFICATION_TIERS),
+    oneOf("verifications", t.wait, "wait", VERIFICATION_WAITS),
+    oneOf("verifications", t.state, "state", VERIFICATION_STATES),
+    check(
+      "verifications_verdict_known",
+      sql`${t.verdict} IS NULL OR ${t.verdict} IN (${sql.raw(VERIFICATION_VERDICTS.map((v) => `'${v}'`).join(", "))})`,
+    ),
+    check(
+      "verifications_matched_by_known",
+      sql`${t.matchedBy} IS NULL OR ${t.matchedBy} IN ('reported', 'search')`,
+    ),
+    check(
+      "verifications_shape",
+      sql`${t.type} ~ ${sql.raw(`'${ACTION_TYPE_PATTERN}'`)} AND ${t.provider} ~ '^[a-z][a-z0-9_]{0,31}$'
+        AND (${t.objectId} IS NULL OR (${t.objectId} ~ '^[\x21-\x7e]+$' AND octet_length(${t.objectId}) <= 512))
+        AND ${t.expectedSha256} ~ '^[0-9a-f]{64}$'
+        AND (${t.external} IS NULL OR (jsonb_typeof(${t.external}) = 'object' AND octet_length(${t.external}::text) <= 1024))
+        AND (${t.payload} IS NULL OR (jsonb_typeof(${t.payload}) = 'object' AND octet_length(${t.payload}::text) <= 65536))`,
+    ),
+    // An agent key, or a person's key or session; a re-check keeps its original's caller.
+    check(
+      "verifications_caller",
+      sql`(${t.agentId} IS NOT NULL AND ${t.apiKeyId} IS NOT NULL AND ${t.createdByUserId} IS NULL)
+        OR (${t.agentId} IS NULL AND ${t.createdByUserId} IS NOT NULL)`,
+    ),
+    check(
+      "verifications_request",
+      sql`(${t.rechecksOf} IS NULL) = (${t.idempotencyKey} IS NOT NULL)
+        AND (${t.idempotencyKey} IS NULL) = (${t.requestSha256} IS NULL)
+        AND (${t.idempotencyKey} IS NULL OR (${t.idempotencyKey} ~ '^[\x21-\x7e]+$' AND octet_length(${t.idempotencyKey}) <= 300))
+        AND (${t.requestSha256} IS NULL OR ${t.requestSha256} ~ '^[0-9a-f]{64}$')`,
+    ),
+    check(
+      "verifications_verdict",
+      sql`(${t.state} = 'done') = (${t.verdict} IS NOT NULL)
+        AND coalesce(${t.verdict} <> 'VERIFIED', false) = (${t.code} IS NOT NULL)
+        AND (${t.verdict} IS NULL) = (${t.decidedAt} IS NULL)
+        AND (${t.code} IS NULL OR ${t.code} ~ ${sql.raw(CODE)})
+        AND (${t.verdict} IS DISTINCT FROM 'MISMATCH' OR ${t.failed} IS NOT NULL)
+        AND (${t.failed} IS NULL OR coalesce(${t.verdict} <> 'VERIFIED', false))
+        AND (${t.failed} IS NULL OR ${t.failed} ~ ${sql.raw(CODE)})
+        AND (${t.verdict} IS NOT NULL OR ${t.matchedBy} IS NULL)
+        AND (${t.duplicateOf} IS NULL OR ${t.verdict} = 'VERIFIED')
+        AND ${t.duplicateOf} IS DISTINCT FROM ${t.id} AND ${t.rechecksOf} IS DISTINCT FROM ${t.id}`,
+    ),
+    uniqueIndex("verifications_agent_key")
+      .on(t.orgId, t.agentId, t.idempotencyKey)
+      .where(sql`${t.agentId} IS NOT NULL`),
+    uniqueIndex("verifications_person_key")
+      .on(t.orgId, t.idempotencyKey)
+      .where(sql`${t.agentId} IS NULL AND ${t.idempotencyKey} IS NOT NULL`),
+    index("verifications_org_created_idx").on(t.orgId, t.createdAt),
+    index("verifications_object_idx").on(t.orgId, t.provider, t.accountId, t.objectId),
+    index("verifications_rechecks_idx").on(t.rechecksOf),
+  ],
+);
+
+/** The ledger of a verification (ADR-032 §3.5): append-only, written by owner functions only. */
+export const verificationEvents = pgTable(
+  "verification_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    verificationId: uuid("verification_id")
+      .notNull()
+      .references(() => verifications.id),
+    type: text("type").notNull(),
+    /** Ids, verdicts and codes only: no content. */
+    data: jsonb("data").notNull(),
+    occurredAt: tstz("occurred_at").notNull(),
+  },
+  (t) => [
+    oneOf("verification_events", t.type, "type", VERIFICATION_EVENT_TYPES),
+    check(
+      "verification_events_data",
+      sql`jsonb_typeof(${t.data}) = 'object' AND octet_length(${t.data}::text) <= 4096`,
+    ),
+    index("verification_events_verification_idx").on(t.verificationId, t.occurredAt),
+  ],
+);
