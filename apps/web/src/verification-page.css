@@ -1,0 +1,51 @@
+/* The owner's page of a verification (ADR-032 §3.6). The verdict box carries its verdict as
+   data-verdict; only VERIFIED is drawn as a pass. */
+.verification-verdict {
+  border: 1px solid var(--lr-color-border);
+  border-inline-start-width: 4px;
+  border-radius: var(--lr-radius-md);
+  padding: var(--lr-space-3) var(--lr-space-4);
+  margin-block: var(--lr-space-4);
+}
+.verification-verdict p {
+  margin-block: var(--lr-space-1);
+}
+.verification-verdict[data-verdict="VERIFIED"] {
+  border-inline-start-color: var(--lr-color-success);
+}
+.verification-verdict[data-verdict="MISMATCH"],
+.verification-verdict[data-verdict="NOT_FOUND"] {
+  border-inline-start-color: var(--lr-color-danger);
+}
+.verification-verdict[data-verdict="PENDING"],
+.verification-verdict[data-verdict="UNVERIFIABLE"],
+.verification-verdict[data-verdict="reading"] {
+  border-inline-start-color: var(--lr-color-warning);
+}
+.verification-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--lr-space-1) var(--lr-space-4);
+}
+.verification-facts dt {
+  color: var(--lr-color-text-muted);
+}
+.verification-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.verification-who {
+  margin-block-start: var(--lr-space-5);
+  color: var(--lr-color-text-muted);
+}
+.verification-mark {
+  display: inline-flex;
+  vertical-align: -3px;
+  margin-inline-end: var(--lr-space-1);
+}
+.verification-verdict[data-verdict="VERIFIED"] .verification-mark {
+  color: var(--lr-color-success);
+}
+.verification-verdict:not([data-verdict="VERIFIED"]) .verification-mark {
+  color: var(--lr-color-danger);
+}

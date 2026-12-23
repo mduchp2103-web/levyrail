@@ -28,6 +28,8 @@ import { problemResponse } from "../problems.js";
 import { checkBody, notFound, readBounded } from "./actions.js";
 import {
   type ConnectClient,
+  ConnectExchangeRefused,
+  type ConnectFailReason,
   type ConnectProvider,
   connectAuthorizeUrl,
   exchangeConnectCode,
@@ -188,6 +190,12 @@ export function registerConnectOAuthRoutes(app: Hono<Env>, connect: ConnectOAuth
       },
     });
   const failed = (code: ConnectError) => to(`error=${code}`);
+  // The page shows `oauth_failed` for about a dozen causes; the log names the cause as a closed
+  // reason, with the provider's name and nothing the provider, the browser or the flow sent.
+  const failedBecause = (code: ConnectError, provider: string, reason: ConnectFailReason) => {
+    connect.logger?.error(`connect callback failed: provider=${provider} reason=${reason}`);
+    return failed(code);
+  };
   const dbError = () => {
     connect.logger?.error("connect callback: database error");
     return failed("oauth_failed");
@@ -196,20 +204,24 @@ export function registerConnectOAuthRoutes(app: Hono<Env>, connect: ConnectOAuth
   app.get("/v1/connectors/oauth/:provider/callback", async (c) => {
     const provider = c.req.param("provider");
     const client = isConnectProvider(provider) ? connect.providers[provider] : undefined;
-    if (!isConnectProvider(provider) || client === undefined) return failed("oauth_failed");
+    if (!isConnectProvider(provider) || client === undefined)
+      return failedBecause("oauth_failed", "unknown", "not_configured");
     const query = OAuthCallbackQuery.safeParse(c.req.query());
-    if (!query.success) return failed("oauth_failed");
+    if (!query.success) return failedBecause("oauth_failed", provider, "bad_query");
     const { code, state, error } = query.data;
     // 1. This browser started this flow, before any database read or call to the provider.
     const cookie = oauthCookie(c.req.header("Cookie"));
-    if (state === undefined || !sameToken(cookie, state)) return failed("oauth_failed");
+    if (state === undefined || !sameToken(cookie, state))
+      return failedBecause("oauth_failed", provider, "state_mismatch");
     if (error !== undefined)
-      return failed(error === "access_denied" ? "oauth_denied" : "oauth_failed");
-    if (code === undefined) return failed("oauth_failed");
+      return error === "access_denied"
+        ? failed("oauth_denied")
+        : failedBecause("oauth_failed", provider, "provider_error");
+    if (code === undefined) return failedBecause("oauth_failed", provider, "no_code");
     const params = new URL(c.req.url).searchParams;
     if (provider === "shopify" && !verifyShopifyHmac(params, client.clientSecret))
-      return failed("oauth_failed");
-    if (key === null) return failed("provider_unavailable");
+      return failedBecause("oauth_failed", provider, "bad_hmac");
+    if (key === null) return failedBecause("provider_unavailable", provider, "key_unavailable");
 
     // 2. The flow: its org and, for Shopify, its shop, which the callback's must equal.
     const stateHash = sha256Hex(state);
@@ -219,8 +231,9 @@ export function registerConnectOAuthRoutes(app: Hono<Env>, connect: ConnectOAuth
     } catch {
       return dbError();
     }
-    if (flow === null) return failed("oauth_failed");
-    if (provider === "shopify" && params.get("shop") !== flow.host) return failed("oauth_failed");
+    if (flow === null) return failedBecause("oauth_failed", provider, "flow_not_found");
+    if (provider === "shopify" && params.get("shop") !== flow.host)
+      return failedBecause("oauth_failed", provider, "shop_mismatch");
 
     // 3. The grant, then the same read-only check as a pasted key (F1 §5b step 2).
     let token: string;
@@ -232,16 +245,23 @@ export function registerConnectOAuthRoutes(app: Hono<Env>, connect: ConnectOAuth
       );
     } catch (e) {
       if (e instanceof OAuthError && e.code === "provider_unavailable")
-        return failed("provider_unavailable");
-      return failed("oauth_failed");
+        return failedBecause("provider_unavailable", provider, "exchange_unavailable");
+      return failedBecause(
+        "oauth_failed",
+        provider,
+        e instanceof ConnectExchangeRefused ? e.reason : "exchange_refused",
+      );
     }
     const checked = await checkPastedKeyGrants(
       { provider, host: flow.host, secret: token },
       connect.get,
     );
-    if (checked.result === "can_write") return failed("scope_refused");
-    if (checked.result === "refused") return failed("credential_refused");
-    if (checked.result === "unavailable") return failed("provider_unavailable");
+    if (checked.result === "can_write")
+      return failedBecause("scope_refused", provider, "scope_refused");
+    if (checked.result === "refused")
+      return failedBecause("credential_refused", provider, "credential_refused");
+    if (checked.result === "unavailable")
+      return failedBecause("provider_unavailable", provider, "key_check_unavailable");
 
     // 4. Sealed for the flow's org, stored in the one call that checks the session and the role.
     const accountId = uuidv7();
@@ -265,8 +285,9 @@ export function registerConnectOAuthRoutes(app: Hono<Env>, connect: ConnectOAuth
     } catch {
       return dbError();
     }
-    if (outcome === "connector_exists") return failed("connector_exists");
-    if (outcome !== "connected") return failed("oauth_failed");
+    if (outcome === "connector_exists")
+      return failedBecause("connector_exists", provider, "connector_exists");
+    if (outcome !== "connected") return failedBecause("oauth_failed", provider, outcome);
     return to(`connected=${provider}`);
   });
 }

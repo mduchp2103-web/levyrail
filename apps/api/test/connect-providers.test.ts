@@ -142,7 +142,7 @@ describe("connect providers", () => {
       [200, json({ token_type: "bearer" }), "oauth_failed"],
       [200, json({ access_token: "" }), "oauth_failed"],
       [200, json({ access_token: "has space" }), "oauth_failed"],
-      [200, json({ access_token: "t", refresh_token: "r" }), "oauth_failed"],
+      [200, json({ access_token: "t", refresh_token: 5 }), "oauth_failed"],
       [200, json({ access_token: "t", expires_in: 3600 }), "oauth_failed"],
     ])("HTTP %i %s is %s, without the secret", async (status, body, code) => {
       expect((await failure(exchange(p, fake(status, body).fetch))).code).toBe(code);

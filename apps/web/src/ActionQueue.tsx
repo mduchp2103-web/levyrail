@@ -6,6 +6,7 @@ import { isSandboxFlag, SANDBOX } from "./SandboxNote.js";
 import { EmptyState } from "./EmptyState.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
+import { Time } from "./ui/Time.js";
 import { Button } from "./ui/Button.js";
 
 /** `sandbox` on the action status (ADR-014 §2.6); only `true` is a sandbox action. */
@@ -139,7 +140,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             {shown.map((a) => (
               <tr role="row" key={a.action_id}>
                 <td role="cell" data-label="Action">
-                  <Link className="go" to={`/actions/${encodeURIComponent(a.action_id)}`}>
+                  <Link className="go" rowLink to={`/actions/${encodeURIComponent(a.action_id)}`}>
                     {a.type}
                   </Link>
                   {isSandbox(a) && ` · ${SANDBOX}`}
@@ -163,7 +164,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
                   <StatusBadge status={a.status.verification} label={a.status.verification} />
                 </td>
                 <td role="cell" data-label="Offer ends">
-                  {a.expires_at}
+                  <Time at={a.expires_at} />
                 </td>
               </tr>
             ))}

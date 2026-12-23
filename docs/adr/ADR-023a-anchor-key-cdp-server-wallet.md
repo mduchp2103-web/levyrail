@@ -83,8 +83,10 @@ fallback** from one signer to the other.
   attempt rules do not see, and CDP would pick the nonce. With sign only, the database stays the
   only place a nonce is allocated (ADR-023 §5.3 item 7).
 - **A sign call that errors or times out** records nothing and sends nothing. The next try asks for
-  a signature again with the **same nonce**.
-  - Two signatures of one transaction can exist then. Only the one recorded is ever broadcast by
+  a signature again with the **same nonce** and the **same record**, to the same address, with value
+  0, on the same chain. The fees are read again on each try, under the same cap: a stale fee can sit
+  under the base fee and hold the nonce.
+  - Two signatures for one nonce can exist then. Only the one recorded is ever broadcast by
     Levyrail. CDP does not broadcast a signature it returns (to be confirmed, §7 item 1).
   - If an unrecorded one were broadcast by someone else, it would carry the same valid record, so
     it is benign as an anchor. Its nonce has no recorded hash, though, so the next attempt's check
@@ -98,8 +100,8 @@ fallback** from one signer to the other.
   - end the job as an error that the anchor queue retries with ADR-019 §2.5's backoff (from 1
     minute, doubling, at most 1 hour).
 
-  The batch stays `pending` on Base, with no event. Each retry is one more sign request, never one
-  with other fields. A person reads the alert and fixes the configuration. Nothing is ever sent
+  The batch stays `pending` on Base, with no event. Each retry is one more sign request for the same
+  nonce and record (fees read again, as above). A person reads the alert and fixes the configuration. Nothing is ever sent
   while it repeats.
 
 ## 4. The worker (C1)

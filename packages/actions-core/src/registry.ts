@@ -1,4 +1,4 @@
-import type { Adapter } from "./adapter.js";
+import type { Adapter, VerifyObjectRule } from "./adapter.js";
 import { ACTION_TYPE_PATTERN, type ExecutionMode } from "./snapshot.js";
 
 export type RegistryRefusal = "unknown_action_type" | "execution_mode_not_allowed";
@@ -12,7 +12,22 @@ export interface AdapterRegistry {
    * mode. False for an unknown type.
    */
   undoOnly(type: string): boolean;
+  /**
+   * The adapter, provider and object rule of a type a verify-only call may name (ADR-032 §3.2);
+   * `null` for an unknown type, a type with no verify-only declaration and a reverse type, which the route
+   * answers as `422 type_not_verifiable`.
+   */
+  verifiable(type: string): Verifiable | null;
 }
+
+export interface Verifiable {
+  readonly adapter: Adapter;
+  readonly provider: string;
+  readonly rule: VerifyObjectRule;
+}
+
+const PROVIDER_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
+const RULE_KINDS = ["in_payload", "from_caller", "by_key"];
 
 const DOMAIN_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 const isDomain = (t: Adapter["types"]): t is { readonly domain: string } => !Array.isArray(t);
@@ -23,6 +38,7 @@ const isDomain = (t: Adapter["types"]): t is { readonly domain: string } => !Arr
  */
 export function createRegistry(adapters: readonly Adapter[]): AdapterRegistry {
   const exact = new Map<string, Adapter>();
+  const verifiables = new Map<string, Verifiable>();
   const domains = new Map<string, Adapter>();
   for (const a of adapters) {
     if (a.modes.length === 0) throw new Error("adapter registry: an adapter has no mode");
@@ -41,6 +57,39 @@ export function createRegistry(adapters: readonly Adapter[]): AdapterRegistry {
     // A reverse type is named exactly: a whole domain is never undo-only.
     if (a.undo_only !== undefined && ((a.undo_only as unknown) !== true || isDomain(a.types)))
       throw new Error("adapter registry: undo_only is true, on exact types only");
+    if (a.verify_only !== undefined) {
+      const v = a.verify_only as unknown;
+      if (v === null || typeof v !== "object")
+        throw new Error("adapter registry: verify_only is not an object");
+      const r = (v as { rule?: unknown }).rule;
+      if (r === null || typeof r !== "object")
+        throw new Error("adapter registry: verify_only has an invalid object rule");
+      if (isDomain(a.types) || a.undo_only !== undefined)
+        throw new Error("adapter registry: verify_only is on exact forward types only");
+      if (!c.verify || !c.observe)
+        throw new Error("adapter registry: verify_only needs the verify and observe capabilities");
+      const provider = (v as { provider?: unknown }).provider;
+      if (typeof provider !== "string" || !PROVIDER_PATTERN.test(provider))
+        throw new Error("adapter registry: verify_only has an invalid provider");
+      const rule = r as {
+        kind?: unknown;
+        objectIdOf?: unknown;
+        objectKeyOf?: unknown;
+        canonicalObjectId?: unknown;
+      };
+      if (
+        !RULE_KINDS.includes(rule.kind as string) ||
+        (rule.kind === "in_payload") !== (typeof rule.objectIdOf === "function") ||
+        (rule.kind === "by_key") !== (typeof rule.objectKeyOf === "function") ||
+        (rule.canonicalObjectId !== undefined &&
+          (rule.kind === "by_key" || typeof rule.canonicalObjectId !== "function"))
+      )
+        throw new Error("adapter registry: verify_only has an invalid object rule");
+      // The value checked here is the one answered: a later change to the adapter is not seen.
+      if (!isDomain(a.types))
+        for (const t of a.types)
+          verifiables.set(t, { adapter: a, provider, rule: a.verify_only.rule });
+    }
     if (isDomain(a.types)) {
       const d = a.types.domain;
       if (!DOMAIN_PATTERN.test(d)) throw new Error(`adapter registry: invalid domain ${d}`);
@@ -65,6 +114,10 @@ export function createRegistry(adapters: readonly Adapter[]): AdapterRegistry {
     undoOnly(type) {
       if (typeof type !== "string" || !ACTION_TYPE_PATTERN.test(type)) return false;
       return find(type)?.undo_only === true;
+    },
+    verifiable(type) {
+      if (typeof type !== "string" || !ACTION_TYPE_PATTERN.test(type)) return null;
+      return verifiables.get(type) ?? null;
     },
     resolve(type, mode) {
       if (typeof type !== "string" || !ACTION_TYPE_PATTERN.test(type)) {

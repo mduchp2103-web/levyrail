@@ -47,6 +47,7 @@ const CATALOG: Record<string, string> = {
   policies: "document",
   users: "display_name=name",
   vat_info_blocks: "block",
+  verification_checks: "evidence",
   verification_results: "evidence",
   wallet_limit_events: "before,after",
 };

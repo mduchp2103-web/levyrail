@@ -10,8 +10,16 @@ import {
   useState,
 } from "react";
 import { ActionQueue } from "./ActionQueue.js";
+import { palettePages, useCommandPalette } from "./CommandPalette.js";
 import { BottomBar } from "./BottomBar.js";
 import { usePauseAll } from "./PauseAll.js";
+import {
+  isSettingsPath,
+  OrganizationCard,
+  Profile,
+  PROFILE_PATH,
+  SettingsFrame,
+} from "./SettingsHub.js";
 import {
   API_KEYS_PATH,
   APPROVALS_PATH,
@@ -50,6 +58,13 @@ import { receiptSignatureCheck } from "./receipt-check.js";
 import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
 import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
+import { VerificationPage } from "./VerificationPage.js";
+import {
+  createVerificationApi,
+  verificationIdOf,
+  verificationsOn,
+  type VerificationApi,
+} from "./verification.js";
 import { Overview } from "./Overview.js";
 import { OVERVIEW_PATH } from "./overview.js";
 import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
@@ -285,6 +300,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createWebhooksApi(api),
       ...createWebhookDeliveriesApi(api),
       ...createVerifiedRateApi(api),
+      ...createVerificationApi(api),
       ...createReportExportApi(api),
     }),
     [api, planned],
@@ -293,6 +309,22 @@ export function App({ client, humanCheck }: AppProps) {
   const pause = usePauseAll(
     screens,
     path,
+    state.kind === "signed-in" ? `${state.session.org.id}:${state.session.user.id}` : null,
+  );
+
+  // Ctrl+K: go to any page of the sidebar by name (IA v2, CommandPalette.tsx).
+  const palette = useCommandPalette(
+    palettePages([
+      ...navSections(path),
+      // The sidebar's pinned link, last.
+      {
+        id: "pinned",
+        items: [
+          { href: GENERAL_PATH, label: "Usage and kill switch", icon: <Icon name="power" /> },
+        ],
+      },
+    ]),
+    go,
     state.kind === "signed-in" ? `${state.session.org.id}:${state.session.user.id}` : null,
   );
 
@@ -645,7 +677,12 @@ export function App({ client, humanCheck }: AppProps) {
               /* On a phone the account line is in the drawer: the closed bar still names the
                  client this session acts for (spec §6.3a). */
               switcher={<span className="current-client">{session.org.name}</span>}
-              actions={pause.button}
+              actions={
+                <>
+                  {palette.button}
+                  {pause.button}
+                </>
+              }
               account={phone ? undefined : account}
             />
             {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
@@ -667,10 +704,21 @@ export function App({ client, humanCheck }: AppProps) {
           {pause.banner}
           {pause.dialog}
           {/* Keyed by path: a page that did not load leaves nothing behind for the next one. */}
-          <PageBoundary key={path}>
-            <Suspense fallback={<Loading>Loading the page…</Loading>}>{page}</Suspense>
-          </PageBoundary>
+          {isSettingsPath(path) ? (
+            // The hub's list of sections stays drawn while a section's page loads.
+            <SettingsFrame>
+              <PageBoundary key={path}>
+                <Suspense fallback={<Loading>Loading the page…</Loading>}>{page}</Suspense>
+              </PageBoundary>
+            </SettingsFrame>
+          ) : (
+            <PageBoundary key={path}>
+              <Suspense fallback={<Loading>Loading the page…</Loading>}>{page}</Suspense>
+            </PageBoundary>
+          )}
         </main>
+        {/* Outside main: main is hidden while the first kill switch read is out (PAUSE_HOLD_MS). */}
+        {palette.dialog}
         {/* A phone's bar at the foot (styles.css shows it up to 768px). Not drawn where the window
             cannot be measured (a test's DOM), so its links never double the sidebar's there. */}
         {phone && typeof window.matchMedia === "function" && (
@@ -707,6 +755,7 @@ function route(
     WebhooksApi &
     WebhookDeliveriesApi &
     VerifiedRateApi &
+    VerificationApi &
     ReportExportApi &
     OnboardingApi,
   session: SignedIn,
@@ -722,12 +771,30 @@ function route(
     return (
       <Onboarding api={api} setup={api} userId={session.user.id} workspace={session.org.name} />
     );
-  if (path === OVERVIEW_PATH) return <Overview api={api} />;
+  if (path === OVERVIEW_PATH)
+    return <Overview api={api} who={`${session.org.id}:${session.user.id}`} />;
   if (path === ACTIVITY_PATH && activityOn()) return <Activity api={api} />;
   if (path === APPROVALS_PATH) return <ActionQueue api={api} />;
   if (path === API_KEYS_PATH) return <ApiKeys api={api} />;
-  // Until the Settings hub (PR2), General is the usage page as it was.
-  if (path === GENERAL_PATH) return <UsageAndSwitch api={api} alerts={api} />;
+  if (path === GENERAL_PATH)
+    return (
+      <UsageAndSwitch
+        api={api}
+        alerts={api}
+        title="General"
+        lead={(usage) => (
+          <OrganizationCard
+            session={session}
+            plan={
+              usage.kind === "ready"
+                ? { kind: "ready", name: usage.value.plan }
+                : { kind: usage.kind }
+            }
+          />
+        )}
+      />
+    );
+  if (path === PROFILE_PATH) return <Profile session={session} />;
   if (path === BUDGETS_PATH) return <Budget api={api} />;
   if (path === POLICIES_PATH) return <PolicyScreen api={api} publish={api} />;
   if (path === PREVIEW_PATH) return <PolicyPreview api={api} />;
@@ -747,6 +814,9 @@ function route(
   if (path === WEBHOOKS_PATH && webhooksOn())
     return <WebhookEndpoints api={api} deliveries={api} />;
   if (path === VERIFIED_RATE_PAGE && verifiedRateOn()) return <VerifiedRate api={api} />;
+  const verification = verificationsOn() ? verificationIdOf(path) : undefined;
+  if (verification !== undefined)
+    return <VerificationPage key={verification} api={api} id={verification} />;
   if (path === NOTIFICATIONS_PATH)
     return (
       <NotificationSettings
@@ -824,8 +894,6 @@ function navSections(path: string): NavSection[] {
       items: [
         verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Agents", "agents"),
         item(POLICIES_PATH, "Policies", "policy"),
-        // Until Templates is a tab of Policies.
-        templatesOn() && item(TEMPLATES_PATH, "Policy templates", "template"),
       ],
     },
     {
@@ -868,8 +936,8 @@ function navSections(path: string): NavSection[] {
       items: g.items.filter((i): i is NavItem => i !== false),
     }))
     .filter((g) => g.items.length > 0);
-  // One current item: when a page sits under two listed items (/policies/templates is under
-  // Policies and is Policy templates), the item with the longest address is the current one.
+  // One current item: when a page sits under two listed items, the item with the longest address
+  // is the current one.
   const longest = sections
     .flatMap((g) => g.items)
     .filter((i) => i.current)
