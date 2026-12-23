@@ -60,6 +60,24 @@ a.go {
 .lr-card-actions > a.go {
   margin-block: -10px;
 }
+/* A wallet address in one line at every width (the ten-column table squeezes it on a desktop
+   too): the first 6 and last 4 characters, drawn here and silent for a reader (empty alternative
+   text); the whole value stays in the text, the title and a copy. */
+.wallet-address {
+  white-space: nowrap;
+}
+.wallet-address::before {
+  content: attr(data-short);
+  content: attr(data-short) / "";
+}
+.wallet-address-full {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 summary {
   min-height: 44px;
   padding-block: 10px; /* stays a list item, so the disclosure triangle stays */
@@ -393,7 +411,7 @@ input[type="radio"] {
   .tap-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--lr-space-2);
     min-height: 44px;
     margin: 0;
   }
@@ -416,23 +434,6 @@ input[type="radio"] {
     min-height: 44px;
     padding-block: 10px;
     margin-block: -10px;
-  }
-  /* A wallet address in one line: the first 6 and last 4 characters, drawn here and silent for a
-     reader (empty alternative text); the whole value stays in the text, the title and a copy. */
-  .wallet-address {
-    white-space: nowrap;
-  }
-  .wallet-address::before {
-    content: attr(data-short);
-    content: attr(data-short) / "";
-  }
-  .wallet-address-full {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 }
 label {

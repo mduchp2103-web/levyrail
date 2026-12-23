@@ -26,6 +26,12 @@ function phoneRule(selector: string): string {
   return at?.split("{")[1] ?? "";
 }
 
+/** The declarations of the rule outside the phone block whose whole selector is `selector`. */
+function outsideRule(selector: string): string {
+  const at = outside.split("}").find((block) => (block.split("{")[0] ?? "").trim() === selector);
+  return at?.split("{")[1] ?? "";
+}
+
 const [A, B] = FAKE_ORGS;
 
 function open(path: string, org: (typeof FAKE_ORGS)[number]) {
@@ -83,16 +89,18 @@ describe("the phone rules in styles.css", () => {
     expect(phone).toMatch(/input\[type="checkbox"\],\s*input\[type="radio"\]\s*\{[^}]*24px/);
   });
 
-  it("a wallet address is short on a phone, the full value hidden for readers only", () => {
-    const hidden = phoneRule(".wallet-address-full");
+  it("a wallet address is short at every width (the table squeezes it on a desktop too), the full value hidden for readers only", () => {
+    const hidden = outsideRule(".wallet-address-full");
     expect(hidden).toMatch(/position:\s*absolute/);
     expect(hidden).toMatch(/clip-path:\s*inset\(50%\)/);
-    const short = phoneRule(".wallet-address::before");
+    const short = outsideRule(".wallet-address::before");
     expect(short).toMatch(/content:\s*attr\(data-short\)\s*\/\s*""/);
+    expect(outsideRule(".wallet-address")).toMatch(/white-space:\s*nowrap/);
+    expect(phone).not.toMatch(/\.wallet-address/);
   });
 
-  it("leaves the desktop as it was: the new classes have no rule outside the phone block", () => {
-    expect(outside).not.toMatch(/\.tap-link|\.tap-row|\.wallet-address/);
+  it("leaves the desktop as it was: the tap classes have no rule outside the phone block", () => {
+    expect(outside).not.toMatch(/\.tap-link|\.tap-row/);
   });
 });
 
