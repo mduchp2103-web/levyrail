@@ -58,7 +58,7 @@ type Phase =
   | { readonly kind: "refused"; readonly message: string };
 
 /**
- * `/settings/notifications/email#token=…` (F2 spec §4.15). The link of the e-mail opens this page
+ * `/settings/approval-channels/email#token=…`, once `/settings/notifications/email` (F2 spec §4.15). The link of the e-mail opens this page
  * and **verifies nothing**: mail scanners and link previews open links on their own, so only the
  * button sends the token. The token is in the fragment, so it never reaches a server; the page
  * keeps it in memory and removes it from the address bar, so it is not in the history or on a

@@ -7,6 +7,7 @@ import type { PolicyApi } from "./policy.js";
 import { Link } from "./router.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { API_KEYS_PATH, POLICIES_PATH } from "./routes.js";
+import { NOTIFICATIONS_PATH } from "./NotificationSettings.js";
 
 export type SetupApi = Pick<AccountApi, "listApiKeys"> &
   Pick<ChatApi, "listChatIdentities"> &
@@ -163,7 +164,7 @@ export function SetupChecklist({
     {
       id: "chat",
       label: "Connect Telegram or Slack for approvals",
-      to: "/settings/notifications",
+      to: NOTIFICATIONS_PATH,
       check: reads.chat,
     },
     { id: "policy", label: "Publish your policy", to: POLICIES_PATH, check: reads.policy },
