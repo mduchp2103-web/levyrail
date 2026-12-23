@@ -212,3 +212,19 @@ describe("the quota (§3.8, spec §6.5)", () => {
     }
   });
 });
+
+describe("verdictOf fails closed on a read the types do not allow (a caller in plain JS)", () => {
+  it.each([
+    ["a null read", [null]],
+    ["a read with no result", [{ code: "title" }]],
+    ["a fail with no code", [{ result: "fail" }]],
+    ["an unknown result", [{ result: "maybe", code: "x" }]],
+    ["a port error that is not text", [{ port_error: 1 }]],
+    ["a bad read after a pass", [{ result: "pass" }, null]],
+  ])("%s → UNVERIFIABLE invalid_plan", (_name, reads) => {
+    expect(api.verdictOf(reads as never)).toEqual({
+      verdict: "UNVERIFIABLE",
+      code: "invalid_plan",
+    });
+  });
+});
