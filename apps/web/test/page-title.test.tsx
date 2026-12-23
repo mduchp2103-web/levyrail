@@ -55,15 +55,15 @@ function client(account: "a" | "b" | "signed-out") {
 }
 const noHumanCheck = () => Promise.reject(new Error("not used"));
 
-const PAGES: [string, string][] = [
+const PAGES: [string, string, string?][] = [
   ["/approvals", "Approvals"],
   ["/install", "Install in two minutes"],
   ["/start", "Get started"],
   ["/settings/api-keys", "API keys"],
   ["/settings/general", "General"],
   ["/budgets", "Budget"],
-  ["/policies", "Policy"],
-  ["/policies/preview", "Preview a draft policy"],
+  ["/policies", "Policies", "Policy in force · Policies"],
+  ["/policies/preview", "Policies", "Preview a draft policy · Policies"],
   ["/settings/approval-channels/email", "Confirm an address for alerts"],
   ["/reports", "Monthly report"],
   ["/wallets", "Wallet limits"],
@@ -85,7 +85,7 @@ describe("the title of each page", () => {
     async (account) => {
       render(<App client={client(account)} humanCheck={noHumanCheck} />);
       await screen.findByRole("heading", { level: 1, name: "Approvals" });
-      for (const [path, heading] of PAGES) {
+      for (const [path, heading, title = heading] of PAGES) {
         act(() => {
           navigate(path);
         });
@@ -93,7 +93,7 @@ describe("the title of each page", () => {
         await waitFor(() => {
           // A Settings hub section's tab also names the hub (C12 7996047988 S1).
           const hub = SETTINGS_SECTIONS.has(path) ? " · Settings" : "";
-          expect(document.title).toBe(`${heading}${hub} · Levyrail`);
+          expect(document.title).toBe(`${title}${hub} · Levyrail`);
         });
         expect(h1.textContent.trim()).toBe(heading);
         expect(document.title).not.toContain(SESSIONS[account].org.name);

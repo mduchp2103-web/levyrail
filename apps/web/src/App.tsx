@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { ActionQueue } from "./ActionQueue.js";
+import { palettePages, useCommandPalette } from "./CommandPalette.js";
 import { BottomBar } from "./BottomBar.js";
 import { usePauseAll } from "./PauseAll.js";
 import {
@@ -300,6 +301,22 @@ export function App({ client, humanCheck }: AppProps) {
   const pause = usePauseAll(
     screens,
     path,
+    state.kind === "signed-in" ? `${state.session.org.id}:${state.session.user.id}` : null,
+  );
+
+  // Ctrl+K: go to any page of the sidebar by name (IA v2, CommandPalette.tsx).
+  const palette = useCommandPalette(
+    palettePages([
+      ...navSections(path),
+      // The sidebar's pinned link, last.
+      {
+        id: "pinned",
+        items: [
+          { href: GENERAL_PATH, label: "Usage and kill switch", icon: <Icon name="power" /> },
+        ],
+      },
+    ]),
+    go,
     state.kind === "signed-in" ? `${state.session.org.id}:${state.session.user.id}` : null,
   );
 
@@ -652,7 +669,12 @@ export function App({ client, humanCheck }: AppProps) {
               /* On a phone the account line is in the drawer: the closed bar still names the
                  client this session acts for (spec §6.3a). */
               switcher={<span className="current-client">{session.org.name}</span>}
-              actions={pause.button}
+              actions={
+                <>
+                  {palette.button}
+                  {pause.button}
+                </>
+              }
               account={phone ? undefined : account}
             />
             {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
@@ -687,6 +709,8 @@ export function App({ client, humanCheck }: AppProps) {
             </PageBoundary>
           )}
         </main>
+        {/* Outside main: main is hidden while the first kill switch read is out (PAUSE_HOLD_MS). */}
+        {palette.dialog}
         {/* A phone's bar at the foot (styles.css shows it up to 768px). Not drawn where the window
             cannot be measured (a test's DOM), so its links never double the sidebar's there. */}
         {phone && typeof window.matchMedia === "function" && (

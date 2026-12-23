@@ -34,8 +34,9 @@ const PAGES: Readonly<Record<string, string>> = {
   [GENERAL_PATH]: "General",
   [PROFILE_PATH]: "Profile",
   [BUDGETS_PATH]: "Budget",
-  [POLICIES_PATH]: "Policy",
-  [PREVIEW_PATH]: "Preview a draft policy",
+  // A tab's own heading, then its page (C12, 7994949024): the three Policies tabs differ.
+  [POLICIES_PATH]: "Policy in force · Policies",
+  [PREVIEW_PATH]: "Preview a draft policy · Policies",
   [EMAIL_CHECK_PATH]: "Confirm an address for alerts",
   [REPORT_PATH]: "Monthly report",
   [WALLETS_PATH]: "Wallet limits",
@@ -72,7 +73,7 @@ export function titleOf(path: string): string {
             : path === WEBHOOKS_PATH && webhooksOn()
               ? "Webhooks"
               : path === TEMPLATES_PATH && templatesOn()
-                ? "Policy templates"
+                ? "Policy templates · Policies"
                 : path === ACTIVITY_PATH && activityOn()
                   ? "Activity"
                   : undefined;
