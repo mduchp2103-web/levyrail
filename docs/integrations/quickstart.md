@@ -24,6 +24,36 @@ export LEVYRAIL=https://api.levyrail.com/v1
 export KEY=lr_test_xxxxxxxx_...        # the agent key; never commit it
 ```
 
+### Try it first on the contract mock
+
+With no account and no network, the contract mock answers the routes on this page in their real
+shapes. It keeps everything in memory, has one org, and runs no verification, so every receipt is
+`self_reported`. It is not the API.
+From this repository (Node.js 24 and pnpm 10, see the [README](../../README.md)):
+
+```sh
+pnpm exec tsx tests/contract/mock/cli.ts
+# listening http://127.0.0.1:PORT
+# agent key lr_test_agent001_...
+# human key lr_test_human001_...
+```
+
+In a second terminal, use what it printed in place of the two lines above. The mock's address needs
+`/v1` on the end, and the human key is for step 2:
+
+```sh
+export LEVYRAIL=http://127.0.0.1:PORT/v1
+export KEY=lr_test_agent001_...        # the agent key
+export HKEY=lr_test_human001_...       # the human key: it approves in step 2
+# No `uuidgen` (a minimal Linux image, Windows)? This does the same:
+command -v uuidgen >/dev/null || uuidgen() { node -p "crypto.randomUUID()"; }
+```
+
+The mock's default decision is `REQUIRE_APPROVAL`, so step 2 is what a first run meets. Start it with
+`--decision ALLOW` to skip step 2 (step 1 then answers `ALLOW`), or `--decision DENY` to see a refusal.
+
+The `date -u -d "+1 day"` in step 1 is GNU `date`; on macOS write `date -u -v+1d +%Y-%m-%dT%H:%M:%SZ`.
+
 Every call sends `Authorization: Bearer $KEY`. Every route that **creates** something also sends
 `Idempotency-Key: "<uuid>"` (quotes included, an RFC 9651 string), so that a retry after a timeout
 cannot do it twice.
@@ -63,6 +93,18 @@ With `REQUIRE_APPROVAL`, a person opens the dashboard, reads the summary, the ta
 estimate, and approves **the exact `snapshot_hash`** they were shown. If the action changes before
 it runs, the approval no longer matches and the action becomes `INVALIDATED`.
 
+Without the dashboard (on the mock, or from a script), a **human key** approves the hash that step 1
+returned:
+
+```sh
+curl -sS -X POST "$LEVYRAIL/approvals/$ACTION_ID/decision" \
+  -H "Authorization: Bearer $HKEY" -H "Content-Type: application/json" \
+  -d '{ "decision": "approve", "snapshot_hash": "'"$SNAPSHOT_HASH"'" }'
+```
+
+`201` means it is recorded (`200` for the same decision again). An agent key cannot do this: it never
+holds `approvals:decide`.
+
 Read `GET $LEVYRAIL/actions/{action_id}` for `status.authorization`. To find the ones still
 waiting, list your own actions with `GET $LEVYRAIL/actions?authorization_status=PENDING`: newest
 first, at most `limit` (default 25) per page, and `next_cursor` leads to the next page
@@ -78,7 +120,7 @@ curl -sS -X POST "$LEVYRAIL/actions/$ACTION_ID/execution-token" \
   -H "Authorization: Bearer $KEY" -H "Idempotency-Key: \"$(uuidgen)\""
 ```
 
-The answer holds `execution_token` and `expires_at` (ten minutes at most). A deployment may lower that
+The answer (`201`, or `200` with the same token on a replay) holds `execution_token` and `expires_at` (ten minutes at most). A deployment may lower that
 cap (`LEVYRAIL_EXECUTION_TOKEN_TTL_SECONDS`, 1 to 600) and never raise it; an optional body
 `{ "ttl_seconds": 1 to 600 }` asks for less, and the server gives the smaller of the two. The token is a bearer
 secret for one report: keep it out of logs. The amount held at proposal now starts to count as
@@ -105,7 +147,7 @@ curl -sS "$LEVYRAIL/actions/$ACTION_ID/result" \
   }'
 ```
 
-`outcome` is `succeeded`, `failed` (it was **not** applied) or `unknown`. A report is **your
+The answer is `201` (`200` on a replay) with `execution_status`, `evidence_level` and `cost`. `outcome` is `succeeded`, `failed` (it was **not** applied) or `unknown`. A report is **your
 word**: the receipt shows `evidence_level: "self_reported"`, never `verified`. To make it
 verifiable, name a public URL the proposal can be checked at (`payload.verification`): Levyrail
 reads it anonymously from outside after you report, and only a passing independent read produces
@@ -121,7 +163,7 @@ A cost is counted once per `provider_request_id`: send the same item again and i
 curl -sS "$LEVYRAIL/actions/$ACTION_ID/receipt" -H "Authorization: Bearer $KEY"
 ```
 
-One document with four separate answers: **authorization** (who decided, what they saw),
+The answer is `200`. One document with four separate answers: **authorization** (who decided, what they saw),
 **execution** (what the agent reported), **verification** (what Levyrail read back itself) and
 **cost** (estimated, reserved, metered and reconciled, each its own value). A person can open the
 receipt and, if it is verified, publish a link that anyone can read: the publication call
