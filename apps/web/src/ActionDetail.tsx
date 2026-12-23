@@ -256,6 +256,11 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     consistent &&
     status.status.execution === "UNKNOWN" &&
     more.execution_mode === "delegated";
+  // Approved but not started: two badges alone (NOT_STARTED, NOT_CHECKED) read as a failed check.
+  const waiting =
+    consistent &&
+    status.status.authorization === "AUTHORIZED" &&
+    status.status.execution === "NOT_STARTED";
   return (
     <article>
       <h1>
@@ -268,6 +273,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           {notice}
         </p>
       )}
+      {waiting && <p>Approved. Waiting for the agent to run it.</p>}
       <dl>
         {describeTarget(target).map(([label, text]) => (
           <Fragment key={label}>

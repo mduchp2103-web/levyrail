@@ -10,7 +10,7 @@ import {
   verificationLabel,
   verifiedHolds,
 } from "./evidence.js";
-import { describeTarget } from "./levyrail-api.js";
+import { describeTarget, targetKnown } from "./levyrail-api.js";
 import type { ActionReceipt, DelegatedExecution, LevyrailApi } from "./levyrail-api.js";
 import type { ReceiptAdditions } from "./planned.js";
 import { Link } from "./router.js";
@@ -35,11 +35,41 @@ type State =
   | { readonly kind: "failed" }
   | { readonly kind: "ready"; readonly receipt: Receipt };
 
-/** The receipt keeps its one "Target" row for a site and post (as merged); other targets as described. */
+/**
+ * The target an approved `levyrail.action.v1` snapshot names (ADR-006 §2.8): its host and URL,
+ * both strings, or nothing. Erased content (`null`) names nothing.
+ */
+function snapshotTarget(content: unknown): { host: string; url: string } | null {
+  if (typeof content !== "object" || content === null) return null;
+  const c: Record<string, unknown> = { ...content };
+  if (c["schema"] !== "levyrail.action.v1") return null;
+  const t = c["target"];
+  if (typeof t !== "object" || t === null) return null;
+  const { host, url }: Record<string, unknown> = { ...t };
+  return typeof host === "string" && host !== "" && typeof url === "string" && url !== ""
+    ? { host, url }
+    : null;
+}
+
+/**
+ * The receipt keeps its one "Target" row for a site and post (as merged); other targets as
+ * described. A generic target that names nothing itself (a connector action, e.g. Notion) shows
+ * the host and URL of its approved snapshot, which the same receipt carries; "not reported" only
+ * when neither names one.
+ */
 function receiptTargetRows(
   target: ActionReceipt["target"],
+  content: unknown,
 ): readonly (readonly [string, string])[] {
-  const rows = describeTarget(target);
+  const named = snapshotTarget(content);
+  const rows =
+    targetKnown(target) &&
+    target.kind === "generic" &&
+    target.host === undefined &&
+    target.url === undefined &&
+    named !== null
+      ? describeTarget({ kind: "generic", ...named })
+      : describeTarget(target);
   const [site, post, draft] = rows;
   return rows.length === 3 && site?.[0] === "Site" && post !== undefined && draft !== undefined
     ? [["Target", `site ${site[1]}, post ${post[1]}, draft version ${draft[1]}`]]
@@ -193,7 +223,7 @@ export function ReceiptPage({
         <dd>{levelShown}</dd>
         <dt>Workflow</dt>
         <dd>{receipt.workflow_id ?? "none"}</dd>
-        {receiptTargetRows(receipt.target).map(([label, text]) => (
+        {receiptTargetRows(receipt.target, receipt.snapshot.content).map(([label, text]) => (
           <Fragment key={label}>
             <dt>{label}</dt>
             <dd>{text}</dd>
