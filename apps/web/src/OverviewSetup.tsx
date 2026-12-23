@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import type { OnboardingApi, OnboardingSteps } from "./onboarding.js";
 import { Link } from "./router.js";
 import { Checklist } from "./ui/Checklist.js";
+import { API_KEYS_PATH, POLICIES_PATH } from "./routes.js";
 
 /** The steps of the setup, in order, each with the page that does it (as on /start). */
 const STEPS: readonly { key: keyof OnboardingSteps; label: string; to: string }[] = [
-  { key: "agent_key", label: "Create an agent key", to: "/keys" },
+  { key: "agent_key", label: "Create an agent key", to: API_KEYS_PATH },
   { key: "agent_called", label: "Your agent proposes its first action", to: "/install" },
   { key: "person_decided", label: "Approve or reject an action", to: "/" },
   {
@@ -13,7 +14,7 @@ const STEPS: readonly { key: keyof OnboardingSteps; label: string; to: string }[
     label: "Connect Telegram or Slack for approvals",
     to: "/settings/notifications",
   },
-  { key: "policy_published", label: "Publish your policy", to: "/policy" },
+  { key: "policy_published", label: "Publish your policy", to: POLICIES_PATH },
 ];
 
 /**

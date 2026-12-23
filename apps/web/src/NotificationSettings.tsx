@@ -27,7 +27,7 @@ import {
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
 
-export const NOTIFICATIONS_PATH = "/settings/notifications";
+export const NOTIFICATIONS_PATH = "/settings/approval-channels";
 
 type Load = "loading" | "ready" | "failed";
 interface Draft {

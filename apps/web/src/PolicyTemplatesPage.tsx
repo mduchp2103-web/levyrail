@@ -8,6 +8,7 @@ import { type RenderedTemplate, PolicyTemplates } from "./PolicyTemplates.js";
 import { Link } from "./router.js";
 import { TemplateReview } from "./TemplateReview.js";
 import "./policy-templates.css";
+import { POLICIES_PATH } from "./routes.js";
 
 /**
  * `/policy/templates` (ADR-026 §2.6): choose a template, type its parameters, then review and save
@@ -27,7 +28,7 @@ export default function PolicyTemplatesPage({
         Policy templates
       </h1>
       <p>
-        <Link className="go" to="/policy">
+        <Link className="go" to={POLICIES_PATH}>
           Back to the policy
         </Link>
       </p>

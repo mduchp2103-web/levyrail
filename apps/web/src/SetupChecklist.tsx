@@ -6,6 +6,7 @@ import { type AccountApi, listAllApiKeys } from "./planned-account.js";
 import type { PolicyApi } from "./policy.js";
 import { Link } from "./router.js";
 import { LoadFailed, Loading } from "./PageState.js";
+import { API_KEYS_PATH, POLICIES_PATH } from "./routes.js";
 
 export type SetupApi = Pick<AccountApi, "listApiKeys"> &
   Pick<ChatApi, "listChatIdentities"> &
@@ -149,7 +150,7 @@ export function SetupChecklist({
     {
       id: "key",
       label: "Create an agent key",
-      to: "/keys",
+      to: API_KEYS_PATH,
       check: keyMade ? "done" : reads.key,
     },
     {
@@ -165,7 +166,7 @@ export function SetupChecklist({
       to: "/settings/notifications",
       check: reads.chat,
     },
-    { id: "policy", label: "Publish your policy", to: "/policy", check: reads.policy },
+    { id: "policy", label: "Publish your policy", to: POLICIES_PATH, check: reads.policy },
   ];
   const tracked = steps.filter((s) => s.check !== "manual");
   const done = tracked.filter((s) => s.check === "done").length;

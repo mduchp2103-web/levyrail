@@ -19,6 +19,7 @@ import { refocus } from "./focus.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
 import { VerificationBadge } from "./StateBadge.js";
+import { APPROVALS_PATH } from "./routes.js";
 
 type Api = Pick<LevyrailApi, "getAction" | "getActionReceipt" | "decideApproval"> &
   // Without it the page offers no cancel (a caller that cannot cancel does not get the button).
@@ -206,7 +207,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         <h1>Action</h1>
         <p role="alert">
           Not found. The action does not exist or is not visible to you.{" "}
-          <Link className="go" to="/">
+          <Link className="go" to={APPROVALS_PATH}>
             Back to approvals
           </Link>
         </p>

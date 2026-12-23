@@ -3,6 +3,7 @@ import { ApiProblem, type ApiClient, isDefiniteRefusal } from "./api.js";
 import type { components, paths } from "./generated/openapi.js";
 import { Loading } from "./PageState.js";
 import { refocus } from "./focus.js";
+import { isPathOf } from "./routes.js";
 
 /** `POST /v1/notifications/email-checks/confirm` (docs/api-spec-v1.md §4.15). */
 export type EmailCheckResult = components["schemas"]["EmailCheckResult"];
@@ -22,7 +23,7 @@ export function createEmailCheckApi(client: ApiClient): EmailCheckApi {
 }
 
 /** The dashboard path the link of the e-mail opens (the API's `EMAIL_CHECK_PAGE`). */
-export const EMAIL_CHECK_PATH = "/settings/notifications/email";
+export const EMAIL_CHECK_PATH = "/settings/approval-channels/email";
 
 /**
  * The token of the link, held in memory only. It is taken out of the fragment at once, when the
@@ -33,7 +34,7 @@ export const EMAIL_CHECK_PATH = "/settings/notifications/email";
  */
 let held: string | null = null;
 export function takeEmailCheckToken(): string | null {
-  if (window.location.pathname === EMAIL_CHECK_PATH && window.location.hash !== "") {
+  if (isPathOf(window.location.pathname, EMAIL_CHECK_PATH) && window.location.hash !== "") {
     const token = new URLSearchParams(window.location.hash.slice(1)).get("token");
     window.history.replaceState(null, "", window.location.pathname);
     if (token !== null && token !== "") held = token;
