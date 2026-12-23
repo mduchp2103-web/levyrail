@@ -73,7 +73,9 @@
               <a href="/early-access">get early access</a> and we will write when yours is ready.
             </li>
             <li>A Notion workspace of your own. Levyrail has no demo workspace for this guide.</li>
-            <li>An agent key that may verify (the <code>verifications:write</code> scope).</li>
+            <li>
+              An agent key with the <code>actions:write</code> scope. Sandbox keys cannot verify.
+            </li>
           </ul>
           <h2 id="two">Two Notion connections, one page</h2>
           <p>
@@ -162,7 +164,11 @@
                 </tr>
                 <tr>
                   <th scope="row"><code>403 forbidden_scope</code></th>
-                  <td>The key may not verify. Make a key with <code>verifications:write</code>.</td>
+                  <td>The key may not verify. Use an agent key with <code>actions:write</code>.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>422 sandbox_not_verifiable</code></th>
+                  <td>A sandbox key cannot verify. Use a live agent key.</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>UNVERIFIABLE</code>, <code>credential_can_write</code></th>

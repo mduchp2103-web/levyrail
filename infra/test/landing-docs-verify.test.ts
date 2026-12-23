@@ -39,4 +39,9 @@ describe("verify quickstart page", () => {
     ])
       expect(text).toContain(k);
   });
+  it("names the scope of ADR-032 option 1 and the sandbox refusal (ops 8001400072)", () => {
+    expect(text).toContain("An agent key with the actions:write scope.");
+    expect(text).toContain("422 sandbox_not_verifiable");
+    expect(text).not.toContain("verifications:write");
+  });
 });
