@@ -48,8 +48,9 @@ For one org and one calendar month (UTC, chosen from a list of the last 12):
    independent read…", "…and it was not checked"). Under the agency's name "verified" must not read as the agency's own audit.
 6. **Footer:** the agency's own text (≤ 300 characters, plain text) and a fixed line:
    "Generated from the action records of this account. Not an invoice or a tax document."
-   On a **paid plan** there is no Levyrail name or logo anywhere on the page, but the footer states
-   the report is generated from system records, so no claim is made about who produced the records.
+   On a **paid plan** there is no Levyrail name or logo anywhere on the page (except the link and
+   QR of item 7), but the footer states the report is generated from system records, so no claim is
+   made about who produced the records.
    On the **free plan** the footer ends with one more fixed line, "Generated with Levyrail", after
    the two above; it is the only place the name appears (not in the header, the logo or the tab
    title). The plan is the org's, as `GET /v1/usage` gives it (`plan`, api-spec §6.5). The page fails
