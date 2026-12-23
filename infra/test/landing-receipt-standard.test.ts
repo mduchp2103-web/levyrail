@@ -34,6 +34,12 @@ describe("receipt standard page", () => {
     expect(text).toContain("because no signing time is signed.");
   });
 
+  it("compares the signature with the receipt shown, and lists the signed times (C9 S1, C13 S1)", () => {
+    expect(text).toContain("Compare the newest signed version with the receipt shown.");
+    expect(text).toMatch(/payload_mismatch .*older_version_signed .*never counts as signed/);
+    expect(text).toContain("the time the execution closed and the time of each check");
+  });
+
   it("makes no anchoring, chain or compliance claim", () => {
     expect(text).not.toMatch(/\banchor|\bBase\b|\bSolana\b|on chain|on-chain|blockchain/i);
     expect(text).not.toMatch(/\bcomplian(t|ce) with\b|\bcertified\b|\btamper-proof\b/i);

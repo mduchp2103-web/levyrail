@@ -80,12 +80,14 @@
           <p>
             A JSON payload, <code>levyrail.signed_receipt.v1</code>, in its canonical form (RFC
             8785). It holds the issuer, the action's id and type, the receipt version, the hash of
-            the approved snapshot, the target host when it is public, the execution status, and the
-            verification status with each check and its result. Cost is not in the payload.
+            the approved snapshot, the target host when it is public, the execution status, the
+            verification status and evidence level, and each check with its result. It also holds
+            the time the execution closed and the time of each check, as Levyrail recorded them.
+            Cost is not in the payload.
           </p>
           <p>
-            The signature is a compact JWS (RFC 7515) with Ed25519 (<code>EdDSA</code>). Its header
-            names the key only by <code>kid</code>; it carries no key and no link to one, and a
+            The signature is a compact JWS (RFC 7515) with Ed25519 (<code>EdDSA</code>). It
+            identifies the key only by <code>kid</code>; it carries no key and no link to one, and a
             verifier never fetches a key from a link inside a receipt.
           </p>
           <h2 id="keys">Public keys</h2>
@@ -101,8 +103,14 @@
             <li>Find the key by <code>kid</code> in the key list you chose.</li>
             <li>Check the Ed25519 signature.</li>
             <li>Check the payload's fields and its canonical form.</li>
-            <li>Check that the issuer is the one you expected.</li>
+            <li>
+              Check that the issuer is the one you expected: <code>https://api.levyrail.com</code>.
+            </li>
             <li>Apply the key's status: active, retired or revoked.</li>
+            <li>
+              Compare the newest signed version with the receipt shown. A signature on another
+              version or another copy does not cover what is on screen.
+            </li>
           </ol>
           <div class="table-wrap" tabindex="0" role="group" aria-labelledby="check">
             <table>
@@ -151,6 +159,12 @@
               </tbody>
             </table>
           </div>
+          <p>
+            After the signature, the last step compares it with the receipt shown. That gives two
+            more results. <code>payload_mismatch</code>: the signed fields differ from what is
+            shown. <code>older_version_signed</code>: the receipt says the content shown is not
+            signed yet, and only an older version is; that never counts as signed.
+          </p>
           <p>
             A receipt with no signature is unsigned, not invalid. It says why: not signed yet, held
             for review, made before signing started, or a sandbox action. Sandbox actions are never
