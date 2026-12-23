@@ -14,7 +14,7 @@ import pytest
 
 from conftest import ID, KEY, Fake, reply
 from levyrail import Client, LevyrailError
-from levyrail._client import Actions, Anomaly, Budget, KillSwitch, Policy, Usage
+from levyrail._client import Actions, Anomaly, Budget, KillSwitch, Policy, Usage, Verifications
 
 DOC = json.loads((Path(__file__).resolve().parents[3] / "apps/api/openapi.json").read_text("utf-8"))
 X: Any = {}  # a body the fake does not read
@@ -50,6 +50,8 @@ def call_all(c: Client) -> None:
     c.anomaly.settings()
     c.anomaly.set_settings(X)
     a.undo(ID, {"summary": "wrong price"})
+    c.verifications.create(X)
+    c.verifications.get(ID)
 
 
 def test_every_operation_goes_to_its_method_and_path_and_a_key_only_on_a_create(
@@ -79,6 +81,8 @@ def test_every_operation_goes_to_its_method_and_path_and_a_key_only_on_a_create(
         "GET /v1/anomaly/settings",
         "PUT /v1/anomaly/settings",
         f"POST /v1/actions/{ID}/undo [key]",
+        "POST /v1/verifications [key]",
+        f"GET /v1/verifications/{ID}",
     ]
     # an optional body that is left out is not sent
     assert [fake.seen[i].body for i in (4, 5, 7)] == [b"", b'{"reason":"no longer needed"}', b""]
@@ -204,6 +208,8 @@ METHODS = {
     "getAnomalySettings": Anomaly.settings,
     "setAnomalySettings": Anomaly.set_settings,
     "undoAction": Actions.undo,
+    "createVerification": Verifications.create,
+    "getVerification": Verifications.get,
 }
 
 

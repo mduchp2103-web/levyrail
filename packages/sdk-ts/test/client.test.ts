@@ -62,6 +62,8 @@ async function callAll(client: LevyrailClient) {
   await client.anomaly.settings();
   await client.anomaly.setSettings({} as never);
   await a.undo(ID, { summary: "wrong price" });
+  await client.verifications.create({} as never);
+  await client.verifications.get(ID);
 }
 
 describe("routes", () => {
@@ -90,6 +92,8 @@ describe("routes", () => {
       "GET /v1/anomaly/settings",
       "PUT /v1/anomaly/settings",
       `POST /v1/actions/${ID}/undo [key]`,
+      "POST /v1/verifications [key]",
+      `GET /v1/verifications/${ID}`,
     ]);
     // an optional body that is left out is not sent as `undefined`
     expect(seen[4]?.body).toBeUndefined();
