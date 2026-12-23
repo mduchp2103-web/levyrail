@@ -49,8 +49,9 @@ export const PROBLEMS = {
   // `required_role`. A 403 of the same kind as `forbidden_scope`. Not retryable: the role must change.
   insufficient_role: { status: 403, title: "Your role does not allow this", retryable: false },
   rate_limited: { status: 429, title: "Too many requests", retryable: true },
-  // ADR-005 §2.10: the org's daily action quota is used; `Retry-After` says when it resets.
-  quota_exceeded: { status: 429, title: "Daily action quota used up", retryable: true },
+  // ADR-005 §2.10, ADR-032 §3.8: the org's daily quota of actions, or of verifications, is used;
+  // `Retry-After` says when it resets.
+  quota_exceeded: { status: 429, title: "Daily quota used up", retryable: true },
   // Verify only (ADR-032 §3.2). Each is a 422 about the request: sending it again cannot succeed.
   type_not_verifiable: {
     status: 422,

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { OutMicros, OutRfc3339, Uuid } from "./common.js";
+import { AsciiId, OutMicros, OutRfc3339, Uuid } from "./common.js";
 import { ActionTypeName } from "./delegated.js";
 
 /**
@@ -100,24 +100,22 @@ export const Since = z
       "RFC 3339 UTC with exactly three fraction digits, e.g. 2026-12-23T09:00:00.000Z. At most 7 days before the server's clock and at most 60 seconds after it, else 422 invalid_since.",
   });
 
-const Printable = (max: number) =>
-  z.string().regex(new RegExp(`^[\\x21-\\x7e]{1,${String(max)}}$`));
-
 /** The caller's own ids (§3.2): stored and shown as the caller's, never used to find anything. */
 export const VerificationExternal = z
   .object({
     source: VerificationSource.optional(),
-    action_id: Printable(255).optional(),
+    action_id: AsciiId.optional(),
+    // W3C trace-id: 32 lower-case hex, never all zeros
     trace_id: z
       .string()
-      .regex(/^[0-9a-f]{32}$/)
+      .regex(/^(?!0{32}$)[0-9a-f]{32}$/)
       .optional(),
   })
   .strict();
 export type VerificationExternal = z.infer<typeof VerificationExternal>;
 
 /** The provider's id of the object, as the caller's tool reported it (§3.2). */
-export const VerificationObject = z.object({ id: Printable(255) }).strict();
+export const VerificationObject = z.object({ id: AsciiId }).strict();
 
 const ExpectedPayload = z
   .custom<Record<string, unknown>>(
@@ -165,7 +163,7 @@ export const VerificationV1 = z
     type: ActionTypeName,
     provider: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/),
     account: Uuid.nullable(),
-    object_id: Printable(255).nullable(),
+    object_id: AsciiId.nullable(),
     since: Since,
     since_by: z.literal("caller"),
     tier: z.enum(["lite", "full"]),
@@ -200,8 +198,9 @@ export const VerificationV1 = z
   })
   .strict()
   .superRefine((v, ctx) => {
-    const issue = (path: string, message: string) =>
+    const issue = (path: string, message: string): void => {
       ctx.addIssue({ code: "custom", path: [path], message });
+    };
     if (v.state === "reading") {
       if (v.verdict !== null) issue("verdict", "no verdict while reading");
       if (v.code !== null) issue("code", "no code while reading");
@@ -212,25 +211,42 @@ export const VerificationV1 = z
       if (v.verdict === null) issue("verdict", "a done verification has a verdict");
       if (v.decided_at === null) issue("decided_at", "a done verification has decided_at");
       if (v.signature === null) issue("signature", 'a done verification is "pending" or signed');
-      if (v.verdict === "VERIFIED" && v.code !== null) issue("code", "VERIFIED has no code");
-      if (v.verdict !== null && v.verdict !== "VERIFIED" && v.code === null)
-        issue("code", "a verdict other than VERIFIED names its code");
     }
-    if (v.failed !== null && v.verdict !== "MISMATCH")
-      issue("failed", "failed is set on a MISMATCH only");
+    // the closed table of §3.3: a verdict's code is one of its row
+    const code = v.code ?? "";
+    switch (v.verdict) {
+      case "VERIFIED":
+        if (v.code !== null) issue("code", "VERIFIED has no code");
+        // rule 6: a stored read passed, so the object was matched
+        if (v.matched_by === null) issue("matched_by", "VERIFIED names how the object was matched");
+        break;
+      case "MISMATCH":
+        if (!has(MISMATCH_CODES, code)) issue("code", "a MISMATCH code is one of MISMATCH_CODES");
+        break;
+      case "NOT_FOUND":
+        if (!has(NOT_FOUND_CODES, code))
+          issue("code", "a NOT_FOUND code is one of NOT_FOUND_CODES");
+        break;
+      case "PENDING":
+        if (!has(PENDING_CODES, code) && !has(PENDING_PORT_ERRORS, code))
+          issue("code", "a PENDING code is one of PENDING_CODES or PENDING_PORT_ERRORS");
+        break;
+      case "UNVERIFIABLE":
+        if (v.code === null) issue("code", "UNVERIFIABLE names its code");
+        break;
+      case null:
+        break;
+    }
+    // `failed` is what the judge gives (§3.5): the failing check of a MISMATCH, and the age check,
+    // which every judge reports as a failed check and §3.3 makes UNVERIFIABLE
+    const failedAllowed = v.verdict === "MISMATCH" || v.code === "object_older_than_token";
+    if (failedAllowed && v.failed !== v.code)
+      issue("failed", "failed is the code of the failing check");
+    if (!failedAllowed && v.failed !== null)
+      issue("failed", "failed is set on a MISMATCH or an object_older_than_token only");
     if ((v.hint !== undefined) !== (v.code === "same_second_as_token"))
       issue("hint", "hint is set exactly with same_second_as_token");
     if (v.duplicate_of !== null && v.verdict !== "VERIFIED")
       issue("duplicate_of", "duplicate_of is set on a VERIFIED only");
   });
 export type VerificationV1 = z.infer<typeof VerificationV1>;
-
-/** `GET /v1/usage`'s line for verifications (§3.8): counts, not money. */
-export const VerificationUsage = z
-  .object({
-    limit: z.number().int().nonnegative(),
-    used: z.number().int().nonnegative(),
-    remaining: z.number().int().nonnegative(),
-    resets_at: OutRfc3339,
-  })
-  .strict();

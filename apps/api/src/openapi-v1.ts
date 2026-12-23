@@ -882,7 +882,8 @@ const DEFS: readonly Def[] = [
     summary:
       "A verification's current state, verdict and signature (agent key: its own agent's; a person: the org's)",
     credential: "any",
-    scope: "actions:read",
+    // a key that verifies can poll its own 202 without actions:read (spec §4.20)
+    scopes: ["actions:read", "verifications:write"],
     params: [pathParam("id", undefined, "The verification_id.")],
     ok: [["200", "State", "VerificationV1"]],
   },

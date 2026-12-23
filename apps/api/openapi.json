@@ -1698,6 +1698,9 @@
             "apiKey": ["actions:read"]
           },
           {
+            "apiKey": ["verifications:write"]
+          },
+          {
             "sessionCookie": []
           }
         ],
@@ -18271,7 +18274,7 @@
             "properties": {
               "id": {
                 "type": "string",
-                "pattern": "^[\\x21-\\x7e]{1,255}$"
+                "pattern": "^[\\x21-\\x7E]{1,255}$"
               }
             },
             "required": ["id"],
@@ -18313,11 +18316,11 @@
               },
               "action_id": {
                 "type": "string",
-                "pattern": "^[\\x21-\\x7e]{1,255}$"
+                "pattern": "^[\\x21-\\x7E]{1,255}$"
               },
               "trace_id": {
                 "type": "string",
-                "pattern": "^[0-9a-f]{32}$"
+                "pattern": "^(?!0{32}$)[0-9a-f]{32}$"
               }
             },
             "additionalProperties": false
@@ -18492,7 +18495,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^[\\x21-\\x7e]{1,255}$"
+                "pattern": "^[\\x21-\\x7E]{1,255}$"
               },
               {
                 "type": "null"
@@ -18622,11 +18625,11 @@
                   },
                   "action_id": {
                     "type": "string",
-                    "pattern": "^[\\x21-\\x7e]{1,255}$"
+                    "pattern": "^[\\x21-\\x7E]{1,255}$"
                   },
                   "trace_id": {
                     "type": "string",
-                    "pattern": "^[0-9a-f]{32}$"
+                    "pattern": "^(?!0{32}$)[0-9a-f]{32}$"
                   }
                 }
               },

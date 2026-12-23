@@ -152,7 +152,7 @@ describe("the record (§3.3, §3.5, §3.6, §3.8)", () => {
     expect(okRecord(record({ verdict: "NOT_FOUND", code: "page_not_found" }))).toBe(true);
   });
 
-  it("sets failed on a MISMATCH only, and duplicate_of on a VERIFIED only", () => {
+  it("refuses failed on a VERIFIED, and sets duplicate_of on a VERIFIED only", () => {
     expect(okRecord(record({ verdict: "MISMATCH", code: "title", failed: "title" }))).toBe(true);
     expect(okRecord(record({ failed: "title" }))).toBe(false);
     expect(okRecord(record({ duplicate_of: OTHER }))).toBe(true);
@@ -180,6 +180,39 @@ describe("the record (§3.3, §3.5, §3.6, §3.8)", () => {
     expect(okRecord(record({ expected: {} }))).toBe(false);
     expect(okRecord(record({ org_id: ID }))).toBe(false);
     expect(okRecord(record({ since_by: "token" }))).toBe(false);
+  });
+});
+
+describe("the record follows the closed table (§3.3, §3.5)", () => {
+  it("gives each verdict a code of its own row", () => {
+    expect(
+      okRecord(record({ verdict: "MISMATCH", code: "page_not_found", failed: "page_not_found" })),
+    ).toBe(false);
+    expect(okRecord(record({ verdict: "NOT_FOUND", code: "title" }))).toBe(false);
+    expect(okRecord(record({ verdict: "PENDING", code: "title" }))).toBe(false);
+    expect(okRecord(record({ verdict: "PENDING", code: "provider_unavailable" }))).toBe(true);
+    expect(okRecord(record({ verdict: "PENDING", code: "not_published" }))).toBe(true);
+    expect(okRecord(record({ verdict: "UNVERIFIABLE", code: null }))).toBe(false);
+  });
+
+  it("sets failed equal to code on a MISMATCH, and on the age check, which every judge fails", () => {
+    expect(okRecord(record({ verdict: "MISMATCH", code: "title", failed: null }))).toBe(false);
+    expect(okRecord(record({ verdict: "MISMATCH", code: "title", failed: "status" }))).toBe(false);
+    const old = { verdict: "UNVERIFIABLE", code: "object_older_than_token" };
+    expect(okRecord(record({ ...old, failed: "object_older_than_token" }))).toBe(true);
+    expect(okRecord(record({ ...old, failed: null }))).toBe(false);
+    expect(
+      okRecord(record({ verdict: "UNVERIFIABLE", code: "ambiguous", failed: "ambiguous" })),
+    ).toBe(false);
+  });
+
+  it("names how a VERIFIED object was matched (rule 6)", () => {
+    expect(okRecord(record({ matched_by: null }))).toBe(false);
+    expect(okRecord(record({ matched_by: "search" }))).toBe(true);
+  });
+
+  it("refuses an all-zero trace id (W3C)", () => {
+    expect(okBody(body({ external: { trace_id: "0".repeat(32) } }))).toBe(false);
   });
 });
 
@@ -309,8 +342,26 @@ describe("the OpenAPI operations", () => {
     for (const s of ["201", "202", "200", "400", "403", "404", "409", "422", "429"])
       expect(Object.keys(responses), s).toContain(s);
     const text = JSON.stringify(responses["422"]);
-    for (const code of ["type_not_verifiable", "invalid_since", "sandbox_not_verifiable"])
+    for (const code of [
+      "type_not_verifiable",
+      "object_required",
+      "object_mismatch",
+      "object_not_accepted",
+      "invalid_since",
+      "account_mismatch",
+      "sandbox_not_verifiable",
+      "invalid_payload",
+    ])
       expect(text, code).toContain(code);
+    expect(JSON.stringify(responses["400"])).toContain("idempotency_key_missing");
+  });
+
+  it("are secured by verifications:write; the read also by actions:read, so a key can poll its 202", () => {
+    const scopes = (op: Obj | undefined) =>
+      ((op?.security ?? []) as Record<string, string[]>[]).flatMap((r) => Object.values(r).flat());
+    expect(scopes(post)).toContain("verifications:write");
+    expect(scopes(post)).not.toContain("actions:write");
+    expect(scopes(get)).toEqual(expect.arrayContaining(["actions:read", "verifications:write"]));
   });
 
   it("are no dashboard route: the SDKs, MCP and n8n build on them", () => {

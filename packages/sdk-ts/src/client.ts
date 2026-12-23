@@ -126,6 +126,18 @@ export function createClient(options: ClientOptions) {
     budget: {
       get: (query: Query<"getBudget"> = {}) => get<Reply<"getBudget">>("/v1/budget", query),
     },
+    /**
+     * Verify only (spec §4.20, ADR-032; `planned`): the agent acted with its own tools, Levyrail
+     * reads the source and answers a verdict. Only `VERIFIED` means it happened as claimed; never
+     * repeat the write after another answer.
+     */
+    verifications: {
+      /** `201` with the verdict, or `202` (`state: "reading"`): read it again with `get`. Takes a key. */
+      create: (body: Body<"createVerification">, options: CallOptions = {}) =>
+        post<Reply<"createVerification">>("/v1/verifications", body, undefined, options),
+      get: (verificationId: string) =>
+        get<Reply<"getVerification">>("/v1/verifications/{id}", undefined, verificationId),
+    },
     policy: {
       get: () => get<Reply<"getPolicy">>("/v1/policy"),
       /** A human key with `policies:write`. No key: a second publish would be a second version. */

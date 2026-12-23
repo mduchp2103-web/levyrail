@@ -177,6 +177,25 @@ class Usage(_Routes):
         return cast("s.UsageResponse", self._get("/v1/usage"))
 
 
+class Verifications(_Routes):
+    """Verify only (spec 4.20, ADR-032; planned): the agent acted with its own tools, Levyrail
+    reads the source and answers a verdict. Only ``VERIFIED`` means it happened as claimed; never
+    repeat the write after another answer."""
+
+    def create(
+        self, body: s.CreateVerificationRequest, *, idempotency_key: str | None = None
+    ) -> s.VerificationV1:
+        """``201`` with the verdict, or ``202`` (``state: "reading"``) to read again with ``get``.
+        Takes a key, like propose: a resend with the same key answers the current state."""
+        return cast(
+            "s.VerificationV1",
+            self._post("/v1/verifications", body, None, True, idempotency_key),
+        )
+
+    def get(self, verification_id: str) -> s.VerificationV1:
+        return cast("s.VerificationV1", self._get("/v1/verifications/{id}", None, verification_id))
+
+
 class Anomaly(_Routes):
     """The anomaly alerts and their settings (spec 4.6a): a person's key, not an agent's."""
 
@@ -234,6 +253,7 @@ class Client:
         self.kill_switch = KillSwitch(sender)
         self.usage = Usage(sender)
         self.anomaly = Anomaly(sender)
+        self.verifications = Verifications(sender)
 
     def __repr__(self) -> str:  # never the key
         return "Client(<api key hidden>)"

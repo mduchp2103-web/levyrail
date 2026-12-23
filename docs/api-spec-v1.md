@@ -147,8 +147,8 @@ A key sent with an **agent key** must not start with `user:`; such a key is
 `400 validation_failed` on every route that takes `Idempotency-Key`. That prefix is reserved for
 keys sent by a person (a dashboard session or a human key), which Levyrail stores as
 `user:<user id>:<key>` (ADR-020 §2.1). The match is exact and case-sensitive (`User:x` is an
-ordinary key). On `POST /v1/actions/{id}/undo` (§4.1b), a key sent by a **session or a human key**
-is 1–213 characters. On `POST /v1/verifications` (§4.20) a replay answers the record's **current**
+ordinary key). On `POST /v1/actions/{id}/undo` (§4.1b) and `POST /v1/verifications` (§4.20), a key sent by a
+**session or a human key** is 1–213 characters, and is scoped to (org, user) as below. On `POST /v1/verifications` (§4.20) a replay answers the record's **current**
 state, not the first body, so a replay after a `202` gives the verdict once there is one.
 
 A key is scoped to (org, agent, route); a person's key on `POST /v1/actions/{id}/undo` is scoped to
@@ -198,7 +198,11 @@ wire.
 Codes of delegated mode (policy, budget, execution token, result report, kill switch, quota) are
 added with their ADRs. Verify only (§4.20) adds seven `422` codes, none retryable:
 `type_not_verifiable`, `object_required`, `object_mismatch`, `object_not_accepted`,
-`invalid_since`, `account_mismatch` and `sandbox_not_verifiable`. Tax-era codes (`quote_*`, `tax_quote_unavailable`, `idempotency_key_reused`,
+`invalid_since`, `account_mismatch` and `sandbox_not_verifiable`. The problem code `account_mismatch`
+(`expected.account` differs from the body's `account`) is not the `invalid_payload` detail of the
+same name (F1 §5: the account does not fit the payload's host, which the adapter's check answers
+on `POST /v1/verifications` too), nor the judge's code of the same name in a verification's
+`code` (`UNVERIFIABLE`). Tax-era codes (`quote_*`, `tax_quote_unavailable`, `idempotency_key_reused`,
 …) are not part of v1.
 
 ### 1.8 Retrying safely
@@ -2177,7 +2181,8 @@ this is the one exception to §1.6's "same body". `400 idempotency_key_missing` 
 `account`); `409 idempotency_key_mismatch`; the `422` codes above; `429 rate_limited` or
 `quota_exceeded` (§6.5).
 
-**`GET /v1/verifications/{id}`.** `actions:read`, under the rules of `GET /v1/actions/{id}` (§1.4):
+**`GET /v1/verifications/{id}`.** `actions:read` or `verifications:write` (so a key that verifies can
+read its own `202`), under the rules of `GET /v1/actions/{id}` (§1.4):
 an agent key sees its own agent's verifications, a person the org's; anything else is `404`.
 
 **The record** (`VerificationV1`): `verification_id`, `state` (`reading`, then `done` once),
@@ -2191,6 +2196,14 @@ may read, else null), `rechecks_of`, `external`, `cost` (`{ "state": "known", "a
 until the signer runs, then `{ kid, jws }`), `created_at` and `decided_at`. The verdict is written
 once and never changed.
 
+**How the verdict is found** (`verdictOf` in the contract, one source for the API and the worker):
+the reads are taken in plan order and the first that is not a pass decides, by the table below; a
+plan with no read is `UNVERIFIABLE` with code `invalid_plan`; in `full`, a read still `PENDING`
+after the last re-read ends `UNVERIFIABLE` with code `pending`. In `lite`, `PENDING` is the final,
+signed verdict; in `full` the state stays `reading` through the re-reads. A read whose payload is
+gone (ADR-032 §3.5) is never judged: `UNVERIFIABLE`, code `payload_gone`. A `MISMATCH` and an
+`object_older_than_token` carry `failed`, equal to `code`; no other record does.
+
 **The verdicts** (ADR-032 §3.3, a closed table): `VERIFIED` (at least one planned read, every one
 a pass), `MISMATCH` (the object is there but differs), `NOT_FOUND` (the read-only account cannot
 see it), `PENDING` (not decided yet, such as a scheduled post) and `UNVERIFIABLE` (Levyrail cannot
@@ -2198,7 +2211,11 @@ say: never a pass). Only `VERIFIED` means the action happened as claimed (hard r
 
 **The receipt** is `levyrail.verification_receipt.v1` with the header `typ`
 `levyrail-verification+jws` (ADR-032 §3.6); the SDKs check it with their own entry point. A
-verifier of action receipts answers `malformed` for it.
+verifier of action receipts answers `malformed` for it. `external` is not signed: the receipt
+carries `external_sha256` only.
+
+**The webhook** `verify_only.completed` (ADR-032 §3.5) is specified with the ADR-028 amendment
+(ADR-032 §7 step 2), not here.
 
 ## 5. Still open
 
@@ -3067,14 +3084,14 @@ All the codes are already in `PROBLEMS`; this route adds none.
 
 All are added to `PROBLEMS` by C2 before the freeze (open set, §1.9).
 
-| Code                    | Status | Retryable | Meaning                                                        |
-| ----------------------- | ------ | --------- | -------------------------------------------------------------- |
-| `turnstile_failed`      | 400    | no        | The human check failed.                                        |
-| `invalid_token`         | 400    | no        | A magic-link token is unknown, expired, used or malformed.     |
-| `ambiguous_credentials` | 400    | no        | A session cookie and an `Authorization` header in one request. |
-| `csrf_failed`           | 403    | no        | `X-CSRF-Token` missing or wrong.                               |
-| `session_required`      | 403    | no        | A key was used on a session-only route.                        |
-| `account_locked`        | 403    | no        | The org is locked by the operator.                             |
-| `key_limit_reached`     | 409    | no        | The org has the maximum number of live API keys.               |
-| `not_publishable`       | 409    | no        | The action is not eligible for a public receipt.               |
-| `quota_exceeded`        | 429    | yes       | The daily action quota is used; `Retry-After` says when.       |
+| Code                    | Status | Retryable | Meaning                                                                          |
+| ----------------------- | ------ | --------- | -------------------------------------------------------------------------------- |
+| `turnstile_failed`      | 400    | no        | The human check failed.                                                          |
+| `invalid_token`         | 400    | no        | A magic-link token is unknown, expired, used or malformed.                       |
+| `ambiguous_credentials` | 400    | no        | A session cookie and an `Authorization` header in one request.                   |
+| `csrf_failed`           | 403    | no        | `X-CSRF-Token` missing or wrong.                                                 |
+| `session_required`      | 403    | no        | A key was used on a session-only route.                                          |
+| `account_locked`        | 403    | no        | The org is locked by the operator.                                               |
+| `key_limit_reached`     | 409    | no        | The org has the maximum number of live API keys.                                 |
+| `not_publishable`       | 409    | no        | The action is not eligible for a public receipt.                                 |
+| `quota_exceeded`        | 429    | yes       | The daily quota of actions or of verifications is used; `Retry-After` says when. |
