@@ -299,7 +299,16 @@ export function App({ client, humanCheck }: AppProps) {
 
   // Ctrl+K: go to any page of the sidebar by name (IA v2, CommandPalette.tsx).
   const palette = useCommandPalette(
-    palettePages(navSections(path)),
+    palettePages([
+      ...navSections(path),
+      // The sidebar's pinned link, last.
+      {
+        id: "pinned",
+        items: [
+          { href: GENERAL_PATH, label: "Usage and kill switch", icon: <Icon name="power" /> },
+        ],
+      },
+    ]),
     go,
     state.kind === "signed-in" ? `${state.session.org.id}:${state.session.user.id}` : null,
   );
