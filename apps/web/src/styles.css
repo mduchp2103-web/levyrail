@@ -1465,3 +1465,36 @@ html.no-splash #splash {
   padding: var(--lr-space-4);
   color: var(--lr-color-text-muted);
 }
+
+/* IA v2 Recommendations (OverviewSetup.tsx): each step's Dismiss, and the way back. */
+.overview-setup-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin-inline-start: var(--lr-space-1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--lr-radius-md);
+  background: none;
+  color: var(--lr-color-text-muted);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .overview-setup-dismiss:hover {
+    background: var(--lr-color-surface-sunken);
+    color: var(--lr-color-text);
+  }
+}
+.overview-setup-show {
+  min-height: 44px;
+  margin-top: var(--lr-space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--lr-color-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

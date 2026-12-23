@@ -746,7 +746,8 @@ function route(
     return (
       <Onboarding api={api} setup={api} userId={session.user.id} workspace={session.org.name} />
     );
-  if (path === OVERVIEW_PATH) return <Overview api={api} />;
+  if (path === OVERVIEW_PATH)
+    return <Overview api={api} who={`${session.org.id}:${session.user.id}`} />;
   if (path === ACTIVITY_PATH && activityOn()) return <Activity api={api} />;
   if (path === APPROVALS_PATH) return <ActionQueue api={api} />;
   if (path === API_KEYS_PATH) return <ApiKeys api={api} />;
