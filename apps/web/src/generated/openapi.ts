@@ -7773,7 +7773,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description To `/connectors?connected=<provider>` or `/connectors?error=<code>` */
+            /** @description To `/connections?connected=<provider>` or `/connections?error=<code>` */
             303: {
                 headers: {
                     /** @description The web's connectors page. */
@@ -8019,7 +8019,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description To `/connectors?connected=woocommerce` or `/connectors?error=<code>` */
+            /** @description To `/connections?connected=woocommerce` or `/connections?error=<code>` */
             303: {
                 headers: {
                     /** @description The web's connectors page. */

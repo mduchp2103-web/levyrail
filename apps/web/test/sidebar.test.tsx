@@ -55,12 +55,11 @@ function show(account: "a" | "b") {
 }
 
 const GROUPS = [
-  ["Overview", ["Overview", "Get started"]],
-  ["Activity", ["Approvals"]],
-  ["Agents", ["Policy", "Budget", "Wallets"]],
-  ["Connections", ["Connectors", "Notifications"]],
-  ["Reports", ["Report"]],
-  ["Settings", ["API keys"]],
+  ["", ["Overview", "Approvals", "Get started"]],
+  ["Agents", ["Policies"]],
+  ["Connect", ["Connections"]],
+  ["Spend", ["Budgets", "Wallets", "Reports"]],
+  ["Organization", ["API keys", "Approval channels"]],
 ] as const;
 
 describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
@@ -70,14 +69,14 @@ describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
     const nav = within(screen.getByRole("banner")).getByRole("navigation");
     const lists = within(nav).getAllByRole("list");
     expect(lists.map((l) => l.getAttribute("aria-labelledby"))).toEqual(
-      GROUPS.map(([label]) => `lr-nav-${label.toLowerCase()}`),
+      GROUPS.map(([label]) => (label === "" ? null : `lr-nav-${label.toLowerCase()}`)),
     );
     for (const [i, [label, pages]] of GROUPS.entries()) {
       const list = lists[i];
       expect(list).toBeDefined();
       if (list === undefined) continue;
       const id = list.getAttribute("aria-labelledby") ?? "";
-      expect(document.getElementById(id)?.textContent).toBe(label);
+      if (label !== "") expect(document.getElementById(id)?.textContent).toBe(label);
       expect(
         within(list)
           .getAllByRole("link")
@@ -108,7 +107,7 @@ describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
       navigate("/budgets");
     });
     await screen.findByRole("heading", { level: 1, name: "Budget" });
-    expect(current()).toEqual(["Budget"]);
+    expect(current()).toEqual(["Budgets"]);
     act(() => {
       within(nav).getByRole("link", { name: "Usage and kill switch" }).click();
     });
@@ -120,12 +119,12 @@ describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
     vi.stubEnv("VITE_MEMBERS", "1");
     show(account);
     await screen.findByRole("heading", { level: 1, name: "Approvals" });
-    const settings = screen.getByRole("list", { name: "Settings" });
+    const settings = screen.getByRole("list", { name: "Organization" });
     expect(
       within(settings)
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["API keys", "Members"]);
+    ).toEqual(["Members", "API keys", "Approval channels"]);
   });
 });
 

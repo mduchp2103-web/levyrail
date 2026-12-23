@@ -227,7 +227,9 @@ against OAuth for new platforms and reserve `read_only` for extensions: #812; fo
 - `POST /v1/connectors/oauth/{provider}/start`: `{ shop?: string }` → `200 { authorize_url }`;
   `400 validation_failed`, `404`, `409 connector_exists`, `503 service_unavailable` (no sealing key).
 - `GET /v1/connectors/oauth/{provider}/callback`: `303` always (to `/connectors?connected=<provider>`
-  or `/connectors?error=<code>`).
+  or `/connectors?error=<code>`; **since 23/12/2026, dashboard IA v2, to `/connections?connected=<provider>`
+  or `/connections?error=<code>`**: the dashboard still reads the old path and redirects it, so a
+  link already sent keeps working).
 
 ADR-005 §2.12 gains these rows; no existing route changes.
 

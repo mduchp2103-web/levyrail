@@ -9653,7 +9653,7 @@
         ],
         "responses": {
           "303": {
-            "description": "To `/connectors?connected=<provider>` or `/connectors?error=<code>`",
+            "description": "To `/connections?connected=<provider>` or `/connections?error=<code>`",
             "headers": {
               "Location": {
                 "description": "The web's connectors page.",
@@ -10129,7 +10129,7 @@
         ],
         "responses": {
           "303": {
-            "description": "To `/connectors?connected=woocommerce` or `/connectors?error=<code>`",
+            "description": "To `/connections?connected=woocommerce` or `/connections?error=<code>`",
             "headers": {
               "Location": {
                 "description": "The web's connectors page.",

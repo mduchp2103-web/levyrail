@@ -121,3 +121,8 @@
     gap: var(--lr-space-3);
   }
 }
+
+/* The policy words stay on one line (C12 nit on #1754). */
+.report-policy {
+  white-space: nowrap;
+}

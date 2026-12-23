@@ -1802,7 +1802,7 @@ person of the org) → `200 NotificationSettings`.
 
 **E-mail check (§5).** `POST /v1/notifications/email-checks` `{ "email" }` → `202
 { "expires_at" }` (valid 24 hours) and a link is sent to that address. The link opens a dashboard
-page, `/settings/notifications/email#token=…`, with the token in the URL **fragment** (never sent
+page, `/settings/approval-channels/email#token=…`, with the token in the URL **fragment** (never sent
 to a server, so never in a log); **opening it verifies nothing** (mail scanners and link previews open links on their own).
 The page shows a button that sends `POST /v1/notifications/email-checks/confirm` `{ "token" }` →
 `200 { "state": "verified" }`; the token is single use, and an unknown, expired, used or other
@@ -2635,8 +2635,8 @@ body, stores the flow for the session's org and user, and answers `200 { "author
 `GET /v1/connectors/oauth/{provider}/callback` carries no session cookie (it is `SameSite=Strict`
 and the provider's redirect is cross-site): the flow, found by `state` and the binding cookie,
 names the org, and the database checks that its session is still live in the call that stores the
-account. In every case it can, it answers `303` to `/connectors?connected=<provider>` or
-`/connectors?error=<code>`. A grant that can write is refused and nothing is stored.
+account. In every case it can, it answers `303` to `/connections?connected=<provider>` or
+`/connections?error=<code>`. A grant that can write is refused and nothing is stored.
 
 ### 6.6c Public numbers and plan reservations (ADR-022; `planned`)
 
@@ -2972,7 +2972,7 @@ only `success` and `user_id` and compares the binding cookie with the flow's sta
 checks, pinned to the store's host, that the key reads (`GET …/wp-json/wc/v3/products`) and cannot
 write (the one refused-write probe of ADR-011c §2 item 5), and only then stores the account
 (`provider` `woocommerce`, `host` the store). Every case is a `303` to
-`/connectors?connected=woocommerce` or `/connectors?error=<code>`. The closed list of codes
+`/connections?connected=woocommerce` or `/connections?error=<code>`. The closed list of codes
 (`ConnectorConnectError`) is §6.6b's (`oauth_denied`, `oauth_failed`, `provider_unavailable`,
 `scope_refused`, `connector_exists`, `credential_refused`, and `insufficient_role` of §6.3b) and
 three for this flow: `key_can_write` (the probe shows the key can write: nothing is stored, and the
