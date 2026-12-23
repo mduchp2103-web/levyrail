@@ -134,6 +134,12 @@ export function noAccess(err: unknown): NoAccessReason | null {
   return null;
 }
 
+/** A failed read as a page keeps it: refused for good (by role or scope), or failed (with a retry). */
+export const noAccessState = (err: unknown): "failed" | "no-role" | "no-scope" => {
+  const why = noAccess(err);
+  return why === null ? "failed" : why === "role" ? "no-role" : "no-scope";
+};
+
 /**
  * What a page shows for `noAccess`: a fact about the workspace, not a failure, so a quiet status
  * (no red, no alert, no retry), centred like an empty list. `what` is the thing not seen, e.g.

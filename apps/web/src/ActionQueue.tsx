@@ -5,7 +5,7 @@ import { Link } from "./router.js";
 import { isSandboxFlag, SANDBOX } from "./SandboxNote.js";
 import { EmptyState } from "./EmptyState.js";
 import { FirstRunCases } from "./FirstRunCases.js";
-import { noAccess, LoadFailed, Loading, NoAccess } from "./PageState.js";
+import { noAccessState, LoadFailed, Loading, NoAccess } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
 import { Time } from "./ui/Time.js";
 import { Button } from "./ui/Button.js";
@@ -31,15 +31,6 @@ type Load = "loading" | "ready" | "failed" | "no-role" | "no-scope";
  * org is never chosen here: the API takes it from the session (hard rule 2). The three status
  * axes are shown separately; none is derived from another.
  */
-/** A refused read for good, or any other failure (which keeps its retry). */
-const noAccessState = (err: unknown) => {
-  const why = noAccess(err);
-  return why === null
-    ? ("failed" as const)
-    : why === "role"
-      ? ("no-role" as const)
-      : ("no-scope" as const);
-};
 
 export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   const [state, setState] = useState<string>("PENDING");
@@ -128,12 +119,12 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           </select>
         </label>
       </div>
-      {shown.some(isSandbox) && (
+      {load !== "no-role" && load !== "no-scope" && shown.some(isSandbox) && (
         <p>
           Rows marked {SANDBOX} were proposed with a sandbox key. Open one to see what that means.
         </p>
       )}
-      {!empty && (
+      {!empty && load !== "no-role" && load !== "no-scope" && (
         // `cards`: on a phone each row is a card, each value under its column's name (data-label).
         <table role="table" className="cards" tabIndex={0} aria-labelledby="approvals-title">
           <thead role="rowgroup">

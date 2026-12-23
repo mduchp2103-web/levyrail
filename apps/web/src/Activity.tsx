@@ -1,7 +1,7 @@
 import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
 import { resultOf } from "./OverviewActions.js";
-import { noAccess, LoadFailed, NoAccess } from "./PageState.js";
+import { noAccessState, LoadFailed, NoAccess } from "./PageState.js";
 import type { ActionListQuery, PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
 import { StatusBadge } from "./ui/Badge.js";
@@ -57,15 +57,6 @@ type Rows =
  * action page binds a decision to its snapshot (hard rule 4). Counts per tab come when the API
  * gives them: none is shown rather than a guess.
  */
-/** A refused read for good, or any other failure (which keeps its retry). */
-const noAccessState = (err: unknown) => {
-  const why = noAccess(err);
-  return why === null
-    ? ("failed" as const)
-    : why === "role"
-      ? ("no-role" as const)
-      : ("no-scope" as const);
-};
 
 export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   const [view, setView] = useState("all");
@@ -109,8 +100,15 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           );
           setMore("idle");
         },
-        () => {
-          if (g === generation.current) setMore("failed");
+        (err: unknown) => {
+          if (g !== generation.current) return;
+          // A later page refused for good: the role can not see the list, so none of it stays.
+          const state = noAccessState(err);
+          if (state === "failed") setMore("failed");
+          else {
+            setMore("idle");
+            setRows(state);
+          }
         },
       );
   };

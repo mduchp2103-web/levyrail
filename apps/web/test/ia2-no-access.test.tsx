@@ -4,13 +4,14 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionQueue } from "../src/ActionQueue.js";
 import { Activity } from "../src/Activity.js";
 import { ApiProblem } from "../src/api.js";
 import { OverviewActions } from "../src/OverviewActions.js";
 import type { PlannedApi } from "../src/planned.js";
+import { ACTION_A1, ACTION_B1, HASH_A, HASH_B, SITE_A, SITE_B, action } from "./fixtures.js";
 
 afterEach(cleanup);
 
@@ -75,6 +76,42 @@ describe.each(PAGES)("%s: a list the role may not read", (_page, page) => {
     expect(await screen.findByText("Could not load the actions.")).toBeTruthy();
     expect(screen.queryByText(/cannot see the actions/i)).toBeNull();
   });
+});
+
+describe.each([
+  ["Approvals", (api: Api) => <ActionQueue api={api} />],
+  ["Activity", (api: Api) => <Activity api={api} />],
+] as const)("%s: a later page the role may not read", (_page, page) => {
+  it.each([
+    ["org A", ACTION_A1, SITE_A, HASH_A],
+    ["org B", ACTION_B1, SITE_B, HASH_B],
+  ])(
+    "%s: the list gives way to the no-access state, with no retry",
+    async (_org, id, site, hash) => {
+      const first = action(id, site, hash).status;
+      let calls = 0;
+      const api: Api = {
+        listActions: () =>
+          ++calls === 1
+            ? Promise.resolve({ data: [first], next_cursor: "c2" })
+            : Promise.reject(new ApiProblem({ status: 403, code: "insufficient_role" })),
+      };
+      render(page(api));
+      await screen.findByRole("link", { name: first.type });
+      fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+      expect(await screen.findByText(NO_ACCESS)).toBeTruthy();
+      expect(screen.queryByRole("link", { name: first.type })).toBeNull();
+      expect(screen.queryByRole("table")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      expect(screen.queryByText(/could not load more/i)).toBeNull();
+    },
+  );
+});
+
+it("Approvals: a first read the role may not make shows no table above the line", async () => {
+  render(<ActionQueue api={refusing(403, "insufficient_role")} />);
+  await screen.findByText(NO_ACCESS);
+  expect(screen.queryByRole("table")).toBeNull();
 });
 
 describe("a stacked list on a phone", () => {

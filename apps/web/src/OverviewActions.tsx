@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
-import { noAccess, LoadFailed, NoAccess } from "./PageState.js";
+import { noAccessState, LoadFailed, NoAccess } from "./PageState.js";
 import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
 import { StatusBadge } from "./ui/Badge.js";
@@ -16,15 +16,6 @@ type Load = readonly ActionStatus[] | "loading" | "failed" | "no-role" | "no-sco
  * run went, then the verification. VERIFIED only with \`evidence_level\` "verified" behind it
  * (api-spec §4.9); anything else claimed as VERIFIED reads UNKNOWN (hard rule 6).
  */
-/** A refused read for good, or any other failure (which keeps its retry). */
-const noAccessState = (err: unknown) => {
-  const why = noAccess(err);
-  return why === null
-    ? ("failed" as const)
-    : why === "role"
-      ? ("no-role" as const)
-      : ("no-scope" as const);
-};
 
 export function resultOf(a: ActionStatus): string {
   const { authorization, execution, verification } = a.status;
