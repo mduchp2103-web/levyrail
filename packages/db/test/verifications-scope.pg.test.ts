@@ -7,7 +7,6 @@ import {
   type Db,
   PERSON_ONLY_SCOPES,
   actionAgents,
-  apiKeys,
   createApiKey,
   users,
   verifyApiKey,
@@ -72,16 +71,23 @@ describePg("the verifications:write scope of ADR-032", () => {
     }
   });
 
-  it("the check still refuses a scope it does not know, beside the new one", async () => {
-    await expectDbError(
-      pgx.admin.insert(apiKeys).values({
-        orgId: ten.B.org,
-        prefix: "lr_test_zz000001",
-        secretHash: "0".repeat(64),
-        scopes: ["verifications:write", "verifications:read"],
-        agentId: ten.B.agent,
-      }),
-      /api_keys_scopes_known/,
-    );
+  it("the check still refuses a scope it does not know beside the new one, in either org", async () => {
+    for (const k of ["A", "B"] as const)
+      for (const principal of [{ agentId: ten[k].agent }, { userId: ten[k].user }])
+        await expectDbError(
+          make(k, [SCOPE, "verifications:read" as ApiKeyScope], principal),
+          /api_keys_scopes_known/,
+        );
+  });
+
+  it("a key made before 0156 with the old scopes stays valid and usable", async () => {
+    for (const k of ["A", "B"] as const) {
+      const old = await make(k, ["actions:read", "receipts:read"], { agentId: ten[k].agent });
+      const v = await verifyApiKey(app, old.key, { pepper: PEPPER });
+      expect([v.orgId, [...v.scopes].sort()]).toEqual([
+        ten[k].org,
+        ["actions:read", "receipts:read"],
+      ]);
+    }
   });
 });
