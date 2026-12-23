@@ -308,11 +308,13 @@ export function App({ client, humanCheck }: AppProps) {
       window.clearTimeout(t);
     };
   }, [state.kind]);
+  // Until then the page is laid out but not shown (visibility: hidden), so the banner arriving
+  // above it moves nothing anyone sees (CLS 0); its own reads run meanwhile.
+  const holding = state.kind === "signed-in" && !pause.settled && !pauseHoldOver;
   useEffect(() => {
-    if (state.kind === "loading") return;
-    if (state.kind === "signed-in" && !pause.settled && !pauseHoldOver) return;
+    if (state.kind === "loading" || holding) return;
     endSplashWhenPainted();
-  }, [state.kind, pause.settled, pauseHoldOver]);
+  }, [state.kind, holding]);
 
   /**
    * Ask the API who is signed in. `quiet` keeps the current screen while the answer is awaited;
@@ -658,6 +660,8 @@ export function App({ client, humanCheck }: AppProps) {
           tabIndex={-1}
           ref={main}
           className="lr-app-content lr-app-page"
+          data-holding={holding || undefined}
+          aria-busy={holding || undefined}
         >
           {pause.banner}
           {pause.dialog}

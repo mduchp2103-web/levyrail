@@ -81,6 +81,8 @@ describe.each(["a", "b"] as const)("workspace %s, paused", (account) => {
       await new Promise((r) => setTimeout(r, 20));
     }
     expect(root.classList.contains("splash-end")).toBe(false);
+    // The page is laid out but held hidden, so the banner's arrival moves nothing seen.
+    expect(document.getElementById("main")?.hasAttribute("data-holding")).toBe(true);
     answer();
     await waitFor(
       () => {
@@ -90,6 +92,7 @@ describe.each(["a", "b"] as const)("workspace %s, paused", (account) => {
       { timeout: 3000 },
     );
     expect(document.body.textContent).toMatch(/All agents are paused/);
+    expect(document.getElementById("main")?.hasAttribute("data-holding")).toBe(false);
   });
 
   it("a read that does not answer holds the splash no longer than the cap", async () => {

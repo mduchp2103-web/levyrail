@@ -1338,3 +1338,9 @@ html.no-splash #splash {
   width: 100%;
   box-sizing: border-box;
 }
+
+/* While the first kill switch read is on its way (at most PAUSE_HOLD_MS), the page is laid out
+   but not shown: a paused org's banner then arrives above it without moving anything seen. */
+.lr-app-page[data-holding] {
+  visibility: hidden;
+}
