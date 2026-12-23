@@ -7,6 +7,7 @@
 //
 // Search Console alone makes one request more (ADR-011b §2.2): the stored refresh token is
 // exchanged first, by one form `POST` to Google's token endpoint, a constant of this file.
+import { withReadAccount } from "./read-account.js";
 import { createHash } from "node:crypto";
 import {
   type ConnectorPort,
@@ -202,7 +203,7 @@ async function readDiscord(
   if (found.token === undefined) throw new Unavailable("read_failed");
   if (deps.discord === undefined || deps.discord === null) throw new Unavailable("no_credential");
   const host = found.account?.host ?? null;
-  return withAccount(
+  return withReadAccount(
     await deps.discord.read(req, {
       orgId,
       account: host === null ? null : { guildId: host },
@@ -211,12 +212,6 @@ async function readDiscord(
     }),
     found.account?.id ?? null,
   );
-}
-
-/** The account a read was made with (ADR-037 §2), on an `ok` answer only; none stays none. */
-function withAccount<O>(read: ConnectorRead<O>, accountId: string | null): ConnectorRead<O> {
-  if (read.result !== "ok" || accountId === null) return read;
-  return { ...read, context: { ...read.context, account_id: accountId } };
 }
 
 /**
@@ -255,7 +250,7 @@ async function readTeams(
   // No token: the action is not one of this org that an agent was allowed to run.
   if (found.token === undefined) throw new Unavailable("read_failed");
   if (deps.teams === undefined || deps.teams === null) throw new Unavailable("no_credential");
-  return withAccount(
+  return withReadAccount(
     await deps.teams.read(req, {
       orgId,
       account:
@@ -391,14 +386,9 @@ async function read(
   const context = {
     token_issued_at: found.token.issuedAt.toISOString(),
     reported_object_id: found.reported,
-    account_id: account.accountId,
   };
-  const ok = (objects: unknown[], truncated: boolean): ConnectorRead<unknown> => ({
-    result: "ok",
-    context,
-    objects,
-    truncated,
-  });
+  const ok = (objects: unknown[], truncated: boolean): ConnectorRead<unknown> =>
+    withReadAccount({ result: "ok", context, objects, truncated }, account.accountId);
   const bodyOf = (r: Awaited<ReturnType<typeof get>>): Obj => {
     if (r.status !== "ok" || !isObj(r.body)) throw new Unavailable("read_failed");
     return r.body;

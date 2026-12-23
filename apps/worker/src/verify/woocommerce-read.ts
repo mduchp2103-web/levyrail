@@ -4,6 +4,7 @@
 // no redirect. Every request names its fields, every refund read pins `dp=6`, and each object
 // carries the store's `Date` header and Levyrail's own send and arrival times, which the judge needs
 // to correct the store's clock (§4).
+import { withReadAccount } from "./read-account.js";
 import {
   type ConnectorRead,
   type ConnectorReadError,
@@ -195,14 +196,9 @@ async function read(
   const context = {
     token_issued_at: found.token.issuedAt.toISOString(),
     reported_object_id: found.reported,
-    account_id: account.accountId,
   };
-  const ok = (objects: unknown[], truncated: boolean): ConnectorRead<unknown> => ({
-    result: "ok",
-    context,
-    objects,
-    truncated,
-  });
+  const ok = (objects: unknown[], truncated: boolean): ConnectorRead<unknown> =>
+    withReadAccount({ result: "ok", context, objects, truncated }, account.accountId);
 
   if (req.operation === "product_by_slug") {
     const slug = encodeURIComponent(req.params.slug);

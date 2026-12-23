@@ -659,11 +659,6 @@ export type ConnectorRead<O = StripeRefundObject> =
          * judge can say `wrong_parent` (spec §4a).
          */
         readonly reported_object_id: string | null;
-        /**
-         * The connector account this read was made with (ADR-037 §2), from Levyrail's records;
-         * absent for a read with no account (a public API).
-         */
-        readonly account_id?: string;
       };
       readonly objects: readonly O[];
       /** The provider had more than the page the port read. */
