@@ -3,6 +3,7 @@
 // HKDF), so a mistake in the label, the org bytes or the canonical form shows here.
 import { describe, expect, it } from "vitest";
 import {
+  OTHER_KEY_VARIABLES,
   VerifyHashKeyError,
   expectedSha256,
   verifyHashKeyFromEnv,
@@ -58,19 +59,30 @@ describe("LEVYRAIL_VERIFY_HASH_KEY", () => {
     expect(() => verifyHashKeyFromEnv({ LEVYRAIL_VERIFY_HASH_KEY: v })).toThrow(VerifyHashKeyError);
   });
 
-  it("the vault's key is refused, as text and as its base64 bytes", () => {
-    const asBase64 = Buffer.from(KEY_HEX, "hex").toString("base64");
-    expect(() =>
-      verifyHashKeyFromEnv({ LEVYRAIL_VERIFY_HASH_KEY: KEY_HEX, LEVYRAIL_PII_KEK: KEY_HEX }),
-    ).toThrow(VerifyHashKeyError);
-    expect(() =>
-      verifyHashKeyFromEnv({ LEVYRAIL_VERIFY_HASH_KEY: KEY_HEX, LEVYRAIL_PII_KEK: asBase64 }),
-    ).toThrow(VerifyHashKeyError);
+  it.each(OTHER_KEY_VARIABLES)(
+    "the same material as %s is refused, as text, hex, base64 and base64url",
+    (name) => {
+      const asBytes = Buffer.from(KEY_HEX, "hex");
+      for (const spelling of [
+        KEY_HEX,
+        KEY_HEX.toUpperCase(),
+        asBytes.toString("base64"),
+        asBytes.toString("base64url"),
+      ]) {
+        expect(() =>
+          verifyHashKeyFromEnv({ LEVYRAIL_VERIFY_HASH_KEY: KEY_HEX, [name]: spelling }),
+        ).toThrow(`must differ from ${name}`);
+      }
+    },
+  );
+
+  it("another key's own material is not refused, and an unset or empty one is skipped", () => {
+    const other = Object.fromEntries(
+      OTHER_KEY_VARIABLES.map((n) => [n, Buffer.alloc(32, 3).toString("base64")]),
+    );
+    expect(verifyHashKeyFromEnv({ LEVYRAIL_VERIFY_HASH_KEY: KEY_HEX, ...other })).toEqual(KEY);
     expect(
-      verifyHashKeyFromEnv({
-        LEVYRAIL_VERIFY_HASH_KEY: KEY_HEX,
-        LEVYRAIL_PII_KEK: Buffer.alloc(32, 3).toString("base64"),
-      }),
+      verifyHashKeyFromEnv({ LEVYRAIL_VERIFY_HASH_KEY: KEY_HEX, LEVYRAIL_PII_KEK: "" }),
     ).toEqual(KEY);
   });
 

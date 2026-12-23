@@ -133,10 +133,10 @@ export interface ApiDeps {
    */
   readonly sandboxBudgetLimitMicros?: bigint;
   /**
-   * Verify only (ADR-032): the registry of verifiable types and the key of `expected_sha256`.
-   * Absent: `POST /v1/verifications` answers 503 and stores nothing.
+   * Verify only (ADR-032 §3.5): the key of `expected_sha256` (`LEVYRAIL_VERIFY_HASH_KEY` at wiring).
+   * Unset: nothing hashes `expected`, and the route that needs it answers 503.
    */
-  readonly verification?: VerificationDeps;
+  readonly verifyHashKey?: Uint8Array;
   /** Clock of the action routes; default: the system clock. */
   readonly now?: () => Date;
   /**
