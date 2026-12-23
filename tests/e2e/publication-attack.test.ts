@@ -21,7 +21,7 @@ const run = Math.random().toString(36).slice(2, 10);
 const LINK = /\/auth\/callback#token=([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])/;
 const NO_SUCH_ACTION = "0190f5d2-0000-7000-8000-00000000e2e1";
 // A well-formed public id that nobody has (22 characters, the last one of A, Q, g, w).
-const NO_SUCH_PUBLIC = `${"A".repeat(21)}A`;
+const NO_SUCH_PUBLIC = "A".repeat(22);
 
 interface Session {
   cookie: string;
@@ -190,7 +190,11 @@ describeStack("publication and the public receipt: attacks on an unverified acti
         bearer: a.key,
         body,
       });
-      expect([401, 403], JSON.stringify(body)).toContain(reply.status);
+      // api-spec §6.6: a session-only route; an agent key is `403 wrong_principal_kind`.
+      expect(reply.status, JSON.stringify(body)).toBe(403);
+      expect((json(reply) as { code?: string }).code, JSON.stringify(body)).toBe(
+        "wrong_principal_kind",
+      );
       expect(reply.text).not.toMatch(/"public_id"\s*:\s*"/);
     }
   });
@@ -213,9 +217,16 @@ describeStack("publication and the public receipt: attacks on an unverified acti
     });
     const wrong = await publish(a.actionId, a.session, { public: true }, b.session.csrf);
     for (const r of [without, wrong]) {
-      expect([400, 403]).toContain(r.status);
+      // api-spec §6.3 and §6.6: a missing or wrong CSRF token is `403 csrf_failed`, before the body.
+      expect(r.status).toBe(403);
+      expect((json(r) as { code?: string }).code).toBe("csrf_failed");
       expect(r.text).not.toMatch(/"public_id"\s*:\s*"/);
     }
+    // and nothing was written: the action is still not public. Withdrawing with a good session
+    // answers `public: false, public_id: null` and a public read of any id is still the 404.
+    const state = await publish(a.actionId, a.session, { public: false });
+    expect(state.status).toBe(200);
+    expect(json(state)).toMatchObject({ public: false, public_id: null });
   });
 
   it("the body is closed: an unknown field, a missing field, a wrong type and an oversized body → 400", async () => {
