@@ -1,6 +1,6 @@
 {
-  "id": "b8f7a2e5-3d8a-4571-aab3-c2e310744c2b",
-  "prevId": "86ddf1ac-cbfc-458a-b13e-e240dad5ee18",
+  "id": "6c49bcb5-10f2-46d1-a6e3-cc073208da0b",
+  "prevId": "c8f9a8a8-ad4d-4b2f-9d43-99bf4bc50796",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16689,7 +16689,7 @@
         },
         "verifications_verdict": {
           "name": "verifications_verdict",
-          "value": "(\"verifications\".\"state\" = 'done') = (\"verifications\".\"verdict\" IS NOT NULL)\n        AND (\"verifications\".\"verdict\" IS NULL) = (\"verifications\".\"code\" IS NULL) AND (\"verifications\".\"verdict\" IS NULL) = (\"verifications\".\"decided_at\" IS NULL)\n        AND (\"verifications\".\"code\" IS NULL OR \"verifications\".\"code\" ~ '^[a-z][a-z0-9_]{0,63}$')\n        AND coalesce(\"verifications\".\"verdict\" = 'MISMATCH', false) = (\"verifications\".\"failed\" IS NOT NULL)\n        AND (\"verifications\".\"failed\" IS NULL OR \"verifications\".\"failed\" ~ '^[a-z][a-z0-9_]{0,63}$')\n        AND (\"verifications\".\"verdict\" IS NOT NULL OR \"verifications\".\"matched_by\" IS NULL)\n        AND (\"verifications\".\"duplicate_of\" IS NULL OR \"verifications\".\"verdict\" = 'VERIFIED')\n        AND \"verifications\".\"duplicate_of\" IS DISTINCT FROM \"verifications\".\"id\" AND \"verifications\".\"rechecks_of\" IS DISTINCT FROM \"verifications\".\"id\""
+          "value": "(\"verifications\".\"state\" = 'done') = (\"verifications\".\"verdict\" IS NOT NULL)\n        AND coalesce(\"verifications\".\"verdict\" <> 'VERIFIED', false) = (\"verifications\".\"code\" IS NOT NULL)\n        AND (\"verifications\".\"verdict\" IS NULL) = (\"verifications\".\"decided_at\" IS NULL)\n        AND (\"verifications\".\"code\" IS NULL OR \"verifications\".\"code\" ~ '^[a-z][a-z0-9_]{0,63}$')\n        AND (\"verifications\".\"verdict\" IS DISTINCT FROM 'MISMATCH' OR \"verifications\".\"failed\" IS NOT NULL)\n        AND (\"verifications\".\"failed\" IS NULL OR coalesce(\"verifications\".\"verdict\" <> 'VERIFIED', false))\n        AND (\"verifications\".\"failed\" IS NULL OR \"verifications\".\"failed\" ~ '^[a-z][a-z0-9_]{0,63}$')\n        AND (\"verifications\".\"verdict\" IS NOT NULL OR \"verifications\".\"matched_by\" IS NULL)\n        AND (\"verifications\".\"duplicate_of\" IS NULL OR \"verifications\".\"verdict\" = 'VERIFIED')\n        AND \"verifications\".\"duplicate_of\" IS DISTINCT FROM \"verifications\".\"id\" AND \"verifications\".\"rechecks_of\" IS DISTINCT FROM \"verifications\".\"id\""
         },
         "verifications_object_key": {
           "name": "verifications_object_key",

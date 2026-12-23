@@ -59,14 +59,14 @@ describePg("record_verification_read (0154, real Postgres)", () => {
     const [a, b] = await w.pair();
     const va = await claimed(a);
     const vb = await claimed(b);
-    const [r] = await record(va.job, va.token, [pass(), pass("title")], "VERIFIED", "pass", {
+    const [r] = await record(va.job, va.token, [pass(), pass("title")], "VERIFIED", null, {
       objectKey: "obj-1",
     });
     expect(r).toEqual({ outcome: "done", duplicate_of: null });
     expect(await w.verification(va.id)).toMatchObject({
       state: "done",
       verdict: "VERIFIED",
-      code: "pass",
+      code: null,
       matched_by: "reported",
       object_key: "obj-1",
       payload: null,
@@ -78,13 +78,13 @@ describePg("record_verification_read (0154, real Postgres)", () => {
     expect((await w.rows("verification_events", va.id)).map((e) => [e["type"], e["data"]])).toEqual(
       [
         ["verify_only.created", { tier: "lite", wait: "sync" }],
-        ["verify_only.completed", { verdict: "VERIFIED", code: "pass" }],
+        ["verify_only.completed", { verdict: "VERIFIED" }],
       ],
     );
     expect((await w.rows("verification_jobs", va.id)).map((j) => j["status"])).toEqual(["done"]);
     // B's verification is untouched; the claim is spent; the app cannot record.
     expect(await w.verification(vb.id)).toMatchObject({ state: "reading", verdict: null });
-    await expectDbError(record(va.job, va.token, [pass()], "VERIFIED", "pass"), /not a live claim/);
+    await expectDbError(record(va.job, va.token, [pass()], "VERIFIED", null), /not a live claim/);
     await expectDbError(
       queryRows(
         pgx.app,
@@ -119,24 +119,24 @@ describePg("record_verification_read (0154, real Postgres)", () => {
     const [a] = await w.pair();
     const v = await claimed(a);
     await expectDbError(
-      record(v.job, "00000000-0000-4000-8000-000000000000", [pass()], "VERIFIED", "pass"),
+      record(v.job, "00000000-0000-4000-8000-000000000000", [pass()], "VERIFIED", null),
       /not a live claim/,
     );
     await w.expire(v.id);
-    await expectDbError(record(v.job, v.token, [pass()], "VERIFIED", "pass"), /not a live claim/);
+    await expectDbError(record(v.job, v.token, [pass()], "VERIFIED", null), /not a live claim/);
     const again = (await w.claim()).find((r) => r.verification_id === v.id);
-    await expectDbError(record(v.job, v.token, [pass()], "VERIFIED", "pass"), /not a live claim/);
+    await expectDbError(record(v.job, v.token, [pass()], "VERIFIED", null), /not a live claim/);
     expect(await w.rows("verification_checks", v.id)).toEqual([]);
-    await record(v.job, again?.claim_token ?? "", [pass()], "VERIFIED", "pass");
+    await record(v.job, again?.claim_token ?? "", [pass()], "VERIFIED", null);
     expect((await w.verification(v.id))?.["verdict"]).toBe("VERIFIED");
   });
 
   it("rule 6: VERIFIED needs reads of this job, every one a pass; nothing is kept when refused", async () => {
     const [a] = await w.pair();
     const v = await claimed(a);
-    await expectDbError(record(v.job, v.token, [], "VERIFIED", "pass"), /VERIFIED needs reads/);
+    await expectDbError(record(v.job, v.token, [], "VERIFIED", null), /VERIFIED needs reads/);
     await expectDbError(
-      record(v.job, v.token, [pass(), fail("title", "title_mismatch")], "VERIFIED", "pass"),
+      record(v.job, v.token, [pass(), fail("title", "title_mismatch")], "VERIFIED", null),
       /VERIFIED needs reads/,
     );
     expect(await w.rows("verification_checks", v.id)).toEqual([]);
@@ -147,7 +147,7 @@ describePg("record_verification_read (0154, real Postgres)", () => {
         v.token,
         Array.from({ length: 33 }, (_, i) => pass(`c${String(i)}`)),
         "VERIFIED",
-        "pass",
+        null,
       ),
       /at most 32/,
     );
@@ -214,7 +214,7 @@ describePg("record_verification_read (0154, real Postgres)", () => {
       over: Parameters<typeof w.create>[1] = {},
     ) => {
       const v = await claimed(t, over);
-      const [r] = await record(v.job, v.token, [pass()], "VERIFIED", "pass", { objectKey });
+      const [r] = await record(v.job, v.token, [pass()], "VERIFIED", null, { objectKey });
       return { id: v.id, dup: r?.duplicate_of ?? null };
     };
     const first = await verified(a, "page-1");
@@ -225,7 +225,6 @@ describePg("record_verification_read (0154, real Postgres)", () => {
     expect((await w.verification(second.id))?.["duplicate_of"]).toBe(first.id);
     expect((await w.rows("verification_events", second.id)).at(-1)?.["data"]).toEqual({
       verdict: "VERIFIED",
-      code: "pass",
       duplicate_of: first.id,
     });
     // Another object, another account, another org: none.
@@ -263,7 +262,7 @@ describePg("record_verification_read (0154, real Postgres)", () => {
   it("a re-check is never a duplicate of its own chain", async () => {
     const [a] = await w.pair();
     const first = await claimed(a, { tier: "full" });
-    await record(first.job, first.token, [pass()], "VERIFIED", "pass", { objectKey: "page-9" });
+    await record(first.job, first.token, [pass()], "VERIFIED", null, { objectKey: "page-9" });
     // A re-check of it (the scheduler's row, written as the owner): the same claim and caller.
     const [re] = await queryRows<{ id: string }>(
       pgx.admin,
@@ -287,7 +286,7 @@ describePg("record_verification_read (0154, real Postgres)", () => {
       job?.claim_token ?? "",
       [pass()],
       "VERIFIED",
-      "pass",
+      null,
       {
         objectKey: "page-9",
       },
@@ -295,7 +294,7 @@ describePg("record_verification_read (0154, real Postgres)", () => {
     expect(r).toEqual({ outcome: "done", duplicate_of: null });
     // An unrelated later verification of the object is a duplicate of the first.
     const other = await claimed(a);
-    const [o] = await record(other.job, other.token, [pass()], "VERIFIED", "pass", {
+    const [o] = await record(other.job, other.token, [pass()], "VERIFIED", null, {
       objectKey: "page-9",
     });
     expect(o?.duplicate_of).toBe(first.id);

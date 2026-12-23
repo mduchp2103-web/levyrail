@@ -102,7 +102,7 @@ BEGIN
   END IF;
   UPDATE public.verifications y
      SET state = 'done', verdict = verdict_, code = p_code,
-         failed = CASE WHEN verdict_ = 'MISMATCH' THEN p_failed END,
+         failed = CASE WHEN verdict_ <> 'VERIFIED' THEN p_failed END,
          matched_by = p_matched_by, object_key = p_object_key, duplicate_of = dup, payload = NULL
    WHERE y.id = v.id;
   INSERT INTO public.verification_events (id, org_id, verification_id, type, data, occurred_at)
