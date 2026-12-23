@@ -54,7 +54,13 @@ export function useCommandPalette(
   useEffect(() => {
     if (who === null) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.isComposing) return; // an IME composition owns the keys
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+        // Never over another open modal (a kill switch confirmation): the palette's own is fine.
+        const other = [...document.querySelectorAll("dialog[open]")].some(
+          (d) => !d.classList.contains("lr-palette"),
+        );
+        if (other) return;
         e.preventDefault();
         setOpen((o) => (o === who ? null : who));
       }
@@ -160,6 +166,7 @@ function Palette({
           <span className="lr-visually-hidden">Page name</span>
           <input
             ref={field}
+            className="lr-palette-input"
             role="combobox"
             aria-expanded="true"
             aria-controls={`${id}-list`}

@@ -1,0 +1,43 @@
+/* Policies' tabs: the look of ui/Tabs (C12), as links; the current page in ink over a 2px bar. */
+.policy-tabs {
+  display: flex;
+  gap: var(--lr-space-1);
+  margin-block: var(--lr-space-2) var(--lr-space-5);
+  border-bottom: 1px solid var(--lr-color-border);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.policy-tabs a.go {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  min-height: 44px;
+  padding: 0 var(--lr-space-3);
+  color: var(--lr-color-text-muted);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.policy-tabs a.go::after {
+  content: "";
+  position: absolute;
+  inset: auto var(--lr-space-3) -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--lr-color-accent);
+  transform: scaleX(0);
+}
+.policy-tabs a.go:hover {
+  color: var(--lr-color-text);
+}
+.policy-tabs a.go[aria-current="page"] {
+  color: var(--lr-color-text);
+}
+.policy-tabs a.go[aria-current="page"]::after {
+  transform: scaleX(1);
+}
+.policy-tabs a.go:focus-visible {
+  outline: 2px solid var(--lr-color-focus);
+  outline-offset: -2px;
+}

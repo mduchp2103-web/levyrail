@@ -14,6 +14,13 @@ import { palettePages, useCommandPalette } from "./CommandPalette.js";
 import { BottomBar } from "./BottomBar.js";
 import { usePauseAll } from "./PauseAll.js";
 import {
+  isSettingsPath,
+  OrganizationCard,
+  Profile,
+  PROFILE_PATH,
+  SettingsFrame,
+} from "./SettingsHub.js";
+import {
   API_KEYS_PATH,
   APPROVALS_PATH,
   BUDGETS_PATH,
@@ -689,9 +696,18 @@ export function App({ client, humanCheck }: AppProps) {
           {pause.banner}
           {pause.dialog}
           {/* Keyed by path: a page that did not load leaves nothing behind for the next one. */}
-          <PageBoundary key={path}>
-            <Suspense fallback={<Loading>Loading the page…</Loading>}>{page}</Suspense>
-          </PageBoundary>
+          {isSettingsPath(path) ? (
+            // The hub's list of sections stays drawn while a section's page loads.
+            <SettingsFrame>
+              <PageBoundary key={path}>
+                <Suspense fallback={<Loading>Loading the page…</Loading>}>{page}</Suspense>
+              </PageBoundary>
+            </SettingsFrame>
+          ) : (
+            <PageBoundary key={path}>
+              <Suspense fallback={<Loading>Loading the page…</Loading>}>{page}</Suspense>
+            </PageBoundary>
+          )}
         </main>
         {/* Outside main: main is hidden while the first kill switch read is out (PAUSE_HOLD_MS). */}
         {palette.dialog}
@@ -751,8 +767,25 @@ function route(
   if (path === ACTIVITY_PATH && activityOn()) return <Activity api={api} />;
   if (path === APPROVALS_PATH) return <ActionQueue api={api} />;
   if (path === API_KEYS_PATH) return <ApiKeys api={api} />;
-  // Until the Settings hub (PR2), General is the usage page as it was.
-  if (path === GENERAL_PATH) return <UsageAndSwitch api={api} alerts={api} />;
+  if (path === GENERAL_PATH)
+    return (
+      <UsageAndSwitch
+        api={api}
+        alerts={api}
+        title="General"
+        lead={(usage) => (
+          <OrganizationCard
+            session={session}
+            plan={
+              usage.kind === "ready"
+                ? { kind: "ready", name: usage.value.plan }
+                : { kind: usage.kind }
+            }
+          />
+        )}
+      />
+    );
+  if (path === PROFILE_PATH) return <Profile session={session} />;
   if (path === BUDGETS_PATH) return <Budget api={api} />;
   if (path === POLICIES_PATH) return <PolicyScreen api={api} publish={api} />;
   if (path === PREVIEW_PATH) return <PolicyPreview api={api} />;
@@ -849,8 +882,6 @@ function navSections(path: string): NavSection[] {
       items: [
         verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Agents", "agents"),
         item(POLICIES_PATH, "Policies", "policy"),
-        // Until Templates is a tab of Policies.
-        templatesOn() && item(TEMPLATES_PATH, "Policy templates", "template"),
       ],
     },
     {
@@ -893,8 +924,8 @@ function navSections(path: string): NavSection[] {
       items: g.items.filter((i): i is NavItem => i !== false),
     }))
     .filter((g) => g.items.length > 0);
-  // One current item: when a page sits under two listed items (/policies/templates is under
-  // Policies and is Policy templates), the item with the longest address is the current one.
+  // One current item: when a page sits under two listed items, the item with the longest address
+  // is the current one.
   const longest = sections
     .flatMap((g) => g.items)
     .filter((i) => i.current)
