@@ -116,7 +116,7 @@ describe.each(["a", "b"] as const)("workspace %s", (account) => {
     expect(document.body.textContent).not.toContain(SESSIONS[other].org.name);
     expect(asked.filter((k) => k === "GET /v1/usage")).toEqual(["GET /v1/usage"]);
     await waitFor(() => {
-      expect(document.title).toBe("General · Levyrail");
+      expect(document.title).toBe("General · Settings · Levyrail");
     });
   });
 
@@ -138,7 +138,7 @@ describe.each(["a", "b"] as const)("workspace %s", (account) => {
       "page",
     );
     await waitFor(() => {
-      expect(document.title).toBe("Profile · Levyrail");
+      expect(document.title).toBe("Profile · Settings · Levyrail");
     });
   });
 });
@@ -194,5 +194,39 @@ describe("Copy ID", () => {
       expect(screen.getByText("Loading…")).toBeTruthy();
       cleanup();
     }
+  });
+});
+
+describe("tab titles (WCAG 2.4.2; C12 7996047988 S1): the section, then Settings, then the product", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+  it("names each section's tab after its heading, under Settings", async () => {
+    vi.stubEnv("VITE_MEMBERS", "1");
+    vi.stubEnv("VITE_WEBHOOKS", "1");
+    const { titleOf } = await import("../src/page-title.js");
+    expect(
+      [
+        "/account/profile",
+        "/settings/general",
+        "/settings/members",
+        "/settings/approval-channels",
+        "/settings/api-keys",
+        "/settings/webhooks",
+      ].map(titleOf),
+    ).toEqual([
+      "Profile · Settings · Levyrail",
+      "General · Settings · Levyrail",
+      "Members · Settings · Levyrail",
+      "Notifications · Settings · Levyrail",
+      "API keys · Settings · Levyrail",
+      "Webhooks · Settings · Levyrail",
+    ]);
+  });
+  it("leaves pages outside Settings, and a section behind an off flag, as they were", async () => {
+    vi.stubEnv("VITE_MEMBERS", "0");
+    const { titleOf } = await import("../src/page-title.js");
+    expect(titleOf("/approvals")).toBe("Approvals · Levyrail");
+    expect(titleOf("/settings/members")).toBe("Page not found · Levyrail");
   });
 });

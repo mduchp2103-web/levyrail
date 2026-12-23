@@ -43,6 +43,16 @@ const PAGES: Readonly<Record<string, string>> = {
   [CONNECTORS_PATH]: "Connectors",
 };
 
+/** The Settings hub's sections: their tabs read "<section> · Settings" (C12 7996047988 S1). */
+const SETTINGS: ReadonlySet<string> = new Set([
+  PROFILE_PATH,
+  GENERAL_PATH,
+  MEMBERS_PATH,
+  NOTIFICATIONS_PATH,
+  API_KEYS_PATH,
+  WEBHOOKS_PATH,
+]);
+
 /** The same paths as the signed-in routes in App.tsx; anything else is "Page not found". */
 export function titleOf(path: string): string {
   const action = /^\/actions\/([^/]+)(\/receipt)?$/.exec(path);
@@ -66,7 +76,8 @@ export function titleOf(path: string): string {
                 : path === ACTIVITY_PATH && activityOn()
                   ? "Activity"
                   : undefined;
-  return `${page ?? "Page not found"} · Levyrail`;
+  if (page === undefined) return "Page not found · Levyrail";
+  return SETTINGS.has(path) ? `${page} · Settings · Levyrail` : `${page} · Levyrail`;
 }
 
 /** As App.tsx's routes: an id with a malformed escape is no action, and its page is "not found". */
