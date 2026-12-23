@@ -22,6 +22,12 @@ from typing import Any, Protocol
 from levyrail._canonical import canonical_bytes
 from levyrail.errors import LevyrailError, LevyrailNetworkError
 from levyrail.verify_after import _text as text
+from levyrail.verify_after._gate import (
+    OPEN_REASONS,
+    RETRY_REASONS,
+    CallState,
+    GateResult,
+)
 from levyrail.verify_after._text import Outcome
 
 
@@ -71,6 +77,8 @@ class Call:
     outcome: Outcome | None = None
     #: ``after`` or ``tool_failed`` has taken this call: a second one changes nothing.
     started: bool = field(default=False, repr=False)
+    #: The outcomes of earlier attempts: they stay on the handle (ADR-033 §2.4, supersession).
+    history: list[Outcome] = field(default_factory=list, repr=False)
     #: The ADR-032 body once ``after`` built it; a later attempt reuses it.
     body: dict[str, Any] | None = field(default=None, repr=False)
     #: Of a call whose tool ran: the key of ``args``, for the repeat guard.
@@ -165,6 +173,10 @@ class Run:
         source: str,
         unmapped: str,
         read_only: frozenset[str],
+        gate: str = "required",
+        min_verified: int = 1,
+        on_no_verdict: str = "closed",
+        max_gate_rounds: int = 2,
         since_margin_ms: float,
         wait_ms: float,
         now: Callable[[], float],
@@ -183,7 +195,16 @@ class Run:
         self._margin = since_margin_ms
         self._wait = "async" if wait_ms <= 0 else "sync"
         self._now = now
+        self._gate_mode = gate
+        self._min_verified = min_verified
+        self._open = on_no_verdict == "open"
+        self._max_rounds = max_gate_rounds
+        self._failed_rounds = 0
+        self._evaluations = 0
+        #: The latest gate result, for ``report`` (the developer shows it).
+        self.gate_result: GateResult | None = None
         self._lock = threading.Lock()
+        self._gate_lock = threading.Lock()
         self.calls: list[Call] = []
         self._attempts: dict[str, int] = {}
 
@@ -310,6 +331,111 @@ class Run:
     def line(self, call: Call) -> str:
         """The line of ADR-033 §2.5 for the call's latest outcome."""
         return text.line(call.tool, self._tools[call.tool].type, call.outcome or Outcome("READING"))
+
+    # --- the completion gate (ADR-033 §2.4) ---
+
+    def gate(self, *, can_continue: bool = True) -> GateResult:
+        """Run the gate. It first reads each ``READING`` call once. From the second round on, it
+        verifies each non-verified call once more (``attempt + 1``, a new key): a corrected
+        ``MISMATCH`` then passes. ``can_continue=False`` is for streamed output, where the model's
+        text is out already: a failing ``required`` gate is then exhausted at once."""
+        with self._gate_lock:
+            if self._gate_mode == "off":
+                self.gate_result = GateResult(True, "off", 0, (), (), ())
+                return self.gate_result
+            self._read_reading()
+            if self._failed_rounds >= 1:
+                self._reattempt()
+            result = self._evaluate(can_continue)
+            self.gate_result = result
+            return result
+
+    async def agate(self, *, can_continue: bool = True) -> GateResult:
+        return await asyncio.to_thread(self.gate, can_continue=can_continue)
+
+    def finish(self) -> GateResult:
+        """The end of a streamed run: one evaluation, and ``LevyrailGateError`` if ``required``
+        did not pass. With ``report`` the result is only returned."""
+        result = self.gate(can_continue=False)
+        result.raise_if_exhausted()
+        return result
+
+    def _read_reading(self) -> None:
+        for call in list(self.calls):
+            o = call.outcome
+            if o is None or o.state != "READING" or o.verification_id is None:
+                continue
+            answer: Outcome | None
+            try:
+                answer = outcome_of(self._port.get(o.verification_id))
+            except Exception:  # still reading: the next round reads again
+                answer = None
+            if answer is not None and answer.state in text.VERDICTS:
+                self._set(call, answer)
+
+    def _reattempt(self) -> None:
+        for call in list(self.calls):
+            o = call.outcome
+            if o is None or call.body is None or not self._retryable(o):
+                continue
+            with self._lock:
+                call.history.append(o)
+                call.attempt = self._take_attempt(call.call_id)
+                if o.code == "same_second_as_token":
+                    call.since = text.earlier_by_one_second(call.since)
+                    call.body["since"] = call.since
+            try:
+                self._send(call)
+            except Exception as exc:  # never into the run
+                self._set(call, classify_error(exc))
+
+    @staticmethod
+    def _retryable(o: Outcome) -> bool:
+        if o.state == "NOT_CHECKED":
+            return o.reason in RETRY_REASONS
+        return o.state in text.VERDICTS and o.state != "VERIFIED"
+
+    def _evaluate(self, can_continue: bool) -> GateResult:
+        self._evaluations += 1
+        states: list[CallState] = []
+        messages: list[str] = []
+        ids: list[str] = []
+        not_checked: list[str] = []
+        failing = False
+        for call in list(self.calls):
+            o = call.outcome or Outcome("READING")
+            m = self._tools[call.tool]
+            states.append(CallState(call.tool, m.type, o.state, o.verification_id, o.reason))
+            if o.state == "VERIFIED":
+                ids.append(o.verification_id or "")
+            elif o.state == "NOT_CHECKED" and self._open and o.reason in OPEN_REASONS:
+                not_checked.append(call.tool)
+            else:
+                failing = True
+                messages.append(text.gate_message(call.tool, o))
+        short = len(ids) < self._min_verified
+        if short and not failing:
+            messages.append(
+                f"[levyrail] The run needs {self._min_verified} verified write(s) and has "
+                f"{len(ids)}. Report what is not confirmed; do not say it is done."
+            )
+        passed = not failing and not short
+        required = self._gate_mode == "required" and not passed
+        cont = required and can_continue and self._failed_rounds < self._max_rounds
+        if cont:
+            self._failed_rounds += 1
+        return GateResult(
+            passed=passed,
+            mode=self._gate_mode,
+            verified=len(ids),
+            verification_ids=tuple(ids),
+            calls=tuple(states),
+            messages=tuple(messages),
+            not_checked=tuple(not_checked),
+            must_continue=cont,
+            exhausted=required and not cont,
+            round=self._evaluations,
+        )
 
     def _set(self, call: Call, outcome: Outcome) -> Outcome:
         with self._lock:
