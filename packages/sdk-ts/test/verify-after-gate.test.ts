@@ -222,3 +222,66 @@ describe("required, report, off and onNoVerdict", () => {
     expect([x.passed, y.passed]).toEqual([true, true]);
   });
 });
+
+describe("evidence (ADR-033 §2.4, tests 18 and 19)", () => {
+  const outage = () => new LevyrailNetworkError("x" as never);
+
+  it.each([
+    ["NOT_FOUND", "page_not_found"],
+    ["MISMATCH", "title"],
+    ["UNVERIFIABLE", "object_older_than_token"],
+  ])(
+    "a failed reattempt does not turn a stored %s into a pass when open",
+    async (verdict, code) => {
+      const { p } = port([v(verdict, 1, code), outage(), outage(), outage()]);
+      const r = run(p, { onNoVerdict: "open" });
+      const c = await write(r, "a");
+      await r.gate();
+      const g = await r.gate();
+      expect(g.passed).toBe(false);
+      expect(c.outcome?.state).toBe(verdict);
+      expect(c.history.at(-1)?.state).toBe("NOT_CHECKED");
+    },
+  );
+
+  it("the same write twice counts once toward minVerified", async () => {
+    const { p } = port([v("VERIFIED", 1), v("VERIFIED", 2)]);
+    const r = run(p, { minVerified: 2 });
+    for (let i = 0; i < 2; i++) {
+      const c = r.before("create_page", { title: "a" }, { callId: "call-1" });
+      if (c === null) throw new Error("mapped");
+      await r.after(c, { id: "p1" });
+    }
+    const g = await r.gate();
+    expect([g.passed, g.verified]).toEqual([false, 1]);
+  });
+
+  it("two calls with one verification id count once", async () => {
+    const { p } = port([v("VERIFIED", 1), v("VERIFIED", 1)]);
+    const r = run(p, { minVerified: 2 });
+    await write(r, "a");
+    await write(r, "b");
+    expect((await r.gate()).verified).toBe(1);
+  });
+
+  it("two different writes behind a reused call id both count", async () => {
+    const { p } = port([v("VERIFIED", 1), v("VERIFIED", 2)]);
+    const r = run(p, { minVerified: 2 });
+    for (const title of ["a", "b"]) {
+      const c = r.before("create_page", { title }, { callId: "call-1" });
+      if (c === null) throw new Error("mapped");
+      await r.after(c, { id: "p1" });
+    }
+    expect((await r.gate()).passed).toBe(true);
+  });
+
+  it("ignores a GET answer about another verification", async () => {
+    const { p } = port(
+      [{ verification_id: id(1), verdict: null, state: "reading" }],
+      [v("VERIFIED", 9)],
+    );
+    const r = run(p);
+    await write(r, "a");
+    expect((await r.gate()).passed).toBe(false);
+  });
+});

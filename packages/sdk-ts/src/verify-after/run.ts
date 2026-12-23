@@ -401,7 +401,12 @@ export class Run {
       } catch {
         // still reading: the next round reads again
       }
-      if (answer !== null && (text.VERDICTS as readonly string[]).includes(answer.state))
+      // an answer counts only if it is about the verification that was asked for
+      if (
+        answer !== null &&
+        (text.VERDICTS as readonly string[]).includes(answer.state) &&
+        answer.verification_id === o.verification_id
+      )
         this.set(call, answer);
     }
   }
@@ -411,13 +416,23 @@ export class Run {
       const o = call.outcome;
       const body = callBodies.get(call);
       if (o === null || body === undefined || !retryable(o)) continue;
-      call.history.push(o);
+      const last = call.history.at(-1);
+      const failedTry = last?.state === "NOT_CHECKED";
+      // the last extra attempt was refused for good: it is not sent again
+      if (failedTry && !RETRY_REASONS.includes(last.reason ?? "")) continue;
+      if (!call.history.includes(o)) call.history.push(o);
       call.attempt = this.takeAttempt(call.callId);
-      if (o.code === "same_second_as_token") {
+      if (o.code === "same_second_as_token" && !failedTry) {
         call.since = text.earlierByOneSecond(call.since);
         body.since = call.since;
       }
-      await this.send(call, body);
+      const latest = await this.send(call, body);
+      if (latest.state === "NOT_CHECKED" && isVerdict(o.state)) {
+        // the extra attempt got no answer, so it supersedes nothing: the stored verdict stays the
+        // deciding one (rule 6), and the failed attempt stays in the history
+        call.history.push(latest);
+        this.set(call, o);
+      }
     }
   }
 
@@ -428,6 +443,7 @@ export class Run {
     const ids: string[] = [];
     const notChecked: string[] = [];
     let failing = false;
+    const counted = new Set<string>();
     for (const call of [...this.calls]) {
       const o = call.outcome ?? { state: "READING" };
       calls.push({
@@ -437,8 +453,15 @@ export class Run {
         verificationId: o.verification_id ?? null,
         reason: o.reason ?? null,
       });
-      if (o.state === "VERIFIED") ids.push(o.verification_id ?? "");
-      else if (o.state === "NOT_CHECKED" && this.open && OPEN_REASONS.includes(o.reason ?? ""))
+      if (o.state === "VERIFIED") {
+        // one piece of evidence counts once: the same write replayed (same call id, tool and
+        // arguments), or one verification shared by two entries, is not two writes
+        const sameWrite = JSON.stringify([call.callId, call.tool, callKeys.get(call) ?? ""]);
+        const vid = o.verification_id ?? "";
+        if (counted.has(sameWrite) || (vid !== "" && ids.includes(vid))) continue;
+        counted.add(sameWrite);
+        ids.push(vid);
+      } else if (o.state === "NOT_CHECKED" && this.open && OPEN_REASONS.includes(o.reason ?? ""))
         notChecked.push(call.tool);
       else {
         failing = true;
@@ -519,6 +542,8 @@ export class Run {
     return { ...body, since: call.since, tier: "lite", wait: this.wait, external };
   }
 }
+
+const isVerdict = (s: string): boolean => (text.VERDICTS as readonly string[]).includes(s);
 
 function retryable(o: Outcome): boolean {
   if (o.state === "NOT_CHECKED") return RETRY_REASONS.includes(o.reason ?? "");
