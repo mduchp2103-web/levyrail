@@ -37,23 +37,24 @@ describe("home page hero, the short version", () => {
       ["#connect", "Add it to your agents"],
     ]);
     const row = /<ul class="hero-links"[\s\S]*?<\/ul>/.exec(copy)?.[0] ?? "";
-    const links = [...row.matchAll(/href="#([^"]+)">([^<]+)</g)];
+    const links = [...row.matchAll(/href="[#/]([^"]+)">([^<]+)</g)];
     expect(links.map((m) => m[2])).toEqual([
       "Approvals",
       "Budget limits",
       "Kill switch",
       "Signed receipts",
     ]);
-    for (const m of links) expect(html, m[1]).toContain(`id="${m[1]}"`);
+    for (const m of links.slice(0, 3)) expect(html, m[1]).toContain(`id="${m[1]}"`);
+    expect(row).toContain('<a href="/docs-receipts">Signed receipts</a>');
   });
 
   it("names Base and the eIDAS timestamp as at launch, with no link, no Solana and no claim", () => {
     const proof = /<p class="hero-proof">[\s\S]*?<\/p>/.exec(copy)?.[0] ?? "";
     expect(text(proof)).toBe(
-      "At launch: anchored on Base, with an EU qualified timestamp (eIDAS).",
+      "At launch: anchored on Base, and dated by an EU time-stamping authority (eIDAS, RFC 3161).",
     );
     expect(proof).not.toContain("<a ");
-    expect(text(copy)).not.toMatch(/Solana|certified|compliant|legally binding|token/i);
+    expect(text(copy)).not.toMatch(/Solana|qualified|certified|compliant|legally binding|token/i);
   });
 
   it("shows the receipt complete from the first paint: only the stamp moves", () => {
