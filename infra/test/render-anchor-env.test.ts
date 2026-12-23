@@ -35,6 +35,11 @@ const WORKER_ONLY = [
 ] as const;
 
 const named = (key: string) =>
+  "LEVYRAIL_ANCHOR_SIGNER_BASE",
+  "LEVYRAIL_ANCHOR_CDP_API_KEY_ID",
+  "LEVYRAIL_ANCHOR_CDP_API_KEY_SECRET",
+  "LEVYRAIL_ANCHOR_CDP_WALLET_SECRET",
+  "LEVYRAIL_ANCHOR_CDP_ADDRESS",
   blueprint.services
     .map((s) => ({ service: s.name, vars: (s.envVars ?? []).filter((v) => v.key === key) }))
     .filter((x) => x.vars.length > 0);
@@ -47,7 +52,7 @@ describe("anchor wallet variables in render.yaml (ADR-023)", () => {
       ]);
   });
 
-  it("the anchor family holds these eight and the published-addresses list of ADR-023 §5.4 (added by the route PR, API and worker), and nothing else", () => {
+  it("the anchor family holds these thirteen and the published-addresses list of ADR-023 §5.4 (added by the route PR, API and worker), and nothing else", () => {
     const allowed = new Set<string>([...WORKER_ONLY, "LEVYRAIL_ANCHOR_ADDRESSES"]);
     for (const s of blueprint.services)
       for (const v of s.envVars ?? [])
