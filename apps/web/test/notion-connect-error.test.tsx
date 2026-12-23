@@ -25,7 +25,7 @@ afterEach(() => {
 
 const WOO_ASIDE =
   "If you were connecting a WooCommerce store, a key named Levyrail may be left in it: revoke it under WooCommerce → Settings → Advanced → REST API.";
-const OAUTH_FAILED = `The connection did not complete. Nothing was connected. Try again. ${WOO_ASIDE}`;
+const OAUTH_FAILED = `The connection did not complete. Nothing was connected. You can try again, after the next step if it applies to you. ${WOO_ASIDE}`;
 
 const api: ConnectorsApi = {
   listConnectorAccounts: () => Promise.resolve({ data: [], more: false }),
@@ -48,7 +48,10 @@ describe("a failed Notion connect (?error=oauth_failed)", () => {
       s.indexOf(WOO_ASIDE) + "If you were connecting a ".length,
     );
     expect(s.endsWith(WOO_ASIDE)).toBe(true);
-    expect(s.indexOf("Try again.")).toBeLessThan(s.indexOf(WOO_ASIDE));
+    // The retry is offered, not ordered, and points at the store step: a store owner revokes the
+    // leftover key before a second try leaves a second one (C9 nit on #1961).
+    expect(s).not.toContain("Try again.");
+    expect(s.indexOf("after the next step")).toBeLessThan(s.indexOf(WOO_ASIDE));
   });
 
   it("the page shows it as an alert on the connections page", async () => {
