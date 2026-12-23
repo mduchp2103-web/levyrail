@@ -107,14 +107,14 @@ describe("templates screen behind VITE_POLICY_TEMPLATES", () => {
   it("flag on: a link, the title, and every current template of the contract's catalog", async () => {
     vi.stubEnv("VITE_POLICY_TEMPLATES", "1");
     open("/policies/templates", "a");
-    await screen.findByRole("heading", { name: "Policy templates", level: 1 });
+    await screen.findByRole("heading", { name: "Policy templates", level: 2 });
     expect(screen.getByRole("link", { name: "Policy templates" }).getAttribute("href")).toBe(
       "/policies/templates",
     );
     for (const t of POLICY_TEMPLATES.filter((x) => x.current))
       expect(screen.getByRole("button", { name: t.title })).toBeTruthy();
     await waitFor(() => {
-      expect(document.title).toBe("Policy templates · Levyrail");
+      expect(document.title).toBe("Policy templates · Policies · Levyrail");
     });
   });
 
