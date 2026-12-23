@@ -44,7 +44,7 @@ class Port:
     seen: list[tuple[dict[str, Any], str]] = field(default_factory=list)
     got: list[str] = field(default_factory=list)
 
-    def verify(self, body: Mapping[str, Any], *, idempotency_key: str) -> Mapping[str, Any]:
+    def create(self, body: Mapping[str, Any], *, idempotency_key: str) -> Mapping[str, Any]:
         self.seen.append((dict(body), idempotency_key))
         step = self.posts.pop(0)
         if isinstance(step, BaseException):
