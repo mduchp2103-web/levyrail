@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { ActionQueue } from "./ActionQueue.js";
+import { BottomBar } from "./BottomBar.js";
 import { usePauseAll } from "./PauseAll.js";
 import {
   API_KEYS_PATH,
@@ -670,6 +671,11 @@ export function App({ client, humanCheck }: AppProps) {
             <Suspense fallback={<Loading>Loading the page…</Loading>}>{page}</Suspense>
           </PageBoundary>
         </main>
+        {/* A phone's bar at the foot (styles.css shows it up to 768px). Not drawn where the window
+            cannot be measured (a test's DOM), so its links never double the sidebar's there. */}
+        {phone && typeof window.matchMedia === "function" && (
+          <BottomBar path={path} menuOpen={menu.open} onMenu={menu.toggle} />
+        )}
       </div>
     </>
   );
