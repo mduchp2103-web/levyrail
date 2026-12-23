@@ -389,10 +389,11 @@ export async function readReportWindow(
              a.policy_version, a.policy_matched_rules,
              -- ADR-031 §2.2: the id the public read answers for this action, by its own function
              -- (latest row public, action eligible), so the report and the public page cannot drift.
-             -- At most one id passes: only the latest row can.
-             (SELECT p.public_id FROM receipt_publications p
-               WHERE p.action_id = a.id
-                 AND EXISTS (SELECT 1 FROM public_receipt_action(p.public_id) x
+             -- Only the latest row can pass, so only it is given to the function (one call a row).
+             (SELECT l.public_id
+                FROM (SELECT p.public_id FROM receipt_publications p
+                       WHERE p.action_id = a.id ORDER BY p.seq DESC LIMIT 1) l
+               WHERE EXISTS (SELECT 1 FROM public_receipt_action(l.public_id) x
                               WHERE x.action_id = a.id)) AS public_id,
              st.state, st.currency, st.currencies,
              coalesce(per.parts, '[]'::json) AS parts,

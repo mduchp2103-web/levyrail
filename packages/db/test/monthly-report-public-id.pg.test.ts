@@ -7,6 +7,7 @@ import {
   type Db,
   actionEvents,
   actions,
+  findPublicReceiptAction,
   jobs,
   newPublicReceiptId,
   readReportWindow,
@@ -161,6 +162,31 @@ describePg("the report row's public id (ADR-031 §2.2, real Postgres)", () => {
     await set(b, ib, true, pb);
     await owner(sql`update actions set verification_status = 'UNKNOWN' where id = ${ia}::uuid`);
     expect((await ids(a)).get(ia)).toBeNull();
+    expect((await ids(b)).get(ib)).toBe(pb);
+  });
+
+  it("a later verification event that is not VERIFIED → null; each state matches the public lookup", async () => {
+    const [a, b] = await pair();
+    const [ia, ib] = [await made(a, true), await made(b, true)];
+    const [pa, pb] = [newPublicReceiptId(), newPublicReceiptId()];
+    await set(a, ia, true, pa);
+    await set(b, ib, true, pb);
+    const same = async (t: DelegatedTenant, id: string, pid: string) => {
+      const found = await withOrg(app, t.org, (tx) => findPublicReceiptAction(tx, pid));
+      expect((await ids(t)).get(id) ?? null).toBe(found === null ? null : pid);
+    };
+    await same(a, ia, pa);
+    // A later verification event (triggers off: the event trigger wants evidence rows for it).
+    await owner(
+      sql`insert into action_events (id, org_id, action_id, seq, axis, from_status, to_status,
+                                     actor_kind, source, data, occurred_at)
+          select gen_random_uuid(), ${a.org}::uuid, ${ia}::uuid, max(seq) + 1, 'verification',
+                 'VERIFIED', 'UNKNOWN', 'system', 'verifier', '{}'::jsonb, now()
+            from action_events`,
+    );
+    expect((await ids(a)).get(ia)).toBeNull();
+    await same(a, ia, pa);
+    await same(b, ib, pb);
     expect((await ids(b)).get(ib)).toBe(pb);
   });
 
