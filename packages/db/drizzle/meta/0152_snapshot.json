@@ -1,6 +1,6 @@
 {
-  "id": "9310b91f-364d-4ff7-93ae-76969beafb8c",
-  "prevId": "1430191f-e481-49bb-9c48-41714cecd28a",
+  "id": "fe5ee70f-9aa4-424a-85a2-f7c5fe1589d6",
+  "prevId": "cac9cc09-2f4b-43bf-997b-58c43e8af8ac",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16649,7 +16649,7 @@
         },
         "verifications_verdict": {
           "name": "verifications_verdict",
-          "value": "(\"verifications\".\"state\" = 'done') = (\"verifications\".\"verdict\" IS NOT NULL)\n        AND (\"verifications\".\"verdict\" IS NULL) = (\"verifications\".\"code\" IS NULL) AND (\"verifications\".\"verdict\" IS NULL) = (\"verifications\".\"decided_at\" IS NULL)\n        AND (\"verifications\".\"code\" IS NULL OR \"verifications\".\"code\" ~ '^[a-z][a-z0-9_]{0,63}$')\n        AND (\"verifications\".\"failed\" IS NULL OR (\"verifications\".\"verdict\" = 'MISMATCH' AND \"verifications\".\"failed\" ~ '^[a-z][a-z0-9_]{0,63}$'))\n        AND (\"verifications\".\"duplicate_of\" IS NULL OR \"verifications\".\"verdict\" = 'VERIFIED')\n        AND \"verifications\".\"duplicate_of\" IS DISTINCT FROM \"verifications\".\"id\" AND \"verifications\".\"rechecks_of\" IS DISTINCT FROM \"verifications\".\"id\""
+          "value": "(\"verifications\".\"state\" = 'done') = (\"verifications\".\"verdict\" IS NOT NULL)\n        AND (\"verifications\".\"verdict\" IS NULL) = (\"verifications\".\"code\" IS NULL) AND (\"verifications\".\"verdict\" IS NULL) = (\"verifications\".\"decided_at\" IS NULL)\n        AND (\"verifications\".\"code\" IS NULL OR \"verifications\".\"code\" ~ '^[a-z][a-z0-9_]{0,63}$')\n        AND coalesce(\"verifications\".\"verdict\" = 'MISMATCH', false) = (\"verifications\".\"failed\" IS NOT NULL)\n        AND (\"verifications\".\"failed\" IS NULL OR \"verifications\".\"failed\" ~ '^[a-z][a-z0-9_]{0,63}$')\n        AND (\"verifications\".\"verdict\" IS NOT NULL OR \"verifications\".\"matched_by\" IS NULL)\n        AND (\"verifications\".\"duplicate_of\" IS NULL OR \"verifications\".\"verdict\" = 'VERIFIED')\n        AND \"verifications\".\"duplicate_of\" IS DISTINCT FROM \"verifications\".\"id\" AND \"verifications\".\"rechecks_of\" IS DISTINCT FROM \"verifications\".\"id\""
         }
       },
       "isRLSEnabled": false
