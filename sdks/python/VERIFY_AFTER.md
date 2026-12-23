@@ -10,6 +10,9 @@ not built yet, and you call the core yourself.
 
 ## A run, step by step
 
+> **The `api_key` form needs the verify-only API, which is not live yet.** Until then, pass
+> `verifications=` (any object with `create` and `get`) instead of `api_key=`.
+
 ```python
 import os
 from levyrail.verify_after import Refusal, Tool, create_verify_after
@@ -62,23 +65,78 @@ result.raise_if_exhausted()  # no round left: LevyrailGateError, never the model
 - **Async.** `await run.aafter(call, result)` and `await run.agate()` run the sync transport in a
   worker thread, so the event loop never blocks.
 
+## Claude Agent SDK
+
+Install the extra from this repository (`pip install "./sdks/python[claude-agent-sdk]"`; from PyPI as
+`levyrail[claude-agent-sdk]` once the package is published). It is tested with claude-agent-sdk
+0.2.204 and needs that or a later version. The SDK's hooks wrap the run: `PreToolUse` refuses an
+unmapped tool (`unmapped="block"`) or a repeat of an unverified write, `PostToolUse` verifies the
+write and adds the line for the model as `additionalContext`, and `Stop` blocks a stop while the gate
+has a round left. Requests carry `external.source` `claude_agent_sdk`.
+
+```python
+from claude_agent_sdk import ClaudeAgentOptions
+from levyrail.verify_after.claude_agent_sdk import claude_agent_hooks
+
+guard = claude_agent_hooks(verify.run(run_id=session_id))
+options = ClaudeAgentOptions(hooks=guard.hooks())
+```
+
+Run the query and call `finish()` after it. When the SDK ends a run with an error (the turn limit,
+say), it raises after the stream, so call `finish()` there too: the gate's error comes first.
+
+```python
+from claude_agent_sdk import ResultError, query
+
+try:
+    async for message in query(prompt="Write the launch page", options=options):
+        ...  # read every message
+except ResultError:
+    guard.finish()  # LevyrailGateError if no write was verified; then the SDK's error follows
+    raise
+guard.finish()  # LevyrailGateError if the run ended without a verified write
+```
+
+- **Map the tool by the name the hook sees**: `Write` for a built-in tool, `mcp__<server>__<tool>`
+  for an MCP tool. The map's `result` is the hook's `tool_response`, unchanged: a dict for a
+  built-in tool, and for an MCP tool whatever the SDK passes (often a list of content blocks).
+  Write `object_id` for the shape you get.
+- **The arguments are those the tool was called with.** If another hook or `can_use_tool` rewrites
+  them, `expected` still sees the originals and a changed value shows as `MISMATCH`.
+- **A hook cannot raise into the run.** After the last `Stop` the run ends as the model wrote it;
+  `finish()` is what raises, so call it after the stream (see Streaming below).
+- **`PreToolUse` fails closed.** The SDK counts a hook that raises as "no decision", which would run
+  the tool unguarded, so this hook turns its own failure into a deny and its matcher is set to
+  `on_failure="block"`. `PostToolUse` and `Stop` have no such setting: a hook that times out
+  (120 s and 300 s here; the SDK's default is 60 s) gives the model no line, or lets a stop through,
+  and `finish()` still raises if the gate did not pass.
+- **Needs a `tool_use_id`**: a call without one cannot be paired with its result, so it is never
+  confirmed and the gate does not pass.
+- **A call that something else denies after the guard allowed it** (a permission rule, `can_use_tool`
+  or another hook) fires no post hook. It stays unconfirmed, a later identical call is refused as
+  already called, and `finish()` raises. The run fails closed; start a new run to try again.
+- **Subagents.** Hooks also fire inside a subagent. Its tool calls are guarded (a refused tool is
+  refused there too) but not recorded or verified, so they never count towards this run's gate.
+- The hooks run in your process; a tool that the SDK runs for the provider itself (a hosted tool) has
+  no hook and is unmapped.
+
 ## Options
 
-| Option            | Default      | Meaning                                                                                             |
-| ----------------- | ------------ | --------------------------------------------------------------------------------------------------- |
-| `tools`           | required     | the write tools you map: name to `Tool(type, expected, object_id, account, allow_repeat)`           |
-| `api_key`         | none         | your key from configuration; or give `verifications` (a client port, or a function of the key)      |
-| `base_url`        | the SDK's    | an `https` address, or `http` to localhost; no user name, query or fragment                         |
-| `source`          | `sdk_python` | the ADR-032 `external.source` value                                                                 |
-| `gate`            | `required`   | `required` continues the run until a write is verified; `report` only records; `off` skips the gate |
-| `min_verified`    | `1`          | the distinct `VERIFIED` writes a run needs (0 to 1000); `0` lets a run with no mapped write pass    |
-| `on_no_verdict`   | `closed`     | `open` lets a call that Levyrail could not answer (network, spent quota) not fail the gate          |
-| `max_gate_rounds` | `2`          | times the gate continues the run (0 to 10); then `result.exhausted` and `raise_if_exhausted()`      |
-| `unmapped`        | `allow`      | `block` refuses any unmapped tool except those in `read_only`                                       |
-| `read_only`       | none         | tool names that are never verified and never blocked                                                |
-| `since_margin_ms` | `60000`      | `since` is the time before the tool ran minus this (0 to one day)                                   |
-| `wait_ms`         | `10000`      | `0` asks for an async verification, anything else a sync one (0 to 10000); see the limits           |
-| `now`             | the clock    | a function returning milliseconds, for tests                                                        |
+| Option            | Default      | Meaning                                                                                                                                  |
+| ----------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `tools`           | required     | the write tools you map: name to `Tool(type, expected, object_id, account, allow_repeat)`                                                |
+| `api_key`         | none         | your key from configuration (needs the verify-only API, not live yet); or give `verifications` (a client port, or a function of the key) |
+| `base_url`        | the SDK's    | an `https` address, or `http` to localhost; no user name, query or fragment                                                              |
+| `source`          | `sdk_python` | the ADR-032 `external.source` value                                                                                                      |
+| `gate`            | `required`   | `required` continues the run until a write is verified; `report` only records; `off` skips the gate                                      |
+| `min_verified`    | `1`          | the distinct `VERIFIED` writes a run needs (0 to 1000); `0` lets a run with no mapped write pass                                         |
+| `on_no_verdict`   | `closed`     | `open` lets a call that Levyrail could not answer (network, spent quota) not fail the gate                                               |
+| `max_gate_rounds` | `2`          | times the gate continues the run (0 to 10); then `result.exhausted` and `raise_if_exhausted()`                                           |
+| `unmapped`        | `allow`      | `block` refuses any unmapped tool except those in `read_only`                                                                            |
+| `read_only`       | none         | tool names that are never verified and never blocked                                                                                     |
+| `since_margin_ms` | `60000`      | `since` is the time before the tool ran minus this (0 to one day)                                                                        |
+| `wait_ms`         | `10000`      | `0` asks for an async verification, anything else a sync one (0 to 10000); see the limits                                                |
+| `now`             | the clock    | a function returning milliseconds, for tests                                                                                             |
 
 ## What the gate checks, and what it does not
 

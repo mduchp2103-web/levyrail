@@ -1580,3 +1580,90 @@ html.no-splash #splash {
   padding: var(--lr-space-4);
   color: var(--lr-color-text-muted);
 }
+
+/* IA v2 Recommendations (OverviewSetup.tsx): each step's Dismiss, and the way back. */
+.overview-setup .overview-setup-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  /* Apart from the "Start" link beside it, so the two focus rings never touch (C12 on #1903). */
+  margin-inline-start: var(--lr-space-2);
+  padding: 0;
+  border: 0;
+  border-radius: var(--lr-radius-md);
+  background: none;
+  color: var(--lr-color-text-muted);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .overview-setup .overview-setup-dismiss:hover:not(:disabled) {
+    background: var(--lr-color-surface-sunken);
+    color: var(--lr-color-text);
+  }
+}
+.overview-setup .overview-setup-show {
+  min-height: 44px;
+  margin-top: var(--lr-space-2);
+  padding: 0;
+  /* In line with the card's steps (checklist.css pads the card by --lr-space-5). */
+  margin-inline-start: var(--lr-space-5);
+  border: 0;
+  background: none;
+  color: var(--lr-color-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .overview-setup .overview-setup-show:hover:not(:disabled) {
+    background: none;
+    color: var(--lr-color-accent);
+    text-decoration-thickness: 2px;
+  }
+}
+.overview-setup-hidden {
+  margin: 0;
+  color: var(--lr-color-text-muted);
+}
+.overview-setup .overview-setup-hidden .overview-setup-show {
+  margin: 0;
+}
+
+/* IA v2 lists (point 6): the whole row opens the action. The row's one link is stretched over
+   the row, so a keyboard meets one link per row, and the row shows the link's focus. */
+tr:has(a[data-row-link]) {
+  position: relative;
+  cursor: pointer;
+}
+a[data-row-link]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  /* Above a phone card's cells, which are positioned for their labels and paint later. */
+  z-index: 1;
+}
+/* A time keeps its exact time on hover (ui/Time's title): it sits above the overlay. */
+tr:has(a[data-row-link]) time {
+  position: relative;
+  z-index: 2;
+}
+a[data-row-link]:focus-visible {
+  outline: none;
+}
+tr:has(a[data-row-link]:focus-visible) {
+  outline: 2px solid var(--lr-color-focus);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  tr:has(a[data-row-link]):hover {
+    background: var(--lr-color-surface-sunken);
+  }
+}
+/* The cell holding the link must not be the overlay's box: on a phone, table.cards td is
+   position: relative (for its label), which would cut the overlay to the first line. That cell
+   has no label (table.cards td:first-child::before is none). */
+tr:has(a[data-row-link]) > td:has(> a[data-row-link]) {
+  position: static;
+}
