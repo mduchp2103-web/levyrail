@@ -20,6 +20,7 @@ import {
   verifiedShare,
   withPending,
 } from "./Report.js";
+import { ReceiptQr, receiptPageUrl } from "./ReceiptQr.js";
 import { Link } from "./router.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { Badge, StatusBadge, type Tone } from "./ui/Badge.js";
@@ -60,7 +61,34 @@ function decision(r: MonthlyReport["rows"][number]): string {
   return "Needed a person; no answer recorded";
 }
 
-type Row = MonthlyReport["rows"][number];
+/**
+ * A row as GET /v1/report gives it once ADR-031 lands: `public_id` is the receipt's public id, or
+ * null when it has no public page. Until the contract carries it the field is simply absent.
+ */
+type Row = MonthlyReport["rows"][number] & { readonly public_id?: string | null };
+
+/** The receipt's public page on this app's own origin, or null (ADR-031 §2.4). */
+function verifyUrl(r: Row, origin: string): string | null {
+  return r.public_id == null ? null : receiptPageUrl(origin, r.public_id);
+}
+
+/** "Verify online": the QR and a link under it, both the same URL; nothing when there is none. */
+function verifyColumn(origin: string): Column<Row> {
+  return {
+    key: "verify",
+    header: "Verify online",
+    cell: (r) => {
+      const url = verifyUrl(r, origin);
+      if (url === null || r.public_id == null) return null;
+      return (
+        <span className="client-verify">
+          <ReceiptQr origin={origin} publicId={r.public_id} className="client-qr" />
+          <a href={url}>Verify online</a>
+        </span>
+      );
+    },
+  };
+}
 
 /** The amount on one line and what kind of amount it is under it (C9's nit on #1654: no parsing). */
 function CostCell({ cost }: { cost: Row["cost"] }) {
@@ -131,10 +159,13 @@ const ACTION_COLUMNS: readonly Column<Row>[] = [
 export function ClientReport({
   api,
   now = () => new Date(),
+  origin = window.location.origin,
 }: {
   /** `getUsage` gives the org's plan; without it, or when it fails, the page stays white-label. */
   api: ReportApi & BrandingApi & { readonly getUsage?: AccountApi["getUsage"] };
   now?: () => Date;
+  /** The app's own origin, for the "Verify online" links (ADR-031 §2.3); tests pass their own. */
+  origin?: string;
 }) {
   const months = lastMonths(now());
   const [month, setMonth] = useState(months[0] ?? "");
@@ -309,6 +340,7 @@ export function ClientReport({
         report={report.value}
         current={report.value.month === months[0]}
         free={free}
+        origin={origin}
       />
     </>
   );
@@ -319,14 +351,21 @@ function ClientBody({
   report,
   current,
   free,
+  origin,
 }: {
   branding: ReportBranding;
   report: MonthlyReport;
   current: boolean;
   /** The org is on the free plan: the footer carries "Generated with Levyrail". */
   free: boolean;
+  /** The app's origin for the "Verify online" links. */
+  origin: string;
 }) {
-  const { totals, cost, x402_payments: x402, budget, rows } = report;
+  const { totals, cost, x402_payments: x402, budget } = report;
+  const rows: readonly Row[] = report.rows;
+  // ADR-031 §2.5 (a): on every plan. Only the link's href and the QR carry the app origin; the
+  // visible text never names Levyrail.
+  const verify = rows.some((r) => verifyUrl(r, origin) !== null);
   const accent =
     branding.accent_color !== null && ACCENT.test(branding.accent_color)
       ? ({ "--accent": branding.accent_color } as CSSProperties)
@@ -404,14 +443,21 @@ function ClientBody({
       ) : (
         <>
           {report.more && <p>Showing the newest actions only: more exist this month.</p>}
-          <Table
-            caption="Each action"
-            captionHidden
-            stack
-            columns={ACTION_COLUMNS}
-            rows={rows}
-            rowKey={(r) => r.action_id}
-          />
+          {verify && (
+            <p className="client-verify-note">
+              Links open each receipt as it is now; a receipt withdrawn later no longer opens.
+            </p>
+          )}
+          <div className={verify ? "client-actions--verify" : undefined}>
+            <Table
+              caption="Each action"
+              captionHidden
+              stack
+              columns={verify ? [...ACTION_COLUMNS, verifyColumn(origin)] : ACTION_COLUMNS}
+              rows={rows}
+              rowKey={(r) => r.action_id}
+            />
+          </div>
         </>
       )}
 
