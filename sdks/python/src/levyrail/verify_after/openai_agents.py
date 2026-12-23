@@ -1,0 +1,81 @@
+"""The OpenAI Agents SDK adapter of ADR-033 §2.1: each function tool wrapped around a ``Run``.
+
+A function tool's ``on_invoke_tool(ctx, json)`` is wrapped: the guard runs before the tool, the
+verification after it, and the model gets the tool's result with the line of §2.5 added. The SDK has
+no hook that continues a run from its end, so ``run_with_gate`` is the outer loop of §2.4. Nothing
+from the SDK is imported here: a tool is any object with ``name`` and ``on_invoke_tool``.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from collections.abc import Awaitable, Callable, Iterable
+from typing import Any
+
+from levyrail.verify_after._run import Refusal, Run
+
+
+def verify_tools(run: Run, tools: Iterable[Any]) -> list[Any]:
+    """The tools with every function tool wrapped. A tool with no ``on_invoke_tool`` (a hosted tool
+    run by the provider) is returned as it is: Levyrail cannot see it, so it is unmapped."""
+    return [_wrap(run, t) if _is_function_tool(t) else t for t in tools]
+
+
+def _is_function_tool(tool: Any) -> bool:
+    return isinstance(getattr(tool, "name", None), str) and callable(
+        getattr(tool, "on_invoke_tool", None)
+    )
+
+
+def _wrap(run: Run, tool: Any) -> Any:
+    original = tool.on_invoke_tool
+    name: str = tool.name
+
+    async def on_invoke_tool(ctx: Any, input_json: str) -> Any:
+        step = run.start(name, _args_of(input_json), call_id=_call_id(ctx))
+        if isinstance(step, Refusal):
+            return step.message  # the tool does not run; the model reads why
+        if step is None:  # unmapped and allowed: it runs, unverified
+            return await original(ctx, input_json)
+        try:
+            result = await original(ctx, input_json)
+        except BaseException:
+            run.tool_failed(step)  # nothing is verified for a tool that failed
+            raise
+        await run.aafter(step, result)
+        return f"{result}\n{run.line(step)}"
+
+    return dataclasses.replace(tool, on_invoke_tool=on_invoke_tool)
+
+
+def _args_of(input_json: Any) -> Any:
+    try:
+        return json.loads(input_json)
+    except (TypeError, ValueError):
+        return {}
+
+
+def _call_id(ctx: Any) -> Any:
+    return getattr(ctx, "tool_call_id", None)
+
+
+async def run_with_gate(
+    run: Run, agent_run: Callable[[Any], Awaitable[Any]], input_data: Any
+) -> Any:
+    """The outer loop of §2.4: run the agent, check the gate, and while ``required`` has a round
+    left, run it again with the history and the gate's message. Ends with ``LevyrailGateError`` if
+    the gate never passes. ``agent_run(input)`` is, for example,
+    ``lambda i: Runner.run(agent, i)``; its result needs ``to_input_list()``."""
+    result = await agent_run(input_data)
+    while True:
+        gate = await run.agate()
+        if not gate.must_continue:
+            break
+        result = await agent_run([*result.to_input_list(), _user(gate.message)])
+    gate.raise_if_exhausted()
+    return result
+
+
+def _user(message: str) -> dict[str, str]:
+    return {"role": "user", "content": message}

@@ -120,6 +120,30 @@ guard.finish()  # LevyrailGateError if the run ended without a verified write
 - The hooks run in your process; a tool that the SDK runs for the provider itself (a hosted tool) has
   no hook and is unmapped.
 
+## OpenAI Agents SDK
+
+`pip install "levyrail[openai-agents]"` (tested with openai-agents 0.29.0). Each function tool is
+wrapped: the guard runs before it, the verification after it, and the model gets the tool's result
+with the line added. This SDK has no hook that continues a run from its end, so `run_with_gate` is
+the outer loop: it runs the agent, checks the gate, and while a round is left runs it again with the
+history and the gate's message, then raises `LevyrailGateError`.
+
+```python
+from agents import Agent, Runner
+from levyrail.verify_after.openai_agents import run_with_gate, verify_tools
+
+run = verify.run(run_id=thread_id)
+agent = Agent(name="writer", tools=verify_tools(run, [create_notion_page]))
+result = await run_with_gate(run, lambda items: Runner.run(agent, items), "Write the launch page")
+```
+
+- **Map the tool by its function-tool name** (`create_notion_page` above).
+- **A structured tool output** (an image, a file) reaches the model as text with the line, because
+  the result is converted with `str()`. Do not map a tool that returns one.
+- **Hosted tools** (web search, code interpreter, anything the provider runs) have no function to
+  wrap: they are unmapped and stay unverified.
+- A tool that raises is raised again after `tool_failed`; nothing is verified for it.
+
 ## Options
 
 | Option            | Default      | Meaning                                                                                                                                  |
