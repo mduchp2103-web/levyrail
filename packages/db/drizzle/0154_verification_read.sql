@@ -8,9 +8,14 @@ ALTER TABLE "verifications" ADD CONSTRAINT "verifications_object_key" CHECK ("ve
 -- * record_verification_read (the worker, the live claim of the job, ADR-001a): the job's checks,
 --   then the verdict, its `verify_only.completed` event (ids and codes only) and the job done, in
 --   one transaction (rule 3); the payload is cleared with the verdict (§3.5).
---   - Rule 6: VERIFIED needs at least one read of this job and every one `pass`.
+--   - The verdict, code and failed check follow the closed table of §3.3 as the contract states it
+--     (#1862, VerificationV1): VERIFIED has no code and names how it matched; MISMATCH, NOT_FOUND and
+--     PENDING take a code of their row; UNVERIFIABLE names one; `failed` equals the code, on a
+--     MISMATCH (a failed check of this job with that code) or an object_older_than_token only.
+--   - Rule 6: VERIFIED needs at least one read of this job, every one `pass` with evidence, and the
+--     payload it was judged against (an erased payload is never a pass, §3.5 payload_gone).
 --   - Full's PENDING (§3.3): the state stays `reading`, and a new job reads again after 2, 5 and
---     15 minutes; a fourth PENDING is the verdict UNVERIFIABLE with code `pending`.
+--     15 minutes; a fourth PENDING is the verdict UNVERIFIABLE with the read's code.
 --   - Duplicates (§3.4): a VERIFIED verdict names the earliest VERIFIED verification of the same
 --     org, provider, account and object key within 30 days, outside its own re-check chain, that
 --     the caller could read (an agent: its own agent's only).
@@ -48,6 +53,7 @@ DECLARE
   reads integer;
   dup uuid;
   verdict_ text := p_verdict;
+  failed_ok boolean := p_verdict = 'MISMATCH' OR coalesce(p_code = 'object_older_than_token', false);
 BEGIN
   SELECT * INTO j FROM public.verification_jobs x WHERE x.id = p_job FOR UPDATE;
   IF NOT FOUND OR p_claim IS NULL OR j.status <> 'claimed' OR j.claim_token IS DISTINCT FROM p_claim
@@ -59,6 +65,17 @@ BEGIN
   IF v.state <> 'reading' THEN
     RAISE EXCEPTION 'verification %: the verdict is already written', v.id USING ERRCODE = 'restrict_violation';
   END IF;
+  -- the closed table of §3.3 (#1862); a NULL anywhere is a refusal, never a pass
+  IF coalesce(p_verdict NOT IN ('VERIFIED', 'MISMATCH', 'NOT_FOUND', 'PENDING', 'UNVERIFIABLE')
+       OR (p_verdict = 'VERIFIED') <> (p_code IS NULL)
+       OR (p_verdict = 'VERIFIED' AND p_matched_by IS NULL)
+       OR (p_verdict = 'MISMATCH' AND p_code NOT IN ('title', 'status', 'text', 'properties', 'wrong_parent', 'author', 'amount', 'currency'))
+       OR (p_verdict = 'NOT_FOUND' AND p_code NOT IN ('item_not_found', 'page_not_found', 'reported_not_in_channel', 'reported_not_in_payment'))
+       OR (p_verdict = 'PENDING' AND p_code NOT IN ('pending', 'not_published', 'provider_unavailable'))
+       OR (failed_ok AND p_failed IS DISTINCT FROM p_code) OR (NOT failed_ok AND p_failed IS NOT NULL), true) THEN
+    RAISE EXCEPTION 'record_verification_read: verdict % with code % is not in the table of §3.3', p_verdict, p_code
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
   IF p_checks IS NULL OR pg_catalog.jsonb_typeof(p_checks) <> 'array'
      OR pg_catalog.jsonb_array_length(p_checks) > 32 THEN
     RAISE EXCEPTION 'record_verification_read: checks are an array of at most 32' USING ERRCODE = 'check_violation';
@@ -69,11 +86,20 @@ BEGIN
       VALUES (pg_catalog.gen_random_uuid(), v.org_id, v.id, j.id, c ->> 'check', c ->> 'result',
         c ->> 'code', c -> 'evidence', (c ->> 'checked_at')::timestamptz, now_);
   END LOOP;
-  -- Rule 6: a pass needs stored reads of this job, every one a pass.
+  -- Rule 6: a pass needs stored reads of this job, every one a pass with evidence, judged against
+  -- the payload (an erased one is never a pass, §3.5).
   IF verdict_ = 'VERIFIED' AND NOT (
        EXISTS (SELECT 1 FROM public.verification_checks k WHERE k.job_id = j.id)
-       AND NOT EXISTS (SELECT 1 FROM public.verification_checks k WHERE k.job_id = j.id AND k.result <> 'pass')) THEN
+       AND NOT EXISTS (SELECT 1 FROM public.verification_checks k WHERE k.job_id = j.id
+                        AND (k.result <> 'pass' OR k.evidence = '{}'::jsonb))
+       AND v.payload IS NOT NULL AND v.payload <> '{"erased":true}'::jsonb) THEN
     RAISE EXCEPTION 'record_verification_read: VERIFIED needs reads of this job that all passed'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  -- a MISMATCH names a failed check of this job
+  IF verdict_ = 'MISMATCH' AND NOT EXISTS (SELECT 1 FROM public.verification_checks k
+       WHERE k.job_id = j.id AND k.result = 'fail' AND k.code = p_code) THEN
+    RAISE EXCEPTION 'record_verification_read: MISMATCH needs a failed check of this job with its code'
       USING ERRCODE = 'check_violation';
   END IF;
   UPDATE public.verification_jobs x SET status = 'done', lease_until = NULL, claim_token = NULL
@@ -91,6 +117,9 @@ BEGIN
     verdict_ := 'UNVERIFIABLE';
   END IF;
   IF verdict_ = 'VERIFIED' AND p_object_key IS NOT NULL THEN
+    -- one decision at a time per object (§3.4): a concurrent VERIFIED of it waits, then sees this one
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+      'verification_object:' || v.org_id::text || ':' || v.provider || ':' || p_object_key, 0));
     SELECT d.id INTO dup FROM public.verifications d
      WHERE d.org_id = v.org_id AND d.provider = v.provider AND d.object_key = p_object_key
        AND d.account_id IS NOT DISTINCT FROM v.account_id
@@ -102,7 +131,7 @@ BEGIN
   END IF;
   UPDATE public.verifications y
      SET state = 'done', verdict = verdict_, code = p_code,
-         failed = CASE WHEN verdict_ <> 'VERIFIED' THEN p_failed END,
+         failed = p_failed,
          matched_by = p_matched_by, object_key = p_object_key, duplicate_of = dup, payload = NULL
    WHERE y.id = v.id;
   INSERT INTO public.verification_events (id, org_id, verification_id, type, data, occurred_at)

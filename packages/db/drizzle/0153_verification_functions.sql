@@ -7,9 +7,22 @@
 -- * claim_verification_job (the worker): due jobs, with ADR-001a's lease and fencing token. A job
 --   that was claimed five times and lost its lease each time ends its verification UNVERIFIABLE
 --   with `read_failed` (§3.3), with no read and no pass (rule 6), rather than looping.
+-- * app_org_visible answers false, never NULL, when the session has no org (default deny, rule 2):
+--   with `app.org_id` unset, `NOT app_org_visible(x)` was NULL, and an IF on it in a definer
+--   function (here and in 0010, 0011, 0012, 0033, 0124, 0137) did not refuse. RLS read NULL as
+--   false already, so no policy changes.
 -- Errors the route maps (SQLSTATE): LRV01 sandbox_not_verifiable, LRV02 invalid_since, LRV03
 -- idempotency_key_mismatch, LRV04 insufficient_role; no_data_found for an unknown or foreign
 -- account (404, the same answer for both).
+CREATE OR REPLACE FUNCTION app_org_visible(target uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+  SELECT coalesce(target = app_current_org_id()
+    OR EXISTS (
+      SELECT 1 FROM public.organizations o
+      WHERE o.id = target AND o.parent_org_id = app_current_org_id()
+    ), false)
+$$;
+--> statement-breakpoint
 CREATE FUNCTION create_verification(
   p_id uuid, p_org uuid, p_agent uuid, p_key uuid, p_user uuid,
   p_type text, p_provider text, p_account uuid, p_object_id text, p_since timestamptz,
@@ -23,7 +36,7 @@ DECLARE
   got uuid;
   got_sha text;
 BEGIN
-  IF p_org IS NULL OR NOT public.app_org_visible(p_org) THEN
+  IF public.app_org_visible(p_org) IS NOT TRUE THEN
     RAISE EXCEPTION 'organization % not found', p_org USING ERRCODE = 'no_data_found';
   END IF;
   IF p_idempotency_key IS NULL OR p_request_sha256 IS NULL THEN
@@ -59,6 +72,18 @@ BEGIN
     END IF;
     stored_key := 'user:' || p_user::text || ':' || p_idempotency_key;
   END IF;
+  -- A replay is answered before the checks that time or the account may change since the first
+  -- call (spec §1.6): the same body gives the same row, another is idempotency_key_mismatch.
+  SELECT v.id, v.request_sha256 INTO got, got_sha FROM public.verifications v
+   WHERE v.org_id = p_org AND v.idempotency_key = stored_key AND v.agent_id IS NOT DISTINCT FROM p_agent;
+  IF got IS NOT NULL THEN
+    IF got_sha IS DISTINCT FROM p_request_sha256 THEN
+      RAISE EXCEPTION 'idempotency_key_mismatch' USING ERRCODE = 'LRV03';
+    END IF;
+    verification_id := got; replay := true;
+    RETURN NEXT;
+    RETURN;
+  END IF;
   -- The account (F1 §5): the org's own, of the type's provider; another org's answers as unknown.
   IF p_account IS NOT NULL AND NOT EXISTS (
        SELECT 1 FROM public.connector_accounts c
@@ -87,7 +112,7 @@ BEGIN
       RETURNING v.id INTO got;
   END IF;
   IF got IS NULL THEN
-    -- A replay (spec §1.6): the same key of the same caller; the same body, or a mismatch.
+    -- A concurrent first call with the same key won the insert: a replay, or a mismatch.
     SELECT v.id, v.request_sha256 INTO got, got_sha FROM public.verifications v
      WHERE v.org_id = p_org AND v.idempotency_key = stored_key
        AND v.agent_id IS NOT DISTINCT FROM p_agent;

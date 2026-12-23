@@ -5,8 +5,8 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type Db, withOrg } from "../src/index.js";
-import { type FreshPostgres, describePg, expectDbError, freshPostgres } from "./pg.js";
-import { H2, verificationWorld } from "./verification-fixtures.js";
+import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
+import { H, H2, verificationWorld } from "./verification-fixtures.js";
 
 describePg("create_verification and claim_verification_job (0153, real Postgres)", () => {
   let pgx: FreshPostgres;
@@ -100,6 +100,43 @@ describePg("create_verification and claim_verification_job (0153, real Postgres)
       /not a live key of this person/,
     );
     await expectDbError(asPerson(approver, a.keys[0]), /not a live key of this person/);
+  });
+
+  it("no session org is no org: create is refused, and app_org_visible is false, never NULL (rule 2)", async () => {
+    const [a] = await pair();
+    // pgx.app outside withOrg: app.org_id is unset; then set to the empty string
+    const call = (q: typeof pgx.app) =>
+      queryRows(
+        q,
+        sql`select * from create_verification(gen_random_uuid(), ${a.org}::uuid, ${a.agent}::uuid,
+              ${a.keys[0]}::uuid, null, 'notion.create_page', 'notion', ${a.notion}::uuid, 'obj-1',
+              now() - interval '1 minute', 'lite', 'sync', null, ${`k-${randomUUID()}`}, ${H}, ${H}, '{}'::jsonb)`,
+      );
+    await expectDbError(call(pgx.app), /not found/);
+    await pgx.app.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('app.org_id', '', true)`);
+      expect(await queryRows(tx, sql`select app_org_visible(${a.org}::uuid) as v`)).toEqual([
+        { v: false },
+      ]);
+      await expectDbError(call(tx), /not found/);
+    });
+    expect(await queryRows(pgx.app, sql`select app_org_visible(${a.org}::uuid) as v`)).toEqual([
+      { v: false },
+    ]);
+  });
+
+  it("a replay is answered before since and the account are checked again (spec §1.6)", async () => {
+    const [a] = await pair();
+    const first = await create(a);
+    const aged = new Date(Date.now() - 8 * 86_400_000).toISOString();
+    expect(await create(a, { idem: first.idem, since: aged })).toMatchObject({
+      id: first.id,
+      replay: true,
+    });
+    await expectDbError(
+      create(a, { idem: first.idem, since: aged, sha: H2 }),
+      /idempotency_key_mismatch/,
+    );
   });
 
   it("since is at most 7 days old and 60 seconds ahead, on the database clock", async () => {

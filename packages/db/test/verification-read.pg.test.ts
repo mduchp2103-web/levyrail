@@ -97,9 +97,9 @@ describePg("record_verification_read (0154, real Postgres)", () => {
     const [m] = await record(
       vb.job,
       vb.token,
-      [pass(), fail("title", "title_mismatch")],
+      [pass(), fail("title", "title")],
       "MISMATCH",
-      "title_mismatch",
+      "title",
       {
         failed: "title",
       },
@@ -136,7 +136,7 @@ describePg("record_verification_read (0154, real Postgres)", () => {
     const v = await claimed(a);
     await expectDbError(record(v.job, v.token, [], "VERIFIED", null), /VERIFIED needs reads/);
     await expectDbError(
-      record(v.job, v.token, [pass(), fail("title", "title_mismatch")], "VERIFIED", null),
+      record(v.job, v.token, [pass(), fail("title", "title")], "VERIFIED", null),
       /VERIFIED needs reads/,
     );
     expect(await w.rows("verification_checks", v.id)).toEqual([]);
@@ -166,13 +166,89 @@ describePg("record_verification_read (0154, real Postgres)", () => {
       "UNVERIFIABLE",
       "object_older_than_token",
       {
-        failed: "age",
+        failed: "object_older_than_token",
       },
     );
-    expect(await w.verification(old.id)).toMatchObject({ verdict: "UNVERIFIABLE", failed: "age" });
-    const ok = await claimed(a);
-    await record(ok.job, ok.token, [pass()], "VERIFIED", null, { failed: "age" });
-    expect(await w.verification(ok.id)).toMatchObject({ verdict: "VERIFIED", failed: null });
+    expect(await w.verification(old.id)).toMatchObject({
+      verdict: "UNVERIFIABLE",
+      failed: "object_older_than_token",
+    });
+  });
+
+  it("the verdict, code and failed check follow the closed table of §3.3 (#1862); nothing is kept when refused", async () => {
+    const [a] = await w.pair();
+    const v = await claimed(a);
+    const table = /not in the table/;
+    const refused: [
+      Read[],
+      string | null,
+      string | null,
+      { failed?: string; matchedBy?: string },
+    ][] = [
+      [[pass()], "VERIFIED", "pass", {}], // VERIFIED has no code
+      [[pass()], "VERIFIED", null, { failed: "title" }], // nor a failed check
+      [[fail("title", "title")], "MISMATCH", "title_mismatch", { failed: "title_mismatch" }], // not a MISMATCH code
+      [[fail("title", "title")], "MISMATCH", "title", {}], // failed is the code
+      [[fail("title", "title")], "MISMATCH", "title", { failed: "text" }],
+      [[], "NOT_FOUND", "gone", {}],
+      [[], "PENDING", "later", {}],
+      [[], "UNVERIFIABLE", null, {}], // UNVERIFIABLE names its code
+      [[], "UNVERIFIABLE", "no_credential", { failed: "no_credential" }], // failed on a MISMATCH or the age check only
+      [[], "OK", "x", {}],
+      [[], null, null, {}],
+    ];
+    for (const [reads, verdict, code, o] of refused)
+      await expectDbError(record(v.job, v.token, reads, verdict as string, code, o), table);
+    // VERIFIED names how the object was matched (rule 6)
+    await expectDbError(
+      queryRows(
+        pgx.worker,
+        sql`select * from record_verification_read(${v.job}::uuid, ${v.token}::uuid, ${JSON.stringify([pass()])}::jsonb,
+              'VERIFIED', null, null, null, null)`,
+      ),
+      table,
+    );
+    // a MISMATCH names a failed check of this job with its code: not a pass, nor another code
+    await expectDbError(record(v.job, v.token, [pass("title")], "MISMATCH", "title", { failed: "title" }), /MISMATCH needs a failed check/); // prettier-ignore
+    await expectDbError(record(v.job, v.token, [fail("text", "text")], "MISMATCH", "title", { failed: "title" }), /MISMATCH needs a failed check/); // prettier-ignore
+    expect(await w.rows("verification_checks", v.id)).toEqual([]);
+    expect((await w.verification(v.id))?.["state"]).toBe("reading");
+    // each row's own: NOT_FOUND, PENDING (lite) and a port error
+    for (const [verdict, code] of [
+      ["NOT_FOUND", "page_not_found"],
+      ["PENDING", "provider_unavailable"],
+    ] as const) {
+      const x = await claimed(a);
+      await record(x.job, x.token, [], verdict, code);
+      expect(await w.verification(x.id)).toMatchObject({ verdict, code, failed: null });
+    }
+  });
+
+  it("rule 6: a pass needs evidence and the payload it was judged against; an erased payload is never a pass", async () => {
+    const [a] = await w.pair();
+    const v = await claimed(a);
+    await expectDbError(record(v.job, v.token, [{ ...pass(), evidence: {} }], "VERIFIED", null), /VERIFIED needs reads/); // prettier-ignore
+    for (const payload of [null, { erased: true }]) {
+      const x = await claimed(a);
+      // the erasure's state (or a row with none), set past the table's guard
+      await pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.execute(
+          sql`update verifications set payload = ${payload === null ? null : JSON.stringify(payload)}::jsonb
+               where id = ${x.id}::uuid`,
+        );
+      });
+      await expectDbError(
+        record(x.job, x.token, [pass()], "VERIFIED", null),
+        /VERIFIED needs reads/,
+      );
+      await record(x.job, x.token, [], "UNVERIFIABLE", "payload_gone");
+      expect(await w.verification(x.id)).toMatchObject({
+        verdict: "UNVERIFIABLE",
+        code: "payload_gone",
+      });
+    }
+    await record(v.job, v.token, [pass()], "VERIFIED", null);
   });
 
   it("full's PENDING reads again after 2, 5 and 15 minutes, then is UNVERIFIABLE; lite's is final", async () => {
@@ -314,5 +390,24 @@ describePg("record_verification_read (0154, real Postgres)", () => {
       objectKey: "page-9",
     });
     expect(o?.duplicate_of).toBe(first.id);
+  });
+
+  it("two VERIFIED of one object at once: the second waits for the first and names it (§3.4)", async () => {
+    const [a] = await w.pair();
+    const x = await claimed(a);
+    const y = await claimed(a);
+    let second: ReturnType<typeof record> | undefined;
+    await pgx.worker.transaction(async (tx) => {
+      await queryRows(
+        tx,
+        sql`select * from record_verification_read(${x.job}::uuid, ${x.token}::uuid, ${JSON.stringify([pass()])}::jsonb,
+              'VERIFIED', null, null, 'reported', 'page-race')`,
+      );
+      // the first decision is not committed yet: without a lock the second would miss it
+      second = record(y.job, y.token, [pass()], "VERIFIED", null, { objectKey: "page-race" });
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    const [r] = (await second) ?? [];
+    expect(r).toEqual({ outcome: "done", duplicate_of: x.id });
   });
 });
