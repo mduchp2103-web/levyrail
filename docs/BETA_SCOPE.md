@@ -35,8 +35,8 @@ the action-control contracts, and the 16 hard rules of CLAUDE.md are unchanged.
 ### Cut from the beta
 
 Managed mode for customers · the credential store (LEV-007) · billing (LEV-011) · LEV-004c
-(content generation through the gateway) · Creator/Hub no-code · digitally signed receipts ·
-official Make and Zapier apps · an MCP proxy.
+(content generation through the gateway) · Creator/Hub no-code · official Make and Zapier
+apps · an MCP proxy.
 
 ### Four failures that must never exist (every PR)
 
