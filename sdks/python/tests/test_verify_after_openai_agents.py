@@ -227,6 +227,33 @@ def test_a_hosted_tool_without_a_function_is_returned_as_it_is() -> None:
     assert verify_tools(run_of(Port()), [hosted]) == [hosted]
 
 
+class Hosted:
+    """A tool the provider runs (web search): it has a name and no function to wrap."""
+
+    def __init__(self, name: Any) -> None:
+        self.name = name
+
+
+def test_a_hosted_tool_is_refused_under_block_unless_it_is_read_only() -> None:
+    # S1 of the gate of this PR: `unmapped="block"` must not let a provider-run tool through.
+    with pytest.raises(ValueError, match="web_search"):
+        verify_tools(run_of(Port(), unmapped="block"), [Hosted("web_search")])
+    for nameless in (object(), Hosted(None), Hosted(7)):
+        with pytest.raises(ValueError):
+            verify_tools(run_of(Port(), unmapped="block"), [nameless])
+    ok = Hosted("web_search")
+    run = run_of(Port(), unmapped="block", read_only=["web_search"])
+    assert verify_tools(run, [ok]) == [ok]  # listed as read-only
+    assert verify_tools(run_of(Port(), unmapped="allow"), [ok]) == [ok]  # the default allows it
+    assert verify_tools(run_of(Port(), unmapped="block"), []) == []
+
+
+def test_the_hosted_tool_message_names_it_without_control_characters() -> None:
+    with pytest.raises(ValueError) as err:
+        verify_tools(run_of(Port(), unmapped="block"), [Hosted("web\nsearch\x1b[31m")])
+    assert "\n" not in str(err.value) and "\x1b" not in str(err.value)
+
+
 @pytest.mark.parametrize("junk", ["not json", "", "[1, 2]", "null"])
 def test_hostile_tool_arguments_never_raise_into_the_tool(junk: str) -> None:
     calls: list[str] = []

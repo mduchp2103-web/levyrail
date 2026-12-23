@@ -21,6 +21,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
 
 from levyrail.verify_after._run import Refusal, Run
+from levyrail.verify_after._text import clean_name
 
 SOURCE = "openai_agents"  # the ``external.source`` of ADR-033 §2.3
 _INVOKER = "_FailureHandlingFunctionToolInvoker"
@@ -29,9 +30,24 @@ _TURN_LIMIT = "MaxTurnsExceeded"
 
 def verify_tools(run: Run, tools: Iterable[Any]) -> list[Any]:
     """The tools with every function tool wrapped. A tool with no ``on_invoke_tool`` (a hosted tool
-    run by the provider) is returned as it is: Levyrail cannot see it, so it is unmapped."""
+    run by the provider) is returned as it is: Levyrail cannot see it, so it is unmapped. Under
+    ``unmapped="block"`` such a tool raises ``ValueError`` unless it is in ``read_only``, because
+    the guard cannot refuse a call that the provider makes."""
     run.adopt_source(SOURCE)
-    return [_wrap(run, t) if _is_function_tool(t) else t for t in tools]
+    wrapped = []
+    for tool in tools:
+        if _is_function_tool(tool):
+            wrapped.append(_wrap(run, tool))
+            continue
+        name: Any = getattr(tool, "name", None)
+        if run.check_tool(name, {}) is not None:
+            raise ValueError(
+                f"cannot block the hosted tool `{clean_name(name)}`: the provider runs it, so "
+                'Levyrail cannot refuse it. With unmapped="block", list it in read_only or leave '
+                "it out."
+            )
+        wrapped.append(tool)
+    return wrapped
 
 
 def _is_function_tool(tool: Any) -> bool:

@@ -152,7 +152,9 @@ result = await run_with_gate(run, lambda items: Runner.run(agent, items), "Write
 - **Only tools you pass through `verify_tools` are guarded.** Tools of `Agent(mcp_servers=...)`, and
   tools of an agent that you hand off to and did not wrap, run unguarded even under
   `unmapped="block"`. Hosted tools (web search, code interpreter) have no function to wrap: they are
-  unmapped and stay unverified.
+  unmapped and stay unverified. Under `unmapped="block"`, `verify_tools` raises `ValueError` for a
+  hosted tool that is not in `read_only`: list it there or leave it out, because the guard cannot
+  refuse a call that the provider makes.
 - **A run paused for an approval** (`result.interruptions`) is returned by `run_with_gate` as it is,
   with no gate. Resume it as the SDK describes, then call `run.finish()`.
 - **The turn limit.** If the SDK's `max_turns` ends a run first, `LevyrailGateError` is raised in its
