@@ -85,8 +85,8 @@ const verify = createVerifyAfter({
 ```
 
 - **The key:** an agent key with `verifications:write` (ADR-032 §3.2). A sandbox key gets
-  `sandbox_not_verifiable` on every call (§2.6), and the core warns once at start when the key's
-  prefix is `lr_test_`. The key comes from configuration (an environment variable in the
+  `sandbox_not_verifiable` on its first call, which gives `NOT_CHECKED` / `rejected` (§2.3). The
+  key's prefix says nothing about the sandbox (api-spec §4.16), so the core does not guess from it. The key comes from configuration (an environment variable in the
   examples), never from the model or a tool's arguments.
 - **`type`:** an ADR-032 verifiable type.
 - **`expected(args, result)`:** builds ADR-032's `expected` from the tool's arguments and, where
@@ -150,7 +150,7 @@ Each mapped call goes through three steps.
        for LangGraph, `vercel_ai`, `claude_agent_sdk`);
      - `external.action_id`, the call's id;
      - `external.trace_id`, the framework's trace id when it is a W3C trace id, else absent;
-   - sends it with `Idempotency-Key: lr-va-<hex sha256 of the JCS of [runId, callId, attempt]>`,
+   - sends it with `Idempotency-Key: lr-va-<hex sha256 of the JCS of [runId, callId, attempt, since]>`,
      where `attempt` starts at 1. A retried send of the same attempt is a replay, never a second
      verification;
    - waits for a verdict at most `waitMs` (default 10 000 ms, the server's sync wait). A `202` or a
@@ -165,6 +165,17 @@ Each mapped call goes through three steps.
 | a verdict     | the server answered with one of ADR-032's five verdicts                                                                                                                                                                             |
 | `READING`     | the server answered `202`, or the wait ran out; the verification id is kept                                                                                                                                                         |
 | `NOT_CHECKED` | no verdict could be had, with a reason: `tool_failed`, `map_error`, `levyrail_unavailable` (network, or retries spent), `unauthorized` (`401`, `403`), `rejected` (a `422`, with its code), `quota_exceeded` (`429 quota_exceeded`) |
+
+**The table is closed.** Any answer that is not one of ADR-032's verdicts and not named above
+(`400 validation_failed`, `404` for an unknown or foreign `account`, `409 idempotency_key_mismatch`,
+any other status) is `NOT_CHECKED` with reason `rejected`, carrying its status and code. A
+`NOT_CHECKED` call never passes the gate except as §2.3's `onNoVerdict: open` allows, and `rejected`
+never does.
+
+**Keys stay unique across runs.** `runId` may be a thread id that a framework reuses across runs,
+and `attempt` is counted in one process. So the key also hashes `since`:
+`[runId, callId, attempt, since]`. A reused thread or a restarted process then sends a new key,
+never the same key with another body.
 
 `READING` and `NOT_CHECKED` are local states of the wrapper. They are never sent to Levyrail or
 shown as a server verdict.
@@ -240,7 +251,8 @@ The second row never invites a retry, because the outcome of the first call is u
 **Repeat guard.** While a mapped call is not `VERIFIED`, the wrapper refuses a second call of the
 same tool with the same arguments in the same run. The model gets "already called; outcome not
 confirmed". The developer can turn the guard off per tool (`allowRepeat: true`), for tools whose
-repeat is harmless.
+repeat is harmless. The guard compares exact arguments: a model that changes one argument (a
+title's case) gets past it. Each README states this limit next to the streaming case.
 
 **A run with no mapped call** passes only when `minVerified` is `0`, and says so: `verified: 0`.
 
@@ -308,9 +320,11 @@ framework package then runs the same cases through its wrapping.
 7. **A failed send:** a network failure is retried with the same key, and the tool runs once.
    Retries spent give `NOT_CHECKED` / `levyrail_unavailable`, and both `onNoVerdict` modes behave as
    §2.3 says.
-8. **No verdict:** each of `401`, `403 forbidden_scope`, `422` (`invalid_since`,
-   `object_required`, `sandbox_not_verifiable`) and `429 quota_exceeded` gives `NOT_CHECKED` with
-   its reason. `after()` never throws into the tool.
+8. **No verdict:** each of `400 validation_failed`, `401`, `403 forbidden_scope`, `404` (a wrong
+   `account` from the run context), `409 idempotency_key_mismatch`, `422` (`invalid_since`,
+   `object_required`, `sandbox_not_verifiable`), `429 quota_exceeded` and an unlisted status gives
+   `NOT_CHECKED` with its reason, and `rejected` never passes the gate. A reused `runId` in a new
+   process sends a new key. `after()` never throws into the tool.
 9. **The map:** a throwing `expected` gives `map_error` and no `POST`. A tool that threw gives no
    `POST` and `tool_failed`.
 10. **`unmapped: "block"`:** an unmapped tool is refused before it runs; a `readOnly` tool runs.
