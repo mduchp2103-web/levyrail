@@ -101,3 +101,38 @@ describe("since, attempts and ids", () => {
     expect(base).toMatch(/^lr-va-[0-9a-f]{64}$/);
   });
 });
+
+describe("parity edges (the Python core gives the same)", () => {
+  it("phrases a MISMATCH's failed whenever it is set, even when it is not text", () => {
+    const o = { state: "MISMATCH", failed: 1, code: "title" } as unknown as Outcome;
+    expect(line("t", "x.y", o)).toContain(": the source did not confirm it. ");
+  });
+
+  it("cuts a name at 128 code points, not UTF-16 units", () => {
+    expect(cleanName("😀".repeat(130))).toBe("?".repeat(128));
+  });
+
+  it("refuses a trailing newline in a code, a call id and a trace id", () => {
+    expect(safeCode("title\n")).toBeNull();
+    expect(callIdFor("call\n")).toMatch(/^[0-9a-f-]{36}$/);
+    expect(traceIdFor(`${"a".repeat(32)}\n`)).toBeNull();
+  });
+
+  it("names no status out of range or not whole, and no reason from the prototype", () => {
+    for (const status of [99, 600, 404.5, Number.NaN])
+      expect(
+        line("t", "x.y", { state: "NOT_CHECKED", reason: "rejected", status, code: "x" }),
+      ).toContain("Levyrail refused the check. ");
+    const o = { state: "NOT_CHECKED", reason: "hasOwnProperty" } as unknown as Outcome;
+    expect(line("t", "x.y", o)).toContain(": the outcome is not confirmed. ");
+  });
+
+  it("moves since back only from the form sinceString writes", () => {
+    for (const bad of [
+      "2026-12-23T11:59:00Z",
+      "2026-02-30T00:00:00.000Z",
+      "2026-12-23T11:59:00.123",
+    ])
+      expect(() => earlierByOneSecond(bad)).toThrow(RangeError);
+  });
+});

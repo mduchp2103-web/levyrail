@@ -1,7 +1,7 @@
 import type { Db } from "@levyrail/db";
 import type { ApiKeyOptions } from "@levyrail/db";
 import type { AdapterRegistry, TokenKeys } from "@levyrail/actions-core";
-import type { CmsReader } from "@levyrail/contracts";
+import type { CmsReader, RuntimeEnv } from "@levyrail/contracts";
 import type { AnchorAddressesResult } from "./anchor-addresses.js";
 import type { RateLimitDeps } from "./auth/rate-limit.js";
 import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
@@ -71,6 +71,8 @@ export interface ApiDeps {
   readonly readyTimeoutMs?: number;
   /** `/ready`: how long one check's result is shared, ms (default 1 000). */
   readonly readyCacheMs?: number;
+  /** The environment this process runs as: the `Levyrail-Env` header of `/ready` (ready.ts). */
+  readonly runtimeEnv?: RuntimeEnv;
   /** Budget per request, ms (default 10 000). */
   readonly timeoutMs?: number;
   /** The count of server errors shown on `/ready` (issue #302). Default: one per app; tests give a clock. */

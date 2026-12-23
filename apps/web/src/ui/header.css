@@ -1,0 +1,94 @@
+/* IA v2 page and resource headers (PageHeader.tsx). */
+.lr-page-header {
+  margin: 0 0 var(--lr-space-5);
+}
+.lr-page-header h1 {
+  margin: 0;
+}
+.lr-resource-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2);
+}
+.lr-page-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--lr-space-4);
+}
+.lr-page-header-text {
+  min-width: 0;
+}
+.lr-page-header-desc {
+  margin: var(--lr-space-1) 0 0;
+  color: var(--lr-color-text-muted);
+}
+.lr-page-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lr-space-2);
+  flex: none;
+}
+.lr-breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-1);
+  margin: 0 0 var(--lr-space-2);
+  padding: 0;
+  list-style: none;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+.lr-breadcrumb li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lr-space-1);
+}
+.lr-breadcrumb a {
+  color: inherit;
+}
+.lr-breadcrumb [aria-current="page"] {
+  color: var(--lr-color-text);
+}
+.lr-resource-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lr-space-2) var(--lr-space-5);
+  margin: var(--lr-space-2) 0 0;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+.lr-resource-facts > div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--lr-space-2);
+}
+.lr-resource-facts dt {
+  flex: none;
+}
+.lr-resource-facts dt::after {
+  content: ":";
+}
+.lr-resource-facts dd {
+  /* Inline text, so a wrapped ID's copy button follows its last line, not the far edge. */
+  display: block;
+  min-width: 0;
+  margin: 0;
+  color: var(--lr-color-text);
+}
+.lr-resource-facts dd > * {
+  vertical-align: middle;
+}
+.lr-resource-facts dd > .lr-btn {
+  margin-inline-start: var(--lr-space-1);
+}
+.lr-resource-facts code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .lr-page-header-row {
+    flex-direction: column;
+  }
+}

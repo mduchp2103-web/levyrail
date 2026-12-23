@@ -71,7 +71,7 @@ export function OverviewActions({
       key: "action",
       header: "Action",
       cell: (a) => (
-        <Link to={`/actions/${encodeURIComponent(a.action_id)}`} className="go">
+        <Link to={`/actions/${encodeURIComponent(a.action_id)}`} className="go" rowLink>
           {a.type}
         </Link>
       ),
