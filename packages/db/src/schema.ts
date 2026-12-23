@@ -5258,3 +5258,84 @@ export const verificationEvents = pgTable(
     index("verification_events_verification_idx").on(t.verificationId, t.occurredAt),
   ],
 );
+
+/**
+ * One read of a verification and what it found (ADR-032 §3.4, §3.9): the `verification_results`
+ * of a verification. Append-only, written by `record_verification_read` in the transaction that
+ * writes the verdict (or, in full, the next re-read). `evidence` holds no secret and no page body;
+ * an erasure turns it into the tombstone (the ledger catalog).
+ */
+export const verificationChecks = pgTable(
+  "verification_checks",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    verificationId: uuid("verification_id")
+      .notNull()
+      .references(() => verifications.id),
+    /** The job whose read this is. */
+    jobId: uuid("job_id")
+      .notNull()
+      .references((): AnyPgColumn => verificationJobs.id),
+    check: text("check").notNull(),
+    result: text("result").notNull(),
+    /** The judge's code: null exactly for a pass. */
+    code: text("code"),
+    evidence: jsonb("evidence").notNull(),
+    checkedAt: tstz("checked_at").notNull(),
+    recordedAt: tstz("recorded_at").notNull(),
+  },
+  (t) => [
+    check(
+      "verification_checks_check_format",
+      sql`${t.check} ~ ${sql.raw(`'${VERIFICATION_CHECK_PATTERN}'`)}`,
+    ),
+    oneOf("verification_checks", t.result, "result", VERIFICATION_RESULTS),
+    check(
+      "verification_checks_shape",
+      sql`(${t.result} = 'pass') = (${t.code} IS NULL) AND (${t.code} IS NULL OR ${t.code} ~ ${sql.raw(CODE)})
+        AND jsonb_typeof(${t.evidence}) = 'object' AND octet_length(${t.evidence}::text) <= 16384`,
+    ),
+    index("verification_checks_verification_idx").on(t.verificationId, t.recordedAt),
+    // one row per check of a job, also under concurrent inserts (the trigger's EXISTS alone is not)
+    uniqueIndex("verification_checks_one_per_job").on(t.jobId, t.check),
+  ],
+);
+
+/**
+ * The queue of verify-only reads (ADR-032 §3.9): one row per read job of a verification, at most
+ * one open per verification; a full re-read is a new row. Its own table, as the anchor queue
+ * (ADR-023 §6): `jobs.action_id` stays NOT NULL. No tenant role reads or writes it; the worker
+ * claims through owner functions, with the fencing token of ADR-001a.
+ */
+export const verificationJobs = pgTable(
+  "verification_jobs",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    verificationId: uuid("verification_id")
+      .notNull()
+      .references(() => verifications.id),
+    status: text("status").notNull().default("queued"),
+    runAfter: tstz("run_after").notNull(),
+    leaseUntil: tstz("lease_until"),
+    claimToken: uuid("claim_token"),
+    claims: integer("claims").notNull().default(0),
+    createdAt: tstz("created_at").notNull(),
+  },
+  (t) => [
+    oneOf("verification_jobs", t.status, "status", JOB_STATUSES),
+    check(
+      "verification_jobs_lease",
+      sql`(${t.status} = 'claimed') = (${t.leaseUntil} IS NOT NULL) AND (${t.status} = 'claimed') = (${t.claimToken} IS NOT NULL) AND ${t.claims} >= 0`,
+    ),
+    uniqueIndex("verification_jobs_one_open")
+      .on(t.verificationId)
+      .where(sql`${t.status} IN ('queued', 'claimed')`),
+    index("verification_jobs_due_idx").on(t.status, t.runAfter),
+  ],
+);
