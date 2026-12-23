@@ -64,10 +64,12 @@ result.raise_if_exhausted()  # no round left: LevyrailGateError, never the model
 
 ## Claude Agent SDK
 
-`pip install "levyrail[claude-agent-sdk]"` (tested with claude-agent-sdk 0.2.204). The SDK's hooks wrap the run: `PreToolUse` refuses an
+Install the extra from this repository (`pip install "./sdks/python[claude-agent-sdk]"`; from PyPI as
+`levyrail[claude-agent-sdk]` once the package is published). It is tested with claude-agent-sdk
+0.2.204 and needs that or a later version. The SDK's hooks wrap the run: `PreToolUse` refuses an
 unmapped tool (`unmapped="block"`) or a repeat of an unverified write, `PostToolUse` verifies the
 write and adds the line for the model as `additionalContext`, and `Stop` blocks a stop while the gate
-has a round left.
+has a round left. Requests carry `external.source` `claude_agent_sdk`.
 
 ```python
 from claude_agent_sdk import ClaudeAgentOptions
@@ -75,16 +77,43 @@ from levyrail.verify_after.claude_agent_sdk import claude_agent_hooks
 
 guard = claude_agent_hooks(verify.run(run_id=session_id))
 options = ClaudeAgentOptions(hooks=guard.hooks())
-# ... run the query with these options, read every message, then:
+```
+
+Run the query and call `finish()` after it. When the SDK ends a run with an error (the turn limit,
+say), it raises after the stream, so call `finish()` there too: the gate's error comes first.
+
+```python
+from claude_agent_sdk import ResultError, query
+
+try:
+    async for message in query(prompt="Write the launch page", options=options):
+        ...  # read every message
+except ResultError:
+    guard.finish()  # LevyrailGateError if no write was verified; then the SDK's error follows
+    raise
 guard.finish()  # LevyrailGateError if the run ended without a verified write
 ```
 
 - **Map the tool by the name the hook sees**: `Write` for a built-in tool, `mcp__<server>__<tool>`
-  for an MCP tool.
+  for an MCP tool. The map's `result` is the hook's `tool_response`, unchanged: a dict for a
+  built-in tool, and for an MCP tool whatever the SDK passes (often a list of content blocks).
+  Write `object_id` for the shape you get.
+- **The arguments are those the tool was called with.** If another hook or `can_use_tool` rewrites
+  them, `expected` still sees the originals and a changed value shows as `MISMATCH`.
 - **A hook cannot raise into the run.** After the last `Stop` the run ends as the model wrote it;
   `finish()` is what raises, so call it after the stream (see Streaming below).
+- **`PreToolUse` fails closed.** The SDK counts a hook that raises as "no decision", which would run
+  the tool unguarded, so this hook turns its own failure into a deny and its matcher is set to
+  `on_failure="block"`. `PostToolUse` and `Stop` have no such setting: a hook that times out
+  (120 s and 300 s here; the SDK's default is 60 s) gives the model no line, or lets a stop through,
+  and `finish()` still raises if the gate did not pass.
 - **Needs a `tool_use_id`**: a call without one cannot be paired with its result, so it is never
   confirmed and the gate does not pass.
+- **A call that something else denies after the guard allowed it** (a permission rule, `can_use_tool`
+  or another hook) fires no post hook. It stays unconfirmed, a later identical call is refused as
+  already called, and `finish()` raises. The run fails closed; start a new run to try again.
+- **Subagents.** Hooks also fire inside a subagent. Its tool calls are guarded (a refused tool is
+  refused there too) but not recorded or verified, so they never count towards this run's gate.
 - The hooks run in your process; a tool that the SDK runs for the provider itself (a hosted tool) has
   no hook and is unmapped.
 
