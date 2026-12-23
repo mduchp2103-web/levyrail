@@ -23,6 +23,7 @@ import {
 } from "./routes.js";
 import { VERIFIED_RATE_PAGE, verifiedRateOn } from "./verified-rate.js";
 import { WALLETS_PATH } from "./WalletLimits.js";
+import { verificationIdOf, verificationsOn } from "./verification.js";
 import { WEBHOOKS_PATH, webhooksOn } from "./webhooks.js";
 
 const PAGES: Readonly<Record<string, string>> = {
@@ -76,7 +77,9 @@ export function titleOf(path: string): string {
                 ? "Policy templates · Policies"
                 : path === ACTIVITY_PATH && activityOn()
                   ? "Activity"
-                  : undefined;
+                  : verificationsOn() && verificationIdOf(path) !== undefined
+                    ? "Verification"
+                    : undefined;
   if (page === undefined) return "Page not found · Levyrail";
   return SETTINGS.has(path) ? `${page} · Settings · Levyrail` : `${page} · Levyrail`;
 }
