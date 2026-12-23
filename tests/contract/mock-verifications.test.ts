@@ -69,6 +69,11 @@ describe("the verdicts the mock's source gives (§3.3)", () => {
     expect(v.since_by).toBe("caller");
   });
 
+  it("ends a full PENDING as UNVERIFIABLE, keeping the code (§3.3)", async () => {
+    const r = await verify(page("pending-full", { tier: "full" }));
+    expect([r.body.verdict, r.body.code]).toEqual(["UNVERIFIABLE", "not_published"]);
+  });
+
   it("carries the hint with same_second_as_token, and failed on a MISMATCH", async () => {
     expect((await verify(page("same-second-2"))).body.hint).toBe("send an earlier since");
     expect((await verify(page("wrong-title-2"))).body.failed).toBe("title");

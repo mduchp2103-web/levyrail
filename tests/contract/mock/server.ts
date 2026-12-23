@@ -1182,7 +1182,7 @@ export class MockLevyrail {
             : bare.startsWith("wrong-title-")
               ? { result: "fail", code: "title" }
               : { result: "pass" };
-    const { verdict, code } = api.verdictOf([read]);
+    const { verdict, code } = api.finalVerdictOf([read], v.record.tier);
     const failed = verdict === "MISMATCH" || code === "object_older_than_token" ? code : null;
     const earlier =
       verdict === "VERIFIED"
