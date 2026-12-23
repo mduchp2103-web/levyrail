@@ -82,7 +82,8 @@ CREATE INDEX "verifications_rechecks_idx" ON "verifications" USING btree ("reche
 -- * verifications: a new row is `reading`, on the database clock. Its one change of state is
 --   `reading` → `done`, which writes the verdict, its code, `failed`, `matched_by`, `duplicate_of`
 --   and `decided_at` (database clock) once, and may clear `payload`. After that the only change is
---   clearing `payload` (§3.5), or the erasure of `payload` and `external`. No row is deleted.
+--   clearing `payload` (§3.5), or the erasure of `payload` and `external` (erasure_apply, below).
+--   No row is deleted.
 -- * The account is of the row's org and provider; a re-check names a `done` verification of the
 --   same org, type, provider, account, object, `since`, `expected_sha256` and caller (§3.7).
 -- * verification_events: append-only, of a verification of the same org, on the database clock.
@@ -147,8 +148,12 @@ BEGIN
     NEW.created_at := clock_timestamp();
     RETURN NEW;
   END IF;
+  -- The erasure (erasure_apply): payload and external of an erased org become the tombstone.
   IF current_setting('levyrail.erasure', true) = 'on'
-     AND public.erasure_change_ok(TG_TABLE_NAME, to_jsonb(OLD), to_jsonb(NEW)) THEN
+     AND EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = OLD.org_id)
+     AND (to_jsonb(NEW) - 'payload' - 'external') = (to_jsonb(OLD) - 'payload' - 'external')
+     AND NEW.payload IS NOT DISTINCT FROM (CASE WHEN OLD.payload IS NULL THEN NULL ELSE '{"erased":true}'::jsonb END)
+     AND NEW.external IS NOT DISTINCT FROM (CASE WHEN OLD.external IS NULL THEN NULL ELSE '{"erased":true}'::jsonb END) THEN
     RETURN NEW;
   END IF;
   IF (SELECT bool_or(to_jsonb(OLD) -> f IS DISTINCT FROM to_jsonb(NEW) -> f) FROM unnest(fixed) f)
@@ -184,8 +189,192 @@ CREATE TRIGGER verifications_same_org BEFORE INSERT OR UPDATE ON "verifications"
 CREATE TRIGGER zz_erasure_guard BEFORE INSERT ON "verifications"
   FOR EACH ROW EXECUTE FUNCTION erasure_guard('tombstone', 'external', 'payload');
 --> statement-breakpoint
-INSERT INTO "erasure_columns" ("tbl", "col", "kind", "pos") VALUES
-  ('verifications', 'external', 'plain', 1), ('verifications', 'payload', 'plain', 2);
+-- erasure_apply (body of 0133) with one addition: the orgs' verifications lose their payload
+-- and external, in the levyrail.erasure pass after the orgs are marked erased.
+CREATE OR REPLACE FUNCTION erasure_apply(p_person uuid, p_orgs uuid[], p_by text, p_reason text, p_counts jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  at timestamptz := clock_timestamp();
+  was_org text := current_setting('app.org_id', true);
+  mail text;
+  req uuid := gen_random_uuid();
+  o uuid;
+  k uuid;
+  r record;
+  n bigint;
+  c jsonb := '{}'::jsonb;
+  keys bigint := 0;
+  shredded bigint := 0;
+BEGIN
+  SELECT p.email INTO STRICT mail FROM public.people p WHERE p.id = p_person;
+
+  -- Credentials and sign-in material.
+  FOREACH o IN ARRAY p_orgs LOOP
+    PERFORM set_config('app.org_id', o::text, true);
+    FOR k IN SELECT a.id FROM public.api_keys a WHERE a.org_id = o AND a.revoked_at IS NULL ORDER BY a.id LOOP
+      IF public.revoke_api_key(k, at) <> 'revoked' THEN
+        RAISE EXCEPTION 'erase_account: key % was not revoked', k USING ERRCODE = 'internal_error';
+      END IF;
+      keys := keys + 1;
+    END LOOP;
+  END LOOP;
+  c := c || jsonb_build_object('api_keys_revoked', keys);
+  -- 0072 (ADR-011 §2.9): the orgs' OAuth flows, the
+  -- person's provider identities, and with the tokens of the address also the one-time tokens
+  -- that carry one of those identities (their address can be another one, §2.3 rule 1).
+  DELETE FROM public.oauth_flows f WHERE f.org_id = ANY (p_orgs);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('oauth_flows_deleted', n);
+  DELETE FROM public.sessions s WHERE s.org_id = ANY (p_orgs) OR s.person_id = p_person;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('sessions_deleted', n);
+  DELETE FROM public.magic_link_tokens m
+    WHERE m.email = mail
+       OR (m.identity_provider, m.identity_subject) IN
+          (SELECT i.provider, i.subject FROM public.user_identities i WHERE i.person_id = p_person);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('magic_links_deleted', n);
+  DELETE FROM public.user_identities i WHERE i.person_id = p_person;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('user_identities_deleted', n);
+  -- 0077 (f2 §3, §5): the orgs' chat messages (a destination is a chat id or an address) and
+  -- the prompts, before the identities they refer to.
+  DELETE FROM public.chat_deliveries d WHERE d.org_id = ANY (p_orgs);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('chat_deliveries_deleted', n);
+  DELETE FROM public.approval_prompts p WHERE p.org_id = ANY (p_orgs);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('approval_prompts_deleted', n);
+  -- 0074 (f2 §2): the orgs' linked chat accounts (handle and chat id are personal data) and
+  -- their open link codes.
+  DELETE FROM public.chat_link_codes l WHERE l.org_id = ANY (p_orgs);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('chat_link_codes_deleted', n);
+  DELETE FROM public.chat_identities i WHERE i.org_id = ANY (p_orgs);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('chat_identities_deleted', n);
+  -- 0075 (f2 §5): where the orgs' alerts went and the addresses they verified.
+  DELETE FROM public.notification_destinations d WHERE d.org_id = ANY (p_orgs);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('notification_destinations_deleted', n);
+  DELETE FROM public.email_checks e WHERE e.org_id = ANY (p_orgs);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('email_checks_deleted', n);
+  -- 0079 (F3 §3): the orgs' report branding (a name, a logo address and a footer the agency wrote).
+  DELETE FROM public.report_branding b WHERE b.org_id = ANY (p_orgs);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('report_branding_deleted', n);
+
+  -- Mutable content that needs no marker: stored responses go, a wallet is closed (its key
+  -- stays, ADR-010 §2.9).
+  DELETE FROM public.idempotency_keys i WHERE i.org_id = ANY (p_orgs);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('idempotency_keys_deleted', n);
+  DELETE FROM public.connector_secrets s WHERE s.org_id = ANY (p_orgs);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('connector_secrets_deleted', n);
+  -- 0104 (issue #130): the sealed WordPress credentials of the orgs' sites.
+  DELETE FROM public.cms_site_secrets s WHERE s.org_id = ANY (p_orgs);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('cms_site_secrets_deleted', n);
+  -- 0087 (f2 §6): the bot tokens of the orgs' Slack installations.
+  DELETE FROM public.slack_installation_secrets s WHERE s.org_id = ANY (p_orgs);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('slack_installation_secrets_deleted', n);
+  UPDATE public.wallet_limits w
+    SET max_per_payment = 0, max_per_day = 0, max_per_month = 0, allowed_recipients = '{}'::text[],
+        updated_at = at
+    WHERE w.org_id = ANY (p_orgs)
+      AND (w.max_per_payment, w.max_per_day, w.max_per_month, w.allowed_recipients)
+          IS DISTINCT FROM (0::numeric, 0::numeric, 0::numeric, '{}'::text[]);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('wallet_limits_closed', n);
+
+  -- The record and the markers, then the content of the ledgers.
+  INSERT INTO public.erasure_requests (id, person_id, org_ids, email_sha256, requested_by, reason, counts)
+    VALUES (req, p_person, p_orgs, encode(sha256(convert_to(mail, 'UTF8')), 'hex'), p_by, p_reason, p_counts);
+  INSERT INTO public.org_content_erasures (org_id, erased_at, erasure_request_id)
+    SELECT x, at, req FROM unnest(p_orgs) AS x ORDER BY x;
+  FOR r IN SELECT t.tbl, sum(t.rows)::bigint AS rows
+             FROM unnest(p_orgs) AS x, LATERAL public.erasure_redact(x) AS t GROUP BY t.tbl ORDER BY t.tbl LOOP
+    c := c || jsonb_build_object('content:' || r.tbl, r.rows);
+  END LOOP;
+
+  PERFORM set_config('levyrail.erasure', 'on', true);
+  UPDATE public.webhook_endpoints w SET url = 'https://erased.invalid/' || w.id::text, active = false
+    WHERE w.org_id = ANY (p_orgs)
+      AND (w.active OR w.url <> 'https://erased.invalid/' || w.id::text);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('webhook_endpoints_closed', n);
+  UPDATE public.connector_accounts a
+    SET label = 'erased',
+        host = public.connector_erased_host(a.provider, a.id, a.host),
+        revoked_at = coalesce(a.revoked_at, at),
+        revoked_by_user_id = coalesce(a.revoked_by_user_id, a.created_by_user_id)
+    WHERE a.org_id = ANY (p_orgs)
+      AND (a.revoked_at IS NULL OR a.label <> 'erased'
+           OR a.host IS DISTINCT FROM public.connector_erased_host(a.provider, a.id, a.host));
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('connector_accounts_closed', n);
+  -- 0087: the installations are revoked and the workspace id goes (it names a customer).
+  UPDATE public.slack_installations i
+    SET team_id = public.slack_erased_team(i.id),
+        revoked_at = coalesce(i.revoked_at, at),
+        revoked_by_user_id = coalesce(i.revoked_by_user_id, i.installed_by_user_id)
+    WHERE i.org_id = ANY (p_orgs)
+      AND (i.revoked_at IS NULL OR i.team_id <> public.slack_erased_team(i.id));
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('slack_installations_closed', n);
+  -- 0122 (ADR-023 §6): the orgs' anchor leaves and their salts, before their signatures.
+  DELETE FROM public.receipt_anchor_leaves l WHERE l.org_id = ANY (p_orgs);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('receipt_anchor_leaves_deleted', n);
+  -- 0151 (ADR-032 §3.9): what the orgs' verifications held of the caller's content, the payload
+  -- and the caller's own ids; the hashes, verdicts and links stay.
+  UPDATE public.verifications v
+    SET payload = CASE WHEN v.payload IS NULL THEN NULL ELSE '{"erased":true}'::jsonb END,
+        external = CASE WHEN v.external IS NULL THEN NULL ELSE '{"erased":true}'::jsonb END
+    WHERE v.org_id = ANY (p_orgs)
+      AND (v.payload IS DISTINCT FROM CASE WHEN v.payload IS NULL THEN NULL ELSE '{"erased":true}'::jsonb END
+           OR v.external IS DISTINCT FROM CASE WHEN v.external IS NULL THEN NULL ELSE '{"erased":true}'::jsonb END);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('verifications_redacted', n);
+  -- 0128 (ADR-027 §2.7): the orgs' audit export records.
+  DELETE FROM public.report_export_events x WHERE x.org_id = ANY (p_orgs);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('report_export_events_deleted', n);
+  -- 0114 (ADR-018a §2.8): the orgs' receipt signatures.
+  DELETE FROM public.receipt_signatures s WHERE s.org_id = ANY (p_orgs);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('receipt_signatures_deleted', n);
+  PERFORM set_config('levyrail.erasure', 'off', true);
+
+  -- The vault: every subject key of the orgs is destroyed (a legal hold was refused before).
+  FOREACH o IN ARRAY p_orgs LOOP
+    PERFORM set_config('app.org_id', o::text, true);
+    FOR k IN SELECT s.id FROM public.pii_subject_keys s
+              WHERE s.org_id = o AND s.wrapped_dek IS NOT NULL ORDER BY s.id LOOP
+      IF public.shred_pii_subject(k, p_by, p_reason, at) <> 'shredded' THEN
+        RAISE EXCEPTION 'erase_account: subject key % was not shredded', k USING ERRCODE = 'internal_error';
+      END IF;
+      shredded := shredded + 1;
+    END LOOP;
+  END LOOP;
+  PERFORM set_config('app.org_id', coalesce(was_org, ''), true);
+  c := c || jsonb_build_object('pii_subjects_shredded', shredded);
+
+  -- Identity.
+  UPDATE public.people p SET email = 'erased+' || p.id::text || '@erased.invalid', deleted_at = at
+    WHERE p.id = p_person;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('people', n);
+  UPDATE public.organizations g SET name = 'Erased account' WHERE g.id = ANY (p_orgs);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  c := c || jsonb_build_object('organizations', n);
+  RETURN c;
+END
+$$;
 --> statement-breakpoint
 CREATE FUNCTION verification_events_writer() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$

@@ -306,19 +306,24 @@ describePg("verifications and verification_events (0151, real Postgres)", () => 
     const [va, vb] = [await insert(a), await insert(b)];
     const da = await insert(a);
     await done(da);
+    // The erasure's own pass (erasure_apply, as erase_account runs it), then the hold row
+    // erase_account marks (triggers off: its guard is the erasure's), read by the write gate (0064).
+    const [person] = await queryRows<{ id: string }>(
+      pgx.admin,
+      sql`insert into people (id, email) values (gen_random_uuid(), ${`gone-${a.org}@example.test`}) returning id`,
+    );
+    const [counts] = await queryRows<{ c: Record<string, number> }>(
+      pgx.admin,
+      sql`select erasure_apply(${person?.id ?? ""}::uuid, array[${a.org}]::uuid[], 'op', 'asked', '{}'::jsonb) as c`,
+    );
+    expect(counts?.c["verifications_redacted"]).toBe(2);
     await pgx.admin.transaction(async (tx) => {
       await tx.execute(sql`set local session_replication_role = replica`);
-      await tx.execute(
-        sql`insert into org_content_erasures (org_id, erased_at, erasure_request_id)
-            values (${a.org}::uuid, now(), gen_random_uuid())`,
-      );
-      // The hold row the erasure marks with the marker; the write gate reads it (0064).
       await tx.execute(
         sql`insert into erasure_holds (org_id, erased) values (${a.org}::uuid, true)
             on conflict (org_id) do update set erased = true`,
       );
     });
-    await queryRows(pgx.admin, sql`select * from erasure_redact(${a.org}::uuid)`);
     expect(await row(va)).toMatchObject({
       state: "reading",
       payload: { erased: true },
