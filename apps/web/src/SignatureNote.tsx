@@ -31,7 +31,7 @@ export type SignatureVerdict =
   | {
       readonly kind: "unsigned";
       /** `other`: a reason this page does not know (an open set, spec §1.9): plain "Not signed". */
-      readonly reason: "sandbox" | "held" | "before_signing" | "not_yet" | "other";
+      readonly reason: "sandbox" | "held" | "before_signing" | "not_yet" | "host_private" | "other";
     };
 
 const UNSIGNED = {
@@ -39,15 +39,20 @@ const UNSIGNED = {
   held: "Not signed: held for review by Levyrail",
   before_signing: "Not signed: issued before receipt signing started",
   not_yet: "Not signed yet",
+  // ADR-037 §4: signed, but the signature names the shop's own address, so the page leaves it out.
+  host_private: "The signature is not shown because it names the shop's address.",
   other: "Not signed",
 } as const;
 
 /** The API's `unsigned_reason` values (spec §6.6d) and the case of ADR-018 §7 each one names. */
-const REASONS: Readonly<Record<string, "sandbox" | "held" | "before_signing" | "not_yet">> = {
+const REASONS: Readonly<
+  Record<string, "sandbox" | "held" | "before_signing" | "not_yet" | "host_private">
+> = {
   sandbox: "sandbox",
   held_for_review: "held",
   before_signing_started: "before_signing",
   not_signed_yet: "not_yet",
+  host_private: "host_private",
 };
 
 /**
