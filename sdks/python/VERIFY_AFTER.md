@@ -18,7 +18,7 @@ import os
 from levyrail.verify_after import Refusal, Tool, create_verify_after
 
 verify = create_verify_after(
-    api_key=os.environ["LEVYRAIL_API_KEY"],  # an agent key with verifications:write
+    api_key=os.environ["LEVYRAIL_API_KEY"],  # an agent key (it holds actions:write)
     tools={
         "create_notion_page": Tool(
             type="notion.create_page",  # an ADR-032 verifiable type
