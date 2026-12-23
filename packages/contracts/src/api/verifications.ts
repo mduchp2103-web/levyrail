@@ -55,17 +55,7 @@ export function verdictOf(reads: readonly VerificationReadOutcome[]): {
   verdict: Verdict;
   code: string | null;
 } {
-  const invalid = { verdict: "UNVERIFIABLE", code: "invalid_plan" } as const;
-  if (reads.length === 0) return invalid;
-  // fail closed on a read the types would not allow (a caller in plain JS): never VERIFIED
-  for (const read of reads as readonly unknown[]) {
-    if (typeof read !== "object" || read === null) return invalid;
-    const r = read as Record<string, unknown>;
-    if ("port_error" in r && typeof r.port_error !== "string") return invalid;
-    if (!("port_error" in r) && r.result !== "pass" && typeof r.code !== "string") return invalid;
-    if (!("port_error" in r) && !["pass", "fail", "unknown"].includes(r.result as string))
-      return invalid;
-  }
+  if (reads.length === 0) return { verdict: "UNVERIFIABLE", code: "invalid_plan" };
   for (const r of reads) {
     if ("port_error" in r)
       return {

@@ -1092,7 +1092,8 @@ export class MockLevyrail {
    */
   private readonly verifications = new Map<
     string,
-    { record: api.VerificationV1; ownerKey: string; due: boolean }
+    /** `handle`: the object as the caller named it, kept for a late read and for duplicates. */
+    { record: api.VerificationV1; ownerKey: string; due: boolean; handle: string }
   >();
   private readonly verificationKeys = new Map<string, { fingerprint: string; id: string }>();
 
@@ -1160,7 +1161,7 @@ export class MockLevyrail {
       decided_at: null,
     };
     const late = objectId.startsWith("slow-") || req.wait === "async";
-    this.verifications.set(id, { record, ownerKey: key, due: late });
+    this.verifications.set(id, { record, ownerKey: key, due: late, handle: objectId });
     this.verificationKeys.set(scoped, { fingerprint, id });
     if (!late) this.decideVerification(id, objectId, rule.object);
     return [late ? 202 : 201, this.verificationRead(id, false)];
@@ -1190,7 +1191,7 @@ export class MockLevyrail {
             (o) =>
               o.record.verification_id !== id &&
               o.record.verdict === "VERIFIED" &&
-              o.record.object_id === v.record.object_id &&
+              o.handle === v.handle &&
               o.record.type === v.record.type &&
               o.ownerKey === v.ownerKey,
           )
@@ -1216,8 +1217,7 @@ export class MockLevyrail {
     const v = this.verifications.get(id);
     if (v === undefined) throw new Refusal("not_found", HIDDEN);
     if (advance && v.due) {
-      const objectId = v.record.object_id ?? "found";
-      this.decideVerification(id, objectId, v.record.object_id === null ? "key" : "caller");
+      this.decideVerification(id, v.handle, v.record.object_id === null ? "key" : "caller");
     } else if (advance && v.record.signature === "pending")
       v.record = { ...v.record, signature: { kid: "lr-mock-1", jws: MOCK_JWS } };
     return v.record;

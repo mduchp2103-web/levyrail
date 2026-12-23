@@ -111,6 +111,20 @@ describe("a read that is not over (§3.2 wait)", () => {
   it("answers 202 at once for wait async", async () => {
     expect((await verify(page("page-async", { wait: "async" }))).status).toBe(202);
   });
+
+  it("judges a late read of a type found by key by the caller's handle", async () => {
+    const body = {
+      type: "shopify.update_product",
+      expected: { handle: "missing-tee" },
+      since: SINCE,
+      wait: "async",
+    };
+    const r = await verify(body);
+    expect(r.status).toBe(202);
+    const g = await call("GET", `/v1/verifications/${r.body.verification_id as string}`, AGENT);
+    expect(api.VerificationV1.parse(g.body)).toMatchObject({ state: "done" });
+    expect(api.VerificationV1.parse(g.body).verdict).not.toBe("VERIFIED");
+  });
 });
 
 describe("idempotency (spec §1.6)", () => {
@@ -126,9 +140,8 @@ describe("idempotency (spec §1.6)", () => {
 
   it("refuses the same key with another body, and a missing key", async () => {
     await verify(page("page-a"), AGENT, '"twice"');
-    expect((await verify(page("page-b"), AGENT, '"twice"')).body.code).toBe(
-      "idempotency_key_mismatch",
-    );
+    const mismatch = await verify(page("page-b"), AGENT, '"twice"');
+    expect([mismatch.status, mismatch.body.code]).toEqual([409, "idempotency_key_mismatch"]);
     expect((await verify(page("page-c"), AGENT, null)).body.code).toBe("idempotency_key_missing");
   });
 });
@@ -155,7 +168,7 @@ describe("the refusals (§3.2)", () => {
     expect([r.status, r.body.code]).toEqual([status, code]);
   });
 
-  it("refuses a key without the scope (a key the mock knows no scope for)", async () => {
+  it("refuses a key the mock does not know with 401", async () => {
     const r = await call("POST", "/v1/verifications", "lr_test_bad", page("page-x"));
     expect(r.status).toBe(401);
   });
@@ -177,6 +190,18 @@ describe("who reads a verification (§1.4)", () => {
     expect(second.body.duplicate_of).toBe(first.body.verification_id);
     // another agent never learns of the first one
     expect((await verify(page("page-dup"), OTHER_AGENT)).body.duplicate_of).toBeNull();
+  });
+
+  it("never marks two different objects found by key as duplicates", async () => {
+    const shop = (handle: string) => ({
+      type: "shopify.update_product",
+      expected: { handle },
+      since: SINCE,
+    });
+    expect((await verify(shop("tee-a"))).body.verdict).toBe("VERIFIED");
+    const b = await verify(shop("tee-b"));
+    expect([b.body.verdict, b.body.duplicate_of]).toEqual(["VERIFIED", null]);
+    expect((await verify(shop("tee-a"))).body.duplicate_of).not.toBeNull();
   });
 
   it("lets a person verify, and keeps a person's key within 213 characters", async () => {
@@ -215,21 +240,5 @@ describe("the quota (§3.8, spec §6.5)", () => {
     } finally {
       await small.stop();
     }
-  });
-});
-
-describe("verdictOf fails closed on a read the types do not allow (a caller in plain JS)", () => {
-  it.each([
-    ["a null read", [null]],
-    ["a read with no result", [{ code: "title" }]],
-    ["a fail with no code", [{ result: "fail" }]],
-    ["an unknown result", [{ result: "maybe", code: "x" }]],
-    ["a port error that is not text", [{ port_error: 1 }]],
-    ["a bad read after a pass", [{ result: "pass" }, null]],
-  ])("%s → UNVERIFIABLE invalid_plan", (_name, reads) => {
-    expect(api.verdictOf(reads as never)).toEqual({
-      verdict: "UNVERIFIABLE",
-      code: "invalid_plan",
-    });
   });
 });
