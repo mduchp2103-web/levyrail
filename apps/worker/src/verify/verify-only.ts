@@ -37,6 +37,10 @@ const NOT_FOUND = new Set(["item_not_found", "page_not_found", "reported_not_in_
 const PENDING = new Set(["pending", "not_published"]);
 /** The stored code's form (0151): anything else is stored as `malformed`. */
 const CODE = /^[a-z][a-z0-9_]{0,63}$/;
+/** The stored object key's form (0154): printable ASCII, at most 512 bytes; else none is stored. */
+const OBJECT_KEY = /^[!-~]{1,512}$/;
+/** The age check: its `failed` is the code wherever it comes from (0154 pairs the two). */
+const AGE = "object_older_than_token";
 
 /** What `verifications.payload` holds: `prepare`'s `payload_schema` and `payload` (§3.4, §3.5). */
 export interface StoredVerificationPayload {
@@ -51,6 +55,11 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 export function storedPayload(v: unknown): StoredVerificationPayload | null {
   if (!isObject(v) || typeof v.payload_schema !== "string" || !isObject(v.payload)) return null;
   return { payload_schema: v.payload_schema, payload: v.payload };
+}
+
+/** The duplicate key of §3.4, the evidence's `object_id`, or null when it is not of the stored form. */
+export function objectKeyOf(objectId: unknown): string | null {
+  return typeof objectId === "string" && OBJECT_KEY.test(objectId) ? objectId : null;
 }
 
 /** One planned read as judged, with what the verdict needs. */
@@ -79,7 +88,7 @@ export function verdictOf(
     const c = code(first.portError);
     return c === "provider_unavailable"
       ? { verdict: "PENDING", code: c, failed: null }
-      : { verdict: "UNVERIFIABLE", code: c, failed: null };
+      : { verdict: "UNVERIFIABLE", code: c, failed: c === AGE ? c : null };
   }
   const e = first.judged.evidence;
   if (first.judged.result === "fail") {
@@ -87,12 +96,12 @@ export function verdictOf(
     if (MISMATCH.has(c)) return { verdict: "MISMATCH", code: c, failed: c };
     // `object_older_than_token` (§3.3, the age check): the object exists, but this call cannot
     // show it was made after `since`; any other failure is not in the table either.
-    return { verdict: "UNVERIFIABLE", code: c, failed: c === "object_older_than_token" ? c : null };
+    return { verdict: "UNVERIFIABLE", code: c, failed: c === AGE ? c : null };
   }
   const c = code(e.error);
   if (NOT_FOUND.has(c)) return { verdict: "NOT_FOUND", code: c, failed: null };
   if (PENDING.has(c)) return { verdict: "PENDING", code: c, failed: null };
-  return { verdict: "UNVERIFIABLE", code: c, failed: null };
+  return { verdict: "UNVERIFIABLE", code: c, failed: c === AGE ? c : null };
 }
 
 export interface VerifyOnlyDeps {
@@ -140,18 +149,25 @@ export async function runVerificationJob(
     plan = [];
   }
   const reads = plan.filter((p) => p.check === CONNECTOR_CHECK);
-  // Only connector reads are made for a verification; a plan with none, or with another kind of
-  // check, is not one this call can decide.
-  if (reads.length === 0 || reads.length !== plan.length)
+  // Exactly one connector read is made for a verification (one check per job, 0152): a plan with
+  // none, more than one, or another kind of check is not one this call can decide.
+  if (reads.length !== 1 || plan.length !== 1)
     return decided({ verdict: "UNVERIFIABLE", code: "invalid_plan", failed: null });
 
   const port = deps.port(job.orgId) as (r: ConnectorReadRequest) => Promise<ConnectorRead<unknown>>;
   const judged: Judged[] = [];
   for (const p of reads) {
     const req = connectorRequestFor(p.params, { verification_id: job.verificationId });
-    const read: ConnectorRead<unknown> =
-      req === null ? { result: "unavailable", code: "read_failed" } : await port(req);
-    const j = judgeConnectorRead(p.params, read);
+    let read: ConnectorRead<unknown>;
+    let j: ConnectorCheckRead;
+    try {
+      read = req === null ? { result: "unavailable", code: "read_failed" } : await port(req);
+      j = judgeConnectorRead(p.params, read);
+    } catch {
+      // A port or judge that throws is recorded now, never retried by lost leases; nothing from the
+      // exception is stored (it could hold a header).
+      return decided({ verdict: "UNVERIFIABLE", code: "read_failed", failed: null });
+    }
     const at = now();
     const c = j.result === "pass" ? null : code(j.result === "fail" ? j.evidence.failed : j.evidence.error); // prettier-ignore
     judged.push({
@@ -182,6 +198,6 @@ export async function runVerificationJob(
   const objectId = judged[0]?.judged.evidence.object_id;
   return decided(verdict, checks, {
     matchedBy,
-    objectKey: typeof objectId === "string" && objectId !== "" ? objectId : null,
+    objectKey: objectKeyOf(objectId),
   });
 }

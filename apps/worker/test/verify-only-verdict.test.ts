@@ -1,7 +1,7 @@
 // ADR-032 §3.3: the closed table from a judge's result and code to a verification's verdict, and
 // the stored payload's one form (§3.4, §3.5). Pure; no tenant data.
 import { describe, expect, it } from "vitest";
-import { storedPayload, verdictOf } from "../src/verify/verify-only.js";
+import { objectKeyOf, storedPayload, verdictOf } from "../src/verify/verify-only.js";
 
 const read = (
   result: "pass" | "fail" | "unknown",
@@ -74,6 +74,15 @@ describe("verdictOf (ADR-032 §3.3)", () => {
       expect(verdictOf([read("unknown", {}, p)]).code).toBe(p);
     for (const bad of [undefined, "", "Upper", "a-b", "x".repeat(65)])
       expect(verdictOf([read("unknown", bad === undefined ? {} : { error: bad })]).code).toBe("malformed"); // prettier-ignore
+  });
+});
+
+describe("objectKeyOf (§3.4, 0154)", () => {
+  it("is the evidence's object_id when it fits the stored key, else null", () => {
+    for (const ok of ["7f1c@2027-01-15T08:00:00.000Z", "x", "a".repeat(512)])
+      expect(objectKeyOf(ok)).toBe(ok);
+    for (const bad of [null, undefined, 7, "", "a b", "pagé", "a".repeat(513), "x\n"])
+      expect([bad, objectKeyOf(bad)]).toEqual([bad, null]);
   });
 });
 

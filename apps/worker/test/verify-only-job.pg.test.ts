@@ -289,4 +289,38 @@ describePg("verify-only job: read, judge, record (real Postgres, fake port)", ()
     for (const [o, v] of [[a, va], [b, vb], [b, vb2]] as const)
       expect(await read(o, v)).toMatchObject({ state: "done", verdict: "UNVERIFIABLE", code: "invalid_plan", failed: null, checks: [] }); // prettier-ignore
   });
+  it("a plan of two reads is invalid_plan, never a crash on the one-check rule; no read", async () => {
+    const [a, b] = await w.pair();
+    const two: Adapter = {
+      ...notionUpdatePageAdapter,
+      verification_plan: (snap) => [
+        ...notionUpdatePageAdapter.verification_plan(snap),
+        ...notionUpdatePageAdapter.verification_plan(snap),
+      ],
+    };
+    const va = await start(a);
+    const vb = await start(b, { payload: notionPrepared(PAGE.b) });
+    for (const job of await claim(va, vb))
+      expect((await runVerificationJob({ ...deps(), registry: createRegistry([two]) }, job)).outcome).toBe("done"); // prettier-ignore
+    expect(seen).toEqual([]);
+    for (const [o, v] of [[a, va], [b, vb]] as const)
+      expect(await read(o, v)).toMatchObject({ state: "done", verdict: "UNVERIFIABLE", code: "invalid_plan", checks: [] }); // prettier-ignore
+  });
+
+  it("a port that throws is recorded at once as UNVERIFIABLE read_failed, with nothing of the error", async () => {
+    const [a, b] = await w.pair();
+    const va = await start(a);
+    const vb = await start(b, { payload: notionPrepared(PAGE.b) });
+    const throwing = () => () => Promise.reject(new Error("Authorization: Bearer SECRET_IN_ERROR"));
+    for (const job of await claim(va, vb))
+      expect((await runVerificationJob({ ...deps(), port: throwing }, job)).outcome).toBe("done"); // prettier-ignore
+    for (const [o, v] of [
+      [a, va],
+      [b, vb],
+    ] as const) {
+      const r = await read(o, v);
+      expect(r).toMatchObject({ state: "done", verdict: "UNVERIFIABLE", code: "read_failed", failed: null, checks: [] }); // prettier-ignore
+      expect(JSON.stringify(r)).not.toContain("SECRET_IN_ERROR");
+    }
+  });
 });
