@@ -275,6 +275,8 @@ describePg("verify-only reads are pinned to their account: WooCommerce, Discord,
     const other = await verification(a, "discord", acc.discord.a[1]);
     expect(await call(a, discordReq(other))).toEqual(unavailable("account_mismatch"));
     const ofA = await verification(a, "discord");
+    // A pin, but no live account of A for the guild read: no_credential, as on every provider.
+    expect(await call(a, discordReq(ofA, GUILD_B))).toEqual(unavailable("no_credential"));
     expect(await call(b, discordReq(ofA, GUILD_B))).toEqual(unavailable("read_failed"));
     expect(await call(b, discordReq(ofA))).toEqual(unavailable("read_failed"));
     nothingSent();

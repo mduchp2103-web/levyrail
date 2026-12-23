@@ -644,9 +644,9 @@ export type ConnectorReadRequest =
 export type ConnectorRead<O = StripeRefundObject> =
   | {
       readonly result: "ok";
-      /** From Levyrail's own records of this action, not from the provider. */
+      /** From Levyrail's own records of this action or verification, not from the provider. */
       readonly context: {
-        /** When the execution token was issued (RFC 3339). */
+        /** When the execution token was issued (RFC 3339); a verification's `since`. */
         readonly token_issued_at: string;
         /**
          * The object id the agent reported at `/result`, if it did. A Stripe port also reads that

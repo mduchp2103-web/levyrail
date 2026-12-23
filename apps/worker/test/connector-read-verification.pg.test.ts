@@ -15,6 +15,7 @@ import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import {
   type DelegatedTenant,
   delegatedTenant,
+  startDelegated,
 } from "../../../packages/db/test/delegated-fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
 import { connectorReadPort } from "../src/verify/connector-read.js";
@@ -173,9 +174,28 @@ describePg("connector_read port for a verification (real Postgres, fake provider
         result: "unavailable",
         code: "read_failed",
       });
-    // A request naming no subject at all is no read either.
-    expect(await call(a, stripeReq({}))).toEqual({ result: "unavailable", code: "read_failed" });
+    // A request naming no subject, both subjects, or a malformed id is no read either.
+    const s = await startDelegated(pgx.app, a, a.keys[0]);
+    for (const subject of [
+      {},
+      { verification_id: va, action_id: s.action },
+      { verification_id: "not-a-uuid" },
+    ])
+      expect(await call(a, stripeReq(subject))).toEqual({
+        result: "unavailable",
+        code: "read_failed",
+      });
     expect(site.seen).toEqual([]);
+  });
+
+  it("an action's read in the same port is unchanged: the org's account, the token's time", async () => {
+    site.routes.set(LIST, EMPTY);
+    const s = await startDelegated(pgx.app, a, a.keys[0]);
+    expect(await call(a, stripeReq({ action_id: s.action }))).toMatchObject({
+      result: "ok",
+      context: { reported_object_id: null },
+    });
+    expect(site.seen.map((x) => x.headers.authorization)).toEqual([`Bearer ${SECRET.a}`]);
   });
 
   it("a verification with no account is no_credential, though the org has one; nothing is sent", async () => {

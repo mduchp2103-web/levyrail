@@ -115,7 +115,7 @@ async function read(
     ...(await facts(tx, orgId, "woocommerce", req)),
     secret: await connectorSecretFor(tx, "woocommerce", store),
   }));
-  // No token: the action is not one of this org that an agent was allowed to run.
+  // No token: the action (or verification) is not one of this org that may be read.
   if (found.token === undefined) throw new Unavailable("read_failed");
   const account = found.secret;
   // No live account for this store in this org: nothing is sent (spec §1).

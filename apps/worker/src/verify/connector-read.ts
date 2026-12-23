@@ -190,6 +190,9 @@ export async function readFacts(
   provider: string,
   subject: ReadSubject,
 ): Promise<ReadFacts> {
+  // Exactly one subject (ADR-032 §3.4): a request naming both is no read, as one naming neither.
+  if (typeof subject.verification_id === "string" && typeof subject.action_id === "string")
+    return { token: undefined, reported: null };
   if (typeof subject.verification_id === "string") {
     const [v] = await tx
       .select({
@@ -218,7 +221,8 @@ export async function readFacts(
  */
 function checkPin(facts: ReadFacts, accountId: string | null): void {
   if (facts.pin === undefined) return;
-  if (facts.pin === null) throw new Unavailable("no_credential");
+  // No account pinned, or no live one found (revoked, not reconnected): one code for every provider.
+  if (facts.pin === null || accountId === null) throw new Unavailable("no_credential");
   if (accountId !== facts.pin) throw new Unavailable("account_mismatch");
 }
 
@@ -260,7 +264,7 @@ async function readDiscord(
     ...(await readFacts(tx, orgId, "discord", req)),
     account: await connectorAccountFor(tx, orgId, "discord", req.params.guild_id),
   }));
-  // No token: the action is not one of this org that an agent was allowed to run.
+  // No token: the action (or verification) is not one of this org that may be read.
   if (found.token === undefined) throw new Unavailable("read_failed");
   checkPin(found, found.account?.id ?? null);
   if (deps.discord === undefined || deps.discord === null) throw new Unavailable("no_credential");
@@ -306,7 +310,7 @@ async function readTeams(
       boundAccount: bound?.account ?? null,
     };
   });
-  // No token: the action is not one of this org that an agent was allowed to run.
+  // No token: the action (or verification) is not one of this org that may be read.
   if (found.token === undefined) throw new Unavailable("read_failed");
   checkPin(found, found.boundAccount);
   if (deps.teams === undefined || deps.teams === null) throw new Unavailable("no_credential");
@@ -346,7 +350,7 @@ async function read(
     ...(await readFacts(tx, orgId, provider, req)),
     secret: await connectorSecretFor(tx, provider, site),
   }));
-  // No token: the action is not one of this org that an agent was allowed to run.
+  // No token: the action (or verification) is not one of this org that may be read.
   if (found.token === undefined) throw new Unavailable("read_failed");
   const account = found.secret;
   if (account === null || deps.key === null || account.orgId !== orgId)
