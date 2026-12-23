@@ -155,7 +155,7 @@ check that WooCommerce is active) and that the store is not one of Levyrail's ow
 address. The browser then opens the store's own page **Approve this application** _(not seen)_, which
 names the application "Levyrail", the access "Read" and the user it creates the key for. The person
 presses **Approve**. WooCommerce's server then posts the key to Levyrail's callback, and the browser
-comes back to the connectors page (`/connectors?connected=woocommerce` or `/connectors?error=<code>`),
+comes back to the connections page (`/connections?connected=woocommerce` or `/connections?error=<code>`),
 which shows the store as connected or one sentence for what went wrong. Only a person who is an **owner or admin** of the org can start; the key is the person's
 approval, never a pasted value.
 

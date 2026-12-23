@@ -4,7 +4,7 @@
 // a key is refused by kind, and the request writes nothing.
 import { randomUUID } from "node:crypto";
 import { OnboardingResponse } from "@levyrail/contracts/api";
-import { type ApiKeyScope, createApiKey, revokeApiKey } from "@levyrail/db";
+import { type ApiKeyScope, createApiKey, revokeApiKey, withOrg } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -82,7 +82,7 @@ describePg("onboarding route (api-spec §4.17, real Postgres)", () => {
     const a = await delegatedTenant(pgx, `OnA${k}`, 1_000_000n);
     const b = await delegatedTenant(pgx, `OnB${k}`, 1_000_000n);
     // B has no live agent key at all: its steps must not turn true from A's keys.
-    for (const id of b.keys) await revokeApiKey(pgx.admin, id);
+    for (const id of b.keys) await withOrg(pgx.admin, b.org, (tx) => revokeApiKey(tx, id));
     return { a, b, ca: await signIn(a), cb: await signIn(b) };
   };
 
@@ -100,7 +100,7 @@ describePg("onboarding route (api-spec §4.17, real Postgres)", () => {
     });
     expect(sb.agent_key).toBe(false);
     // A step goes back to false when the thing it names goes away; the other org does not move.
-    for (const id of a.keys) await revokeApiKey(pgx.admin, id);
+    for (const id of a.keys) await withOrg(pgx.admin, a.org, (tx) => revokeApiKey(tx, id));
     expect((await read(ca)).agent_key).toBe(false);
     expect(await read(cb)).toEqual(sb);
   });

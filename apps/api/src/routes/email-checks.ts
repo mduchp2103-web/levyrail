@@ -25,7 +25,7 @@ const MAX_BODY = 1024;
 /** Valid 24 hours (§4.15). */
 const CHECK_TTL_SECONDS = 86_400;
 /** The dashboard page that shows the confirm button; the token follows in the fragment. */
-export const EMAIL_CHECK_PAGE = "/settings/notifications/email#token=";
+export const EMAIL_CHECK_PAGE = "/settings/approval-channels/email#token=";
 
 export interface EmailCheckRouteDeps {
   readonly emailSender: EmailSender;

@@ -17,7 +17,7 @@ afterEach(() => {
   setLeaveCheck(null);
 });
 beforeEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
 });
 
 const session = (org: string) => ({
@@ -78,24 +78,24 @@ describe.each(["a", "b"])("the shell (workspace %s)", (org) => {
   it("a section's click moves in the app and asks the page's leave check", async () => {
     render(<App client={client(session(org))} humanCheck={noHumanCheck} />);
     await screen.findByRole("button", { name: "Sign out" });
-    const policy = within(screen.getByRole("navigation")).getByRole("link", { name: "Policy" });
+    const policy = within(screen.getByRole("navigation")).getByRole("link", { name: "Policies" });
     setLeaveCheck(() => false);
     fireEvent.click(policy);
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe("/approvals");
     setLeaveCheck(() => true);
     fireEvent.click(policy);
-    expect(window.location.pathname).toBe("/policy");
+    expect(window.location.pathname).toBe("/policies");
   });
 });
 
 describe("go()", () => {
   it("moves only when the leave check allows it", () => {
     setLeaveCheck(() => false);
-    go("/keys");
-    expect(window.location.pathname).toBe("/");
+    go("/settings/api-keys");
+    expect(window.location.pathname).toBe("/approvals");
     setLeaveCheck(null);
-    go("/keys");
-    expect(window.location.pathname).toBe("/keys");
+    go("/settings/api-keys");
+    expect(window.location.pathname).toBe("/settings/api-keys");
   });
 });
 

@@ -27,7 +27,7 @@ import {
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
 
-export const NOTIFICATIONS_PATH = "/settings/notifications";
+export const NOTIFICATIONS_PATH = "/settings/approval-channels";
 
 type Load = "loading" | "ready" | "failed";
 interface Draft {
@@ -56,7 +56,7 @@ const CHANNEL = { telegram: "Telegram chat", slack: "Slack channel", email: "E-m
 const UNKNOWN_SAVE = "No clear answer arrived, so the settings may or may not be saved.";
 
 /**
- * `/settings/notifications` (F2 spec §5, api-spec §4.15): whether approval requests go to chat,
+ * `/settings/approval-channels`, once `/settings/notifications` (F2 spec §5, api-spec §4.15): whether approval requests go to chat,
  * their limit, and where alerts go. The settings are edited here and sent whole with one PUT; a
  * save whose answer is lost is not sent again: the page reloads what the server has. The org and
  * the person come from the session (hard rule 2); amounts are micro-unit strings (hard rule 1).

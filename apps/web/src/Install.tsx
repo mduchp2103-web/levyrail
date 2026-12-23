@@ -3,6 +3,7 @@ import { isDefiniteRefusal } from "./api.js";
 import { installPrompt } from "./install-prompt.js";
 import type { AccountApi } from "./planned-account.js";
 import { Link } from "./router.js";
+import { API_KEYS_PATH } from "./routes.js";
 
 type Api = Pick<AccountApi, "createApiKey">;
 type State =
@@ -112,7 +113,8 @@ export function Install({
               also exists in the agent's chat history, in your clipboard history and at the model
               provider:{" "}
               <strong>
-                revoke it on the <Link to="/keys">API keys</Link> page when you are done trying
+                revoke it on the <Link to={API_KEYS_PATH}>API keys</Link> page when you are done
+                trying
               </strong>
               .
             </li>
