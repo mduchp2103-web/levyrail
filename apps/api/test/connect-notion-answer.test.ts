@@ -37,7 +37,8 @@ const documented = (refresh: string | null): Record<string, unknown> => ({
 
 const answering =
   (body: unknown): FetchLike =>
-  async () => ({ status: 200, text: async () => JSON.stringify(body) });
+  () =>
+    Promise.resolve({ status: 200, text: () => Promise.resolve(JSON.stringify(body)) });
 
 const exchange = (provider: "notion" | "shopify", body: unknown) =>
   exchangeConnectCode(
@@ -61,7 +62,8 @@ describe("the connect exchange against the documented answers (ADR-011 §2.5)", 
   });
 
   it("Notion: an answer with no `refresh_token` at all still works (older apps)", async () => {
-    const { refresh_token: _drop, ...without } = documented(null);
+    const without = documented(null);
+    delete without.refresh_token;
     await expect(exchange("notion", without)).resolves.toBe(TOKEN);
   });
 
@@ -80,7 +82,8 @@ describe("the connect exchange against the documented answers (ADR-011 §2.5)", 
   });
 
   it("Notion: no access token, a token of the wrong shape, and an answer that is not an object", async () => {
-    const { access_token: _a, ...none } = documented(REFRESH);
+    const none = documented(REFRESH);
+    delete none.access_token;
     await expect(exchange("notion", none)).rejects.toMatchObject({ reason: "no_access_token" });
     await expect(
       exchange("notion", { ...documented(REFRESH), access_token: "has a space" }),
