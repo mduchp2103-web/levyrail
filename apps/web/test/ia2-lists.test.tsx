@@ -83,6 +83,8 @@ describe("the stretched row link", () => {
     );
   });
   it("keeps a visible focus ring on the whole row", () => {
-    expect(css).toMatch(/tr:has\(a\[data-row-link\]:focus-visible\) \{[^}]*outline:/);
+    expect(css).toMatch(
+      /tr:has\(a\[data-row-link\]:focus-visible\) \{[^}]*outline: 2px solid var\(--lr-color-focus\);/,
+    );
   });
 });
