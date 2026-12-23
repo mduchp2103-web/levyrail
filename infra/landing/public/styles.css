@@ -244,7 +244,7 @@ h3 {
   font-weight: 600;
   letter-spacing: -0.015em;
   margin: 18px 0 0;
-  color: var(--accent);
+  color: var(--muted);
 }
 .lead {
   font-size: 19px;
@@ -1040,31 +1040,13 @@ pre code {
   background: var(--muted);
 }
 @media (prefers-reduced-motion: no-preference) {
-  /* The hero's receipt builds once on load, row by row (opacity and transform only; every row
-     holds its room from the first paint), then the check turns CHECKING into VERIFIED. */
-  .hero .receipt :is(dt, dd) {
-    animation: hero-row var(--lr-duration-slower, 560ms) var(--lr-ease-enter, ease-out) both;
-  }
-  .hero .receipt :is(dt, dd):nth-of-type(1) {
-    animation-delay: 150ms;
-  }
-  .hero .receipt :is(dt, dd):nth-of-type(2) {
-    animation-delay: 450ms;
-  }
-  .hero .receipt :is(dt, dd):nth-of-type(3) {
-    animation-delay: 750ms;
-  }
-  .hero .receipt :is(dt, dd):nth-of-type(4) {
-    animation-delay: 1050ms;
-  }
-  .hero .receipt :is(dt, dd):nth-of-type(5) {
-    animation-delay: 1350ms;
-  }
+  /* The hero's receipt is complete from the first paint; only the stamp changes, CHECKING to
+     VERIFIED. */
   .hero-stamp > .b-wait {
-    animation: hero-wait 240ms ease-in 1950ms both;
+    animation: hero-wait 240ms ease-in 900ms both;
   }
   .hero-stamp > .b-ok {
-    animation: hero-verified 420ms var(--lr-ease-enter, ease-out) 2050ms both;
+    animation: hero-verified 420ms var(--lr-ease-enter, ease-out) 1000ms both;
   }
   .fn1 {
     animation: lit1 10s 1 both;
@@ -1270,12 +1252,6 @@ pre code {
   }
 }
 /* The hero receipt's steps (used only under prefers-reduced-motion: no-preference). */
-@keyframes hero-row {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
 @keyframes hero-wait {
   from {
     opacity: 1;
@@ -1557,5 +1533,130 @@ pre code {
   }
   .strip-item {
     white-space: normal;
+  }
+}
+
+/* Hero: the section links under the buttons, and the anchoring line. */
+.hero-links {
+  list-style: none;
+  padding: 0;
+  margin: 20px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  font-size: 15px;
+}
+.hero-links li:not(:last-child)::after {
+  content: "\00b7";
+  margin-left: 6px;
+  color: var(--muted);
+}
+.hero-links a {
+  display: inline-block;
+  padding: 6px 0;
+  color: var(--ink);
+}
+.hero-proof {
+  margin: 8px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* Phone menu: /menu.js shows the button and opens the five section links as a panel under the
+   header. Without the script the button stays hidden and the footer carries every link. */
+.menu-btn {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font: 600 14px/1 var(--sans);
+  cursor: pointer;
+}
+.menu-icon,
+.menu-icon::before,
+.menu-icon::after {
+  display: block;
+  width: 16px;
+  height: 2px;
+  background: currentColor;
+  border-radius: 1px;
+}
+.menu-icon {
+  position: relative;
+}
+.menu-icon::before,
+.menu-icon::after {
+  content: "";
+  position: absolute;
+  left: 0;
+}
+.menu-icon::before {
+  top: -5px;
+}
+.menu-icon::after {
+  top: 5px;
+}
+.menu-btn[aria-expanded="true"] .menu-icon {
+  background: transparent;
+}
+.menu-btn[aria-expanded="true"] .menu-icon::before {
+  top: 0;
+  transform: rotate(45deg);
+}
+.menu-btn[aria-expanded="true"] .menu-icon::after {
+  top: 0;
+  transform: rotate(-45deg);
+}
+@media (max-width: 1000px) {
+  .menu-btn:not([hidden]) {
+    display: inline-flex;
+  }
+  .top.menu-open .nav {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    margin: 0;
+    padding: 8px 24px 16px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    font-size: 18px;
+  }
+  .top.menu-open .nav a {
+    display: block;
+    padding: 12px 0;
+    color: var(--ink);
+  }
+}
+@media (max-width: 640px) {
+  .hero {
+    padding: 28px 0 56px;
+  }
+  .hero .eyebrow {
+    margin-bottom: 12px;
+  }
+  .hero .actions {
+    margin-top: 22px;
+  }
+  .hero .sub {
+    font-size: 20px;
+  }
+}
+@media (max-width: 440px) {
+  .menu-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
