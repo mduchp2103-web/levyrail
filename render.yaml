@@ -138,6 +138,14 @@ services:
       # no webhook. docs/runbook/pii-key.md.
       - key: LEVYRAIL_PII_KEK
         sync: false
+      # The key under which a verification's `expected` is hashed (ADR-032 §3.5): 64 lower-case hex digits
+      # (`openssl rand -hex 32`), a SECRET, typed by hand, on levyrail-api ONLY and different from
+      # LEVYRAIL_PII_KEK (start-up refuses a value equal to it, or in any other form). The worker never reads
+      # it. Unset: start-up is fine, and POST /v1/verifications answers 503 and stores nothing. Rotation or
+      # loss changes only whether a repeat of the same `expected` hashes the same; stored values and signed
+      # receipts stay as they are.
+      - key: LEVYRAIL_VERIFY_HASH_KEY
+        sync: false
       # The public origin of this API, https, no path or trailing slash (ADR-018a §2.1): the issuer of the
       # signed receipts. Not a secret, but it differs between staging and production, so it is typed by hand.
       # The SAME value on levyrail-worker. Unset: receipts carry no signing fields and the keys file answers 503.

@@ -45,6 +45,7 @@ import { slackClientFromEnv, slackInstallOffNotice } from "./routes/slack-instal
 import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
 import { slackOtherSecretsOf, slackSigningSecretOf } from "./routes/slack-webhook.js";
 import { StartupError, checkApiStartup } from "./startup.js";
+import { verifyHashKeyFromEnv } from "./verification-ports.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -478,6 +479,9 @@ async function startApi(
   // The sign-in pool as a Db, shared by the sign-in routes and the client routes (switch, add).
   const authDb = authPool === null ? null : (drizzle(authPool, { schema }) as unknown as Db);
   const webhooks = webhookDeps(db, env);
+  // ADR-032 §3.5: a set but unusable key refuses start-up; unset, nothing hashes `expected` and the
+  // verify-only route (a later PR) answers 503.
+  const verifyHashKey = verifyHashKeyFromEnv(env);
   const app = createApp({
     db,
     apiKey: apiKeyOptions(runtimeEnv, config.apiKeyPepper),
@@ -490,6 +494,7 @@ async function startApi(
     ...(config.receiptIssuer === null ? {} : { receiptIssuer: config.receiptIssuer }),
     ...(anchorAddresses === undefined ? {} : { anchorAddresses }),
     logger,
+    ...(verifyHashKey === undefined ? {} : { verifyHashKey }),
     rateLimit: {
       ipHashKey: auth.ipHashKey,
       trustedProxyHops: auth.trustedProxyHops,
