@@ -8,7 +8,7 @@
 // that is registered for the API's issuer; docs/runbook/receipt-signing-keys.md). Without them the
 // file is skipped.
 import { spawnSync } from "node:child_process";
-import { createPublicKey, verify } from "node:crypto";
+import { createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -39,18 +39,46 @@ interface KeyList {
   keys: { kid: string; kty: string; crv: string; x: string; status: string }[];
 }
 
+/** The fields of the served receipt that the signature covers. */
+interface Served {
+  action_id?: string;
+  type?: string;
+  evidence_level?: string;
+  snapshot?: { hash?: string };
+  execution?: { status?: string; closed_at?: string };
+  verification?: {
+    status?: string;
+    results?: { check: string; result: string; checked_at: string }[];
+  };
+}
+
 const b64u = (s: string) => Buffer.from(s, "base64url");
 const flip = (s: string, at: number) => {
   const c = s[at] ?? "A";
   return s.slice(0, at) + (c === "A" ? "B" : "A") + s.slice(at + 1);
 };
 
-/** Checks a compact JWS against a published key: EdDSA, the signing input as it was received. */
+/** The signature with the highest receipt version: never "the first one", whatever the order. */
+const newest = (r: ReceiptJson | undefined) =>
+  [...(r?.signatures ?? [])].sort((x, y) => y.receipt_version - x.receipt_version)[0];
+
+/**
+ * Checks a compact JWS against a published key: the protected header is exactly
+ * {alg: EdDSA, kid, typ: levyrail-receipt+jws} (api-spec §6.6d; no jku, crit or b64), and the
+ * signature covers the signing input as it was received.
+ */
 function checkJws(jws: string, key: KeyList["keys"][number]): boolean {
   const [h, p, s] = jws.split(".");
   if (h === undefined || p === undefined || s === undefined) return false;
-  const header = JSON.parse(b64u(h).toString("utf8")) as { alg?: string; kid?: string };
-  if (header.alg !== "EdDSA" || header.kid !== key.kid) return false;
+  let header: Record<string, unknown>;
+  try {
+    header = JSON.parse(b64u(h).toString("utf8")) as Record<string, unknown>;
+  } catch {
+    return false;
+  }
+  if (Object.keys(header).sort().join(",") !== "alg,kid,typ") return false;
+  if (header["alg"] !== "EdDSA" || header["kid"] !== key.kid) return false;
+  if (header["typ"] !== "levyrail-receipt+jws") return false;
   const pub = createPublicKey({ key: { kty: key.kty, crv: key.crv, x: key.x }, format: "jwk" });
   return verify(null, Buffer.from(`${h}.${p}`), pub, b64u(s));
 }
@@ -96,14 +124,14 @@ describeSigned("a VERIFIED action's signed receipt, checked offline", () => {
     state.receipt = got.body;
     state.raw = got.raw;
     expect(got.body.unsigned_reason ?? null).toBeNull();
-    expect(got.body.signatures?.[0]?.receipt_version).toBeGreaterThanOrEqual(1);
+    expect(newest(got.body)?.receipt_version).toBeGreaterThanOrEqual(1);
   });
 
   it("the key list names the kid as active, for the issuer, with one Ed25519 key per entry", async () => {
     const list = await stack().request("/.well-known/levyrail-receipt-keys.json");
     expect(list.status).toBe(200);
     state.keys = json(list) as KeyList;
-    const kid = state.receipt?.signatures?.[0]?.kid;
+    const kid = newest(state.receipt)?.kid;
     const key = state.keys.keys.find((k) => k.kid === kid);
     expect(key, `kid ${String(kid)} is published`).toBeDefined();
     expect(key?.status).toBe("active");
@@ -115,7 +143,7 @@ describeSigned("a VERIFIED action's signed receipt, checked offline", () => {
   });
 
   it("the signature verifies against the published key, and its payload is this action's receipt", () => {
-    const sig = state.receipt?.signatures?.[0];
+    const sig = newest(state.receipt);
     const key = state.keys?.keys.find((k) => k.kid === sig?.kid);
     if (sig === undefined || key === undefined) throw new Error("an earlier step did not run");
     expect(checkJws(sig.jws, key)).toBe(true);
@@ -140,8 +168,44 @@ describeSigned("a VERIFIED action's signed receipt, checked offline", () => {
     expect(checks.every((c) => c.result === "pass")).toBe(true);
   });
 
+  it("the newest signature covers the content the receipt shows now (spec §6.6d: unsigned_reason null is a claim, checked here)", () => {
+    const sig = newest(state.receipt);
+    const served = state.receipt as unknown as Served | undefined;
+    if (sig === undefined || served === undefined) throw new Error("an earlier step did not run");
+    // the highest version is the one the receipt's top-level label names, and no other is newer.
+    expect(
+      (state.receipt?.signatures ?? []).every((x) => x.receipt_version <= sig.receipt_version),
+    ).toBe(true);
+    const payload = JSON.parse(b64u(sig.jws.split(".")[1] ?? "").toString("utf8")) as {
+      action_id: string;
+      type: string;
+      snapshot: { hash: string };
+      execution: { status: string; closed_at: string };
+      verification: {
+        status: string;
+        evidence_level: string;
+        checks: { check: string; result: string; checked_at: string }[];
+      };
+    };
+    // every content field of the signed payload equals what the served receipt says now.
+    expect(payload.action_id).toBe(served.action_id);
+    expect(payload.type).toBe(served.type);
+    expect(payload.snapshot.hash).toBe(served.snapshot?.hash);
+    expect(payload.execution.status).toBe(served.execution?.status);
+    expect(payload.execution.closed_at).toBe(served.execution?.closed_at);
+    expect(payload.verification.status).toBe(served.verification?.status);
+    expect(payload.verification.evidence_level).toBe(served.evidence_level);
+    expect(payload.verification.checks).toEqual(
+      (served.verification?.results ?? []).map((r) => ({
+        check: r.check,
+        result: r.result,
+        checked_at: r.checked_at,
+      })),
+    );
+  });
+
   it("any changed byte of the header, the payload or the signature makes it fail", () => {
-    const sig = state.receipt?.signatures?.[0];
+    const sig = newest(state.receipt);
     const key = state.keys?.keys.find((k) => k.kid === sig?.kid);
     if (sig === undefined || key === undefined) throw new Error("an earlier step did not run");
     const [h = "", p = "", s = ""] = sig.jws.split(".");
@@ -151,6 +215,19 @@ describeSigned("a VERIFIED action's signed receipt, checked offline", () => {
     for (const at of [0, 20, s.length - 2]) {
       expect(checkJws(`${h}.${p}.${flip(s, at)}`, key), `signature byte ${String(at)}`).toBe(false);
     }
+    // A flipped byte of the header: the signing input changes, or the header no longer reads.
+    for (const at of [2, Math.floor(h.length / 2), h.length - 2])
+      expect(checkJws(`${flip(h, at)}.${p}.${s}`, key), `header byte ${String(at)}`).toBe(false);
+    // A header with a member the spec does not allow, or another type, even if the signature were
+    // made over it, is not a receipt's header (here the signature no longer matches, and the exact
+    // key set and typ are what a verifier must pin besides).
+    const head = JSON.parse(b64u(h).toString("utf8")) as Record<string, unknown>;
+    for (const extra of [{ jku: "https://example.invalid/k" }, { crit: ["b64"] }, { b64: false }]) {
+      const h2 = Buffer.from(JSON.stringify({ ...head, ...extra })).toString("base64url");
+      expect(checkJws(`${h2}.${p}.${s}`, key), JSON.stringify(extra)).toBe(false);
+    }
+    const h3 = Buffer.from(JSON.stringify({ ...head, typ: "JWT" })).toString("base64url");
+    expect(checkJws(`${h3}.${p}.${s}`, key)).toBe(false);
     // A header that claims another algorithm is not accepted by a verifier that pins EdDSA.
     const none = Buffer.from(JSON.stringify({ alg: "none", kid: key.kid })).toString("base64url");
     expect(checkJws(`${none}.${p}.${s}`, key)).toBe(false);
@@ -158,7 +235,7 @@ describeSigned("a VERIFIED action's signed receipt, checked offline", () => {
   });
 
   it("the TypeScript and the Python verifier of the SDKs give the same result for this receipt and for each damaged copy", async () => {
-    const sig = state.receipt?.signatures?.[0];
+    const sig = newest(state.receipt);
     if (sig === undefined || state.keys === undefined)
       throw new Error("an earlier step did not run");
     const [h = "", p = "", sg = ""] = sig.jws.split(".");
@@ -226,6 +303,50 @@ describeSigned("a VERIFIED action's signed receipt, checked offline", () => {
         jwks: { ...state.keys, keys: [] },
       },
     ];
+    // The header is pinned by the verifier (ADR-018a): receipts signed here with a throwaway key,
+    // the real payload, and a header that is exact (the control) or has one more or one other
+    // member. Only the exact one may be valid; the others are malformed, in both languages.
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const pubJwk = publicKey.export({ format: "jwk" });
+    const ownKid = "lr-202612-deadbeef";
+    const ownKeys = {
+      issuer: state.keys.issuer,
+      keys: [
+        {
+          kid: ownKid,
+          kty: "OKP",
+          crv: "Ed25519",
+          alg: "EdDSA",
+          x: pubJwk.x ?? "",
+          status: "active",
+          not_before: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    };
+    const signedWith = (header: Record<string, unknown>): string => {
+      const sorted = Object.fromEntries(
+        Object.entries(header).sort(([a], [b]) => (a < b ? -1 : 1)),
+      );
+      const h2 = Buffer.from(JSON.stringify(sorted)).toString("base64url");
+      return `${h2}.${p}.${sign(null, Buffer.from(`${h2}.${p}`), privateKey).toString("base64url")}`;
+    };
+    const exact = { alg: "EdDSA", kid: ownKid, typ: "levyrail-receipt+jws" };
+    for (const [name, header, want] of [
+      ["an exact header, signed by a key in the list", exact, "valid"],
+      ["a header with a jku", { ...exact, jku: "https://example.invalid/k" }, "malformed"],
+      ["a header with crit", { ...exact, crit: ["b64"] }, "malformed"],
+      ["a header with b64 false", { ...exact, b64: false }, "malformed"],
+      ["a header with another typ", { ...exact, typ: "JWT" }, "malformed"],
+      ["a header with no typ", { alg: "EdDSA", kid: ownKid }, "malformed"],
+      ["a header with another alg", { ...exact, alg: "ES256" }, "malformed"],
+    ] as const)
+      cases.push({
+        name,
+        jws: signedWith(header),
+        issuer: state.keys.issuer,
+        want,
+        jwks: ownKeys,
+      });
     const ts: string[] = [];
     for (const c of cases)
       ts.push(
@@ -253,14 +374,15 @@ json.dump([verify_receipt(c["jws"], c.get("jwks", d["jwks"]), expected_issuer=c[
       else expect(ts[i], c.name).not.toBe("valid");
     });
     // a change that leaves the signature standing is never "valid" in either (rule 6: no label).
-    expect(ts.filter((r) => r === "valid")).toHaveLength(1);
+    // two are valid: the real receipt and the control signed here with an exact header.
+    expect(ts.filter((r) => r === "valid")).toHaveLength(2);
     // and a retired key is still checked but a revoked one is never shown as signed.
     expect(ts.filter((r) => r === "valid_key_retired")).toHaveLength(1);
   });
 
   it("no secret of the flow is in the receipt or in what the signature covers (rule 10)", () => {
     const a = state.a;
-    const sig = state.receipt?.signatures?.[0];
+    const sig = newest(state.receipt);
     if (a === undefined || sig === undefined || state.raw === undefined)
       throw new Error("an earlier step did not run");
     const covered = b64u(sig.jws.split(".")[1] ?? "").toString("utf8");
