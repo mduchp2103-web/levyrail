@@ -268,10 +268,10 @@ For a write the agent made with **another** tool, not proposed to Levyrail: Levy
 source and answers a verdict. The wording of each answer is fixed by
 [agent-discovery §3.1–§3.3](agent-discovery.md); this section says when the tools are there.
 
-| Tool               | Calls                                 | Input                                                                                                                                                                   | Result                                                     |
-| ------------------ | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `verify`           | `POST /v1/verifications` (spec §4.20) | `type`, `expected`, optional `object_id` and `account`, `since` (RFC 3339 UTC with three fraction digits), optional `idempotency_key`. Never a tier, a wait or a tenant | one fixed line (agent-discovery §3.1), then the API's JSON |
-| `get_verification` | `GET /v1/verifications/{id}`          | `verification_id` (a UUID)                                                                                                                                              | the same line, then the API's JSON                         |
+| Tool               | Calls                                 | Input                                                                                                                                                                   | Result                                                                                        |
+| ------------------ | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `verify`           | `POST /v1/verifications` (spec §4.20) | `type`, `expected`, optional `object_id` and `account`, `since` (RFC 3339 UTC with three fraction digits), optional `idempotency_key`. Never a tier, a wait or a tenant | one fixed line (agent-discovery §3.1), then the API's JSON (on a failure, the failure's JSON) |
+| `get_verification` | `GET /v1/verifications/{id}`          | `verification_id` (a UUID)                                                                                                                                              | the same line, then the API's JSON (on a failure, the failure's JSON)                         |
 
 Rules:
 
