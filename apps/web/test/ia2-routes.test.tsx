@@ -189,7 +189,9 @@ describe("the old e-mail link in the app (subagent review S1)", () => {
         humanCheck={() => Promise.reject(new Error("unused"))}
       />,
     );
-    await waitFor(() => { expect(window.location.pathname).toBe("/settings/approval-channels/email"); });
+    await waitFor(() => {
+      expect(window.location.pathname).toBe("/settings/approval-channels/email");
+    });
     spy.mockRestore();
     expect(window.location.href).not.toContain(TOKEN);
     expect(seen.join(" ")).not.toContain(TOKEN);
