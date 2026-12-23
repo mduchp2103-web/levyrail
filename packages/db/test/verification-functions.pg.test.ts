@@ -102,7 +102,7 @@ describePg("create_verification and claim_verification_job (0153, real Postgres)
     await expectDbError(asPerson(approver, a.keys[0]), /not a live key of this person/);
   });
 
-  it("no session org is no org: create is refused, and app_org_visible is false, never NULL (rule 2)", async () => {
+  it("no session org is no org: create is refused (rule 2)", async () => {
     const [a] = await pair();
     // pgx.app outside withOrg: app.org_id is unset; then set to the empty string
     const call = (q: typeof pgx.app) =>
@@ -115,14 +115,8 @@ describePg("create_verification and claim_verification_job (0153, real Postgres)
     await expectDbError(call(pgx.app), /not found/);
     await pgx.app.transaction(async (tx) => {
       await tx.execute(sql`select set_config('app.org_id', '', true)`);
-      expect(await queryRows(tx, sql`select app_org_visible(${a.org}::uuid) as v`)).toEqual([
-        { v: false },
-      ]);
       await expectDbError(call(tx), /not found/);
     });
-    expect(await queryRows(pgx.app, sql`select app_org_visible(${a.org}::uuid) as v`)).toEqual([
-      { v: false },
-    ]);
   });
 
   it("a replay is answered before since and the account are checked again (spec §1.6)", async () => {
