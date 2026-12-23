@@ -777,7 +777,7 @@ A reverse type (`cms.unpublish_post`, and those of ADR-020 §3.2) is accepted on
 | 404       | `not_found` (another agent's or org's action, or no such id; never `not_undoable`)                                                                                                                                                |
 | 409       | `not_undoable` (with `reason`); `undo_exists`; `target_busy` (another action on the same post is open, ADR-020 §2.1); `session_changed` (§6.3); `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked`; `policy_changed` |
 | 429       | `rate_limited`; `quota_exceeded` (an undo is an action, §6.5)                                                                                                                                                                     |
-| 422       | `sandbox_type_unsupported` (a sandbox undo of a delegated type, as its original type would be, §4.16)                                                                                                                             |
+| 422       | `sandbox_type_unsupported` (a sandbox undo of a delegated type, as its original type would be, §4.16); `budget_unavailable` (no budget in the currency of a delegated undo's zero hold)                                           |
 
 **The order of the checks:** the lookup first (`404`); then the principal (a person and a
 delegated original: `agent_must_propose`); then the original, in the order of ADR-020 §2.2
@@ -1359,6 +1359,12 @@ month that is not `YYYY-MM` is `400 validation_failed`.
   `amount_micros` (possibly `"0"`). Each row and each total is rounded up to the micro-unit on its
   own, so the rows of a month can add up to a few micros more than `cost`. The note a person typed to settle an UNKNOWN end is **not** returned (it may hold
   personal data).
+- `planned` (ADR-031 §2.2, accepted 21/12/2026): each row also has `public_id`, the action's public id (`PublicId` of
+  §6.6, `^[A-Za-z0-9_-]{21}[AQgw]$`) when the action is public at the report's snapshot, by the
+  eligibility of `GET /public/receipts/{public_id}` itself, otherwise `null`. It is read in the same
+  snapshot, so a row never carries an id the public read would answer with `404` at that moment.
+  Every person who may read the report, `viewer` included, reads it; publishing stays `admin`. The
+  report never publishes. `GET /v1/report/export` (§4.12b) does not carry it.
 
 The branding of the report (name, logo, accent, footer) is not part of this route: it is its own
 session route, with CSRF (§4.12a).

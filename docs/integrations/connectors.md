@@ -464,7 +464,8 @@ parent page or database with your read-only Notion integration, or every read is
   published in the token's own second is `unknown` (`same_second_as_token`); one published earlier
   is a `mismatch`, even with the right title. One not yet published (no publication time, or a
   scheduled one) is `unknown` (`not_published`): it may still go live. A product that is published
-  but not `active` (draft or archived) is a `mismatch` (`status`). `updated_at` never counts.
+  but not `active` (draft, archived or unlisted) is a `mismatch` (`status`).
+  `updated_at` never counts.
 
 An object that cannot be found is `unknown` (`item_not_found`), never a fail. A Shopify account
 without the scope for the type ends `unknown` (`scope_missing`). **The page or article body is not

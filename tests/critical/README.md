@@ -3,13 +3,14 @@
 Owner: C4 (docs/WORKING_AGREEMENT.md §1). Real PostgreSQL, two tenants, two sites. Runs on every
 PR through `pnpm test` (workspace package `@levyrail/critical`).
 
-| File                       | Failure                                   |
-| -------------------------- | ----------------------------------------- |
-| `double-execution.test.ts` | An action executed twice                  |
-| `tenant-leak.test.ts`      | Data leaking between tenants              |
-| `budget.test.ts`           | A budget exceeded                         |
-| `approval-bypass.test.ts`  | The approval step bypassed                |
-| `receipt-signing.test.ts`  | A false or cross-tenant receipt signature |
+| File                            | Failure                                                                       |
+| ------------------------------- | ----------------------------------------------------------------------------- |
+| `double-execution.test.ts`      | An action executed twice                                                      |
+| `tenant-leak.test.ts`           | Data leaking between tenants                                                  |
+| `budget.test.ts`                | A budget exceeded                                                             |
+| `approval-bypass.test.ts`       | The approval step bypassed                                                    |
+| `receipt-signing.test.ts`       | A false or cross-tenant receipt signature                                     |
+| `receipt-signing-wired.test.ts` | The same, through the worker's signing job, both receipts and the SDK verdict |
 
 Rules:
 
