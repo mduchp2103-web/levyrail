@@ -374,6 +374,10 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
         what: "record_verification(uuid,uuid,jsonb,timestamp with time zone)",
         privilege: "EXECUTE",
       },
+      {
+        what: "record_verification_read(uuid,uuid,jsonb,text,text,text,text,text)",
+        privilege: "EXECUTE",
+      },
       { what: "stop_failing_webhook_endpoint(uuid)", privilege: "EXECUTE" },
       { what: "store_kill_switch_events(integer)", privilege: "EXECUTE" },
       { what: "weekly_report_orgs()", privilege: "EXECUTE" },
