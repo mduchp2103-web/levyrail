@@ -37,6 +37,15 @@ const proposal = (summary: string) => ({
   expires_at: new Date(Date.now() + 3_600_000).toISOString(),
 });
 
+/** The ids the agent key lists (spec §4.8; the key sees its own agent's actions, 25 a page). */
+const listedIds = async (key: string): Promise<string[]> => {
+  const r = await stack().request("/v1/actions?limit=25", { bearer: key });
+  expect(r.status).toBe(200);
+  return (json(r) as { data: { id?: string; action_id?: string }[] }).data.map(
+    (a) => a.id ?? a.action_id ?? "",
+  );
+};
+
 const usage = async (key: string): Promise<Usage> => {
   const r = await stack().request("/v1/usage", { bearer: key });
   expect(r.status).toBe(200);
@@ -71,8 +80,9 @@ describeQuota("the daily action quota (api-spec §6.5)", () => {
         "E2E_SMALL_QUOTA needs a stack with a small limit",
       ).toBeLessThanOrEqual(8);
       expect(u.actions.remaining).toBe(u.actions.limit);
-      expect(u.day).toBe(new Date().toISOString().slice(0, 10));
       const resets = Date.parse(u.actions.resets_at);
+      // the day shown is the UTC day that ends at `resets_at` (so a run over midnight cannot flake)
+      expect(u.day).toBe(new Date(resets - 86_400_000).toISOString().slice(0, 10));
       expect(new Date(resets).toISOString().slice(11)).toBe("00:00:00.000Z");
       expect(resets).toBeGreaterThan(Date.now());
       expect(resets - Date.now()).toBeLessThanOrEqual(24 * 3_600_000 + 5_000);
@@ -152,6 +162,11 @@ describeQuota("the daily action quota (api-spec §6.5)", () => {
       body: proposal("over the limit"),
     });
     expect(again.status).toBe(429);
+    // and in the actions themselves, not only in the counter: the list holds exactly the actions
+    // that were accepted, none for the refused key.
+    const ids = await listedIds(a.key);
+    expect(ids).toHaveLength(u.limit);
+    expect(ids.slice().sort()).toEqual(created.slice().sort());
   });
 
   it("the quota is the org's, not the key's: another key of the same org is refused too", async () => {
