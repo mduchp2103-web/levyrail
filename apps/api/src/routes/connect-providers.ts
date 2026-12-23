@@ -56,6 +56,34 @@ export function connectAuthorizeUrl(
   return u.toString();
 }
 
+/**
+ * Why a connect callback failed, as a closed list for the log (never a value from the provider, the
+ * state or the code). `oauth_failed` on the page hides about a dozen causes; the log names them.
+ */
+export type ConnectFailReason =
+  | "not_configured"
+  | "bad_query"
+  | "state_mismatch"
+  | "provider_error"
+  | "no_code"
+  | "bad_hmac"
+  | "flow_not_found"
+  | "shop_mismatch"
+  | "exchange_failed"
+  | "answer_not_object"
+  | "no_access_token"
+  | "refresh_token_shape"
+  | "expiring_grant"
+  | "refresh_token_refused"
+  | "not_connected";
+
+/** An answer of the provider that is refused on purpose; `reason` is for the log only. */
+export class ConnectExchangeRefused extends OAuthError {
+  constructor(readonly reason: ConnectFailReason) {
+    super("oauth_failed");
+  }
+}
+
 export interface ConnectExchangeInput {
   readonly client: ConnectClient;
   readonly code: string;
@@ -64,8 +92,13 @@ export interface ConnectExchangeInput {
 }
 
 /**
- * The provider's grant. Only an access token that does not expire is kept (ADR-011 §2.5): an answer
- * with a refresh token or an expiry is refused here (`oauth_failed`), and nothing is stored.
+ * The provider's grant, as an access token (ADR-011 §2.5, amended 23/12/2026).
+ * - **Notion** answers with a `refresh_token` (a string, or null) in every `authorization_code` answer
+ *   (developers.notion.com, "Create a token"). It is read and **dropped**: it is neither stored nor logged,
+ *   and a later `401` on a read is "reconnect Notion". An answer with an `expires_in` is refused: the
+ *   page documents none, so an expiry we do not understand is not kept.
+ * - **Shopify**'s offline token neither expires nor refreshes: a refresh token or an expiry is refused.
+ * A refusal is `oauth_failed` on the page and a closed `reason` in the log; nothing is stored.
  */
 export async function exchangeConnectCode(
   provider: ConnectProvider,
@@ -102,13 +135,20 @@ export async function exchangeConnectCode(
       }),
     });
   }
-  if (!isRecord(answer)) throw new OAuthError("oauth_failed");
+  if (!isRecord(answer)) throw new ConnectExchangeRefused("answer_not_object");
   const token = answer.access_token;
   if (typeof token !== "string" || !/^[\x21-\x7e]{1,4096}$/.test(token))
-    throw new OAuthError("oauth_failed");
-  // An expiring grant needs the refresh of an amendment first (ADR-011 §2.5): not stored.
-  if (answer.refresh_token !== undefined || answer.expires_in !== undefined)
-    throw new OAuthError("oauth_failed");
+    throw new ConnectExchangeRefused("no_access_token");
+  // An expiry is not understood, so the grant is not kept (any provider).
+  if (answer.expires_in !== undefined) throw new ConnectExchangeRefused("expiring_grant");
+  if (provider === "notion") {
+    // The documented answer always has `refresh_token`: a string or null. It is dropped, never kept.
+    const r = answer.refresh_token;
+    if (r !== undefined && r !== null && typeof r !== "string")
+      throw new ConnectExchangeRefused("refresh_token_shape");
+  } else if (answer.refresh_token !== undefined) {
+    throw new ConnectExchangeRefused("refresh_token_refused");
+  }
   return token;
 }
 
