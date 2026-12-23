@@ -66,3 +66,10 @@ export function installPrompt(o: { endpoint: string; key: string; dashboardUrl: 
     "   Then read the receipt with get_receipt and tell me what it says.",
   ].join("\n");
 }
+
+/**
+ * Where a person makes their agent's first proposal: the one-click install when this build has
+ * an MCP endpoint, else the developer path on /start. /install alone would only send them back.
+ */
+export const firstActionPath = (): string =>
+  mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null ? "/install" : "/start";

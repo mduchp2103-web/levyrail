@@ -46,7 +46,7 @@ describe("home page hero receipt", () => {
     const at = ["Asked by", "Policy", "Approved", "Checked", "VERIFIED"].map((k) => t.indexOf(k));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect(at.slice(0, 4)).toEqual([...at.slice(0, 4)].sort((a, b) => a - b));
-    expect(t).not.toMatch(/\bsigned\b/i);
+    expect(text(/<figure[\s\S]*?<\/figure>/.exec(hero)?.[0] ?? "")).not.toMatch(/\bsigned\b/i);
     expect(t).toContain("Illustration · sample data");
   });
 

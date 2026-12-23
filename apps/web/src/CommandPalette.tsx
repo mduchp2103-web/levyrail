@@ -128,7 +128,14 @@ function Palette({
     field.current?.focus();
     return () => {
       if (d.open) d.close();
-      before?.focus();
+      // Opened by the keys with nothing focused, `before` is <body>, which takes no focus: the
+      // page's main then has it (tabIndex -1), where the reader was, and Tab goes on into the
+      // page. So does a `before` that has left the page meanwhile.
+      const back =
+        before !== null && before !== document.body && before.isConnected
+          ? before
+          : document.querySelector<HTMLElement>("main");
+      back?.focus();
     };
   }, []);
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {

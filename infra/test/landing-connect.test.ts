@@ -67,4 +67,13 @@ describe("home page: verify only (#connect)", () => {
     expect(t).not.toMatch(/[$€£]\s?\d|\d\s?(USD|EUR)|per month/i);
     expect(text(html).match(/\d+ actions per day/g)).toHaveLength(1);
   });
+
+  it("on /integrations the n8n Verify step is at launch and says it is not released yet", () => {
+    const page = text(
+      readFileSync(resolve(import.meta.dirname, "../landing/public/integrations.html"), "utf8"),
+    );
+    const row = /n8n Verify step[^.]*\.[^.]*\./.exec(page)?.[0] ?? "";
+    expect(row).toMatch(/Planned for launch and not released yet/);
+    expect(page).toMatch(/planned for launch and says so in its row/);
+  });
 });

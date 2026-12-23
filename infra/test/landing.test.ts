@@ -327,9 +327,7 @@ describe("landing pages: what the page may and may not say", () => {
     for (const page of pages)
       expect(text(read(page)), page).not.toMatch(/each client a report|report of the agents/i);
     const t = text(read("index.html"));
-    expect(t).toMatch(
-      /At launch: anchored on Base, and dated by an EU time-stamping authority \(eIDAS\)\./,
-    );
+    expect(t).toMatch(/At launch: receipts anchored on Base\. Next: an EU time stamp \(eIDAS\)\./);
     expect(t).toMatch(/at launch/i);
     expect(t).not.toMatch(/you copy one prompt/i);
     expect(t).not.toMatch(/show each client what was done/i);
@@ -430,11 +428,11 @@ describe("landing pages: what the page may and may not say", () => {
         .split('id="at-launch"')[1]
         ?.split('id="coming-soon"')[0]
         ?.match(/<th scope="row">/g),
-    ).toHaveLength(6);
+    ).toHaveLength(8);
     expect(soon).toContain("Not available at launch.");
     expect(soon).not.toMatch(/not built/i);
     expect(atLaunch).toContain("not tested inside those tools");
-    for (const name of ["n8n", "Shopify", "Notion", "Stripe", "Gmail", "Slack", "Telegram"]) {
+    for (const name of ["Shopify", "Stripe", "Gmail", "Slack", "Telegram"]) {
       expect(soon, name).toContain(name);
       expect(atLaunch, name).not.toContain(name);
     }
