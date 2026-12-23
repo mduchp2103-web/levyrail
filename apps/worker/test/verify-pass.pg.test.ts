@@ -20,7 +20,12 @@ import {
   queryRows,
 } from "../../../packages/db/test/pg.js";
 import { H, type Org, verificationWorld } from "../../../packages/db/test/verification-fixtures.js";
-import { type VerifyPassDeps, runVerifyPass } from "../src/verify/verify-pass.js";
+import {
+  VERIFY_LEASE_SECONDS,
+  type VerifyPassDeps,
+  runVerifyPass,
+  verifyLeaseSeconds,
+} from "../src/verify/verify-pass.js";
 
 const ALL = Object.entries(connectors)
   .filter(([name]) => name.endsWith("Adapter"))
@@ -46,6 +51,10 @@ describePg("verify-only pass: claim and read due jobs (real Postgres, fake port)
   const seen: Seen[] = [];
   /** What the fake provider answers, by the verification the request names. */
   const answers = new Map<string, Read>();
+  /** A read waits for its gate, if any, then `slowMs`; `probe` runs at the start of each read. */
+  const gate = new Map<string, Promise<void>>();
+  let slowMs = 0;
+  let probe: ((id: string) => Promise<void>) | undefined;
   /** Verifications whose read throws in the port. */
   const throwing = new Set<string>();
   const port =
@@ -54,7 +63,13 @@ describePg("verify-only pass: claim and read due jobs (real Postgres, fake port)
       const id = (req as { verification_id?: string }).verification_id ?? "";
       seen.push({ orgId, verificationId: id });
       if (throwing.has(id)) return Promise.reject(new Error("Authorization: Bearer FAKE-SECRET"));
-      return Promise.resolve(answers.get(id) ?? { result: "unavailable", code: "read_failed" });
+      const answer = answers.get(id) ?? { result: "unavailable", code: "read_failed" };
+      return (async () => {
+        await probe?.(id);
+        await gate.get(id);
+        if (slowMs > 0) await new Promise((r) => setTimeout(r, slowMs));
+        return answer;
+      })();
     };
   const deps = (over: Partial<VerifyPassDeps> = {}): VerifyPassDeps => ({
     registry,
@@ -74,6 +89,9 @@ describePg("verify-only pass: claim and read due jobs (real Postgres, fake port)
   });
   beforeEach(async () => {
     seen.length = 0;
+    gate.clear();
+    slowMs = 0;
+    probe = undefined;
     answers.clear();
     throwing.clear();
     // Set-up only: no job of an earlier case is left for this case's pass to claim.
@@ -183,21 +201,78 @@ describePg("verify-only pass: claim and read due jobs (real Postgres, fake port)
     expect(await read(b, vb)).toMatchObject({ verdict: "VERIFIED" });
   });
 
-  it("stopped after the first job: one read; the other is read by a later pass once its lease ended", async () => {
+  it("stopped after the first job (one lane): one read; the other is never claimed and a later pass reads it", async () => {
     const { a, b, va, vb } = await twoDue();
-    expect(await runVerifyPass(deps(), pgx.worker, () => seen.length >= 1)).toBe(1);
+    expect(await runVerifyPass(deps({ lanes: 1 }), pgx.worker, () => seen.length >= 1)).toBe(1);
     expect(seen).toHaveLength(1);
     const first = seen[0]?.verificationId;
     const other = first === va ? vb : va;
-    // Still leased: a pass right now does not claim it.
-    expect(await runVerifyPass(deps(), pgx.worker, never)).toBe(0);
-    expect(seen).toHaveLength(1);
-    expect((await jobsOf(other)).map((j) => j.status)).toEqual(["claimed"]);
-    await new Promise((r) => setTimeout(r, 1_100));
-    expect(await runVerifyPass(deps(), pgx.worker, never)).toBe(1);
+    // Claimed only just before its read: the stop left it queued, with no claim spent.
+    expect((await jobsOf(other)).map((j) => [j.status, j.claims])).toEqual([["queued", 0]]);
+    expect(await runVerifyPass(deps({ lanes: 1 }), pgx.worker, never)).toBe(1);
     expect(seen.map((x) => x.verificationId)).toEqual([first, other]);
     expect(await read(a, va)).toMatchObject({ state: "done", verdict: "VERIFIED" });
     expect(await read(b, vb)).toMatchObject({ state: "done", verdict: "VERIFIED" });
+  });
+
+  it("every job has its whole lease at its read: two slow reads in one lane, each longer than half the lease, both recorded", async () => {
+    const { a, b, va, vb } = await twoDue();
+    slowMs = 700;
+    const logged: string[] = [];
+    const n = await runVerifyPass(
+      deps({ lanes: 1, log: (l) => logged.push(l) }),
+      pgx.worker,
+      never,
+    );
+    expect(logged).toEqual([]);
+    expect(n).toBe(2);
+    expect(await read(a, va)).toMatchObject({ state: "done", verdict: "VERIFIED" });
+    expect(await read(b, vb)).toMatchObject({ state: "done", verdict: "VERIFIED" });
+  });
+
+  it("lanes: B's job is read and recorded while A's provider still hangs", async () => {
+    const { a, b, va, vb } = await twoDue();
+    let release: () => void = () => undefined;
+    gate.set(va, new Promise<void>((r) => (release = r)));
+    const pass = runVerifyPass(deps({ leaseSeconds: 30 }), pgx.worker, never);
+    const until = Date.now() + 5_000;
+    while ((await read(b, vb))?.state !== "done" && Date.now() < until)
+      await new Promise((r) => setTimeout(r, 20));
+    expect(await read(b, vb)).toMatchObject({ state: "done", verdict: "VERIFIED" });
+    expect(await read(a, va)).toMatchObject({ state: "reading" });
+    release();
+    expect(await pass).toBe(2);
+    expect(await read(a, va)).toMatchObject({ state: "done", verdict: "VERIFIED" });
+  });
+
+  it("the defaults: a job is claimed with VERIFY_LEASE_SECONDS, which claim_verification_job accepts", async () => {
+    const { a, va } = await twoDue();
+    const leases: number[] = [];
+    probe = async (id) => {
+      const [row] = await queryRows<{ left: number }>(
+        pgx.admin,
+        sql`select extract(epoch from lease_until - now())::float8 as left from verification_jobs where verification_id = ${id}::uuid`,
+      );
+      leases.push(Number(row?.left));
+    };
+    const n = await runVerifyPass(
+      { registry, port: port as VerifyPassDeps["port"] },
+      pgx.worker,
+      never,
+    );
+    expect(n).toBe(2);
+    expect(leases).toHaveLength(2);
+    for (const left of leases) {
+      expect(left).toBeGreaterThan(VERIFY_LEASE_SECONDS - 10);
+      expect(left).toBeLessThanOrEqual(VERIFY_LEASE_SECONDS);
+    }
+    expect(await read(a, va)).toMatchObject({ verdict: "VERIFIED" });
+  });
+
+  it("verifyLeaseSeconds: at least VERIFY_LEASE_SECONDS, the worker's own lease when longer, never past 600", () => {
+    expect(verifyLeaseSeconds(60)).toBe(VERIFY_LEASE_SECONDS);
+    expect(verifyLeaseSeconds(300)).toBe(300);
+    expect(verifyLeaseSeconds(900)).toBe(600);
   });
 
   it("a port that throws for one job does not stop the other job of the same batch", async () => {

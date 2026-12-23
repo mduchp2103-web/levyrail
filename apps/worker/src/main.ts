@@ -50,7 +50,7 @@ import { boundedViesClient } from "./vat.js";
 import { wordPressFactory } from "./wordpress.js";
 import { DEFAULT_REGISTRY } from "./run.js";
 import { type VerifyDeps, connectorPortFor } from "./verify/run.js";
-import { type VerifyPassDeps, runVerifyPass } from "./verify/verify-pass.js";
+import { type VerifyPassDeps, runVerifyPass, verifyLeaseSeconds } from "./verify/verify-pass.js";
 
 /**
  * What the entry point prints when it stops: the message only for error types whose messages are
@@ -218,7 +218,7 @@ export async function main(
         ...anchorLoopSettings(env),
         // ...and the verify-only reads (ADR-032 §3.4): always on, because a job exists only once
         // the API stored a verification; each read uses the org's own pinned account.
-        verify: verifyLoopSettings(db, publicCheck, connector),
+        verify: verifyLoopSettings(db, publicCheck, connector, config.leaseSeconds),
       },
       stop.signal,
     );
@@ -234,9 +234,11 @@ export function verifyLoopSettings(
   db: Db,
   publicCheck: VerifyDeps["publicCheck"],
   connector: NonNullable<VerifyDeps["connector"]>,
+  workerLeaseSeconds: number,
 ): VerifyLoopSettings {
   const deps: VerifyPassDeps = {
     registry: DEFAULT_REGISTRY,
+    leaseSeconds: verifyLeaseSeconds(workerLeaseSeconds),
     port: (orgId) => connectorPortFor({ db, publicCheck, connector }, orgId),
     log: (l) => {
       console.error(l);
