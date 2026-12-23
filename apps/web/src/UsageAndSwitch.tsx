@@ -21,6 +21,7 @@ import {
 import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
+import { KILL_SWITCH_CHANGED, killSwitchChanged } from "./PauseAll.js";
 
 type Api = Pick<AccountApi, "getUsage" | "getKillSwitch" | "setKillSwitch" | "listApiKeys">;
 type Loaded<T> =
@@ -124,6 +125,14 @@ export function UsageAndSwitch({
     readKeys();
     void readSwitch();
   }, [readUsage, readKeys, readSwitch]);
+  // A change from the top bar or the paused banner: this page shows the new state too.
+  useEffect(() => {
+    const again = () => void readSwitch();
+    window.addEventListener(KILL_SWITCH_CHANGED, again);
+    return () => {
+      window.removeEventListener(KILL_SWITCH_CHANGED, again);
+    };
+  }, [readSwitch]);
 
   async function change(e: SyntheticEvent, request: KillSwitchRequest) {
     e.preventDefault();
@@ -145,6 +154,7 @@ export function UsageAndSwitch({
       );
     }
     await readSwitch();
+    killSwitchChanged(); // the top bar and the paused banner read it again
     setBusy(false);
   }
 

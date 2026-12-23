@@ -1309,3 +1309,21 @@ html.no-splash #splash {
     padding-top: calc(var(--lr-topbar-height) + var(--lr-above-app, 0px));
   }
 }
+
+/* IA v2: while the org's kill switch is on, a red banner above every page (PauseAll.tsx). It is
+   in the page's flow at the top, so it pushes nothing that was already drawn. */
+.lr-paused-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-3);
+  margin: 0 0 var(--lr-space-4);
+  padding: var(--lr-space-3) var(--lr-space-4);
+  border: 1px solid var(--lr-color-danger-border);
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-danger-soft);
+  color: var(--lr-color-danger);
+}
+.lr-paused-banner p {
+  flex: 1;
+  margin: 0;
+}

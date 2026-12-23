@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { ActionQueue } from "./ActionQueue.js";
+import { usePauseAll } from "./PauseAll.js";
 import { type AnomalyApi, createAnomalyApi } from "./anomaly.js";
 import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
@@ -268,6 +269,12 @@ export function App({ client, humanCheck }: AppProps) {
       ...createReportExportApi(api),
     }),
     [api, planned],
+  );
+  // "Pause all agents" in the top bar and the paused banner on every page (IA v2, PauseAll.tsx).
+  const pause = usePauseAll(
+    screens,
+    path,
+    state.kind === "signed-in" ? `${state.session.org.id}:${state.session.user.id}` : null,
   );
 
   /**
@@ -597,6 +604,7 @@ export function App({ client, humanCheck }: AppProps) {
               /* On a phone the account line is in the drawer: the closed bar still names the
                  client this session acts for (spec §6.3a). */
               switcher={<span className="current-client">{session.org.name}</span>}
+              actions={pause.button}
               account={phone ? undefined : account}
             />
             {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
@@ -613,6 +621,8 @@ export function App({ client, humanCheck }: AppProps) {
           ref={main}
           className="lr-app-content lr-app-page"
         >
+          {pause.banner}
+          {pause.dialog}
           {/* Keyed by path: a page that did not load leaves nothing behind for the next one. */}
           <PageBoundary key={path}>
             <Suspense fallback={<Loading>Loading the page…</Loading>}>{page}</Suspense>
