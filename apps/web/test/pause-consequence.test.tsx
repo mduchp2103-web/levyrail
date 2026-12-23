@@ -1,7 +1,9 @@
 // Second first-user walk (23/12): the Pause dialog said only that no new action is dispatched.
 // Pausing is the workspace kill switch, which also revokes the tokens already issued, so an action
-// that was running may end as Unknown (Settings → General says so). The dialog now says it too,
-// before the person confirms; the Resume dialog is unchanged. Two orgs, the whole App on a stub.
+// that was running may end as UNKNOWN (Settings → Usage and kill switch says so). The dialog now
+// says it too, before the person confirms, and it never claims a call in flight was halted (C9 B1
+// on #2011): it opens with what is not dispatched, and says a call already started goes on. The
+// Resume dialog is unchanged. Two orgs, the whole App on a stub.
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../src/App.js";
@@ -9,7 +11,8 @@ import { createApiClient } from "../src/api.js";
 import { ORG_A, ORG_B } from "./fixtures.js";
 
 const CONSEQUENCE =
-  "Tokens already issued are revoked; an action that was running may end as Unknown.";
+  "Tokens already issued are revoked; an action that was running may end as UNKNOWN.";
+const IN_FLIGHT = "Pausing cannot stop a call your agent has already started.";
 
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
@@ -66,6 +69,19 @@ describe.each([ORG_A, ORG_B])("the Pause dialog (org %s)", (org) => {
     fireEvent.click(await screen.findByRole("button", { name: "Pause all agents" }));
     const dialog = await screen.findByRole("dialog", { name: "Pause all agents?" });
     expect(dialog.textContent).toContain(CONSEQUENCE);
+  });
+
+  it("never says a call in flight was stopped", async () => {
+    render(
+      <App client={server(org, false)} humanCheck={() => Promise.reject(new Error("unused"))} />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Pause all agents" }));
+    const dialog = await screen.findByRole("dialog", { name: "Pause all agents?" });
+    expect(dialog.textContent).toContain(IN_FLIGHT);
+    expect(dialog.textContent).toContain(
+      "No new action of this workspace is dispatched until the agents are resumed.",
+    );
+    expect(dialog.textContent).not.toMatch(/Every agent of this workspace stops/);
   });
 
   it("the Resume dialog does not say it", async () => {
