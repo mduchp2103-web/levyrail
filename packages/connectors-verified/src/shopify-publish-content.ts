@@ -124,6 +124,22 @@ function adapterFor(kind: Kind): Adapter {
     types: [kind === "product" ? "shopify.publish_product" : "shopify.publish_article"],
     modes: ["delegated"],
     capabilities: { execute: false, observe: true, verify: true, report_cost: false },
+    // ADR-032 §3.2, "found by key": the read finds the object by its handle (an article's within
+    // its blog), so `object.id` is refused. The key is the payload's own, as `prepare` checked it.
+    verify_only: {
+      provider: "shopify",
+      rule: {
+        kind: "by_key",
+        objectKeyOf: (p) =>
+          typeof p.handle !== "string"
+            ? null
+            : kind === "article"
+              ? typeof p.blog_id === "string"
+                ? `${p.blog_id}/${p.handle}`
+                : null
+              : p.handle,
+      },
+    },
     prepare: (payload) => prepareFor(kind, payload),
     estimate: (_prepared, declared) => zeroCostEstimate(declared),
     verification_plan: (snapshot) => planFor(kind, snapshot),

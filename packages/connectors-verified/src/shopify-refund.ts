@@ -59,6 +59,12 @@ export const shopifyRefundAdapter: Adapter = {
   types: ["shopify.refund_order"],
   modes: ["delegated"],
   capabilities: { execute: false, observe: true, verify: true, report_cost: false },
+  // ADR-032 §3.2, "id from the caller": the payload names the order, not the refund; the caller
+  // gives the refund's id, which the judge matches (`reported`) and the evidence key holds once.
+  verify_only: {
+    provider: "shopify",
+    rule: { kind: "from_caller", canonicalObjectId: (id) => (ORDER_ID.test(id) ? id : null) },
+  },
   prepare(payload) {
     onlyKeys(payload, ["shop", "order_id", "amount", "reason", "account"], "$");
     for (const k of ["shop", "order_id", "amount", "reason"])

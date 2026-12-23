@@ -88,7 +88,7 @@ export function createRegistry(adapters: readonly Adapter[]): AdapterRegistry {
       // The value checked here is the one answered: a later change to the adapter is not seen.
       if (!isDomain(a.types))
         for (const t of a.types)
-          verifiables.set(t, { adapter: a, provider, rule: a.verify_only.rule });
+          verifiables.set(t, { adapter: a, provider, rule: r as VerifyObjectRule });
     }
     if (isDomain(a.types)) {
       const d = a.types.domain;
