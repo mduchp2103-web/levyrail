@@ -176,6 +176,21 @@ describePg(
       expect(chain.sent).toHaveLength(2);
     });
 
+    it("never two sends for one day: a second job for the batch while its attempt is live asks CDP for nothing and sends nothing (C4 S1)", async () => {
+      const { chain, cdp, run } = setup();
+      const b = await batch();
+      expect(await run(await claimed(b))).toBe("sent");
+      expect([cdp.state.requests, chain.sent.length]).toEqual([1, 1]);
+      // the attempt is sent, not yet anchored: a second job, then a third, for the same batch
+      for (let i = 0; i < 2; i += 1) {
+        const outcome = await run(await claimed(b));
+        expect(outcome).not.toMatch(/^(sent|sent_unknown|signer_.*)$/);
+      }
+      expect([cdp.state.requests, chain.sent.length, (await attempts(b)).length]).toEqual([
+        1, 1, 1,
+      ]);
+    });
+
     it("CDP down, refusing, or a stop after its answer: nothing recorded; the next try signs the same nonce and sends once", async () => {
       for (const mode of ["down", "refuses", "answers_then_stop"] as const) {
         const { chain, cdp, run } = setup();
