@@ -11,8 +11,10 @@ import { type FreshPostgres, describePg, freshPostgres } from "../../../packages
 import {
   type AnchorChainSender,
   type AnchorRecordFields,
+  AnchorSignerError,
   type SignedAnchorAttempt,
   runAnchorSend,
+  signerRetryMs,
 } from "../src/anchor-send-job.js";
 
 const BASE = "eip155:8453";
@@ -368,6 +370,41 @@ describePg("anchor send job (ADR-023 §5.3, real Postgres)", () => {
     expect(await events(b, BASE)).toEqual([]);
     expect((await jobState(job.jobId))[1]).toBe(1);
     expect(lines).toEqual([`anchor_send_waiting reason=anchor_nonce_stale chain=${BASE}`]);
+  });
+
+  it("a signer that does not sign: an alert, nothing recorded, no event; asked again with the same nonce after a backoff (ADR-023a §3)", async () => {
+    for (const code of ["signer_unavailable", "signer_refused", "signer_mismatch"] as const) {
+      lines.length = 0;
+      const s = new FakeSender(BASE);
+      s.finalized = 4n;
+      s.signError = new AnchorSignerError(code);
+      const { b } = await batch();
+      const job = await claimed(b, BASE);
+      expect(await run(s, job)).toBe(code);
+      expect(await attempts(b, BASE)).toEqual([]);
+      expect(await events(b, BASE)).toEqual([]);
+      expect(s.sent).toEqual([]);
+      expect(await jobState(job.jobId)).toEqual(["queued", 1]);
+      expect(lines).toEqual([`anchor_alert reason=anchor_${code} chain=${BASE}`]);
+      // the next try signs the same fields with the same nonce, and sends once
+      s.signError = null;
+      expect(await run(s, await claimed(b, BASE))).toBe("sent");
+      expect(s.signed.map((x) => x.nonce)).toEqual([4n, 4n]);
+      expect(s.sent).toHaveLength(1);
+      expect((await attempts(b, BASE)).map((a) => a.nonce)).toEqual(["4"]);
+    }
+    // the wait doubles per claim from 1 minute, at most 1 hour; any other error is not caught
+    expect([1, 2, 3, 6, 7, 50].map(signerRetryMs)).toEqual([60_000, 120_000, 240_000, 1_920_000, 3_600_000, 3_600_000]); // prettier-ignore
+    const s = new FakeSender(BASE);
+    s.signError = new AnchorSignerError("signer_unavailable");
+    const { b } = await batch();
+    const job = await claimed(b, BASE);
+    expect(await run(s, { ...job, claims: 3 })).toBe("signer_unavailable");
+    expect(await jobState(job.jobId)).toEqual(["queued", 4]);
+    const t = new FakeSender(BASE);
+    t.signError = new Error("bug");
+    const second = await batch();
+    await expect(run(t, await claimed(second.b, BASE))).rejects.toThrow("bug");
   });
 
   it("a job of another kind is refused before any read", async () => {
