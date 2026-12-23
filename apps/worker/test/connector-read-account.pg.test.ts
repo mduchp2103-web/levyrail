@@ -286,5 +286,28 @@ describePg(
       expect(await runVerify(deps(), job)).toBe("UNKNOWN");
       expect((await rows(id)).map((r) => r.connectorAccountId)).toEqual([null]);
     });
+
+    it("once B has its own account, B's row holds B's account, never A's", async () => {
+      const id = crypto.randomUUID();
+      await connectConnectorAccount(app, ten.B.org, {
+        id,
+        userId: ten.B.user,
+        provider: "stripe",
+        label: "Main",
+        host: null,
+        sealed: sealConnectorSecret(
+          key,
+          { orgId: ten.B.org, accountId: id, provider: "stripe", host: null },
+          "rk_test_B",
+        ),
+      });
+      const idB = await proposed("B", "stripe.refund", refundOf("pi_9"));
+      const jobB = await reported("B", idB, "re_9");
+      serve("pi_9", [refund("re_9", "pi_9", later())]);
+      expect(await runVerify(deps(), jobB)).toBe("VERIFIED");
+      const a = await accountOf(ten.A.org);
+      expect((await rows(idB)).map((r) => r.connectorAccountId)).toEqual([id]);
+      expect(id).not.toBe(a);
+    });
   },
 );

@@ -3,6 +3,8 @@
 // readers mark an answer; any other answer (a fake port, an error, a read with no account) has none.
 import type { ConnectorRead } from "@levyrail/connectors-verified";
 
+// Keyed by the answer object itself: a copy or spread of the answer loses the mark (and so fails
+// closed, with no account recorded). Pass the answer through unchanged.
 const accounts = new WeakMap<object, string>();
 
 /** Marks an `ok` answer with the account whose access made the read; returns the same answer. */

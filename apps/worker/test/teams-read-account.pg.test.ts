@@ -25,6 +25,8 @@ import { teamsReader } from "../src/verify/teams-read.js";
 const TENANT_X = "11111111-1111-4111-8111-111111111111";
 const TEAM_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const TEAM_A2 = "a2a2a2a2-a2a2-4a2a-8a2a-a2a2a2a2a2a2";
+const TENANT_Y = "22222222-2222-4222-8222-222222222222";
+const TEAM_A3 = "a3a3a3a3-a3a3-4a3a-8a3a-a3a3a3a3a3a3";
 const TEAM_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const CHANNEL = "19:abc_DEF-1@thread.tacv2";
 const MESSAGE = "1614618259349";
@@ -121,12 +123,14 @@ describePg("connector_read port, Teams (real Postgres)", () => {
     // tenant) and none of A's.
     expect(await bind(a, TENANT_X, [TEAM_A, TEAM_A2])).not.toBeNull();
     expect(await bind(b, TENANT_X, [TEAM_B])).not.toBeNull();
+    // A second tenant of A: each read must name the account its team is bound to.
+    expect(await bind(a, TENANT_Y, [TEAM_A3])).not.toBeNull();
   });
   afterAll(async () => {
     await pgx.close();
   });
 
-  const liveAccount = async (t: DelegatedTenant, provider: "discord" | "teams") =>
+  const liveAccount = async (t: DelegatedTenant, tenant: string) =>
     (
       await pgx.admin
         .select({ id: connectorAccounts.id })
@@ -134,25 +138,30 @@ describePg("connector_read port, Teams (real Postgres)", () => {
         .where(
           and(
             eq(connectorAccounts.orgId, t.org),
-            eq(connectorAccounts.provider, provider),
+            eq(connectorAccounts.provider, "teams"),
+            eq(connectorAccounts.host, tenant),
             isNull(connectorAccounts.revokedAt),
           ),
         )
     ).map((r) => r.id);
 
-  it("each org's read is marked with the account its team is bound to; another org's team has no mark", async () => {
-    for (const [t, team] of [
-      [a, TEAM_A],
-      [b, TEAM_B],
+  it("each read is marked with the account its team is bound to, of A's two tenants and B's one; another org's team has no mark", async () => {
+    const seen = new Set<string | null>();
+    for (const [t, team, tenant] of [
+      [a, TEAM_A, TENANT_X],
+      [a, TEAM_A3, TENANT_Y],
+      [b, TEAM_B, TENANT_X],
     ] as const) {
       const s = await startDelegated(pgx.app, t, t.keys[0]);
       await report(s, MESSAGE);
       const r = await port(t)(req(s, team));
       expect(r.result).toBe("ok");
-      const [mine] = await liveAccount(t, "teams");
+      const [mine] = await liveAccount(t, tenant);
       expect(mine).toMatch(/^[0-9a-f-]{36}$/);
       expect(readAccountOf(r)).toBe(mine);
+      seen.add(readAccountOf(r));
     }
+    expect(seen.size).toBe(3);
     const s = await startDelegated(pgx.app, a, a.keys[0]);
     await report(s, MESSAGE);
     const refused = await port(a)(req(s, TEAM_B));

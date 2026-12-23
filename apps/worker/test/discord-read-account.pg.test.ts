@@ -21,6 +21,8 @@ const GUILD_A = "111111111111111111";
 const GUILD_B = "222222222222222222";
 const CHANNEL_A = "333333333333333333";
 const CHANNEL_B = "444444444444444444";
+const GUILD_A2 = "777777777777777777";
+const CHANNEL_A2 = "888888888888888888";
 const BOT = "555555555555555555";
 const MESSAGE = "666666666666666666";
 const HASH = "a".repeat(64);
@@ -37,7 +39,10 @@ describePg("connector_read port, Discord (real Postgres)", () => {
   let a: DelegatedTenant;
   let b: DelegatedTenant;
   const urls: string[] = [];
-  const guildOf = (url: string) => (url.includes(CHANNEL_A) ? GUILD_A : GUILD_B);
+  const guildOf = (url: string) =>
+    url.includes(CHANNEL_A2) ? GUILD_A2 : url.includes(CHANNEL_A) ? GUILD_A : GUILD_B;
+  const channelOf = (url: string) =>
+    url.includes(CHANNEL_A2) ? CHANNEL_A2 : url.includes(CHANNEL_A) ? CHANNEL_A : CHANNEL_B;
   const reader = discordReader({
     botToken: "bot-token-for-tests-only-0000",
     botUserId: BOT,
@@ -50,7 +55,7 @@ describePg("connector_read port, Discord (real Postgres)", () => {
         return Promise.resolve(
           reply(200, {
             id: MESSAGE,
-            channel_id: url.includes(CHANNEL_A) ? CHANNEL_A : CHANNEL_B,
+            channel_id: channelOf(url),
             content: "hello",
             edited_timestamp: null,
           }),
@@ -102,12 +107,14 @@ describePg("connector_read port, Discord (real Postgres)", () => {
     b = await delegatedTenant(pgx, "DcB", 1_000_000n);
     await bind(a, GUILD_A);
     await bind(b, GUILD_B);
+    // A second live guild of A: each read must name the account of its own guild.
+    await bind(a, GUILD_A2);
   });
   afterAll(async () => {
     await pgx.close();
   });
 
-  const liveAccount = async (t: DelegatedTenant, provider: "discord" | "teams") =>
+  const liveAccount = async (t: DelegatedTenant, guild: string) =>
     (
       await pgx.admin
         .select({ id: connectorAccounts.id })
@@ -115,25 +122,30 @@ describePg("connector_read port, Discord (real Postgres)", () => {
         .where(
           and(
             eq(connectorAccounts.orgId, t.org),
-            eq(connectorAccounts.provider, provider),
+            eq(connectorAccounts.provider, "discord"),
+            eq(connectorAccounts.host, guild),
             isNull(connectorAccounts.revokedAt),
           ),
         )
     ).map((r) => r.id);
 
-  it("each org's read is marked with its own guild account; a refused read has no mark", async () => {
+  it("each read is marked with the account of its own guild, of A's two and B's one; a refused read has no mark", async () => {
+    const seen = new Set<string | null>();
     for (const [t, guild, channel] of [
       [a, GUILD_A, CHANNEL_A],
+      [a, GUILD_A2, CHANNEL_A2],
       [b, GUILD_B, CHANNEL_B],
     ] as const) {
       const s = await startDelegated(pgx.app, t, t.keys[0]);
       await report(s, MESSAGE);
       const r = await port(t)(req(s, guild, channel));
       expect(r.result).toBe("ok");
-      const [mine] = await liveAccount(t, "discord");
+      const [mine] = await liveAccount(t, guild);
       expect(mine).toMatch(/^[0-9a-f-]{36}$/);
       expect(readAccountOf(r)).toBe(mine);
+      seen.add(readAccountOf(r));
     }
+    expect(seen.size).toBe(3);
     const s = await startDelegated(pgx.app, a, a.keys[0]);
     await report(s, MESSAGE);
     const refused = await port(a)(req(s, GUILD_B, CHANNEL_B));
