@@ -157,11 +157,17 @@ export function judgeConnectorRead(
   }
 }
 
-export const connectorOutcome = (judged: ConnectorCheckRead, now: () => Date): CheckOutcome => ({
+export const connectorOutcome = (
+  judged: ConnectorCheckRead,
+  now: () => Date,
+  accountId: string | null = null,
+): CheckOutcome => ({
   check: CONNECTOR_CHECK,
   result: judged.result,
   evidence: { fetched_at: now().toISOString(), ...judged.evidence },
   checkedAt: now(),
+  // ADR-037 §2: the account the read was made with, from the port's own records.
+  ...(accountId === null ? {} : { connectorAccountId: accountId }),
 });
 
 /** One `connector_read` check: read through the port, judge, shape for storing. */
@@ -174,5 +180,6 @@ export async function checkConnector(
   const req = connectorRequest(params, actionId);
   if (req === null) return connectorOutcome(judgeConnectorRead(params, { result: "unavailable", code: "read_failed" }), now); // prettier-ignore
   const read = await (port as (r: ConnectorReadRequest) => Promise<ConnectorRead<unknown>>)(req);
-  return connectorOutcome(judgeConnectorRead(params, read), now);
+  const accountId = read.result === "ok" ? (read.context.account_id ?? null) : null;
+  return connectorOutcome(judgeConnectorRead(params, read), now, accountId);
 }

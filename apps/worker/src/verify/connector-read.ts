@@ -202,12 +202,21 @@ async function readDiscord(
   if (found.token === undefined) throw new Unavailable("read_failed");
   if (deps.discord === undefined || deps.discord === null) throw new Unavailable("no_credential");
   const host = found.account?.host ?? null;
-  return deps.discord.read(req, {
-    orgId,
-    account: host === null ? null : { guildId: host },
-    tokenIssuedAt: found.token.issuedAt.toISOString(),
-    reported: found.reported,
-  });
+  return withAccount(
+    await deps.discord.read(req, {
+      orgId,
+      account: host === null ? null : { guildId: host },
+      tokenIssuedAt: found.token.issuedAt.toISOString(),
+      reported: found.reported,
+    }),
+    found.account?.id ?? null,
+  );
+}
+
+/** The account a read was made with (ADR-037 §2), on an `ok` answer only; none stays none. */
+function withAccount<O>(read: ConnectorRead<O>, accountId: string | null): ConnectorRead<O> {
+  if (read.result !== "ok" || accountId === null) return read;
+  return { ...read, context: { ...read.context, account_id: accountId } };
 }
 
 /**
@@ -224,7 +233,7 @@ async function readTeams(
 ): Promise<ConnectorRead<unknown>> {
   const found = await withOrg(deps.db, orgId, async (tx) => {
     const [bound] = await tx
-      .select({ tenant: connectorAccountObjects.host })
+      .select({ tenant: connectorAccountObjects.host, account: connectorAccounts.id })
       .from(connectorAccountObjects)
       .innerJoin(connectorAccounts, eq(connectorAccounts.id, connectorAccountObjects.accountId))
       .where(
@@ -237,18 +246,25 @@ async function readTeams(
           isNull(connectorAccounts.revokedAt),
         ),
       );
-    return { ...(await actionFacts(tx, orgId, req.action_id)), tenant: bound?.tenant ?? null };
+    return {
+      ...(await actionFacts(tx, orgId, req.action_id)),
+      tenant: bound?.tenant ?? null,
+      account: bound?.account ?? null,
+    };
   });
   // No token: the action is not one of this org that an agent was allowed to run.
   if (found.token === undefined) throw new Unavailable("read_failed");
   if (deps.teams === undefined || deps.teams === null) throw new Unavailable("no_credential");
-  return deps.teams.read(req, {
-    orgId,
-    account:
-      found.tenant === null ? null : { tenantId: found.tenant, teamIds: [req.params.team_id] },
-    tokenIssuedAt: found.token.issuedAt.toISOString(),
-    reported: found.reported,
-  });
+  return withAccount(
+    await deps.teams.read(req, {
+      orgId,
+      account:
+        found.tenant === null ? null : { tenantId: found.tenant, teamIds: [req.params.team_id] },
+      tokenIssuedAt: found.token.issuedAt.toISOString(),
+      reported: found.reported,
+    }),
+    found.account,
+  );
 }
 
 async function read(
@@ -375,6 +391,7 @@ async function read(
   const context = {
     token_issued_at: found.token.issuedAt.toISOString(),
     reported_object_id: found.reported,
+    account_id: account.accountId,
   };
   const ok = (objects: unknown[], truncated: boolean): ConnectorRead<unknown> => ({
     result: "ok",

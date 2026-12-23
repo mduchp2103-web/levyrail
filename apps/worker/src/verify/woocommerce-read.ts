@@ -195,6 +195,7 @@ async function read(
   const context = {
     token_issued_at: found.token.issuedAt.toISOString(),
     reported_object_id: found.reported,
+    account_id: account.accountId,
   };
   const ok = (objects: unknown[], truncated: boolean): ConnectorRead<unknown> => ({
     result: "ok",
