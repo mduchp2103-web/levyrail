@@ -40,7 +40,8 @@ dashboard. Three ways in:
   launch, use it from this repository: [sdks/python](sdks/python).
 
 Templates for LangChain, Make and Zapier are in [templates](templates); they are not tested inside
-those tools yet. An n8n node is in [integrations/n8n](integrations/n8n); it is not published yet.
+those tools yet. An n8n node is in [integrations/n8n](integrations/n8n); it is not published yet and not tested
+inside n8n.
 
 ## Run it locally
 
