@@ -75,14 +75,11 @@
         <a class="brand" href="/" aria-label="Levyrail home"
           ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
         >
-        <nav class="nav" aria-label="Sections">
+        <nav class="nav" id="site-nav" aria-label="Sections">
           <a href="#connect">Connect</a>
           <a href="#how">How it works</a>
-          <a href="#demo">Demo</a>
-          <a href="#compare">Compare</a>
+          <a href="/integrations">Integrations</a>
           <a href="#pricing">Pricing</a>
-          <a href="#faq">FAQ</a>
-          <a href="/about">About</a>
           <a href="/docs">Docs</a>
         </nav>
         <div class="top-end">
@@ -98,19 +95,22 @@
             <p class="eyebrow">Launching January 2027</p>
             <h1>Prove your AI agents did the work.</h1>
             <p class="sub">
-              Levyrail re-checks results at the source where it can, and keeps one receipt per
-              action, ready to show your client.
-            </p>
-            <p class="lead">
-              Built for agencies that run AI agents for clients. Guardrails are included: a person
-              approves what matters before it runs, and the budget is a limit. What Levyrail could
-              not check is marked self-reported, never as done. Works with the agents you already
-              run: n8n, MCP, SDK or API. At launch.
+              Approve what matters before it runs. Verify the result at the source. Show your client
+              a signed receipt.
             </p>
             <div class="actions">
               <a class="btn btn-p" href="/early-access">Get early access</a>
               <a class="btn btn-s" href="#connect">Add it to your agents</a>
             </div>
+            <ul class="hero-links" role="list">
+              <li><a href="#guard-approve">Approvals</a></li>
+              <li><a href="#guard-budget">Budget limits</a></li>
+              <li><a href="#guard-kill">Kill switch</a></li>
+              <li><a href="/docs-receipts">Signed receipts</a></li>
+            </ul>
+            <p class="hero-proof">
+              At launch: anchored on Base, and dated by an EU time-stamping authority (eIDAS).
+            </p>
             <p class="note">Free during launch: 100 actions per day per account.</p>
           </div>
 
@@ -459,7 +459,7 @@
             </p>
           </div>
           <div class="g3 guard">
-            <article class="card feature">
+            <article class="card feature" id="guard-approve">
               <p class="tag">Policy and approval</p>
               <h3>A person approves what matters</h3>
               <p>
@@ -471,7 +471,7 @@
                 <a href="/approve-ai-agent-actions">Approving agent actions</a>
               </p>
             </article>
-            <article class="card">
+            <article class="card" id="guard-budget">
               <p class="tag">Budget</p>
               <h3>The budget is a limit, not a report</h3>
               <p>
@@ -482,7 +482,7 @@
                 <a href="/ai-agent-spending-limits">Spending limits for agents</a>
               </p>
             </article>
-            <article class="card">
+            <article class="card" id="guard-kill">
               <p class="tag">Kill switch</p>
               <h3>One switch stops every agent</h3>
               <p>
