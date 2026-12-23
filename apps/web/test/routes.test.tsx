@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { FAKE_NOTICE, createFakeClient } from "../src/dev/fake-client.js";
 import { Root } from "../src/Root.js";
@@ -21,7 +21,7 @@ describe("routes of the signed-in app", () => {
   it.each([
     ["/approvals", "Approvals"],
     ["/settings/api-keys", "API keys"],
-    ["/settings/general", "Usage and kill switch"],
+    ["/settings/general", "General"],
     ["/start", "Get started"],
   ])("%s opens the %s screen", async (path, heading) => {
     open(path);
@@ -48,9 +48,15 @@ describe("routes of the signed-in app", () => {
 
   it("the navigation links lead to the same screens, client-side", async () => {
     open("/approvals");
-    for (const name of ["API keys", "Usage and kill switch", "Get started", "Approvals"]) {
-      fireEvent.click(await screen.findByRole("link", { name }));
-      await screen.findByRole("heading", { level: 1, name });
+    for (const [name, heading] of [
+      ["API keys", "API keys"],
+      ["Usage and kill switch", "General"],
+      ["Get started", "Get started"],
+      ["Approvals", "Approvals"],
+    ] as const) {
+      const nav = await screen.findByRole("navigation", { name: "Sections" });
+      fireEvent.click(await within(nav).findByRole("link", { name }));
+      await screen.findByRole("heading", { level: 1, name: heading });
     }
     expect(window.location.pathname).toBe("/approvals");
   });

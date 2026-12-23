@@ -1,7 +1,7 @@
 // Dashboard IA v2 route map (levyrail-ops #4 7857355028 §4, 7860429603): every old path redirects
 // to its new one as a replace, the query and hash kept; a page that takes something out of the
 // address at start-up still finds it at the old path, and it never comes back after the move.
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "../src/api.js";
 import {
@@ -129,9 +129,11 @@ describe("in the app", () => {
     expect(window.location.hash).toBe("#top");
     expect(window.history.length).toBe(depth);
     expect(document.title).toBe("API keys · Levyrail");
-    expect(screen.getByRole("link", { name: "API keys" }).getAttribute("aria-current")).toBe(
-      "page",
-    );
+    expect(
+      within(screen.getByRole("navigation", { name: "Sections" }))
+        .getByRole("link", { name: "API keys" })
+        .getAttribute("aria-current"),
+    ).toBe("page");
   });
 
   it("/ is the Overview, and Approvals has a path of its own in the navigation", async () => {

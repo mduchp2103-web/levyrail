@@ -60,7 +60,7 @@ const PAGES: [string, string][] = [
   ["/install", "Install in two minutes"],
   ["/start", "Get started"],
   ["/settings/api-keys", "API keys"],
-  ["/settings/general", "Usage and kill switch"],
+  ["/settings/general", "General"],
   ["/budgets", "Budget"],
   ["/policies", "Policy"],
   ["/policies/preview", "Preview a draft policy"],

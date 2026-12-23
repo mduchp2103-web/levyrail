@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.js";
 import { createApiClient } from "../src/api.js";
@@ -68,9 +68,11 @@ describe("Members screen behind VITE_MEMBERS", () => {
     vi.stubEnv("VITE_MEMBERS", "1");
     const asked = open("/settings/members", "a");
     await screen.findByRole("heading", { name: "Members", level: 1 });
-    expect(screen.getByRole("link", { name: "Members" }).getAttribute("href")).toBe(
-      "/settings/members",
-    );
+    expect(
+      within(screen.getByRole("navigation", { name: "Sections" }))
+        .getByRole("link", { name: "Members" })
+        .getAttribute("href"),
+    ).toBe("/settings/members");
     await screen.findByText(/Ann/);
     expect(asked).toContain("GET /v1/members");
     await waitFor(() => {
