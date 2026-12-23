@@ -156,3 +156,19 @@ def test_the_base_url_goes_to_the_client(monkeypatch: pytest.MonkeyPatch) -> Non
     create_verify_after(api_key="k", tools=TOOLS, base_url="http://localhost:9").run()
     create_verify_after(api_key="k", tools=TOOLS).run()
     assert seen == ["http://localhost:9", "default"]
+
+
+def test_the_example_of_the_guide_runs_as_written(monkeypatch: pytest.MonkeyPatch) -> None:
+    import re
+    from pathlib import Path
+
+    guide = (Path(__file__).resolve().parents[1] / "VERIFY_AFTER.md").read_text("utf-8")
+    code = re.findall(r"```python\n(.*?)```", guide, re.S)[0]
+    monkeypatch.setenv("LEVYRAIL_API_KEY", "lr_test_x")
+    scope: dict[str, Any] = {
+        "args": {"parent": {"kind": "page", "id": "p"}, "title": "Launch notes"},
+        "create_notion_page": lambda **kw: {"id": "page-1"},
+    }
+    exec(compile(code, "VERIFY_AFTER.md", "exec"), scope)  # noqa: S102 (our own guide)
+    assert "[levyrail] VERIFIED notion.create_page" in scope["reply"]
+    assert scope["result"].passed
