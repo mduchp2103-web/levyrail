@@ -23,6 +23,7 @@ import { registerReadyRoute } from "./ready.js";
 import { registerActionWriteRoutes } from "./routes/actions.js";
 import { registerActionReadRoutes } from "./routes/actions-read.js";
 import { registerUndoRoute } from "./routes/undo.js";
+import { registerVerificationRoutes } from "./routes/verifications.js";
 import { registerExecutionResultRoute } from "./routes/execution-result.js";
 import { registerResolutionRoute } from "./routes/resolution.js";
 import { registerBudgetRoute } from "./routes/budget.js";
@@ -229,6 +230,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerActionWriteRoutes(app, deps);
   registerActionReadRoutes(app, deps);
   registerUndoRoute(app, deps);
+  registerVerificationRoutes(app, deps);
   registerExecutionTokenRoute(app, deps);
   registerExecutionResultRoute(app, deps);
   registerResolutionRoute(app, deps);
