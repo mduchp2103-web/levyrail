@@ -67,7 +67,7 @@ a.go {
   white-space: nowrap;
 }
 .wallet-address::before {
-  content: attr(data-short);
+  content: attr(data-short); /* the fallback for a browser without alternative text: keep it */
   content: attr(data-short) / "";
 }
 .wallet-address-full {
@@ -77,6 +77,35 @@ a.go {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+/* The address is its own button: a tap shows the whole value, so a look-alike can be told apart. */
+.wallet-address-toggle {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .wallet-address-toggle:hover:not(:disabled) {
+    background: none;
+    color: inherit;
+    text-decoration: underline;
+  }
+}
+.wallet-address-toggle[aria-expanded="true"] .wallet-address::before {
+  content: none;
+}
+.wallet-address-toggle[aria-expanded="true"] .wallet-address-full {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: nowrap; /* in one line: the column widens and the table scrolls in its card */
 }
 summary {
   min-height: 44px;

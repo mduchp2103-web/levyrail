@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -181,5 +181,31 @@ describe("the wallet address column", () => {
       expect(document.querySelector(`code.wallet-address[title="${other}"]`)).toBeNull();
       // A reader and a copy get the full value only: the short form is drawn by CSS.
       expect(code.closest("th")?.textContent).toBe(full);
+    });
+
+  for (const org of [A, B])
+    it(`a tap shows the whole address, so a look-alike can be told apart (${org === A ? "workspace A" : "workspace B"})`, async () => {
+      open("/wallets", org);
+      const full = WALLETS[org];
+      const toggle = await waitFor(() => {
+        const b = document.querySelector<HTMLButtonElement>("button.wallet-address-toggle");
+        if (b === null) throw new Error("no toggle yet");
+        return b;
+      });
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(toggle.querySelector("code.wallet-address")?.getAttribute("title")).toBe(full);
+      fireEvent.click(toggle);
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      fireEvent.click(toggle);
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      // The open state draws the whole value, at every width.
+      const shown = outsideRule(
+        '.wallet-address-toggle[aria-expanded="true"] .wallet-address-full',
+      );
+      expect(shown).toMatch(/position:\s*static/);
+      expect(shown).toMatch(/clip-path:\s*none/);
+      expect(
+        outsideRule('.wallet-address-toggle[aria-expanded="true"] .wallet-address::before'),
+      ).toMatch(/content:\s*none/);
     });
 });
