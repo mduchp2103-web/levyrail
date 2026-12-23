@@ -5279,7 +5279,7 @@ export const verificationChecks = pgTable(
       .references((): AnyPgColumn => verificationJobs.id),
     check: text("check").notNull(),
     result: text("result").notNull(),
-    /** The judge's code, or null for a pass. */
+    /** The judge's code: null exactly for a pass. */
     code: text("code"),
     evidence: jsonb("evidence").notNull(),
     checkedAt: tstz("checked_at").notNull(),
@@ -5293,7 +5293,7 @@ export const verificationChecks = pgTable(
     oneOf("verification_checks", t.result, "result", VERIFICATION_RESULTS),
     check(
       "verification_checks_shape",
-      sql`(${t.code} IS NULL OR ${t.code} ~ ${sql.raw(CODE)})
+      sql`(${t.result} = 'pass') = (${t.code} IS NULL) AND (${t.code} IS NULL OR ${t.code} ~ ${sql.raw(CODE)})
         AND jsonb_typeof(${t.evidence}) = 'object' AND octet_length(${t.evidence}::text) <= 16384`,
     ),
     index("verification_checks_verification_idx").on(t.verificationId, t.recordedAt),

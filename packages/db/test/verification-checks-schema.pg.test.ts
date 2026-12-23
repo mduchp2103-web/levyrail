@@ -43,21 +43,60 @@ describePg("verification_checks and verification_jobs (0152, real Postgres)", ()
     );
     return id;
   };
-  const job = async (t: DelegatedTenant, v: string, claims = 0): Promise<string> => {
+  const job = async (
+    t: DelegatedTenant,
+    v: string,
+    claims = 0,
+    status = "queued",
+  ): Promise<string> => {
     const [r] = await queryRows<{ id: string }>(
       pgx.admin,
-      sql`insert into verification_jobs (id, org_id, verification_id, run_after, claims, created_at)
-          values (gen_random_uuid(), ${t.org}::uuid, ${v}::uuid, now(), ${claims}, '2000-01-01Z') returning id`,
+      sql`insert into verification_jobs (id, org_id, verification_id, status, run_after, claims, created_at)
+          values (gen_random_uuid(), ${t.org}::uuid, ${v}::uuid, ${status}, now(), ${claims}, '2000-01-01Z')
+          returning id`,
     );
     return r?.id ?? "";
   };
-  const read = (t: DelegatedTenant, v: string, j: string, evidence = '{"title_sha256":"x"}') =>
+  const setJob = (j: string, set: ReturnType<typeof sql>) =>
+    queryRows(
+      pgx.admin,
+      sql`update verification_jobs set `.append(set).append(sql` where id = ${j}::uuid`),
+    );
+  /** queued → claimed: one more claim, a new token, a live lease (ADR-001a). */
+  const claim = (j: string) =>
+    setJob(
+      j,
+      sql`status = 'claimed', claims = claims + 1, claim_token = gen_random_uuid(),
+          lease_until = now() + interval '1 minute'`,
+    );
+  /** A queued job of a new verification of `t`, claimed. */
+  const claimed = async (t: DelegatedTenant, v: string): Promise<string> => {
+    const j = await job(t, v);
+    await claim(j);
+    return j;
+  };
+  const decide = (v: string) =>
+    queryRows(
+      pgx.admin,
+      sql`update verifications set state = 'done', verdict = 'VERIFIED', code = 'pass', decided_at = now(),
+            payload = null where id = ${v}::uuid`,
+    );
+  interface ReadOver {
+    check?: string;
+    result?: string;
+    code?: string | null;
+    evidence?: string;
+    checkedAt?: string;
+  }
+  const read = (t: DelegatedTenant, v: string, j: string, o: ReadOver = {}) =>
     queryRows<{ id: string; recorded_at: string }>(
       pgx.admin,
       sql`insert into verification_checks (id, org_id, verification_id, job_id, "check", result, code,
             evidence, checked_at, recorded_at)
-          values (gen_random_uuid(), ${t.org}::uuid, ${v}::uuid, ${j}::uuid, 'connector_read', 'pass',
-            null, ${evidence}::jsonb, now(), '2000-01-01Z') returning id, recorded_at`,
+          values (gen_random_uuid(), ${t.org}::uuid, ${v}::uuid, ${j}::uuid, ${o.check ?? "connector_read"},
+            ${o.result ?? "pass"}, ${o.code ?? null}, ${o.evidence ?? '{"title_sha256":"x"}'}::jsonb,
+            ${o.checkedAt ?? new Date().toISOString()}::timestamptz, '2000-01-01Z')
+          returning id, recorded_at`,
     );
 
   it("each org reads only its own checks; no tenant role reads or writes the queue", async () => {
@@ -65,7 +104,7 @@ describePg("verification_checks and verification_jobs (0152, real Postgres)", ()
     const ids: Record<string, string> = {};
     for (const t of [a, b]) {
       const v = await verification(t);
-      const [c] = await read(t, v, await job(t, v));
+      const [c] = await read(t, v, await claimed(t, v));
       ids[t.org] = c?.id ?? "";
     }
     for (const [t, u] of [
@@ -88,18 +127,87 @@ describePg("verification_checks and verification_jobs (0152, real Postgres)", ()
         /permission denied/,
       );
     }
+    // Even a grant and a policy given by mistake do not let a non-owner write: the guards refuse.
+    const v = await verification(a);
+    const j = await claimed(a, v);
+    for (const [table, write] of [
+      [
+        "verification_checks",
+        sql`insert into verification_checks (id, org_id, verification_id, job_id, "check", result,
+              evidence, checked_at, recorded_at)
+            values (gen_random_uuid(), ${a.org}::uuid, ${v}::uuid, ${j}::uuid, 'connector_read', 'pass',
+              '{}', now(), now())`,
+      ],
+      [
+        "verification_jobs",
+        sql`update verification_jobs set lease_until = lease_until + interval '1 minute' where id = ${j}::uuid`,
+      ],
+    ] as const) {
+      await expectDbError(
+        pgx.admin.transaction(async (tx) => {
+          await tx.execute(sql.raw(`grant select, insert, update on ${table} to levyrail_app`));
+          await tx.execute(
+            sql.raw(
+              `create policy mistake on ${table} to levyrail_app using (true) with check (true)`,
+            ),
+          );
+          await tx.execute(sql`set local role levyrail_app`);
+          await tx.execute(write);
+        }),
+        /written by the verification functions only/,
+      );
+    }
+    await expectDbError(queryRows(pgx.admin, sql`truncate verification_checks`), /append-only/);
+    await expectDbError(
+      queryRows(pgx.admin, sql`truncate verification_jobs cascade`),
+      /never deleted/,
+    );
   });
 
-  it("a check is of a job of the same verification and org, on the database clock, append-only", async () => {
+  it("a check is one read of a claimed job of the same verification, before the verdict, append-only", async () => {
     const [a, b] = await pair();
     const [va, vb] = [await verification(a), await verification(b)];
-    const [ja, jb] = [await job(a, va), await job(b, vb)];
+    const [ja, jb] = [await claimed(a, va), await claimed(b, vb)];
     const [c] = await read(a, va, ja);
     expect(new Date(String(c?.recorded_at)).getUTCFullYear()).toBeGreaterThan(2000);
-    await expectDbError(read(a, va, jb), /cross|org|not of this verification/i);
-    await expectDbError(read(a, vb, jb), /cross|org/i);
+    // Another org's job or verification; another verification's job.
+    await expectDbError(read(a, va, jb), /not of this verification/);
+    await expectDbError(read(a, vb, jb), /verification_checks_same_org|another org|cross/i);
     const va2 = await verification(a);
     await expectDbError(read(a, va2, ja), /not of this verification/);
+    // One row per check of a job; a time in the future; the shape.
+    await expectDbError(read(a, va, ja), /one row per check of a job/);
+    await read(a, va, ja, { check: "title", result: "fail", code: "title_mismatch" });
+    const later = new Date(Date.now() + 3_600_000).toISOString();
+    await expectDbError(read(a, va, ja, { check: "status", checkedAt: later }), /in the future/);
+    await expectDbError(
+      read(a, va, ja, { check: "status", code: "pass" }),
+      /verification_checks_shape/,
+    );
+    await expectDbError(
+      read(a, va, ja, { check: "status", result: "fail" }),
+      /verification_checks_shape/,
+    );
+    await expectDbError(
+      read(a, va, ja, { check: "status", evidence: JSON.stringify({ x: "y".repeat(16_400) }) }),
+      /verification_checks_shape/,
+    );
+    await expectDbError(
+      read(a, va, ja, { check: "status", result: "maybe", code: "x" }),
+      /verification_checks_result_known/,
+    );
+    // Only a claimed job writes: not a queued one, nor a finished one.
+    const vq = await verification(a);
+    const jq = await job(a, vq);
+    await expectDbError(read(a, vq, jq), /claimed job before the verdict/);
+    await setJob(ja, sql`status = 'done', lease_until = null, claim_token = null`);
+    await expectDbError(read(a, va, ja, { check: "status" }), /claimed job before the verdict/);
+    // Never after the verdict, even by a claimed job.
+    const vd = await verification(a);
+    const jd = await claimed(a, vd);
+    await decide(vd);
+    await expectDbError(read(a, vd, jd), /claimed job before the verdict/);
+    // Append-only.
     await expectDbError(
       queryRows(
         pgx.admin,
@@ -113,55 +221,102 @@ describePg("verification_checks and verification_jobs (0152, real Postgres)", ()
     );
   });
 
-  it("one open job per verification; a new job is queued; a finished job is final; none is deleted", async () => {
+  it("a job is queued for a reading verification, one open at a time, and follows the claim cycle", async () => {
     const [a, b] = await pair();
     const [va, vb] = [await verification(a), await verification(b)];
-    await expectDbError(job(a, vb), /cross|org/i);
+    await expectDbError(job(a, vb), /verification_jobs_same_org|another org|cross/i);
+    await expectDbError(job(a, va, 1), /queued and unclaimed/);
+    await expectDbError(job(a, va, 0, "claimed"), /queued and unclaimed|verification_jobs_lease/);
+    await expectDbError(job(a, va, 0, "done"), /queued and unclaimed/);
     const j = await job(a, va);
     await expectDbError(job(a, va), /verification_jobs_one_open/);
-    await expectDbError(job(b, vb, 1), /queued and unclaimed/);
     const [r] = await queryRows<{ created_at: string }>(
       pgx.admin,
       sql`select created_at from verification_jobs where id = ${j}::uuid`,
     );
     expect(new Date(String(r?.created_at)).getUTCFullYear()).toBeGreaterThan(2000);
-    await queryRows(
-      pgx.admin,
-      sql`update verification_jobs set status = 'claimed', lease_until = now() + interval '1 minute',
-            claim_token = gen_random_uuid(), claims = 1 where id = ${j}::uuid`,
+    // queued: never done unread; claims move by one at a claim only.
+    await expectDbError(setJob(j, sql`status = 'done'`), /claim cycle/);
+    await expectDbError(setJob(j, sql`claims = 5`), /claim cycle/);
+    await expectDbError(
+      setJob(
+        j,
+        sql`status = 'claimed', claim_token = gen_random_uuid(), lease_until = now() + interval '1 minute'`,
+      ),
+      /claim cycle/,
     );
     await expectDbError(
-      queryRows(
-        pgx.admin,
-        sql`update verification_jobs set verification_id = ${vb}::uuid where id = ${j}::uuid`,
+      setJob(
+        j,
+        sql`status = 'claimed', claims = 1, claim_token = gen_random_uuid(), lease_until = now() - interval '1 minute'`,
       ),
-      /keeps its verification/,
+      /claim cycle/,
     );
-    await queryRows(
+    await expectDbError(setJob(j, sql`status = 'claimed', claims = 1`), /claim cycle/);
+    // The lease CHECK on its own (triggers off): a claim has a lease and a token, and only a claim.
+    for (const set of [
+      sql`status = 'claimed'`,
+      sql`claim_token = gen_random_uuid()`,
+      sql`lease_until = now()`,
+      sql`claims = -1`,
+    ]) {
+      await expectDbError(
+        pgx.admin.transaction(async (tx) => {
+          await tx.execute(sql`set local session_replication_role = replica`);
+          await tx.execute(
+            sql`update verification_jobs set `.append(set).append(sql` where id = ${j}::uuid`),
+          );
+        }),
+        /verification_jobs_lease/,
+      );
+    }
+    await claim(j);
+    // claimed: no second claim while the lease is live; the holder may extend it.
+    await expectDbError(claim(j), /claim cycle/);
+    await setJob(j, sql`lease_until = lease_until + interval '1 minute'`);
+    await expectDbError(setJob(j, sql`claims = claims - 1`), /claim cycle/);
+    await expectDbError(setJob(j, sql`status = 'queued'`), /verification_jobs_lease/);
+    await expectDbError(setJob(j, sql`lease_until = now() - interval '1 second'`), /claim cycle/);
+    // Back to the queue, then a short claim; once its lease is over, a new claim may take it.
+    await setJob(j, sql`status = 'queued', claim_token = null, lease_until = null`);
+    await setJob(
+      j,
+      sql`status = 'claimed', claims = claims + 1, claim_token = gen_random_uuid(),
+          lease_until = clock_timestamp() + interval '300 milliseconds'`,
+    );
+    await new Promise((r) => setTimeout(r, 500));
+    await claim(j);
+    const [k] = await queryRows<{ claims: number }>(
       pgx.admin,
-      sql`update verification_jobs set status = 'done', lease_until = null, claim_token = null where id = ${j}::uuid`,
+      sql`select claims from verification_jobs where id = ${j}::uuid`,
     );
-    await expectDbError(
-      queryRows(
-        pgx.admin,
-        sql`update verification_jobs set status = 'queued' where id = ${j}::uuid`,
-      ),
-      /finished job is final/,
-    );
+    expect(k?.claims).toBe(3);
+    await expectDbError(setJob(j, sql`verification_id = ${vb}::uuid`), /keeps its verification/);
+    await expectDbError(setJob(j, sql`org_id = ${b.org}::uuid`), /keeps its verification/);
+    await expectDbError(setJob(j, sql`created_at = now()`), /keeps its verification/);
+    await setJob(j, sql`status = 'done', lease_until = null, claim_token = null`);
+    await expectDbError(setJob(j, sql`status = 'queued'`), /finished job is final/);
     await expectDbError(
       queryRows(pgx.admin, sql`delete from verification_jobs where id = ${j}::uuid`),
       /never deleted/,
     );
-    // A re-read is a new job once the first is done; B's queue is its own.
+    // A cancelled job is final too; a re-read is a new job while the verification reads.
+    const c = await job(a, va);
+    await setJob(c, sql`status = 'cancelled'`);
+    await expectDbError(setJob(c, sql`status = 'queued'`), /finished job is final/);
     await job(a, va);
     await job(b, vb);
+    // No job for a verification that is done.
+    const vd = await verification(a);
+    await decide(vd);
+    await expectDbError(job(a, vd), /still reading/);
   });
 
   it("an erasure tombstones A's evidence and leaves B's bit for bit", async () => {
     const [a, b] = await pair();
     const [va, vb] = [await verification(a), await verification(b)];
-    const [ca] = await read(a, va, await job(a, va));
-    const [cb] = await read(b, vb, await job(b, vb));
+    const [ca] = await read(a, va, await claimed(a, va));
+    const [cb] = await read(b, vb, await claimed(b, vb));
     await pgx.admin.transaction(async (tx) => {
       await tx.execute(sql`set local session_replication_role = replica`);
       await tx.execute(

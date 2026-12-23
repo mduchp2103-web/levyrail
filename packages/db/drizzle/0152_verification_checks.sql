@@ -11,7 +11,7 @@ CREATE TABLE "verification_checks" (
 	"recorded_at" timestamp with time zone NOT NULL,
 	CONSTRAINT "verification_checks_check_format" CHECK ("verification_checks"."check" ~ '^[a-z][a-z0-9_]{0,63}$'),
 	CONSTRAINT "verification_checks_result_known" CHECK ("verification_checks"."result" IN ('pass', 'fail', 'unknown')),
-	CONSTRAINT "verification_checks_shape" CHECK (("verification_checks"."code" IS NULL OR "verification_checks"."code" ~ '^[a-z][a-z0-9_]{0,63}$')
+	CONSTRAINT "verification_checks_shape" CHECK (("verification_checks"."result" = 'pass') = ("verification_checks"."code" IS NULL) AND ("verification_checks"."code" IS NULL OR "verification_checks"."code" ~ '^[a-z][a-z0-9_]{0,63}$')
         AND jsonb_typeof("verification_checks"."evidence") = 'object' AND octet_length("verification_checks"."evidence"::text) <= 16384)
 );
 --> statement-breakpoint
@@ -67,6 +67,20 @@ BEGIN
     RAISE EXCEPTION 'verification_checks: the job is not of this verification'
       USING ERRCODE = 'check_violation';
   END IF;
+  -- §3.9: a read is written before the verdict, by the job that holds the claim; never after.
+  IF NOT EXISTS (SELECT 1 FROM public.verification_jobs j JOIN public.verifications v
+                   ON v.id = j.verification_id
+                  WHERE j.id = NEW.job_id AND j.status = 'claimed' AND v.state = 'reading') THEN
+    RAISE EXCEPTION 'verification_checks: a read is written by a claimed job before the verdict'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.verification_checks c
+              WHERE c.job_id = NEW.job_id AND c."check" = NEW."check") THEN
+    RAISE EXCEPTION 'verification_checks: one row per check of a job' USING ERRCODE = 'unique_violation';
+  END IF;
+  IF NEW.checked_at > clock_timestamp() + interval '5 minutes' THEN
+    RAISE EXCEPTION 'verification_checks: checked_at is in the future' USING ERRCODE = 'check_violation';
+  END IF;
   NEW.recorded_at := clock_timestamp();
   RETURN NEW;
 END
@@ -103,12 +117,32 @@ BEGIN
     IF NEW.status <> 'queued' OR NEW.claims <> 0 THEN
       RAISE EXCEPTION 'verification_jobs: a new job is queued and unclaimed' USING ERRCODE = 'check_violation';
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.verifications v
+                    WHERE v.id = NEW.verification_id AND v.state = 'reading') THEN
+      RAISE EXCEPTION 'verification_jobs: a job reads for a verification still reading'
+        USING ERRCODE = 'check_violation';
+    END IF;
     NEW.created_at := clock_timestamp();
-  ELSIF (NEW.id, NEW.org_id, NEW.verification_id, NEW.created_at)
-        IS DISTINCT FROM (OLD.id, OLD.org_id, OLD.verification_id, OLD.created_at)
-     OR OLD.status IN ('done', 'cancelled') OR NEW.claims < OLD.claims THEN
-    RAISE EXCEPTION 'verification_jobs: a finished job is final; a job keeps its verification'
-      USING ERRCODE = 'restrict_violation';
+    RETURN NEW;
+  END IF;
+  IF (NEW.id, NEW.org_id, NEW.verification_id, NEW.created_at)
+     IS DISTINCT FROM (OLD.id, OLD.org_id, OLD.verification_id, OLD.created_at) THEN
+    RAISE EXCEPTION 'verification_jobs: a job keeps its verification' USING ERRCODE = 'restrict_violation';
+  END IF;
+  IF OLD.status IN ('done', 'cancelled') THEN
+    RAISE EXCEPTION 'verification_jobs: a finished job is final' USING ERRCODE = 'restrict_violation';
+  END IF;
+  -- ADR-001a: each claim is a new token, one more claim, a live lease; a claim ends done,
+  -- cancelled or back in the queue; a queued job is cancelled or claimed, never done unread.
+  IF NOT (
+       (NEW.status = 'claimed' AND NEW.claims = OLD.claims + 1
+          AND (OLD.status = 'queued' OR (OLD.status = 'claimed' AND OLD.lease_until <= clock_timestamp()))
+          AND NEW.claim_token IS DISTINCT FROM OLD.claim_token AND NEW.lease_until > clock_timestamp())
+    OR (NEW.status = 'claimed' AND OLD.status = 'claimed' AND NEW.claims = OLD.claims
+          AND NEW.claim_token = OLD.claim_token AND NEW.lease_until >= OLD.lease_until)
+    OR (NEW.status IN ('queued', 'done', 'cancelled') AND OLD.status = 'claimed' AND NEW.claims = OLD.claims)
+    OR (NEW.status IN ('queued', 'cancelled') AND OLD.status = 'queued' AND NEW.claims = OLD.claims)) THEN
+    RAISE EXCEPTION 'verification_jobs: not a step of the claim cycle' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
 END

@@ -1,5 +1,5 @@
 {
-  "id": "fe5ee70f-9aa4-424a-85a2-f7c5fe1589d6",
+  "id": "61127a94-e3c0-4c84-a26e-43379e6dfd7f",
   "prevId": "cac9cc09-2f4b-43bf-997b-58c43e8af8ac",
   "version": "7",
   "dialect": "postgresql",
@@ -15723,7 +15723,7 @@
         },
         "verification_checks_shape": {
           "name": "verification_checks_shape",
-          "value": "(\"verification_checks\".\"code\" IS NULL OR \"verification_checks\".\"code\" ~ '^[a-z][a-z0-9_]{0,63}$')\n        AND jsonb_typeof(\"verification_checks\".\"evidence\") = 'object' AND octet_length(\"verification_checks\".\"evidence\"::text) <= 16384"
+          "value": "(\"verification_checks\".\"result\" = 'pass') = (\"verification_checks\".\"code\" IS NULL) AND (\"verification_checks\".\"code\" IS NULL OR \"verification_checks\".\"code\" ~ '^[a-z][a-z0-9_]{0,63}$')\n        AND jsonb_typeof(\"verification_checks\".\"evidence\") = 'object' AND octet_length(\"verification_checks\".\"evidence\"::text) <= 16384"
         }
       },
       "isRLSEnabled": false
