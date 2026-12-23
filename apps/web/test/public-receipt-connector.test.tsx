@@ -32,12 +32,12 @@ const receipt = (org: "a" | "b", over: Record<string, unknown> = {}) => ({
   verification: {
     status: "VERIFIED",
     evidence_level: "verified",
-    checks: [{ check: "connector_read", result: "pass", checked_at: "2026-12-23T10:00:05.000Z" }],
+    checks: [{ check: "connector_read", result: "pass", checked_at: "2026-12-23T10:02:05.000Z" }],
   },
   // What a faulty API might add: none of it is on the allowlist, so none of it is shown.
   object_id: CANARIES[0],
   account: { label: CANARIES[1] },
-  properties: { [CANARIES[2]]: CANARIES[3] },
+  properties: { [CANARIES[2] ?? "p"]: CANARIES[3] },
   people: [{ name: CANARIES[4], email: CANARIES[5] }],
   amount: { micros: CANARIES[6], currency: CANARIES[7] },
   ...over,
@@ -72,8 +72,12 @@ describe("a public receipt resting on a connector read (ADR-037)", () => {
       screen.getByText("notion.update_page");
       screen.getByText("notion");
       screen.getByText("api.notion.com");
-      screen.getByText("2026-12-23T10:00:00.000Z");
-      screen.getByText("Read at the source at 2026-12-23T10:00:05.000Z");
+      const finished = screen.getByText("23 Dec 2026, 10:00 UTC");
+      expect(finished.tagName).toBe("TIME");
+      expect(finished.getAttribute("datetime")).toBe("2026-12-23T10:00:00.000Z");
+      const read = screen.getByText("Read at the source,", { exact: false });
+      expect(read.textContent).toBe("Read at the source, 23 Dec 2026, 10:02 UTC");
+      expect(read.querySelector("time")?.getAttribute("datetime")).toBe("2026-12-23T10:02:05.000Z");
       expect(page).toContain((org === "a" ? "a" : "b").repeat(64));
       expect(page).not.toContain((org === "a" ? "b" : "a").repeat(64));
       for (const c of CANARIES) expect(page).not.toContain(c);
@@ -124,7 +128,7 @@ describe("a public receipt resting on a connector read (ADR-037)", () => {
       receipt("a", {
         verification: {
           checks: [
-            { check: "connector_read", result: "pass", checked_at: "2026-12-23T10:00:05.000Z" },
+            { check: "connector_read", result: "pass", checked_at: "2026-12-23T10:02:05.000Z" },
             { check: "http_check", result: "pass", checked_at: "2026-12-23T10:00:06.000Z" },
           ],
         },

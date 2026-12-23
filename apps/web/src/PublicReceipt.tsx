@@ -5,7 +5,9 @@ import { LoadFailed, Loading } from "./PageState.js";
 import { ReceiptSignature } from "./ReceiptSignature.js";
 import type { SignatureCheck } from "./receipt-verdict.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
+import { absoluteUtc } from "./ui/Time.js";
 import { VerifiedBadge } from "./VerifiedBadge.js";
+import "./public-receipt.css";
 
 /**
  * `GET /public/receipts/{public_id}` (api-spec §6.6, ADR-005 §2.11): `planned`, typed by hand
@@ -78,6 +80,11 @@ function connectorLimit(r: PublicReceipt): string | null {
   if (Array.isArray(r.signatures) && r.unsigned_reason === "host_private")
     return `${CONNECTOR_LIMIT}. The signature is held privately by the owner.`;
   return `${CONNECTOR_LIMIT}.`;
+}
+
+/** A time for a stranger: "23 Dec 2026, 10:00 UTC", with the exact instant in `dateTime`. */
+function UtcTime({ at }: { at: string }) {
+  return <time dateTime={at}>{absoluteUtc(at)}</time>;
 }
 
 type State =
@@ -214,7 +221,9 @@ export function PublicReceiptPage({
         {closedAt !== null && (
           <>
             <dt>Finished</dt>
-            <dd>{closedAt}</dd>
+            <dd>
+              <UtcTime at={closedAt} />
+            </dd>
           </>
         )}
         <dt>Snapshot hash</dt>
@@ -243,7 +252,13 @@ export function PublicReceiptPage({
       <ul>
         {passed.map((c, i) => (
           <li key={i}>
-            {c.check === "connector_read" ? "Read at the source" : c.check} at {c.checked_at}
+            {c.check === "connector_read" ? (
+              <>
+                Read at the source, <UtcTime at={c.checked_at} />
+              </>
+            ) : (
+              `${c.check} at ${c.checked_at}`
+            )}
           </li>
         ))}
       </ul>
