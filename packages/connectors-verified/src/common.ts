@@ -72,3 +72,11 @@ export const SHOPIFY_PRODUCT_STATUS: readonly string[] = [
   "archived",
   "unlisted",
 ];
+
+/** A Notion id as one spelling: lower-case, dashed. Undashed ids are Notion's other form. */
+export function canonicalNotionId(v: string | null): string | null {
+  if (v === null) return null;
+  const hex = v.toLowerCase().replace(/-/g, "");
+  if (!/^[0-9a-f]{32}$/.test(hex)) return null;
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}

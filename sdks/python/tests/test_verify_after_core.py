@@ -469,8 +469,21 @@ def test_a_run_never_reports_two_sources() -> None:
     assert run.source == "sdk_python" and _sent_source(run, port) == "sdk_python"
 
 
-@pytest.mark.parametrize("bad", ["", None, 5, b"x"])
-def test_an_adapter_source_must_be_a_non_empty_string(bad: Any) -> None:
+@pytest.mark.parametrize("bad", ["", None, 5, b"x", "langchian", "LangChain", "sdk python"])
+def test_an_adapter_source_must_be_one_of_the_sources_of_adr_032(bad: Any) -> None:
     run = create_verify_after(verifications=Port("p"), tools=TOOLS).run()
     with pytest.raises(ValueError, match="source"):
         run.adopt_source(bad)
+
+
+# --- the real Client (ADR-032 contract, #1862) ---
+
+
+def test_the_real_client_gives_a_port_with_both_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    import levyrail
+
+    monkeypatch.setattr(core, "Client", levyrail.Client)  # the autouse fake is for the others
+    port = core._port_of("lr_test_x", None)
+    assert callable(port.create) and callable(port.get)
+    verify = create_verify_after(api_key="lr_test_x", tools=TOOLS)
+    assert verify.run(run_id="r1").run_id == "r1"  # a run opens without any network call
