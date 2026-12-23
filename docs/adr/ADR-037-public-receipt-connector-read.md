@@ -6,7 +6,7 @@
 - Date: 2026-12-23
 - Ticket: 28/12 list, the connector proof page (levyrail-ops #4, 7998198149) · hard rules 2, 6, 8
   and 10
-- Amends, once accepted: ADR-018 §7 and api-spec §6.6d (a new `unsigned_reason`, `host_private`,
+- Amends, once accepted: ADR-018 §7, receipt-standard §5.1 and api-spec §6.6d (a new `unsigned_reason`, `host_private`,
   §4), ADR-005 §2.11 (the clarification of 10/12: "an action verified only by
   `connector_read` evidence is `not_publishable` until a later ADR says otherwise") and api-spec
   §6.6 (eligibility, and the projection of a connector action). ADR-032 §9 point 5 (a public page
@@ -80,6 +80,13 @@ withdrawing the publication, ends the page at once with the generic `404`. Recon
 **new** account, so pages resting on the revoked one stay `404` for good; their actions are not
 read again.
 
+**Why live now, and not only at the read.** A revocation may mean the access was compromised, and
+nothing records why an account was revoked. A page resting on a read made with a revoked account
+therefore ends with it. The cost is real: every client link resting on that account ends, for good,
+at the first revoke-and-reconnect (to change scopes, after a token problem, or because connecting
+again needs a revoke first). The alternative, "live at the read and not revoked for compromise",
+needs a revoke reason, which is its own change. §7 point 4 asks the maintainer to accept the trade.
+
 **What replaces the public-address protection.** The reader cannot repeat the check, so the page
 rests on what the reader can check without trusting Levyrail's word, and says what it cannot:
 
@@ -94,7 +101,8 @@ rests on what the reader can check without trusting Levyrail's word, and says wh
 - **The page states the limit in one fixed sentence:** "Checked by Levyrail at the source with the
   owner's read-only access. You cannot repeat this check yourself; the signature shows Levyrail
   made it." A page without its signature (§4) says instead: "Checked by Levyrail at the source with
-  the owner's read-only access. You cannot repeat this check yourself."
+  the owner's read-only access. You cannot repeat this check yourself. The signature is held
+  privately by the owner."
 
 Only the owner or an `admin` of the org may publish, as today (ADR-017 §2.2). Nothing else changes:
 the append-only `receipt_publications`, a new `public_id` after a withdrawal, the same generic `404`
@@ -105,18 +113,19 @@ for every refusal, and `Cache-Control: no-store`.
 The page is built by copying an allowlist, never by deleting from the private receipt (ADR-005
 §2.11). For an action whose public checks are `connector_read` only, the allowlist is closed:
 
-| Shown                           | Value                                                                                  |
-| ------------------------------- | -------------------------------------------------------------------------------------- |
-| `schema`                        | `levyrail.public_receipt.v1`, unchanged                                                |
-| `action_id`                     | The action's UUID: random, as today                                                    |
-| `type`                          | The action type, e.g. `notion.update_page`                                             |
-| `provider`                      | The provider's name from the type's registry entry, e.g. `notion` (new optional field) |
-| `verification`                  | `status: VERIFIED`, `evidence_level: verified`, and `checks[]` as below                |
-| `verification.checks[]`         | `{ "check": "connector_read", "result": "pass", "checked_at" }` for each passed read   |
-| `execution.closed_at`           | When the action finished (new optional field, generic)                                 |
-| `snapshot.hash`                 | 64 hex, as today                                                                       |
-| `signatures`, `unsigned_reason` | As §6.6d, under §4's rule                                                              |
-| `anchors`                       | As §6.6e                                                                               |
+| Shown                           | Value                                                                                                                        |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `schema`                        | `levyrail.public_receipt.v1`, unchanged                                                                                      |
+| `action_id`                     | The action's UUID: random, as today                                                                                          |
+| `type`                          | The action type, e.g. `notion.update_page`                                                                                   |
+| `target.host`                   | Only when it is on the closed provider-host list (§4); equal to the signed value                                             |
+| `provider`                      | Derived from `type` (its prefix, `notion.update_page` → `notion`), never from the account; adds nothing (new optional field) |
+| `verification`                  | `status: VERIFIED`, `evidence_level: verified`, and `checks[]` as below                                                      |
+| `verification.checks[]`         | `{ "check": "connector_read", "result": "pass", "checked_at" }` for each passed read                                         |
+| `execution.closed_at`           | When the action finished (new optional field, generic)                                                                       |
+| `snapshot.hash`                 | 64 hex, as today                                                                                                             |
+| `signatures`, `unsigned_reason` | As §6.6d, under §4's rule                                                                                                    |
+| `anchors`                       | As §6.6e                                                                                                                     |
 
 **Never shown**, whatever the owner chooses in this ADR:
 
@@ -142,7 +151,9 @@ is that a single short id is not enough to recover the snapshot.
 `target.host` is inside the signed payload (ADR-018 §2). Most connector adapters name the
 provider's own API host (`api.notion.com`, `slack.com`, `discord.com`, `graph.microsoft.com`,
 `api.webflow.com`, `searchconsole.googleapis.com`, `api.stripe.com`, `api.mailchimp.com`). Those
-hosts say nothing about the owner, and §3 shows them only as `provider`. The spec's closed list is
+hosts say nothing about the owner, and §3 shows them as `target.host` and `provider`. They must be
+shown: the SDKs compare the page's `target.host` with the signed one (`packages/sdk-ts/src/receipt/compare.ts`,
+`sameHost`), so a page that left it out would read as `payload_mismatch`, as if tampered. The spec's closed list is
 written from the adapters, not from this sentence. (`gmail.send_message` has no verification plan,
 so it is never `VERIFIED` and never public.)
 
@@ -156,8 +167,11 @@ signature would show that host, because it is inside the signed bytes. This ADR 
   spec, tested like `public-host.json`) is publishable, but its page shows **no** `signatures`.
 - **`unsigned_reason`** is `host_private`, and the page says: "The signature is not shown because it
   names the shop's address." `host_private` is a new value of the closed `PublicUnsignedReason`
-  (§6.6d), meaning "signed, not shown", unlike the existing values, which say the current content
-  is not signed. The SDKs' public-receipt check answers it as `unsigned`, as today.
+  (§6.6d and `packages/contracts/src/api/auth.ts`, a contract change gated by C4), meaning "signed,
+  not shown", unlike the existing values, which say the content shown is newer than what is signed.
+  It **always** comes with `signatures: []`, so no verifier ever takes that older-version path. The
+  SDKs' public-receipt check answers it as `unsigned`, never `valid`; a shared vector says so. The
+  spec PR updates `docs/receipt-standard.md` §5.1 and the SDKs' table of reasons in the same change.
 - **`anchors`** are absent too: an anchor's leaf holds the signature (§6.6e).
 - **The receipt stays signed in the private view.** The owner can show it to a client directly.
 - **A later ADR** may add an opt-in "show the shop's address" that brings the signature back.
@@ -178,6 +192,8 @@ C1's migration and C2's route are red before and green after on each:
 
 1. **The first case:** a `notion.update_page` with one passed `connector_read` of its org's live
    account is publishable, and its page shows exactly the fields of §3, in two orgs and two sites.
+   The published page, fetched as JSON, is `valid` with the TypeScript and Python verifiers against
+   the live key set.
 2. **Another org:** a check row whose account belongs to another org makes the action not
    publishable, and the page is the generic `404`.
 3. **A failed or unknown read:** one failed or `unknown` `connector_read` among passed ones makes
@@ -205,3 +221,5 @@ C1's migration and C2's route are red before and green after on each:
 2. **The shop's host (§4):** publish without the signature (proposed), or keep these receipts
    private until an opt-in ADR.
 3. **The page's sentence of §2**, word for word.
+4. **Revoke ends every page (§2):** accept that a reconnect ends every client link resting on the
+   old account (proposed), or add a revoke reason so only a revocation for compromise ends them.
