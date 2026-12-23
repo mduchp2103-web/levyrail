@@ -2,6 +2,6 @@
    other notes, set apart from the list of checks above it. */
 .public-receipt-limit {
   margin-block-start: var(--lr-space-4);
-  color: var(--muted);
+  color: var(--lr-color-text-muted);
   max-width: 65ch;
 }
