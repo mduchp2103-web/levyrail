@@ -346,6 +346,31 @@ const PublicLink = z
 
 const Status = z.string().regex(/^[A-Z_]{1,32}$/);
 const CMS = "cms.publish_post";
+/** The check of a read through the owner's read-only connector account (ADR-037). */
+const CONNECTOR_CHECK = "connector_read";
+/**
+ * ADR-037 §4: the provider API hosts a connector receipt signs as `target.host`. They name the
+ * provider, never the owner, so a public page shows them. Any other host (a shop's own) is
+ * `host_private`: no target, no signature, no anchor on the page.
+ */
+export const PUBLIC_PROVIDER_HOSTS = [
+  "api.mailchimp.com",
+  "api.notion.com",
+  "api.stripe.com",
+  "api.webflow.com",
+  "discord.com",
+  "graph.microsoft.com",
+  "searchconsole.googleapis.com",
+  "slack.com",
+] as const;
+/**
+ * Why a public page shows no signature: the private reasons (ADR-018 §7), plus `host_private`
+ * (ADR-037 §4): signed, but the signed `target.host` is the owner's own, so the page shows none.
+ */
+export const PublicReceiptUnsignedReason = z.enum([
+  ...PublicUnsignedReason.options,
+  "host_private",
+]);
 /** The fields only a managed `cms.publish_post` receipt carries (spec §6.6.1). */
 const CMS_FIELDS = ["authorization", "execution", "cost", "events"] as const;
 
@@ -366,6 +391,8 @@ export const PublicReceiptV1 = z
     schema: z.literal("levyrail.public_receipt.v1"),
     action_id: Uuid,
     type: ActionTypeName,
+    /** ADR-037 §3: a connector receipt only; the prefix of `type`, never read from the account. */
+    provider: Label.optional(),
     snapshot: z
       .object({
         hash: Hash,
@@ -403,9 +430,13 @@ export const PublicReceiptV1 = z
       })
       .strict()
       .optional(),
+    /**
+     * A `cms.publish_post` receipt: all three. A connector receipt: `status` and `closed_at`, no
+     * attempts (ADR-037 §3); the SDKs compare both with the signed payload.
+     */
     execution: z
       .object({
-        status: z.literal("SUCCEEDED"),
+        status: z.literal("SUCCEEDED").optional(),
         closed_at: OutRfc3339,
         attempts: z
           .array(
@@ -417,13 +448,16 @@ export const PublicReceiptV1 = z
               .strict(),
           )
           .min(1)
-          .max(100),
+          .max(100)
+          .optional(),
       })
       .strict()
       .optional(),
     verification: z
       .object({
         status: z.literal("VERIFIED").optional(),
+        /** ADR-037 §3: a connector receipt only. */
+        evidence_level: z.literal("verified").optional(),
         checks: z
           .array(
             z
@@ -467,7 +501,7 @@ export const PublicReceiptV1 = z
      * public receipt is never a sandbox action's. `planned`: absent until signing runs.
      */
     signatures: ReceiptSignatures.optional(),
-    unsigned_reason: PublicUnsignedReason.nullable().optional(),
+    unsigned_reason: PublicReceiptUnsignedReason.nullable().optional(),
     /**
      * Where each signature sits in a day's Merkle tree and that tree's record on chain (ADR-023
      * §4.1; spec §6.6e). `planned`: absent until production anchors on mainnet; only with
@@ -478,20 +512,55 @@ export const PublicReceiptV1 = z
   .strict()
   .superRefine((r, ctx) => {
     const cms = r.type === CMS;
+    // ADR-037: a receipt whose public checks are all connector reads
+    const connector = !cms && r.verification.checks.every((c) => c.check === CONNECTOR_CHECK);
     const fail = (path: (string | number)[], message: string) => {
       ctx.addIssue({ code: "custom", message, path });
     };
     checkSigningFields(r, fail);
     checkAnchorFields(r, fail);
-    for (const f of CMS_FIELDS)
+    for (const f of CMS_FIELDS) {
+      if (f === "execution" && connector) continue;
       if ((r[f] !== undefined) !== cms)
         fail([f], cms ? `a ${CMS} receipt has ${f}` : `only a ${CMS} receipt has ${f}`);
+    }
+    if (cms && (r.execution?.status === undefined || r.execution.attempts === undefined))
+      fail(["execution"], `a ${CMS} receipt has its execution status and attempts`);
+    if (
+      connector &&
+      r.execution !== undefined &&
+      (r.execution.status === undefined || r.execution.attempts !== undefined)
+    )
+      fail(
+        ["execution"],
+        "a connector receipt shows its execution status and close time, no attempts",
+      );
+    if ((r.provider !== undefined) !== connector)
+      fail(["provider"], "the provider is shown exactly on a connector receipt");
+    else if (r.provider !== undefined && r.provider !== r.type.split(".")[0])
+      fail(["provider"], "the provider is the prefix of the type");
+    if ((r.verification.evidence_level !== undefined) !== connector)
+      fail(
+        ["verification", "evidence_level"],
+        "the evidence level is shown exactly on a connector receipt",
+      );
+    if (
+      connector &&
+      r.target !== undefined &&
+      !(PUBLIC_PROVIDER_HOSTS as readonly string[]).includes(r.target.host)
+    )
+      fail(["target", "host"], "a connector receipt shows only a provider's own host");
+    if (r.unsigned_reason === "host_private") {
+      if (!connector) fail(["unsigned_reason"], "host_private is a connector receipt's");
+      if ((r.signatures?.length ?? 0) > 0 || r.anchors !== undefined || r.target !== undefined)
+        fail(["unsigned_reason"], "host_private shows no signature, anchor or target");
+    }
     if ((r.snapshot.schema !== undefined) !== cms)
       fail(["snapshot", "schema"], `the snapshot schema is shown exactly on a ${CMS} receipt`);
-    if ((r.verification.status !== undefined) !== cms)
+    if ((r.verification.status !== undefined) !== (cms || connector))
       fail(
         ["verification", "status"],
-        `the verification status is shown exactly on a ${CMS} receipt`,
+        `the verification status is shown exactly on a ${CMS} or a connector receipt`,
       );
     if (!cms) {
       if (r.snapshot.title !== undefined)
