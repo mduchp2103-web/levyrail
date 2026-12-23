@@ -1573,3 +1573,60 @@ pre code {
     white-space: normal;
   }
 }
+
+/* /integrations: cards from infra/landing/data/integrations.json, grouped by row. */
+.ints-group {
+  margin-top: 40px;
+}
+.ints-grid {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+}
+.ints-card {
+  padding: 22px;
+}
+.ints-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.ints-head h3 {
+  margin: 0;
+  font-size: 19px;
+}
+.ints-head img {
+  filter: grayscale(1);
+  transition: filter 0.2s;
+}
+.ints-card:hover .ints-head img {
+  filter: none;
+}
+.ints-tag {
+  margin: 0;
+  padding: 4px 7px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  letter-spacing: 0.04em;
+}
+.ints-card[data-label="live"] .ints-tag {
+  color: var(--ok);
+}
+.ints-guide a {
+  font-weight: 600;
+}
+.ints-note {
+  margin: 16px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ints-ask {
+  margin-top: 48px;
+}
+.ints-ask h2 {
+  margin-top: 0;
+}

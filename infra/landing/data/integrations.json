@@ -18,7 +18,7 @@
           "label": "Beta",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks a public page you name, such as the published post."
+          "checks": "Levyrail reads a public HTTPS page you name, such as the published post, and records what it found."
         },
         {
           "name": "Shopify",
@@ -154,7 +154,13 @@
           "logo": null,
           "checks": "A qualified time stamp on the same daily fingerprint."
         },
-        { "name": "Solana", "label": "Later", "evidence": null, "logo": null, "checks": "Planned." }
+        {
+          "name": "Solana",
+          "label": "Later",
+          "evidence": null,
+          "logo": null,
+          "checks": "Planned."
+        }
       ]
     }
   ]
