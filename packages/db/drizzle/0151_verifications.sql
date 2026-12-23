@@ -55,7 +55,9 @@ CREATE TABLE "verifications" (
 	CONSTRAINT "verifications_verdict" CHECK (("verifications"."state" = 'done') = ("verifications"."verdict" IS NOT NULL)
         AND ("verifications"."verdict" IS NULL) = ("verifications"."code" IS NULL) AND ("verifications"."verdict" IS NULL) = ("verifications"."decided_at" IS NULL)
         AND ("verifications"."code" IS NULL OR "verifications"."code" ~ '^[a-z][a-z0-9_]{0,63}$')
-        AND ("verifications"."failed" IS NULL OR ("verifications"."verdict" = 'MISMATCH' AND "verifications"."failed" ~ '^[a-z][a-z0-9_]{0,63}$'))
+        AND coalesce("verifications"."verdict" = 'MISMATCH', false) = ("verifications"."failed" IS NOT NULL)
+        AND ("verifications"."failed" IS NULL OR "verifications"."failed" ~ '^[a-z][a-z0-9_]{0,63}$')
+        AND ("verifications"."verdict" IS NOT NULL OR "verifications"."matched_by" IS NULL)
         AND ("verifications"."duplicate_of" IS NULL OR "verifications"."verdict" = 'VERIFIED')
         AND "verifications"."duplicate_of" IS DISTINCT FROM "verifications"."id" AND "verifications"."rechecks_of" IS DISTINCT FROM "verifications"."id")
 );
@@ -128,6 +130,22 @@ BEGIN
       RAISE EXCEPTION 'verifications: a new verification is reading, with no verdict'
         USING ERRCODE = 'check_violation';
     END IF;
+    -- The key is the caller's own: an agent key of this agent, or a human key of this person, and
+    -- never a sandbox key (ADR-032 §3.2: sandbox_not_verifiable). A person's idempotency key is
+    -- stored as user:<user id>:<key> (§3.2).
+    -- (A row with no caller at all is left to the verifications_caller CHECK.)
+    IF NEW.api_key_id IS NOT NULL AND num_nonnulls(NEW.agent_id, NEW.created_by_user_id) > 0
+       AND NOT EXISTS (
+         SELECT 1 FROM public.api_keys k
+          WHERE k.id = NEW.api_key_id AND NOT k.sandbox
+            AND k.agent_id IS NOT DISTINCT FROM NEW.agent_id
+            AND (NEW.agent_id IS NOT NULL OR k.user_id = NEW.created_by_user_id)) THEN
+      RAISE EXCEPTION 'verifications: the key is not the caller''s' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.agent_id IS NULL AND NEW.created_by_user_id IS NOT NULL AND NEW.idempotency_key IS NOT NULL
+       AND left(NEW.idempotency_key, 42) IS DISTINCT FROM 'user:' || NEW.created_by_user_id::text || ':' THEN
+      RAISE EXCEPTION 'verifications: a person''s key is user:<user id>:<key>' USING ERRCODE = 'check_violation';
+    END IF;
     IF NEW.account_id IS NOT NULL AND NOT EXISTS (
          SELECT 1 FROM public.connector_accounts a
           WHERE a.id = NEW.account_id AND a.org_id = NEW.org_id AND a.provider = NEW.provider) THEN
@@ -135,7 +153,9 @@ BEGIN
     END IF;
     IF NEW.rechecks_of IS NOT NULL THEN
       SELECT * INTO orig FROM public.verifications v WHERE v.id = NEW.rechecks_of;
-      IF orig.state IS DISTINCT FROM 'done'
+      -- §3.7: a full verification's re-checks link to it, never to another re-check.
+      IF orig.state IS DISTINCT FROM 'done' OR orig.rechecks_of IS NOT NULL
+         OR orig.tier <> 'full' OR NEW.tier <> 'full'
          OR (orig.org_id, orig.type, orig.provider, orig.account_id, orig.object_id, orig.since,
              orig.expected_sha256, orig.agent_id, orig.api_key_id, orig.created_by_user_id)
             IS DISTINCT FROM
@@ -162,6 +182,15 @@ BEGIN
       USING ERRCODE = 'restrict_violation';
   END IF;
   IF OLD.state = 'reading' AND NEW.state = 'done' THEN
+    -- §3.4: an earlier VERIFIED verification, outside this row's own re-check chain.
+    IF NEW.duplicate_of IS NOT NULL AND NOT EXISTS (
+         SELECT 1 FROM public.verifications d
+          WHERE d.id = NEW.duplicate_of AND d.org_id = NEW.org_id
+            AND d.state = 'done' AND d.verdict = 'VERIFIED'
+            AND coalesce(d.rechecks_of, d.id) <> coalesce(NEW.rechecks_of, NEW.id)) THEN
+      RAISE EXCEPTION 'verifications: a duplicate is an earlier VERIFIED verification outside the re-check chain'
+        USING ERRCODE = 'check_violation';
+    END IF;
     NEW.decided_at := clock_timestamp();
     RETURN NEW;
   END IF;
@@ -400,5 +429,6 @@ CREATE TRIGGER verification_events_no_truncate BEFORE TRUNCATE ON "verification_
 CREATE TRIGGER verification_events_same_org BEFORE INSERT ON "verification_events"
   FOR EACH ROW EXECUTE FUNCTION check_refs_same_org('verification_id:verifications');
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION verification_writer_is_owner(regclass), verifications_guard(),
-  verification_events_writer() FROM PUBLIC;
+-- verification_writer_is_owner stays callable by every role (it reads only the catalog), so a
+-- writer that is not the owner gets the guard's own message.
+REVOKE ALL ON FUNCTION verifications_guard(), verification_events_writer() FROM PUBLIC;

@@ -4,7 +4,8 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { type Db, withOrg } from "../src/index.js";
+import { type Db, actionAgents, apiKeys, withOrg } from "../src/index.js";
+import { hex } from "./action-fixtures.js";
 import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
@@ -73,7 +74,7 @@ describePg("verifications and verification_events (0151, real Postgres)", () => 
       pgx.admin,
       sql`insert into verifications (id, org_id, agent_id, api_key_id, created_by_user_id, type, provider,
             account_id, object_id, since, tier, wait, external, idempotency_key, request_sha256,
-            expected_sha256, payload, state, verdict, code, decided_at, rechecks_of, created_at)
+            expected_sha256, payload, state, verdict, code, decided_at, rechecks_of, failed, matched_by, created_at)
           values (${id}::uuid, ${v["org_id"]}::uuid, ${v["agent_id"]}::uuid, ${v["api_key_id"]}::uuid,
             ${v["created_by_user_id"]}::uuid, ${v["type"]}, ${v["provider"]}, ${v["account_id"]}::uuid,
             ${v["object_id"]}, ${v["since"]}::timestamptz, ${v["tier"]}, ${v["wait"]},
@@ -82,6 +83,7 @@ describePg("verifications and verification_events (0151, real Postgres)", () => 
             ${v["payload"] === null ? null : JSON.stringify(v["payload"])}::jsonb, ${v["state"]},
             ${(v["verdict"] as string | undefined) ?? null}, ${(v["code"] as string | undefined) ?? null},
             ${(v["decided_at"] as string | undefined) ?? null}::timestamptz, ${v["rechecks_of"]}::uuid,
+            ${(v["failed"] as string | undefined) ?? null}, ${(v["matched_by"] as string | undefined) ?? null},
             '2000-01-01Z')`,
     );
     return id;
@@ -147,6 +149,31 @@ describePg("verifications and verification_events (0151, real Postgres)", () => 
       );
       expect(seen.map((r) => r.id)).not.toContain(theirs);
     }
+    // Even a grant and a policy given by mistake do not let a non-owner write: the guard refuses.
+    for (const [table, write] of [
+      ["verifications", sql`update verifications set payload = null where id = ${va}::uuid`],
+      [
+        "verification_events",
+        sql`insert into verification_events (id, org_id, verification_id, type, data, occurred_at)
+            values (gen_random_uuid(), ${a.org}::uuid, ${va}::uuid, 'verify_only.created', '{}', now())`,
+      ],
+    ] as const) {
+      await expectDbError(
+        pgx.admin.transaction(async (tx) => {
+          await tx.execute(sql.raw(`grant select, insert, update on ${table} to levyrail_app`));
+          await tx.execute(
+            sql.raw(
+              `create policy mistake on ${table} to levyrail_app using (true) with check (true)`,
+            ),
+          );
+          await tx.execute(sql`set local role levyrail_app`);
+          await tx.execute(write);
+        }),
+        /written by the verification functions only/,
+      );
+    }
+    await expectDbError(queryRows(pgx.admin, sql`truncate verifications cascade`), /never deleted/);
+    await expectDbError(queryRows(pgx.admin, sql`truncate verification_events`), /append-only/);
   });
 
   it("a new row is reading, on the database clock, with the org's own agent, key, user and account", async () => {
@@ -168,7 +195,40 @@ describePg("verifications and verification_events (0151, real Postgres)", () => 
       /reading, with no verdict/,
     );
     // A person's session (no key), and a key with a user, are callers; nobody at all is not.
-    await insert(a, { agent_id: null, api_key_id: null, created_by_user_id: a.user });
+    const person = { agent_id: null, api_key_id: null, created_by_user_id: a.user };
+    await insert(a, { ...person, idempotency_key: `user:${a.user}:p1` });
+    await expectDbError(
+      insert(a, { ...person, idempotency_key: `user:${a.user}:p1` }),
+      /verifications_person_key/,
+    );
+    await expectDbError(insert(a, { ...person, idempotency_key: "plain" }), /user:<user id>:<key>/);
+    await expectDbError(
+      insert(a, { ...person, idempotency_key: `user:${b.user}:p2` }),
+      /user:<user id>:<key>/,
+    );
+    // The key is the caller's own: not an agent's key in a person's row, nor another agent's key.
+    await expectDbError(
+      insert(a, { ...person, api_key_id: a.keys[0], idempotency_key: `user:${a.user}:p3` }),
+      /not the caller's/,
+    );
+    const [other] = await pgx.admin
+      .insert(actionAgents)
+      .values({ orgId: a.org, name: "second" })
+      .returning({ id: actionAgents.id });
+    const otherAgent = other?.id ?? "";
+    await expectDbError(insert(a, { agent_id: otherAgent }), /not the caller's/);
+    const [sandboxKey] = await pgx.admin
+      .insert(apiKeys)
+      .values({
+        orgId: a.org,
+        prefix: `lr_test_${(0xf0000000 + n).toString(16)}`,
+        secretHash: hex(`verifications-sandbox:${String(n)}`),
+        scopes: ["actions:write"],
+        agentId: a.agent,
+        sandbox: true,
+      })
+      .returning({ id: apiKeys.id });
+    await expectDbError(insert(a, { api_key_id: sandboxKey?.id }), /not the caller's/);
     await expectDbError(
       insert(a, { agent_id: null, api_key_id: null, created_by_user_id: null }),
       /verifications_caller/,
@@ -177,16 +237,38 @@ describePg("verifications and verification_events (0151, real Postgres)", () => 
       insert(a, { idempotency_key: null, request_sha256: null }),
       /verifications_request/,
     );
-    // One key, one verification, per agent.
+    // One key, one verification, per agent: another agent of the same org may use it.
     await insert(a, { idempotency_key: "same" });
     await expectDbError(insert(a, { idempotency_key: "same" }), /verifications_agent_key/);
+    const [otherKey] = await pgx.admin
+      .insert(apiKeys)
+      .values({
+        orgId: a.org,
+        prefix: `lr_test_${(0xe0000000 + n).toString(16)}`,
+        secretHash: hex(`verifications-other:${String(n)}`),
+        scopes: ["actions:write"],
+        agentId: otherAgent,
+      })
+      .returning({ id: apiKeys.id });
+    await insert(a, { agent_id: otherAgent, api_key_id: otherKey?.id, idempotency_key: "same" });
     await insert(b, { idempotency_key: "same" });
+    // A reading row holds no verdict field; the shape bounds hold.
+    await expectDbError(insert(a, { failed: "title" }), /verifications_verdict/);
+    await expectDbError(insert(a, { matched_by: "search" }), /verifications_verdict/);
+    await expectDbError(insert(a, { object_id: "x".repeat(513) }), /verifications_shape/);
+    await expectDbError(insert(a, { object_id: "" }), /verifications_shape/);
   });
 
   it("the verdict is written once; after it, only payload may be cleared; nothing is deleted", async () => {
     const [a, b] = await pair();
     for (const t of [a, b]) {
       const id = await insert(t);
+      const bare = await insert(t);
+      await expectDbError(done(bare, "MISMATCH", "fail"), /verifications_verdict/);
+      await expectDbError(
+        done(bare, "VERIFIED", "pass", sql`, failed = 'title'`),
+        /verifications_verdict/,
+      );
       await done(id, "MISMATCH", "fail", sql`, failed = 'title'`);
       const r = await row(id);
       expect(r).toMatchObject({ state: "done", verdict: "MISMATCH", payload: null });
@@ -243,8 +325,13 @@ describePg("verifications and verification_events (0151, real Postgres)", () => 
 
   it("a re-check repeats a done verification of the same org, claim and caller", async () => {
     const [a, b] = await pair();
-    const first = await insert(a);
-    const recheck = { idempotency_key: null, request_sha256: null, rechecks_of: first };
+    const first = await insert(a, { tier: "full" });
+    const recheck = {
+      idempotency_key: null,
+      request_sha256: null,
+      rechecks_of: first,
+      tier: "full",
+    };
     await expectDbError(insert(a, recheck), /re-check repeats/);
     await done(first);
     await expectDbError(insert(a, { ...recheck, object_id: "obj-2" }), /re-check repeats/);
@@ -257,21 +344,36 @@ describePg("verifications and verification_events (0151, real Postgres)", () => 
       insert(a, { ...recheck, idempotency_key: "k", request_sha256: H }),
       /verifications_request/,
     );
+    await expectDbError(insert(a, { ...recheck, tier: "lite" }), /re-check repeats/);
     const again = await insert(a, recheck);
     expect((await row(again))?.state).toBe("reading");
-    // duplicate_of: a VERIFIED verdict only, of the same org.
+    // §3.7: re-checks link to the first verification, never to a re-check; a lite one has none.
+    const lite = await insert(a);
+    await done(lite);
+    await expectDbError(insert(a, { ...recheck, rechecks_of: lite }), /re-check repeats/);
+    const second = await insert(a, recheck);
+    await done(second);
+    await expectDbError(insert(a, { ...recheck, rechecks_of: second }), /re-check repeats/);
+    // duplicate_of: an earlier VERIFIED verification of the same org, outside the re-check chain.
     const other = await insert(b);
     await done(other);
     await expectDbError(
       done(again, "VERIFIED", "pass", sql`, duplicate_of = ${other}::uuid`),
-      /cross|org/i,
+      /cross|org|outside the re-check chain/i,
     );
     const mism = await insert(a);
     await expectDbError(
-      done(mism, "MISMATCH", "fail", sql`, duplicate_of = ${first}::uuid`),
+      done(mism, "MISMATCH", "fail", sql`, failed = 'title', duplicate_of = ${lite}::uuid`),
       /verifications_verdict/,
     );
-    await done(again, "VERIFIED", "pass", sql`, duplicate_of = ${first}::uuid`);
+    const open = await insert(a);
+    for (const target of [first, second, open]) {
+      await expectDbError(
+        done(again, "VERIFIED", "pass", sql`, duplicate_of = ${target}::uuid`),
+        /outside the re-check chain/,
+      );
+    }
+    await done(again, "VERIFIED", "pass", sql`, duplicate_of = ${lite}::uuid`);
   });
 
   it("events are append-only, of a verification of the same org, on the database clock", async () => {
@@ -304,7 +406,7 @@ describePg("verifications and verification_events (0151, real Postgres)", () => 
   it("an erasure tombstones payload and external, keeps the verdict, and the other org keeps its content", async () => {
     const [a, b] = await pair();
     const [va, vb] = [await insert(a), await insert(b)];
-    const da = await insert(a);
+    const da = await insert(a, { tier: "full" });
     await done(da);
     // The erasure's own pass (erasure_apply, as erase_account runs it), then the hold row
     // erase_account marks (triggers off: its guard is the erasure's), read by the write gate (0064).
@@ -329,16 +431,36 @@ describePg("verifications and verification_events (0151, real Postgres)", () => 
       payload: { erased: true },
       external: { erased: true },
     });
-    expect(await row(da)).toMatchObject({ verdict: "VERIFIED", external: { erased: true } });
+    expect(await row(da)).toMatchObject({
+      verdict: "VERIFIED",
+      payload: null,
+      external: { erased: true },
+    });
     expect(await row(vb)).toMatchObject({
       payload: { title: "Launch notes" },
       external: { source: "n8n" },
     });
+    // The erasure branch is only for an erased org, and only writes the tombstone.
+    for (const [id, value] of [
+      [vb, '{"erased":true}'],
+      [va, '{"title":"back"}'],
+    ] as const) {
+      await expectDbError(
+        pgx.admin.transaction(async (tx) => {
+          await tx.execute(sql`set local levyrail.erasure = 'on'`);
+          await tx.execute(
+            sql`update verifications set payload = ${value}::jsonb where id = ${id}::uuid`,
+          );
+        }),
+        /only the verdict/,
+      );
+    }
     // A row written after the erasure (a re-check) holds no content either.
     const recheck = await insert(a, {
       idempotency_key: null,
       request_sha256: null,
       rechecks_of: da,
+      tier: "full",
     });
     expect(await row(recheck)).toMatchObject({
       payload: { erased: true },
