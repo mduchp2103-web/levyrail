@@ -140,9 +140,10 @@ services:
         sync: false
       # The key under which a verification's `expected` is hashed (ADR-032 §3.5): 64 lower-case hex digits
       # (`openssl rand -hex 32`), a SECRET, typed by hand, on levyrail-api ONLY and different from
-      # LEVYRAIL_PII_KEK (start-up refuses a value equal to it, or in any other form). The worker never reads
-      # it. Unset: start-up is fine, and once the route ships POST /v1/verifications answers 503 and stores nothing. Rotation or
-      # loss changes only whether a repeat of the same `expected` hashes the same; stored values and signed
+      # every other key of the API (start-up refuses the same material as the PII KEK, the API key pepper, the
+      # connector secret key, the chat code key, the IP hash key or the session secret, in any spelling, and any
+      # other form). The worker never reads it. Unset: start-up is fine, and once the route ships
+      # POST /v1/verifications answers 503 and stores nothing. Rotation or loss changes only whether a repeat of the same `expected` hashes the same; stored values and signed
       # receipts stay as they are.
       - key: LEVYRAIL_VERIFY_HASH_KEY
         sync: false

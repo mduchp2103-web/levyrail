@@ -9,9 +9,35 @@ export class VerifyHashKeyError extends Error {
 }
 
 /**
- * The key of `expected_sha256` (ADR-032 §3.5): `LEVYRAIL_VERIFY_HASH_KEY`, 64 lower-case hex digits.
- * Unset is `undefined` (the route answers 503); any other form, or the vault's own key
- * (`LEVYRAIL_PII_KEK`) in either spelling, throws, so a leak of one never opens the other.
+ * The other secrets the API holds (ADR-032 §3.5: a key of one purpose is never another's). A leak of
+ * any of them must not open the hash of `expected`, and rotating one must not change what the other
+ * means, so start-up refuses a hash key that is the same material in any form it is written in.
+ */
+export const OTHER_KEY_VARIABLES = [
+  "LEVYRAIL_PII_KEK",
+  "LEVYRAIL_API_KEY_PEPPER",
+  "LEVYRAIL_CONNECTOR_SECRET_KEY",
+  "LEVYRAIL_CHAT_CODE_KEY",
+  "LEVYRAIL_IP_HASH_KEY",
+  "LEVYRAIL_SESSION_SECRET",
+] as const;
+
+/** True when `value` is `key` as text (any case), as base64 or base64url, as hex, or as its own bytes. */
+function sameMaterial(value: string, raw: string, key: Buffer): boolean {
+  return (
+    value.toLowerCase() === raw ||
+    Buffer.from(value, "base64").equals(key) ||
+    Buffer.from(value, "base64url").equals(key) ||
+    (/^(?:[0-9a-fA-F]{2})+$/.test(value) && Buffer.from(value, "hex").equals(key)) ||
+    Buffer.from(value, "utf8").equals(key)
+  );
+}
+
+/**
+ * The key of `expected_sha256` (ADR-032 §3.5): `LEVYRAIL_VERIFY_HASH_KEY`, 64 lower-case hex digits
+ * (`openssl rand -hex 32`). Unset is `undefined` (the route answers 503); any other form, or the
+ * same material as another key the API holds (`OTHER_KEY_VARIABLES`), throws, so a leak of one
+ * never opens the other.
  */
 export function verifyHashKeyFromEnv(
   env: Readonly<Record<string, string | undefined>>,
@@ -21,9 +47,11 @@ export function verifyHashKeyFromEnv(
   if (!/^[0-9a-f]{64}$/.test(raw))
     throw new VerifyHashKeyError("LEVYRAIL_VERIFY_HASH_KEY is not 64 lower-case hex digits");
   const key = Buffer.from(raw, "hex");
-  const kek = env.LEVYRAIL_PII_KEK ?? "";
-  if (kek !== "" && (kek.toLowerCase() === raw || Buffer.from(kek, "base64").equals(key)))
-    throw new VerifyHashKeyError("LEVYRAIL_VERIFY_HASH_KEY must differ from LEVYRAIL_PII_KEK");
+  for (const name of OTHER_KEY_VARIABLES) {
+    const other = env[name] ?? "";
+    if (other !== "" && sameMaterial(other, raw, key))
+      throw new VerifyHashKeyError(`LEVYRAIL_VERIFY_HASH_KEY must differ from ${name}`);
+  }
   return new Uint8Array(key);
 }
 
