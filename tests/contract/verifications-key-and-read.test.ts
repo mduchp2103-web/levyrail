@@ -16,8 +16,8 @@ const doc = JSON.parse(
 
 describe("POST /v1/verifications: the idempotency key and the read (spec §4.20)", () => {
   it("says the key is printable ASCII from ! to ~, a space being 400, in the spec and the document", () => {
-    expect(section).toContain(
-      "printable ASCII from `!`\nto `~`: a space is `400 validation_failed`",
+    expect(section.replace(/\s+/g, " ")).toContain(
+      "printable ASCII from `!` to `~`: a space is `400 validation_failed`",
     );
     const header = doc.paths["/v1/verifications"]?.post?.parameters?.find(
       (p) => p.name === "Idempotency-Key",

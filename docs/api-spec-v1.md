@@ -2167,7 +2167,7 @@ a session, the person's role being `approver` or above, read at each call (§1.3
 every session write).
 `Idempotency-Key` is required (§1.6). On this route, once unquoted, it is printable ASCII from `!`
 to `~`: a space is `400 validation_failed` (the problem's path `header.Idempotency-Key`), before
-anything is read or written. The body (`CreateVerificationRequest`, closed):
+the body is read or anything is stored. The body (`CreateVerificationRequest`, closed):
 
 | Field      | Required | Meaning                                                                                                                                                                                                                               |
 | ---------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
