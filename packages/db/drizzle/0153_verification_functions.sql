@@ -73,10 +73,12 @@ BEGIN
     RETURN NEXT;
     RETURN;
   END IF;
-  -- The account (F1 §5): the org's own, of the type's provider; another org's answers as unknown.
+  -- The account (F1 §5): the org's own, of the type's provider, not revoked; another org's or a
+  -- revoked one answers as unknown.
   IF p_account IS NOT NULL AND NOT EXISTS (
        SELECT 1 FROM public.connector_accounts c
-        WHERE c.id = p_account AND c.org_id = p_org AND c.provider = p_provider) THEN
+        WHERE c.id = p_account AND c.org_id = p_org AND c.provider = p_provider
+          AND c.revoked_at IS NULL) THEN
     RAISE EXCEPTION 'connector account % not found', p_account USING ERRCODE = 'no_data_found';
   END IF;
   -- `since` (§3.2): at most 7 days before the database clock and 60 seconds after it.
