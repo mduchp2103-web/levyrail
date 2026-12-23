@@ -62,6 +62,32 @@ result.raise_if_exhausted()  # no round left: LevyrailGateError, never the model
 - **Async.** `await run.aafter(call, result)` and `await run.agate()` run the sync transport in a
   worker thread, so the event loop never blocks.
 
+## Claude Agent SDK
+
+`pip install "levyrail[claude-agent-sdk]"` (tested with claude-agent-sdk 0.2.204). The SDK's hooks wrap the run: `PreToolUse` refuses an
+unmapped tool (`unmapped="block"`) or a repeat of an unverified write, `PostToolUse` verifies the
+write and adds the line for the model as `additionalContext`, and `Stop` blocks a stop while the gate
+has a round left.
+
+```python
+from claude_agent_sdk import ClaudeAgentOptions
+from levyrail.verify_after.claude_agent_sdk import claude_agent_hooks
+
+guard = claude_agent_hooks(verify.run(run_id=session_id))
+options = ClaudeAgentOptions(hooks=guard.hooks())
+# ... run the query with these options, read every message, then:
+guard.finish()  # LevyrailGateError if the run ended without a verified write
+```
+
+- **Map the tool by the name the hook sees**: `Write` for a built-in tool, `mcp__<server>__<tool>`
+  for an MCP tool.
+- **A hook cannot raise into the run.** After the last `Stop` the run ends as the model wrote it;
+  `finish()` is what raises, so call it after the stream (see Streaming below).
+- **Needs a `tool_use_id`**: a call without one cannot be paired with its result, so it is never
+  confirmed and the gate does not pass.
+- The hooks run in your process; a tool that the SDK runs for the provider itself (a hosted tool) has
+  no hook and is unmapped.
+
 ## Options
 
 | Option            | Default      | Meaning                                                                                             |
