@@ -15,7 +15,7 @@ describe("the Policy route", () => {
         humanCheck={() => Promise.reject(new Error("unused"))}
       />,
     );
-    fireEvent.click(await screen.findByRole("link", { name: "Policy" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Policies" }));
     await screen.findByRole("heading", { level: 1, name: "Policy" });
     await screen.findByText(/^Version 1/);
     expect(document.querySelector('[data-rule="no-payments"]')).not.toBeNull();
