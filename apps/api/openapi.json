@@ -1359,12 +1359,15 @@
     "/v1/verifications": {
       "post": {
         "operationId": "createVerification",
-        "summary": "Verify an action Levyrail did not run (ADR-032, spec §4.20): Levyrail reads the source and answers a verdict, signed within seconds. An agent key or a human key with verifications:write, or a session of an approver or above",
+        "summary": "Verify an action Levyrail did not run (ADR-032, spec §4.20): Levyrail reads the source and answers a verdict, signed within seconds. An agent key (actions:write), or a person of role approver or above by human key (approvals:decide) or session, the role read at each call (ADR-032 §3.2: no new scope)",
         "x-levyrail-status": "planned",
         "x-levyrail-kind": "any",
         "security": [
           {
-            "apiKey": ["verifications:write"]
+            "apiKey": ["actions:write"]
+          },
+          {
+            "apiKey": ["approvals:decide"]
           },
           {
             "sessionCookie": []
@@ -1529,7 +1532,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed (a session without its token), forbidden_scope (a key without verifications:write), insufficient_role (below approver; required_role names it) or account_locked",
+            "description": "csrf_failed (a session without its token), forbidden_scope (an agent key without actions:write), insufficient_role (below approver; required_role names it) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1696,9 +1699,6 @@
         "security": [
           {
             "apiKey": ["actions:read"]
-          },
-          {
-            "apiKey": ["verifications:write"]
           },
           {
             "sessionCookie": []

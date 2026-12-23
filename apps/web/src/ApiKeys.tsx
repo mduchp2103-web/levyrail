@@ -171,7 +171,7 @@ export function ApiKeys({ api }: { api: Api }) {
         )}
         {kind === "agent" && (
           <>
-            <label>
+            <label className="tap-row">
               <input
                 type="checkbox"
                 checked={sandbox}

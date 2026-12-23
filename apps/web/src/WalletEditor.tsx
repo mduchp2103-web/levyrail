@@ -362,7 +362,7 @@ export function WalletEditor({
         </p>
         <fieldset>
           <legend>Who may be paid</legend>
-          <label>
+          <label className="tap-row">
             <input
               type="radio"
               name="recipients"
@@ -373,7 +373,7 @@ export function WalletEditor({
             />{" "}
             Any recipient
           </label>{" "}
-          <label>
+          <label className="tap-row">
             <input
               type="radio"
               name="recipients"
@@ -403,7 +403,7 @@ export function WalletEditor({
           form.perDay.trim() === "" &&
           form.perMonth.trim() === "" &&
           form.recipients === "any" && (
-            <label>
+            <label className="tap-row">
               <input
                 {...fault("confirmOpen")}
                 type="checkbox"
