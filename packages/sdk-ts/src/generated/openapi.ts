@@ -2629,6 +2629,7 @@ export interface components {
             /** Format: uuid */
             action_id: string;
             type: string;
+            provider?: string;
             snapshot: {
                 hash: string;
                 /** @constant */
@@ -2655,10 +2656,10 @@ export interface components {
             };
             execution?: {
                 /** @constant */
-                status: "SUCCEEDED";
+                status?: "SUCCEEDED";
                 /** Format: date-time */
                 closed_at: string;
-                attempts: {
+                attempts?: {
                     /** Format: date-time */
                     started_at: string;
                     outcome: ("succeeded" | "failed" | "unknown") | null;
@@ -2667,6 +2668,8 @@ export interface components {
             verification: {
                 /** @constant */
                 status?: "VERIFIED";
+                /** @constant */
+                evidence_level?: "verified";
                 checks: {
                     check: string;
                     /** @constant */

@@ -191,6 +191,11 @@ diagnostic `untrusted_payload` may be returned, which must never be shown as sig
    shown is not covered by that signature, and off-line an edited copy with a reason set cannot be
    told from an honest newer version.
 
+   **`host_private`** (public receipt only, ADR-037 §4) always comes with `signatures: []` and no
+   `anchors`, so step 4 never runs for it: the receipt is signed, but the page does not show the
+   signature because its signed `target.host` is the owner's own address. A verifier answers
+   `unsigned`, never `older_version_signed`.
+
    An older version signed only by a revoked key stays `key_revoked`. Removing newer entries from a
    copied receipt cannot be detected off-line, so a verdict always names the version it checked.
 

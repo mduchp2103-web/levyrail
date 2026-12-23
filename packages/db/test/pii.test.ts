@@ -15,9 +15,10 @@ import {
   piiValues,
   placeLegalHold,
   readPii,
-  shredSubject,
+  shredSubject as shredInOrg,
   storePii,
   verifyLedgerChain,
+  withOrg,
 } from "../src/index.js";
 import { createOrg } from "./fixtures.js";
 import { freshPglite } from "./pglite.js";
@@ -25,6 +26,12 @@ import { freshPglite } from "./pglite.js";
 const kek = kekFromBytes(randomBytes(32));
 const NAME = "Jan Kowalski (fictional)";
 const AT = new Date("2027-03-04T10:00:00Z");
+/** Set-up: a shred runs in the subject's own org's session (0155). */
+const shredSubject = (
+  d: Db,
+  o: string,
+  ...a: Parameters<typeof shredInOrg> extends [Db, string, ...infer R] ? R : never
+) => withOrg(d, o, (tx) => shredInOrg(tx, o, ...a));
 let client: PGlite;
 let db: Db;
 let org: string;
