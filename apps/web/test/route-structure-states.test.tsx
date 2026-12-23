@@ -119,7 +119,7 @@ describe.each(["a", "b"])("skip link after client-side moves (org %s)", (org) =>
   it("after a nav link, the skip link still targets the one main and keeps the path", async () => {
     render(<App client={client(org, "network")} humanCheck={noHumanCheck} />);
     await screen.findByRole("button", { name: "Sign out" });
-    for (const name of ["API keys", "Budget", "Wallets"]) {
+    for (const name of ["API keys", "Budgets", "Wallets"]) {
       fireEvent.click(screen.getByRole("link", { name }));
       await waitFor(() => {
         expect(document.activeElement).toBe(screen.getByRole("main"));

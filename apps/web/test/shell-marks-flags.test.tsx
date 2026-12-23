@@ -57,7 +57,7 @@ describe.each(["a", "b"])("the rail with every flag on (workspace %s)", (org) =>
     await screen.findByRole("button", { name: "Sign out" });
     const links = within(screen.getByRole("navigation")).getAllByRole("link");
     const names = links.map((l) => l.textContent);
-    for (const name of ["Members", "Webhooks", "Verified rate", "Policy templates"])
+    for (const name of ["Members", "Webhooks", "Agents", "Policy templates"])
       expect(names).toContain(name);
     const byMark = new Map<string, string[]>();
     for (const l of links) {

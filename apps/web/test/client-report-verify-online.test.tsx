@@ -207,3 +207,37 @@ describe("layout: the column fits the page on screen", () => {
     expect(document.querySelector(".client-actions--verify")).toBeNull();
   });
 });
+
+describe("C12's nits on #1855", () => {
+  it("each link keeps its name and is described by its row's action and time", async () => {
+    await show("Agency A", [row(1, "AAAAAAAAAAAAAAAAAAAAAA"), row(2, "BBBBBBBBBBBBBBBBBBBBBB")]);
+    const links = await screen.findAllByRole("link", { name: "Verify online" });
+    expect(links.map((a) => a.getAttribute("aria-describedby"))).toEqual([
+      "verify-00000000-0000-4000-8000-000000000001",
+      "verify-00000000-0000-4000-8000-000000000002",
+    ]);
+    const described = links.map(
+      (a) => document.getElementById(a.getAttribute("aria-describedby") ?? "")?.textContent,
+    );
+    expect(described).toEqual(["type.1, 2026-12-03 10:00 UTC", "type.2, 2026-12-03 10:00 UTC"]);
+    expect(described.join(" ")).not.toMatch(/levyrail/i);
+  });
+
+  const css = () =>
+    readFileSync(join(import.meta.dirname, "..", "src", "client-report.css"), "utf8").replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
+
+  it("on screen the link stays on one line, in the room of a narrower padding", () => {
+    expect(css()).toMatch(
+      /@media screen and \(min-width: 641px\) \{\s*\.client-actions--verify \.client-verify a \{\s*white-space: nowrap;\s*font-size: var\(--lr-text-xs\);\s*\}\s*\.client-actions--verify \.lr-table\.lr-table th:last-child,\s*\.client-actions--verify \.lr-table\.lr-table td:last-child \{\s*padding-inline: var\(--lr-space-1\);\s*\}\s*\}/,
+    );
+  });
+
+  it("in print the cost column gets 18ch, the header, the time and the agent wrap", () => {
+    expect(css()).toMatch(
+      /@media print \{\s*\.client-actions--verify \.lr-table\.lr-table thead th:last-child \{\s*white-space: normal;\s*\}\s*\.client-actions--verify td:first-child \.nowrap,\s*\.client-actions--verify td:nth-child\(4\) \.nowrap \{\s*white-space: normal;\s*\}\s*\.client-actions--verify td:first-child \.nowrap \{\s*display: inline-block;\s*min-width: 10\.5ch;\s*\}\s*\.client-actions--verify \.lr-table\.lr-table td\[data-align="end"\] \{\s*min-width: 18ch;\s*\}\s*\}/,
+    );
+  });
+});
