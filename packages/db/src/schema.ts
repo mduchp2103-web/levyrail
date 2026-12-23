@@ -5174,6 +5174,11 @@ export const verifications = pgTable(
     duplicateOf: uuid("duplicate_of").references((): AnyPgColumn => verifications.id),
     rechecksOf: uuid("rechecks_of").references((): AnyPgColumn => verifications.id),
     createdAt: tstz("created_at").notNull(),
+    /**
+     * The object the read found (the evidence's `object_id`, §3.4), set once with the verdict;
+     * the key of the duplicate lookup, also for types found by handle or slug (0154).
+     */
+    objectKey: text("object_key"),
   },
   (t) => [
     oneOf("verifications", t.tier, "tier", VERIFICATION_TIERS),
@@ -5227,6 +5232,13 @@ export const verifications = pgTable(
       .where(sql`${t.agentId} IS NULL AND ${t.idempotencyKey} IS NOT NULL`),
     index("verifications_org_created_idx").on(t.orgId, t.createdAt),
     index("verifications_object_idx").on(t.orgId, t.provider, t.accountId, t.objectId),
+    check(
+      "verifications_object_key",
+      sql`${t.objectKey} IS NULL OR (${t.objectKey} ~ '^[\x21-\x7e]+$' AND octet_length(${t.objectKey}) <= 512)`,
+    ),
+    index("verifications_duplicate_idx")
+      .on(t.orgId, t.provider, t.objectKey, t.decidedAt)
+      .where(sql`${t.verdict} = 'VERIFIED'`),
     index("verifications_rechecks_idx").on(t.rechecksOf),
   ],
 );
