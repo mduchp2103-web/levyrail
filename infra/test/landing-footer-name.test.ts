@@ -14,7 +14,7 @@ describe("footer: no name line", () => {
   it("names no person and no city in any footer, and keeps the logo and the address", () => {
     expect(pages.length).toBeGreaterThan(30);
     for (const p of pages) {
-      expect(footer(p), p).not.toMatch(/Warsaw|Poland/);
+      expect(footer(p), p).not.toMatch(/run by|Warsaw|Poland/);
       expect(footer(p), p).toContain('<a href="mailto:dev@levyrail.com">dev@levyrail.com</a>');
       expect(footer(p), p).toContain('src="/logo.svg"');
     }
