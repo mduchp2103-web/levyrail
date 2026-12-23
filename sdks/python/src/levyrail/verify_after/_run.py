@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from levyrail._canonical import CanonicalizeError, canonical_bytes
+from levyrail._canonical import canonical_bytes
 from levyrail.errors import LevyrailError, LevyrailNetworkError
 from levyrail.verify_after import _text as text
 from levyrail.verify_after._text import Outcome
@@ -69,6 +69,8 @@ class Call:
     attempt: int
     trace_id: str | None = None
     outcome: Outcome | None = None
+    #: ``after`` or ``tool_failed`` has taken this call: a second one changes nothing.
+    started: bool = field(default=False, repr=False)
     #: The ADR-032 body once ``after`` built it; a later attempt reuses it.
     body: dict[str, Any] | None = field(default=None, repr=False)
     #: Of a call whose tool ran: the key of ``args``, for the repeat guard.
@@ -92,22 +94,27 @@ def _apply(fn: Callable[..., Any], *args: Any) -> Any:
 
 
 def args_key(args: Any) -> str:
-    """The exact arguments as one string (the repeat guard compares exact arguments, §2.4)."""
+    """The exact arguments as one string (the repeat guard compares exact arguments, §2.4).
+
+    It never raises and never puts content in an exception: arguments that cannot be keyed (a
+    raising ``__repr__``, a nesting too deep) all share one key, so the guard refuses a repeat of
+    such a call, the safe side of rule 5. ``1`` and ``1.0`` are the same key, ``True`` and ``1``
+    are not."""
     try:
         return canonical_bytes(args).decode("utf-8")
-    except (CanonicalizeError, TypeError, ValueError):
+    except Exception:  # noqa: S110 - any failure falls to the next form
         pass
     try:
         return json.dumps(args, sort_keys=True, default=repr)
-    except (TypeError, ValueError, RecursionError):
-        return repr(args)
+    except Exception:
+        return "<unkeyable>"
 
 
 def classify_error(exc: BaseException) -> Outcome:
     """Why there is no verdict (ADR-033 §2.3). Only the network and spent retries may fail open."""
-    if isinstance(exc, LevyrailNetworkError):
+    if isinstance(exc, (LevyrailNetworkError, ConnectionError, TimeoutError)):
         return Outcome("NOT_CHECKED", reason="levyrail_unavailable")
-    if isinstance(exc, LevyrailError):
+    if isinstance(exc, LevyrailError) and isinstance(exc.status, int):
         code = text.safe_code(exc.code)
         if exc.status in (401, 403):
             return Outcome("NOT_CHECKED", reason="unauthorized", status=exc.status, code=code)
@@ -116,8 +123,6 @@ def classify_error(exc: BaseException) -> Outcome:
         if exc.status >= 500 or exc.status in (408, 429):
             return Outcome("NOT_CHECKED", reason="levyrail_unavailable")
         return Outcome("NOT_CHECKED", reason="rejected", status=exc.status, code=code)
-    if isinstance(exc, (OSError, TimeoutError)):
-        return Outcome("NOT_CHECKED", reason="levyrail_unavailable")
     # a fault of the caller's own port: it never opens the gate
     return Outcome("NOT_CHECKED", reason="rejected", code="client_error")
 
@@ -127,15 +132,18 @@ def outcome_of(answer: object) -> Outcome:
     bad = Outcome("NOT_CHECKED", reason="rejected", code="invalid_response")
     if not isinstance(answer, Mapping):
         return bad
-    vid = text.safe_id(answer.get("verification_id"))
-    verdict = answer.get("verdict")
-    if vid is None:
+    try:
+        vid = text.safe_id(answer.get("verification_id"))
+        verdict = answer.get("verdict")
+        if vid is None:
+            return bad
+        if isinstance(verdict, str) and verdict in text.VERDICTS:
+            code, failed = text.safe_code(answer.get("code")), text.safe_code(answer.get("failed"))
+            return Outcome(verdict, vid, code=code, failed=failed)
+        if verdict is None and answer.get("state") == "reading":
+            return Outcome("READING", vid)
+    except Exception:  # an answer that raises when read is not an answer
         return bad
-    if isinstance(verdict, str) and verdict in text.VERDICTS:
-        code, failed = text.safe_code(answer.get("code")), text.safe_code(answer.get("failed"))
-        return Outcome(verdict, vid, code=code, failed=failed)
-    if verdict is None and answer.get("state") == "reading":
-        return Outcome("READING", vid)
     return bad
 
 
@@ -163,6 +171,8 @@ class Run:
         self._source = source
         self._unmapped = unmapped
         self._read_only = read_only
+        if not isinstance(since_margin_ms, (int, float)) or not 0 <= since_margin_ms <= 86_400_000:
+            raise ValueError("since_margin_ms must be a number of milliseconds from 0 to one day")
         self._margin = since_margin_ms
         self._wait = "async" if wait_ms <= 0 else "sync"
         self._now = now
@@ -184,57 +194,94 @@ class Run:
         return n
 
     def check_tool(self, tool: str, args: Any) -> Refusal | None:
-        """Refuse an unmapped tool under ``unmapped="block"``, and a repeat of a call whose outcome
-        is not confirmed (ADR-033 §2.4). The guard compares exact arguments: a model that changes
-        one character gets past it, which each README states."""
-        m = self._tools.get(tool)
+        """The guard alone: refuse an unmapped tool under ``unmapped="block"``, and a repeat of a
+        call that is not ``VERIFIED``, one still running included (ADR-033 §2.4). An adapter uses
+        ``start``, which also records the call under the same lock. The guard compares exact
+        arguments: a model that changes one character gets past it, which each README states."""
+        with self._lock:
+            return self._refusal(tool, args)
+
+    def _refusal(self, tool: str, args: Any) -> Refusal | None:
+        m = self._tools.get(tool) if isinstance(tool, str) else None
         if m is None:
-            if self._unmapped == "block" and tool not in self._read_only:
-                return Refusal(
-                    "blocked", f"[levyrail] `{tool}` is not a verified tool and is blocked."
-                )
+            if self._unmapped == "block" and not (
+                isinstance(tool, str) and tool in self._read_only
+            ):
+                name = text.clean_name(tool)
+                return Refusal("blocked", f"[levyrail] `{name}` is not a verified tool: blocked.")
             return None
         if m.allow_repeat:
             return None
         key = args_key(args)
-        with self._lock:
-            repeat = any(
-                c.tool == tool and c.args_key == key and c.outcome and c.outcome.state != "VERIFIED"
-                for c in self.calls
-            )
+        repeat = any(
+            c.tool == tool
+            and c.args_key == key
+            and (c.outcome is None or c.outcome.state != "VERIFIED")
+            for c in self.calls
+        )
         if repeat:
+            name = text.clean_name(tool)
             return Refusal(
                 "repeat",
-                f"[levyrail] `{tool}` was already called with these arguments; the outcome is "
+                f"[levyrail] `{name}` was already called with these arguments; the outcome is "
                 "not confirmed. Do not call it again. Report it as not confirmed.",
             )
         return None
+
+    def start(
+        self, tool: str, args: Any, *, call_id: object = None, trace_id: object = None
+    ) -> Call | Refusal | None:
+        """What an adapter calls before each tool: a ``Refusal`` (do not run the tool, give the
+        model its message), a ``Call`` (run the tool, then ``after``), or ``None`` for an unmapped
+        tool that is allowed to run unverified. The guard and the record are one step, so two
+        parallel identical calls cannot both pass."""
+        with self._lock:
+            refusal = self._refusal(tool, args)
+            if refusal is not None:
+                return refusal
+            return self._record(tool, args, call_id, trace_id)
 
     def before(
         self, tool: str, args: Any, *, call_id: object = None, trace_id: object = None
     ) -> Call | None:
         """Just before the tool runs: record ``since`` and the call id. No network call. Returns
-        ``None`` for a tool that is not mapped."""
-        if tool not in self._tools:
+        ``None`` for a tool that is not mapped. It does not run the guard (see ``start``)."""
+        with self._lock:
+            return self._record(tool, args, call_id, trace_id)
+
+    def _record(self, tool: str, args: Any, call_id: object, trace_id: object) -> Call | None:
+        """The caller holds the lock."""
+        if not isinstance(tool, str) or tool not in self._tools:
             return None
         cid = text.call_id_for(call_id)
         since = text.since_string(self._now(), self._margin)
-        with self._lock:
-            call = Call(
-                tool, args, cid, since, self._take_attempt(cid), text.trace_id_for(trace_id)
-            )
-            self.calls.append(call)
+        call = Call(tool, args, cid, since, self._take_attempt(cid), text.trace_id_for(trace_id))
+        call.args_key = args_key(args)
+        self.calls.append(call)
         return call
+
+    def _take(self, call: Call) -> bool:
+        """Mark the call taken by ``after`` or ``tool_failed``; False if one already did. A call
+        is sent once: a second ``after`` (or one after ``tool_failed``) changes nothing."""
+        with self._lock:
+            if call.started:
+                return False
+            call.started = True
+            return True
 
     def tool_failed(self, call: Call) -> Outcome:
         """The tool threw: there is no claim to check and no request is sent."""
+        if not self._take(call):
+            return call.outcome or Outcome("READING")
         return self._set(call, Outcome("NOT_CHECKED", reason="tool_failed"))
 
     def after(self, call: Call, result: Any) -> Outcome:
         """After the tool returned: one ``POST``. It never raises, whatever happens: the tool's own
-        result goes back to the model with the line of ``line(call)`` added."""
+        result goes back to the model with the line of ``line(call)`` added. A call is sent once
+        (rule 5): a second ``after`` returns what the first set, or ``READING`` while it runs."""
+        if not self._take(call):
+            return call.outcome or Outcome("READING")
         try:
-            call.args_key = args_key(call.args)
             call.body = self._body(call, result)
             return self._send(call)
         except MapError:
@@ -249,13 +296,11 @@ class Run:
 
     def line(self, call: Call) -> str:
         """The line of ADR-033 §2.5 for the call's latest outcome."""
-        assert call.outcome is not None  # noqa: S101 - set by after() or tool_failed()
-        return text.line(call.tool, self._tools[call.tool].type, call.outcome)
+        return text.line(call.tool, self._tools[call.tool].type, call.outcome or Outcome("READING"))
 
     def _set(self, call: Call, outcome: Outcome) -> Outcome:
         with self._lock:
             call.outcome = outcome
-            call.args_key = call.args_key or args_key(call.args)
         return outcome
 
     def _body(self, call: Call, result: Any) -> dict[str, Any]:

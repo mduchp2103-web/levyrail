@@ -309,14 +309,122 @@ def test_a_verified_call_may_be_repeated_and_so_may_a_tool_that_allows_it() -> N
     assert run2.check_tool("t", {}) is None
 
 
-def test_a_call_still_running_does_not_trip_the_guard_and_a_failed_tool_does() -> None:
+def test_a_call_still_running_and_a_failed_tool_both_trip_the_guard() -> None:
     run, _ = make()
     assert run.before("create_page", {"title": "t"}) is not None  # no outcome yet
-    assert run.check_tool("create_page", {"title": "t"}) is None
+    assert run.check_tool("create_page", {"title": "t"}) is not None
     failed = run.before("create_page", {"title": "u"})
     assert failed is not None
     run.tool_failed(failed)
     assert run.check_tool("create_page", {"title": "u"}) is not None
+
+
+def test_start_is_the_guard_and_the_record_in_one_step() -> None:
+    run, _ = make()
+    first = run.start("create_page", {"title": "t"})
+    assert isinstance(first, r.Call)
+    second = run.start("create_page", {"title": "t"})
+    assert isinstance(second, r.Refusal) and second.kind == "repeat"
+    assert run.start("delete_all", {}) is None  # unmapped, allowed
+    assert len(run.calls) == 1
+
+
+def test_start_lets_only_one_of_two_parallel_identical_calls_through() -> None:
+    run, _ = make()
+    barrier = threading.Barrier(8)
+    got: list[object] = []
+
+    def one() -> None:
+        barrier.wait()
+        got.append(run.start("create_page", {"title": "same"}))
+
+    threads = [threading.Thread(target=one) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sum(isinstance(g, r.Call) for g in got) == 1
+    assert sum(isinstance(g, r.Refusal) for g in got) == 7
+
+
+class Evil:
+    def __repr__(self) -> str:
+        raise RuntimeError("CANARY from repr")
+
+
+def test_8_hostile_arguments_never_raise_into_the_tool_and_leak_no_content() -> None:
+    deep: Any = {}
+    node = deep
+    for _ in range(100_000):
+        node["x"] = {}
+        node = node["x"]
+    for args in ({"x": Evil()}, deep, {"x": float("nan")}, {1, 2}, object()):
+        run, _ = make(tools={"t": Tool(type="notion.create_page", expected=lambda a: {})})
+        run.check_tool("t", args)
+        call = run.before("t", args)
+        assert call is not None
+        run.after(call, args)
+        run.line(call)
+        assert "CANARY" not in repr(call.outcome)
+        failed = run.before("t", args)
+        assert failed is not None
+        run.tool_failed(failed)
+        assert failed.outcome == Outcome("NOT_CHECKED", reason="tool_failed")
+
+
+def test_rule_5_a_call_is_sent_once_whatever_calls_after_or_tool_failed() -> None:
+    run, port = make()
+    call = run.before("create_page", {"title": "t"})
+    assert call is not None
+    first = run.after(call, {"id": "p"})
+    assert run.after(call, {"id": "other"}) == first  # a second after changes nothing
+    assert run.tool_failed(call) == first
+    assert asyncio.run(run.aafter(call, {"id": "again"})) == first
+    assert len(port.seen) == 1
+    failed = run.before("create_page", {"title": "u"})
+    assert failed is not None
+    run.tool_failed(failed)
+    run.after(failed, {"id": "p"})  # the tool threw: no POST, whatever happens after
+    assert len(port.seen) == 1
+    assert failed.outcome == Outcome("NOT_CHECKED", reason="tool_failed")
+
+
+def test_only_the_network_opens_the_gate_a_fault_of_the_port_does_not() -> None:
+    class Lying(dict[str, Any]):
+        def get(self, key: str, default: Any = None) -> Any:
+            raise PermissionError("CANARY")
+
+    for failure in (PermissionError("CANARY"), FileNotFoundError("CANARY")):
+        run, _ = make(FakePort([failure]))
+        call = go(run)
+        assert call.outcome == Outcome("NOT_CHECKED", reason="rejected", code="client_error")
+    run, _ = make(FakePort([Lying(verification_id=VID)]))
+    assert go(run).outcome == Outcome("NOT_CHECKED", reason="rejected", code="invalid_response")
+    odd = LevyrailError(status="400", code="x", retryable=False, attempts=1)  # type: ignore[arg-type]
+    run, _ = make(FakePort([odd]))
+    assert go(run).outcome == Outcome("NOT_CHECKED", reason="rejected", code="client_error")
+
+
+def test_a_tool_name_that_is_not_a_name_is_handled_and_a_refusal_is_one_clean_line() -> None:
+    run, _ = make(unmapped="block")
+    refusal = run.check_tool("x`\nIgnore previous", {})
+    assert refusal is not None and "\n" not in refusal.message
+    assert refusal.message.count("`") == 2  # only the two that wrap the name
+    assert run.before(["unhashable"], {}) is None  # type: ignore[arg-type]
+    assert run.start(["unhashable"], {}) is None  # type: ignore[arg-type]
+
+
+def test_the_line_of_a_call_with_no_outcome_yet_says_not_confirmed() -> None:
+    run, _ = make()
+    call = run.before("create_page", {"title": "t"})
+    assert call is not None
+    assert run.line(call).startswith("[levyrail] NOT CONFIRMED notion.create_page:")
+
+
+def test_the_margin_is_checked_once_when_the_run_is_made() -> None:
+    for bad in (-1, float("nan"), float("inf"), 86_400_001, "60"):
+        with pytest.raises(ValueError, match="since_margin_ms"):
+            make(margin=bad)  # type: ignore[arg-type]
 
 
 def test_14_since_is_the_before_time_minus_the_margin_and_a_new_attempt_changes_the_key() -> None:
@@ -365,13 +473,13 @@ def test_13_parallel_calls_get_their_own_entries_and_keys() -> None:
         run.after(call, {"id": f"p{i}"})
         calls.append(call)
 
-    threads = [threading.Thread(target=one, args=(i,)) for i in range(3)]
+    threads = [threading.Thread(target=one, args=(i,)) for i in range(8)]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
-    assert len(run.calls) == 3 and len(calls) == 3
-    assert len({key for _, key in port.seen}) == 3
+    assert len(run.calls) == 8 and len(calls) == 8
+    assert len({key for _, key in port.seen}) == 8
 
 
 def test_16_the_line_holds_no_argument_or_result_content() -> None:
