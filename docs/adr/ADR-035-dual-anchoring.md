@@ -377,10 +377,21 @@ limit)`, granted to `levyrail_app`, because `receipt_anchor_events` has no app g
 
 - **The anchor does not wait for the timestamp** (7989291432 point 1). By the 28/12 deploy: the
   Base anchor as it is (ADR-023, Solana off), PR 1, and PR 5's suffix rule. PR 4 goes live only
-  after PR 5's suffix rule is on main (§5). PRs 2, 3, 6 to 8 follow, by 12/1; the timestamp runs in
-  production once the maintainer's account exists (early January).
-- **Go-live:** the timestamp runs on staging against the authority's test service first; production
-  only with the maintainer's account and a week of staging stamps without a `rejected`.
+  after PR 5's suffix rule is on main (§5). PRs 2, 3, 6 to 8 follow as early as possible, at the
+  latest by 29/12 (levyrail-ops #4 8012025827, 8012171009); the timestamp runs in production once
+  the maintainer's account exists.
+- **Go-live, without staging** (there is one live environment; the same shape as ADR-023a §7 item 4):
+  1. **Before production:** tokens from the chosen authority's free test service are recorded as
+     fixed test vectors. They are public test data with no secret. PR 3's checks of §3.3 must accept
+     them, and, with one byte changed, refuse them with the right reason. So a real token of that
+     authority has passed §3.3 before the account exists.
+  2. **The first production stamp is the test.** Within the hour of its `stamped`, C13 checks the
+     token: its imprint against the day's root, its chain to `LEVYRAIL_TSA_TRUST`, `gen_time`, and
+     the EU DSS validator. A refused or broken token can only end `rejected` or `failed` (§3.3), and
+     the page then says so (§6.2), so a wrong stamp is never shown as valid.
+  3. **Go or no-go** on a stamp for each day since the start (8012025827). Until the go, the public
+     text says "Next: an EU time stamp (eIDAS)"; with a no-go it stays so, and
+     `LEVYRAIL_TSA_URL` is unset on the worker until the cause is fixed.
 
 ## 11. Maintainer decisions (7989291432 point 1)
 
