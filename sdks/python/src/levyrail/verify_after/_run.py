@@ -93,6 +93,11 @@ def _apply(fn: Callable[..., Any], *args: Any) -> Any:
     return fn(*args[:n])
 
 
+def _ms(value: object, high: float) -> bool:
+    """A real number of milliseconds in ``[0, high]``: not a bool, not NaN."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= high
+
+
 def args_key(args: Any) -> str:
     """The exact arguments as one string (the repeat guard compares exact arguments, §2.4).
 
@@ -171,8 +176,10 @@ class Run:
         self._source = source
         self._unmapped = unmapped
         self._read_only = read_only
-        if not isinstance(since_margin_ms, (int, float)) or not 0 <= since_margin_ms <= 86_400_000:
+        if not _ms(since_margin_ms, 86_400_000):
             raise ValueError("since_margin_ms must be a number of milliseconds from 0 to one day")
+        if not _ms(wait_ms, 10_000):
+            raise ValueError("wait_ms must be a number of milliseconds from 0 to 10000")
         self._margin = since_margin_ms
         self._wait = "async" if wait_ms <= 0 else "sync"
         self._now = now
@@ -198,10 +205,11 @@ class Run:
         call that is not ``VERIFIED``, one still running included (ADR-033 §2.4). An adapter uses
         ``start``, which also records the call under the same lock. The guard compares exact
         arguments: a model that changes one character gets past it, which each README states."""
+        key = args_key(args)  # outside the lock: a user's __repr__ may be slow
         with self._lock:
-            return self._refusal(tool, args)
+            return self._refusal(tool, key)
 
-    def _refusal(self, tool: str, args: Any) -> Refusal | None:
+    def _refusal(self, tool: str, key: str) -> Refusal | None:
         m = self._tools.get(tool) if isinstance(tool, str) else None
         if m is None:
             if self._unmapped == "block" and not (
@@ -212,7 +220,6 @@ class Run:
             return None
         if m.allow_repeat:
             return None
-        key = args_key(args)
         repeat = any(
             c.tool == tool
             and c.args_key == key
@@ -235,28 +242,34 @@ class Run:
         model its message), a ``Call`` (run the tool, then ``after``), or ``None`` for an unmapped
         tool that is allowed to run unverified. The guard and the record are one step, so two
         parallel identical calls cannot both pass."""
+        key, since = args_key(args), self._since()
         with self._lock:
-            refusal = self._refusal(tool, args)
+            refusal = self._refusal(tool, key)
             if refusal is not None:
                 return refusal
-            return self._record(tool, args, call_id, trace_id)
+            return self._record(tool, args, key, since, call_id, trace_id)
 
     def before(
         self, tool: str, args: Any, *, call_id: object = None, trace_id: object = None
     ) -> Call | None:
         """Just before the tool runs: record ``since`` and the call id. No network call. Returns
         ``None`` for a tool that is not mapped. It does not run the guard (see ``start``)."""
+        key, since = args_key(args), self._since()
         with self._lock:
-            return self._record(tool, args, call_id, trace_id)
+            return self._record(tool, args, key, since, call_id, trace_id)
 
-    def _record(self, tool: str, args: Any, call_id: object, trace_id: object) -> Call | None:
-        """The caller holds the lock."""
+    def _since(self) -> str:
+        return text.since_string(self._now(), self._margin)
+
+    def _record(
+        self, tool: str, args: Any, key: str, since: str, call_id: object, trace_id: object
+    ) -> Call | None:
+        """The caller holds the lock; the key and the time were made before it."""
         if not isinstance(tool, str) or tool not in self._tools:
             return None
         cid = text.call_id_for(call_id)
-        since = text.since_string(self._now(), self._margin)
         call = Call(tool, args, cid, since, self._take_attempt(cid), text.trace_id_for(trace_id))
-        call.args_key = args_key(args)
+        call.args_key = key
         self.calls.append(call)
         return call
 

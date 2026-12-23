@@ -423,9 +423,23 @@ def test_the_line_of_a_call_with_no_outcome_yet_says_not_confirmed() -> None:
 
 
 def test_the_margin_is_checked_once_when_the_run_is_made() -> None:
-    for bad in (-1, float("nan"), float("inf"), 86_400_001, "60"):
+    for bad in (-1, float("nan"), float("inf"), 86_400_001, "60", True):
         with pytest.raises(ValueError, match="since_margin_ms"):
             make(margin=bad)  # type: ignore[arg-type]
+    for bad in (-1, float("nan"), 10_001, "10", False):
+        with pytest.raises(ValueError, match="wait_ms"):
+            make(wait_ms=bad)  # type: ignore[arg-type]
+
+
+def test_a_repr_that_calls_back_into_the_run_does_not_deadlock() -> None:
+    run, _ = make()
+
+    class Reentrant:
+        def __repr__(self) -> str:
+            run.check_tool("create_page", {"title": "x"})
+            return "reentrant"
+
+    assert run.start("create_page", {"x": Reentrant()}) is not None
 
 
 def test_14_since_is_the_before_time_minus_the_margin_and_a_new_attempt_changes_the_key() -> None:
