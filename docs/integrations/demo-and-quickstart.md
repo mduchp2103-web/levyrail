@@ -113,7 +113,8 @@ and the receipt carries a signature within seconds (a `201` answers `signature: 
 
   No secret is in the repository. The script reads the key and the token from the environment. The
   recording never shows either, in the terminal, the install line or shell history. The staged
-  run's verifications are real, signed and anchored records of the demo org. They count on its quota
+  run's verifications are real records of the demo org, signed, and anchored in that day's batch
+  (ADR-023). They count on its quota
   and stay unpublished.
 
 - **The end-to-end test** (C4, `tests/e2e/`) runs the three cases against the mock API and a fake
@@ -158,13 +159,14 @@ until then (§5).
 
 ### 3.2 Troubleshooting (on the page)
 
-| What the reader sees                      | Why, and what to do                                                                                      |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `NOT_FOUND`                               | The parent page is not shared with Levyrail's Notion connection. Share it, then make a new page          |
-| `UNVERIFIABLE`, `object_older_than_token` | The page was made before `since`, for example by hand earlier. Make the page in the same run as `verify` |
-| `403 forbidden_scope`                     | The key lacks `verifications:write`. Make a key with it                                                  |
-| `UNVERIFIABLE`, `credential_can_write`    | Levyrail's Notion connection can write. Reconnect it with read-only access                               |
-| No verdict yet (`202`, "still reading")   | Read it again with the verification's id; nothing is wrong yet                                           |
+| What the reader sees                      | Why, and what to do                                                                                                          |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `NOT_FOUND`                               | The parent page is not shared with Levyrail's Notion connection. Share it, then verify the same page again (no second write) |
+| `UNVERIFIABLE`, `object_older_than_token` | The page was made before `since`, for example by hand earlier. Make the page in the same run as `verify`                     |
+| `UNVERIFIABLE`, `same_second_as_token`    | The page was made in the same second as `since`. Verify the same page again with a `since` a few seconds earlier             |
+| `403 forbidden_scope`                     | The key lacks `verifications:write`. Make a key with it                                                                      |
+| `UNVERIFIABLE`, `credential_can_write`    | Levyrail's Notion connection can write. Reconnect it with read-only access                                                   |
+| No verdict yet (`202`, "still reading")   | Read it again with the verification's id; nothing is wrong yet                                                               |
 
 ### 3.3 The one-line MCP install
 
@@ -181,7 +183,9 @@ claude mcp add --transport http levyrail https://mcp.levyrail.com/mcp --header "
   claude mcp add --transport stdio --env LEVYRAIL_API_URL=https://api.levyrail.com --env LEVYRAIL_API_KEY=$LEVYRAIL_API_KEY levyrail -- npx -y @levyrail/mcp-server
   ```
 
-- **The key** comes from the environment, never pasted into the line.
+- **The key** comes from the environment, never pasted into the line. The shell expands it when
+  the line runs, so its value is stored in plain text in the client's MCP config file: keep that
+  file private, and revoke the key if it leaks.
 - **One line per client.** The page shows these lines for Claude Code, and the JSON block of
   `examples/claude-mcp/README.md` for other clients. Each is run against the current client version
   before the page is published, as an acceptance item of §7.
@@ -236,7 +240,7 @@ const v = await levyrail.verify({
   object: { id: page.id },
   since,
 });
-if (v.state === "reading") console.log(`still reading; read it again: ${v.id}`);
+if (v.state === "reading") console.log(`still reading; read it again: ${v.verification_id}`);
 else console.log(v.verdict); // VERIFIED, or MISMATCH, NOT_FOUND, PENDING, UNVERIFIABLE
 ```
 
@@ -267,7 +271,7 @@ There are two options:
 - **(b) A demo source run by Levyrail.** A small "demo notes" service that the agent writes to with
   a demo token, and that Levyrail reads like any provider (C1: an adapter `demo.create_note` and its
   read).
-  - Its records say `demo` on the page and the receipt, are never public, and never count on the
+  - Its records show `provider: "demo"` (the signed payload has no free-text field, ADR-032 §3.6), are never public, and never count on the
     quota.
   - This adds a provider and an adapter, so it needs its own short ADR if chosen.
 
