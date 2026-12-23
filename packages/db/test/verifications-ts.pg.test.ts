@@ -4,6 +4,7 @@
 // verification is not found. The worker side claims and records; a lost claim is 55P03. No error
 // message carries a query parameter.
 import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   type CreateVerificationInput,
@@ -16,7 +17,7 @@ import {
   verificationOf,
   withOrg,
 } from "../src/index.js";
-import { type FreshPostgres, describePg, freshPostgres } from "./pg.js";
+import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
 import { H, H2, type Org, verificationWorld } from "./verification-fixtures.js";
 
 describePg("verify only from TypeScript (0151–0154, real Postgres)", () => {
@@ -52,7 +53,12 @@ describePg("verify only from TypeScript (0151–0154, real Postgres)", () => {
   });
   const create = (session: Org, i: CreateVerificationInput) =>
     withOrg(pgx.app, session.org, (tx) => createVerification(tx, i));
-  const read = (session: Org, id: string) => withOrg(pgx.app, session.org, (tx) => verificationOf(tx, id)); // prettier-ignore
+  /** As the session's agent by default; `{ agentId: null }` is a person of the org. */
+  const read = (
+    session: Org,
+    id: string,
+    reader: { agentId: string | null } = { agentId: session.agent },
+  ) => withOrg(pgx.app, session.org, (tx) => verificationOf(tx, id, reader));
   const refusal = (p: Promise<unknown>) =>
     p.then(
       () => "stored",
@@ -132,6 +138,57 @@ describePg("verify only from TypeScript (0151–0154, real Postgres)", () => {
     }).catch((x: unknown) => x); // prettier-ignore
     expect(again).toBeInstanceOf(VerificationDbError);
     expect([(again as VerificationDbError).code, (again as Error).message]).toEqual(["55P03", "record_verification_read failed"]); // prettier-ignore
+  });
+
+  it("an agent reads its own agent's only, a person the org's; a parent org's session reads no child's", async () => {
+    const [a, b] = await w.pair();
+    const i = input(a);
+    await create(a, i);
+    expect((await read(a, i.id))?.id).toBe(i.id);
+    expect((await read(a, i.id, { agentId: null }))?.id).toBe(i.id);
+    expect(await read(a, i.id, { agentId: b.agent })).toBeNull();
+    const [other] = await queryRows<{ id: string }>(
+      pgx.admin,
+      sql`insert into action_agents (id, org_id, name) values (gen_random_uuid(), ${a.org}::uuid, 'Other') returning id`,
+    );
+    expect(await read(a, i.id, { agentId: other?.id ?? "" })).toBeNull();
+    // B becomes A's parent (an agency): RLS shows B the child's rows, the read does not
+    await queryRows(pgx.admin, sql`update organizations set parent_org_id = ${b.org}::uuid where id = ${a.org}::uuid`); // prettier-ignore
+    expect(await read(b, i.id, { agentId: null })).toBeNull();
+  });
+
+  it("a read that is not a pass is stored as unknown; a database error keeps no row or parameter", async () => {
+    const [a] = await w.pair();
+    const i = input(a);
+    await create(a, i);
+    const job = (await claimVerificationJobs(pgx.worker, 100, 60)).find((j) => j.verificationId === i.id); // prettier-ignore
+    const checkedAt = new Date();
+    expect(
+      await recordVerificationRead(pgx.worker, { jobId: job?.jobId ?? "", claimToken: job?.claimToken ?? "" }, {
+        checks: [{ check: "connector_read", result: "unknown", code: "item_not_found", evidence: { status: 404 }, checkedAt }],
+        verdict: "NOT_FOUND", code: "item_not_found", failed: null, matchedBy: null, objectKey: null,
+      }), // prettier-ignore
+    ).toEqual({ outcome: "done", duplicateOf: null });
+    expect(await read(a, i.id)).toMatchObject({ verdict: "NOT_FOUND", code: "item_not_found", checks: [{ check: "connector_read", result: "unknown", code: "item_not_found" }] }); // prettier-ignore
+    // a CHECK of the table: postgres puts the failing row (key, hashes, payload) in `detail`
+    const j = input(a, { tier: "mega" });
+    const e = await create(a, j).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(VerificationDbError);
+    expect((e as VerificationDbError).code).toBe("23514");
+    expect(Object.keys((e as Error).cause as object).sort()).toEqual([
+      "code",
+      "constraint",
+      "routine",
+    ]);
+    const shown = JSON.stringify((e as Error).cause) + String(e);
+    for (const hidden of [j.idempotencyKey, "secret-payload-text", H])
+      expect(shown).not.toContain(hidden);
+    // an invalid uuid: postgres names the value (a claim token) in its message
+    const bad = await recordVerificationRead(pgx.worker, { jobId: job?.jobId ?? "", claimToken: "token-secret-123" }, {
+      checks: [], verdict: "VERIFIED", code: null, failed: null, matchedBy: "reported", objectKey: null,
+    }).catch((x: unknown) => x); // prettier-ignore
+    expect((bad as VerificationDbError).code).toBe("22P02");
+    expect(JSON.stringify((bad as Error).cause) + String(bad)).not.toContain("token-secret-123");
   });
 
   it("the worker's claim takes its bounds from the database: out of range is 23514", async () => {

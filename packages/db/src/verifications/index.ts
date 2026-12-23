@@ -30,7 +30,8 @@ const REFUSALS: Readonly<Record<string, VerificationRefusal>> = {
   LRV02: "invalid_since",
   LRV03: "idempotency_key_mismatch",
   LRV04: "insufficient_role",
-  // an unknown or foreign org, agent, key, user or account: one answer for all (no oracle)
+  // an org or connector account that is unknown or not this org's (0153); a key, agent or person
+  // that is not the caller's own is 42501, a database error: the route's auth refuses it first
   P0002: "not_found",
 };
 
@@ -46,20 +47,38 @@ export class VerificationDbError extends Error {
   constructor(
     fn: string,
     readonly code: string | undefined,
-    cause: unknown,
+    cause: VerificationDbCause,
   ) {
     super(`${fn} failed`, { cause });
   }
 }
 
-async function call<T>(fn: string, run: () => Promise<T>): Promise<T> {
+/**
+ * What of the database's error is kept. Never its message, `detail` or `where`: they can hold a row
+ * ("Failing row contains …": the idempotency key, the hashes, the payload) or a parameter (a claim
+ * token in an invalid uuid).
+ */
+export interface VerificationDbCause {
+  readonly code: string | undefined;
+  readonly constraint: string | undefined;
+  readonly routine: string | undefined;
+}
+
+const causeOf = (err: unknown): VerificationDbCause => {
+  const e = (err instanceof DrizzleQueryError ? err.cause : err) as Record<string, unknown> | null;
+  const field = (k: string) => (typeof e?.[k] === "string" ? e[k] : undefined);
+  return { code: sqlStateOf(err), constraint: field("constraint"), routine: field("routine") };
+};
+
+async function call<T>(fn: string, run: () => Promise<T>, refusals = false): Promise<T> {
   try {
     return await run();
   } catch (err) {
     const code = sqlStateOf(err);
-    if (code !== undefined && Object.hasOwn(REFUSALS, code))
+    // the refusals are create_verification's own (0153); elsewhere these codes are errors
+    if (refusals && code !== undefined && Object.hasOwn(REFUSALS, code))
       throw new VerificationRefused(REFUSALS[code] as VerificationRefusal);
-    throw new VerificationDbError(fn, code, err instanceof DrizzleQueryError ? err.cause : err);
+    throw new VerificationDbError(fn, code, causeOf(err));
   }
 }
 
@@ -114,16 +133,20 @@ export const createVerification = async (
   tx: Db,
   i: CreateVerificationInput,
 ): Promise<{ verificationId: string; replayed: boolean }> =>
-  call("create_verification", async () => {
-    const r = await tx.execute(sql`select verification_id, replay from create_verification(
+  call(
+    "create_verification",
+    async () => {
+      const r = await tx.execute(sql`select verification_id, replay from create_verification(
       ${i.id}::uuid, ${i.orgId}::uuid, ${i.agentId}::uuid, ${i.apiKeyId}::uuid, ${i.userId}::uuid,
       ${i.type}, ${i.provider}, ${i.accountId}::uuid, ${i.objectId}, ${i.since.toISOString()}::timestamptz,
       ${i.tier}, ${i.wait}, ${i.external === null ? null : JSON.stringify(i.external)}::jsonb,
       ${i.idempotencyKey}, ${i.requestSha256}, ${i.expectedSha256}, ${JSON.stringify(i.payload)}::jsonb)`);
-    const [row] = rowsOf(r);
-    if (row === undefined) throw new Error("create_verification: no row");
-    return { verificationId: str("create_verification", row.verification_id), replayed: row.replay === true }; // prettier-ignore
-  });
+      const [row] = rowsOf(r);
+      if (row === undefined) throw new Error("create_verification: no row");
+      return { verificationId: str("create_verification", row.verification_id), replayed: row.replay === true }; // prettier-ignore
+    },
+    true,
+  );
 
 /** One stored read of a verification (§3.9), as the API shows it. */
 export interface VerificationCheckRow {
@@ -158,18 +181,30 @@ export interface VerificationRow {
   readonly checks: readonly VerificationCheckRow[];
 }
 
+/** Who reads (§3.2): an agent's key sees its own agent's verifications only; a person, the org's. */
+export interface VerificationReader {
+  /** The agent of the credential, or null for a person of the org. */
+  readonly agentId: string | null;
+}
+
 /**
- * The verification `id` and its checks, in the order they were recorded, then read, then by name; or null when there is
- * none in the org of `tx` (RLS: another org's is not found, never forbidden). `tx` is the
- * transaction of `withOrg`.
+ * The verification `id` and its checks, in the order they were recorded; or null when the reader
+ * may not see it: another org's (a child org's included: only the session's own org, not every
+ * org RLS shows), or, for an agent, another agent's. Never forbidden, only not found. `tx` is the
+ * transaction of `withOrg` with the credential's org.
  */
-export const verificationOf = async (tx: Db, id: string): Promise<VerificationRow | null> =>
+export const verificationOf = async (
+  tx: Db,
+  id: string,
+  reader: VerificationReader,
+): Promise<VerificationRow | null> =>
   call("verification_read", async () => {
     const fn = "verification_read";
     const [v] = rowsOf(
       await tx.execute(sql`select id, agent_id, type, provider, account_id, object_id, since, tier, wait,
         external, state, verdict, code, failed, matched_by, decided_at, duplicate_of, rechecks_of, created_at
-        from verifications where id = ${id}::uuid`),
+        from verifications where id = ${id}::uuid and org_id = app_current_org_id()
+          and (${reader.agentId}::uuid is null or agent_id = ${reader.agentId}::uuid)`),
     );
     if (v === undefined) return null;
     const checks = rowsOf(
@@ -254,7 +289,7 @@ export const claimVerificationJobs = async (
 /** One read the judge made, stored with its evidence (rule 6). */
 export interface VerificationCheckInput {
   readonly check: string;
-  readonly result: "pass" | "fail";
+  readonly result: "pass" | "fail" | "unknown";
   readonly code: string | null;
   readonly evidence: Readonly<Record<string, unknown>>;
   readonly checkedAt: Date;
