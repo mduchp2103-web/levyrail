@@ -24,6 +24,33 @@ export LEVYRAIL=https://api.levyrail.com/v1
 export KEY=lr_test_xxxxxxxx_...        # the agent key; never commit it
 ```
 
+### Try it first on the contract mock
+
+With no account and no network, the contract mock answers the routes on this page in their real
+shapes. It keeps everything in memory, has one org, and runs no verification, so every receipt is
+`self_reported`. It is not the API.
+From this repository (Node.js 24 and pnpm 10, see the [README](../../README.md)):
+
+```sh
+pnpm exec tsx tests/contract/mock/cli.ts
+# listening http://127.0.0.1:PORT
+# agent key lr_test_agent001_...
+# human key lr_test_human001_...
+```
+
+In a second terminal, use what it printed in place of the two lines above. The mock's address needs
+`/v1` on the end, and the human key is for step 2:
+
+```sh
+export LEVYRAIL=http://127.0.0.1:PORT/v1
+export KEY=lr_test_agent001_...        # the agent key
+export HKEY=lr_test_human001_...       # the human key: it approves in step 2
+# No `uuidgen` (a minimal Linux image, Windows)? This does the same:
+command -v uuidgen >/dev/null || uuidgen() { node -p "crypto.randomUUID()"; }
+```
+
+The `date -u -d "+1 day"` in step 1 is GNU `date`; on macOS write `date -u -v+1d +%Y-%m-%dT%H:%M:%SZ`.
+
 Every call sends `Authorization: Bearer $KEY`. Every route that **creates** something also sends
 `Idempotency-Key: "<uuid>"` (quotes included, an RFC 9651 string), so that a retry after a timeout
 cannot do it twice.
@@ -62,6 +89,18 @@ Nothing about the tenant is in the body: who you are comes from the key, never f
 With `REQUIRE_APPROVAL`, a person opens the dashboard, reads the summary, the target and the
 estimate, and approves **the exact `snapshot_hash`** they were shown. If the action changes before
 it runs, the approval no longer matches and the action becomes `INVALIDATED`.
+
+Without the dashboard (on the mock, or from a script), a **human key** approves the hash that step 1
+returned:
+
+```sh
+curl -sS -X POST "$LEVYRAIL/approvals/$ACTION_ID/decision" \
+  -H "Authorization: Bearer $HKEY" -H "Content-Type: application/json" \
+  -d '{ "decision": "approve", "snapshot_hash": "'"$SNAPSHOT_HASH"'" }'
+```
+
+`201` means it is recorded (`200` for the same decision again). An agent key cannot do this: it never
+holds `approvals:decide`.
 
 Read `GET $LEVYRAIL/actions/{action_id}` for `status.authorization`. To find the ones still
 waiting, list your own actions with `GET $LEVYRAIL/actions?authorization_status=PENDING`: newest
