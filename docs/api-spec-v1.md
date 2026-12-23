@@ -2181,13 +2181,13 @@ every session write).
 A sandbox key is `422 sandbox_not_verifiable`.
 
 **A type found by key** is read by a key its adapter takes from `expected`: for
-`shopify.update_product` and `shopify.publish_product` the `handle`; for `shopify.publish_article`
-`<blog_id>/<handle>`, since a handle is unique only within its blog. A key missing from `expected`
-is `422 invalid_payload` (detail `object_key_missing`). The key finds the object; it is not the duplicate key, which is the
-`object_id` the read records (ADR-032 §3.4), so the same handle in two blogs is two objects.
-`shopify.refund_order` is not found by key: the caller reports the refund's id, Shopify's REST
-digits; a GraphQL `gid://…` is `422 invalid_payload` (detail `object_id_malformed`), never
-rewritten.
+`shopify.publish_product` the `handle`; for `shopify.publish_article` `<blog_id>/<handle>`, since a
+handle is unique only within its blog. `expected` is checked as the type's payload first, so a
+missing `handle` or `blog_id` is `422 invalid_payload` (detail `missing_field`). The key finds the
+object; it is not the duplicate key, which is the `object_id` the read records (ADR-032 §3.4), so
+the same handle in two blogs is two objects. `shopify.refund_order` is not found by key: the caller
+reports the refund's id, Shopify's REST digits with no leading zero; any other spelling, a GraphQL
+`gid://…` among them, is `422 invalid_payload` (detail `object_id_malformed`), never rewritten.
 
 **Answers.** `201` (the read ended: `state: "done"` with its verdict), `202` (`state: "reading"`,
 no verdict yet) and `200` (a replay of the same key and body). A replay answers the record's

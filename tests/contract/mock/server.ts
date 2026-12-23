@@ -1133,14 +1133,13 @@ export class MockLevyrail {
     if (rule.object === "caller") {
       if (req.object === undefined) throw new Refusal("object_required");
       // a Shopify refund id is REST digits; a GraphQL gid is refused, not rewritten (#1949)
-      if (req.type === "shopify.refund_order" && !/^[0-9]{1,20}$/.test(req.object.id))
+      if (req.type === "shopify.refund_order" && !/^[1-9][0-9]{0,19}$/.test(req.object.id))
         throw new Refusal("invalid_payload", { detail: "object_id_malformed" });
       objectId = req.object.id;
     } else {
       if (req.object !== undefined) throw new Refusal("object_not_accepted");
       const objectKey = objectKeyOf(req.type, req.expected);
-      if (objectKey === null)
-        throw new Refusal("invalid_payload", { detail: "object_key_missing" });
+      if (objectKey === null) throw new Refusal("invalid_payload", { detail: "missing_field" });
       objectId = `handle:${objectKey}`;
     }
     const now = this.now().getTime();

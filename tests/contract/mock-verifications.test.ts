@@ -108,6 +108,10 @@ describe("the verdicts the mock's source gives (§3.3)", () => {
       "invalid_payload",
       "object_id_malformed",
     ]);
+    for (const bad of ["0", "007"])
+      expect((await verify({ ...refund, object: { id: bad } })).body.detail).toBe(
+        "object_id_malformed",
+      );
     const r = await verify({ ...refund, object: { id: "901" } });
     expect([r.status, r.body.matched_by, r.body.object_id]).toEqual([201, "reported", "901"]);
   });
@@ -119,10 +123,7 @@ describe("the verdicts the mock's source gives (§3.3)", () => {
       since: SINCE,
     });
     const keyless = await verify({ ...article("7", "x"), expected: { handle: "x" } });
-    expect([keyless.body.code, keyless.body.detail]).toEqual([
-      "invalid_payload",
-      "object_key_missing",
-    ]);
+    expect([keyless.body.code, keyless.body.detail]).toEqual(["invalid_payload", "missing_field"]);
     expect((await verify(article("7", "missing-post"))).body.verdict).toBe("NOT_FOUND");
     const first = await verify(article("7", "news"));
     const other = await verify(article("8", "news"));
