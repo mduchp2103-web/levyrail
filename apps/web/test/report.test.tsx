@@ -218,7 +218,7 @@ describe("monthly report (api-spec §4.12, F3)", () => {
       () => "",
     );
     render(<App client={client} humanCheck={() => Promise.reject(new Error("unused"))} />);
-    fireEvent.click(await screen.findByRole("link", { name: "Report" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Reports" }));
     await screen.findByRole("heading", { level: 1, name: "Monthly report" });
     await screen.findByText("Budget this month");
     expect(window.location.pathname).toBe("/reports");
