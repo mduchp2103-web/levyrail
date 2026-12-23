@@ -3,7 +3,18 @@ import * as asn1js from "asn1js";
 
 /** id-sha256, 2.16.840.1.101.3.4.2.1 (ADR-035 §3.1). */
 const SHA256_OID = "2.16.840.1.101.3.4.2.1";
-const OID_PATTERN = /^[0-2](\.(0|[1-9][0-9]{0,8})){2,19}$/;
+/**
+ * A dotted OID: at least two arcs, none with a leading zero, each at most 9 digits (a longer arc is
+ * refused, which fails closed), the first arc 0, 1 or 2.
+ */
+const OID_PATTERN = /^[0-2](\.(0|[1-9][0-9]{0,8})){1,19}$/;
+
+/** X.690 §8.19.4: under the roots 0 and 1 the second arc is at most 39; no encoding exists otherwise. */
+function isEncodableOid(oid: string): boolean {
+  if (!OID_PATTERN.test(oid)) return false;
+  const [first, second] = oid.split(".").map(Number) as [number, number];
+  return first === 2 || second <= 39;
+}
 
 export interface TimestampRequestInput {
   /** The day's root, exactly 32 bytes. The stamped message is these raw bytes (ADR-035 §3.1). */
@@ -43,7 +54,7 @@ export function buildTimestampRequest(input: TimestampRequestInput): Uint8Array 
   if (input.nonce.length !== 8) {
     throw new RangeError("nonce must be exactly 8 bytes");
   }
-  if (input.policyOid !== undefined && !OID_PATTERN.test(input.policyOid)) {
+  if (input.policyOid !== undefined && !isEncodableOid(input.policyOid)) {
     throw new RangeError("policyOid must be a dotted object identifier");
   }
   const imprint = rootImprint(input.root);

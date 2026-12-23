@@ -91,24 +91,53 @@ describe("buildTimestampRequest (ADR-035 §3.1, §3.2)", () => {
     expect(nonceContent([0, 0, 0, 0, 0, 0, 0, 0])).toBe("00");
   });
 
-  it("refuses a root or a nonce of the wrong length, a policy that is not an OID, without echoing them", () => {
-    const secret = Uint8Array.from({ length: 31 }, () => 0x5a);
-    expect(() => buildTimestampRequest({ root: secret, nonce: NONCE })).toThrow(RangeError);
-    expect(() => buildTimestampRequest({ root: secret, nonce: NONCE })).not.toThrow(/5a/);
-    expect(() => buildTimestampRequest({ root: new Uint8Array(33), nonce: NONCE })).toThrow(
-      RangeError,
+  it("refuses a root or a nonce of the wrong length and a policy that is no OID, saying only what is wrong", () => {
+    const thrown = (input: Parameters<typeof buildTimestampRequest>[0]): unknown => {
+      try {
+        buildTimestampRequest(input);
+      } catch (error) {
+        return error;
+      }
+      return undefined;
+    };
+    const message = (error: unknown): string => (error instanceof RangeError ? error.message : "");
+    // the messages are fixed strings: the bytes and the policy are never in them
+    const root31 = Uint8Array.from({ length: 31 }, () => 0x5a);
+    expect(thrown({ root: root31, nonce: NONCE })).toBeInstanceOf(RangeError);
+    expect(message(thrown({ root: root31, nonce: NONCE }))).toBe("root must be exactly 32 bytes");
+    expect(message(thrown({ root: new Uint8Array(33), nonce: NONCE }))).toBe(
+      "root must be exactly 32 bytes",
     );
-    expect(() => rootImprint(new Uint8Array(0))).toThrow(RangeError);
-    expect(() => buildTimestampRequest({ root: ROOT, nonce: new Uint8Array(7) })).toThrow(
-      RangeError,
-    );
-    expect(() => buildTimestampRequest({ root: ROOT, nonce: new Uint8Array(9) })).toThrow(
-      RangeError,
-    );
-    for (const bad of ["", "1", "1.2", "3.1.2", "1.2.x", "1.2.3.", "http://tsa.example/policy"]) {
-      expect(() => buildTimestampRequest({ root: ROOT, nonce: NONCE, policyOid: bad })).toThrow(
-        RangeError,
+    expect(() => rootImprint(new Uint8Array(0))).toThrow("root must be exactly 32 bytes");
+    for (const length of [0, 7, 9]) {
+      expect(message(thrown({ root: ROOT, nonce: new Uint8Array(length).fill(0x5a) }))).toBe(
+        "nonce must be exactly 8 bytes",
       );
+    }
+    const bad = [
+      "",
+      "1",
+      "1.2.x",
+      "1.2.3.",
+      "3.1.2",
+      "1.40.1", // no encoding: under roots 0 and 1 the second arc is at most 39
+      "0.999.1",
+      "1.2.4294967295", // an arc over 9 digits is refused
+      "http://tsa.example/policy",
+    ];
+    for (const policyOid of bad) {
+      const error = thrown({ root: ROOT, nonce: NONCE, policyOid });
+      expect(message(error)).toBe("policyOid must be a dotted object identifier");
+    }
+  });
+
+  it("accepts the shortest and the widest encodable policy OIDs", () => {
+    for (const policyOid of ["0.0", "1.39", "2.999.1", "1.3.6.1.4.1.99999.1"]) {
+      const der = buildTimestampRequest({ root: ROOT, nonce: NONCE, policyOid });
+      const fields = members(der); // one well-formed OID, never an empty one
+      const oid = fields[2];
+      expect(oid).toBeInstanceOf(asn1js.ObjectIdentifier);
+      expect((oid as asn1js.ObjectIdentifier).valueBlock.toString()).toBe(policyOid);
     }
   });
 

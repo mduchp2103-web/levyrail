@@ -9,7 +9,6 @@
     "test": "vitest run --coverage"
   },
   "dependencies": {
-    "asn1js": "4.1.0",
-    "pkijs": "4.0.1"
+    "asn1js": "4.1.0"
   }
 }
