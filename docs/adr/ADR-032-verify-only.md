@@ -7,7 +7,9 @@
 - Ticket: pre-Product-Hunt item 1, the verify-only API · hard rules 1, 2, 3, 5, 6, 7, 8 and 16
 - Amends, once accepted (§7): ADR-018 §2 and §6 (a second payload schema), ADR-018a §2.5 (its
   builder), ADR-023 §2.1 (a second leaf source), ADR-028 §2.2 and §2.3 (one new event type) and
-  api-spec §1.6 (a replay after `202`) and §6.5 (`verifications` in `GET /v1/usage`).
+  api-spec §1.6 (a replay after `202`), §6.5 (`verifications` in `GET /v1/usage`) and the key
+  scopes (`verifications:write`), ADR-005 §2.9 (the scopes of each key kind) and ADR-017 §2.2 (the
+  route's minimum role).
 - Owner of what follows:
   - **C3:** the spec, the contract, the OpenAPI, the verdict table, and the SDK, MCP and n8n
     methods;
@@ -85,9 +87,17 @@ A verify-only call writes one row of a new table, `verifications` (§3.9), never
 `POST /v1/verifications` takes two kinds of credential:
 
 - **an agent key** with the new scope `verifications:write`;
-- **a human key or a session** of a user with the role `operator` or above.
+- **a session, or a human key,** of a user whose role is `approver` or above (ADR-017 §2.2,
+  amended: the route joins the `approver` row). A verification is a write in the org's name: it
+  uses the org's connector credentials, counts against its quota and ends in a receipt signed by
+  the org. `approver` is the lowest role that already attests for the org. The role is read at
+  each call, so a user lowered to `viewer` gets `403 insufficient_role` on the next one.
+- **Scopes by key kind (ADR-005 §2.9, amended):** agent keys gain `verifications:write`; human
+  keys gain it too, so a person can call the route with a key as well as a session. A key without
+  the scope gets `403 forbidden_scope`.
 
-A sandbox key gets `422 sandbox_type_unsupported`. ADR-018 §3 signs no sandbox receipt, and a
+A sandbox key gets `422 sandbox_not_verifiable`, a new code (`sandbox_type_unsupported` keeps its
+api-spec §4.16 meaning). ADR-018 §3 signs no sandbox receipt, and a
 verification is nothing without one.
 
 `Idempotency-Key` is required (spec §1.6). A missing key is `400 idempotency_key_missing`. A
@@ -149,7 +159,8 @@ changed before it.
 
 - **Format:** RFC 3339 UTC with three fraction digits.
 - **Range:** required; at most 7 days before the server's clock; no more than 60 seconds after it.
-  Anything else is `422 invalid_since`.
+  Anything else is `422 invalid_since`. The window applies to the call only: a re-check (§3.7)
+  keeps the first verification's `since`, however old.
 - **Precision:** the judges compare it as they compare the token: by the second, or by the minute
   where the provider rounds (Notion). The receipt names it as the caller's claim, never as
   Levyrail's observation.
@@ -185,13 +196,13 @@ The result then comes by webhook (`verify_only.completed`, §3.5) and from
 
 | Status | When                                                                                                                                                                                       |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `201`  | A new verification with its final verdict and its receipt id; the signature follows within seconds (§3.6)                                                                                  |
+| `201`  | A new verification with its final verdict and its `verification_id`; the signature follows within seconds (§3.6)                                                                           |
 | `202`  | A new verification whose read has not ended: `state: "reading"`, no verdict yet                                                                                                            |
 | `200`  | A replay of the same key and body. It answers the record's **current** state, as `GET` does, so a replay after a `202` gives the verdict once there is one. This amends api-spec §1.6 here |
 | `400`  | `idempotency_key_missing`, `validation_failed`                                                                                                                                             |
 | `404`  | An unknown or foreign `account`                                                                                                                                                            |
 | `409`  | `idempotency_key_mismatch`                                                                                                                                                                 |
-| `422`  | `type_not_verifiable`, `object_required`, `object_mismatch`, `object_not_accepted`, `invalid_since`, `account_mismatch`, `sandbox_type_unsupported`, and the adapter's `invalid_payload`   |
+| `422`  | `type_not_verifiable`, `object_required`, `object_mismatch`, `object_not_accepted`, `invalid_since`, `account_mismatch`, `sandbox_not_verifiable`, and the adapter's `invalid_payload`     |
 | `429`  | `rate_limited`, `quota_exceeded` (§3.8)                                                                                                                                                    |
 
 `GET /v1/verifications/{id}` answers under the same rules as `GET /v1/actions/{id}` (spec §1.4):
@@ -210,7 +221,7 @@ is `UNVERIFIABLE`.
 
 | Verdict        | The judge's result and code                                                                                                                                                                                                                                                                                                                               | Meaning                                                                                                                                 |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `VERIFIED`     | every planned read is `pass`                                                                                                                                                                                                                                                                                                                              | The object is there as expected, read at the source, and made or changed at or after `since`                                            |
+| `VERIFIED`     | at least one planned read, and every one `pass`                                                                                                                                                                                                                                                                                                           | The object is there as expected, read at the source, and made or changed at or after `since`                                            |
 | `MISMATCH`     | `fail` with `failed` of `title`, `status`, `text`, `properties`, `wrong_parent`, `author`, `amount` or `currency`                                                                                                                                                                                                                                         | The object is there but differs. `failed` names the first failing check (§3.5)                                                          |
 | `NOT_FOUND`    | `unknown` with `item_not_found`, `page_not_found`, `reported_not_in_channel` or `reported_not_in_payment`, on a read that answered                                                                                                                                                                                                                        | The connected read-only account cannot see such an object. It may not exist, or it may not be shared with that account (a Notion `404`) |
 | `PENDING`      | `unknown` with `pending` (a refund still pending) or `not_published` (scheduled), or the port error `provider_unavailable`                                                                                                                                                                                                                                | Not decided yet (below)                                                                                                                 |
@@ -254,7 +265,8 @@ The worker reads for a verification through the same `ConnectorPort`, with three
    stored with the verification (§3.9).
 
 **Duplicates (part 4, both tiers).** A `VERIFIED` result checks whether an earlier verification is
-also `VERIFIED` for the same object within 30 days.
+also `VERIFIED` for the same object within 30 days. A verification's own re-check chain
+(`rechecks_of`, both ways) is left out of this check.
 
 - **The match:** on `(org, client, provider, account, object key)`, where the object key is the
   evidence's `object_id`, also for types found by handle or slug.
@@ -275,6 +287,18 @@ A match by search within a 7-day `since` can find an object a person made, and t
 - **What is not stored:** `expected` is not stored as sent. Only `expected_sha256` is kept, an
   HMAC-SHA256 under a per-org key, so a short title cannot be guessed from its hash. The object
   itself is stored only in full, when the org has opted in (§3.7).
+- **The payload, while a read still needs it:** `prepare`'s payload is kept in
+  `verifications.payload` (jsonb, under RLS) only as long as a read can still use it:
+  - a `sync` call that ends within its 10 seconds clears it in the transaction that writes the
+    verdict, so lite `sync` never keeps it past the call;
+  - an `async` call, a `202` and full's `PENDING` re-reads keep it until the verdict is written,
+    then clear it in that transaction;
+  - full's re-checks at 7 and 30 days keep it until the last re-check is done, at most 31 days.
+
+  A read whose payload is gone (cleared, or removed by an org's erasure) is never judged: its
+  verdict is `UNVERIFIABLE` with code `payload_gone`, never a pass. `expected_sha256` stays as the
+  lasting record of what was claimed.
+
 - **The diff, in lite:** what the judges give today, and no more:
   - `failed`, the code of the first check that failed, or `null`;
   - the counts each judge already reports (`properties_checked`, for example).
@@ -359,7 +383,7 @@ collide. C13 writes the exact leaf form.
 public page needs the same act of publishing as an action's (spec §6.6). It is out of scope here and
 listed in §9. Its words are "Checked by Levyrail. Not run or approved by Levyrail."
 
-**When it is signed.** A `201` carries the receipt id and `signature: "pending"`. The signer runs
+**When it is signed.** A `201` carries the `verification_id` and `signature: "pending"`. The signer runs
 within seconds of `done`, and `GET` then carries the JWS. Lite does not wait for the signature.
 
 ### 3.7 The full tier
@@ -400,7 +424,8 @@ C1's migration, with RLS on each table (rule 2) and a two-tenant test:
     `created_by_user_id` (null for an agent);
   - `type`, `provider`, `account_id` (same-tenant check against the connector accounts),
     `object_id`, `since`, `tier`, `wait`, `external` (jsonb, the bounded fields of §3.2);
-  - `idempotency_key`, `request_sha256`, `expected_sha256`;
+  - `idempotency_key`, `request_sha256`, `expected_sha256`, and `payload` (§3.5, nullable, cleared
+    after the last read that needs it);
   - `state`, `verdict`, `code`, `failed`, `matched_by`, `decided_at`;
   - `duplicate_of` and `rechecks_of`, each with a same-tenant check;
   - `created_at`.
@@ -414,7 +439,7 @@ C1's migration, with RLS on each table (rule 2) and a two-tenant test:
 - **`verification_signatures`:** §3.6.
 - **Jobs:** one `verify_only` job per verification, unique by verification. A full re-read or
   re-check is a new job.
-- **Erasure:** an org's erasure removes `external` and any snapshot. The hashes, verdicts and
+- **Erasure:** an org's erasure removes `payload`, `external` and any snapshot. The hashes, verdicts and
   signatures stay, as for actions.
 
 ## 4. Hard rules
@@ -466,19 +491,27 @@ Every source calls the same route and sets `external.source`:
    changes nothing.
 10. **The request checks:** `type_not_verifiable`, `object_required`, `object_mismatch`,
     `object_not_accepted`, `invalid_since` (8 days back, 2 minutes ahead), `account_mismatch` and
-    `sandbox_type_unsupported`.
-11. **No write:** the fake provider of every test records zero writes.
-12. **Old verifiers:** a v1/v2-only verifier given the new schema answers `malformed`.
-13. **Usage:** `GET /v1/usage` counts one per verification and none per replay, and the free quota
+    `sandbox_not_verifiable`.
+11. **Roles and scopes:** a `viewer` session gets `403 insufficient_role`; an `approver` session
+    passes; a human key of a user lowered from `approver` to `viewer` gets `403` on its next call;
+    a key without `verifications:write` gets `403 forbidden_scope`; the ADR-017 drift test finds
+    the route in its table.
+12. **The payload is kept only while needed:** after the last read it is gone from the database;
+    a re-check after an org's erasure is `UNVERIFIABLE`; an empty plan is never `VERIFIED`.
+13. **No write:** the fake provider of every test records zero writes.
+14. **Old verifiers:** a v1/v2-only verifier given the new schema answers `malformed`.
+15. **Usage:** `GET /v1/usage` counts one per verification and none per replay, and the free quota
     answers `429 quota_exceeded` past its number.
-14. **Verdict once:** an update of a `done` row's verdict is refused by the database.
+16. **Verdict once:** an update of a `done` row's verdict is refused by the database.
 
 ## 7. Plan (rule 11, each PR stands alone)
 
 1. **C3:** the contract and spec (§3.2–§3.8), the OpenAPI marked `planned`, and the mock. The
    amendments of api-spec §1.6 and §6.5 ride along.
-2. **C3:** the amendments of ADR-018 §2/§6, ADR-018a §2.5, ADR-023 §2.1 and ADR-028 §2.2/§2.3, in
-   one docs PR that each owner reviews.
+2. **C3:** the amendments of ADR-018 §2/§6, ADR-018a §2.5, ADR-023 §2.1, ADR-028 §2.2/§2.3,
+   ADR-017 §2.2 (the `approver` row) and ADR-005 §2.9 (`verifications:write` for both key kinds),
+   with the api-spec's scope list and `POST /v1/api-keys` rules, in one docs PR that each owner
+   reviews.
 3. **C1:** the migration (§3.9, the `event_types` CHECK included), then the db functions.
 4. **C1:** the port's union, the worker's read and the synthetic plan (§3.4).
 5. **C2:** the routes.
