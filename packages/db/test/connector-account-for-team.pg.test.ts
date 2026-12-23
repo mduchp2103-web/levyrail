@@ -75,4 +75,15 @@ describePg("connectorAccountForTeam (real Postgres)", () => {
     expect((await find(a, TEAM(13)))?.id).toBe(aw.id);
     expect((await find(b, TEAM(12)))?.id).toBe(bm.id);
   });
+  it("the same team live under two tenants of one org: none, never one picked", async () => {
+    const v = "55555555-5555-4555-8555-555555555555";
+    const u = "66666666-6666-4666-8666-666666666666";
+    await bind(a, v, [TEAM(21)]);
+    expect(await find(a, TEAM(21))).not.toBeNull();
+    await bind(a, u, [TEAM(21)]);
+    expect(await find(a, TEAM(21))).toBeNull();
+    // B's own team is unaffected.
+    const bt = await bind(b, v, [TEAM(22)]);
+    expect((await find(b, TEAM(22)))?.id).toBe(bt.id);
+  });
 });
