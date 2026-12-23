@@ -7,7 +7,7 @@ import { PROBLEMS, Problem, problem } from "../../packages/contracts/src/problem
 import { loadDoc } from "./doc.js";
 
 type Obj = Record<string, unknown>;
-const doc = loadDoc() as { paths: Record<string, Record<string, Obj>> };
+const doc = loadDoc() as unknown as { paths: Record<string, Record<string, Obj>> };
 
 const ID = "0190a7c2-2222-7000-8000-000000000001";
 const OTHER = "0190a7c2-2222-7000-8000-000000000002";
@@ -46,8 +46,7 @@ describe("the body of POST /v1/verifications (§3.2)", () => {
 
   it("needs type, expected and since; object is optional in the schema (the type decides, 422)", () => {
     for (const k of ["type", "expected", "since"]) {
-      const b = body();
-      delete b[k];
+      const b = Object.fromEntries(Object.entries(body()).filter(([name]) => name !== k));
       expect(okBody(b), k).toBe(false);
     }
     const b = body();
