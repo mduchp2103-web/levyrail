@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { AdapterPayloadError } from "@levyrail/actions-core";
 import {
   type ApiKeyScope,
+  actionAgents,
   claimVerificationJobs,
   createApiKey,
   recordVerificationRead,
@@ -378,5 +379,48 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
     const readOnly = await agentKey(a, ["actions:read"]);
     expect((await get(readOnly, id)).status).toBe(200);
     expect(await problem(await get(await agentKey(a, ["receipts:read"]), id))).toEqual({ status: 403, code: "forbidden_scope" }); // prettier-ignore
+  });
+  it("another agent of the same org finds nothing; a body naming another org in `external` changes nothing", async () => {
+    const [a, b] = await w.pair();
+    const ka = await agentKey(a);
+    // `external` is the caller's own text: stored as given, never used to find or authorise anything
+    const external = { source: "n8n", action_id: b.org, trace_id: "ab".repeat(16) };
+    const r = await post(app, ka, body(a, { external }));
+    expect(r.status).toBe(202);
+    const v = (await r.json()) as { verification_id: string; external: unknown };
+    expect(v.external).toEqual(external);
+    const [row] = await queryRows<{ org_id: string }>(
+      pgx.admin,
+      sql`select org_id from verifications where id = ${v.verification_id}::uuid`,
+    );
+    expect(row?.org_id).toBe(a.org);
+    expect(await stored(b)).toBe(0);
+    // a second agent of A: its key neither reads nor replays the first agent's record
+    const [second] = await pgx.admin
+      .insert(actionAgents)
+      .values({ orgId: a.org, name: "second" })
+      .returning({ id: actionAgents.id });
+    const k2 = (
+      await createApiKey(pgx.admin, a.org, ["verifications:write"], {
+        pepper: PEPPER,
+        agentId: second?.id ?? "",
+      })
+    ).key;
+    expect(
+      await problem(await call(app, "GET", `/v1/verifications/${v.verification_id}`, k2)),
+    ).toEqual({ status: 404, code: "not_found" });
+  });
+
+  it("the role is read at every call: an approver lowered to viewer gets 403 on the next one", async () => {
+    const [a] = await w.pair();
+    const user = await w.person(a, "approver");
+    const key = (await createApiKey(pgx.admin, a.org, ["verifications:write"], { pepper: PEPPER, userId: user })).key; // prettier-ignore
+    expect((await post(app, key, body(a))).status).toBe(202);
+    await pgx.admin.execute(sql`update users set role = 'viewer' where id = ${user}::uuid`);
+    expect(await problem(await post(app, key, body(a)))).toEqual({
+      status: 403,
+      code: "insufficient_role",
+    });
+    expect(await stored(a)).toBe(1);
   });
 });
