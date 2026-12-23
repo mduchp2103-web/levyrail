@@ -1,21 +1,38 @@
 // First-run faults seen in a real run: plain words on the action and receipt pages.
-// - The action page says "Approved. Waiting for the agent to run it." for an action that is
-//   AUTHORIZED and NOT_STARTED, and for no other state: two badges alone read as a failed check.
+// - The action page of an action that is AUTHORIZED and NOT_STARTED says, in one plain sentence,
+//   who let it through and that it waits for the agent: "Approved. ..." when a person approved
+//   it, "Allowed by the policy. ..." when no person did (the ALLOW path). Once its offer has
+//   expired (the expiry job may not have run yet) it says only that the time has passed. No
+//   other state, and no pair of disagreeing answers, gets such a sentence: two badges alone
+//   read as a failed check.
 // - The receipt of a connector action (here `notion.update_page`) shows the target its approved
-//   snapshot names, not "not reported"; the WordPress row stays as merged.
+//   snapshot names, labelled as approved, not "not reported"; the WordPress row stays as merged.
 // Two tenants throughout (hard rule 16): org A and org B, each with its own action.
+// Expiry times are far from the real clock (2099 and 2020), so the render's Date.now() decides
+// the same way on any day.
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionDetail } from "../src/ActionDetail.js";
 import { createFakeApi } from "../src/fake-api.js";
-import type { ActionStatus } from "../src/levyrail-api.js";
+import type { FakeApi } from "../src/fake-api.js";
+import type { ActionStatus, LevyrailApi } from "../src/levyrail-api.js";
 import { ReceiptPage } from "../src/Receipt.js";
 import { ACTION_A1, ACTION_B1, ORG_A, ORG_B, SITE_A, SITE_B, twoOrgs } from "./fixtures.js";
 
 afterEach(cleanup);
 
-const SENTENCE = "Approved. Waiting for the agent to run it.";
+const APPROVED = "Approved. Waiting for the agent to run it.";
+const ALLOWED = "Allowed by the policy. Waiting for the agent to run it.";
+const PASSED = "The time to run this action has passed.";
+const SENTENCES = [APPROVED, ALLOWED, PASSED] as const;
+const FUTURE = "2099-01-01T00:00:00Z";
+const PAST = "2020-01-01T00:00:00Z";
 type Axes = ActionStatus["status"];
+const WAITING: Axes = {
+  authorization: "AUTHORIZED",
+  execution: "NOT_STARTED",
+  verification: "NOT_CHECKED",
+};
 
 const passing = {
   result_id: "00000000-0000-4000-8000-0000000000e1",
@@ -40,30 +57,90 @@ const ORGS = [
   [ORG_B, ACTION_B1, 1],
 ] as const;
 
+interface PageOptions {
+  /** Whether a person approved the action (a recorded decision) or the policy allowed it. */
+  readonly approvedBy?: "person" | "policy";
+  readonly expiresAt?: string;
+  /** Wraps the fake, e.g. to make its two answers disagree. */
+  readonly wrap?: (fake: FakeApi) => LevyrailApi;
+}
+
 /** The action page of one org's action, with the given three states on both answers. */
-async function actionPage(org: string, id: string, index: number, axes: Axes) {
+async function actionPage(
+  org: string,
+  id: string,
+  index: number,
+  axes: Axes,
+  { approvedBy = "policy", expiresAt = FUTURE, wrap = (f) => f }: PageOptions = {},
+) {
   const orgs = twoOrgs();
   const a = orgs[index]?.actions[0];
   if (!a) throw new Error("fixture");
-  Object.assign(a.status, { status: axes });
+  Object.assign(a.status, { status: axes, expires_at: expiresAt });
   if (axes.verification === "VERIFIED") Object.assign(a, { results: [passing] });
+  if (approvedBy === "person")
+    a.approval = {
+      action_id: id,
+      decision: "approve",
+      snapshot_hash: a.status.snapshot_hash,
+      approver: { user_id: orgs[index]?.session.user.id ?? "", display_name: "Reviewer" },
+      decided_at: "2026-12-01T00:00:00Z",
+    };
   const fake = createFakeApi(orgs);
   fake.signInAs(org);
-  render(<ActionDetail api={fake} id={id} />);
+  render(<ActionDetail api={wrap(fake)} id={id} />);
   await screen.findByText("Authorization", { selector: "dt" });
 }
 
+/** The one sentence of the three that the page shows, if any (and never two). */
+function sentenceShown(): string | null {
+  const shown = SENTENCES.filter((s) => screen.queryAllByText(s).length > 0);
+  expect(shown.length).toBeLessThanOrEqual(1);
+  for (const s of shown) expect(screen.queryAllByText(s)).toHaveLength(1);
+  return shown[0] ?? null;
+}
+
 describe.each(ORGS)("action page, org %s", (org, id, index) => {
-  it("an approved action that has not started says so in one plain sentence", async () => {
-    await actionPage(org, id, index, {
-      authorization: "AUTHORIZED",
-      execution: "NOT_STARTED",
-      verification: "NOT_CHECKED",
-    });
-    const line = screen.getByText(SENTENCE);
+  it("approved by a person, not started: 'Approved. Waiting ...' in one plain paragraph", async () => {
+    await actionPage(org, id, index, WAITING, { approvedBy: "person" });
+    expect(sentenceShown()).toBe(APPROVED);
+    const line = screen.getByText(APPROVED);
     expect(line.tagName).toBe("P");
     expect(line.getAttribute("role")).not.toBe("alert");
-    expect(screen.queryAllByText(SENTENCE)).toHaveLength(1);
+  });
+
+  it("allowed by the policy (no approval), not started: says the policy allowed it", async () => {
+    await actionPage(org, id, index, WAITING, { approvedBy: "policy" });
+    expect(sentenceShown()).toBe(ALLOWED);
+    const line = screen.getByText(ALLOWED);
+    expect(line.tagName).toBe("P");
+    expect(line.getAttribute("role")).not.toBe("alert");
+  });
+
+  it.each(["person", "policy"] as const)(
+    "let through by the %s but its offer has expired: the time has passed, no 'Waiting'",
+    async (approvedBy) => {
+      await actionPage(org, id, index, WAITING, { approvedBy, expiresAt: PAST });
+      expect(sentenceShown()).toBe(PASSED);
+      expect(screen.getByText(PASSED).tagName).toBe("P");
+      expect(screen.queryByText(/Waiting for the agent/)).toBeNull();
+    },
+  );
+
+  it("the status and the receipt disagree: no such sentence", async () => {
+    await actionPage(org, id, index, WAITING, {
+      approvedBy: "person",
+      // The receipt was read after the action was queued; the status before.
+      wrap: (fake) => ({
+        ...fake,
+        getActionReceipt: async (actionId: string) => {
+          const r = await fake.getActionReceipt(actionId);
+          return { ...r, execution: { ...r.execution, status: "QUEUED" as const } };
+        },
+      }),
+    });
+    await screen.findByText(/changed while it was loading/);
+    expect(sentenceShown()).toBeNull();
   });
 
   it.each<[string, Axes]>([
@@ -104,9 +181,12 @@ describe.each(ORGS)("action page, org %s", (org, id, index) => {
       "verification failed",
       { authorization: "AUTHORIZED", execution: "SUCCEEDED", verification: "FAILED" },
     ],
-  ])("%s: no such sentence", async (_name, axes) => {
-    await actionPage(org, id, index, axes);
-    expect(screen.queryByText(SENTENCE)).toBeNull();
+  ])("%s: no such sentence, before or after expiry", async (_name, axes) => {
+    for (const expiresAt of [FUTURE, PAST]) {
+      await actionPage(org, id, index, axes, { expiresAt });
+      expect(sentenceShown()).toBeNull();
+      cleanup();
+    }
   });
 });
 
@@ -164,7 +244,9 @@ describe.each(ORGS)("receipt, org %s", (org, id, index) => {
 
   it("a Notion receipt shows the target its approved snapshot names, not 'not reported'", async () => {
     await receiptOf(notionOrgs(), org, id);
-    expect(term("Target")).toBe("api.notion.com");
+    // The receipt names nothing itself: the rows come from the approved snapshot, and say so.
+    expect(term("Target (as approved)")).toBe("api.notion.com");
+    expect(term("Target")).toBeNull();
     expect(term("URL")).toBe(`https://api.notion.com/v1/pages/${page}`);
     expect(term("Site")).toBeNull();
     expect(document.body.textContent).not.toContain(otherPage);
@@ -183,6 +265,7 @@ describe.each(ORGS)("receipt, org %s", (org, id, index) => {
   ])("%s: still 'not reported', nothing invented", async (_name, content) => {
     await receiptOf(notionOrgs(content), org, id);
     expect(term("Target")).toBe("not reported");
+    expect(term("Target (as approved)")).toBeNull();
     expect(term("URL")).toBeNull();
   });
 
@@ -193,6 +276,7 @@ describe.each(ORGS)("receipt, org %s", (org, id, index) => {
     });
     await receiptOf(orgs, org, id);
     expect(term("Target")).toBe("api.example.com");
+    expect(term("Target (as approved)")).toBeNull();
     expect(term("URL")).toBe("https://api.example.com/v1/x");
   });
 
@@ -200,6 +284,7 @@ describe.each(ORGS)("receipt, org %s", (org, id, index) => {
     await receiptOf(twoOrgs(), org, id);
     const site = index === 0 ? SITE_A : SITE_B;
     expect(term("Target")).toBe(`site ${site}, post 42, draft version 1`);
+    expect(term("Target (as approved)")).toBeNull();
     expect(term("URL")).toBeNull();
   });
 });

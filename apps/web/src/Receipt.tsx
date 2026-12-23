@@ -54,8 +54,8 @@ function snapshotTarget(content: unknown): { host: string; url: string } | null 
 /**
  * The receipt keeps its one "Target" row for a site and post (as merged); other targets as
  * described. A generic target that names nothing itself (a connector action, e.g. Notion) shows
- * the host and URL of its approved snapshot, which the same receipt carries; "not reported" only
- * when neither names one.
+ * the host and URL of its approved snapshot, which the same receipt carries, labelled "Target (as
+ * approved)"; "not reported" only when neither names one.
  */
 function receiptTargetRows(
   target: ActionReceipt["target"],
@@ -68,7 +68,9 @@ function receiptTargetRows(
     target.host === undefined &&
     target.url === undefined &&
     named !== null
-      ? describeTarget({ kind: "generic", ...named })
+      ? describeTarget({ kind: "generic", ...named }).map(
+          ([label, text]) => [label === "Target" ? "Target (as approved)" : label, text] as const,
+        )
       : describeTarget(target);
   const [site, post, draft] = rows;
   return rows.length === 3 && site?.[0] === "Site" && post !== undefined && draft !== undefined
