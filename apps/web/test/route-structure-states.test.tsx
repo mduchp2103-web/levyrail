@@ -10,7 +10,7 @@ import { createApiClient } from "../src/api.js";
  */
 afterEach(cleanup);
 beforeEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
 });
 
 const session = (org: string) => ({
@@ -42,16 +42,16 @@ function client(org: string, other: Other) {
 
 const ACTION = "00000000-0000-4000-8000-000000000a01";
 const PATHS = [
-  "/",
-  "/keys",
-  "/usage",
-  "/budget",
-  "/policy",
-  "/policy/preview",
-  "/report",
+  "/approvals",
+  "/settings/api-keys",
+  "/settings/general",
+  "/budgets",
+  "/policies",
+  "/policies/preview",
+  "/reports",
   "/wallets",
-  "/settings/notifications",
-  "/settings/notifications/email",
+  "/settings/approval-channels",
+  "/settings/approval-channels/email",
   "/start",
   "/install",
   `/actions/${ACTION}`,
@@ -136,14 +136,14 @@ describe.each(["a", "b"])("skip link after client-side moves (org %s)", (org) =>
   });
 
   it("a move to the path already shown does not take the focus from where it is", async () => {
-    window.history.replaceState(null, "", "/keys");
+    window.history.replaceState(null, "", "/settings/api-keys");
     render(<App client={client(org, "network")} humanCheck={noHumanCheck} />);
     await screen.findByRole("button", { name: "Sign out" });
     const link = screen.getByRole("link", { name: "API keys" });
     link.focus();
     fireEvent.click(link);
     await act(() => new Promise((r) => setTimeout(r, 20)));
-    expect(window.location.pathname).toBe("/keys");
+    expect(window.location.pathname).toBe("/settings/api-keys");
     expect(document.activeElement).toBe(link);
   });
 });

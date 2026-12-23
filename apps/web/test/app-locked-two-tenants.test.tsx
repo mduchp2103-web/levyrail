@@ -19,7 +19,7 @@ import {
 
 afterEach(cleanup);
 beforeEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
 });
 
 const session = (orgId: string, name: string, email: string) => ({
@@ -68,7 +68,7 @@ describe("app shell: a lock while org A's rows are shown", () => {
       "/v1/actions": () =>
         json(200, { data: [action(ACTION_B1, SITE_B, HASH_B).status], next_cursor: null }),
     });
-    window.history.replaceState(null, "", "/");
+    window.history.replaceState(null, "", "/approvals");
     render(<App client={orgB} humanCheck={noHumanCheck} />);
     await screen.findByText(SITE_B, { selector: "td" });
     for (const ofA of [SITE_A, ACTION_A1, "anna@a.example", "Client Anna", LOCKED_TEXT])

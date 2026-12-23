@@ -15,8 +15,9 @@ import { Card } from "./ui/Card.js";
 import { StatCard } from "./ui/StatCard.js";
 import { type Column, Table } from "./ui/Table.js";
 import "./report.css";
+import { BUDGETS_PATH } from "./routes.js";
 
-export const REPORT_PATH = "/report";
+export const REPORT_PATH = "/reports";
 /** The client version of the report (ClientReport.tsx); kept here so the two files do not import each other. */
 export const CLIENT_REPORT_PATH = "/report/client";
 
@@ -192,7 +193,7 @@ export const COUNTS: readonly (readonly [
 ];
 
 /**
- * `/report`: one month in UTC (api-spec §4.12). Every figure is the database's; the page adds
+ * `/reports`: one month in UTC (api-spec §4.12). Every figure is the database's; the page adds
  * nothing up. Self-reported figures (what the customer's side said) stay apart from what Levyrail
  * measured or checked against a provider's bill, and x402 payments are never added to a cost.
  */
@@ -459,7 +460,7 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
 
       {budget === null && current && (
         <p>
-          No single budget to show for this month: see <Link to="/budget">Budget</Link>.
+          No single budget to show for this month: see <Link to={BUDGETS_PATH}>Budget</Link>.
         </p>
       )}
       {budget !== null && (
