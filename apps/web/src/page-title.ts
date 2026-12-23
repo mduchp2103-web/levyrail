@@ -18,6 +18,7 @@ import {
   APPROVALS_PATH,
   BUDGETS_PATH,
   GENERAL_PATH,
+  PROFILE_PATH,
   POLICIES_PATH,
 } from "./routes.js";
 import { VERIFIED_RATE_PAGE, verifiedRateOn } from "./verified-rate.js";
@@ -30,7 +31,8 @@ const PAGES: Readonly<Record<string, string>> = {
   "/install": "Install in two minutes",
   "/start": "Get started",
   [API_KEYS_PATH]: "API keys",
-  [GENERAL_PATH]: "Usage and kill switch",
+  [GENERAL_PATH]: "General",
+  [PROFILE_PATH]: "Profile",
   [BUDGETS_PATH]: "Budget",
   [POLICIES_PATH]: "Policy",
   [PREVIEW_PATH]: "Preview a draft policy",
