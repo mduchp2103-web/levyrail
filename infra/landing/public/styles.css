@@ -1884,3 +1884,18 @@ pre code {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* On a phone the n8n flow runs top to bottom, so VERIFIED never wraps alone. */
+@media (max-width: 640px) {
+  .nf-track {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .nf-node + .nf-node::before {
+    left: 24px;
+    top: -14px;
+    width: 2px;
+    height: 14px;
+  }
+}
