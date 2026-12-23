@@ -120,3 +120,15 @@ describe("on the three Policies pages", () => {
     expect(screen.queryByRole("link", { name: "Back to the policy" })).toBeNull();
   });
 });
+
+describe("tab titles (C12, 7994949024; WCAG 2.4.2)", () => {
+  it("each tab has its own title: its heading, then Policies, then Levyrail", async () => {
+    const { titleOf } = await import("../src/page-title.js");
+    vi.stubEnv("VITE_POLICY_TEMPLATES", "1");
+    expect(["/policies", "/policies/preview", "/policies/templates"].map(titleOf)).toEqual([
+      "Policy in force · Policies · Levyrail",
+      "Preview a draft policy · Policies · Levyrail",
+      "Policy templates · Policies · Levyrail",
+    ]);
+  });
+});
