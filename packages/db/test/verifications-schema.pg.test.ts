@@ -88,7 +88,7 @@ describePg("verifications and verification_events (0151, real Postgres)", () => 
     );
     return id;
   };
-  const done = (id: string, verdict = "VERIFIED", code = "pass", extra = sql``) =>
+  const done = (id: string, verdict = "VERIFIED", code: string | null = null, extra = sql``) =>
     queryRows(
       pgx.admin,
       sql`update verifications set state = 'done', verdict = ${verdict}, code = ${code},
@@ -191,7 +191,7 @@ describePg("verifications and verification_events (0151, real Postgres)", () => 
       /cross|org/i,
     );
     await expectDbError(
-      insert(a, { state: "done", verdict: "VERIFIED", code: "pass", decided_at: "2000-01-01Z" }),
+      insert(a, { state: "done", verdict: "VERIFIED", code: null, decided_at: "2000-01-01Z" }),
       /reading, with no verdict/,
     );
     // A person's session (no key), and a key with a user, are callers; nobody at all is not.
@@ -266,9 +266,14 @@ describePg("verifications and verification_events (0151, real Postgres)", () => 
       const bare = await insert(t);
       await expectDbError(done(bare, "MISMATCH", "fail"), /verifications_verdict/);
       await expectDbError(
-        done(bare, "VERIFIED", "pass", sql`, failed = 'title'`),
+        done(bare, "VERIFIED", null, sql`, failed = 'title'`),
         /verifications_verdict/,
       );
+      // VERIFIED has no code and no failed check; every other verdict has a code; an
+      // UNVERIFIABLE may name the check that failed (an object older than since).
+      await expectDbError(done(bare, "VERIFIED", "pass"), /verifications_verdict/);
+      await expectDbError(done(bare, "UNVERIFIABLE", null), /verifications_verdict/);
+      await done(bare, "UNVERIFIABLE", "object_older_than_token", sql`, failed = 'age'`);
       await done(id, "MISMATCH", "fail", sql`, failed = 'title'`);
       const r = await row(id);
       expect(r).toMatchObject({ state: "done", verdict: "MISMATCH", payload: null });
@@ -276,7 +281,7 @@ describePg("verifications and verification_events (0151, real Postgres)", () => 
       await expectDbError(
         queryRows(
           pgx.admin,
-          sql`update verifications set verdict = 'VERIFIED', code = 'pass', failed = null where id = ${id}::uuid`,
+          sql`update verifications set verdict = 'VERIFIED', code = null, failed = null where id = ${id}::uuid`,
         ),
         /written once/,
       );
@@ -358,7 +363,7 @@ describePg("verifications and verification_events (0151, real Postgres)", () => 
     const other = await insert(b);
     await done(other);
     await expectDbError(
-      done(again, "VERIFIED", "pass", sql`, duplicate_of = ${other}::uuid`),
+      done(again, "VERIFIED", null, sql`, duplicate_of = ${other}::uuid`),
       /cross|org|outside the re-check chain/i,
     );
     const mism = await insert(a);
@@ -369,11 +374,11 @@ describePg("verifications and verification_events (0151, real Postgres)", () => 
     const open = await insert(a);
     for (const target of [first, second, open]) {
       await expectDbError(
-        done(again, "VERIFIED", "pass", sql`, duplicate_of = ${target}::uuid`),
+        done(again, "VERIFIED", null, sql`, duplicate_of = ${target}::uuid`),
         /outside the re-check chain/,
       );
     }
-    await done(again, "VERIFIED", "pass", sql`, duplicate_of = ${lite}::uuid`);
+    await done(again, "VERIFIED", null, sql`, duplicate_of = ${lite}::uuid`);
   });
 
   it("events are append-only, of a verification of the same org, on the database clock", async () => {
