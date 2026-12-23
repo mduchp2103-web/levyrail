@@ -124,6 +124,9 @@ describe("its CSS", () => {
     join(dirname(fileURLToPath(import.meta.url)), "..", "src", "ui", "header.css"),
     "utf8",
   );
+  it("a fact's label never shrinks, so its colon stays on its line next to a long ID", () => {
+    expect(css).toMatch(/\.lr-resource-facts dt \{[^}]*flex: none;/);
+  });
   it("puts the actions under the title on a phone", () => {
     expect(css).toMatch(
       /@media \(max-width: 640px\) \{\s*\.lr-page-header-row \{\s*flex-direction: column;/,

@@ -63,11 +63,15 @@
   align-items: center;
   gap: var(--lr-space-2);
 }
+.lr-resource-facts dt {
+  flex: none;
+}
 .lr-resource-facts dt::after {
   content: ":";
 }
 .lr-resource-facts dd {
   display: inline-flex;
+  min-width: 0;
   align-items: center;
   gap: var(--lr-space-1);
   margin: 0;
