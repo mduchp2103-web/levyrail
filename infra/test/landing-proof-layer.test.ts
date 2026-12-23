@@ -1,5 +1,5 @@
-// The proof layer on the home page (ops #4 8004758753): under the flow figure in #how, before the
-// five steps, four cards in the figure's style. Each card has its own "At launch" label, its one
+// The proof layer on the home page (ops #4 8004758753): under the flow figure in #how (which holds
+// the five steps since the home page pass), before its link to the full page, four cards in the figure's style. Each card has its own "At launch" label, its one
 // switch point, until it runs in production. No compliance, certification or legal claim, no
 // token, no price. Two-tenant data: N/A (static text).
 import { readFileSync } from "node:fs";
@@ -20,10 +20,10 @@ const cards = [...proof.matchAll(/<li class="flow-node proof-node">[\s\S]*?<\/li
 );
 
 describe("home page: the proof layer", () => {
-  it("sits in #how, after the flow figure and before the steps", () => {
+  it("sits in #how, after the flow figure and before the link to How Levyrail works", () => {
     const at = (s: string) => how.indexOf(s);
     expect(at('<div class="proof"')).toBeGreaterThan(at("</figure>"));
-    expect(at('<div class="proof"')).toBeLessThan(at('<ol class="steps">'));
+    expect(at('<div class="proof"')).toBeLessThan(at('href="/how-it-works"'));
     expect(text(proof)).toContain("Proof your client can check without trusting us.");
   });
 
