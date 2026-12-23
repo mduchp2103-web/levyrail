@@ -144,4 +144,5 @@ def test_verify_available_asks_usage_and_a_failure_is_no(fake: Fake) -> None:
     assert not tools.verify_available(client(fake, reply(body=counters)))
     assert tools.verify_available(client(fake, reply(body={**counters, "verifications": {}})))
     assert not tools.verify_available(client(fake, problem(503, "service_unavailable", True)))
-    assert [r.path for r in fake.seen] == ["/v1/usage"] * 3
+    assert not tools.verify_available(client(fake, reply(body={**counters, "verifications": None})))
+    assert [r.path for r in fake.seen] == ["/v1/usage"] * 4

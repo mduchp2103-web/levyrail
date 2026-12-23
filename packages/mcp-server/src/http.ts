@@ -20,7 +20,8 @@ const VERIFY_TOOLS = new Set(["verify", "get_verification"]);
  * extra request. A batch is asked about when any member is.
  */
 export function asksAboutVerify(body: unknown): boolean {
-  if (Array.isArray(body)) return body.some(asksAboutVerify);
+  // a batch is one level deep (JSON-RPC 2.0 §6): a nested array is no request
+  if (Array.isArray(body)) return body.some((m) => !Array.isArray(m) && asksAboutVerify(m));
   if (typeof body !== "object" || body === null) return false;
   const { method, params } = body as { method?: unknown; params?: unknown };
   if (method === "initialize" || method === "tools/list") return true;

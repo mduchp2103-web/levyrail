@@ -33,12 +33,26 @@ export interface ServerOptions {
  * (ADR-032 §3.8), which ships with the routes. Any failure reads as no, the safe side: the two
  * tools are then not offered.
  */
-export async function verificationsOffered(client: LevyrailClient): Promise<boolean> {
+export async function verificationsOffered(
+  client: LevyrailClient,
+  timeoutMs = 5_000,
+): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // a slow API never holds the start-up: past the limit the answer is no
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(null);
+    }, timeoutMs);
+  });
   try {
-    const usage: unknown = await client.usage.get();
-    return typeof usage === "object" && usage !== null && "verifications" in usage;
+    const usage: unknown = await Promise.race([client.usage.get(), late]);
+    if (typeof usage !== "object" || usage === null) return false;
+    const v = (usage as { verifications?: unknown }).verifications;
+    return typeof v === "object" && v !== null;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

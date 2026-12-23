@@ -98,7 +98,7 @@ def verify_available(client: Client) -> bool:
         usage: object = client.usage.get()
     except Exception:
         return False
-    return isinstance(usage, dict) and "verifications" in usage
+    return isinstance(usage, dict) and isinstance(usage.get("verifications"), dict)
 
 
 def anthropic_tools(*, verify: bool = False) -> list[dict[str, Any]]:

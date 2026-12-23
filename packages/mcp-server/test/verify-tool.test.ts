@@ -227,6 +227,23 @@ describe("verify is offered only when the API serves verifications", () => {
     expect(await verificationsOffered(usage(() => Promise.resolve(null)))).toBe(false);
     expect(
       await verificationsOffered(
+        usage(() => Promise.resolve({ ...counters, verifications: null })),
+      ),
+    ).toBe(false);
+    expect(
+      await verificationsOffered(
+        usage(() => {
+          throw new Error("sync");
+        }),
+      ),
+    ).toBe(false);
+    // a slow API: past the limit the answer is no, and start-up is not held
+    const never = usage(() => new Promise(() => undefined));
+    const t0 = Date.now();
+    expect(await verificationsOffered(never, 50)).toBe(false);
+    expect(Date.now() - t0).toBeLessThan(2_000);
+    expect(
+      await verificationsOffered(
         usage(() => Promise.reject(new LevyrailNetworkError("x" as never))),
       ),
     ).toBe(false);
@@ -239,7 +256,14 @@ describe("verify is offered only when the API serves verifications", () => {
       expect(asksAboutVerify({ method: "tools/call", params: { name } })).toBe(true);
     expect(asksAboutVerify({ method: "tools/call", params: { name: "check_budget" } })).toBe(false);
     expect(asksAboutVerify([{ method: "ping" }, { method: "tools/list" }])).toBe(true);
-    for (const body of [null, "x", {}, { method: "tools/call" }, [{ method: "ping" }]])
+    for (const body of [
+      null,
+      "x",
+      {},
+      { method: "tools/call" },
+      [{ method: "ping" }],
+      [[{ method: "tools/list" }]],
+    ])
       expect(asksAboutVerify(body)).toBe(false);
   });
 
