@@ -5311,6 +5311,8 @@ export const verificationChecks = pgTable(
         AND jsonb_typeof(${t.evidence}) = 'object' AND octet_length(${t.evidence}::text) <= 16384`,
     ),
     index("verification_checks_verification_idx").on(t.verificationId, t.recordedAt),
+    // one row per check of a job, also under concurrent inserts (the trigger's EXISTS alone is not)
+    uniqueIndex("verification_checks_one_per_job").on(t.jobId, t.check),
   ],
 );
 

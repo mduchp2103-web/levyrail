@@ -1,5 +1,5 @@
 {
-  "id": "adab4ef8-6ccd-4669-9e5f-b52f81324d64",
+  "id": "b39cf7a2-e454-456c-89bf-d0dcf7abd275",
   "prevId": "63eba1f4-1f48-4d68-92b1-44a5799fce7d",
   "version": "7",
   "dialect": "postgresql",
@@ -15663,6 +15663,27 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "verification_checks_one_per_job": {
+          "name": "verification_checks_one_per_job",
+          "columns": [
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "check",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}

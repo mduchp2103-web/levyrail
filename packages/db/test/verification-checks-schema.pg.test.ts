@@ -221,6 +221,34 @@ describePg("verification_checks and verification_jobs (0152, real Postgres)", ()
     );
   });
 
+  it("one row per check of a job also under two concurrent inserts: the second fails 23505 (C4 S1)", async () => {
+    const [a] = await pair();
+    const va = await verification(a);
+    const ja = await claimed(a, va);
+    let second: Promise<unknown> | undefined;
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(
+        sql`insert into verification_checks (id, org_id, verification_id, job_id, "check", result, code,
+              evidence, checked_at)
+            values (gen_random_uuid(), ${a.org}::uuid, ${va}::uuid, ${ja}::uuid, 'title', 'pass', null,
+              '{"title_sha256":"x"}'::jsonb, now())`,
+      );
+      // the first is not committed: the trigger's EXISTS of the second does not see it
+      second = read(a, va, ja, { check: "title" }).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    const err = (await second) as { cause?: { code?: string }; code?: string } | null;
+    expect(err?.cause?.code ?? err?.code).toBe("23505");
+    const rows = await queryRows<{ n: number }>(
+      pgx.admin,
+      sql`select count(*)::int as n from verification_checks where job_id = ${ja}::uuid and "check" = 'title'`,
+    );
+    expect(rows[0]?.n).toBe(1);
+  });
+
   it("a job is queued for a reading verification, one open at a time, and follows the claim cycle", async () => {
     const [a, b] = await pair();
     const [va, vb] = [await verification(a), await verification(b)];

@@ -35,6 +35,7 @@ ALTER TABLE "verification_checks" ADD CONSTRAINT "verification_checks_job_id_ver
 ALTER TABLE "verification_jobs" ADD CONSTRAINT "verification_jobs_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "verification_jobs" ADD CONSTRAINT "verification_jobs_verification_id_verifications_id_fk" FOREIGN KEY ("verification_id") REFERENCES "public"."verifications"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "verification_checks_verification_idx" ON "verification_checks" USING btree ("verification_id","recorded_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "verification_checks_one_per_job" ON "verification_checks" USING btree ("job_id","check");--> statement-breakpoint
 CREATE UNIQUE INDEX "verification_jobs_one_open" ON "verification_jobs" USING btree ("verification_id") WHERE "verification_jobs"."status" IN ('queued', 'claimed');--> statement-breakpoint
 CREATE INDEX "verification_jobs_due_idx" ON "verification_jobs" USING btree ("status","run_after");--> statement-breakpoint
 -- Hand-written from here. ADR-032 §3.9 part 2: the reads of a verification and its job queue.
