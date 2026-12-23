@@ -323,7 +323,7 @@ describe("landing pages: what the page may and may not say", () => {
     for (const page of pages)
       expect(text(read(page)), page).not.toMatch(/each client a report|report of the agents/i);
     const t = text(read("index.html"));
-    expect(t).toMatch(/being built for launch/i);
+    expect(t).toMatch(/Works with the agents you already run: n8n, MCP, SDK or API\. At launch\./);
     expect(t).toMatch(/at launch/i);
     expect(t).not.toMatch(/you copy one prompt/i);
     expect(t).not.toMatch(/show each client what was done/i);
@@ -359,9 +359,11 @@ describe("landing pages: what the page may and may not say", () => {
       const named =
         page === "about.html"
           ? t.replace(/OpenAI Codex/g, "")
-          : /^connect-[a-z0-9-]+\.html$/.test(page)
-            ? t.replace(/\b(Claude|Codex|ChatGPT|Copilot)\b/gi, "")
-            : t;
+          : page === "index.html"
+            ? t.replace(/Claude Agent SDK/g, "")
+            : /^connect-[a-z0-9-]+\.html$/.test(page)
+              ? t.replace(/\b(Claude|Codex|ChatGPT|Copilot)\b/gi, "")
+              : t;
       expect(named, page).not.toMatch(
         /\b(Claude|Codex|ChatGPT|Copilot|AI-written|written by AI)\b/i,
       );
