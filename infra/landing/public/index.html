@@ -108,8 +108,7 @@
               <li><a href="/docs-receipts">Signed receipts</a></li>
             </ul>
             <p class="hero-proof">
-              At launch: anchored on Base, and dated by an EU time-stamping authority (eIDAS, RFC
-              3161).
+              At launch: anchored on Base, and dated by an EU time-stamping authority (eIDAS).
             </p>
             <p class="note">Free during launch: 100 actions per day per account.</p>
           </div>
@@ -151,8 +150,8 @@
           </div>
           <div class="connect-grid">
             <div class="card connect-card connect-wide">
-              <h3>n8n <span class="connect-kind">No code</span></h3>
-              <p>Add the Levyrail Verify step after the node that did the work.</p>
+              <h3>n8n <span class="connect-kind">At launch</span></h3>
+              <p>No code: add the Levyrail Verify step after the node that did the work.</p>
               <figure class="n8n-flow" aria-labelledby="n8n-cap">
                 <ol class="nf-track" role="list">
                   <li class="nf-node">
@@ -185,7 +184,9 @@
   &quot;mcpServers&quot;: {
     &quot;levyrail&quot;: {
       &quot;url&quot;: &quot;https://mcp.levyrail.com/mcp&quot;,
-      &quot;headers&quot;: { &quot;Authorization&quot;: &quot;Bearer YOUR_AGENT_KEY&quot; }
+      &quot;headers&quot;: {
+        &quot;Authorization&quot;: &quot;Bearer YOUR_AGENT_KEY&quot;
+      }
     }
   }
 }</code></pre>
@@ -204,7 +205,10 @@ verify = create_verify_after(
     tools={
         &quot;create_notion_page&quot;: Tool(
             type=&quot;notion.create_page&quot;,
-            expected=lambda args: {&quot;parent&quot;: args[&quot;parent&quot;], &quot;title&quot;: args[&quot;title&quot;]},
+            expected=lambda args: {
+                &quot;parent&quot;: args[&quot;parent&quot;],
+                &quot;title&quot;: args[&quot;title&quot;],
+            },
             object_id=lambda args, result: result[&quot;id&quot;],
         ),
     },
@@ -220,7 +224,10 @@ verify = create_verify_after(
   -H &quot;Content-Type: application/json&quot; \
   -d &#x27;{
     &quot;type&quot;: &quot;notion.create_page&quot;,
-    &quot;expected&quot;: { &quot;parent&quot;: { &quot;kind&quot;: &quot;page&quot;, &quot;id&quot;: &quot;…&quot; }, &quot;title&quot;: &quot;Launch notes&quot; },
+    &quot;expected&quot;: {
+      &quot;parent&quot;: { &quot;kind&quot;: &quot;page&quot;, &quot;id&quot;: &quot;…&quot; },
+      &quot;title&quot;: &quot;Launch notes&quot;
+    },
     &quot;object&quot;: { &quot;id&quot;: &quot;&lt;the Notion page id&gt;&quot; },
     &quot;since&quot;: &quot;2026-12-23T09:00:00.000Z&quot;
   }&#x27;</code></pre>

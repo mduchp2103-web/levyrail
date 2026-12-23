@@ -48,7 +48,7 @@ describe("home page: verify only (#connect)", () => {
     );
   });
 
-  it("n8n first and widest, then MCP, SDK and API as tabs; no label on the n8n card", () => {
+  it("n8n first and widest, then MCP, SDK and API as tabs; both say At launch the same way", () => {
     const cards = [...connect.matchAll(/<div class="card connect-card[^"]*"[^>]*>/g)].map(
       (m) => m[0],
     );
@@ -59,9 +59,9 @@ describe("home page: verify only (#connect)", () => {
     expect(tabs).toEqual(["MCP", "SDK", "API"]);
     const n8n =
       /<div class="card connect-card connect-wide">[\s\S]*?<\/figure>/.exec(connect)?.[0] ?? "";
-    expect(n8n).not.toMatch(/At launch/i);
-    // the eyebrow, the tabs' heading, the three-steps lead and the sources line
-    expect(text(connect).match(/at launch/gi)).toHaveLength(4);
+    expect(n8n).toContain('<span class="connect-kind">At launch</span>'); // maintainer, 8007459443
+    // the eyebrow, the two cards' labels, the three-steps lead and the sources line
+    expect(text(connect).match(/at launch/gi)).toHaveLength(5);
   });
 
   it("needs a free account, names no price, and keeps the two daily numbers apart", () => {

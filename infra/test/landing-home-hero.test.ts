@@ -49,8 +49,9 @@ describe("home page hero, the short version", () => {
   it("names Base and the eIDAS timestamp as at launch, with no link, no Solana and no claim", () => {
     const proof = /<p class="hero-proof">[\s\S]*?<\/p>/.exec(copy)?.[0] ?? "";
     expect(text(proof)).toBe(
-      "At launch: anchored on Base, and dated by an EU time-stamping authority (eIDAS, RFC 3161).",
+      "At launch: anchored on Base, and dated by an EU time-stamping authority (eIDAS).",
     );
+    expect(text(proof)).not.toContain("RFC 3161"); // the standard is named in the proof layer only
     expect(proof).not.toContain("<a ");
     expect(text(copy)).not.toMatch(/Solana|qualified|certified|compliant|legally binding|token/i);
   });

@@ -118,3 +118,40 @@ describe("home page: 8 sections", () => {
       expect(ids.has(kept), kept).toBe(true);
   });
 });
+
+describe("home page: the maintainer's four conditions (8007459443)", () => {
+  it("the n8n card says At launch the same way as the MCP, SDK and API card", () => {
+    const n8n = /<div class="card connect-card connect-wide">[\s\S]*?<\/h3>/.exec(connect)?.[0];
+    expect(n8n).toContain('<h3>n8n <span class="connect-kind">At launch</span></h3>');
+    expect(connect).toContain(
+      '<h3 id="ctabs-h">MCP, SDK or API <span class="connect-kind">At launch</span></h3>',
+    );
+  });
+
+  it("the n8n flow stays on one line or stacks, never leaving VERIFIED alone under a loose line", () => {
+    expect(css).toMatch(/\.n8n-flow \{\s*container-type: inline-size;\s*\}/);
+    expect(css).toMatch(/\.nf-track \{\s*flex-wrap: nowrap;\s*\}/);
+    const stack = /@container \(max-width: \d+px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+    expect(stack).toMatch(/\.nf-track \{[^}]*flex-direction: column;/);
+    expect(stack).toMatch(/\.nf-node \+ \.nf-node::before \{[^}]*top: -14px;/);
+  });
+
+  it("the tab snippets wrap inside the card: no line is cut and no scroll bar shows", () => {
+    expect(css).toMatch(/\.ctab-panel \.code \{\s*overflow-x: visible;\s*\}/);
+    expect(css).toMatch(
+      /\.ctab-panel \.code pre \{\s*width: auto;\s*white-space: pre-wrap;\s*overflow-wrap: anywhere;\s*\}/,
+    );
+    for (const k of ["mcp", "sdk", "api"]) {
+      const pre =
+        new RegExp(
+          `<div class="ctab-panel ctab-p-${k}">[\\s\\S]*?<pre><code>([\\s\\S]*?)</code></pre>`,
+        ).exec(connect)?.[1] ?? "";
+      const lines = pre
+        .replace(/&quot;/g, '"')
+        .replace(/&#x27;/g, "'")
+        .replace(/&lt;|&gt;/g, "<")
+        .split("\n");
+      expect(Math.max(...lines.map((l) => l.length)), k).toBeLessThanOrEqual(k === "api" ? 72 : 60);
+    }
+  });
+});

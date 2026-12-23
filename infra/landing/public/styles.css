@@ -1800,8 +1800,15 @@ pre code {
   }
 }
 
-/* On a phone the n8n flow runs top to bottom, so VERIFIED never wraps alone. */
-@media (max-width: 640px) {
+/* The n8n flow stays on one line while its three steps fit (about 410px); in a narrower card, on a
+   phone or beside the tabs, it runs top to bottom, so VERIFIED never wraps alone under a loose line. */
+.n8n-flow {
+  container-type: inline-size;
+}
+.nf-track {
+  flex-wrap: nowrap;
+}
+@container (max-width: 419px) {
   .nf-track {
     flex-direction: column;
     align-items: flex-start;
@@ -1813,6 +1820,17 @@ pre code {
     width: 2px;
     height: 14px;
   }
+}
+
+/* The MCP, SDK and API snippets wrap inside their card instead of scrolling: no line is cut at
+   the right edge and no scroll bar shows. */
+.ctab-panel .code {
+  overflow-x: visible;
+}
+.ctab-panel .code pre {
+  width: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* Below 360px the logo and its name and the call to action share 320px: the gaps and the
