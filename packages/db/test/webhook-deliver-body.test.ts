@@ -16,6 +16,7 @@ import {
   kekFromBytes,
   outboxDeliveries,
   registerWebhookEndpoint,
+  withOrg,
   uuidv7,
 } from "../src/index.js";
 import { webhookBodyText } from "../src/events/webhook-body.js";
@@ -79,7 +80,7 @@ const approval = (action: string): OutboxEvent => ({
 async function queued(name: string, ev: OutboxEvent) {
   const id = await createOrg(db, name);
   const user = await createUser(db, id);
-  const ep = await registerWebhookEndpoint(db, kek, id, `https://${name}.example/h`, ["*"], user);
+  const ep = await withOrg(db, id, (tx) => registerWebhookEndpoint(tx, kek, id, `https://${name}.example/h`, ["*"], user)); // prettier-ignore
   await enqueueEvent(db, id, ev, t0);
   const [claim] = (await claimDueDeliveriesAt(db, 10, t0)).filter((c) => c.orgId === id);
   if (claim === undefined) throw new Error("nothing due");

@@ -1724,3 +1724,20 @@ tr:has(a[data-row-link]) > td:has(> a[data-row-link]) {
     flex-basis: 100%;
   }
 }
+
+/* A list the role (or the sign-in) may not read: a fact, not a failure. Quiet and centred, like
+   an empty list (ui/EmptyState), with no red and no retry. */
+.lr-no-access {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--lr-space-3);
+  padding: var(--lr-space-8) var(--lr-space-5);
+  text-align: center;
+  color: var(--lr-color-text-muted);
+}
+.lr-no-access > p {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--lr-color-text);
+}
