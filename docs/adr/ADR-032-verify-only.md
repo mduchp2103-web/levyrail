@@ -291,6 +291,27 @@ A match by search within a 7-day `since` can find an object a person made, and t
 - **What is not stored:** `expected` is not stored as sent. Only `expected_sha256` is kept, an
   HMAC-SHA256 under a per-org key, so a short title cannot be guessed from its hash. The object
   itself is stored only in full, when the org has opted in (§3.7).
+- **The per-org key of `expected_sha256` (amended 23/12/2026, levyrail-ops #4 7999522423,
+  7999910314):**
+  - **The secret:** a new variable, `LEVYRAIL_VERIFY_HASH_KEY`: 64 lower-case hex digits (32
+    random bytes, `openssl rand -hex 32`), on the API only, `sync: false`, never logged. It is not
+    `LEVYRAIL_PII_KEK`: the vault key keeps one purpose, so a leak of one never opens the other and
+    rotating one never changes the other's meaning. Start-up refuses any other length or form, and
+    a value equal to `LEVYRAIL_PII_KEK`.
+  - **The per-org key:** `HKDF-SHA256(ikm = the secret, salt = empty, info =
+"levyrail/verification-expected/v1" ‖ 0x00 ‖ the org id as its 16 UUID bytes, L = 32)`.
+  - **The hash:** `expected_sha256 = hex(HMAC-SHA256(per-org key, JCS(expected)))`, with the
+    shared RFC 8785 canonicalizer. The same org with the same `expected` gives the same value; two
+    orgs never do, by design. Key order in `expected` does not matter.
+  - **Unset:** `POST /v1/verifications` answers `503 service_unavailable` and stores nothing; there
+    is no unkeyed fallback. `/ready` names `verify_hash_key_missing`.
+  - **Rotation or loss:** stored values and signed receipts stay as they are, and re-checks reuse
+    the stored value. Only a repeat of the same `expected` after a rotation stops matching the
+    earlier one, which is accepted.
+  - **Verifiers:** a verifier holds no key and never recomputes the value; the signature binds it.
+  - **Tests (C2's route):** one fixed vector (secret, org id, `expected`, hex); two orgs differ; one
+    org is equal; key order does not matter; unset gives `503` and stores nothing; a wrong length
+    is refused at start-up. The variable is new configuration in `render.yaml`, gated by C4.
 - **The payload, while a read still needs it:** `prepare`'s payload is kept in
   `verifications.payload` (jsonb, under RLS) only as long as a read can still use it:
   - a `sync` call that ends within its 10 seconds clears it in the transaction that writes the
