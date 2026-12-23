@@ -52,6 +52,12 @@ export function verifyHashKeyFromEnv(
     if (other !== "" && sameMaterial(other, raw, key))
       throw new VerifyHashKeyError(`LEVYRAIL_VERIFY_HASH_KEY must differ from ${name}`);
   }
+  // An all-zero key, or any one byte repeated, is the placeholder left in an environment: anyone
+  // who has read the ADR could compute every org's `expected_sha256` (C13, 8010170148).
+  if (key.every((b) => b === key[0]))
+    throw new VerifyHashKeyError(
+      "LEVYRAIL_VERIFY_HASH_KEY must not repeat one byte (a placeholder)",
+    );
   return new Uint8Array(key);
 }
 
