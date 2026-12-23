@@ -25,8 +25,18 @@ import { Loading, LoadFailed } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
 import { VerificationBadge } from "./StateBadge.js";
 import { receiptSteps } from "./receipt-steps.js";
+import { absoluteUtc } from "./ui/Time.js";
 import { Timeline } from "./ui/Timeline.js";
 import { APPROVALS_PATH } from "./routes.js";
+
+/** An RFC 3339 instant in UTC, as the API sends one ("1" or "Dec 18" parse too, but are none). */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
+const isInstant = (v: string): boolean => INSTANT.test(v) && !Number.isNaN(Date.parse(v));
+
+/** A record's time, exact and readable ("23 Dec 2026, 20:39 UTC"); a value that is no instant stays as given. */
+function ExactTime({ at }: { at: string }) {
+  return isInstant(at) ? <time dateTime={at}>{absoluteUtc(at)}</time> : <span>{at}</span>;
+}
 
 type Receipt = ActionReceipt & ReceiptAdditions;
 type State =
@@ -244,7 +254,7 @@ export function ReceiptPage({
               <p>
                 {authorization.approval.decision} by{" "}
                 {approverLabel(authorization.approval.approver.display_name)} at{" "}
-                {authorization.approval.decided_at}, on snapshot{" "}
+                <ExactTime at={authorization.approval.decided_at} />, on snapshot{" "}
                 {authorization.approval.snapshot_hash}
               </p>
             )}
