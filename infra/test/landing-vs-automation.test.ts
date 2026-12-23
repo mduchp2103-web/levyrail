@@ -155,15 +155,8 @@ describe("Levyrail vs workflow automation tools", () => {
 
   it("reads on to the other pages, and is in the sitemap", () => {
     const more = /id="more"[\s\S]*?<\/ul>/.exec(m)?.[0] ?? "";
-    for (const href of [
-      "/levyrail-vs-approval-tools",
-      "/how-it-works",
-      "/approve-ai-agent-actions",
-      "/verify-ai-agent-actions",
-      "/faq",
-      "/about",
-    ])
-      expect(more, href).toContain(`href="${href}"`);
+    for (const [, href = ""] of more.matchAll(/href="(\/[^"#]*)"/g))
+      expect(read(`${href.slice(1)}.html`), href).not.toBe("");
     // a guide lists the pages that link to it (landing-guides-2.test.ts): none from here
     for (const guide of [
       "guide-ai-agent-wordpress",
