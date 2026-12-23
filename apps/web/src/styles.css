@@ -525,6 +525,22 @@ thead th {
 tbody tr:last-child > * {
   border-bottom: 0;
 }
+/* A table wider than its card says so: an edge shadow shows on the side that has more to scroll
+   to. The card-coloured covers move with the content (local) and hide each shadow (fixed to the
+   edge, scroll) once that end is reached. Cells have no background of their own, so the shadows
+   show through them (the /wallets table at 1440, second first-user walk). */
+table.lr-scroll-cue {
+  background:
+    linear-gradient(to right, var(--card) 30%, rgb(255 255 255 / 0%)) left center / 40px 100%
+      no-repeat local,
+    linear-gradient(to left, var(--card) 30%, rgb(255 255 255 / 0%)) right center / 40px 100%
+      no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(0 0 0 / 16%), rgb(0 0 0 / 0%)) left center / 14px
+      100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 16%), rgb(0 0 0 / 0%)) right center /
+      14px 100% no-repeat scroll,
+    var(--card);
+}
 dl {
   display: grid;
   /* minmax(0, …): a long value (a hash, an id) wraps instead of widening the page. The label

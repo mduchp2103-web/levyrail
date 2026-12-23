@@ -249,7 +249,7 @@ function WalletTable({ list }: { list: WalletLimitList }) {
           <p>No wallet has limits yet. An x402 payment from a wallet without limits is refused.</p>
         </EmptyState>
       ) : (
-        <table tabIndex={0} aria-labelledby="wallets-title">
+        <table className="lr-scroll-cue" tabIndex={0} aria-labelledby="wallets-title">
           <thead>
             <tr>
               <th scope="col">Wallet</th>
