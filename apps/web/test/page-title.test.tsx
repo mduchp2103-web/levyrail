@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../src/App.js";
 import { createApiClient } from "../src/api.js";
 import { titleOf } from "../src/page-title.js";
@@ -9,9 +9,13 @@ import { navigate } from "../src/router.js";
  * WCAG 2.4.2: the tab's title names the page shown, as its heading does, and carries no workspace
  * data (the browser keeps titles in its history). Two workspaces: the titles are the same in both.
  */
+// IA v2: Approvals has its own path; `/` is the Overview.
+beforeEach(() => {
+  window.history.replaceState(null, "", "/approvals");
+});
 afterEach(() => {
   cleanup();
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
   document.title = "Levyrail";
 });
 
@@ -52,18 +56,18 @@ function client(account: "a" | "b" | "signed-out") {
 const noHumanCheck = () => Promise.reject(new Error("not used"));
 
 const PAGES: [string, string][] = [
-  ["/", "Approvals"],
+  ["/approvals", "Approvals"],
   ["/install", "Install in two minutes"],
   ["/start", "Get started"],
-  ["/keys", "API keys"],
-  ["/usage", "Usage and kill switch"],
-  ["/budget", "Budget"],
-  ["/policy", "Policy"],
-  ["/policy/preview", "Preview a draft policy"],
-  ["/settings/notifications/email", "Confirm an address for alerts"],
-  ["/report", "Monthly report"],
+  ["/settings/api-keys", "API keys"],
+  ["/settings/general", "Usage and kill switch"],
+  ["/budgets", "Budget"],
+  ["/policies", "Policy"],
+  ["/policies/preview", "Preview a draft policy"],
+  ["/settings/approval-channels/email", "Confirm an address for alerts"],
+  ["/reports", "Monthly report"],
   ["/wallets", "Wallet limits"],
-  ["/settings/notifications", "Notifications"],
+  ["/settings/approval-channels", "Notifications"],
   ["/actions/00000000-0000-4000-8000-000000000a01", "Action"],
   ["/actions/00000000-0000-4000-8000-000000000a01/receipt", "Receipt"],
   ["/no-such-page", "Page not found"],
@@ -90,7 +94,7 @@ describe("the title of each page", () => {
   );
 
   it("signed out, the title says sign in, on any path", async () => {
-    window.history.replaceState(null, "", "/keys");
+    window.history.replaceState(null, "", "/settings/api-keys");
     render(<App client={client("signed-out")} humanCheck={noHumanCheck} />);
     await waitFor(() => {
       expect(document.title).toBe("Sign in · Levyrail");
@@ -104,7 +108,7 @@ describe("the title of each page", () => {
       expect(document.title).toMatch(/^Report \d{4}-\d{2}$/);
     });
     act(() => {
-      navigate("/report");
+      navigate("/reports");
     });
     await waitFor(() => {
       expect(document.title).toBe("Monthly report · Levyrail");

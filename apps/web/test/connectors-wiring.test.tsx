@@ -13,7 +13,7 @@ import { CONNECT_ERROR_SENTENCES, forgetConnectResult } from "../src/connectors.
 afterEach(() => {
   cleanup();
   forgetConnectResult();
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
   document.title = "Levyrail";
 });
 
@@ -83,7 +83,7 @@ function open(path: string, account: "a" | "b") {
 
 describe("the connectors page in the app", () => {
   it("is routed without a flag, titled, and lists the workspace's accounts", async () => {
-    const asked = open("/connectors", "a");
+    const asked = open("/connections", "a");
     await screen.findByRole("heading", { name: "Connectors", level: 1 });
     await screen.findByText("Notion of A");
     expect(screen.queryByText("Page not found")).toBeNull();
@@ -94,30 +94,30 @@ describe("the connectors page in the app", () => {
   });
 
   it("the return of a failed connect: said once, the address cleaned", async () => {
-    open("/connectors?error=key_check_failed", "b");
+    open("/connections?error=key_check_failed", "b");
     await screen.findByText("Store of B");
     expect(screen.getByText(CONNECT_ERROR_SENTENCES.key_check_failed)).toBeTruthy();
-    expect(window.location.pathname).toBe("/connectors");
+    expect(window.location.pathname).toBe("/connections");
     expect(window.location.search).toBe("");
   });
 
   it("?connected=notion says Connected only in the workspace that has a live Notion account", async () => {
-    open("/connectors?connected=notion", "a");
+    open("/connections?connected=notion", "a");
     await screen.findByText("Notion of A");
     expect(screen.getByText("Connected: Notion.")).toBeTruthy();
     cleanup();
     forgetConnectResult();
-    open("/connectors?connected=notion", "b");
+    open("/connections?connected=notion", "b");
     await screen.findByText("Store of B");
     expect(screen.queryByText("Connected: Notion.")).toBeNull();
     expect(screen.getByText(/Back from the connection page/)).toBeTruthy();
   });
 
   it("a second workspace: only its own accounts; no request names an org or a user", async () => {
-    open("/connectors", "a");
+    open("/connections", "a");
     await screen.findByText("Notion of A");
     cleanup();
-    const asked = open("/connectors", "b");
+    const asked = open("/connections", "b");
     await screen.findByText("Store of B");
     expect(document.body.textContent).not.toContain("Notion of A");
     fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }));

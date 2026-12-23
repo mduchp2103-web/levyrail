@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../src/App.js";
 import { createApiClient } from "../src/api.js";
 import { titleOf } from "../src/page-title.js";
@@ -9,9 +9,13 @@ import { navigate } from "../src/router.js";
  * An action path whose id has a malformed escape is no action: App.tsx's routes show "Page not
  * found", and the tab's title says the same (C7's nit on #1356). Two workspaces.
  */
+// IA v2: Approvals has its own path; `/` is the Overview.
+beforeEach(() => {
+  window.history.replaceState(null, "", "/approvals");
+});
 afterEach(() => {
   cleanup();
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
   document.title = "Levyrail";
 });
 
