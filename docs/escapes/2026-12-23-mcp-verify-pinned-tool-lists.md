@@ -15,6 +15,10 @@ docs/WORKING_AGREEMENT.md: a registration list gains a name the same PR creates)
   carries `verifications` (ADR-032 §3.8). So the server rightly offers the two tools there. Each
   sorted list gains `"get_verification"` and `"verify"`, and two titles say "nine". This is the
   same edit as the branch's first kind D commit, for these four files only.
+- **One more list, found after merge review.** `examples/examples.test.js` ("Claude MCP: walks
+  the HTTP contract with a scripted agent", merged by #1980) runs the HTTP handler against the same
+  mock, so it too sees nine tools. No CI job runs `examples/*.test.js`, which is why this PR's CI
+  did not show it. Its owner fixes the list in a one-file PR after #1946, under its own rule 9 OK.
 - **What did not change.** The lists of tools offered where the API does not serve verifications
   stay at seven, as on main: `packages/mcp-server/test/server.test.ts` and
   `test/report-result.test.ts` (an SDK client that answers no usage),
