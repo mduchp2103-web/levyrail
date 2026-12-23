@@ -5213,7 +5213,9 @@ export const verifications = pgTable(
       sql`(${t.state} = 'done') = (${t.verdict} IS NOT NULL)
         AND (${t.verdict} IS NULL) = (${t.code} IS NULL) AND (${t.verdict} IS NULL) = (${t.decidedAt} IS NULL)
         AND (${t.code} IS NULL OR ${t.code} ~ ${sql.raw(CODE)})
-        AND (${t.failed} IS NULL OR (${t.verdict} = 'MISMATCH' AND ${t.failed} ~ ${sql.raw(CODE)}))
+        AND coalesce(${t.verdict} = 'MISMATCH', false) = (${t.failed} IS NOT NULL)
+        AND (${t.failed} IS NULL OR ${t.failed} ~ ${sql.raw(CODE)})
+        AND (${t.verdict} IS NOT NULL OR ${t.matchedBy} IS NULL)
         AND (${t.duplicateOf} IS NULL OR ${t.verdict} = 'VERIFIED')
         AND ${t.duplicateOf} IS DISTINCT FROM ${t.id} AND ${t.rechecksOf} IS DISTINCT FROM ${t.id}`,
     ),

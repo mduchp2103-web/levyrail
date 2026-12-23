@@ -1,5 +1,5 @@
 {
-  "id": "1430191f-e481-49bb-9c48-41714cecd28a",
+  "id": "cac9cc09-2f4b-43bf-997b-58c43e8af8ac",
   "prevId": "a1267bd5-574a-427e-8f44-9f213dba282a",
   "version": "7",
   "dialect": "postgresql",
@@ -16358,7 +16358,7 @@
         },
         "verifications_verdict": {
           "name": "verifications_verdict",
-          "value": "(\"verifications\".\"state\" = 'done') = (\"verifications\".\"verdict\" IS NOT NULL)\n        AND (\"verifications\".\"verdict\" IS NULL) = (\"verifications\".\"code\" IS NULL) AND (\"verifications\".\"verdict\" IS NULL) = (\"verifications\".\"decided_at\" IS NULL)\n        AND (\"verifications\".\"code\" IS NULL OR \"verifications\".\"code\" ~ '^[a-z][a-z0-9_]{0,63}$')\n        AND (\"verifications\".\"failed\" IS NULL OR (\"verifications\".\"verdict\" = 'MISMATCH' AND \"verifications\".\"failed\" ~ '^[a-z][a-z0-9_]{0,63}$'))\n        AND (\"verifications\".\"duplicate_of\" IS NULL OR \"verifications\".\"verdict\" = 'VERIFIED')\n        AND \"verifications\".\"duplicate_of\" IS DISTINCT FROM \"verifications\".\"id\" AND \"verifications\".\"rechecks_of\" IS DISTINCT FROM \"verifications\".\"id\""
+          "value": "(\"verifications\".\"state\" = 'done') = (\"verifications\".\"verdict\" IS NOT NULL)\n        AND (\"verifications\".\"verdict\" IS NULL) = (\"verifications\".\"code\" IS NULL) AND (\"verifications\".\"verdict\" IS NULL) = (\"verifications\".\"decided_at\" IS NULL)\n        AND (\"verifications\".\"code\" IS NULL OR \"verifications\".\"code\" ~ '^[a-z][a-z0-9_]{0,63}$')\n        AND coalesce(\"verifications\".\"verdict\" = 'MISMATCH', false) = (\"verifications\".\"failed\" IS NOT NULL)\n        AND (\"verifications\".\"failed\" IS NULL OR \"verifications\".\"failed\" ~ '^[a-z][a-z0-9_]{0,63}$')\n        AND (\"verifications\".\"verdict\" IS NOT NULL OR \"verifications\".\"matched_by\" IS NULL)\n        AND (\"verifications\".\"duplicate_of\" IS NULL OR \"verifications\".\"verdict\" = 'VERIFIED')\n        AND \"verifications\".\"duplicate_of\" IS DISTINCT FROM \"verifications\".\"id\" AND \"verifications\".\"rechecks_of\" IS DISTINCT FROM \"verifications\".\"id\""
         }
       },
       "isRLSEnabled": false
