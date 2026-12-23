@@ -11,6 +11,7 @@ import {
   createApiKey,
   purgeExpiredIdempotency,
   revokeApiKey,
+  withOrg,
   verifyApiKey,
 } from "../src/index.js";
 import { createOrg } from "./fixtures.js";
@@ -63,8 +64,11 @@ describe("API keys", () => {
 
   it("a revoked key is rejected and the revocation is logged once", async () => {
     const k = await createApiKey(db, B, ["actions:read"], { pepper });
-    expect(await revokeApiKey(db, k.id, new Date("2026-11-19T10:00:00Z"))).toBe("revoked");
-    expect(await revokeApiKey(db, k.id)).toBe("already_revoked");
+    // set-up: revoked in the key's own org's session, as the API does (0155)
+    expect(
+      await withOrg(db, B, (tx) => revokeApiKey(tx, k.id, new Date("2026-11-19T10:00:00Z"))),
+    ).toBe("revoked");
+    expect(await withOrg(db, B, (tx) => revokeApiKey(tx, k.id))).toBe("already_revoked");
     expect(await rejection(verifyApiKey(db, k.key, { pepper }))).toBe("revoked");
     const events = await db.select().from(apiKeyEvents);
     expect(events.filter((e) => e.apiKeyId === k.id)).toHaveLength(1);
