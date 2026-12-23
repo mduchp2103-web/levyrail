@@ -210,7 +210,8 @@ from_=..., until=None)` reads one entry of `anchor["chains"]` from a JSON-RPC en
 (ADR-023 §4.2) and checks, in order, that the transaction exists and is final, that the anchor
 address you trust sent it in a block inside that address's window (RFC 3339 times), that its data
 is exactly the record of the entry (`evm_anchor_data` on Base, `solana_anchor_memo` on Solana) and
-that it succeeded. It returns a frozen `AnchorChainVerdict`: `result` (`anchored`, `not_found`,
+that it succeeded. On Base the record may be followed by exactly one ERC-8021 suffix that ends the
+data (ADR-035 §5); anything else after it is `wrong_data`. It returns a frozen `AnchorChainVerdict`: `result` (`anchored`, `not_found`,
 `not_final`, `wrong_sender`, `wrong_data`, `failed_tx` or `source_error`), and for `anchored` the
 `block_time` and `block`. It only reads, follows no redirect, never takes a URL from the receipt,
 and raises `TypeError` only for arguments out of form. `post` replaces the HTTP call; `timeout` is

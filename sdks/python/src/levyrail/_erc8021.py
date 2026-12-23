@@ -6,6 +6,8 @@ well-formed Schema 2 suffix that ends the data:
 
 The suffix must start right after the record, so two suffixes, garbage before a suffix and garbage
 after one are all refused. Its codes are not checked: a suffix attributes, it proves nothing. The
+reader is lenient where RFC 8949 is strict but nothing is at stake (non-minimal lengths, unknown
+keys with any value): the record is compared exactly. The
 same rule as packages/sdk-ts/src/anchor/erc8021.ts; tests/contract/vectors/anchor-suffix.json holds
 the cases. Standard library only."""
 

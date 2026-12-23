@@ -7,7 +7,9 @@
  *
  * The suffix must start right after the record, so two suffixes, garbage before a suffix and
  * garbage after one are all refused. Its codes are not checked: a suffix attributes, it proves
- * nothing, and the record is what the verifier checks (ADR-019a §4(b)). The same rule as
+ * nothing, and the record is what the verifier checks (ADR-019a §4(b)). The reader is lenient where RFC
+ * 8949 is strict but nothing is at stake (non-minimal lengths, unknown keys with any value): the
+ * record is compared exactly, and the suffix only has to be one Schema 2 map that ends the data. The same rule as
  * sdks/python/src/levyrail/_erc8021.py; tests/contract/vectors/anchor-suffix.json holds the cases.
  */
 
@@ -101,7 +103,10 @@ const isSchema2Map = (top: Item): boolean => {
  */
 export const isErc8021Suffix = (tail: string): boolean => {
   if (!/^([0-9a-f]{2})*$/.test(tail) || !tail.endsWith(MARKER)) return false;
-  const b = Uint8Array.from(Buffer.from(tail, "hex"));
+  // no Node global: the SDK also runs in browsers and edge runtimes
+  const b = Uint8Array.from({ length: tail.length / 2 }, (_, i) =>
+    parseInt(tail.slice(2 * i, 2 * i + 2), 16),
+  );
   const end = b.length - MARKER.length / 2;
   if (end < 3 || b[end - 1] !== 2) return false;
   const size = ((b[end - 3] as number) << 8) | (b[end - 2] as number);
