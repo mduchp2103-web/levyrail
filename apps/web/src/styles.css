@@ -1399,3 +1399,69 @@ html.no-splash #splash {
 .lr-app-page[data-holding] {
   visibility: hidden;
 }
+
+/* IA v2: Ctrl+K, the page search (CommandPalette.tsx). */
+.lr-palette {
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: min(28rem, calc(100vh - 6rem));
+  margin: 12vh auto auto;
+  padding: 0;
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  background: var(--lr-color-surface);
+  color: inherit;
+  box-shadow: var(--lr-shadow-lg);
+}
+.lr-palette::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+.lr-palette-box {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+.lr-palette-field {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  margin: 0;
+  padding: var(--lr-space-3) var(--lr-space-4);
+  border-bottom: 1px solid var(--lr-color-border);
+}
+.lr-palette-field input {
+  flex: 1;
+  min-width: 0;
+}
+.lr-palette-list {
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--lr-space-2);
+  list-style: none;
+}
+.lr-palette-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-3);
+  min-height: 44px;
+  padding: 0 var(--lr-space-3);
+  border-radius: var(--lr-radius-md);
+  cursor: pointer;
+}
+.lr-palette-list li[aria-selected="true"] {
+  background: var(--lr-color-surface-sunken);
+  box-shadow: inset 2px 0 0 var(--lr-color-accent);
+}
+.lr-palette-icon {
+  display: inline-flex;
+  color: var(--lr-color-text-muted);
+}
+.lr-palette-group {
+  margin-left: auto;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+.lr-palette-empty {
+  margin: 0;
+  padding: var(--lr-space-4);
+  color: var(--lr-color-text-muted);
+}
