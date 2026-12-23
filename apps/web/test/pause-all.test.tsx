@@ -90,7 +90,7 @@ const pauseButton = () => screen.findByRole("button", { name: "Pause all agents"
 async function pause(reason = "incident 42") {
   fireEvent.click(await pauseButton());
   const dialog = await screen.findByRole("dialog", { name: "Pause all agents?" });
-  fireEvent.change(within(dialog).getByLabelText("Reason"), { target: { value: reason } });
+  fireEvent.change(within(dialog).getByLabelText("Reason (required)"), { target: { value: reason } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Pause all agents" }));
   return dialog;
 }
@@ -107,7 +107,7 @@ describe.each([
     await within(dialog).findByText(
       live === 1 ? "1 active API key stops." : `${String(live)} active API keys stop.`,
     );
-    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+    fireEvent.change(within(dialog).getByLabelText("Reason (required)"), {
       target: { value: " incident 42 " },
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Pause all agents" }));
@@ -125,7 +125,7 @@ describe.each([
     await screen.findByRole("status");
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     const dialog = await screen.findByRole("dialog", { name: "Resume all agents?" });
-    fireEvent.change(within(dialog).getByLabelText("Reason"), { target: { value: "fixed" } });
+    fireEvent.change(within(dialog).getByLabelText("Reason (required)"), { target: { value: "fixed" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Resume" }));
     await waitFor(() => {
       expect(screen.queryByRole("status")).toBeNull();

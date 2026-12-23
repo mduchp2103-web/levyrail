@@ -230,7 +230,7 @@ describe("focus", () => {
     await screen.findByRole("status");
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     const dialog = await screen.findByRole("dialog", { name: "Resume all agents?" });
-    fireEvent.change(within(dialog).getByLabelText("Reason"), { target: { value: "fixed" } });
+    fireEvent.change(within(dialog).getByLabelText("Reason (required)"), { target: { value: "fixed" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Resume" }));
     const bar = await screen.findByRole("button", { name: "Pause all agents" });
     await waitFor(() => {

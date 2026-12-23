@@ -83,7 +83,8 @@ export function usePauseAll(api: Api, path: string, who: string | null) {
       window.removeEventListener(KILL_SWITCH_CHANGED, again);
     };
   }, [read]);
-  if (who === null || refused) return { button: null, banner: null, dialog: null };
+  // `settled`: the first read for this session has answered (or there is nothing to read).
+  if (who === null || refused) return { button: null, banner: null, dialog: null, settled: true };
   const paused = status?.org.state === "on";
   const label = paused ? "Resume agents" : "Pause all agents";
   const ask = (turnTo: "on" | "off") => {
@@ -94,7 +95,7 @@ export function usePauseAll(api: Api, path: string, who: string | null) {
     <button
       ref={barButton}
       type="button"
-      className={`${buttonClass("danger", "sm")} lr-topbar-kill`}
+      className={`${buttonClass("danger")} lr-topbar-kill`}
       aria-haspopup="dialog"
       title={label}
       data-on={paused || undefined}
@@ -110,14 +111,13 @@ export function usePauseAll(api: Api, path: string, who: string | null) {
     <div className="lr-paused-banner">
       <Icon name="power" />
       <p role="status">
-        All agents are paused
+        All agents are paused.{" "}
         {status.org.since !== null && (
           <>
-            {" since "}
-            <Time at={status.org.since} />
+            The switch went on <Time at={status.org.since} />.{" "}
           </>
         )}
-        . No new action is dispatched until they are resumed.
+        No new action is dispatched until they are resumed.
       </p>
       <Button
         size="sm"
@@ -147,7 +147,7 @@ export function usePauseAll(api: Api, path: string, who: string | null) {
       }}
     />
   );
-  return { button, banner, dialog };
+  return { button, banner, dialog, settled: mine !== null };
 }
 
 function Confirm({
@@ -242,7 +242,7 @@ function Confirm({
       <form id={formId} className="lr-pause-form" onSubmit={(e) => void send(e)}>
         {pausing && <p aria-live="polite">{count}</p>}
         <label>
-          Reason
+          Reason (required)
           <input
             value={reason}
             required

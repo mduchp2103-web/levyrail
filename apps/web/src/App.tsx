@@ -158,6 +158,9 @@ export interface AppProps {
   readonly humanCheck?: HumanCheck;
 }
 
+/** How long the opening splash waits for the first kill switch read (IA v2 Pause all). */
+export const PAUSE_HOLD_MS = 1500;
+
 /**
  * Session and routes. Who is signed in is asked of the API on every load (`GET /v1/session`,
  * ADR-005 §2.3): the browser keeps no session of its own. On sign-in, sign-out or a session that
@@ -202,11 +205,6 @@ export function App({ client, humanCheck }: AppProps) {
     if (main.current === null || main.current.contains(document.activeElement)) return;
     main.current.focus();
   }, [path]);
-
-  // The opening splash ends once the first screen past the session check has painted (splash.ts).
-  useEffect(() => {
-    if (state.kind !== "loading") endSplashWhenPainted();
-  }, [state.kind]);
 
   // WCAG 2.4.2: the tab names the page shown. The client version keeps the title it sets itself
   // (this effect runs after the screen's own, so it must not overwrite it).
@@ -296,6 +294,25 @@ export function App({ client, humanCheck }: AppProps) {
     path,
     state.kind === "signed-in" ? `${state.session.org.id}:${state.session.user.id}` : null,
   );
+
+  // The opening splash ends once the first screen past the session check has painted (splash.ts).
+  // Signed in, it also waits for the first kill switch read, at most PAUSE_HOLD_MS: a paused org's
+  // banner is then in the first paint and moves nothing (C12, #1867 S1).
+  const [pauseHoldOver, setPauseHoldOver] = useState(false);
+  useEffect(() => {
+    if (state.kind !== "signed-in") return;
+    const t = window.setTimeout(() => {
+      setPauseHoldOver(true);
+    }, PAUSE_HOLD_MS);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [state.kind]);
+  useEffect(() => {
+    if (state.kind === "loading") return;
+    if (state.kind === "signed-in" && !pause.settled && !pauseHoldOver) return;
+    endSplashWhenPainted();
+  }, [state.kind, pause.settled, pauseHoldOver]);
 
   /**
    * Ask the API who is signed in. `quiet` keeps the current screen while the answer is awaited;
