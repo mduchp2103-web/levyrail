@@ -50,6 +50,13 @@ import { receiptSignatureCheck } from "./receipt-check.js";
 import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
 import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
+import { VerificationPage } from "./VerificationPage.js";
+import {
+  createVerificationApi,
+  verificationIdOf,
+  verificationsOn,
+  type VerificationApi,
+} from "./verification.js";
 import { Overview } from "./Overview.js";
 import { OVERVIEW_PATH } from "./overview.js";
 import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
@@ -285,6 +292,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createWebhooksApi(api),
       ...createWebhookDeliveriesApi(api),
       ...createVerifiedRateApi(api),
+      ...createVerificationApi(api),
       ...createReportExportApi(api),
     }),
     [api, planned],
@@ -707,6 +715,7 @@ function route(
     WebhooksApi &
     WebhookDeliveriesApi &
     VerifiedRateApi &
+    VerificationApi &
     ReportExportApi &
     OnboardingApi,
   session: SignedIn,
@@ -747,6 +756,9 @@ function route(
   if (path === WEBHOOKS_PATH && webhooksOn())
     return <WebhookEndpoints api={api} deliveries={api} />;
   if (path === VERIFIED_RATE_PAGE && verifiedRateOn()) return <VerifiedRate api={api} />;
+  const verification = verificationsOn() ? verificationIdOf(path) : undefined;
+  if (verification !== undefined)
+    return <VerificationPage key={verification} api={api} id={verification} />;
   if (path === NOTIFICATIONS_PATH)
     return (
       <NotificationSettings
