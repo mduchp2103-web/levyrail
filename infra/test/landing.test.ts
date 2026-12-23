@@ -426,11 +426,11 @@ describe("landing pages: what the page may and may not say", () => {
         .split('id="at-launch"')[1]
         ?.split('id="coming-soon"')[0]
         ?.match(/<th scope="row">/g),
-    ).toHaveLength(6);
+    ).toHaveLength(8);
     expect(soon).toContain("Not available at launch.");
     expect(soon).not.toMatch(/not built/i);
     expect(atLaunch).toContain("not tested inside those tools");
-    for (const name of ["n8n", "Shopify", "Notion", "Stripe", "Gmail", "Slack", "Telegram"]) {
+    for (const name of ["Shopify", "Stripe", "Gmail", "Slack", "Telegram"]) {
       expect(soon, name).toContain(name);
       expect(atLaunch, name).not.toContain(name);
     }

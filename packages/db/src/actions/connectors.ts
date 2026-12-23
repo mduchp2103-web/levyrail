@@ -8,6 +8,7 @@ import {
   type ConnectorReconnectReason,
   type ShopifyReadScope,
   actions,
+  connectorAccountObjects,
   connectorAccounts,
   connectorEvidenceKeys,
 } from "../schema.js";
@@ -285,6 +286,38 @@ export async function connectorAccountFor(
       ),
     );
   return r === undefined ? null : accountOf(r);
+}
+
+/**
+ * The live Teams account of `orgId` that a team is bound to, or null (ADR-030 §2.4): the team's live,
+ * unreleased row of this org, joined to its live account, as the worker's Teams read finds it. A
+ * Teams payload names a team, not the tenant that is the account's `host`, so `connectorAccountFor`
+ * cannot select it. More than one live binding (the database does not forbid the same team id
+ * under two tenants of one org) is null: this function never picks one. `tx` is inside
+ * `withOrg(orgId)`. ADR-032 §3.4: the verify-only route stores this account.
+ */
+export async function connectorAccountForTeam(
+  tx: Db,
+  orgId: string,
+  teamId: string,
+): Promise<ConnectorAccount | null> {
+  const rows = await tx
+    .select(accountColumns)
+    .from(connectorAccountObjects)
+    .innerJoin(connectorAccounts, eq(connectorAccounts.id, connectorAccountObjects.accountId))
+    .where(
+      and(
+        eq(connectorAccountObjects.orgId, orgId),
+        eq(connectorAccountObjects.provider, "teams"),
+        eq(connectorAccountObjects.objectId, teamId),
+        isNull(connectorAccountObjects.releasedAt),
+        eq(connectorAccounts.orgId, orgId),
+        isNull(connectorAccounts.revokedAt),
+      ),
+    )
+    .limit(2);
+  const [r] = rows;
+  return rows.length !== 1 || r === undefined ? null : accountOf(r);
 }
 
 /** Every account of `orgId`, live and revoked, newest first. `tx` is inside `withOrg(orgId)`. */

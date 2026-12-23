@@ -37,7 +37,7 @@ async function refused(code: string, status: number, kind: "agent" | "human") {
 describe("API keys: what a definite refusal of a create says", () => {
   it("the key limit says to revoke one first", async () => {
     expect(await refused("key_limit_reached", 409, "agent")).toBe(
-      "This workspace has the maximum number of live keys. Revoke one first.",
+      "This workspace has the maximum number of live keys. A live key is one that is not revoked: revoke a key you no longer use, then create the new one.",
     );
   });
 

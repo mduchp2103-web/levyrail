@@ -16,11 +16,17 @@ const ALL = Object.entries(pkg)
 describe("verify-only declarations of the connector adapters", () => {
   const registry = createRegistry(ALL);
 
-  it("exactly notion.create_page and notion.update_page are verifiable; no reverse type is", () => {
+  it("exactly the Notion and Shopify forward types are verifiable; no reverse type is", () => {
     expect(ALL.length).toBeGreaterThanOrEqual(20);
     const types = ALL.flatMap((a) => (Array.isArray(a.types) ? (a.types as string[]) : []));
     const verifiable = types.filter((t) => registry.verifiable(t) !== null).sort();
-    expect(verifiable).toEqual(["notion.create_page", "notion.update_page"]);
+    expect(verifiable).toEqual([
+      "notion.create_page",
+      "notion.update_page",
+      "shopify.publish_article",
+      "shopify.publish_product",
+      "shopify.refund_order",
+    ]);
     for (const t of types.filter((t) => registry.undoOnly(t)))
       expect([t, registry.verifiable(t)]).toEqual([t, null]);
   });
