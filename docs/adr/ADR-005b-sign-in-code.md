@@ -1,0 +1,166 @@
+# ADR-005b — A six-digit sign-in code next to the magic link
+
+- Status: **Proposed** on 23/12/2026; needs maintainer approval (§8). It is one item of the debut
+  feature list (levyrail-ops #4, 7872929060 and 7987562826 group B). The source says only "six-digit
+  sign-in code"; this ADR fixes what that means (§8 point 1 asks to confirm it).
+- Date: 2026-12-23
+- Ticket: pre-debut feature list, sign-in code · hard rules 2, 8 and 16
+- Amends, once accepted: ADR-005 §2.1 (the e-mail and one more verify route), ADR-005 §2.5 (one more
+  limit), ADR-005a §2 (one more sign-in function for the auth role), and api-spec §6.1 (the route).
+- Owner of what follows:
+  - **C3:** the contract and OpenAPI for the new route (`planned` until it is live);
+  - **C1:** the migration (§4) and the sign-in function;
+  - **C2:** the route and its limits;
+  - **C5:** the code field on the sign-in page.
+- Gate: C4 for the auth parts (route, function, migration), C9 for this text.
+- Builds on: ADR-005 §2.1 to §2.8 and ADR-005a.
+
+## 1. Context
+
+Today the person gets one e-mail with a link (ADR-005 §2.1). The link opens in the browser where the
+mail is read. A person who reads mail on a phone and works on a desktop must copy the link across,
+and some mail apps open links in an in-app browser that has no session. A code that can be typed into
+the page that asked for it removes both problems. The link stays: it is simpler where it works.
+
+## 2. Decision
+
+### 2.1 The same e-mail carries a code
+
+`POST /v1/auth/magic-link` is unchanged in its request, its limits and its answer (always
+`202 { "status": "sent" }`, ADR-005 §2.1 step 6). The e-mail now also shows a **six-digit code**,
+under the link, with the words "or type this code on the sign-in page; do not give it to anyone. Levyrail never asks you for it."
+The e-mail text is the same for a new and a known address.
+
+- **The code:** six decimal digits from the CSPRNG, uniform (no modulo bias), leading zeros allowed.
+- **What is stored:** never the digits. `code_hmac = HMAC-SHA256(key, normalised address ‖ 0x00 ‖
+code)` on the token's row (§4). The key is derived with HKDF-SHA256 from the existing session
+  secret and the label `signin-code-v1`, so no new variable is added (§8 point 3). Rotating the
+  session secret makes the live codes fail (up to 15 minutes, each failure counts as a wrong try);
+  the links survive.
+- **One live code per address, voided only by a stored token:** the code of every earlier live
+  token of the address is voided (`code_hmac` null) **in the same transaction, under the same
+  per-address lock, that inserts the new token** (ADR-005 §2.1 step 4 and the lock of
+  `create_magic_link`). A request that is throttled per address inserts nothing and voids nothing,
+  so a throttled request cannot take a code away from a person whose e-mail was sent.
+- **Lifetime:** the token's own, 15 minutes. A code also dies when its token is consumed by the link.
+
+### 2.2 The verify route
+
+`POST /v1/auth/sign-in-code/verify` `{ email, code }`, no credential, no Turnstile (the request
+already passed it). It counts in the **same per-IP bucket as the link's verify** (30 an hour,
+ADR-005 §2.5), so the two routes together never give an IP more than 30 tries an hour.
+
+- `email` is normalised as in ADR-005 §2.1 step 3; `code` is exactly six digits, else
+  `400 validation_failed`.
+- **One database function, one statement.** The route calls one `SECURITY DEFINER` function
+  (ADR-005a: the auth role's only way in; the address and the code HMAC are its arguments, the
+  function adds no bare-address read of its own). Inside it one row-locking
+  `UPDATE magic_link_tokens SET code_attempts = code_attempts + (code_hmac IS DISTINCT FROM $h)::int,
+consumed_at = CASE WHEN code_hmac = $h THEN now() ELSE consumed_at END,
+code_hmac = CASE WHEN code_hmac = $h OR code_attempts + 1 >= 5 THEN NULL ELSE code_hmac END
+WHERE <address matches> AND consumed_at IS NULL AND expires_at > now() AND code_hmac IS NOT NULL
+AND code_attempts < 5 RETURNING …` compares, counts and consumes together. A wrong code **returns
+  and commits** (the function answers "no", it does not raise, so the increment is not rolled back).
+  Parallel guesses queue on the row lock: the fifth wrong one voids the code, and no sixth guess
+  can be read. Exactly one of two concurrent correct calls consumes the token.
+- **A wrong code** is the fifth try at most; at five, the code is voided (`code_hmac` null). The
+  link of the same token stays valid.
+- **Every refusal is one answer:** unknown address, no live code, expired, used, wrong code and
+  voided code all give `400 invalid_code`, with the same body and headers. The claim is about the
+  answer, not the timing: a live code causes one row write that a dead one does not, so a very
+  careful observer could tell that **a sign-in is pending for an address** (never whether an account
+  exists, because an unknown address also gets a token). A dummy HMAC compare is done when no row
+  is found, to remove the cheapest difference.
+- **Wrong-code budget per address:** at most **10 wrong codes a day** per address, counted by the
+  function in the same statement. When it is spent, every code attempt for that address is
+  `400 invalid_code` until the next day, and the person uses the link. This is what bounds guessing
+  (§2.3). A correct code is never counted.
+- **On success:** the account is provisioned if the person is new (ADR-005 §2.2, same transaction,
+  the sign-up throttle of ADR-005 §2.5 applying as for the link: `429`, token kept), a session is
+  created, and the answer is `200 { user, org, csrf_token, expires_at }` with the same cookies as
+  the link. A locked account (ADR-005 §2.4) gets `403 account_locked` and no session.
+
+### 2.3 What six digits are worth, with the real numbers
+
+One million values. Per issued code the chance of a hit is at most 5 in 1,000,000. The honest bound
+is higher, because an attacker can cause codes to exist:
+
+- **One address:** ADR-005 §2.5 allows 10 e-mails a day to an address, so 50 guesses a day, and with
+  the wrong-code budget of §2.2, **10 a day**: 1 in 100,000 a day, about 0.4% a year of continuous
+  attack on one chosen address. The victim sees e-mails arrive; the attack is noisy.
+- **Many addresses from one IP:** at most 30 verify calls an hour, 720 a day, each a 1-in-1,000,000
+  guess: about 7 in 10,000 a day per IP, and only against an address that has a live code.
+- **The system's bound is per address, not per IP.** Whatever the number of IPs, each address faces
+  at most 1 in 100,000 a day; across _k_ addresses that have a live code, the expected hits a day
+  are at most _k_ × 10⁻⁵. The per-IP figure above is only what one IP can do.
+- **Alarm:** the operator metric `signin_code_wrong_total` is exported (ADR-022); a rate above
+  100 an hour across all addresses is an alert (the reviewer-set number may change in the PR).
+- **What a failed attack costs the victim:** five wrong tries by anyone void the victim's code, and
+  the daily budget can make the code unusable for the day. **The link and a new e-mail still work**
+  (a new e-mail is subject to ADR-005 §2.5, 3 an hour; an attacker who has used that quota can make
+  a new e-mail silent, and then the person waits for the hour). This is a nuisance, never a sign-in.
+- **A person who tells the code to someone else** is phished, as with a link; the e-mail says so.
+
+## 3. Hard rules
+
+- **Rule 2:** the tenant is not in the request. The address finds the person, and the person's org
+  comes from the account, never from the body. Person A's code cannot sign in person B.
+- **Rule 3:** consuming the token, provisioning and the session commit together or not at all.
+- **Secrets hygiene (hard rule 10):** no digit is stored or logged; the log carries the address hash, not the code.
+- **Rule 16:** two people and two orgs in every test.
+
+## 4. Data (C1)
+
+Two columns on `magic_link_tokens`: `code_hmac bytea null` and `code_attempts smallint not null
+default 0 check (code_attempts between 0 and 5)`; the daily wrong-code count per address is kept by
+the same function (a small counter keyed by the address HMAC of ADR-005 §2.8, one row a day, removed
+by the existing cleanup). `create_magic_link` gains the code HMAC argument and the voiding of §2.1;
+one new `SECURITY DEFINER` function `verify_sign_in_code(address, code_hmac)` consumes, provisions
+and creates the session as the link's function does (ADR-005a §2.1), and is added to
+`AUTH_ROLE_FUNCTIONS` and to the auth-role sweep test. ADR-005a gets a one-line amendment for it. No
+new table for the code itself. An erased person's rows go with the existing erasure.
+
+## 5. Acceptance tests (two people, two orgs)
+
+1. The code from the e-mail signs in the right person; org A's person never gets org B's session.
+2. A second use of the same code is `400 invalid_code`; the link of the same token afterwards is
+   `400 invalid_token` (the link route's own answer), and the code of a token whose link was used is dead.
+3. Five wrong codes void the code; the sixth, even if right, is `400 invalid_code`; the link works.
+4. An unknown address, an expired code and a wrong code have the same answer and headers; their times
+   do not differ by more than the dummy compare's noise.
+5. A new request voids the earlier code and leaves the earlier link working.
+6. The 31st verify call from one IP in an hour (link and code together) is `429`; an unknown
+   address is counted the same.
+7. Two concurrent correct calls: exactly one session.
+8. A locked account is `403 account_locked`; a new person is provisioned once.
+9. A mail scanner that follows the link does not use the code, and a typed code does not consume
+   a link that nobody followed beyond its own token.
+10. No digit is in a log line, an event or an error body.
+11. Parallel wrong guesses (20 at once) end with at most 5 counted and the code voided; none after.
+12. A void racing a verify: exactly one outcome, never a session from a voided code.
+13. A request throttled per address leaves the earlier code usable.
+14. Sign-up throttle: a new person over the daily sign-up limit gets `429` and the token is kept.
+15. The daily wrong-code budget: the 11th wrong code of a day, even for a live code, is `400`.
+16. The new function is in the auth-role sweep, and no other role can execute it.
+
+## 6. Plan
+
+1. **C3:** contract and OpenAPI (`planned`).
+2. **C1:** migration and function.
+3. **C2:** route, limits, e-mail text.
+4. **C5:** the code field on the sign-in page, behind the route being live.
+
+## 7. Rejected
+
+- **Code instead of the link:** it loses the one-click case and adds typing for everyone.
+- **A longer code or letters:** harder to read from a phone; the limits already carry the security.
+- **SMS or an authenticator app:** a new channel, a new provider and a new data class; later.
+- **A code that works for every live token of an address:** each token would add guesses.
+
+## 8. Needs maintainer decision
+
+1. **Link plus code in one e-mail** (proposed), or the code instead of the link.
+2. **Five tries per code and ten wrong codes a day per address** (proposed), or other numbers; §2.3 has
+   the resulting bounds.
+3. **Key by HKDF from the session secret** (proposed, no new variable), or a separate
+   `LEVYRAIL_SIGNIN_CODE_KEY` that the maintainer sets on Render.

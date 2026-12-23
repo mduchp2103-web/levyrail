@@ -16,6 +16,7 @@ import { ApiProblem, type ApiClient } from "./api.js";
 import { PROVIDERS } from "./ConnectorRead.js";
 import type { components, paths } from "./generated/openapi.js";
 import { fillPath } from "./levyrail-api.js";
+import { isPathOf } from "./routes.js";
 
 export type ConnectorAccount = components["schemas"]["ConnectorAccount"];
 export interface ConnectorAccountPage {
@@ -24,7 +25,7 @@ export interface ConnectorAccountPage {
   readonly more: boolean;
 }
 
-export const CONNECTORS_PATH = "/connectors";
+export const CONNECTORS_PATH = "/connections";
 
 export interface ConnectorsApi {
   listConnectorAccounts: () => Promise<ConnectorAccountPage>;
@@ -223,7 +224,7 @@ let held: { owner: object; result: ConnectResult | null } | null = null;
  * another workspace in the same tab, never gets it.
  */
 export function takeConnectResult(owner: object): ConnectResult | null {
-  if (window.location.pathname === CONNECTORS_PATH && window.location.search !== "") {
+  if (isPathOf(window.location.pathname, CONNECTORS_PATH) && window.location.search !== "") {
     held = { owner, result: connectResultOf(window.location.search) };
     window.history.replaceState(null, "", window.location.pathname);
   }

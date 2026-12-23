@@ -42,7 +42,7 @@ export interface PolicyTemplateCatalog {
 }
 
 /** The templates screen (ADR-026 §2.6). */
-export const TEMPLATES_PATH = "/policy/templates";
+export const TEMPLATES_PATH = "/policies/templates";
 
 /**
  * `PUT /v1/policy` is implemented (spec §4.5b). The screen, its link and its title still exist only

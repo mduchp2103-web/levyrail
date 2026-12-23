@@ -11,7 +11,7 @@ import { createApiClient } from "../src/api.js";
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
   document.title = "Levyrail";
 });
 
@@ -79,9 +79,9 @@ function open(path: string, account: "a" | "b") {
 
 describe("verified rate screen behind VITE_VERIFIED_RATE", () => {
   it("flag off: no nav link, /verified-rate is not found, and the route is never asked", async () => {
-    const asked = open("/verified-rate", "a");
+    const asked = open("/agents", "a");
     await screen.findByRole("heading", { name: "Page not found" });
-    expect(screen.queryByRole("link", { name: "Verified rate" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Agents" })).toBeNull();
     expect(asked).not.toContain("GET /v1/agents/verified-rate");
     await waitFor(() => {
       expect(document.title).toBe("Page not found · Levyrail");
@@ -90,16 +90,16 @@ describe("verified rate screen behind VITE_VERIFIED_RATE", () => {
 
   it("flag on: a link in Agents after Wallets, the screen, its title and the workspace's agents", async () => {
     vi.stubEnv("VITE_VERIFIED_RATE", "1");
-    const asked = open("/verified-rate", "a");
+    const asked = open("/agents", "a");
     await screen.findByRole("heading", { name: "Verified rate", level: 1 });
-    const link = screen.getByRole("link", { name: "Verified rate" });
-    expect(link.getAttribute("href")).toBe("/verified-rate");
+    const link = screen.getByRole("link", { name: "Agents" });
+    expect(link.getAttribute("href")).toBe("/agents");
     const group = link.closest("ul");
     if (group === null) throw new Error("the link is in no list");
     const names = within(group)
       .getAllByRole("link")
       .map((l) => l.textContent);
-    expect(names.indexOf("Verified rate")).toBe(names.indexOf("Wallets") + 1);
+    expect(names.indexOf("Agents")).toBe(names.indexOf("Policies") - 1);
     await screen.findByText("6 of 6 finished actions verified · last 30 days");
     expect(asked).toContain("GET /v1/agents/verified-rate");
     await waitFor(() => {
@@ -109,10 +109,10 @@ describe("verified rate screen behind VITE_VERIFIED_RATE", () => {
 
   it("flag on, a second workspace: only its own agents, nothing of the first", async () => {
     vi.stubEnv("VITE_VERIFIED_RATE", "1");
-    open("/verified-rate", "a");
+    open("/agents", "a");
     await screen.findByText("Agent of A");
     cleanup();
-    open("/verified-rate", "b");
+    open("/agents", "b");
     await screen.findByText("Agent of B");
     expect(document.body.textContent).not.toContain("Agent of A");
   });
