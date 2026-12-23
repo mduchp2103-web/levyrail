@@ -1,0 +1,126 @@
+# ADR-036 — Agent and client reads for the IA v2 dashboard
+
+- Status: **Proposed** on 23/12/2026; needs maintainer approval. §6 lists the points that need a
+  maintainer decision.
+- Date: 2026-12-23
+- Ticket: IA v2 PR3, the context sidebars (levyrail-ops #4, 7994846553; brief 7857064738 point 2,
+  map 7857355028 §2) · hard rules 2, 8 and 16
+- Amends, once accepted: api-spec §4.8 (an `agent_id` filter for a person), §6.3a (two fields of
+  `GET /v1/clients`), §6.4 (an `agent_id` filter on `GET /v1/api-keys`), and adds §4.21.
+- Owner of what follows:
+  - **C3:** this ADR, the spec, the contract, the OpenAPI and the SDK methods;
+  - **C1:** the database functions (§3) and their two-tenant tests;
+  - **C2:** the routes (C3 writes their spec and contract);
+  - **C5/C8:** the pages (`/agents/:id/*`, `/clients/:id/*`).
+- Gates: C9 for this ADR; C4 for the contract, the functions and the routes (core).
+
+## 1. Context
+
+The IA v2 map gives each agent and each client its own page, with a header and a sidebar of tabs.
+The API has no read that feeds them:
+
+- There is no list or read of agents. Only `GET /v1/agents/verified-rate` (§4.18) names agents,
+  with their counts.
+- None of the per-agent tabs' reads takes an agent: `GET /v1/actions` (§4.8) says "there is no
+  tenant, agent or site filter", and `GET /v1/api-keys` (§6.4) lists the org's keys.
+- `GET /v1/clients` (§6.3a) gives `id`, `name` and `current`, but no `created_at` or
+  `last_action_at` for the header.
+
+An agent is a row of `action_agents`: `id`, `org_id`, `name`, `created_at`. It has no state of its
+own. A kill switch is scoped to the org or to one API key (ADR-008 §2.5), and a sandbox is a
+property of a key, not of an agent (ADR-014 §2.1): one agent may hold real and sandbox keys.
+
+## 2. Decision
+
+### 2.1 `GET /v1/agents` and `GET /v1/agents/{id}` (new, spec §4.21)
+
+Session only, any person of the org, no CSRF (a read), as §4.18: an agent key is
+`403 wrong_principal_kind`, a person's key `403 session_required`. The org is the session's (the
+client org when the session acts for a client, §6.3a). An agent can never list agents.
+
+`GET /v1/agents` answers `{ "data": [Agent], "next_cursor": string | null }`, ordered by `name`
+then `id`, paged as §4.8 (`limit` 1 to 100, default 25; `cursor`). Any other query parameter is
+`400 validation_failed`.
+
+`GET /v1/agents/{id}` answers `200 Agent`. Another org's agent, an agent of the agency seen from a
+client's session or the reverse, and an id that does not exist all give the generic
+`404 not_found` of §1.4, the same body; a malformed id is `400 validation_failed`.
+
+`Agent`:
+
+| Field            | Meaning                                                                                                                                                                                            |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`, `name`     | As stored.                                                                                                                                                                                         |
+| `created_at`     | As stored.                                                                                                                                                                                         |
+| `last_action_at` | The `created_at` of the agent's newest action of either kind, or `null`.                                                                                                                           |
+| `keys`           | `{ "live": Count, "sandbox": Count }`: the agent's keys that are not revoked, by kind. The page shows a Live or Sandbox chip from these; an agent may have both.                                   |
+| `state`          | `active`, `paused` or `no_keys`. `no_keys`: no key that is not revoked. `paused`: the org's kill switch is on, or every such key has its own switch on. `active` otherwise. Derived, never stored. |
+
+`state` is a summary for the header only. A decision still reads the switches themselves (ADR-008);
+nothing decides from `state`.
+
+### 2.2 An `agent_id` filter on two reads
+
+- **`GET /v1/actions` (§4.8):** a person's session or a person's key may pass `agent_id` (one
+  UUID). An agent key that passes it gets `400 validation_failed`: its scope is already its own
+  agent, and a second agent must not be asked about. An id that is not one of the org's agents
+  gives an empty page, never `404` or `403`, as §4.18.
+- **`GET /v1/api-keys` (§6.4):** `agent_id`, with the same rule for an unknown id.
+
+The other tabs stay org-wide, with no `agent_id`: the policy (§4.5), the budget and the connector
+accounts belong to the org, not to an agent. The agent sidebar does not show them.
+
+### 2.3 Two fields on `GET /v1/clients` (§6.3a)
+
+Each entry gains `created_at` (the client org's) and `last_action_at` (the newest action of either
+kind of that client org, or `null`). The route stays session only with the CSRF header. The list
+still holds only the clients where the session's person has a user.
+
+No route reads a client other than the session's own: a client page that needs that client's
+members, approvers or branding switches the session first (`POST /v1/session/client`), as today.
+That keeps one session in one org (§6.3a, rule 2).
+
+## 3. Database
+
+Two `SECURITY DEFINER` functions (C1), each taking the org from the caller's credential and never
+from an argument (rule 2):
+
+- `list_action_agents(org, limit, after_name, after_id)` and `get_action_agent(org, id)` return the
+  fields of §2.1; `last_action_at` comes from an index on `actions (agent_id, created_at DESC)` if
+  one is missing.
+- `list_clients` gains the two fields of §2.3.
+
+No table and no column is added. Each function gets a two-tenant test with two sites (rule 16): an
+agent and a client of org B never appear in org A's answer, and the agency and its client see
+only their own agents.
+
+## 4. What does not change
+
+- No write, no new scope, no new event, no receipt field.
+- `GET /v1/agents/verified-rate` is unchanged.
+- An agent key's view of `GET /v1/actions` is unchanged.
+
+## 5. Tests
+
+1. **Two tenants:** org A's session lists only org A's agents; `GET /v1/agents/{id}` of org B's agent
+   is the same `404` as an unknown id, byte for byte.
+2. **Agency and client:** a client's session never lists the agency's agents, nor the reverse.
+3. **State:** no keys gives `no_keys`; one of two keys switched off gives `active`; both gives
+   `paused`; the org's switch gives `paused`; a revoked key does not count.
+4. **Keys:** one real and one sandbox key give `{ "live": 1, "sandbox": 1 }`.
+5. **`last_action_at`:** `null` with no action; a sandbox action counts.
+6. **Filters:** `agent_id` on `GET /v1/actions` from a person returns that agent's rows only; from
+   an agent key it is `400`; another org's agent id gives an empty page. The same on
+   `GET /v1/api-keys`.
+7. **Paging:** two pages ordered by name then id, with equal names.
+8. **Refusals:** an agent key and a person's key on `GET /v1/agents` are `403` with their codes; an
+   unknown query parameter is `400`.
+9. **Clients:** the two new fields are present for each listed client and absent for none.
+
+## 6. Points for a maintainer decision
+
+1. **`state`:** derive it as in §2.1, or add a per-agent kill switch (a new scope of ADR-008, a
+   migration) so "Pause agent" is one action. This ADR proposes the derived form for 28/12; a
+   per-agent switch would be its own ADR.
+2. **Who may read:** any person of the org, as §4.18, or `admin` and above for the key counts.
+   This ADR proposes any person, as the keys list is already readable that way (§6.4).
