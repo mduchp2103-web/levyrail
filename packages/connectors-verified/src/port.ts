@@ -280,13 +280,23 @@ export interface BlueskyReadParams {
   readonly text_sha256: string;
 }
 
+/**
+ * Who a read is for (ADR-032 §3.4): an action (`action_id`), or a verify-only call
+ * (`verification_id`); exactly one. The worker takes the read's context from that record: an
+ * action's execution token and reported id, or the verification's `since`, `object_id` and account.
+ */
+export type ReadSubject =
+  | { readonly action_id: string; readonly verification_id?: never }
+  | { readonly verification_id: string; readonly action_id?: never };
+/** A read request of one provider and operation, for one subject. */
+export type ReadFor<R> = R & ReadSubject;
+
 /** Public `GET`s only; no credential exists for this provider (spec §5). */
-export interface BlueskyReadRequest {
+export type BlueskyReadRequest = ReadFor<{
   readonly provider: "bluesky";
   readonly operation: "post";
   readonly params: BlueskyReadParams;
-  readonly action_id: string;
-}
+}>;
 
 /**
  * A Teams channel message as the port normalises it from
@@ -324,12 +334,11 @@ export interface TeamsReadParams {
   readonly sender_id: string;
 }
 
-export interface TeamsReadRequest {
+export type TeamsReadRequest = ReadFor<{
   readonly provider: "teams";
   readonly operation: "channel_message";
   readonly params: TeamsReadParams;
-  readonly action_id: string;
-}
+}>;
 
 export interface DiscordReadParams {
   readonly provider: "discord";
@@ -484,50 +493,44 @@ export interface WooProductReadParams {
   readonly status: string;
 }
 
-export interface StripeReadRequest {
+export type StripeReadRequest = ReadFor<{
   readonly provider: "stripe";
   readonly operation: "refunds_for_payment";
   readonly params: StripeRefundReadParams;
-  readonly action_id: string;
-}
-export interface ShopifyReadRequest {
+}>;
+export type ShopifyReadRequest = ReadFor<{
   readonly provider: "shopify";
   readonly operation: "refunds_for_order";
   readonly params: ShopifyRefundReadParams;
-  readonly action_id: string;
-}
+}>;
 /** `GET /v1/pages/{id}` of `api.notion.com`; the answer is one page, or none when it is not found. */
-export interface NotionReadRequest {
+export type NotionReadRequest = ReadFor<{
   readonly provider: "notion";
   readonly operation: "page";
   readonly params: NotionPageReadParams;
-  readonly action_id: string;
-}
+}>;
 /** F1c §4: `GET /v1/pages/{id}` of the page the agent reported; none reported, no call. */
-export interface NotionCreatedPageReadRequest {
+export type NotionCreatedPageReadRequest = ReadFor<{
   readonly provider: "notion";
   readonly operation: "created_page";
   readonly params: NotionCreatedPageReadParams;
-  readonly action_id: string;
-}
+}>;
 /** F1c §4: one product or article of the account's shop, by its handle. */
-export interface ShopifyContentReadRequest {
+export type ShopifyContentReadRequest = ReadFor<{
   readonly provider: "shopify";
   readonly operation: "content";
   readonly params: ShopifyContentReadParams;
-  readonly action_id: string;
-}
+}>;
 /**
  * ADR-020 §3.2: `GET …/products/{id}.json` or `GET …/blogs/{blog_id}/articles/{id}.json` of the
  * account's shop: one object, or none on a `404`. The port sends `id` and `blog_id` only if they are
  * 1 to 20 digits without a leading zero; the judge refuses any other form too.
  */
-export interface ShopifyContentStateReadRequest {
+export type ShopifyContentStateReadRequest = ReadFor<{
   readonly provider: "shopify";
   readonly operation: "content_state";
   readonly params: ShopifyContentStateReadParams;
-  readonly action_id: string;
-}
+}>;
 /**
  * ADR-020 §3.2: `conversations.history` of the channel with `latest=<ts>`, `inclusive=true` and
  * `limit=1`: at most one message, the newest at or before that `ts`. The port sends `channel` and
@@ -545,63 +548,57 @@ export interface ShopifyContentStateReadRequest {
  * The worker tells this plan from `slack.post_message`'s by its fields: a `ts` and no
  * `text_sha256`, as `archivePlan` tells `notion.archive_page` from `notion.update_page`.
  */
-export interface SlackMessageStateReadRequest {
+export type SlackMessageStateReadRequest = ReadFor<{
   readonly provider: "slack";
   readonly operation: "message_at";
   readonly params: SlackMessageStateReadParams;
-  readonly action_id: string;
-}
+}>;
 /** The recent history of the channel after the token was issued (a mock until a Slack app exists). */
-export interface SlackReadRequest {
+export type SlackReadRequest = ReadFor<{
   readonly provider: "slack";
   readonly operation: "channel_history";
   readonly params: SlackReadParams;
-  readonly action_id: string;
-}
+}>;
 /**
  * `GET /channels/{channel}/messages/{reported id}` of `discord.com` (API v10) after the permission
  * guard of docs/connectors/discord.md §5: one message, or none on a `404`. No reported id, no call.
  */
-export interface DiscordReadRequest {
+export type DiscordReadRequest = ReadFor<{
   readonly provider: "discord";
   readonly operation: "channel_message";
   readonly params: DiscordReadParams;
-  readonly action_id: string;
-}
+}>;
 /**
  * `GET /3.0/campaigns/{reported id}?fields=…` of `<data center>.api.mailchimp.com`
  * (docs/connectors/mailchimp.md §4, §5): one campaign, or none on a `404`. The host is built by the
  * port from the data center stored on the account row, never from the plan or an answer; no reported
  * id, no call.
  */
-export interface MailchimpReadRequest {
+export type MailchimpReadRequest = ReadFor<{
   readonly provider: "mailchimp";
   readonly operation: "campaign";
   readonly params: MailchimpCampaignReadParams;
-  readonly action_id: string;
-}
+}>;
 /**
  * `GET /v2/collections/{collection}/items/{item}/live` of `api.webflow.com` (F1b §2): one item, or
  * none when Webflow answers `404` (the item is not live in that collection).
  */
-export interface WebflowReadRequest {
+export type WebflowReadRequest = ReadFor<{
   readonly provider: "webflow";
   readonly operation: "live_item";
   readonly params: WebflowItemReadParams;
-  readonly action_id: string;
-}
+}>;
 /**
  * `GET /webmasters/v3/sites/{site_url}/sitemaps/{feedpath}` of `searchconsole.googleapis.com`
  * (F1b §2), after the port's one token exchange (ADR-011b §2.2): one sitemap, or none on a `404`.
  * The port canonicalises `site.url` again and refuses the plan, with no call, if that changes it
  * (ADR-011b §2.1a).
  */
-export interface SearchConsoleReadRequest {
+export type SearchConsoleReadRequest = ReadFor<{
   readonly provider: "search_console";
   readonly operation: "sitemap";
   readonly params: SearchConsoleSitemapReadParams;
-  readonly action_id: string;
-}
+}>;
 /**
  * `GET …/orders/{id}` then `GET …/orders/{id}/refunds/{reported id}` (or the list, `per_page=100`)
  * of the account's store, `dp=6` (docs/connectors/woocommerce.md §3). `X-WP-TotalPages` above 1 or
@@ -610,23 +607,21 @@ export interface SearchConsoleReadRequest {
  * and otherwise send nothing and answer `malformed`; the judge refuses the same form, so a port that
  * skipped the check still ends `unknown` / `malformed`, but would already have sent the read.
  */
-export interface WooRefundReadRequest {
+export type WooRefundReadRequest = ReadFor<{
   readonly provider: "woocommerce";
   readonly operation: "refunds_for_order";
   readonly params: WooRefundReadParams;
-  readonly action_id: string;
-}
+}>;
 /**
  * `GET …/products?slug=…&status=any` of the account's store, `_fields` named (docs/connectors/
  * woocommerce.md §1): the products with that slug, drafts included (WordPress does not keep slugs
  * unique among drafts, so there can be two).
  */
-export interface WooProductReadRequest {
+export type WooProductReadRequest = ReadFor<{
   readonly provider: "woocommerce";
   readonly operation: "product_by_slug";
   readonly params: WooProductReadParams;
-  readonly action_id: string;
-}
+}>;
 // `BlueskyReadRequest` joins this union in the PR that gives the worker its read: until then the
 // worker's exhaustive switch has no case for it.
 export type ConnectorReadRequest =
@@ -649,9 +644,9 @@ export type ConnectorReadRequest =
 export type ConnectorRead<O = StripeRefundObject> =
   | {
       readonly result: "ok";
-      /** From Levyrail's own records of this action, not from the provider. */
+      /** From Levyrail's own records of this action or verification, not from the provider. */
       readonly context: {
-        /** When the execution token was issued (RFC 3339). */
+        /** When the execution token was issued (RFC 3339); a verification's `since`. */
         readonly token_issued_at: string;
         /**
          * The object id the agent reported at `/result`, if it did. A Stripe port also reads that

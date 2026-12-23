@@ -2,6 +2,7 @@ import { z } from "zod";
 import { BudgetStatus } from "./budget.js";
 import { Currency, OutMicros, OutRfc3339, Uuid } from "./common.js";
 import { EVIDENCE_LEVELS, POLICY_DECISIONS } from "./delegated.js";
+import { PublicId } from "./auth.js";
 import { AddressOut, Network } from "./x402.js";
 
 /**
@@ -109,6 +110,12 @@ export const ReportRow = z
     /** A person settled an UNKNOWN end; their note is never returned. */
     settled_by_customer: z.boolean(),
     cost: RowCost,
+    /**
+     * ADR-031 §2.2 (spec §4.12): the action's public id when it is public at the report's snapshot,
+     * by the eligibility of `GET /public/receipts/{public_id}` itself, else `null`. Absent until the
+     * route reads it (`planned`): never `null` in its place, which would say a public receipt is not.
+     */
+    public_id: PublicId.nullable().optional(),
   })
   .strict();
 export type ReportRow = z.infer<typeof ReportRow>;
