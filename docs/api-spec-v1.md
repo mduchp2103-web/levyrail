@@ -2616,34 +2616,41 @@ call needs a session of a person of the org and the CSRF header; an agent key is
 wrong_principal_kind` and a human key `403 session_required`. The org comes from the session, never
 from the body.
 
-| Route                                           | Answer                                                                                                                                                                                                                                       |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/connectors/accounts`                   | `{ "data": [ConnectorAccount], "more" }`: the org's accounts, live and revoked, newest first, at most 100 (`more` says rows exist beyond them).                                                                                              |
-| `POST /v1/connectors/accounts`                  | Body below. `201` the `ConnectorAccount`. No `Idempotency-Key`: a second `POST` of a live provider is `409 connector_exists`.                                                                                                                |
-| `DELETE /v1/connectors/accounts/{id}`           | `200` the `ConnectorAccount` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. The ciphertext is deleted. With `?withdraw_public_links=true`, see below.                                          |
-| `GET /v1/connectors/accounts/{id}/public-links` | `planned` (ADR-037 §2). `200 { "account_id", "count" }`: the number of the org's public links that rest on the account now, live or revoked account; another org's id → the generic `404`. Any person of the org. `Cache-Control: no-store`. |
+| Route                                           | Answer                                                                                                                                                                                                                                 |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/connectors/accounts`                   | `{ "data": [ConnectorAccount], "more" }`: the org's accounts, live and revoked, newest first, at most 100 (`more` says rows exist beyond them).                                                                                        |
+| `POST /v1/connectors/accounts`                  | Body below. `201` the `ConnectorAccount`. No `Idempotency-Key`: a second `POST` of a live provider is `409 connector_exists`.                                                                                                          |
+| `DELETE /v1/connectors/accounts/{id}`           | `200` the `ConnectorAccount` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. The ciphertext is deleted. With `?withdraw_public_links=true`, see below.                                    |
+| `GET /v1/connectors/accounts/{id}/public-links` | `planned` (ADR-037 §2). `200 { "account_id", "count" }`: the number of the org's public links that rest on the account now, live or revoked account; another org's id → the generic `404`. Role: see below. `Cache-Control: no-store`. |
 
 **Public links that rest on an account (ADR-037 §2, `planned`).** A link **rests on** an account
 when the action is public now (§6.6) and its latest verification cites a passing `connector_read`
-whose reading account (`verification_results.connector_account_id`) is that account, whatever else
-it cites. A later revoke or reconnect does not end such a page. Revoking can end them too, if the
-person asks:
+whose reading account is that account: the row's `verification_results.connector_account_id`, or,
+for a row written before that column, the account ADR-037 §2 derives (the one account of the org
+with that provider, and host, live at `checked_at`; none or several, and the row rests on no
+account). Other checks the verification cites do not matter. A later revoke or reconnect does not
+end such a page. Revoking can end them too, if the person asks:
 
 - **Before the revoke,** the dashboard shows `GET …/public-links`'s `count`, and offers "withdraw
   them as well", **off by default**. With `count` 0 it does not ask.
 - **`DELETE /v1/connectors/accounts/{id}?withdraw_public_links=true`** revokes the account and, in
   the same transaction, withdraws each link resting on it at that moment, each as the same
   append-only withdrawal as `POST /v1/actions/{id}/publication` with `"public": false` (its row and
-  its event, by this person; the old `public_id` stays `404` forever). Only the owner or an
-  `admin` may ask it: any other role is `403 insufficient_role` (`required_role: "admin"`) and
-  nothing is written, the revoke included. Only this org's publications are touched (rule 2). An
-  account already revoked stays as it is, and the links resting on it now are withdrawn, by the
-  same rule.
+  its event, by this person; the old `public_id` stays `404` forever). Only this org's publications
+  are touched (rule 2). An account already revoked stays as it is, and the links resting on it now
+  are withdrawn by the same rule.
+- **Who and in what order.** The revoke already needs `admin` (ADR-017 §2.2), the role that may
+  withdraw a publication, so the query adds no role. The order is §6.3b's, then: the query (any
+  value but `true` or `false`, or another query field, is `400 validation_failed`), then the
+  account (another org's id is the generic `404`). Any refusal writes nothing, the revoke included.
 - **The answer** is the `ConnectorAccount` plus `withdrawn_public_links`, the number withdrawn
-  (`0` without the query). Absent or `false`, nothing is withdrawn and the revoke is as today. Any
-  other value, or another query field, is `400 validation_failed`.
-- **Until the route ships,** the query is `planned`: no client sends it, because today's route
-  would revoke without withdrawing.
+  (`0` without the query). Absent or `false`, nothing is withdrawn and the revoke is as today.
+- **Until the withdrawal ships,** the query is `planned`: today's route reads no query, so it would
+  revoke without withdrawing. No client sends it before then, and the route that ships it answers
+  `400` to an unknown query. The dashboard's reader of this answer accepts `withdrawn_public_links`
+  before the route sends it.
+- **`GET …/public-links`** needs the role ADR-017 §2.2 gives a route it does not list, `owner`,
+  until that table lists it (proposal: `admin`, beside the revoke; needs maintainer approval).
 
 `ConnectorAccount`: `id`, `provider` (an open string: `stripe`, `shopify` and `notion` among others), `label`,
 `host` (the account's host or site as its provider defines it, such as the Shopify shop host or

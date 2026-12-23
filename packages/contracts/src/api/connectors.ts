@@ -85,7 +85,7 @@ export type ConnectorAccountList = z.infer<typeof ConnectorAccountList>;
 
 /**
  * `DELETE /v1/connectors/accounts/{id}` query. `withdraw_public_links=true` withdraws those links in
- * the revoke's transaction (owner or `admin` only); absent or `false` withdraws none, as today.
+ * the revoke's transaction (the revoke already needs `admin`); absent or `false` withdraws none.
  */
 export const RevokeConnectorAccountQuery = z
   .object({ withdraw_public_links: z.enum(["true", "false"]).optional() })
@@ -95,13 +95,13 @@ export type RevokeConnectorAccountQuery = z.infer<typeof RevokeConnectorAccountQ
 /** The revoke's answer: the account, and the number of links it withdrew (`0` without the query). */
 export const RevokedConnectorAccount = ConnectorAccount.extend({
   /** Optional until ADR-037's withdrawal ships (`planned`); then always present. */
-  withdrawn_public_links: z.number().int().min(0).max(1_000_000).optional(),
+  withdrawn_public_links: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
 }).strict();
 export type RevokedConnectorAccount = z.infer<typeof RevokedConnectorAccount>;
 
 /** `GET /v1/connectors/accounts/{id}/public-links`: how many of the org's links rest on it now. */
 export const ConnectorAccountPublicLinks = z
-  .object({ account_id: Uuid, count: z.number().int().min(0).max(1_000_000) })
+  .object({ account_id: Uuid, count: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER) })
   .strict();
 export type ConnectorAccountPublicLinks = z.infer<typeof ConnectorAccountPublicLinks>;
 

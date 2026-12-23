@@ -875,7 +875,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Revoke an account and delete its ciphertext; a revoked account answers the same row again. With withdraw_public_links=true (ADR-037 §2, planned: no client sends it before the route ships), also withdraw the org's public links that rest on it, owner or admin only (spec §6.6a; F1 §5b) */
+        /** Revoke an account and delete its ciphertext; a revoked account answers the same row again. With withdraw_public_links=true (ADR-037 §2, planned: no client sends it before the route ships), also withdraw the org's public links that rest on it, in the same transaction; the revoke already needs admin, so the query adds no role (spec §6.6a; F1 §5b) */
         delete: operations["revokeConnectorAccount"];
         options?: never;
         head?: never;
@@ -9346,7 +9346,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description csrf_failed, session_required, account_locked or insufficient_role (withdraw_public_links=true below admin; required_role names it; nothing is written) */
+            /** @description csrf_failed, session_required or account_locked */
             403: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */

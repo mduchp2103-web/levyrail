@@ -12711,7 +12711,7 @@
     "/v1/connectors/accounts/{id}": {
       "delete": {
         "operationId": "revokeConnectorAccount",
-        "summary": "Revoke an account and delete its ciphertext; a revoked account answers the same row again. With withdraw_public_links=true (ADR-037 §2, planned: no client sends it before the route ships), also withdraw the org's public links that rest on it, owner or admin only (spec §6.6a; F1 §5b)",
+        "summary": "Revoke an account and delete its ciphertext; a revoked account answers the same row again. With withdraw_public_links=true (ADR-037 §2, planned: no client sends it before the route ships), also withdraw the org's public links that rest on it, in the same transaction; the revoke already needs admin, so the query adds no role (spec §6.6a; F1 §5b)",
         "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
@@ -12827,7 +12827,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, session_required, account_locked or insufficient_role (withdraw_public_links=true below admin; required_role names it; nothing is written)",
+            "description": "csrf_failed, session_required or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -22644,7 +22644,7 @@
           "withdrawn_public_links": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 1000000
+            "maximum": 9007199254740991
           }
         },
         "required": ["id", "provider", "label", "host", "created_at", "revoked_at"]
@@ -22660,7 +22660,7 @@
           "count": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 1000000
+            "maximum": 9007199254740991
           }
         },
         "required": ["account_id", "count"]

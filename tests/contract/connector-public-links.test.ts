@@ -34,7 +34,7 @@ describe("withdraw on revoke (ADR-037 §2)", () => {
     expect(
       api.RevokedConnectorAccount.parse({ ...account, withdrawn_public_links: 2 }),
     ).toMatchObject({ withdrawn_public_links: 2 });
-    for (const n of [-1, 1.5, "2"])
+    for (const n of [-1, 1.5, "2", Number.MAX_SAFE_INTEGER + 2])
       expect(
         api.RevokedConnectorAccount.safeParse({ ...account, withdrawn_public_links: n }).success,
       ).toBe(false);
@@ -54,13 +54,12 @@ describe("withdraw on revoke (ADR-037 §2)", () => {
       expect(api.ConnectorAccountPublicLinks.safeParse(b).success).toBe(false);
   });
 
-  it("is in the OpenAPI document: the count planned for the dashboard, the revoke's query and its 403", () => {
+  it("is in the OpenAPI document: the count planned for the dashboard and the revoke's query", () => {
     const count = doc.paths["/v1/connectors/accounts/{id}/public-links"]?.get;
     expect(count?.["x-levyrail-status"]).toBe("planned");
     expect(count?.["x-levyrail-audience"]).toBe("dashboard");
     const revoke = doc.paths["/v1/connectors/accounts/{id}"]?.delete;
     const params = (revoke?.parameters ?? []) as { name?: string; in?: string }[];
     expect(params.some((p) => p.name === "withdraw_public_links" && p.in === "query")).toBe(true);
-    expect(JSON.stringify(revoke?.responses)).toContain("insufficient_role");
   });
 });

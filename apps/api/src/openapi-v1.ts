@@ -1801,14 +1801,12 @@ const DEFS: readonly Def[] = [
     id: "revokeConnectorAccount",
     status: "implemented",
     summary:
-      "Revoke an account and delete its ciphertext; a revoked account answers the same row again. With withdraw_public_links=true (ADR-037 §2, planned: no client sends it before the route ships), also withdraw the org's public links that rest on it, owner or admin only (spec §6.6a; F1 §5b)",
+      "Revoke an account and delete its ciphertext; a revoked account answers the same row again. With withdraw_public_links=true (ADR-037 §2, planned: no client sends it before the route ships), also withdraw the org's public links that rest on it, in the same transaction; the revoke already needs admin, so the query adds no role (spec §6.6a; F1 §5b)",
     credential: "session",
     audience: "dashboard",
     params: [CONNECTOR_ACCOUNT_ID],
     query: "RevokeConnectorAccountQuery",
     ok: [["200", "The account, revoked", "RevokedConnectorAccount"]],
-    forbiddenCodes:
-      "csrf_failed, session_required, account_locked or insufficient_role (withdraw_public_links=true below admin; required_role names it; nothing is written)",
   },
   {
     method: "get",
