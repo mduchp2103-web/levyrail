@@ -1,0 +1,382 @@
+// REAL POSTGRES, ADR-032 §3.2 and §6: `POST /v1/verifications` and `GET /v1/verifications/{id}` under
+// role levyrail_app. Two tenants (A, B), each with a Notion account, an agent and a person. What is
+// proved: the tenant comes from the credential only; another org's account is a 404 and stores
+// nothing; the object rules and `since` window refuse before anything is stored; a replay is the
+// same record and a changed body is a 409; a sandbox key and a viewer are refused; `expected` is
+// never stored as sent nor echoed; and a read never shows another org's record.
+import { randomUUID } from "node:crypto";
+import { AdapterPayloadError } from "@levyrail/actions-core";
+import {
+  type ApiKeyScope,
+  claimVerificationJobs,
+  createApiKey,
+  recordVerificationRead,
+} from "@levyrail/db";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import {
+  type FreshPostgres,
+  describePg,
+  freshPostgres,
+  queryRows,
+} from "../../../packages/db/test/pg.js";
+import { type Org, verificationWorld } from "../../../packages/db/test/verification-fixtures.js";
+import { createApp } from "../src/index.js";
+import type { VerifiableType } from "../src/verification-ports.js";
+import { PEPPER, call } from "./actions-harness.js";
+
+const KEY = new Uint8Array(32).fill(7);
+const OTHER_KEY = new Uint8Array(32).fill(9);
+
+const str = (v: unknown, path: string): string => {
+  if (typeof v !== "string") throw new AdapterPayloadError("invalid_type", path);
+  return v;
+};
+// The registry of the test: one type per object rule (the real registry is C1's).
+const TYPES: Record<string, VerifiableType> = {
+  "notion.create_page": {
+    provider: "notion",
+    objectRule: "from_caller",
+    prepare: (e) => ({
+      payload: { title: str(e.title, "title") },
+      objectId: null,
+      account: typeof e.account === "string" ? e.account : null,
+    }),
+  },
+  "notion.update_page": {
+    provider: "notion",
+    objectRule: "in_payload",
+    prepare: (e) => ({
+      payload: { page: { id: str((e.page as { id?: unknown } | undefined)?.id, "page.id") }, title: str(e.title, "title") }, // prettier-ignore
+      objectId: str((e.page as { id?: unknown } | undefined)?.id, "page.id"),
+      account: null,
+    }),
+  },
+  "shopify.publish_article": {
+    provider: "shopify",
+    objectRule: "by_key",
+    prepare: (e) => ({
+      payload: { handle: str(e.handle, "handle") },
+      objectId: null,
+      account: null,
+    }),
+  },
+};
+
+const NOW = () => new Date();
+const minutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString();
+
+describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
+  let pgx: FreshPostgres;
+  let w: ReturnType<typeof verificationWorld>;
+  let app: ReturnType<typeof createApp>;
+  let unwired: ReturnType<typeof createApp>;
+  let noKey: ReturnType<typeof createApp>;
+  let other: ReturnType<typeof createApp>;
+
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    w = verificationWorld(pgx, "Rt");
+    const base = { db: pgx.app, apiKey: { pepper: PEPPER }, now: NOW };
+    const verification = { typeOf: (t: string) => TYPES[t] ?? null, syncWaitMs: 150, pollMs: 10 };
+    app = createApp({ ...base, verification: { ...verification, hashKey: KEY } });
+    other = createApp({ ...base, verification: { ...verification, hashKey: OTHER_KEY } });
+    noKey = createApp({ ...base, verification });
+    unwired = createApp(base);
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+
+  const agentKey = async (o: Org, scopes: ApiKeyScope[] = ["verifications:write"], sandbox = false) =>
+    (await createApiKey(pgx.admin, o.org, scopes, { pepper: PEPPER, agentId: o.agent, ...(sandbox ? { sandbox: true } : {}) })).key; // prettier-ignore
+  const personKey = async (o: Org, role: string) =>
+    (await createApiKey(pgx.admin, o.org, ["verifications:write"], { pepper: PEPPER, userId: await w.person(o, role) })).key; // prettier-ignore
+
+  const body = (o: Org, over: Record<string, unknown> = {}) => ({
+    type: "notion.create_page",
+    account: o.notion,
+    expected: { title: "Launch notes secret-title" },
+    object: { id: "obj-1" },
+    since: minutes(-5),
+    ...over,
+  });
+  const post = (
+    a: ReturnType<typeof createApp>,
+    key: string,
+    b: unknown,
+    idem = `k-${randomUUID()}`,
+  ) => call(a, "POST", "/v1/verifications", key, b, idem);
+  const problem = async (r: Response) => ({
+    status: r.status,
+    code: ((await r.json()) as { code?: string }).code,
+  });
+  const stored = (o: Org) =>
+    queryRows<{ n: string }>(
+      pgx.admin,
+      sql`select count(*)::text as n from verifications where org_id = ${o.org}::uuid`,
+    ).then((r) => Number(r[0]?.n));
+
+  it("a new verification is a 202 in A's name, with no verdict and no echo of `expected`", async () => {
+    const [a, b] = await w.pair();
+    const r = await post(app, await agentKey(a), body(a));
+    expect(r.status).toBe(202);
+    const text = await r.text();
+    expect(text).not.toContain("secret-title");
+    const v = JSON.parse(text) as Record<string, unknown>;
+    expect(v).toMatchObject({
+      state: "reading",
+      verdict: null,
+      type: "notion.create_page",
+      provider: "notion",
+      account: a.notion,
+      object_id: "obj-1",
+      since_by: "caller",
+      tier: "lite",
+      signature: null,
+      cost: { state: "known", amount_micros: "0" },
+    });
+    const [row] = await queryRows<Record<string, unknown>>(
+      pgx.admin,
+      sql`select org_id, agent_id, api_key_id, expected_sha256, payload::text as payload from verifications where id = ${String(v.verification_id)}::uuid`,
+    );
+    expect(row).toMatchObject({ org_id: a.org, agent_id: a.agent });
+    expect(row?.expected_sha256).toMatch(/^[0-9a-f]{64}$/);
+    // what the judge compares against is the adapter's payload, never the request's `expected`
+    expect(row?.payload).toBe('{"title": "Launch notes secret-title"}');
+    expect(await stored(b)).toBe(0);
+  });
+
+  it("the same `expected` hashes differently per org and per key, and is never the plain hash", async () => {
+    const [a, b] = await w.pair();
+    const ka = await agentKey(a);
+    const kb = await agentKey(b);
+    const same = { title: "Launch notes secret-title" };
+    const hash = async (app2: ReturnType<typeof createApp>, k: string, o: Org) => {
+      const r = await post(app2, k, body(o, { expected: same }));
+      const id = ((await r.json()) as { verification_id: string }).verification_id;
+      return (
+        await queryRows<{ h: string }>(
+          pgx.admin,
+          sql`select expected_sha256 as h from verifications where id = ${id}::uuid`,
+        )
+      )[0]?.h;
+    };
+    const ha = await hash(app, ka, a);
+    const hb = await hash(app, kb, b);
+    const ha2 = await hash(other, ka, a);
+    expect(ha).not.toBe(hb);
+    expect(ha).not.toBe(ha2);
+  });
+
+  it("a worker's verdict inside the wait is a 201 with a Location and a pending signature", async () => {
+    const [a] = await w.pair();
+    const key = await agentKey(a);
+    const slow = createApp({
+      db: pgx.app,
+      apiKey: { pepper: PEPPER },
+      now: NOW,
+      verification: {
+        typeOf: (t) => TYPES[t] ?? null,
+        hashKey: KEY,
+        syncWaitMs: 3_000,
+        pollMs: 20,
+      },
+    });
+    const pending = post(slow, key, body(a, { object: { id: "obj-201" } }));
+    let job: Awaited<ReturnType<typeof claimVerificationJobs>>[number] | undefined;
+    for (let i = 0; i < 100 && job === undefined; i++) {
+      job = (await claimVerificationJobs(pgx.worker, 100, 60)).find(
+        (j) => j.objectId === "obj-201",
+      );
+      if (job === undefined) await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(job?.orgId).toBe(a.org);
+    await recordVerificationRead(pgx.worker, { jobId: job?.jobId ?? "", claimToken: job?.claimToken ?? "" }, {
+      checks: [{ check: "connector_read", result: "pass", code: null, evidence: { status: 200 }, checkedAt: new Date() }],
+      verdict: "VERIFIED", code: null, failed: null, matchedBy: "reported", objectKey: null,
+    }); // prettier-ignore
+    const r = await pending;
+    expect(r.status).toBe(201);
+    const v = (await r.json()) as Record<string, unknown>;
+    expect(r.headers.get("Location")).toBe(`/v1/verifications/${String(v.verification_id)}`);
+    expect(v).toMatchObject({ state: "done", verdict: "VERIFIED", code: null, matched_by: "reported", signature: "pending" }); // prettier-ignore
+    expect(typeof v.decided_at).toBe("string");
+  });
+
+  it("a replay is a 200 of the same record and counts nothing; a changed body is a 409", async () => {
+    const [a] = await w.pair();
+    const key = await agentKey(a);
+    const idem = `replay-${randomUUID()}`;
+    // one body: `since` is part of it, so a body built twice is two bodies
+    const same = body(a);
+    const first = await post(app, key, same, idem);
+    const again = await post(app, key, same, idem);
+    expect(first.status).toBe(202);
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as { verification_id: string }).verification_id).toBe(
+      ((await first.json()) as { verification_id: string }).verification_id,
+    );
+    expect(await stored(a)).toBe(1);
+    expect(await problem(await post(app, key, body(a, { object: { id: "other" } }), idem))).toEqual(
+      {
+        status: 409,
+        code: "idempotency_key_mismatch",
+      },
+    );
+    expect(await stored(a)).toBe(1);
+  });
+
+  it("the tenant is the credential's: another org's account is a 404 and nothing is stored", async () => {
+    const [a, b] = await w.pair();
+    const key = await agentKey(a);
+    expect(await problem(await post(app, key, body(a, { account: b.notion })))).toEqual({
+      status: 404,
+      code: "not_found",
+    });
+    expect(await problem(await post(app, key, body(a, { account: randomUUID() })))).toEqual({
+      status: 404,
+      code: "not_found",
+    });
+    expect([await stored(a), await stored(b)]).toEqual([0, 0]);
+    // a body that names a tenant, an agent or a key is refused, not ignored (rule 2)
+    for (const field of ["org_id", "agent_id", "api_key_id", "client_id"]) {
+      const r = await post(app, key, { ...body(a), [field]: b.org });
+      expect(await problem(r)).toEqual({ status: 400, code: "validation_failed" });
+    }
+    expect([await stored(a), await stored(b)]).toEqual([0, 0]);
+  });
+
+  it("refuses before storing: key, scope, sandbox, type, payload, object rule, account and since", async () => {
+    const [a] = await w.pair();
+    const key = await agentKey(a);
+    const refused = async (r: Response, status: number, code: string) => {
+      expect(await problem(r)).toEqual({ status, code });
+    };
+    // no Idempotency-Key header
+    await refused(
+      await call(app, "POST", "/v1/verifications", key, body(a)),
+      400,
+      "idempotency_key_missing",
+    );
+    // a key without the scope
+    await refused(
+      await post(app, await agentKey(a, ["actions:write"]), body(a)),
+      403,
+      "forbidden_scope",
+    );
+    // a sandbox key signs no receipt
+    await refused(await post(app, await agentKey(a, ["verifications:write"], true), body(a)), 422, "sandbox_not_verifiable"); // prettier-ignore
+    // no credential
+    expect((await app.request("/v1/verifications", { method: "POST" })).status).toBe(401);
+    // types
+    await refused(
+      await post(app, key, body(a, { type: "http.request" })),
+      422,
+      "type_not_verifiable",
+    );
+    await refused(
+      await post(app, key, body(a, { type: "notion.nope" })),
+      422,
+      "type_not_verifiable",
+    );
+    // the adapter's own refusal of `expected`
+    await refused(
+      await post(app, key, body(a, { expected: { title: 5 } })),
+      422,
+      "invalid_payload",
+    );
+    // object rules: from_caller, in_payload, by_key
+    await refused(await post(app, key, body(a, { object: undefined })), 422, "object_required");
+    const upd = { type: "notion.update_page", expected: { page: { id: "pg-1" }, title: "t" } };
+    await refused(
+      await post(app, key, body(a, { ...upd, object: { id: "pg-2" } })),
+      422,
+      "object_mismatch",
+    );
+    expect((await post(app, key, body(a, { ...upd, object: { id: "pg-1" } }))).status).toBe(202);
+    expect((await post(app, key, body(a, { ...upd, object: undefined }))).status).toBe(202);
+    const shop = { type: "shopify.publish_article", account: undefined, expected: { handle: "h" } };
+    await refused(
+      await post(app, key, body(a, { ...shop, object: { id: "x" } })),
+      422,
+      "object_not_accepted",
+    );
+    // expected.account against account
+    await refused(await post(app, key, body(a, { expected: { title: "t", account: randomUUID() } })), 422, "account_mismatch"); // prettier-ignore
+    // since: at most 7 days back, at most 60 seconds ahead, three fraction digits
+    await refused(
+      await post(app, key, body(a, { since: minutes(-8 * 24 * 60) })),
+      422,
+      "invalid_since",
+    );
+    await refused(await post(app, key, body(a, { since: minutes(3) })), 422, "invalid_since");
+    await refused(
+      await post(app, key, body(a, { since: "2026-12-23T09:00:00Z" })),
+      400,
+      "validation_failed",
+    );
+    await refused(await post(app, key, body(a, { since: undefined })), 400, "validation_failed");
+    // 3 stored: the two accepted update_page calls and none of the refused ones
+    expect(await stored(a)).toBe(2);
+  });
+
+  it("a person: approver and above, a replay under `user:<id>:<key>`, a viewer is 403", async () => {
+    const [a, b] = await w.pair();
+    const approver = await personKey(a, "approver");
+    const idem = `person-${randomUUID()}`;
+    const same = body(a);
+    const first = await post(app, approver, same, idem);
+    expect(first.status).toBe(202);
+    const id = ((await first.json()) as { verification_id: string }).verification_id;
+    expect((await post(app, approver, same, idem)).status).toBe(200);
+    const [row] = await queryRows<Record<string, unknown>>(
+      pgx.admin,
+      sql`select agent_id, created_by_user_id, idempotency_key from verifications where id = ${id}::uuid`,
+    );
+    expect(row?.agent_id).toBeNull();
+    expect(row?.created_by_user_id).toEqual(expect.any(String));
+    expect(row?.idempotency_key).toBe(`user:${String(row?.created_by_user_id)}:${idem}`);
+    expect(await problem(await post(app, await personKey(a, "viewer"), body(a)))).toEqual({
+      status: 403,
+      code: "insufficient_role",
+    });
+    // an agent's key may not use the person's namespace
+    expect(await problem(await post(app, await agentKey(a), body(a), "user:x:y"))).toEqual({
+      status: 400,
+      code: "validation_failed",
+    });
+    expect(await stored(b)).toBe(0);
+  });
+
+  it("without the registry, or without the hash key, the answer is 503 and nothing is stored", async () => {
+    const [a] = await w.pair();
+    const key = await agentKey(a);
+    for (const a2 of [unwired, noKey]) {
+      expect(await problem(await post(a2, key, body(a)))).toEqual({ status: 503, code: "service_unavailable" }); // prettier-ignore
+    }
+    expect(await stored(a)).toBe(0);
+  });
+
+  it("a read is the credential's own: B and a parent's agent find nothing of A's", async () => {
+    const [a, b] = await w.pair();
+    const ka = await agentKey(a);
+    const id = ((await (await post(app, ka, body(a))).json()) as { verification_id: string }).verification_id; // prettier-ignore
+    const get = (k: string, i: string) => call(app, "GET", `/v1/verifications/${i}`, k);
+    const mine = await get(ka, id);
+    expect(mine.status).toBe(200);
+    expect(await mine.text()).not.toContain("secret-title");
+    expect(await problem(await get(await agentKey(b), id))).toEqual({
+      status: 404,
+      code: "not_found",
+    });
+    expect(await problem(await get(await personKey(b, "owner"), id))).toEqual({ status: 404, code: "not_found" }); // prettier-ignore
+    expect((await get(await personKey(a, "viewer"), id)).status).toBe(200);
+    expect(await problem(await get(ka, "not-a-uuid"))).toEqual({ status: 404, code: "not_found" });
+    expect(await problem(await get(ka, randomUUID()))).toEqual({ status: 404, code: "not_found" });
+    // a key that may read actions reads too; a key with no such scope does not
+    const readOnly = await agentKey(a, ["actions:read"]);
+    expect((await get(readOnly, id)).status).toBe(200);
+    expect(await problem(await get(await agentKey(a, ["receipts:read"]), id))).toEqual({ status: 403, code: "forbidden_scope" }); // prettier-ignore
+  });
+});

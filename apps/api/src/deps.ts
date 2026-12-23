@@ -1,6 +1,7 @@
 import type { Db } from "@levyrail/db";
 import type { ApiKeyOptions } from "@levyrail/db";
 import type { AdapterRegistry, TokenKeys } from "@levyrail/actions-core";
+import type { VerificationDeps } from "./verification-ports.js";
 import type { CmsReader } from "@levyrail/contracts";
 import type { AnchorAddressesResult } from "./anchor-addresses.js";
 import type { RateLimitDeps } from "./auth/rate-limit.js";
@@ -130,6 +131,11 @@ export interface ApiDeps {
    * proposal cannot take a hold and fails (a wiring error, never a silent real hold).
    */
   readonly sandboxBudgetLimitMicros?: bigint;
+  /**
+   * Verify only (ADR-032): the registry of verifiable types and the key of `expected_sha256`.
+   * Absent: `POST /v1/verifications` answers 503 and stores nothing.
+   */
+  readonly verification?: VerificationDeps;
   /** Clock of the action routes; default: the system clock. */
   readonly now?: () => Date;
   /**
