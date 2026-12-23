@@ -18,6 +18,7 @@ import type { Resolution, ResolutionApi } from "./resolution.js";
 import { refocus } from "./focus.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
+import { Time } from "./ui/Time.js";
 import { VerificationBadge } from "./StateBadge.js";
 import { APPROVALS_PATH } from "./routes.js";
 
@@ -330,13 +331,15 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           )}
         </dd>
         <dt>Offer ends</dt>
-        <dd>{authorization.expires_at}</dd>
+        <dd>
+          <Time at={authorization.expires_at} />
+        </dd>
         {approval !== null && (
           <>
             <dt>Decision</dt>
             <dd>
               {approval.decision} by {approverLabel(approval.approver.display_name)} at{" "}
-              {approval.decided_at}
+              <Time at={approval.decided_at} />
             </dd>
           </>
         )}

@@ -25,7 +25,14 @@ import { Loading, LoadFailed } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
 import { VerificationBadge } from "./StateBadge.js";
 import { receiptSteps } from "./receipt-steps.js";
+import { absoluteUtc } from "./ui/Time.js";
 import { Timeline } from "./ui/Timeline.js";
+
+/** A record's time, exact and readable ("23 Dec 2026, 20:39 UTC"); a value that is no time stays as given. */
+function ExactTime({ at }: { at: string }) {
+  const ok = !Number.isNaN(Date.parse(at));
+  return <time dateTime={at}>{ok ? absoluteUtc(at) : at}</time>;
+}
 import { APPROVALS_PATH } from "./routes.js";
 
 type Receipt = ActionReceipt & ReceiptAdditions;
@@ -270,7 +277,7 @@ export function ReceiptPage({
               <p>
                 {authorization.approval.decision} by{" "}
                 {approverLabel(authorization.approval.approver.display_name)} at{" "}
-                {authorization.approval.decided_at}, on snapshot{" "}
+                <ExactTime at={authorization.approval.decided_at} />, on snapshot{" "}
                 {authorization.approval.snapshot_hash}
               </p>
             )}
