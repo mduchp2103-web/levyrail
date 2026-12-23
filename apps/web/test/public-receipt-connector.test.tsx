@@ -134,7 +134,9 @@ describe("a public receipt resting on a connector read (ADR-037)", () => {
         },
       }),
     );
-    await screen.findByText("http_check at 23 Dec 2026, 10:00 UTC");
+    await screen.findByText(
+      "Called the address set before approval and compared the answer with what was declared, 23 Dec 2026, 10:00 UTC",
+    );
     expect(document.body.textContent).not.toContain(LIMIT);
   });
 });
