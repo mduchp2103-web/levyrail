@@ -179,6 +179,7 @@ describe("the cdp signer (ADR-023a §3)", () => {
     expect(cdpKeysOf(API_ID, API_PEM, WALLET)?.apiAlg).toBe("ES256");
     expect(cdpKeysOf(API_ID, API_ED, WALLET)?.apiAlg).toBe("EdDSA");
     expect(cdpKeysOf(API_ID, API_PEM.replaceAll("\n", "\\n"), WALLET)?.apiAlg).toBe("ES256");
+    expect(cdpKeysOf(API_ID, `${API_PEM}\n`, `${WALLET}\n`)?.apiAlg).toBe("ES256");
     const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }); // prettier-ignore
     const p384 = (generateKeyPairSync("ec", { namedCurve: "secp384r1" }).privateKey.export({ type: "pkcs8", format: "der" }) as Buffer).toString("base64"); // prettier-ignore
     const refused: [string | undefined, string | undefined, string | undefined][] = [
@@ -221,7 +222,7 @@ describe("anchorSetup: the Base signer (ADR-023a §4)", () => {
   const LOCAL_KEY = Buffer.from(KEY).toString("hex");
 
   it("unset or local: the key as before; cdp: the CDP account, never read at start-up", () => {
-    for (const kind of [undefined, "local"])
+    for (const kind of [undefined, "", "local"])
       expect(notes(env({ LEVYRAIL_ANCHOR_SIGNER_BASE: kind, LEVYRAIL_ANCHOR_KEY_BASE: LOCAL_KEY }))).toEqual([`anchor_chain_on chain=${BASE_T}`]); // prettier-ignore
     const s = anchorSetup(env(CDP), {}, T0);
     expect(s.notes).toEqual([`anchor_chain_on chain=${BASE_T}`]);

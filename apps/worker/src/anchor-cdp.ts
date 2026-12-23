@@ -70,11 +70,12 @@ export const cdpKeysOf = (
   walletSecret: string | undefined,
 ): CdpKeys | null => {
   if (apiKeyId === undefined || !KEY_ID.test(apiKeyId)) return null;
-  if (apiKeySecret === undefined || walletSecret === undefined || !B64.test(walletSecret)) return null; // prettier-ignore
+  const w = walletSecret?.trim();
+  if (apiKeySecret === undefined || w === undefined || !B64.test(w)) return null;
   const api = apiKeyOf(apiKeySecret.trim());
   if (api === null) return null;
   try {
-    const wallet = createPrivateKey({ key: Buffer.from(walletSecret, "base64"), format: "der", type: "pkcs8" }); // prettier-ignore
+    const wallet = createPrivateKey({ key: Buffer.from(w, "base64"), format: "der", type: "pkcs8" }); // prettier-ignore
     return ecP256(wallet) ? Object.freeze({ apiKeyId, ...api, wallet }) : null;
   } catch {
     return null;

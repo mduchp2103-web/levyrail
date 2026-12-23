@@ -215,6 +215,27 @@ describe("baseAnchorSender", () => {
     expect(() => baseAnchorSender(config(port, port, { signer: { ...local, address: ADDRESS.toUpperCase() } }))).toThrow("not an anchor address"); // prettier-ignore
   });
 
+  it("the anchor key's valid anchor transaction of other fields than asked is signer_mismatch (ADR-023a §3)", async () => {
+    const { port } = fakePort({ one: { eth_estimateGas: () => ok("0x5600"), eth_feeHistory: fees(100n, 1n) } }); // prettier-ignore
+    const local = localBaseSigner(KEY);
+    const sign = (change: (f: BaseAnchorFields) => BaseAnchorFields) =>
+      baseAnchorSender(config(port, port, { signer: { address: ADDRESS, sign: (f) => local.sign(change(f)) } })).sign(RECORD, 3n); // prettier-ignore
+    await expect(sign((f) => f)).resolves.toMatchObject({
+      txId: expect.stringMatching(/^0x/) as unknown,
+    });
+    for (const change of [
+      (f: BaseAnchorFields) => ({ ...f, nonce: f.nonce + 7n }),
+      (f: BaseAnchorFields) => ({ ...f, maxFeePerGas: f.maxFeePerGas * 1000n }),
+      (f: BaseAnchorFields) => ({ ...f, maxPriorityFeePerGas: f.maxPriorityFeePerGas + 1n }),
+      (f: BaseAnchorFields) => ({ ...f, gasLimit: f.gasLimit + 1n }),
+      (f: BaseAnchorFields) => ({
+        ...f,
+        data: `${f.data.slice(0, -2)}${f.data.endsWith("00") ? "01" : "00"}`,
+      }),
+    ])
+      await expect(sign(change)).rejects.toThrow(new AnchorSignerError("signer_mismatch"));
+  });
+
   it("sends the recorded bytes once, to the first source; anything but its own hash back throws", async () => {
     const rawTx = Uint8Array.of(2, 1, 2, 3);
     const send = (answer: ChainReadAnswer) => {

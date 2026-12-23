@@ -72,7 +72,7 @@ const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 /** The Base signer of `env` (ADR-023a §4), or the reason it is refused. Never throws. */
 const baseSigner = (env: Readonly<Record<string, string | undefined>>) => {
   const kind = env.LEVYRAIL_ANCHOR_SIGNER_BASE;
-  if (kind === undefined || kind === "local") {
+  if (kind === undefined || kind === "" || kind === "local") {
     const key = keyOf(env.LEVYRAIL_ANCHOR_KEY_BASE);
     if (key === null) return { ok: false, reason: "key_base" } as const;
     try {
