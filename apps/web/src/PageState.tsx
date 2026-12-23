@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { ApiProblem } from "./api.js";
 import { useReading } from "./busy.js";
 import { refocus } from "./focus.js";
 
@@ -114,6 +115,30 @@ export function LoadFailed({ children, onRetry }: { children: ReactNode; onRetry
           </button>
         </>
       )}
+    </p>
+  );
+}
+
+/**
+ * A read the person's role (or the key's scopes) may not make: `403 insufficient_role` or
+ * `403 forbidden_scope` (docs/api-spec-v1.md §6). Reading again can not change that answer, so
+ * the page says so instead of "Could not load … Try again". Any other 403 (`account_locked`) is
+ * the session's, and any other failure keeps its retry.
+ */
+export function isNoAccess(err: unknown): boolean {
+  return (
+    err instanceof ApiProblem &&
+    err.problem.status === 403 &&
+    (err.problem.code === "insufficient_role" || err.problem.code === "forbidden_scope")
+  );
+}
+
+/** What a page shows for `isNoAccess`: no retry. Counted as a failed read for a retry's focus. */
+export function NoAccess({ children }: { children: ReactNode }) {
+  const ref = useShown(failedShown);
+  return (
+    <p role="alert" ref={ref}>
+      {children} An owner of this workspace can change your role.
     </p>
   );
 }

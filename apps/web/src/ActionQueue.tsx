@@ -5,7 +5,7 @@ import { Link } from "./router.js";
 import { isSandboxFlag, SANDBOX } from "./SandboxNote.js";
 import { EmptyState } from "./EmptyState.js";
 import { FirstRunCases } from "./FirstRunCases.js";
-import { LoadFailed, Loading } from "./PageState.js";
+import { isNoAccess, LoadFailed, Loading, NoAccess } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
 import { Time } from "./ui/Time.js";
 import { Button } from "./ui/Button.js";
@@ -24,7 +24,7 @@ const STATES = [
 ] as const;
 const PAGE = 25;
 
-type Load = "loading" | "ready" | "failed";
+type Load = "loading" | "ready" | "failed" | "forbidden";
 
 /**
  * Work queue (spec LEV-005 §3.1): the actions of the signed-in user's org, pending first. Which
@@ -62,8 +62,8 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             setCursor(page.next_cursor);
             setLoad("ready");
           },
-          () => {
-            if (mine === latest.current) setLoad("failed");
+          (err: unknown) => {
+            if (mine === latest.current) setLoad(isNoAccess(err) ? "forbidden" : "failed");
           },
         );
     },
@@ -173,6 +173,9 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
         </table>
       )}
       {load === "loading" && <Loading />}
+      {load === "forbidden" && (
+        <NoAccess>Your role in this workspace can not see the actions.</NoAccess>
+      )}
       {load === "failed" && (
         <LoadFailed
           onRetry={() => {

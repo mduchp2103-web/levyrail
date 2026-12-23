@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
-import { LoadFailed } from "./PageState.js";
+import { isNoAccess, LoadFailed, NoAccess } from "./PageState.js";
 import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
 import { StatusBadge } from "./ui/Badge.js";
@@ -9,7 +9,7 @@ import { EmptyState } from "./ui/EmptyState.js";
 import { type Column, Table } from "./ui/Table.js";
 import { Time } from "./ui/Time.js";
 
-type Load = readonly ActionStatus[] | "loading" | "failed";
+type Load = readonly ActionStatus[] | "loading" | "failed" | "forbidden";
 
 /**
  * The one state a row shows (C12 O1 on #1718): the decision until the action runs, then how the
@@ -55,8 +55,8 @@ export function OverviewActions({
         (page) => {
           if (live) setRows(page.data.slice(0, limit));
         },
-        () => {
-          if (live) setRows("failed");
+        (err: unknown) => {
+          if (live) setRows(isNoAccess(err) ? "forbidden" : "failed");
         },
       );
     return () => {
@@ -94,7 +94,9 @@ export function OverviewActions({
   ];
   return (
     <Card title={title} actions={<Link to={allHref}>See all</Link>} padding="flush">
-      {rows === "failed" ? (
+      {rows === "forbidden" ? (
+        <NoAccess>Your role in this workspace can not see the actions.</NoAccess>
+      ) : rows === "failed" ? (
         <LoadFailed onRetry={read}>Could not load the actions.</LoadFailed>
       ) : (
         <Table

@@ -1,7 +1,7 @@
 import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
 import { resultOf } from "./OverviewActions.js";
-import { LoadFailed } from "./PageState.js";
+import { isNoAccess, LoadFailed, NoAccess } from "./PageState.js";
 import type { ActionListQuery, PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
 import { StatusBadge } from "./ui/Badge.js";
@@ -44,7 +44,8 @@ const VIEWS: readonly (Tab & { query: ActionListQuery; empty: string })[] = [
   },
 ];
 
-type Rows = { list: readonly ActionStatus[]; next: string | null } | "loading" | "failed";
+type Rows =
+  { list: readonly ActionStatus[]; next: string | null } | "loading" | "failed" | "forbidden";
 
 /**
  * Activity (redesign spec v1): every action of the session's workspace, by view, newest pages
@@ -73,8 +74,8 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
       (page) => {
         if (g === generation.current) setRows({ list: page.data, next: page.next_cursor });
       },
-      () => {
-        if (g === generation.current) setRows("failed");
+      (err: unknown) => {
+        if (g === generation.current) setRows(isNoAccess(err) ? "forbidden" : "failed");
       },
     );
   }, [api, query, type]);
@@ -165,7 +166,9 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
       </form>
       <Tabs label="Actions" tabs={VIEWS} selected={view} onSelect={setView}>
         <Card padding="flush">
-          {rows === "failed" ? (
+          {rows === "forbidden" ? (
+            <NoAccess>Your role in this workspace can not see the actions.</NoAccess>
+          ) : rows === "failed" ? (
             <LoadFailed onRetry={read}>Could not load the actions.</LoadFailed>
           ) : (
             <Table
