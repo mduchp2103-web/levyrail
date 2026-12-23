@@ -6,7 +6,8 @@
 - Date: 2026-12-23
 - Ticket: 28/12 list, the connector proof page (levyrail-ops #4, 7998198149) · hard rules 2, 6, 8
   and 10
-- Amends, once accepted: ADR-005 §2.11 (the clarification of 10/12: "an action verified only by
+- Amends, once accepted: ADR-018 §7 and api-spec §6.6d (a new `unsigned_reason`, `host_private`,
+  §4), ADR-005 §2.11 (the clarification of 10/12: "an action verified only by
   `connector_read` evidence is `not_publishable` until a later ADR says otherwise") and api-spec
   §6.6 (eligibility, and the projection of a connector action). ADR-032 §9 point 5 (a public page
   for a verification) stays open: §5 says why.
@@ -23,7 +24,7 @@
 The first real `VERIFIED` action (a `notion.update_page`, levyrail-ops #4, 7998105041) was refused
 with `409 not_publishable`. That is the rule as written: `receipt_publishable` (0097) needs at
 least one passed check with `address_class = 'public'`, and a `connector_read` row has no address.
-So no connector action (Notion, Slack, Discord, Teams, Gmail, Shopify, WooCommerce, Webflow,
+So no connector action (Notion, Slack, Discord, Teams, Shopify, WooCommerce, Webflow,
 Search Console…) can have a proof page, a QR code or a client link. Only a WordPress post and an
 `http_check` can.
 
@@ -54,13 +55,30 @@ The one change is in the "at least one" gate. Today it needs at least one passed
 `address_class = 'public'`. It now needs **one of**:
 
 - **(a)** at least one passed check with `address_class = 'public'` (unchanged); or
-- **(b)** at least one passed `connector_read` check whose connector account is all of:
-  - of the action's own org (it is the action's `connector_account_id`, rule 2);
-  - not revoked or deleted **now**;
-  - not revoked or deleted **at the time of the read**.
+- **(b)** at least one passed `connector_read` check whose **reading account** is all of:
+  - an account of the action's own org (rule 2);
+  - not revoked **now** (accounts are never deleted, only revoked);
+  - live **at the time of the read**: `created_at <= checked_at`, and not revoked before it.
 
-Each condition is read again at every public read, as today. Revoking or deleting the connector
-account, or withdrawing the publication, ends the page at once with the generic `404`.
+**The reading account.** Today no row records which account made a read: the worker picks the live
+account of the org for the provider (and the host, for Shopify, WooCommerce, Search Console,
+Discord and Teams) at read time (`connectorSecretFor`, `apps/worker/src/verify/connector-read.ts`).
+The live indexes `connector_accounts_live_unique` and `connector_accounts_live_site_unique` allow
+at most one such account at a time. So:
+
+- **From now on (C1):** a new nullable column, `verification_results.connector_account_id`, is set
+  by the worker on every `connector_read` row it writes. It is a same-org reference, with a trigger
+  check as every parent reference has (rule 2) and a two-tenant test. This is the one schema change
+  of this ADR.
+- **A row written before the column** is matched by derivation: the one account of the action's
+  org with that provider (and host) live at `checked_at`. No such account, or more than one, makes
+  the row not count (fail closed).
+- **A read with no account** (`bluesky.publish_post` reads a public API) never counts under (b).
+
+Each condition is read again at every public read, as today. Revoking the connector account, or
+withdrawing the publication, ends the page at once with the generic `404`. Reconnecting creates a
+**new** account, so pages resting on the revoked one stay `404` for good; their actions are not
+read again.
 
 **What replaces the public-address protection.** The reader cannot repeat the check, so the page
 rests on what the reader can check without trusting Levyrail's word, and says what it cannot:
@@ -75,7 +93,8 @@ rests on what the reader can check without trusting Levyrail's word, and says wh
   from the executor.
 - **The page states the limit in one fixed sentence:** "Checked by Levyrail at the source with the
   owner's read-only access. You cannot repeat this check yourself; the signature shows Levyrail
-  made it."
+  made it." A page without its signature (§4) says instead: "Checked by Levyrail at the source with
+  the owner's read-only access. You cannot repeat this check yourself."
 
 Only the owner or an `admin` of the org may publish, as today (ADR-017 §2.2). Nothing else changes:
 the append-only `receipt_publications`, a new `public_id` after a withdrawal, the same generic `404`
@@ -121,20 +140,25 @@ is that a single short id is not enough to recover the snapshot.
 ## 4. Decision: a host that names the owner
 
 `target.host` is inside the signed payload (ADR-018 §2). Most connector adapters name the
-provider's own API host (`api.notion.com`, `discord.com`, `graph.microsoft.com`,
-`gmail.googleapis.com`, `api.webflow.com`, `searchconsole.googleapis.com`). Those hosts say nothing
-about the owner, and §3 shows them only as `provider`.
+provider's own API host (`api.notion.com`, `slack.com`, `discord.com`, `graph.microsoft.com`,
+`api.webflow.com`, `searchconsole.googleapis.com`, `api.stripe.com`, `api.mailchimp.com`). Those
+hosts say nothing about the owner, and §3 shows them only as `provider`. The spec's closed list is
+written from the adapters, not from this sentence. (`gmail.send_message` has no verification plan,
+so it is never `VERIFIED` and never public.)
 
-Two connectors name the owner's own host: the Shopify types (`shopify.refund_order`,
+Two connectors name the owner's own host (a closed provider-host list fails safe on any other): the Shopify types (`shopify.refund_order`,
 `shopify.publish_product`, `shopify.unpublish_product`, `shopify.publish_article`,
 `shopify.unpublish_article`) name the shop (`<shop>.myshopify.com`), and
-`woocommerce.refund_order` names the store. Showing their
+`woocommerce.refund_order` and `woocommerce.create_product` name the store. Showing their
 signature would show that host, because it is inside the signed bytes. This ADR proposes:
 
 - **A receipt whose `target.host` is not one of the closed list of provider hosts** (a table in the
   spec, tested like `public-host.json`) is publishable, but its page shows **no** `signatures`.
 - **`unsigned_reason`** is `host_private`, and the page says: "The signature is not shown because it
-  names the shop's address."
+  names the shop's address." `host_private` is a new value of the closed `PublicUnsignedReason`
+  (§6.6d), meaning "signed, not shown", unlike the existing values, which say the current content
+  is not signed. The SDKs' public-receipt check answers it as `unsigned`, as today.
+- **`anchors`** are absent too: an anchor's leaf holds the signature (§6.6e).
 - **The receipt stays signed in the private view.** The owner can show it to a client directly.
 - **A later ADR** may add an opt-in "show the shop's address" that brings the signature back.
 
@@ -162,11 +186,17 @@ C1's migration and C2's route are red before and green after on each:
    the next read. An account revoked before the read never made it eligible.
 5. **Erased:** an erased org's page is the generic `404`.
 6. **Leakage:** for each connector type, a canary object id, page id, account label, property name
-   and value, amount, currency, person's name and e-mail address never appear in the page's bytes.
-7. **The shop's host:** a `shopify.refund_order` page has no `signatures`, `unsigned_reason` is
-   `host_private`, and the shop's host is not in the page's bytes. A `notion.update_page` page
-   carries its signatures.
-8. **Unchanged:** a WordPress receipt's page is byte for byte as before, and a sandbox action is
+   and value, amount, currency, person's name and e-mail address never appear in the page's bytes,
+   **nor in the decoded payload of any `signatures[].jws`** (base64url hides a plain search).
+7. **The shop's host:** a `shopify.refund_order` and a `woocommerce.create_product` page have no
+   `signatures` and no `anchors`, `unsigned_reason` is `host_private`, and the shop's host is in
+   neither the page's bytes nor any decoded payload. A `notion.update_page` page carries its
+   signatures, whose decoded `target.host` is `api.notion.com`.
+8. **The reading account:** a row with `connector_account_id` of another org is refused by the
+   trigger; a row without it counts only when exactly one account was live at `checked_at`; revoke
+   then reconnect leaves the old page `404`; a Teams or Discord account bound to another tenant is
+   a different account.
+9. **Unchanged:** a WordPress receipt's page is byte for byte as before, and a sandbox action is
    still `409 sandbox_receipt_not_public`.
 
 ## 7. Points for a maintainer decision
