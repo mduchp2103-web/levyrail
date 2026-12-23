@@ -15,7 +15,7 @@ pnpm exec vitest run examples/
 
 To try an example yourself against the mock, start it as "Try it first on the contract mock" in [the quickstart](../docs/integrations/quickstart.md) says, and set `LEVYRAIL_BASE_URL` to the address it prints.
 
-For the Python examples, first run `pnpm install --frozen-lockfile` as above (the tests start the contract mock with it; without it they stop with `FileNotFoundError … node_modules/.bin/tsx`), then activate a Python 3.12 virtual environment and run:
+For the Python examples, first run `pnpm install --frozen-lockfile` as above. The tests start the contract mock from `node_modules`, and without it they stop with `FileNotFoundError … node_modules/.bin/tsx`. Then activate a Python 3.12 virtual environment and run:
 
 ```sh
 pip install -e sdks/python pytest openai-agents crewai
