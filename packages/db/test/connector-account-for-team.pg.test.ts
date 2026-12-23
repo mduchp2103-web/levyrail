@@ -65,13 +65,14 @@ describePg("connectorAccountForTeam (real Postgres)", () => {
 
   it("a revoked account, or a team that moved to another org, is none for the old org", async () => {
     const az = await bind(a, TENANT.z, [TEAM(11)]);
-    await bind(a, TENANT.w, [TEAM(12)]);
+    const aw = await bind(a, TENANT.w, [TEAM(12), TEAM(13)]);
     expect((await find(a, TEAM(11)))?.id).toBe(az.id);
     await revokeConnectorAccount(pgx.app, a.org, { userId: a.user, accountId: az.id });
     expect(await find(a, TEAM(11))).toBeNull();
-    // B binds A's team 12: it moves, released under A.
+    // B binds A's team 12: it moves, released under A, whose account stays live for team 13.
     const bm = await bind(b, TENANT.w, [TEAM(12)]);
     expect(await find(a, TEAM(12))).toBeNull();
+    expect((await find(a, TEAM(13)))?.id).toBe(aw.id);
     expect((await find(b, TEAM(12)))?.id).toBe(bm.id);
   });
 });
