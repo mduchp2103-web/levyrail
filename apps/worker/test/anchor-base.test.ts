@@ -3,8 +3,10 @@
 import {
   type ChainCall,
   type ChainReadAnswer,
+  type BaseAnchorFields,
   type ChainSource,
   MAX_ANCHOR_GAS,
+  type SignedBaseAnchor,
   baseAnchorAddress,
   isBaseAnchorTransaction,
   loadChainSources,
@@ -15,10 +17,13 @@ import {
   AnchorRpcError,
   BASE_MIN_TIP,
   type BaseAnchorConfig,
+  type BaseAnchorSigner,
   baseAnchorReader,
   baseAnchorSender,
   baseRecordData,
+  localBaseSigner,
 } from "../src/anchor-base.js";
+import { AnchorSignerError } from "../src/anchor-send-job.js";
 import type { ChainRpcPort } from "../src/chain-rpc.js";
 
 const BASE = "eip155:8453";
@@ -59,7 +64,7 @@ const config = (
 ): BaseAnchorConfig => ({
   // prettier-ignore
   chain: BASE,
-  key: KEY,
+  signer: localBaseSigner(KEY),
   minBalance: 10n ** 15n,
   maxFeePerGas: 1_000_000_000n,
   sources: twoSources(),
@@ -186,6 +191,28 @@ describe("baseAnchorSender", () => {
     await expect(baseAnchorSender(config(port, port)).sign(RECORD, null)).rejects.toThrow(
       TypeError,
     );
+  });
+
+  it("a signer's answer the send guard refuses is signer_mismatch, before anything is recorded (ADR-023a §3)", async () => {
+    const { port } = fakePort({ one: { eth_estimateGas: () => ok("0x5600"), eth_feeHistory: fees(100n, 1n) } }); // prettier-ignore
+    const local = localBaseSigner(KEY);
+    const other = localBaseSigner(new Uint8Array(32).fill(6));
+    const lying = (f: (fields: BaseAnchorFields) => Promise<SignedBaseAnchor>): BaseAnchorSigner => ({ address: ADDRESS, sign: f }); // prettier-ignore
+    const sign = (signer: BaseAnchorSigner) => baseAnchorSender(config(port, port, { signer })).sign(RECORD, 3n); // prettier-ignore
+    // the local signer passes; the same fields signed by another key, another chain, or a claimed
+    // address or hash that is not the transaction's own, are refused
+    await expect(sign(local)).resolves.toMatchObject({
+      txId: expect.stringMatching(/^0x/) as unknown,
+    });
+    await expect(sign(lying((f) => other.sign(f).then((x) => ({ ...x, from: ADDRESS }))))).rejects.toThrow(new AnchorSignerError("signer_mismatch")); // prettier-ignore
+    await expect(sign(lying((f) => local.sign({ ...f, network: "eip155:84532" })))).rejects.toThrow("signer_mismatch"); // prettier-ignore
+    await expect(sign(lying((f) => local.sign(f).then((x) => ({ ...x, from: other.address }))))).rejects.toThrow("signer_mismatch"); // prettier-ignore
+    await expect(sign(lying((f) => local.sign(f).then((x) => ({ ...x, hash: "0x12" }))))).rejects.toThrow("signer_mismatch"); // prettier-ignore
+    await expect(sign(lying((f) => local.sign(f).then((x) => ({ ...x, hash: `0x${"ab".repeat(32)}` }))))).rejects.toThrow("signer_mismatch"); // prettier-ignore
+    // a signer that cannot sign throws its own error, unchanged
+    await expect(sign(lying(() => Promise.reject(new AnchorSignerError("signer_unavailable"))))).rejects.toThrow("signer_unavailable"); // prettier-ignore
+    // a signer whose address is not an address is refused at set-up
+    expect(() => baseAnchorSender(config(port, port, { signer: { ...local, address: ADDRESS.toUpperCase() } }))).toThrow("not an anchor address"); // prettier-ignore
   });
 
   it("sends the recorded bytes once, to the first source; anything but its own hash back throws", async () => {

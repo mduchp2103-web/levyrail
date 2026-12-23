@@ -95,7 +95,25 @@ export interface AnchorSendDeps {
   readonly log: (line: string) => void;
 }
 
+/**
+ * A signer that did not sign (ADR-023a §3): its service unreachable or slow (`signer_unavailable`),
+ * a refusal by its policy (`signer_refused`), or an answer the send path's guard refuses
+ * (`signer_mismatch`). Nothing is recorded or sent; the job waits and asks again, with the same
+ * nonce, after `signerRetryMs`.
+ */
+export class AnchorSignerError extends Error {
+  constructor(readonly code: "signer_mismatch" | "signer_refused" | "signer_unavailable") {
+    super(`anchor signer: ${code}`);
+    this.name = "AnchorSignerError";
+  }
+}
+
+/** The wait after a signer error: 1 minute, doubling per claim of the job, at most 1 hour (ADR-019 §2.5). */
+export const signerRetryMs = (claims: number): number =>
+  Math.min(3_600_000, 60_000 * 2 ** Math.min(6, Math.max(0, claims - 1)));
+
 export type AnchorSendOutcome =
+  | AnchorSignerError["code"]
   | "anchored_already"
   | "reclaimed"
   | "chain_off"
@@ -168,7 +186,16 @@ export async function runAnchorSend(
     nonce = await anchorNextNonce(db, claim, sender.address, finalized);
   }
   const record = { period: input.period, treeSize: input.treeSize, root: input.root };
-  const signed = await sender.sign(record, nonce);
+  let signed: SignedAnchorAttempt;
+  try {
+    signed = await sender.sign(record, nonce);
+  } catch (err) {
+    if (!(err instanceof AnchorSignerError)) throw err;
+    // no state, no event, no reason code: an alert, and the same request again later
+    line(`anchor_alert reason=anchor_${err.code}`);
+    await later(signerRetryMs(job.claims));
+    return err.code;
+  }
   let attemptId: string;
   try {
     attemptId = await recordAnchorAttempt(db, claim, {

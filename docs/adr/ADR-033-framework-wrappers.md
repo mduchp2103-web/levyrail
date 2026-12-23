@@ -200,8 +200,10 @@ shown as a server verdict.
 ### 2.4 The completion gate
 
 `gate()` runs when the agent is about to finish. It first reads each `READING` call once with
-`GET /v1/verifications/{id}`. Then, for each mapped call of the run, the **latest attempt** decides
-(below).
+`GET /v1/verifications/{id}`; an answer counts only if it is a verdict and its `verification_id` is
+the one asked for. A `GET` that fails, or answers about another id, leaves the call `READING`, which
+does not pass; a `READING` call is only read again, never attempted again.
+Then, for each mapped call of the run, the **latest attempt** decides (below).
 
 - **It passes** when every mapped call is `VERIFIED` (or `NOT_CHECKED` under `onNoVerdict: open`, as
   §2.3 allows) and at least `minVerified` calls are `VERIFIED`. The gate then returns the
@@ -233,8 +235,21 @@ non-`VERIFIED` call **once more per round**, with `attempt + 1` (a new key):
   passes.
 - **After `PENDING`**, the new attempt is ADR-032's "send a new verification later".
 - **After `same_second_as_token`**, the new attempt uses `since` minus one more second.
-- **Supersession:** the latest attempt of a call decides. Earlier attempts stay on the handle and
-  in Levyrail as their own records.
+- **Supersession:** the latest attempt of a call decides, except a `NOT_CHECKED` attempt after a
+  verdict (next item). Earlier attempts stay on the handle and in Levyrail as their own records.
+- **A failed attempt never replaces a verdict (rule 6).** An attempt that ends `NOT_CHECKED` does
+  not supersede the most recent earlier verdict from the server: that verdict stays the deciding
+  outcome, and the failed attempt is kept in the call's history. So `onNoVerdict: open` can never
+  turn a stored `NOT_FOUND` or `MISMATCH` into a pass. A call whose last attempt ended
+  `NOT_CHECKED` with a reason other than `levyrail_unavailable` (for example `quota_exceeded`,
+  `rejected`, `tool_failed` or `map_error`) is not attempted again; this narrows "once more per
+  round" above.
+- **Evidence counts once toward `minVerified`.** The same write replayed (same call id, same tool,
+  and arguments with equal RFC 8785 canonical JSON), or two entries that share one verification id,
+  count once, under the first entry's verification id; two different writes behind a reused call
+  id count twice. The dedup applies to `VERIFIED` entries only: a replayed entry that is not
+  `VERIFIED` still fails the gate. (A checkpoint replay, below, is a new ledger entry for the
+  repeat guard; for the count it is the same write.)
 - **A checkpoint replay** that runs a tool again under the same call id starts a new ledger entry
   with `attempt` reset to the next unused number for that `(runId, callId)`, so an old verdict is
   never replayed for a new write.
@@ -340,6 +355,13 @@ framework package then runs the same cases through its wrapping.
 16. **No content:** the model's line holds no tool argument or result content (a canary title never
     appears). No request carries an org, client or agent id.
 17. **Streaming:** with streamed output, `required` ends with `LevyrailGateError` after the text.
+18. **A failed attempt keeps the verdict:** a stored `NOT_FOUND`, `MISMATCH`, `PENDING` or
+    `UNVERIFIABLE` whose next attempt ends `NOT_CHECKED` (`levyrail_unavailable` or
+    `quota_exceeded`) still fails the gate under `onNoVerdict: open`.
+19. **Evidence once:** the same write replayed counts once toward `minVerified`; two entries with one
+    verification id count once; two different writes behind a reused call id count twice. A `GET`
+    answer with another `verification_id` than the one asked for is ignored, and the call stays
+    `READING`. A call whose attempt ended `NOT_CHECKED` with `rejected` is not attempted again.
 
 ## 5. Plan (rule 11, each PR stands alone, after ADR-032 is accepted and its contract merged)
 
