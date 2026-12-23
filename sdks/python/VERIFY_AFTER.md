@@ -165,6 +165,50 @@ result = await run_with_gate(run, lambda items: Runner.run(agent, items), "Write
   (up to 10 seconds). Set it above the tool's own time plus that. A tool that times out is not
   verified, and the same call is refused if the model repeats it.
 
+## LangChain and LangGraph
+
+Install the extra from this repository (`pip install "./sdks/python[langchain]"`; from PyPI as
+`levyrail[langchain]` once the package is published). It is tested with langchain-core 1.9.6.
+`verify_tools` returns each tool as a copy that keeps its class, name and schema. LangChain runs
+every tool through `run` / `arun` (`invoke`, `ainvoke`, `batch` and a tool node all end there), and
+the copy guards and verifies at that level, so a tool node and an agent that calls `tool.run(...)`
+directly are covered alike. Requests carry `external.source` `langchain`.
+
+```python
+from levyrail.verify_after.langchain import run_with_gate, verify_tools
+
+run = verify.run(run_id=thread_id)
+tools = verify_tools(run, [create_notion_page])  # give the agent these, not the originals
+history = await run_with_gate(run, agent_run, [("user", "Write the launch page")])
+```
+
+`agent_run(messages)` is your function: it runs the agent with `tools` on the messages and returns
+the whole history. `run_with_gate` runs it, checks the gate, and while a round is left runs it again
+with the history and the gate's message as a user turn, then raises `LevyrailGateError`.
+
+- **The map reads what the tool body returned**, not the text of the message: a dict stays a dict.
+  For a tool with `response_format="content_and_artifact"` it is the `(content, artifact)` pair.
+- **The line** is added to a text result and to the content of a `ToolMessage`. Any other return
+  value (a dict returned without a tool call, a LangGraph `Command`) is passed on unchanged, so the
+  model does not see the line; the call is still verified and counted by the gate.
+- **What is not verified:** a tool body that raises, a `ToolException` that `handle_tool_error` turns
+  into text, and an input that fails validation before the body runs. Nothing is sent for them.
+- **A graph's injected arguments** (`InjectedToolArg`, state, the call's own id) are left out of the
+  arguments that the guard and `expected` see, so a growing state does not make a repeat look new.
+- **LangGraph:** build the gate into your graph: a node that awaits `run.agate()`, and a conditional
+  edge that returns to the agent while the result's `must_continue` is true and goes to the end
+  otherwise; call `run.finish()` after the graph ends to raise the error. When the recursion limit
+  ends a run first, `run_with_gate` raises `LevyrailGateError` in its place if no write is verified
+  (otherwise `GraphRecursionError`); in your own graph catch it and call `run.finish()` yourself.
+- **A tool you keep using unwrapped is not guarded.** Give the agent only the copies. A tool is
+  wrapped once per run; wrapping it again for the same run returns it, and for another run is an
+  error. The copy cannot be pickled, so it does not cross a process pool.
+- **Provider tools** that LangChain does not run (a hosted search, say; a dict such as
+  `{"type": "web_search_preview"}` for `bind_tools`) have no `run` and stay unmapped. Under
+  `unmapped="block"`, `verify_tools` raises `ValueError` for one that is not in `read_only` (a dict
+  is named by its `name`, else its `type`): list it there or leave it out, because the guard cannot
+  refuse a call that the provider makes.
+
 ## Options
 
 | Option            | Default      | Meaning                                                                                                                                  |
