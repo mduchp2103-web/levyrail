@@ -313,6 +313,9 @@ export function App({ client, humanCheck }: AppProps) {
         id: "pinned",
         items: [
           { href: GENERAL_PATH, label: "Usage and kill switch", icon: <Icon name="power" /> },
+          // Not in the sidebar since the Overview's Recommendations card (C12 7998761033): its way
+          // in is that card, the empty Approvals queue and this palette.
+          { href: "/start", label: "Get started", icon: <Icon name="start" /> },
         ],
       },
     ]),
@@ -872,8 +875,6 @@ function navSections(path: string): NavSection[] {
         item(OVERVIEW_PATH, "Overview", "overview"),
         item(APPROVALS_PATH, "Approvals", "approvals"),
         activityOn() && item(ACTIVITY_PATH, "Activity", "activity"),
-        // Until the Overview's Recommendations card (PR4).
-        item("/start", "Get started", "start"),
       ],
     },
     {
