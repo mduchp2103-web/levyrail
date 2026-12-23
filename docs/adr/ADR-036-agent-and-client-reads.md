@@ -6,7 +6,8 @@
 - Ticket: IA v2 PR3, the context sidebars (levyrail-ops #4, 7994846553; brief 7857064738 point 2,
   map 7857355028 §2) · hard rules 2, 8 and 16
 - Amends, once accepted: api-spec §4.8 (an `agent_id` filter for a person), §6.3a (two fields of
-  `GET /v1/clients`), §6.4 (an `agent_id` filter on `GET /v1/api-keys`), and adds §4.21.
+  `GET /v1/clients`), §6.4 (an `agent_id` filter on `GET /v1/api-keys`), and adds §4.21; ADR-017 §2.2 (the two new reads join the `viewer` row,
+  whose "every `GET` a session may read today" does not cover a later route).
 - Owner of what follows:
   - **C3:** this ADR, the spec, the contract, the OpenAPI and the SDK methods;
   - **C1:** the database functions (§3) and their two-tenant tests;
@@ -34,7 +35,7 @@ property of a key, not of an agent (ADR-014 §2.1): one agent may hold real and 
 
 ### 2.1 `GET /v1/agents` and `GET /v1/agents/{id}` (new, spec §4.21)
 
-Session only, any person of the org, no CSRF (a read), as §4.18: an agent key is
+Session only, minimum role `viewer` (ADR-017 §2.2, amended), no CSRF (a read), as §4.18: an agent key is
 `403 wrong_principal_kind`, a person's key `403 session_required`. The org is the session's (the
 client org when the session acts for a client, §6.3a). An agent can never list agents.
 
@@ -88,7 +89,7 @@ from an argument (rule 2):
 - `list_action_agents(org, limit, after_name, after_id)` and `get_action_agent(org, id)` return the
   fields of §2.1; `last_action_at` comes from an index on `actions (agent_id, created_at DESC)` if
   one is missing.
-- `list_clients` gains the two fields of §2.3.
+- `listSessionClients` (`packages/db/src/api/clients.ts`) gains the two fields of §2.3.
 
 No table and no column is added. Each function gets a two-tenant test with two sites (rule 16): an
 agent and a client of org B never appear in org A's answer, and the agency and its client see
@@ -122,5 +123,6 @@ only their own agents.
 1. **`state`:** derive it as in §2.1, or add a per-agent kill switch (a new scope of ADR-008, a
    migration) so "Pause agent" is one action. This ADR proposes the derived form for 28/12; a
    per-agent switch would be its own ADR.
-2. **Who may read:** any person of the org, as §4.18, or `admin` and above for the key counts.
-   This ADR proposes any person, as the keys list is already readable that way (§6.4).
+2. **Who may read:** `viewer` and above, as every other session read (ADR-017 §2.2), or `admin`
+   and above for the key counts. This ADR proposes `viewer`, as `GET /v1/api-keys` is already a
+   `viewer` read.
