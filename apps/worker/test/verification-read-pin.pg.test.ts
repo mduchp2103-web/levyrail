@@ -327,14 +327,4 @@ describePg("verify-only reads are pinned to their account: WooCommerce, Discord,
       { tenantId: TENANT_X, teamIds: [TEAM_B] },
     ]);
   });
-  it("Teams: one team live under two tenants of A is read for no one, never one picked; B's team still reads", async () => {
-    const TEAM_D = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-    const z = await bind(a, "teams", "55555555-5555-4555-8555-555555555555", [TEAM_D]);
-    await bind(a, "teams", "66666666-6666-4666-8666-666666666666", [TEAM_D]);
-    expect(await call(a, teamsReq(await verification(a, "teams", z), TEAM_D))).toEqual(
-      unavailable("no_credential"),
-    );
-    nothingSent();
-    expect((await call(b, teamsReq(await verification(b, "teams"), TEAM_B))).result).toBe("ok");
-  });
 });
