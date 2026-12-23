@@ -57,6 +57,14 @@ describePg("create_verification and claim_verification_job (0153, real Postgres)
     await expectDbError(create(b, { org: a.org }), /organization .* not found/);
     await expectDbError(create(a, { account: b.notion }), /connector account .* not found/);
     await expectDbError(create(a, { account: a.slack }), /connector account .* not found/);
+    // A's own account, revoked: unknown like B's (C4's S1, C10's T9-1)
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update connector_accounts set revoked_at = now(), revoked_by_user_id = ${a.user}::uuid where id = ${a.notion}::uuid`,
+      );
+    });
+    await expectDbError(create(a, { account: a.notion }), /connector account .* not found/);
   });
 
   it("the caller is the credential's: a live non-sandbox key of the agent, or a person approver or above", async () => {
