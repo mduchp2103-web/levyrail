@@ -32,7 +32,7 @@ function port(answer: (body: Record<string, unknown>) => unknown) {
       try {
         return Promise.resolve(answer(body));
       } catch (e) {
-        return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+        return Promise.reject(e);
       }
     },
     get: () => Promise.reject(new Error("not used")),
