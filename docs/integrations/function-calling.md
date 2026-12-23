@@ -3,13 +3,19 @@
 An agent built straight on a model API (no MCP client, no n8n) can give the model seven tools:
 `propose_action`, `check_budget`, `get_receipt`, `get_action`, `list_actions`, `report_result` and `undo_action`. They are the **same tools, with the same inputs
 and the same answers, as the [MCP server](mcp-server.md)**, written as function-calling definitions
-and run by the Python SDK. The contract is [`docs/api-spec-v1.md`](../api-spec-v1.md) and
+and run by the Python SDK. Two more, `verify` and `get_verification` (ADR-032), are given only
+with `definitions(verify=True)`: pass `verify_available(client)`, which is true once
+`GET /v1/usage` carries `verifications`, so a model is never offered a tool whose route does not
+answer yet. The same flag works for `anthropic_tools()`, `openai_tools()` and
+`openai_responses_tools()`. The contract is [`docs/api-spec-v1.md`](../api-spec-v1.md) and
 `apps/api/openapi.json`; where this page differs, they win.
 
 The Python SDK is private for now (it is not on PyPI): use it from this repository
 (`sdks/python`). The definitions are also plain JSON,
 [`sdks/python/src/levyrail/tools.json`](../../sdks/python/src/levyrail/tools.json), for a runtime in
 another language; a test of `packages/mcp-server` fails if that file and the MCP server's tools differ.
+The two verification tools are in
+[`tools_verify.json`](../../sdks/python/src/levyrail/tools_verify.json).
 
 ## What the tools do, and what they never do
 
