@@ -208,6 +208,20 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
   );
 }
 
+/**
+ * A wallet address: whole on a wider screen; on a phone (styles.css, max-width 640px) CSS draws the
+ * short form (first 6 and last 4 characters) and hides the whole value for readers only, so a row
+ * is one line tall. The text, the title, a copy and a screen reader keep the whole value.
+ */
+export function WalletAddress({ value }: { value: string }) {
+  const short = value.length > 11 ? `${value.slice(0, 6)}…${value.slice(-4)}` : value;
+  return (
+    <code className="wallet-address" title={value} data-short={short}>
+      <span className="wallet-address-full">{value}</span>
+    </code>
+  );
+}
+
 function WalletTable({ list }: { list: WalletLimitList }) {
   const { data, more, assets } = list;
   return (
@@ -245,7 +259,7 @@ function WalletTable({ list }: { list: WalletLimitList }) {
               return (
                 <tr key={`${w.network} ${w.asset} ${w.wallet}`}>
                   <th scope="row">
-                    <code>{w.wallet}</code>
+                    <WalletAddress value={w.wallet} />
                   </th>
                   <td>
                     {asset === undefined ? (

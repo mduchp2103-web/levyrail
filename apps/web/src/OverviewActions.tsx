@@ -94,7 +94,15 @@ export function OverviewActions({
         },
   ];
   return (
-    <Card title={title} actions={<Link to={allHref}>See all</Link>} padding="flush">
+    <Card
+      title={title}
+      actions={
+        <Link to={allHref} className="go">
+          See all
+        </Link>
+      }
+      padding="flush"
+    >
       {rows === "no-role" || rows === "no-scope" ? (
         <NoAccess what="the actions" reason={rows === "no-role" ? "role" : "scope"} />
       ) : rows === "failed" ? (
