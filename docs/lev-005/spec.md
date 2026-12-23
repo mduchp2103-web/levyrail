@@ -152,6 +152,9 @@ directly into Render; the agents never see them. `render.yaml` lists the variabl
   the build's migration (another history, issue #292), and one whose history cannot be read.
   The answer's header
   `Levyrail-Schema` is `current` or `ahead`.
+  The header `Levyrail-Env` names the environment the process started as (`development`, `staging` or
+  `production`; one of three fixed words, on the 200 and on the 503). The release check compares it with
+  the service's role: a live service that says `staging` is not production (`docs/runbook/staging-to-production.md` §2).
   The runtime role reads it through a SECURITY DEFINER function `levyrail_schema_version()`
   (owner-defined, `EXECUTE` granted to `levyrail_app`) that returns only the newest migration's
   hash and time, and `levyrail_schema_has(hash)`, which says whether a given migration hash was
