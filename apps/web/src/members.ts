@@ -18,7 +18,7 @@ export const MEMBER_ROLES = ["viewer", "approver", "admin", "owner"] as const;
 export type MemberRole = (typeof MEMBER_ROLES)[number];
 export type Member = components["schemas"]["Member"];
 
-export const MEMBERS_PATH = "/members";
+export const MEMBERS_PATH = "/settings/members";
 
 /**
  * Both member routes are `planned` (api-spec §6.3b): the screen, its link and its title exist only

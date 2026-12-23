@@ -5,7 +5,7 @@ import { StaleResponse, createApiClient } from "../src/api.js";
 
 afterEach(cleanup);
 beforeEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
 });
 
 const SESSION_A = {
@@ -33,6 +33,8 @@ function server(script: Record<string, (() => Response | Promise<Response>)[]>) 
   return { auth, calls, client: createApiClient(fetchImpl, () => "__Host-levyrail_csrf=csrf-a") };
 }
 const noHumanCheck = () => Promise.reject(new Error("not used"));
+/** The top bar's read of the org's kill switch (IA v2 Pause all agents), on every signed-in page. */
+const KILL_SWITCH = "GET /v1/kill-switch";
 
 describe("app shell: the session comes from the API (ADR-005 §2.3)", () => {
   it("asks GET /v1/session on load and shows the user and the org", async () => {
@@ -117,7 +119,7 @@ describe("app shell: the session comes from the API (ADR-005 §2.3)", () => {
     render(<App client={client} humanCheck={noHumanCheck} />);
     fireEvent.click(await screen.findByRole("link", { name: "Back to approvals" }));
     await screen.findByRole("heading", { name: "Approvals" });
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe("/approvals");
     expect(auth()).toHaveLength(1);
   });
 });
@@ -448,8 +450,17 @@ describe("tenant switch during a pending fetch (spec LEV-005 §3.4, ADR-002)", (
     await screen.findByText("site-b1", { selector: "td" });
     expect(screen.getByText("Signed in as ben@b.example · Client B")).toBeTruthy();
     expect(document.body.innerHTML).not.toContain("Client A");
-    // The session was asked again before the list was sent.
-    expect(calls.map((c) => c.key)).toEqual(["GET /v1/session", "GET /v1/session", LIST]);
+    // The session was asked again before the list, and before the top bar's kill switch read.
+    await waitFor(() => {
+      expect(calls.map((c) => c.key)).toContain(KILL_SWITCH);
+    });
+    const keys = calls.map((c) => c.key);
+    expect(keys.filter((k) => k !== KILL_SWITCH)).toEqual([
+      "GET /v1/session",
+      "GET /v1/session",
+      LIST,
+    ]);
+    expect(keys.indexOf(KILL_SWITCH)).toBeGreaterThan(keys.lastIndexOf("GET /v1/session"));
   });
 
   it("'changing' from a tab that is about to sign in makes the next request ask the session first", async () => {
@@ -528,9 +539,13 @@ describe("tenant switch during a pending fetch (spec LEV-005 §3.4, ADR-002)", (
     });
     render(<App client={client} humanCheck={noHumanCheck} />);
     await screen.findByText(/^Not found\./);
+    await waitFor(() => {
+      expect(calls.map((c) => c.key)).toContain(KILL_SWITCH);
+    });
     expect(calls.map((c) => c.key).sort()).toEqual([
       "GET /v1/actions/id%20of%2Fb",
       "GET /v1/actions/id%20of%2Fb/receipt",
+      KILL_SWITCH,
       "GET /v1/session",
     ]);
     expect(screen.getByText(/Signed in as anna@a.example/)).toBeTruthy();
@@ -541,6 +556,9 @@ describe("tenant switch during a pending fetch (spec LEV-005 §3.4, ADR-002)", (
     const { client, calls } = server({ "GET /v1/session": [() => json(200, SESSION_A)] });
     render(<App client={client} humanCheck={noHumanCheck} />);
     await screen.findByText(/Page not found/);
-    expect(calls.map((c) => c.key)).toEqual(["GET /v1/session"]);
+    await waitFor(() => {
+      expect(calls.map((c) => c.key)).toContain(KILL_SWITCH);
+    });
+    expect(calls.map((c) => c.key)).toEqual(["GET /v1/session", KILL_SWITCH]);
   });
 });

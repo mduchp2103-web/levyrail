@@ -166,14 +166,14 @@ describe("WooCommerce connect routes", () => {
       const ok = await start(HOST_A);
       const state = await stateOf(ok);
       expect((await back(state, "success=1", state)).headers.get("location")).toBe(
-        `${APP}/connectors?error=oauth_failed`,
+        `${APP}/connections?error=oauth_failed`,
       );
       // Nothing was pending, so the flow is burnt; connect again, then finish, then the store is taken.
       const again = await start(HOST_A);
       const s2 = await stateOf(again);
       expect((await callback(cbBody(s2))).status).toBe(200);
       expect((await back(s2)).headers.get("location")).toBe(
-        `${APP}/connectors?connected=woocommerce`,
+        `${APP}/connections?connected=woocommerce`,
       );
       const dup = await start(HOST_A);
       expect(dup.status).toBe(409);
@@ -316,7 +316,7 @@ describe("WooCommerce connect routes", () => {
       stores.clearSeen();
       const res = await back(state);
       expect(res.status).toBe(303);
-      expect(res.headers.get("location")).toBe(`${APP}/connectors?connected=woocommerce`);
+      expect(res.headers.get("location")).toBe(`${APP}/connections?connected=woocommerce`);
       expect(res.headers.get("set-cookie")).toBe(
         `${BINDING}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`,
       );
@@ -335,33 +335,33 @@ describe("WooCommerce connect routes", () => {
         state,
         "evil.test",
       );
-      expect(res.headers.get("location")).toBe(`${APP}/connectors?connected=woocommerce`);
+      expect(res.headers.get("location")).toBe(`${APP}/connections?connected=woocommerce`);
     });
 
     it("sends the person back with an error code, and never with a value of the store", async () => {
       // No cookie: nothing is live, and the flow the store named is burnt.
       const gone = await stateOf(await start(HOST_A));
       const none = await app.request(`/v1/connectors/woocommerce/return?success=1&user_id=${gone}`);
-      expect(none.headers.get("location")).toBe(`${APP}/connectors?error=oauth_failed`);
+      expect(none.headers.get("location")).toBe(`${APP}/connections?error=oauth_failed`);
       expect((await callback(cbBody(gone))).status).toBe(400);
       // The person pressed Deny.
       const state = await stateOf(await start(HOST_A));
       expect((await callback(cbBody(state))).status).toBe(200);
       const denied = await back(state, "success=0");
-      expect(denied.headers.get("location")).toBe(`${APP}/connectors?error=oauth_denied`);
+      expect(denied.headers.get("location")).toBe(`${APP}/connections?error=oauth_denied`);
       // A key that can write.
       const s2 = await stateOf(await start(HOST_A));
       expect((await callback(cbBody(s2))).status).toBe(200);
       stores.of(HOST_A).replies.set(PROBE, { status: 404, body: "{}" });
       const writes = await back(s2);
-      expect(writes.headers.get("location")).toBe(`${APP}/connectors?error=key_can_write`);
+      expect(writes.headers.get("location")).toBe(`${APP}/connections?error=key_can_write`);
       // A key the store does not accept.
       stores.of(HOST_A).readOnly();
       const s3 = await stateOf(await start(HOST_A));
       expect((await callback(cbBody(s3))).status).toBe(200);
       stores.of(HOST_A).replies.set(PRODUCTS, { status: 401, body: "{}" });
       expect((await back(s3)).headers.get("location")).toBe(
-        `${APP}/connectors?error=key_check_failed`,
+        `${APP}/connections?error=key_check_failed`,
       );
       expect(db.accounts).toEqual([]);
       for (const l of [...logged, denied.headers.get("location") ?? ""]) {
@@ -377,15 +377,15 @@ describe("WooCommerce connect routes", () => {
       expect((await callback(cbBody(b))).status).toBe(200);
       stores.clearSeen();
       expect((await back(a, "success=1", b)).headers.get("location")).toBe(
-        `${APP}/connectors?error=oauth_failed`,
+        `${APP}/connections?error=oauth_failed`,
       );
       expect(sent(HOST_A)).toEqual([]);
       expect(sent(HOST_B)).toEqual([]);
       expect(db.accounts).toEqual([]);
       // The flow the wrong cookie named is burnt; the other browser still connects its own org's store.
-      expect((await back(a)).headers.get("location")).toBe(`${APP}/connectors?error=oauth_failed`);
+      expect((await back(a)).headers.get("location")).toBe(`${APP}/connections?error=oauth_failed`);
       expect((await back(b)).headers.get("location")).toBe(
-        `${APP}/connectors?connected=woocommerce`,
+        `${APP}/connections?connected=woocommerce`,
       );
       expect(db.accounts.map((x) => [x.orgId, x.host])).toEqual([[ORG_B, HOST_B]]);
     });

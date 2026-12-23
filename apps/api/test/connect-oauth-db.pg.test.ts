@@ -218,18 +218,18 @@ describePg("connect routes on the real flow store (ADR-011 §2.5, migrations 008
     const [a, b] = await pair();
     const na = await begun(a, "notion");
     expect(await callback("notion", query("notion", na.state), na.cookie)).toBe(
-      "/connectors?connected=notion",
+      "/connections?connected=notion",
     );
     grant = { access_token: SHOP_TOKEN };
     scopes = SHOP_READ;
     const sa = await begun(a, "shopify");
     const sb = await begun(b, "shopify");
     expect(await callback("shopify", query("shopify", sb.state, b.shop), sb.cookie)).toBe(
-      "/connectors?connected=shopify",
+      "/connections?connected=shopify",
     );
     scopes = { status: 200, body: { access_scopes: [{ handle: "read_orders" }] } };
     expect(await callback("shopify", query("shopify", sa.state, a.shop), sa.cookie)).toBe(
-      "/connectors?connected=shopify",
+      "/connections?connected=shopify",
     );
     expect(fetched).toContain(`POST https://${a.shop}/admin/oauth/access_token`);
     expect(fetched).toContain(`POST https://${b.shop}/admin/oauth/access_token`);
@@ -274,7 +274,7 @@ describePg("connect routes on the real flow store (ADR-011 §2.5, migrations 008
     const [a, b] = await pair();
     const fa = await begun(a, "notion");
     expect(await callback("notion", query("notion", fa.state), fa.cookie)).toBe(
-      "/connectors?connected=notion",
+      "/connections?connected=notion",
     );
     expect(await store.hasLiveAccount(a.t.org, "notion")).toBe(true);
     expect(await store.hasLiveAccount(a.t.org, "shopify")).toBe(false);
@@ -288,7 +288,7 @@ describePg("connect routes on the real flow store (ADR-011 §2.5, migrations 008
     // Revoked, it can be connected again.
     const again = await begun(a, "notion");
     expect(await callback("notion", query("notion", again.state), again.cookie)).toBe(
-      "/connectors?connected=notion",
+      "/connections?connected=notion",
     );
   });
 
@@ -320,19 +320,19 @@ describePg("connect routes on the real flow store (ADR-011 §2.5, migrations 008
     const sa = await begun(a, "shopify");
     fetched = [];
     expect(await callback("shopify", query("shopify", sa.state, b.shop), sa.cookie)).toBe(
-      "/connectors?error=oauth_failed",
+      "/connections?error=oauth_failed",
     );
     expect(fetched).toEqual([]);
     expect(await store.find(sha(sa.state), "shopify")).toEqual({ orgId: a.t.org, host: a.shop });
     // Completed in its own browser, A's flows land in A, never in B.
     grant = { access_token: SHOP_TOKEN };
     expect(await callback("shopify", query("shopify", sa.state, a.shop), sa.cookie)).toBe(
-      "/connectors?connected=shopify",
+      "/connections?connected=shopify",
     );
     scopes = NOTION_OK;
     grant = { access_token: TOKEN };
     expect(await callback("notion", query("notion", fa.state), fa.cookie)).toBe(
-      "/connectors?connected=notion",
+      "/connections?connected=notion",
     );
     expect(await accounts(a.t)).toMatchObject([
       { provider: "notion", host: null },
@@ -347,14 +347,14 @@ describePg("connect routes on the real flow store (ADR-011 §2.5, migrations 008
     const fb = await begun(b, "notion");
     // B's browser (B's own binding cookie) with A's state; a browser with no cookie at all.
     expect(await callback("notion", query("notion", fa.state), fb.cookie)).toBe(
-      "/connectors?error=oauth_failed",
+      "/connections?error=oauth_failed",
     );
     expect(await callback("notion", query("notion", fa.state))).toBe(
-      "/connectors?error=oauth_failed",
+      "/connections?error=oauth_failed",
     );
     // A's cookie with B's state: the same.
     expect(await callback("notion", query("notion", fb.state), fa.cookie)).toBe(
-      "/connectors?error=oauth_failed",
+      "/connections?error=oauth_failed",
     );
     expect(fetched).toEqual([]);
     expect(await accounts(a.t)).toEqual([]);
@@ -369,7 +369,7 @@ describePg("connect routes on the real flow store (ADR-011 §2.5, migrations 008
     const [a, b] = await pair();
     const fa = await begun(a, "notion");
     const q = query("notion", fa.state);
-    expect(await callback("notion", q, fa.cookie)).toBe("/connectors?connected=notion");
+    expect(await callback("notion", q, fa.cookie)).toBe("/connections?connected=notion");
     const before = await queryRows<{ id: string; ciphertext: Uint8Array }>(
       pgx.admin,
       sql`select a.id, s.ciphertext from connector_accounts a
@@ -378,7 +378,7 @@ describePg("connect routes on the real flow store (ADR-011 §2.5, migrations 008
     expect(before.length).toBe(1);
     fetched = [];
     grant = { access_token: "ntn_REPLAYEDtoken0123456789" };
-    expect(await callback("notion", q, fa.cookie)).toBe("/connectors?error=oauth_failed");
+    expect(await callback("notion", q, fa.cookie)).toBe("/connections?error=oauth_failed");
     expect(fetched).toEqual([]);
     const after = await queryRows<{ id: string; ciphertext: Uint8Array }>(
       pgx.admin,
@@ -395,11 +395,11 @@ describePg("connect routes on the real flow store (ADR-011 §2.5, migrations 008
     const first = await begun(a, "notion");
     const second = await begun(a, "notion");
     expect(await callback("notion", query("notion", first.state), first.cookie)).toBe(
-      "/connectors?connected=notion",
+      "/connections?connected=notion",
     );
     grant = { access_token: "ntn_SECONDtoken0123456789" };
     expect(await callback("notion", query("notion", second.state), second.cookie)).toBe(
-      "/connectors?error=connector_exists",
+      "/connections?error=connector_exists",
     );
     expect((await accounts(a.t)).length).toBe(1);
     expect(await opens(a.t, "notion", null)).toBe(TOKEN);
@@ -411,7 +411,7 @@ describePg("connect routes on the real flow store (ADR-011 §2.5, migrations 008
     expect(((await again.json()) as { code: string }).code).toBe("connector_exists");
     const fb = await begun(b, "notion");
     expect(await callback("notion", query("notion", fb.state), fb.cookie)).toBe(
-      "/connectors?connected=notion",
+      "/connections?connected=notion",
     );
   });
 
@@ -462,10 +462,10 @@ describePg("connect routes on the real flow store (ADR-011 §2.5, migrations 008
       sql`select * from set_account_lock(${b.t.org}::uuid, 'on', 'ops', 'test')`,
     );
     expect(await callback("notion", query("notion", fa.state), fa.cookie)).toBe(
-      "/connectors?error=oauth_failed",
+      "/connections?error=oauth_failed",
     );
     expect(await callback("notion", query("notion", fb.state), fb.cookie)).toBe(
-      "/connectors?error=oauth_failed",
+      "/connections?error=oauth_failed",
     );
     expect(await accounts(a.t)).toEqual([]);
     expect(await accounts(b.t)).toEqual([]);

@@ -50,10 +50,10 @@ function report(month: string, budget: MonthlyReport["budget"] = null): MonthlyR
 
 describe("dashboard UX pass", () => {
   it("the link of the page shown is marked as the current page, and only it", () => {
-    window.history.replaceState(null, "", "/report");
+    window.history.replaceState(null, "", "/reports");
     render(
       <nav>
-        <Link to="/report">Report</Link> <Link to="/budget">Budget</Link>
+        <Link to="/reports">Report</Link> <Link to="/budgets">Budget</Link>
       </nav>,
     );
     expect(screen.getByRole("link", { name: "Report" }).getAttribute("aria-current")).toBe("page");
@@ -121,7 +121,7 @@ describe("dashboard UX pass", () => {
     const api = { getReport: (m?: string) => Promise.resolve(report(m ?? "2026-12")) };
     render(<Report api={api} now={at} />);
     await screen.findByText(/No single budget to show for this month/);
-    expect(screen.getByRole("link", { name: "Budget" }).getAttribute("href")).toBe("/budget");
+    expect(screen.getByRole("link", { name: "Budget" }).getAttribute("href")).toBe("/budgets");
     fireEvent.change(screen.getByLabelText("Month (UTC)"), { target: { value: "2026-11" } });
     await screen.findByText("2026-11, counted at 2026-11-28T12:00:00Z.");
     expect(screen.queryByText(/No single budget/)).toBeNull();
@@ -147,14 +147,14 @@ describe("dashboard UX pass", () => {
   });
 
   it("only the navigation link of the page is marked current, not the name of the app", () => {
-    window.history.replaceState(null, "", "/");
+    window.history.replaceState(null, "", "/approvals");
     render(
       <header>
-        <Link to="/" current={false}>
+        <Link to="/approvals" current={false}>
           Levyrail
         </Link>
         <nav>
-          <Link to="/">Approvals</Link>
+          <Link to="/approvals">Approvals</Link>
         </nav>
       </header>,
     );
