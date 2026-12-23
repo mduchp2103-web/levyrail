@@ -1,5 +1,5 @@
 /**
- * The inputs of the seven agent tools, stated once as data (ADR-024 §2.2): the MCP server
+ * The inputs of the nine agent tools, stated once as data (ADR-024 §2.2): the MCP server
  * (`@levyrail/mcp-server`, zod 4) and the AgentKit action provider (`@levyrail/agentkit`, zod 3)
  * each build their schemas from this module, so the two cannot drift. No zod here: a builder per
  * zod major turns each spec into a schema with the `z` it is given, and a test checks that both
@@ -83,7 +83,7 @@ const costCheck: ToolInputCheck = (c) => {
 // eslint-disable-next-line no-control-regex -- refusing control characters is the point
 const ONE_LINE = /^[^\x00-\x1F\x7F\u2028\u2029]+$/;
 
-/** The seven tools' inputs, by tool name, each an object that refuses fields it does not name. */
+/** The nine tools' inputs, by tool name, each an object that refuses fields it does not name. */
 export const TOOL_INPUTS = {
   propose_action: {
     type: "object",
@@ -213,6 +213,55 @@ export const TOOL_INPUTS = {
         optional: true,
         description:
           "Give it only to repeat a call whose outcome was unknown, with the key that error reported.",
+      },
+    },
+  },
+  verify: {
+    type: "object",
+    fields: {
+      type: {
+        type: "string",
+        pattern: /^[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}$/,
+        description: "The action type of the write you made, e.g. notion.create_page.",
+      },
+      expected: {
+        type: "payload",
+        description: "What the write should have left at the source, as the type defines it.",
+      },
+      object_id: {
+        type: "string",
+        pattern: /^[\x21-\x7E]{1,255}$/,
+        optional: true,
+        description: "The id of the object your write tool returned, when it returned one.",
+      },
+      since: {
+        type: "string",
+        pattern: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+        description:
+          "The time just before you made the write: RFC 3339 UTC with three fraction digits, at most 7 days back.",
+      },
+      account: {
+        type: "string",
+        pattern: UUID,
+        optional: true,
+        description: "The connector account to read with, when the organisation has more than one.",
+      },
+      idempotency_key: {
+        type: "string",
+        pattern: /^[\x20-\x7E]{1,255}$/,
+        optional: true,
+        description:
+          "Give it only to repeat a call whose outcome was unknown, with the key that error reported.",
+      },
+    },
+  },
+  get_verification: {
+    type: "object",
+    fields: {
+      verification_id: {
+        type: "string",
+        pattern: UUID,
+        description: "The verification id verify returned.",
       },
     },
   },

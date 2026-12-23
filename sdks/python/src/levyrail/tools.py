@@ -1,9 +1,10 @@
-"""Function-calling tools for an agent: the seven tools of the MCP server, for any model that calls
+"""Function-calling tools for an agent: the nine tools of the MCP server, for any model that calls
 functions (docs/integrations/function-calling.md).
 
 ``propose_action``, ``check_budget``, ``get_receipt``, ``get_action``, ``list_actions``,
-``report_result`` and ``undo_action`` are the same tools, with the same input schemas and the same
-answers, as ``packages/mcp-server`` (docs/integrations/mcp-server.md).
+``report_result``, ``undo_action``, ``verify`` and ``get_verification`` are the same tools, with
+the same input schemas and the same answers, as ``packages/mcp-server``
+(docs/integrations/mcp-server.md).
 ``definitions()`` gives them as JSON Schema; ``anthropic_tools()``, ``openai_tools()`` and
 ``openai_responses_tools()`` wrap them in each API's shape; ``run_tool`` runs one call the model
 made.
@@ -30,6 +31,7 @@ from urllib.parse import quote
 from levyrail._client import Client
 from levyrail._transport import _dumps
 from levyrail.errors import LevyrailError, LevyrailNetworkError
+from levyrail.verify_after._text import phrase as _phrase
 
 __all__ = [
     "ToolResult",
@@ -253,6 +255,92 @@ def _decision_note(reply: object, undo: bool = False) -> str:
     return f"A proposal is not permission. {note or _NO_DECISION}"
 
 
+_TYPE = re.compile(r"[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}")
+_VID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+
+
+def _safe(pattern: re.Pattern[str], value: object) -> str | None:
+    return value if isinstance(value, str) and pattern.fullmatch(value) else None
+
+
+def verification_line(reply: object, asked_type: str) -> str:
+    """The fixed line of agent-discovery 3.1, as the MCP server writes it: the type, the verdict,
+    the id and a phrase from ADR-033 2.5's table, never content. Every line but VERIFIED says "not
+    confirmed" and never invites the write again (rule 5)."""
+    r = reply if isinstance(reply, dict) else {}
+    type_ = _safe(_TYPE, r.get("type")) or asked_type
+    vid = _safe(_VID, r.get("verification_id"))
+    verdict = r.get("verdict")
+    if r.get("state") == "reading" and vid is not None:
+        return (
+            f"[levyrail] Still reading {type_} (verification {vid}). Not confirmed yet: call "
+            f"get_verification {vid} later. Do not repeat the write."
+        )
+    if verdict == "VERIFIED" and vid is not None:
+        return (
+            f"[levyrail] VERIFIED {type_} (verification {vid}). The signed receipt follows: "
+            f"get_verification {vid}."
+        )
+    code = _safe(_CODE, r.get("code"))
+    failed = _safe(_CODE, r.get("failed"))
+    if verdict == "MISMATCH":
+        return (
+            f"[levyrail] MISMATCH {type_}: {_phrase(failed or code)}. Not confirmed. Correct it "
+            "with an update, or report it as not done."
+        )
+    if verdict in ("NOT_FOUND", "PENDING", "UNVERIFIABLE"):
+        return (
+            f"[levyrail] {verdict} {type_}: {_phrase(code)}. Not confirmed. Do not repeat the "
+            "write; report it as not confirmed."
+        )
+    return (
+        f"[levyrail] No verdict for {type_}. Not confirmed. Do not repeat the write; report it "
+        "as not confirmed."
+    )
+
+
+def _verify_failure_line(e: Exception, key: str) -> str:
+    if isinstance(e, LevyrailNetworkError) or (isinstance(e, LevyrailError) and e.outcome_unknown):
+        return (
+            f"[levyrail] Could not reach Levyrail (idempotency key {key}). Not confirmed. Retry "
+            "verify with the same idempotency key; do not repeat the write."
+        )
+    if isinstance(e, LevyrailError):
+        code = _safe(_CODE, e.code) or "error"
+        if e.status == 403:
+            return f"[levyrail] This key may not verify: {code}. Not confirmed."
+        if e.status == 422:
+            return f"[levyrail] Levyrail cannot verify this: {code}. Not confirmed."
+        if e.status == 429:
+            return "[levyrail] Verification limit reached. Not confirmed."
+        return f"[levyrail] Levyrail cannot verify this: {e.status} {code}. Not confirmed."
+    return "[levyrail] Levyrail cannot verify this: no answer. Not confirmed."
+
+
+def _verify(client: Client, args: dict[str, Any]) -> ToolResult:
+    # one key per call, made here so an unknown outcome can name it
+    key: str = args.get("idempotency_key") or str(uuid.uuid4())
+    # tier, wait and the source are the server's, never the model's (agent-discovery 3.1)
+    body: dict[str, Any] = {
+        "type": args["type"],
+        "expected": args["expected"],
+        "since": args["since"],
+        "tier": "lite",
+        "wait": "sync",
+        "external": {"source": "mcp"},
+    }
+    if "object_id" in args:
+        body["object"] = {"id": args["object_id"]}
+    if "account" in args:
+        body["account"] = args["account"]
+    try:
+        reply: Any = client.verify(body, idempotency_key=key)  # type: ignore[arg-type]
+    except Exception as e:
+        return ToolResult(_verify_failure_line(e, key) + "\n" + _dumps(_failure(e, key)), True)
+    return ToolResult(verification_line(reply, args["type"]) + "\n" + _dumps(reply), False)
+
+
 def run_tool(
     client: Client,
     name: str,
@@ -357,9 +445,10 @@ def _run(client: Client, name: str, arguments: dict[str, Any] | str | None) -> T
     _check(tool["input_schema"], args, "$", errors)
     # the one rule `tools.json` cannot say, as the MCP server has it: an own `__proto__` key is no
     # payload field (a JavaScript object would drop it without a word)
-    payload = args.get("payload") if isinstance(args, dict) else None
-    if isinstance(payload, dict) and "__proto__" in payload:
-        errors.append({"path": "$.payload.__proto__", "message": "is not a payload field"})
+    for field in ("payload", "expected"):
+        payload = args.get(field) if isinstance(args, dict) else None
+        if isinstance(payload, dict) and "__proto__" in payload:
+            errors.append({"path": f"$.{field}.__proto__", "message": "is not a payload field"})
     if name == "report_result" and not errors:
         _check_cost(cast("dict[str, Any]", args).get("cost"), errors)
     if errors:
@@ -367,6 +456,14 @@ def _run(client: Client, name: str, arguments: dict[str, Any] | str | None) -> T
     args = cast("dict[str, Any]", args)  # the schema said it is an object
     if name == "report_result":
         return _report(client, args)
+    if name == "verify":
+        return _verify(client, args)
+    if name == "get_verification":
+        try:
+            got: Any = client.get_verification(args["verification_id"])
+        except Exception as e:
+            return ToolResult(_dumps(_failure(e, None)), True)
+        return ToolResult(verification_line(got, "the write") + "\n" + _dumps(got), False)
 
     key: str | None = None
     try:
