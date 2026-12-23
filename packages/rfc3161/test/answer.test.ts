@@ -329,3 +329,275 @@ describe("the order of the checks", () => {
     ).toBe("policy_mismatch");
   });
 });
+
+// ---- the findings of the independent review of 95603d23 -------------------------------------
+
+/** The granted answer, read as ASN.1, changed by `edit` (a plain tree edit), and written again. */
+function edit(change: (outer: asn1js.Sequence) => void): Uint8Array {
+  const outer = sequence(asn1js.fromBER(GRANTED.slice().buffer).result);
+  change(outer);
+  return new Uint8Array(outer.toBER(false));
+}
+
+/** Walks `path` (member indexes) from a block: the block found there. */
+function node(from: asn1js.BaseBlock, ...path: number[]): asn1js.BaseBlock {
+  let block = from;
+  for (const index of path) {
+    const next = block instanceof asn1js.Constructed ? block.valueBlock.value[index] : undefined;
+    if (next === undefined) throw new Error(`no member ${index}`);
+    block = next;
+  }
+  return block;
+}
+
+/** The block at `path`, which must have members. */
+function container(from: asn1js.BaseBlock, ...path: number[]): asn1js.Constructed {
+  const block = node(from, ...path);
+  if (!(block instanceof asn1js.Constructed)) throw new Error("not a constructed block");
+  return block;
+}
+
+/** The OCTET STRING with the TSTInfo, in the granted answer. */
+function octets(from: asn1js.BaseBlock): asn1js.OctetString {
+  const block = node(from, ...E_CONTENT);
+  if (!(block instanceof asn1js.OctetString)) throw new Error("not an OCTET STRING");
+  return block;
+}
+
+function sequence(block: asn1js.BaseBlock): asn1js.Sequence {
+  if (!(block instanceof asn1js.Sequence)) throw new Error("not a SEQUENCE");
+  return block;
+}
+
+/** The SignedData's encapsulated TSTInfo OCTET STRING of the granted answer: path inside `edit`. */
+const E_CONTENT = [1, 1, 0, 2, 1, 0]; // token, [0], SignedData, encapContentInfo, [0], OCTET STRING
+
+function replaceTst(outer: asn1js.Sequence, change: (tst: asn1js.Sequence) => void): void {
+  const tst = sequence(asn1js.fromBER(octets(outer).valueBlock.valueHexView.slice().buffer).result);
+  change(tst);
+  const parent = container(outer, ...E_CONTENT.slice(0, -1));
+  parent.valueBlock.value[0] = new asn1js.OctetString({ valueHex: tst.toBER(false) });
+}
+
+describe("a Node Buffer is read like any other bytes (review 1)", () => {
+  it("a pooled Buffer, whose .buffer is the whole shared pool, passes", () => {
+    // a pool holds a few of these: take until one lies in the middle of the shared pool
+    let pooled = Buffer.allocUnsafe(GRANTED.length);
+    while (pooled.byteOffset === 0) pooled = Buffer.allocUnsafe(GRANTED.length);
+    pooled.set(GRANTED);
+    expect(pooled.byteOffset).toBeGreaterThan(0); // really a view into the middle of a pool
+    expect(reason(pooled)).toBe("ok");
+    expect(reason(Buffer.concat([Buffer.from(GRANTED)]))).toBe("ok");
+    expect(reason(readFileSync(join(dir, "granted.tsr")))).toBe("ok");
+  });
+
+  it("a root that is not 32 bytes is the caller's error, not an answer's", () => {
+    expect(() => checkAnswerStructure(GRANTED, { ...GOOD, root: new Uint8Array(31) })).toThrow(
+      RangeError,
+    );
+  });
+});
+
+describe("6. genTime is read from its own text (review 2)", () => {
+  const withGenTime = (text: string): Uint8Array =>
+    edit((outer) => {
+      replaceTst(outer, (tst) => {
+        const crafted = Uint8Array.from([0x18, text.length, ...Buffer.from(text, "latin1")]);
+        tst.valueBlock.value[4] = asn1js.fromBER(crafted.buffer).result;
+      });
+    });
+  const stamp = GEN.toISOString().replace(/[-:]|\.000/g, ""); // 20261223T231535Z -> without T below
+  const base = stamp.replace("T", "").replace("Z", "");
+
+  it("the same text with a fraction passes and keeps the milliseconds", () => {
+    const result = checkAnswerStructure(withGenTime(`${base}.250Z`), GOOD);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.answer.genTime.getTime()).toBe(GEN.getTime() + 250);
+  });
+
+  it.each([
+    ["an exponent that makes an invalid date", `${base}.1e999Z`],
+    ["an exponent that shifts the time", `${base}.2e3Z`],
+    ["no Z: a local time", base],
+    ["a month 13", `${base.slice(0, 4)}13${base.slice(6)}Z`],
+    ["the 30th of February", `${base.slice(0, 4)}0230${base.slice(8)}Z`],
+    ["hour 24", `${base.slice(0, 8)}24${base.slice(10)}Z`],
+    ["second 60 (leap second)", `${base.slice(0, 12)}60Z`],
+    ["second 95", `${base.slice(0, 12)}95Z`],
+    ["a fraction with no digits", `${base}.Z`],
+    ["a year before 1970", `1969${base.slice(4)}Z`],
+  ])("%s is malformed_token", (_name, text) => {
+    expect(reason(withGenTime(text))).toBe("malformed_token");
+  });
+
+  it("a clock or a built_at that is not a date never passes", () => {
+    expect(reason(GRANTED, { now: new Date(Number.NaN) })).toBe("time_out_of_range");
+    expect(reason(GRANTED, { builtAt: new Date(Number.NaN) })).toBe("time_out_of_range");
+  });
+});
+
+describe("2. the token is a SignedData and nothing more (review 3 and should-fix)", () => {
+  it("a ContentInfo of another type (id-data, enveloped) is malformed_token", () => {
+    for (const oid of ["1.2.840.113549.1.7.1", "1.2.840.113549.1.7.3"]) {
+      const answer = edit((outer) => {
+        container(outer, 1).valueBlock.value[0] = new asn1js.ObjectIdentifier({ value: oid });
+      });
+      expect(reason(answer)).toBe("malformed_token");
+    }
+  });
+
+  it("an extra member of the answer, of the ContentInfo or of its [0] is malformed_token", () => {
+    for (const path of [[], [1], [1, 1]]) {
+      const answer = edit((outer) => {
+        container(outer, ...path).valueBlock.value.push(new asn1js.Null());
+      });
+      expect(reason(answer)).toBe("malformed_token");
+    }
+  });
+
+  it("bytes after the TSTInfo, or a second TSTInfo, inside the content are malformed_token", () => {
+    for (const extra of [Uint8Array.from([0]), Uint8Array.from([0x30, 0x00])]) {
+      const answer = edit((outer) => {
+        const own = new Uint8Array(octets(outer).valueBlock.valueHexView);
+        container(outer, ...E_CONTENT.slice(0, -1)).valueBlock.value[0] = new asn1js.OctetString({
+          valueHex: Uint8Array.from([...own, ...extra]).buffer,
+        });
+      });
+      expect(reason(answer)).toBe("malformed_token");
+    }
+  });
+
+  it("a constructed content (pieces the signature would not see) is malformed_token", () => {
+    const answer = edit((outer) => {
+      const own = new Uint8Array(octets(outer).valueBlock.valueHexView);
+      container(outer, ...E_CONTENT.slice(0, -1)).valueBlock.value[0] = new asn1js.OctetString({
+        isConstructed: true,
+        value: [new asn1js.OctetString({ valueHex: own.slice().buffer })],
+      });
+    });
+    expect(reason(answer)).toBe("malformed_token");
+  });
+
+  it("a TSTInfo of version 2 is malformed_token", () => {
+    const answer = edit((outer) => {
+      replaceTst(outer, (tst) => {
+        tst.valueBlock.value[0] = new asn1js.Integer({ value: 2 });
+      });
+    });
+    expect(reason(answer)).toBe("malformed_token");
+  });
+
+  it("the token is the bytes the authority sent, also with a non-minimal length", () => {
+    const outer = sequence(asn1js.fromBER(GRANTED.slice().buffer).result);
+    const status = new Uint8Array(node(outer, 0).valueBeforeDecodeView);
+    const token = new Uint8Array(node(outer, 1).valueBeforeDecodeView);
+    // 30 82 hh ll body  ->  30 83 00 hh ll body: the same length in a longer form (BER)
+    const sloppy = Uint8Array.from([
+      0x30,
+      0x83,
+      0x00,
+      token[2] ?? 0,
+      token[3] ?? 0,
+      ...token.subarray(4),
+    ]);
+    const inner = status.length + sloppy.length;
+    const answer = Uint8Array.from([0x30, 0x82, inner >> 8, inner & 0xff, ...status, ...sloppy]);
+    const result = checkAnswerStructure(answer, GOOD);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(Buffer.from(result.answer.token).equals(Buffer.from(sloppy))).toBe(true);
+  });
+
+  it("the token cap is 16 KiB exactly: 16384 bytes pass, 16385 do not", () => {
+    const tokenOf = (pad: number): Uint8Array =>
+      mutate(({ signed }) => {
+        const [signer] = signed.signerInfos;
+        if (signer === undefined) throw new Error("no signer");
+        signer.unsignedAttrs = new pkijs.SignedAndUnsignedAttributes({
+          type: 1,
+          attributes: [
+            new pkijs.Attribute({
+              type: "1.3.6.1.4.1.99999.9",
+              values: [new asn1js.OctetString({ valueHex: new Uint8Array(pad).buffer })],
+            }),
+          ],
+        });
+      });
+    const size = (pad: number): number => {
+      const outer = sequence(asn1js.fromBER(tokenOf(pad).slice().buffer).result);
+      return node(outer, 1).valueBeforeDecodeView.byteLength;
+    };
+    let low = 0;
+    let high = 20_000;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (size(mid) < 16_384) low = mid + 1;
+      else high = mid;
+    }
+    expect(size(low)).toBe(16_384);
+    expect(reason(tokenOf(low))).toBe("ok");
+    expect(size(low + 1)).toBe(16_385);
+    expect(reason(tokenOf(low + 1))).toBe("malformed_token");
+  });
+});
+
+describe("1. any status other than 0 and 1 is a refusal with its code (should-fix)", () => {
+  const withStatusInteger = (integer: asn1js.Integer): Uint8Array =>
+    edit((outer) => {
+      container(outer, 0).valueBlock.value[0] = integer;
+    });
+  const int = (hex: string): asn1js.Integer =>
+    new asn1js.Integer({
+      isHexOnly: true,
+      valueHex: Uint8Array.from(Buffer.from(hex, "hex")).buffer,
+    });
+
+  it.each([
+    ["6", "06", 6],
+    ["127", "7f", 127],
+    ["256", "0100", 256],
+    ["-1", "ff", -1],
+    ["the largest 32-bit status", "7fffffff", 2_147_483_647],
+    ["the smallest 32-bit status", "80000000", -2_147_483_648],
+  ])("status %s is tsa_refused with its code", (_name, hex, code) => {
+    expect(checkAnswerStructure(withStatusInteger(int(hex)), GOOD)).toEqual({
+      ok: false,
+      reason: "tsa_refused",
+      status: code,
+    });
+  });
+
+  it("an empty status INTEGER and one beyond 32 bits are malformed_token", () => {
+    expect(reason(withStatusInteger(int("")))).toBe("malformed_token");
+    expect(reason(withStatusInteger(int("0080000000")))).toBe("malformed_token");
+    expect(reason(withStatusInteger(int("ff7fffffff")))).toBe("malformed_token");
+  });
+
+  it("a status that is not an INTEGER is malformed_token", () => {
+    const answer = edit((outer) => {
+      container(outer, 0).valueBlock.value[0] = new asn1js.Null();
+    });
+    expect(reason(answer)).toBe("malformed_token");
+  });
+});
+
+describe("4. the nonce is a non-negative number (should-fix)", () => {
+  const nonceBytes = Uint8Array.from([0x91, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88]);
+  const withNonce = (hex: string): Uint8Array =>
+    mutate(({ tst }) => {
+      tst.nonce = new asn1js.Integer({
+        isHexOnly: true,
+        valueHex: Uint8Array.from(Buffer.from(hex, "hex")).buffer,
+      });
+    });
+
+  it("a padded positive value of the nonce passes, the same bytes as a negative INTEGER do not", () => {
+    expect(reason(withNonce("009122334455667788"), { nonce: nonceBytes })).toBe("ok");
+    expect(reason(withNonce("9122334455667788"), { nonce: nonceBytes })).toBe("nonce_mismatch");
+  });
+
+  it("an empty INTEGER is not 0", () => {
+    const zero = new Uint8Array(8);
+    expect(reason(withNonce("00"), { nonce: zero })).toBe("ok");
+    expect(reason(withNonce(""), { nonce: zero })).not.toBe("ok");
+  });
+});
