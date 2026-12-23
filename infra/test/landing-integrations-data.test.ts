@@ -34,7 +34,7 @@ const clean = (s: string) =>
 
 describe("integrations data", () => {
   it("every label is one of the five, and every Live has evidence of a real run", () => {
-    expect(data.labels).toEqual(["Live", "Beta", "Guide", "Coming soon", "Later"]);
+    expect(data.labels).toEqual(["Live", "Beta", "At launch", "Guide", "Coming soon", "Later"]);
     for (const i of items) {
       expect(data.labels, i.name).toContain(i.label);
       if (i.label === "Live") expect(i.evidence?.trim() ?? "", i.name).not.toBe("");
@@ -44,7 +44,7 @@ describe("integrations data", () => {
   it("anchoring stays Coming soon until it has evidence; Solana is Later", () => {
     const by = (n: string) => items.find((i) => i.name === n);
     for (const n of ["Base", "EU time stamp (eIDAS)"])
-      if (by(n)?.evidence == null) expect(by(n)?.label, n).toBe("Coming soon");
+      if (by(n)?.evidence == null) expect(by(n)?.label, n).toMatch(/^(At launch|Coming soon)$/);
     expect(by("Solana")?.label).toBe("Later");
   });
 
