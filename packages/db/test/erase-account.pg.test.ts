@@ -137,6 +137,7 @@ const KEPT = [
   "usage_records",
   "vat_checks",
   "verification_events",
+  "verification_jobs",
   "verification_mismatches",
   "wallet_spend",
   "wallet_spend_events",
