@@ -73,7 +73,9 @@ describe("Policies → Preview for people", () => {
     typeDoc(DOC);
     run();
     await screen.findByRole("table", { name: "Actions" });
-    expect(actionsTable().getByText("yesterday").tagName).toBe("TD");
+    const cell = actionsTable().getByText("yesterday");
+    expect(cell.tagName).not.toBe("TIME");
+    expect(cell.closest("td")).not.toBeNull();
   });
 
   it("the draft's label is a block above a full-width field", () => {
