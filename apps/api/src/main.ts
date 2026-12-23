@@ -45,6 +45,7 @@ import { slackClientFromEnv, slackInstallOffNotice } from "./routes/slack-instal
 import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
 import { slackOtherSecretsOf, slackSigningSecretOf } from "./routes/slack-webhook.js";
 import { StartupError, checkApiStartup } from "./startup.js";
+import { VerifyHashKeyError, verifyHashKeyFromEnv } from "./verification-ports.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -196,7 +197,9 @@ export function startupDiagnostic(e: unknown): string {
     e instanceof RoleGuardError ||
     e instanceof ConnectConfigError ||
     // Its messages name the variable and the rule, never a value (connector-seal.ts; issue #870).
-    e instanceof ConnectorKeyError
+    e instanceof ConnectorKeyError ||
+    // Fixed text naming LEVYRAIL_VERIFY_HASH_KEY and the rule, never a value (verification-ports.ts).
+    e instanceof VerifyHashKeyError
   )
     return `${e.name}: ${e.message}`;
   return "api stopped: unexpected error (details withheld)";
@@ -378,6 +381,9 @@ async function startApi(
   const auth = loadAuthConfig(env, runtimeEnv, config.databaseUrl);
   // The Slack webhook (F2 spec §6): its signing secret, never equal to another key.
   const slackSigningSecret = slackSigningSecretOf(env, slackOtherSecretsOf(env));
+  // ADR-032 §3.5: a set but unusable key refuses start-up here, before anything is opened; unset,
+  // nothing hashes `expected` and the verify-only route (a later PR) answers 503.
+  const verifyHashKey = verifyHashKeyFromEnv(env);
   // The connect buttons (ADR-011 §2.5, §2.7): checked before anything is opened, as sign-in's.
   const connectClients = connectClientsFromEnv(env);
   // The WooCommerce connect (spec §5): off until the live-store run is recorded; checked here too.
@@ -481,6 +487,7 @@ async function startApi(
   const app = createApp({
     db,
     apiKey: apiKeyOptions(runtimeEnv, config.apiKeyPepper),
+    runtimeEnv,
     costCurrency: config.costCurrency,
     timeoutMs: config.requestTimeoutMs,
     killSwitchWaitMs: config.killSwitchWaitMs,
@@ -489,6 +496,7 @@ async function startApi(
     ...(config.receiptIssuer === null ? {} : { receiptIssuer: config.receiptIssuer }),
     ...(anchorAddresses === undefined ? {} : { anchorAddresses }),
     logger,
+    ...(verifyHashKey === undefined ? {} : { verifyHashKey }),
     rateLimit: {
       ipHashKey: auth.ipHashKey,
       trustedProxyHops: auth.trustedProxyHops,
