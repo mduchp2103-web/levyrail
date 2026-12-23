@@ -2553,7 +2553,7 @@ export interface components {
             /** @constant */
             kind: "agent";
             agent_name: string;
-            scopes: ("actions:write" | "actions:read" | "receipts:read")[];
+            scopes: ("actions:write" | "actions:read" | "receipts:read" | "verifications:write")[];
             sandbox: boolean;
             key: string;
         } | {
@@ -2570,7 +2570,7 @@ export interface components {
                 id: string;
                 display_name: string | null;
             };
-            scopes: ("actions:read" | "receipts:read" | "approvals:decide" | "policies:write" | "kill_switch:write")[];
+            scopes: ("actions:read" | "receipts:read" | "approvals:decide" | "policies:write" | "kill_switch:write" | "verifications:write")[];
             key: string;
         };
         ConnectorAccount: {
@@ -2763,7 +2763,7 @@ export interface components {
             /** @constant */
             kind: "agent";
             agent_name: string;
-            scopes: ("actions:write" | "actions:read" | "receipts:read")[];
+            scopes: ("actions:write" | "actions:read" | "receipts:read" | "verifications:write")[];
             sandbox: boolean;
         } | {
             /** Format: uuid */
@@ -2779,7 +2779,7 @@ export interface components {
                 id: string;
                 display_name: string | null;
             };
-            scopes: ("actions:read" | "receipts:read" | "approvals:decide" | "policies:write" | "kill_switch:write")[];
+            scopes: ("actions:read" | "receipts:read" | "approvals:decide" | "policies:write" | "kill_switch:write" | "verifications:write")[];
         };
         MoneyAmountV1: {
             /** @constant */

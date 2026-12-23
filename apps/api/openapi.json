@@ -22166,7 +22166,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "enum": ["actions:write", "actions:read", "receipts:read"]
+                  "enum": ["actions:write", "actions:read", "receipts:read", "verifications:write"]
                 }
               },
               "sandbox": {
@@ -22236,7 +22236,8 @@
                     "receipts:read",
                     "approvals:decide",
                     "policies:write",
-                    "kill_switch:write"
+                    "kill_switch:write",
+                    "verifications:write"
                   ]
                 }
               },
@@ -23083,7 +23084,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "enum": ["actions:write", "actions:read", "receipts:read"]
+                  "enum": ["actions:write", "actions:read", "receipts:read", "verifications:write"]
                 }
               },
               "sandbox": {
@@ -23157,7 +23158,8 @@
                     "receipts:read",
                     "approvals:decide",
                     "policies:write",
-                    "kill_switch:write"
+                    "kill_switch:write",
+                    "verifications:write"
                   ]
                 }
               }

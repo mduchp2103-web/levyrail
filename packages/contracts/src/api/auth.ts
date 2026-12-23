@@ -94,9 +94,18 @@ const HUMAN_SCOPES = [
   "policies:write",
   "kill_switch:write",
 ] as const;
+/**
+ * ADR-032 §3.2 (ADR-005 §2.9 amended): keys of both kinds gain `verifications:write`. A key keeps
+ * the scopes it was created with, so a key made before the change lists the older set: either set
+ * is exact, never a mix of their parts.
+ */
+const VERIFY_SCOPE = "verifications:write" as const;
 /** The same scopes, each once, in any order. */
 const scopesAre = (expected: readonly string[], scopes: readonly string[]): boolean =>
   scopes.length === expected.length && expected.every((s) => scopes.includes(s));
+/** The kind's set as created before ADR-032, or that set with `verifications:write`. */
+const scopesOfKind = (base: readonly string[], scopes: readonly string[]): boolean =>
+  scopesAre(base, scopes) || scopesAre([...base, VERIFY_SCOPE], scopes);
 
 /** `lr_live_` in production, `lr_test_` elsewhere, then 8 public characters. */
 const KeyPrefix = z.string().regex(/^lr_(live|test)_[0-9a-z]{8}$/);
@@ -111,7 +120,7 @@ const agentShape = {
   ...KeyCommon,
   kind: z.literal("agent"),
   agent_name: z.string(),
-  scopes: z.array(z.enum(AGENT_SCOPES)),
+  scopes: z.array(z.enum([...AGENT_SCOPES, VERIFY_SCOPE])),
   /** A sandbox key (ADR-014 §2.1): its actions are trial actions on a sandbox budget. Fixed at creation. */
   sandbox: z.boolean(),
 };
@@ -119,10 +128,10 @@ const humanShape = {
   ...KeyCommon,
   kind: z.literal("human"),
   user: z.object({ id: Uuid, display_name: z.string().nullable() }).strict(),
-  scopes: z.array(z.enum(HUMAN_SCOPES)),
+  scopes: z.array(z.enum([...HUMAN_SCOPES, VERIFY_SCOPE])),
 };
-const agentScopes = (k: { scopes: readonly string[] }) => scopesAre(AGENT_SCOPES, k.scopes);
-const humanScopes = (k: { scopes: readonly string[] }) => scopesAre(HUMAN_SCOPES, k.scopes);
+const agentScopes = (k: { scopes: readonly string[] }) => scopesOfKind(AGENT_SCOPES, k.scopes);
+const humanScopes = (k: { scopes: readonly string[] }) => scopesOfKind(HUMAN_SCOPES, k.scopes);
 const agentScopesIssue = {
   message: "an agent key has exactly the agent scopes",
   path: ["scopes"],
