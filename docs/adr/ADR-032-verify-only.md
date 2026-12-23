@@ -213,7 +213,7 @@ The result then comes by webhook (`verify_only.completed`, §3.5) and from
 | `202`  | A new verification whose read has not ended: `state: "reading"`, no verdict yet                                                                                                            |
 | `200`  | A replay of the same key and body. It answers the record's **current** state, as `GET` does, so a replay after a `202` gives the verdict once there is one. This amends api-spec §1.6 here |
 | `400`  | `idempotency_key_missing`, `validation_failed`                                                                                                                                             |
-| `403`  | `insufficient_role` (a role below `approver`), `forbidden_scope` (a key without `verifications:write`)                                                                                     |
+| `403`  | `insufficient_role` (a role below `approver`), `forbidden_scope` (an agent key without `actions:write`)                                                                                    |
 | `404`  | An unknown or foreign `account`                                                                                                                                                            |
 | `409`  | `idempotency_key_mismatch`                                                                                                                                                                 |
 | `422`  | `type_not_verifiable`, `object_required`, `object_mismatch`, `object_not_accepted`, `invalid_since`, `account_mismatch`, `sandbox_not_verifiable`, and the adapter's `invalid_payload`     |

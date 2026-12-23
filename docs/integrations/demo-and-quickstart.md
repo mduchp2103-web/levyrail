@@ -159,14 +159,14 @@ until then (§5).
 
 ### 3.2 Troubleshooting (on the page)
 
-| What the reader sees                      | Why, and what to do                                                                                                          |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `NOT_FOUND`                               | The parent page is not shared with Levyrail's Notion connection. Share it, then verify the same page again (no second write) |
-| `UNVERIFIABLE`, `object_older_than_token` | The page was made before `since`, for example by hand earlier. Make the page in the same run as `verify`                     |
-| `UNVERIFIABLE`, `same_second_as_token`    | The page was made in the same second as `since`. Verify the same page again with a `since` a few seconds earlier             |
-| `403 forbidden_scope`                     | The key is not an agent key with `actions:write`, nor a person's key. Use an agent key                                       |
-| `UNVERIFIABLE`, `credential_can_write`    | Levyrail's Notion connection can write. Reconnect it with read-only access                                                   |
-| No verdict yet (`202`, "still reading")   | Read it again with the verification's id; nothing is wrong yet                                                               |
+| What the reader sees                      | Why, and what to do                                                                                                                            |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NOT_FOUND`                               | The parent page is not shared with Levyrail's Notion connection. Share it, then verify the same page again (no second write)                   |
+| `UNVERIFIABLE`, `object_older_than_token` | The page was made before `since`, for example by hand earlier. Make the page in the same run as `verify`                                       |
+| `UNVERIFIABLE`, `same_second_as_token`    | The page was made in the same second as `since`. Verify the same page again with a `since` a few seconds earlier                               |
+| `403 forbidden_scope`                     | The key is neither an agent key (`actions:write`) nor a person's key. Use an agent key; a person below `approver` gets `403 insufficient_role` |
+| `UNVERIFIABLE`, `credential_can_write`    | Levyrail's Notion connection can write. Reconnect it with read-only access                                                                     |
+| No verdict yet (`202`, "still reading")   | Read it again with the verification's id; nothing is wrong yet                                                                                 |
 
 ### 3.3 The one-line MCP install
 
