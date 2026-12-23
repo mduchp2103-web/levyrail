@@ -210,6 +210,11 @@ export const UsageResponse = z
     actions: z
       .object({ limit: Count, used: Count, remaining: Count, resets_at: OutRfc3339 })
       .strict(),
+    /** Verifications created today (ADR-032 §3.8). Absent until `POST /v1/verifications` ships. */
+    verifications: z
+      .object({ limit: Count, used: Count, remaining: Count, resets_at: OutRfc3339 })
+      .strict()
+      .optional(),
   })
   .strict()
   .refine((u) => u.actions.remaining === Math.max(0, u.actions.limit - u.actions.used), {
@@ -219,7 +224,22 @@ export const UsageResponse = z
   .refine((u) => Date.parse(u.actions.resets_at) === nextMidnight(u.day), {
     message: "the count resets at the next UTC midnight",
     path: ["actions", "resets_at"],
-  });
+  })
+  .refine(
+    (u) =>
+      u.verifications === undefined ||
+      u.verifications.remaining === Math.max(0, u.verifications.limit - u.verifications.used),
+    {
+      message: "remaining is what is left of the limit, and never below zero",
+      path: ["verifications", "remaining"],
+    },
+  )
+  .refine(
+    (u) =>
+      u.verifications === undefined ||
+      Date.parse(u.verifications.resets_at) === nextMidnight(u.day),
+    { message: "the count resets at the next UTC midnight", path: ["verifications", "resets_at"] },
+  );
 export type UsageResponse = z.infer<typeof UsageResponse>;
 
 export const PublicationRequest = z.object({ public: z.boolean() }).strict();

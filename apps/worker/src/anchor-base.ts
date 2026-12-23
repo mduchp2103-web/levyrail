@@ -12,6 +12,7 @@ import {
   MAX_ANCHOR_GAS,
   type SignedBaseAnchor,
   baseAnchorAddress,
+  baseAnchorWithSignatureOf,
   baseTransactionHash,
   isBaseAnchorTransaction,
   signBaseAnchor,
@@ -186,14 +187,15 @@ export const baseAnchorSender = (c: BaseAnchorConfig): AnchorChainSender => {
       // a send whose maxFeePerGas would be above the cap is not made (ADR-023 §5.3 item 6): the
       // fee is never clamped, since a clamped send can sit under the base fee and hold the nonce
       if (f.maxFee > c.maxFeePerGas) throw new AnchorRpcError("eth_feeHistory", "above_fee_cap");
-      const s = await c.signer.sign(
-        { network: c.chain, nonce, maxPriorityFeePerGas: f.tip, maxFeePerGas: f.maxFee, gasLimit, data }, // prettier-ignore
-      );
+      const fields = { network: c.chain, nonce, maxPriorityFeePerGas: f.tip, maxFeePerGas: f.maxFee, gasLimit, data }; // prettier-ignore
+      const s = await c.signer.sign(fields);
       // the send path's own guard, before the attempt is recorded (ADR-023a §3): bytes it would
       // refuse at send would leave an attempt that can never go out
-      // the hash is this process's own Keccak of the bytes, never the signer's word
+      // the hash is this process's own Keccak of the bytes, never the signer's word; and the bytes
+      // are exactly these fields, signed: the unsigned part is ours byte for byte, whatever signer
       if (
         s.from !== address ||
+        baseAnchorWithSignatureOf(fields, address, s.raw)?.raw !== s.raw ||
         !isBaseAnchorTransaction(s.raw, c.chain, address) ||
         s.hash !== baseTransactionHash(s.raw)
       )

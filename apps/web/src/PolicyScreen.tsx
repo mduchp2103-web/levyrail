@@ -2,6 +2,7 @@ import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { refocus } from "./focus.js";
 import { formatMicros } from "./money.js";
 import { PREVIEW_PATH } from "./PolicyPreview.js";
+import { PolicyTabs } from "./PolicyTabs.js";
 import { PublishPolicy } from "./PublishPolicy.js";
 import { Link } from "./router.js";
 import { EmptyState } from "./EmptyState.js";
@@ -79,7 +80,9 @@ export function PolicyScreen({
 
   return (
     <section>
-      <h1>Policy</h1>
+      <h1>Policies</h1>
+      <PolicyTabs />
+      <h2>Policy in force</h2>
       {state.kind === "loading" && <Loading>Loading the policy…</Loading>}
       {state.kind === "failed" && (
         <LoadFailed onRetry={() => void read()}>Could not read the policy.</LoadFailed>
