@@ -1667,3 +1667,60 @@ tr:has(a[data-row-link]:focus-visible) {
 tr:has(a[data-row-link]) > td:has(> a[data-row-link]) {
   position: static;
 }
+
+/* IA v2 empty states (FirstRunCases.tsx): three use-case cards, then one primary button and the
+   docs. One column on a phone, three from 768px. */
+.first-run-cases {
+  margin-top: var(--lr-space-5);
+}
+.first-run-cards {
+  display: grid;
+  gap: var(--lr-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (min-width: 768px) {
+  .first-run-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.first-run-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lr-space-2);
+  padding: var(--lr-space-5);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  background: var(--lr-color-surface);
+}
+.first-run-card p {
+  flex: 1;
+  margin: 0;
+  color: var(--lr-color-text-muted);
+}
+.first-run-card-title {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  margin: 0;
+  font-size: 1rem;
+}
+.first-run-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-4);
+  margin: var(--lr-space-5) 0 0;
+}
+.first-run-actions a.go {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+}
+/* On the narrowest phones the docs link goes under the button rather than squeeze it. */
+@media (max-width: 399px) {
+  .first-run-actions a.go {
+    flex-basis: 100%;
+  }
+}
