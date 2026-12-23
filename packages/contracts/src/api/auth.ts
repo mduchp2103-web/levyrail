@@ -226,7 +226,7 @@ export const PublicationRequest = z.object({ public: z.boolean() }).strict();
 export type PublicationRequest = z.infer<typeof PublicationRequest>;
 
 /** 128 random bits in base64url: 22 characters, the last of which carries 2 bits only. */
-const PublicId = z.string().regex(/^[A-Za-z0-9_-]{21}[AQgw]$/);
+export const PublicId = z.string().regex(/^[A-Za-z0-9_-]{21}[AQgw]$/);
 export const PublicationResponse = z
   .object({
     action_id: Uuid,

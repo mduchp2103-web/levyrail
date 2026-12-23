@@ -1912,6 +1912,7 @@ export interface components {
                         self_reported_micros: string;
                     } | null;
                 };
+                public_id?: string | null;
             }[];
             more: boolean;
         };
