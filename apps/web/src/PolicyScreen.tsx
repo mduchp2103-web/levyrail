@@ -1,4 +1,5 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { absoluteUtc } from "./ui/Time.js";
 import { refocus } from "./focus.js";
 import { formatMicros } from "./money.js";
 import { PREVIEW_PATH } from "./PolicyPreview.js";
@@ -126,9 +127,14 @@ function Version({ policy, readAt }: { policy: PolicyVersion; readAt: string | n
   return (
     <>
       <p>
-        Version {policy.version}, published {policy.created_at} (UTC). Hash{" "}
-        <code>{policy.document_hash}</code>.{" "}
-        {readAt !== null && `Read at ${readAt} (UTC): this is the answer as of that read.`}
+        Version {policy.version}, published <UtcTime at={policy.created_at} />. Hash{" "}
+        <code title={policy.document_hash}>{policy.document_hash.slice(0, 12)}…</code>.
+        {readAt !== null && (
+          <>
+            {" "}
+            Read at <UtcTime at={readAt} />: this is the answer as of that read.
+          </>
+        )}
       </p>
       <p>
         A policy is read when an action is proposed. A new version never changes the decision of an
@@ -239,4 +245,9 @@ function Published({
           : ` The policy read back (${held.version === null ? "no policy" : `version ${held.version}, hash ${held.document_hash}`}) differs from the answer to the publish (version ${published.version}); what is shown below is what the server holds.`}
     </p>
   );
+}
+
+/** An instant for people ("2 Dec 2026, 09:30 UTC"), the exact one in `dateTime`. */
+function UtcTime({ at }: { at: string }) {
+  return <time dateTime={at}>{absoluteUtc(at)}</time>;
 }

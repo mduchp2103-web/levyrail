@@ -1412,3 +1412,162 @@ pre code {
     margin-top: 0;
   }
 }
+
+/* "Verify only" (#connect): four ways in, n8n first and widest. */
+.connect-grid {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 20px;
+  grid-template-columns: 2fr 1fr 1fr 1fr;
+}
+.connect-card h3 {
+  margin: 0;
+  font-size: 20px;
+}
+.connect-when {
+  margin: 0 0 6px;
+}
+.connect-when .tag {
+  margin-bottom: 0;
+}
+.connect-kind {
+  display: inline-block;
+  margin-left: 6px;
+  font: 500 13px/1 var(--mono);
+  color: var(--muted);
+  vertical-align: middle;
+}
+.connect-flow {
+  list-style: none;
+  padding: 0;
+  margin: 28px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font: 500 15px/1.5 var(--mono);
+}
+.connect-flow li + li::before {
+  content: "\2192";
+  margin-right: 12px;
+  color: var(--accent);
+}
+.connect-sources,
+.connect-free {
+  margin: 18px 0 0;
+}
+@media (max-width: 1000px) {
+  .connect-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .connect-wide {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 640px) {
+  .connect-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The integrations strip in #connect: three rows that drift slowly and stop on hover, focus or a
+   tap. Names stay grey until pointed at. With reduced motion they stand still and wrap. Only
+   transform moves, so nothing shifts the layout. */
+.strips {
+  margin-top: 40px;
+}
+.strip + .strip {
+  margin-top: 14px;
+}
+.strip-title {
+  font: 600 13px/1 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.strip-view {
+  display: flex;
+  overflow: hidden;
+  border-radius: 10px;
+  mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent);
+}
+.strip-view:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.strip-track {
+  list-style: none;
+  margin: 0;
+  padding: 0 10px 0 0;
+  display: flex;
+  flex: none;
+  gap: 10px;
+}
+.strip-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  padding: 10px 22px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted);
+  transition: color 0.2s;
+}
+.strip-item img {
+  filter: grayscale(1);
+  opacity: 0.7;
+  transition:
+    filter 0.2s,
+    opacity 0.2s;
+}
+.strip-item:hover {
+  color: var(--ink);
+}
+.strip-item:hover img {
+  filter: none;
+  opacity: 1;
+}
+.strip-name {
+  font-weight: 600;
+}
+.strips-more {
+  margin: 12px 0 0;
+}
+
+.strip-note {
+  margin: 14px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .strip-track {
+    animation: strip-drift 60s linear infinite;
+  }
+  .strip-view:is(:hover, :focus, :focus-within, :active) .strip-track {
+    animation-play-state: paused;
+  }
+}
+@keyframes strip-drift {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .strip-view {
+    mask-image: none;
+  }
+  .strip-track {
+    flex-wrap: wrap;
+    flex: 1 1 auto;
+  }
+  .strip-copy {
+    display: none;
+  }
+  .strip-item {
+    white-space: normal;
+  }
+}
