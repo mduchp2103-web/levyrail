@@ -62,4 +62,16 @@ describe.each(ORGS)("times in words (org %s)", (org, id, index) => {
     expect(t?.textContent).toMatch(/ UTC$/);
     expect(document.body.textContent).not.toContain(DECIDED[index]);
   });
+
+  it("the receipt: a decision time that is no instant is shown as given, with no <time>", async () => {
+    const orgs = decided(index);
+    const a = orgs[index]?.actions[0];
+    if (a?.approval) a.approval.decided_at = "Dec 18";
+    const fake = createFakeApi(orgs);
+    fake.signInAs(org);
+    render(<ReceiptPage api={fake} id={id} />);
+    await screen.findByRole("region", { name: "Execution" });
+    expect(document.body.textContent).toContain("Anna at Dec 18, on snapshot");
+    expect(document.querySelector('time[datetime="Dec 18"]')).toBeNull();
+  });
 });
