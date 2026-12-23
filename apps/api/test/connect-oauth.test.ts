@@ -220,7 +220,10 @@ describe("connect buttons (ADR-011 §2.5, fake flow store)", () => {
     findThrows = true;
     expect(await notion(f.state, f.cookie)).toBe("/connections?error=oauth_failed");
     expect(accounts).toEqual([]);
-    expect(logged).toEqual([["connect callback: database error"]]);
+    expect(logged).toEqual([
+      ["connect callback failed: provider=notion reason=not_allowed"],
+      ["connect callback: database error"],
+    ]);
   });
 
   it("denied, a refused code, a provider down, an expiring grant: the closed codes", async () => {
@@ -230,7 +233,7 @@ describe("connect buttons (ADR-011 §2.5, fake flow store)", () => {
     for (const [status, extra, code] of [
       [400, {}, "oauth_failed"],
       [503, {}, "provider_unavailable"],
-      [200, { refresh_token: "r" }, "oauth_failed"],
+      [200, { refresh_token: 5 }, "oauth_failed"],
       [200, { expires_in: 3600 }, "oauth_failed"],
     ] as const) {
       tokenStatus = status;
