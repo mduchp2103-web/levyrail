@@ -24,11 +24,19 @@ import {
   queryRows,
 } from "../../../packages/db/test/pg.js";
 import { type Org, verificationWorld } from "../../../packages/db/test/verification-fixtures.js";
+import {
+  CSRF_HEADER,
+  SESSION_COOKIE,
+  csrfToken,
+  newSessionSecret,
+  sealSession,
+} from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
 import { PEPPER, call } from "./actions-harness.js";
 
 const KEY = new Uint8Array(32).fill(7);
 const OTHER_KEY = new Uint8Array(32).fill(9);
+const SESSION_SECRET = "s".repeat(40);
 
 const PAGE = "0190a1b2-c3d4-4e5f-8a6b-7c8d9e0f1a2b";
 const PAGE_UNDASHED = PAGE.replaceAll("-", "").toUpperCase();
@@ -67,7 +75,12 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
     pgx = await freshPostgres();
     w = verificationWorld(pgx, "Rt");
     const base = { db: pgx.app, apiKey: { pepper: PEPPER }, now: NOW };
-    const wired = { ...base, registry: REGISTRY, verifyWait: { syncWaitMs: 150, pollMs: 10 } };
+    const wired = {
+      ...base,
+      registry: REGISTRY,
+      verifyWait: { syncWaitMs: 150, pollMs: 10 },
+      session: { sessionSecret: SESSION_SECRET },
+    };
     app = createApp({ ...wired, verifyHashKey: KEY });
     other = createApp({ ...wired, verifyHashKey: OTHER_KEY });
     noKey = createApp(wired);
@@ -473,5 +486,156 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
       code: "insufficient_role",
     });
     expect(await stored(a)).toBe(1);
+  });
+
+  it("a replay is answered before the checks that time or the account change (§1.6)", async () => {
+    const [a] = await w.pair();
+    const key = await agentKey(a);
+    // `since` just inside the 7-day window: the same call 3 s later is outside it, and is a 200
+    const edge = body(a, { since: new Date(Date.now() - (7 * 86_400 - 2) * 1000).toISOString() });
+    const idem = `edge-${randomUUID()}`;
+    const first = await post(app, key, edge, idem);
+    expect(first.status).toBe(202);
+    await new Promise((r) => setTimeout(r, 3_000));
+    const again = await post(app, key, edge, idem);
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as { verification_id: string }).verification_id).toBe(
+      ((await first.json()) as { verification_id: string }).verification_id,
+    );
+    // a new key with that `since` is refused by the database's window
+    expect(await problem(await post(app, key, edge))).toEqual({
+      status: 422,
+      code: "invalid_since",
+    });
+    // the account revoked after the first call: the replay is still the stored answer, a changed
+    // body under that key is a 409, and a new key naming the account is a 404
+    const named = body(a, { expected: { parent: { page_id: PAGE }, title: "named account" } });
+    const idem2 = `acct-${randomUUID()}`;
+    expect((await post(app, key, named, idem2)).status).toBe(202);
+    await revokeConnectorAccount(pgx.app, a.org, { userId: a.user, accountId: a.notion });
+    expect((await post(app, key, named, idem2)).status).toBe(200);
+    expect(await problem(await post(app, key, { ...named, tier: "full" }, idem2))).toEqual({
+      status: 409,
+      code: "idempotency_key_mismatch",
+    });
+    expect(await problem(await post(app, key, named))).toEqual({ status: 404, code: "not_found" });
+  });
+
+  it("`expected.account` must equal the body's account, also when the body names none (B's id is a 422)", async () => {
+    const [a, b] = await w.pair();
+    const key = await agentKey(a);
+    const inner = (account: string) => ({
+      parent: { page_id: PAGE },
+      title: "t",
+      account,
+    });
+    for (const [account, expected] of [
+      [undefined, inner(b.notion)],
+      [undefined, inner(a.notion)],
+      [a.notion, inner(b.notion)],
+    ] as const) {
+      expect(await problem(await post(app, key, body(a, { account, expected })))).toEqual({
+        status: 422,
+        code: "account_mismatch",
+      });
+    }
+    expect(await stored(a)).toBe(0);
+    expect((await post(app, key, body(a, { expected: inner(a.notion) }))).status).toBe(202);
+  });
+
+  it("a value JCS cannot write (a lone surrogate) is a 422, not a 500", async () => {
+    const [a] = await w.pair();
+    const key = await agentKey(a);
+    const r = await post(app, await agentKey(a), body(a, { expected: { parent: { page_id: PAGE }, title: "x\ud800" } })); // prettier-ignore
+    expect(await problem(r)).toEqual({ status: 422, code: "invalid_payload" });
+    expect(key).not.toBe("");
+    expect(await stored(a)).toBe(0);
+  });
+
+  it("a person's session: approver and above, the role read at each call, CSRF required", async () => {
+    const [a, b] = await w.pair();
+    const session = async (o: Org, role: string) => {
+      const user = await w.person(o, role);
+      const [u] = await queryRows<{ person_id: string }>(
+        pgx.admin,
+        sql`select person_id from users where id = ${user}::uuid`,
+      );
+      const id = randomUUID();
+      const { secret, secretHash } = newSessionSecret();
+      await queryRows(
+        pgx.admin,
+        sql`insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
+            select ${id}::uuid, ${o.org}::uuid, ${user}::uuid, ${u?.person_id ?? ""}::uuid, ${secretHash}, ${"0".repeat(64)},
+                   x.c, x.c + interval '8 hours' from (select clock_timestamp() as c) x`,
+      );
+      return { user, cookie: `${SESSION_COOKIE}=${sealSession(SESSION_SECRET, id, secret)}`, csrf: csrfToken(SESSION_SECRET, id) }; // prettier-ignore
+    };
+    const send = (s: { cookie: string; csrf: string }, b: unknown, csrf = true) =>
+      app.request("/v1/verifications", {
+        method: "POST",
+        headers: {
+          Cookie: s.cookie,
+          "Content-Type": "application/json",
+          "Idempotency-Key": `"sess-${randomUUID()}"`,
+          ...(csrf ? { [CSRF_HEADER]: s.csrf } : {}),
+        },
+        body: JSON.stringify(b),
+      });
+    const approver = await session(a, "approver");
+    expect((await send(approver, body(a))).status).toBe(202);
+    expect((await send(approver, body(a), false)).status).toBe(403);
+    expect(await stored(a)).toBe(1);
+    const [row] = await queryRows<Record<string, unknown>>(
+      pgx.admin,
+      sql`select agent_id, api_key_id, created_by_user_id from verifications where org_id = ${a.org}::uuid`,
+    );
+    expect(row?.agent_id).toBeNull();
+    expect(row?.api_key_id).toBeNull();
+    expect(row?.created_by_user_id).toBe(approver.user);
+    expect(await problem(await send(await session(a, "viewer"), body(a)))).toEqual({
+      status: 403,
+      code: "insufficient_role",
+    });
+    // lowered at the next call
+    await queryRows(
+      pgx.admin,
+      sql`update users set role = 'viewer' where id = ${approver.user}::uuid`,
+    );
+    expect(await problem(await send(approver, body(a)))).toEqual({
+      status: 403,
+      code: "insufficient_role",
+    });
+    // A's session with B's account is a 404 (tenant is the session's)
+    const again = await session(a, "owner");
+    expect(await problem(await send(again, body(a, { account: b.notion })))).toEqual({
+      status: 404,
+      code: "not_found",
+    });
+    expect(await stored(b)).toBe(0);
+  });
+
+  it("a person's key is at most 213 characters; an async call and a replay do not wait", async () => {
+    const [a] = await w.pair();
+    const person = await personKey(a, "approver");
+    expect((await post(app, person, body(a), "p".repeat(213))).status).toBe(202);
+    expect((await post(app, person, body(a), "q".repeat(214))).status).toBe(400);
+    const patient = createApp({
+      db: pgx.app,
+      apiKey: { pepper: PEPPER },
+      registry: REGISTRY,
+      verifyHashKey: KEY,
+      verifyWait: { syncWaitMs: 1_200, pollMs: 20 },
+    });
+    const key = await agentKey(a);
+    const t0 = Date.now();
+    const async1 = await post(patient, key, body(a, { wait: "async" }));
+    expect(async1.status).toBe(202);
+    expect(Date.now() - t0).toBeLessThan(600);
+    const same = body(a, { object: { id: OBJ_OTHER } });
+    const idem = `wait-${randomUUID()}`;
+    expect((await post(patient, key, same, idem)).status).toBe(202); // waited the full 1.2 s
+    const t1 = Date.now();
+    expect((await post(patient, key, same, idem)).status).toBe(200);
+    expect(Date.now() - t1).toBeLessThan(600);
   });
 });

@@ -31,22 +31,20 @@ import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { expectedSha256, requestSha256 } from "../verification-ports.js";
+import { parseBody } from "./actions.js";
 import { DEFAULT_REGISTRY } from "./delegated.js";
 
 const SYNC_WAIT_MS = 10_000;
 const POLL_MS = 200;
-import { parseBody } from "./actions.js";
 
 /** A person's key is stored as `user:<uuid>:<key>`, at most 255 characters (spec §1.6). */
 const PERSON_KEY_MAX = 213;
-const MAX_BACK_MS = 7 * 24 * 3_600_000;
-const MAX_AHEAD_MS = 60_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
- * The scope a call needs (ADR-032 §3.2). Open maintainer decision (C3, #4 8000605980): a new scope
- * `verifications:write` (needs a migration and a v1 freeze exception) or none, with an agent's
- * `actions:write` and a person's role check. One place to change.
+ * The scope a call needs (ADR-032 §3.2, maintainer decision 8001400072): no new scope. An agent's
+ * key needs `actions:write`; a person's (session or key) needs `approvals:decide` and the
+ * `approver` role, read at each call.
  */
 const AGENT_WRITE_SCOPE: ApiKeyScope = "actions:write";
 const PERSON_WRITE_SCOPE: ApiKeyScope = "approvals:decide";
@@ -87,7 +85,6 @@ export function verificationBody(v: VerificationRow): VerificationV1 {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void {
-  const now = () => (deps.now ?? (() => new Date()))();
   const registry = deps.registry ?? DEFAULT_REGISTRY;
   const syncWaitMs = deps.verifyWait?.syncWaitMs ?? SYNC_WAIT_MS;
   const pollMs = deps.verifyWait?.pollMs ?? POLL_MS;
@@ -170,8 +167,9 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
         throw e;
       }
       const inner = body.expected.account;
-      if (typeof inner === "string" && body.account !== undefined && inner !== body.account)
-        return fail(c, "account_mismatch");
+      // "absent or equal to the top-level `account`" (§3.2): naming an account inside `expected`
+      // while the body names none (or another) is a mismatch, never a second way to pick one.
+      if (typeof inner === "string" && inner !== body.account) return fail(c, "account_mismatch");
 
       // The object rule of the type (§3.2): who names the object, and whether the caller may. Ids
       // are compared in the provider's one spelling (`canonicalObjectId`), stored in it too.
@@ -202,28 +200,35 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
           break;
       }
 
-      const t = now();
+      // `since` is checked by the database against its own clock, after a replay is answered
+      // (LRV02, §3.2): a replay of a stored record must not turn into a 422 as the window moves.
       const since = new Date(body.since);
-      if (
-        since.getTime() < t.getTime() - MAX_BACK_MS ||
-        since.getTime() > t.getTime() + MAX_AHEAD_MS
-      )
-        return fail(c, "invalid_since");
 
-      let created: { verificationId: string; replayed: boolean } | "unknown_account";
+      // Both hashes before the transaction: a value JCS cannot serialise (a lone surrogate) is the
+      // caller's payload, a 422, not a 500.
+      let requestHash: string;
+      let expectedHash: string;
+      try {
+        requestHash = requestSha256(hashKey, orgId, body);
+        expectedHash = expectedSha256(hashKey, orgId, body.expected);
+      } catch (e) {
+        if (e instanceof TypeError)
+          return problemResponse(c, "invalid_payload", { detail: "not_canonical" });
+        throw e;
+      }
+
+      let created: { verificationId: string; replayed: boolean };
       try {
         created = await withOrg(deps.db, orgId, async (tx) => {
-          // The credential's account: the org's live one for the provider, never another org's
-          // (RLS) and never picked by the worker. A named `account` must be that one, else 404 as
-          // for an unknown or foreign one (ADR-032 §3.2). None live: stored as null, and the read
-          // ends `no_credential` (C1, 8006596640).
-          const account = await connectorAccountFor(
-            tx,
-            orgId,
-            verifiable.provider as ConnectorProvider,
-            null,
-          );
-          if (body.account !== undefined && account?.id !== body.account) return "unknown_account";
+          // The credential's account: a named one goes to the database, which answers a replay
+          // first and then checks it is the org's own live account of the provider (404 as for an
+          // unknown or foreign one, §3.2). None named: the org's live one, never picked by the
+          // worker; none live stores null and the read ends `no_credential` (C1, 8006596640).
+          const accountId =
+            body.account ??
+            (await connectorAccountFor(tx, orgId, verifiable.provider as ConnectorProvider, null))
+              ?.id ??
+            null;
           return createVerification(tx, {
             id: uuidv7(),
             orgId,
@@ -232,15 +237,15 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
             userId: key.userId ?? null,
             type: body.type,
             provider: verifiable.provider,
-            accountId: account?.id ?? null,
+            accountId,
             objectId,
             since,
             tier: body.tier,
             wait: body.wait,
             external: body.external ?? null,
             idempotencyKey,
-            requestSha256: requestSha256(hashKey, orgId, body),
-            expectedSha256: expectedSha256(hashKey, orgId, body.expected),
+            requestSha256: requestHash,
+            expectedSha256: expectedHash,
             payload,
           });
         });
@@ -252,7 +257,6 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
         }
         throw e;
       }
-      if (created === "unknown_account") return fail(c, "not_found");
       const made = created;
 
       const read = () =>
@@ -263,7 +267,12 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
       // `sync` waits for the worker's read, up to the limit; the answer is never a guess (§3.2).
       if (!made.replayed && body.wait === "sync") {
         const until = Date.now() + syncWaitMs;
-        while (row !== null && row.state !== "done" && Date.now() < until) {
+        while (
+          row !== null &&
+          row.state !== "done" &&
+          Date.now() < until &&
+          !c.req.raw.signal.aborted
+        ) {
           await sleep(pollMs);
           row = await read();
         }
