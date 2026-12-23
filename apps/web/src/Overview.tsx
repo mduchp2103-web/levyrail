@@ -2,8 +2,12 @@ import type { OnboardingApi } from "./onboarding.js";
 import { OverviewActions } from "./OverviewActions.js";
 import { OverviewSetup } from "./OverviewSetup.js";
 import { OverviewStats, type OverviewStatsApi } from "./OverviewStats.js";
+import { ReceiptCounter, type ReceiptCounterApi } from "./ReceiptCounter.js";
 
 export { OVERVIEW_PATH } from "./overview.js";
+
+const hasUsage = <T extends Partial<ReceiptCounterApi>>(api: T): api is T & ReceiptCounterApi =>
+  api.getUsage !== undefined;
 
 /**
  * The Overview (redesign spec v1): the KPI row, the setup card while setup is not done, what waits
@@ -14,13 +18,15 @@ export function Overview({
   api,
   now = () => new Date(),
 }: {
-  api: OverviewStatsApi & OnboardingApi;
+  api: OverviewStatsApi & OnboardingApi & Partial<ReceiptCounterApi>;
   now?: () => Date;
 }) {
   return (
     <div className="overview">
       <h1>Overview</h1>
       <OverviewStats api={api} now={now} />
+      {/* The same api object, so the counter reads once, not on every render. */}
+      {hasUsage(api) && <ReceiptCounter api={api} now={now} />}
       <div className="overview-lists">
         <OverviewActions
           api={api}

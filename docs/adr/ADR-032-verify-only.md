@@ -1,7 +1,7 @@
 # ADR-032 — Verify only: one call, a signed verdict on an action Levyrail did not run
 
-- Status: **Proposed** on 23/12/2026; needs maintainer approval. §9 lists the points that need a
-  maintainer decision. This is pre-debut must-have 1 (levyrail-ops #4, 7886360251) and decision A
+- Status: **Accepted** on 23/12/2026 (levyrail-ops #4, 7987562826); §9 records the maintainer's
+  decisions. Proposed on 23/12/2026. This is pre-debut must-have 1 (levyrail-ops #4, 7886360251) and decision A
   of 20/12 (7887667318).
 - Date: 2026-12-23
 - Ticket: pre-Product-Hunt item 1, the verify-only API · hard rules 1, 2, 3, 5, 6, 7, 8 and 16
@@ -425,7 +425,8 @@ within seconds of `done`, and `GET` then carries the JWS. Lite does not wait for
   `actions`.
 - **What counts:** a verification counts when it is created (`201` or `202`), whatever its verdict.
   A replay does not count, and neither does a re-check Levyrail made itself.
-- **The free tier's daily number** is a maintainer decision (§9). Over it, the answer is
+- **The free tier's daily number** is 20 verifications (§9), a configuration value
+  (`LEVYRAIL_FREE_VERIFICATIONS_PER_DAY`, default 20). Over it, the answer is
   `429 quota_exceeded`.
 - **The dashboard's receipt counter** (must-have 3, built by C5/C8) shows verifications on their
   own line.
@@ -550,7 +551,11 @@ Lite (steps 1–7) is due by 12/1 (7887667318). Full follows in the same window 
   schema would have to learn that "no approval" can be valid.
 - **Keeping F1's "used once" key:** a re-check could then never pass.
 
-## 9. Needs maintainer decision
+## 9. Maintainer decisions (23/12/2026, 7987562826)
+
+Each point follows the proposal: (1) `POST /v1/verifications`; (2) `since` required, at most 7 days
+back; (3) x402 without an account in its own ADR; (4) the free tier is **20 verifications a day**, a
+configuration value; (5) publishing as for an action, in a later PR. The points as they were put:
 
 1. **The route's name:** `POST /v1/verifications` (proposed: a verification has an id, a state and
    a `GET`) or the `POST /v1/verify` named in the request.

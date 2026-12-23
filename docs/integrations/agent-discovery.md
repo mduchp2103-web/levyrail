@@ -1,7 +1,7 @@
 # Agent discovery: what an agent reads to find and choose Levyrail
 
-- Status: **proposed spec**, 23/12/2026; needs maintainer approval. §9 lists the points that need a
-  maintainer decision. It covers the machine-readable parts of decision B of 20/12 (levyrail-ops #4,
+- Status: **approved spec**, 23/12/2026 (levyrail-ops #4, 7987667903); every §9 point as proposed.
+  It covers the machine-readable parts of decision B of 20/12 (levyrail-ops #4,
   7887667318).
 - Owners:
   - **C3:** the texts and schemas in this file, the MCP tool descriptions, the generator of
@@ -303,7 +303,7 @@ possible, and both need data that does not exist yet:
 
   Both go on the internal metrics page only, until the maintainer decides to publish them.
 
-## 9. Needs maintainer decision
+## 9. Maintainer decisions (23/12/2026, 7987667903: every point as proposed)
 
 1. **The route name** (ADR-032 §9 point 1) fixes every text here.
 2. **The A2A card:** none until there is an A2A endpoint (proposed), or a thin A2A server for
