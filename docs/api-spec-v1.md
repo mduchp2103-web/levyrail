@@ -1379,7 +1379,9 @@ month that is not `YYYY-MM` is `400 validation_failed`.
   eligibility of `GET /public/receipts/{public_id}` itself, otherwise `null`. It is read in the same
   snapshot, so a row never carries an id the public read would answer with `404` at that moment.
   Every person who may read the report, `viewer` included, reads it; publishing stays `admin`. The
-  report never publishes. `GET /v1/report/export` (§4.12b) does not carry it.
+  report never publishes. `GET /v1/report/export` (§4.12b) does not carry it. Until the route reads it the contract
+  has the key as optional (absent, never `null` in its place); it becomes required on every row in
+  the PR that ships the read, as ADR-031 §4 says.
 
 The branding of the report (name, logo, accent, footer) is not part of this route: it is its own
 session route, with CSRF (§4.12a).

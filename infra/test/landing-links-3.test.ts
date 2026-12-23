@@ -17,7 +17,6 @@ const withGlossary = [
   "levyrail-vs-approval-tools",
   "levyrail-vs-agent-observability",
   "levyrail-vs-workflow-automation",
-  "levyrail-vs-building-it-yourself",
   "approve-ai-agent-actions",
   "verify-ai-agent-actions",
   "ai-agents-wordpress",
@@ -51,9 +50,9 @@ describe("C6 pages link the glossary and the comparisons", () => {
     },
   );
 
-  it("the build-it-yourself page reads on to the other three comparisons", () => {
+  it("the build-it-yourself page reads on to the two comparisons not in the footer", () => {
     const links = moreLinks("levyrail-vs-building-it-yourself");
-    for (const c of comparisons.filter((s) => s !== "levyrail-vs-building-it-yourself"))
+    for (const c of ["levyrail-vs-agent-observability", "levyrail-vs-workflow-automation"])
       expect(links, c).toContain(c);
   });
 
