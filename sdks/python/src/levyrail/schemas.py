@@ -897,10 +897,15 @@ class PublicReceiptV1ExecutionAttempts(TypedDict):
     started_at: str
     outcome: Literal["succeeded", "failed", "unknown"] | None
 
-class PublicReceiptV1Execution(TypedDict):
-    status: Literal["SUCCEEDED"]
+class _PublicReceiptV1ExecutionRequired(TypedDict):
     closed_at: str
+
+class _PublicReceiptV1ExecutionOptional(TypedDict, total=False):
+    status: Literal["SUCCEEDED"]
     attempts: list[PublicReceiptV1ExecutionAttempts]
+
+class PublicReceiptV1Execution(_PublicReceiptV1ExecutionRequired, _PublicReceiptV1ExecutionOptional):
+    pass
 
 class _PublicReceiptV1VerificationChecksRequired(TypedDict):
     check: str
@@ -919,6 +924,7 @@ class _PublicReceiptV1VerificationRequired(TypedDict):
 
 class _PublicReceiptV1VerificationOptional(TypedDict, total=False):
     status: Literal["VERIFIED"]
+    evidence_level: Literal["verified"]
 
 class PublicReceiptV1Verification(_PublicReceiptV1VerificationRequired, _PublicReceiptV1VerificationOptional):
     pass
@@ -977,6 +983,7 @@ class _PublicReceiptV1Required(TypedDict):
     verification: PublicReceiptV1Verification
 
 class _PublicReceiptV1Optional(TypedDict, total=False):
+    provider: str
     target: PublicReceiptV1Target
     authorization: PublicReceiptV1Authorization
     execution: PublicReceiptV1Execution

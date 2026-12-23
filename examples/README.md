@@ -4,12 +4,16 @@ Start with [OpenAI Agents SDK](openai-agents-python/), [Claude MCP](claude-mcp/)
 
 ## Run locally with the contract mock
 
-From the repository root, install the JavaScript dependencies and run the TypeScript SDK, WordPress and MCP examples against the in-process contract mock:
+From the repository root, install the JavaScript dependencies and run the JavaScript examples (TypeScript SDK, WordPress, MCP and Notion) against the in-process contract mock. Each `examples/*.test.js` file is one run:
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec vitest run examples/examples.test.js
+pnpm exec vitest run examples/
 ```
+
+**No CI job runs these tests, the Python ones below included.** Run them by hand before you change an example, and say so in the pull request. Right now one case in `examples/examples.test.js` is red on `main` (the list of MCP tools it expects is out of date); a fix is pending.
+
+To try an example yourself against the mock, start it as "Try it first on the contract mock" in [the quickstart](../docs/integrations/quickstart.md) says, and set `LEVYRAIL_BASE_URL` to the address it prints.
 
 For the Python examples, activate a Python 3.12 virtual environment and run:
 
