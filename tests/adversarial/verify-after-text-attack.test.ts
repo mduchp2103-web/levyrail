@@ -7,7 +7,8 @@
 // three digit HTTP status.
 //
 // The Python side runs through `python3` with the SDK source on the path (standard library only);
-// the file is skipped where there is no `python3`.
+// the Python cases are skipped where there is no `python3`, except in CI (`CI` set), where a missing
+// `python3` is a failure of its own, so the comparison cannot go quiet.
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -143,7 +144,7 @@ for c in json.load(sys.stdin):
         oc = t.Outcome(state=o["state"], verification_id=o.get("verification_id"), code=o.get("code"),
                        failed=o.get("failed"), reason=o.get("reason"), status=o.get("status"))
         out.append({"line": t.line(c["tool"], c["type"], oc), "gate": t.gate_message(c["tool"], oc),
-                    "phrase": t.phrase(o.get("code")), "name": t._name(c["type"])})
+                    "phrase": t.phrase(o.get("code")), "name": t.clean_name(c["type"])})
     except BaseException as e:
         out.append({"line": "raised:" + type(e).__name__, "gate": "", "phrase": "", "name": ""})
 json.dump(out, sys.stdout)
@@ -159,6 +160,12 @@ json.dump(out, sys.stdout)
 }
 
 const asOutcome = (o: Record<string, unknown>): Outcome => o as unknown as Outcome;
+
+describe("the Python side of the comparison", () => {
+  it("is present wherever CI runs (a skipped comparison is not a pass)", () => {
+    if (process.env["CI"] !== undefined && process.env["CI"] !== "") expect(hasPython).toBe(true);
+  });
+});
 
 describe("what a model reads: the same text in both cores, and only safe text (ADR-033 §2.5)", () => {
   const cs = cases();
