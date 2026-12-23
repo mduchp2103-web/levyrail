@@ -240,7 +240,7 @@ describe("the preview screen, what it holds still and what it clears", () => {
 
 describe("the preview through the whole app over the fake", () => {
   it("is reached from the policy screen and runs a draft", async () => {
-    window.history.replaceState(null, "", "/policy");
+    window.history.replaceState(null, "", "/policies");
     render(
       <Root
         client={createFakeClient()}
@@ -260,7 +260,7 @@ describe("the preview through the whole app over the fake", () => {
     );
     run();
     await screen.findByText(/1 fewer action would need approval under the draft/);
-    expect(window.location.pathname).toBe("/policy/preview");
+    expect(window.location.pathname).toBe("/policies/preview");
   });
 });
 
@@ -456,7 +456,7 @@ describe("the preview screen, 'Use the current policy'", () => {
   });
 
   it("works through the whole app over the fake: fill, run", async () => {
-    window.history.replaceState(null, "", "/policy/preview");
+    window.history.replaceState(null, "", "/policies/preview");
     render(
       <Root
         client={createFakeClient()}

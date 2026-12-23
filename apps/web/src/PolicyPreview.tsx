@@ -10,8 +10,9 @@ import type {
   PolicyPreviewApi,
   PreviewPeriod,
 } from "./policy-preview.js";
+import { POLICIES_PATH } from "./routes.js";
 
-export const PREVIEW_PATH = "/policy/preview";
+export const PREVIEW_PATH = "/policies/preview";
 
 const isObject = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
@@ -184,7 +185,7 @@ export function PolicyPreview({
         your recent actions again under the draft; the actions, approvals and budget stay as they
         are. Each action is decided again as of the time it was created; a rule with a time window
         can differ by a few milliseconds at its edge.{" "}
-        <Link className="go" to="/policy">
+        <Link className="go" to={POLICIES_PATH}>
           Back to the policy
         </Link>
       </p>

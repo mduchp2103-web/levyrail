@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.js";
 import { createApiClient } from "../src/api.js";
 import { navigate } from "../src/router.js";
@@ -13,10 +13,14 @@ import { navigate } from "../src/router.js";
  * marked, and usage with the kill switch apart at the end, one click from every page. Two
  * workspaces: the same sidebar in both.
  */
+// IA v2: Approvals has its own path; `/` is the Overview.
+beforeEach(() => {
+  window.history.replaceState(null, "", "/approvals");
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
 });
 
 const SESSIONS = {
@@ -85,7 +89,7 @@ describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
     const links = within(nav).getAllByRole("link");
     const last = links[links.length - 1];
     expect(last?.textContent).toBe("Usage and kill switch");
-    expect(last?.getAttribute("href")).toBe("/usage");
+    expect(last?.getAttribute("href")).toBe("/settings/general");
     expect(last?.closest("ul")).toBeNull();
     expect(new Set(links.map((a) => a.getAttribute("href"))).size).toBe(links.length);
   });
@@ -101,7 +105,7 @@ describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
         .map((a) => a.textContent);
     expect(current()).toEqual(["Approvals"]);
     act(() => {
-      navigate("/budget");
+      navigate("/budgets");
     });
     await screen.findByRole("heading", { level: 1, name: "Budget" });
     expect(current()).toEqual(["Budget"]);

@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.js";
 import { createApiClient } from "../src/api.js";
 import { navigate } from "../src/router.js";
@@ -15,11 +15,15 @@ vi.mock("../src/Install.js", async (original) => {
   return original();
 });
 
+// IA v2: Approvals has its own path; `/` is the Overview.
+beforeEach(() => {
+  window.history.replaceState(null, "", "/approvals");
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
 });
 
 const SESSIONS = {
@@ -64,12 +68,12 @@ describe("split pages in the app", () => {
       render(<App client={client(account)} humanCheck={noHumanCheck} />);
       await screen.findByRole("heading", { level: 1, name: "Approvals" });
       act(() => {
-        navigate("/budget");
+        navigate("/budgets");
       });
       await screen.findByRole("heading", { level: 1, name: "This page did not load" });
       expect(screen.getByRole("alert").textContent).toContain("Check the connection");
       act(() => {
-        navigate("/keys");
+        navigate("/settings/api-keys");
       });
       await screen.findByRole("heading", { level: 1, name: "API keys" });
       expect(screen.queryByText("This page did not load")).toBeNull();

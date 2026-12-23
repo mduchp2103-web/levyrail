@@ -19,9 +19,9 @@ function open(path: string) {
 
 describe("routes of the signed-in app", () => {
   it.each([
-    ["/", "Approvals"],
-    ["/keys", "API keys"],
-    ["/usage", "Usage and kill switch"],
+    ["/approvals", "Approvals"],
+    ["/settings/api-keys", "API keys"],
+    ["/settings/general", "Usage and kill switch"],
     ["/start", "Get started"],
   ])("%s opens the %s screen", async (path, heading) => {
     open(path);
@@ -29,7 +29,13 @@ describe("routes of the signed-in app", () => {
   });
 
   it("fake data is never shown without its notice, on any screen", async () => {
-    for (const path of ["/", "/keys", "/usage", "/start", "/r/x"]) {
+    for (const path of [
+      "/approvals",
+      "/settings/api-keys",
+      "/settings/general",
+      "/start",
+      "/r/x",
+    ]) {
       open(path);
       expect((await screen.findByRole("note")).textContent).toBe(
         "FAKE DATA: local development, nothing here is real.",
@@ -41,16 +47,16 @@ describe("routes of the signed-in app", () => {
   });
 
   it("the navigation links lead to the same screens, client-side", async () => {
-    open("/");
+    open("/approvals");
     for (const name of ["API keys", "Usage and kill switch", "Get started", "Approvals"]) {
       fireEvent.click(await screen.findByRole("link", { name }));
       await screen.findByRole("heading", { level: 1, name });
     }
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe("/approvals");
   });
 
   it("from the queue to the action, its receipt and back", async () => {
-    open("/");
+    open("/approvals");
     fireEvent.click(await screen.findByRole("link", { name: "cms.publish_post" }));
     fireEvent.click(await screen.findByRole("link", { name: "Receipt" }));
     await screen.findByRole("heading", { level: 1, name: "Receipt" });
