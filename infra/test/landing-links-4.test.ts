@@ -24,10 +24,13 @@ const pages = [
   "levyrail-vs-agent-frameworks",
   "glossary",
 ];
-const cases: Case[] = pages.map((slug) => ({
-  slug,
-  expected: added.filter((a) => a !== slug),
-}));
+// approval-tools and observability fill their four Read more links with closer pages
+const cases: Case[] = pages
+  .filter((s) => !["levyrail-vs-approval-tools", "levyrail-vs-agent-observability"].includes(s))
+  .map((slug) => ({
+    slug,
+    expected: added.filter((a) => a !== slug),
+  }));
 
 describe("the gateway and framework comparisons are linked under Read more", () => {
   it.each(cases)("$slug links $expected", ({ slug, expected }) => {
