@@ -1,5 +1,6 @@
-// One data file for the integration labels (infra/landing/data/integrations.json, ops #4 Brief 79
-// and 23/12 20:13): the home page strip shows exactly its rows, names and labels; Live always has
+// One data file for the integration labels (infra/landing/data/integrations.json, ops #4 Brief 79,
+// 23/12 20:13, and the home page pass): the home page shows one row of the names in "home", without
+// labels, and links to /integrations for them; Live always has
 // evidence of a real run; a logo has its file, its official source and the date it was taken; no
 // trust mark, no "partner". Two-tenant data: N/A (static text).
 import { existsSync, readFileSync } from "node:fs";
@@ -16,6 +17,7 @@ interface Item {
 }
 interface Data {
   labels: string[];
+  home: string[];
   rows: { id: string; title: string; items: Item[] }[];
 }
 
@@ -57,22 +59,26 @@ describe("integrations data", () => {
     expect(items.find((i) => i.name.startsWith("eIDAS"))?.logo).toBeNull();
   });
 
-  it("the home page strip shows each row, name and label from the file, in order", () => {
-    const groups = [...strip.matchAll(/id="strip-([a-z]+)"[^>]*>([^<]+)</g)];
-    expect(groups.map((g) => [g[1], g[2]?.trim()])).toEqual(data.rows.map((r) => [r.id, r.title]));
-    for (const row of data.rows) {
-      const part = strip.split(`id="strip-${row.id}"`)[1]?.split("strip-copy")[0] ?? "";
-      const shown = [...part.matchAll(/<li class="strip-item"[\s\S]*?<\/li>/g)].map((m) =>
-        clean(m[0]),
-      );
-      expect(shown, row.id).toEqual(row.items.map((i) => `${i.name} ${i.label}`));
-    }
+  it("the home page shows one row: the names in home, in order, each in the file, without labels", () => {
+    for (const n of data.home)
+      expect(
+        items.map((i) => i.name),
+        n,
+      ).toContain(n);
+    const view = strip.split("strip-copy")[0] ?? "";
+    const shown = [...view.matchAll(/<li class="strip-item"[\s\S]*?<\/li>/g)].map((m) =>
+      clean(m[0]),
+    );
+    expect(shown).toEqual(data.home);
+    expect(strip.match(/class="strip-track/g)).toHaveLength(2); // one row and its moving copy
+    for (const l of data.labels) expect(clean(strip), l).not.toContain(l);
+    expect(index).toContain('<a href="/integrations">See what is live today');
   });
 
   it("says no partner, endorsement or trust claim, and notes ownership when a logo is shown", () => {
     expect(clean(strip)).not.toMatch(/partner|trusted by|official|certified/i);
     if (items.some((i) => i.logo !== null))
       expect(clean(strip)).toContain("Logos belong to their owners. No endorsement implied.");
-    expect(clean(index)).toContain("Already have your own agents? Just call Levyrail to verify.");
+    expect(clean(index)).not.toContain("Already have your own agents?");
   });
 });

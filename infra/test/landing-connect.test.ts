@@ -51,19 +51,21 @@ describe("home page: verify only (#connect)", () => {
     );
   });
 
-  it("four cards, n8n first and widest, each with its own At launch label", () => {
+  it("four cards, n8n first and widest; At launch is said once, in the eyebrow", () => {
     const cards = [...connect.matchAll(/<li class="card connect-card[^"]*">[\s\S]*?<\/li>/g)].map(
       (m) => m[0],
     );
     expect(cards.map((c) => /<h3>(\w+)/.exec(c)?.[1])).toEqual(["n8n", "MCP", "SDK", "API"]);
     expect(cards[0]).toContain("connect-wide");
-    for (const c of cards) expect(c.match(/<span class="tag">At launch<\/span>/g)).toHaveLength(1);
+    for (const c of cards) expect(c).not.toMatch(/At launch/i);
+    expect(text(connect).match(/at launch/gi)).toHaveLength(2); // the eyebrow and the sources line
   });
 
   it("needs a free account, names no price, and keeps the two daily numbers apart", () => {
     const t = text(connect);
-    expect(t).toContain("20 verifications a day with a free account");
-    expect(t).toMatch(/counted apart from the daily actions/);
+    expect(t).toContain(
+      "Free during launch: 20 verifications a day with a free account, counted apart from actions.",
+    );
     expect(t).not.toMatch(/no (account|sign-?up)/i);
     expect(t).not.toMatch(/[$€£]\s?\d|\d\s?(USD|EUR)|per month/i);
     expect(text(html).match(/\d+ actions per day/g)).toHaveLength(1);

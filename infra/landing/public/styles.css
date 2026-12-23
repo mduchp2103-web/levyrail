@@ -1465,11 +1465,6 @@ pre code {
 .strips {
   margin-top: 40px;
 }
-.strips-lead {
-  font-size: 18px;
-  font-weight: 600;
-  margin: 0 0 16px;
-}
 .strip + .strip {
   margin-top: 14px;
 }
@@ -1503,7 +1498,7 @@ pre code {
   align-items: center;
   gap: 8px;
   white-space: nowrap;
-  padding: 8px 12px;
+  padding: 10px 22px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--card);
@@ -1527,16 +1522,10 @@ pre code {
 .strip-name {
   font-weight: 600;
 }
-.strip-tag {
-  font: 600 11px/1 var(--mono);
-  letter-spacing: 0.04em;
-  padding: 4px 7px;
-  border-radius: 999px;
-  border: 1px solid currentColor;
+.strips-more {
+  margin: 12px 0 0;
 }
-.strip-item[data-label="live"] .strip-tag {
-  color: var(--ok);
-}
+
 .strip-note {
   margin: 14px 0 0;
   font-size: 13px;
@@ -1545,9 +1534,6 @@ pre code {
 @media (prefers-reduced-motion: no-preference) {
   .strip-track {
     animation: strip-drift 60s linear infinite;
-  }
-  .strip + .strip .strip-track {
-    animation-duration: 75s;
   }
   .strip-view:is(:hover, :focus, :focus-within, :active) .strip-track {
     animation-play-state: paused;
