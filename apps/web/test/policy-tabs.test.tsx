@@ -73,9 +73,46 @@ describe("Policies tabs", () => {
 
   it("the current tab is in ink over a 2px accent bar; tabs are 44px tall", () => {
     const css = readFileSync(join(import.meta.dirname, "..", "src", "policy-tabs.css"), "utf8");
-    expect(css).toMatch(/\.policy-tab \{[^}]*min-height: 44px;/);
+    expect(css).toMatch(/\.policy-tabs a\.go \{[^}]*min-height: 44px;/);
     expect(css).toMatch(
-      /\.policy-tab\[aria-current="page"\]::after \{\s*transform: scaleX\(1\);\s*\}/,
+      /\.policy-tabs a\.go\[aria-current="page"\]::after \{\s*transform: scaleX\(1\);\s*\}/,
     );
+  });
+});
+
+describe("on the three Policies pages", () => {
+  const never = () => new Promise<never>(() => undefined);
+  const underH1 = async (heading: string) => {
+    const h1 = await screen.findByRole("heading", { level: 1, name: heading });
+    expect(h1.nextElementSibling).toBe(nav());
+  };
+
+  it("Policy: the tabs sit under its h1, Policy current; the preview link stays", async () => {
+    const { PolicyScreen } = await import("../src/PolicyScreen.js");
+    at("/policies");
+    render(<PolicyScreen api={{ getPolicy: never }} />);
+    await underH1("Policy");
+    expect(current()).toEqual(["Policy"]);
+  });
+
+  it("Preview: under its h1, Preview current; 'Back to the policy' gave way to the tabs", async () => {
+    const { PolicyPreview } = await import("../src/PolicyPreview.js");
+    at("/policies/preview");
+    render(<PolicyPreview api={{ previewPolicy: never }} />);
+    await underH1("Preview a draft policy");
+    expect(current()).toEqual(["Preview"]);
+    expect(screen.queryByRole("link", { name: "Back to the policy" })).toBeNull();
+  });
+
+  it("Templates: under its h1, Templates current; 'Back to the policy' gave way to the tabs", async () => {
+    vi.stubEnv("VITE_POLICY_TEMPLATES", "1");
+    const { default: PolicyTemplatesPage } = await import("../src/PolicyTemplatesPage.js");
+    at("/policies/templates");
+    render(
+      <PolicyTemplatesPage api={{ getPolicy: never, putPolicy: never, previewPolicy: never }} />,
+    );
+    await underH1("Policy templates");
+    expect(current()).toEqual(["Templates"]);
+    expect(screen.queryByRole("link", { name: "Back to the policy" })).toBeNull();
   });
 });

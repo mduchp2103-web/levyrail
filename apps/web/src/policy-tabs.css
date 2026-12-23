@@ -7,7 +7,7 @@
   overflow-x: auto;
   scrollbar-width: thin;
 }
-.policy-tabs .policy-tab {
+.policy-tabs a.go {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -19,7 +19,7 @@
   text-decoration: none;
   white-space: nowrap;
 }
-.policy-tabs .policy-tab::after {
+.policy-tabs a.go::after {
   content: "";
   position: absolute;
   inset: auto var(--lr-space-3) -1px;
@@ -28,16 +28,16 @@
   background: var(--lr-color-accent);
   transform: scaleX(0);
 }
-.policy-tabs .policy-tab:hover {
+.policy-tabs a.go:hover {
   color: var(--lr-color-text);
 }
-.policy-tabs .policy-tab[aria-current="page"] {
+.policy-tabs a.go[aria-current="page"] {
   color: var(--lr-color-text);
 }
-.policy-tabs .policy-tab[aria-current="page"]::after {
+.policy-tabs a.go[aria-current="page"]::after {
   transform: scaleX(1);
 }
-.policy-tabs .policy-tab:focus-visible {
+.policy-tabs a.go:focus-visible {
   outline: 2px solid var(--lr-color-focus);
   outline-offset: -2px;
 }

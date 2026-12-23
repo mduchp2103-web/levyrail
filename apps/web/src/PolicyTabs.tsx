@@ -1,4 +1,4 @@
-import { PREVIEW_PATH } from "./PolicyPreview.js";
+import { PREVIEW_PATH } from "./policy-preview.js";
 import { TEMPLATES_PATH, templatesOn } from "./policy-templates.js";
 import { POLICIES_PATH } from "./routes.js";
 import { Link } from "./router.js";
@@ -22,7 +22,7 @@ export function PolicyTabs() {
   return (
     <nav aria-label="Policies" className="policy-tabs">
       {tabs.map((t) => (
-        <Link key={t.to} to={t.to} className="policy-tab">
+        <Link key={t.to} to={t.to} className="go">
           <Icon name={t.icon} />
           {t.label}
         </Link>

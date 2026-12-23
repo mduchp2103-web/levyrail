@@ -5,10 +5,9 @@ import type { PolicyPreviewApi } from "./policy-preview.js";
 import type { PolicySaveApi } from "./policy-save.js";
 import { liveCatalog, liveDescribe } from "./policy-templates-live.js";
 import { type RenderedTemplate, PolicyTemplates } from "./PolicyTemplates.js";
-import { Link } from "./router.js";
 import { TemplateReview } from "./TemplateReview.js";
 import "./policy-templates.css";
-import { POLICIES_PATH } from "./routes.js";
+import { PolicyTabs } from "./PolicyTabs.js";
 
 /**
  * `/policies/templates` (ADR-026 §2.6): choose a template, type its parameters, then review and save
@@ -27,11 +26,7 @@ export default function PolicyTemplatesPage({
       <h1 id="templates-title" ref={title} tabIndex={-1}>
         Policy templates
       </h1>
-      <p>
-        <Link className="go" to={POLICIES_PATH}>
-          Back to the policy
-        </Link>
-      </p>
+      <PolicyTabs />
       <div hidden={rendered !== null}>
         <PolicyTemplates catalog={liveCatalog} onReview={setRendered} />
       </div>
