@@ -132,6 +132,11 @@ export interface ApiDeps {
    * proposal cannot take a hold and fails (a wiring error, never a silent real hold).
    */
   readonly sandboxBudgetLimitMicros?: bigint;
+  /**
+   * Verify only (ADR-032 §3.5): the key of `expected_sha256` (`LEVYRAIL_VERIFY_HASH_KEY` at wiring).
+   * Unset: nothing hashes `expected`, and the route that needs it answers 503.
+   */
+  readonly verifyHashKey?: Uint8Array;
   /** Clock of the action routes; default: the system clock. */
   readonly now?: () => Date;
   /**
