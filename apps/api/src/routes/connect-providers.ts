@@ -69,13 +69,20 @@ export type ConnectFailReason =
   | "bad_hmac"
   | "flow_not_found"
   | "shop_mismatch"
-  | "exchange_failed"
+  | "exchange_refused"
+  | "exchange_unavailable"
   | "answer_not_object"
   | "no_access_token"
   | "refresh_token_shape"
   | "expiring_grant"
   | "refresh_token_refused"
-  | "not_connected";
+  | "key_unavailable"
+  | "scope_refused"
+  | "credential_refused"
+  | "key_check_unavailable"
+  | "connector_exists"
+  | "flow_invalid"
+  | "not_allowed";
 
 /** An answer of the provider that is refused on purpose; `reason` is for the log only. */
 export class ConnectExchangeRefused extends OAuthError {
@@ -95,7 +102,7 @@ export interface ConnectExchangeInput {
  * The provider's grant, as an access token (ADR-011 §2.5, amended 23/12/2026).
  * - **Notion** answers with a `refresh_token` (a string, or null) in every `authorization_code` answer
  *   (developers.notion.com, "Create a token"). It is read and **dropped**: it is neither stored nor logged,
- *   and a later `401` on a read is "reconnect Notion". An answer with an `expires_in` is refused: the
+ *   and a later `401` on a read shows as no working key (no reconnect marker yet; ADR-011 §2.5). An answer with an `expires_in` is refused: the
  *   page documents none, so an expiry we do not understand is not kept.
  * - **Shopify**'s offline token neither expires nor refreshes: a refresh token or an expiry is refused.
  * A refusal is `oauth_failed` on the page and a closed `reason` in the log; nothing is stored.

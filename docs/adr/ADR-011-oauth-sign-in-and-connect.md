@@ -228,14 +228,20 @@ against OAuth for new platforms and reserve `read_only` for extensions: #812; fo
   2. **Any provider:** an `expires_in`, of any value, is still refused (`expiring_grant`): an expiry
      we do not understand is not kept.
   3. **Shopify:** a refresh token or an expiry is still refused. Its offline token has neither.
-  4. **A later `401` from Notion on a read** means the connection is not usable: the connector shows
-     "reconnect Notion" (the existing reconnect path), never a verdict. The verifier already treats
-     an unreadable account as `UNVERIFIABLE`.
+  4. **A later `401` from Notion on a read** is not a false pass: the worker maps 401 and 403 to
+     `unknown` / `no_credential`, and the receipt says there is no working read-only key for the
+     account. **What does not exist yet:** the account is not marked as needing a reconnect
+     (`needs_reconnect_at` is checked in the database for `search_console` only, and the accounts
+     contract and the web have no such field), so it stays listed as live, and connecting again gives
+     `connector_exists` until the person revokes the account first. The marker is tracked as a
+     separate issue; until it lands, the instruction for Notion is "revoke, then connect again".
   5. **If the access token turns out to expire in days,** this stops being enough: the pair is then
-     stored and rotated as its own ADR (011b, a sealed refresh token, a single-use rotation under a
-     lock, the worker's refresh). The first live connections show it: the log names every failure as
-     a closed reason (`connect callback failed: provider=… reason=…`, never a value of the provider,
-     the state or the code), so a Notion connection that stops reading is seen, not guessed.
+     stored and rotated under its own new ADR (a sealed refresh token, a single-use rotation under a
+     lock, the worker's refresh; ADR-011b is Google's). The first live connections show it. A failed
+     **connect** logs a closed reason on every path of the callback that ends in an error
+     (`connect callback failed: provider=… reason=…`, never a value of the provider, the state or
+     the code; a denied consent is not an error and logs nothing). A connection that **later stops
+     reading** is not in that log: it shows as `no_credential` receipts.
 - **Revoke** is the existing route. Where the provider has an endpoint to end the grant, the revoke
   also calls it, best effort; the stored secret is deleted either way.
 

@@ -221,7 +221,7 @@ export function registerConnectOAuthRoutes(app: Hono<Env>, connect: ConnectOAuth
     const params = new URL(c.req.url).searchParams;
     if (provider === "shopify" && !verifyShopifyHmac(params, client.clientSecret))
       return failedBecause("oauth_failed", provider, "bad_hmac");
-    if (key === null) return failed("provider_unavailable");
+    if (key === null) return failedBecause("provider_unavailable", provider, "key_unavailable");
 
     // 2. The flow: its org and, for Shopify, its shop, which the callback's must equal.
     const stateHash = sha256Hex(state);
@@ -245,20 +245,23 @@ export function registerConnectOAuthRoutes(app: Hono<Env>, connect: ConnectOAuth
       );
     } catch (e) {
       if (e instanceof OAuthError && e.code === "provider_unavailable")
-        return failedBecause("provider_unavailable", provider, "exchange_failed");
+        return failedBecause("provider_unavailable", provider, "exchange_unavailable");
       return failedBecause(
         "oauth_failed",
         provider,
-        e instanceof ConnectExchangeRefused ? e.reason : "exchange_failed",
+        e instanceof ConnectExchangeRefused ? e.reason : "exchange_refused",
       );
     }
     const checked = await checkPastedKeyGrants(
       { provider, host: flow.host, secret: token },
       connect.get,
     );
-    if (checked.result === "can_write") return failed("scope_refused");
-    if (checked.result === "refused") return failed("credential_refused");
-    if (checked.result === "unavailable") return failed("provider_unavailable");
+    if (checked.result === "can_write")
+      return failedBecause("scope_refused", provider, "scope_refused");
+    if (checked.result === "refused")
+      return failedBecause("credential_refused", provider, "credential_refused");
+    if (checked.result === "unavailable")
+      return failedBecause("provider_unavailable", provider, "key_check_unavailable");
 
     // 4. Sealed for the flow's org, stored in the one call that checks the session and the role.
     const accountId = uuidv7();
@@ -282,8 +285,9 @@ export function registerConnectOAuthRoutes(app: Hono<Env>, connect: ConnectOAuth
     } catch {
       return dbError();
     }
-    if (outcome === "connector_exists") return failed("connector_exists");
-    if (outcome !== "connected") return failedBecause("oauth_failed", provider, "not_connected");
+    if (outcome === "connector_exists")
+      return failedBecause("connector_exists", provider, "connector_exists");
+    if (outcome !== "connected") return failedBecause("oauth_failed", provider, outcome);
     return to(`connected=${provider}`);
   });
 }
