@@ -170,12 +170,14 @@ export function boundedPostForm(
 /**
  * One bounded `POST` of a JSON body (ADR-012 §2.4: the VIES question of the `vat.info` job), under
  * the same rules as `boundedPostForm`: allowed host, checked and pinned address, verified
- * certificate, one deadline, the size cap, never a redirect (`redirect_limit`) and no caller
- * headers. A final answer of any status is a `response`. Never retried here.
+ * certificate, one deadline, the size cap, never a redirect (`redirect_limit`). Caller headers
+ * (a credential, ADR-023a §4) reach this one URL only; `accept`, `content-type` and
+ * `content-length` are always this function's own. A final answer of any status is a `response`.
+ * Never retried here.
  */
 export function boundedPostJson(
   link: string,
-  opts: Omit<BoundedGetOptions, "maxRedirects" | "headers">,
+  opts: Omit<BoundedGetOptions, "maxRedirects">,
   json: string,
 ): Promise<BoundedRead> {
   return bounded(link, { ...opts, maxRedirects: 0 }, "application/json", json, "application/json");
