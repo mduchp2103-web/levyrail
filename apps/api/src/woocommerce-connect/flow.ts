@@ -94,7 +94,7 @@ export interface WoocommerceConnectDeps {
   readonly logger?: { readonly error: (message: string) => void };
 }
 
-/** What the person sees after the return: the closed list after `/connectors?error=` (ADR-011 §2.1). */
+/** What the person sees after the return: the closed list after `/connections?error=` (ADR-011 §2.1). */
 export type ReturnError =
   "oauth_denied" | "oauth_failed" | "connector_exists" | "key_can_write" | "key_check_failed";
 
