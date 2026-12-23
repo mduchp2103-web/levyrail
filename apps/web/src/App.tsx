@@ -881,8 +881,6 @@ function navSections(path: string): NavSection[] {
       items: [
         verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Agents", "agents"),
         item(POLICIES_PATH, "Policies", "policy"),
-        // Until Templates is a tab of Policies.
-        templatesOn() && item(TEMPLATES_PATH, "Policy templates", "template"),
       ],
     },
     {
@@ -925,8 +923,8 @@ function navSections(path: string): NavSection[] {
       items: g.items.filter((i): i is NavItem => i !== false),
     }))
     .filter((g) => g.items.length > 0);
-  // One current item: when a page sits under two listed items (/policies/templates is under
-  // Policies and is Policy templates), the item with the longest address is the current one.
+  // One current item: when a page sits under two listed items, the item with the longest address
+  // is the current one.
   const longest = sections
     .flatMap((g) => g.items)
     .filter((i) => i.current)
