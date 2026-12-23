@@ -9,7 +9,7 @@ import { ApiProblem, type ApiClient } from "./api.js";
 
 export const VERIFIED_RATE_PATH = "/v1/agents/verified-rate";
 /** The dashboard page (not an API path). */
-export const VERIFIED_RATE_PAGE = "/verified-rate";
+export const VERIFIED_RATE_PAGE = "/agents";
 
 /**
  * The route is `planned` (§4.18): the screen exists only when the build flag `VITE_VERIFIED_RATE`

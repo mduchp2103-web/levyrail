@@ -100,7 +100,7 @@ export interface ConnectOAuthDeps {
 export const CONNECT_FLOW_TTL_SECONDS = 600;
 const MAX_BODY = 1024;
 
-/** The closed list after `/connectors?error=` (ADR-011 §2.1, amended by F1b §5). */
+/** The closed list after `/connections?error=` (ADR-011 §2.1, amended by F1b §5). */
 export type ConnectError =
   | "oauth_denied"
   | "oauth_failed"
@@ -182,7 +182,7 @@ export function registerConnectOAuthRoutes(app: Hono<Env>, connect: ConnectOAuth
     new Response(null, {
       status: 303,
       headers: {
-        Location: `${appOrigin}/connectors?${query}`,
+        Location: `${appOrigin}/connections?${query}`,
         "Cache-Control": "no-store",
         "Set-Cookie": OAUTH_COOKIE_CLEAR,
       },

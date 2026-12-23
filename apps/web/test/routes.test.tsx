@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { FAKE_NOTICE, createFakeClient } from "../src/dev/fake-client.js";
 import { Root } from "../src/Root.js";
@@ -19,9 +19,9 @@ function open(path: string) {
 
 describe("routes of the signed-in app", () => {
   it.each([
-    ["/", "Approvals"],
-    ["/keys", "API keys"],
-    ["/usage", "Usage and kill switch"],
+    ["/approvals", "Approvals"],
+    ["/settings/api-keys", "API keys"],
+    ["/settings/general", "General"],
     ["/start", "Get started"],
   ])("%s opens the %s screen", async (path, heading) => {
     open(path);
@@ -29,7 +29,13 @@ describe("routes of the signed-in app", () => {
   });
 
   it("fake data is never shown without its notice, on any screen", async () => {
-    for (const path of ["/", "/keys", "/usage", "/start", "/r/x"]) {
+    for (const path of [
+      "/approvals",
+      "/settings/api-keys",
+      "/settings/general",
+      "/start",
+      "/r/x",
+    ]) {
       open(path);
       expect((await screen.findByRole("note")).textContent).toBe(
         "FAKE DATA: local development, nothing here is real.",
@@ -41,16 +47,22 @@ describe("routes of the signed-in app", () => {
   });
 
   it("the navigation links lead to the same screens, client-side", async () => {
-    open("/");
-    for (const name of ["API keys", "Usage and kill switch", "Get started", "Approvals"]) {
-      fireEvent.click(await screen.findByRole("link", { name }));
-      await screen.findByRole("heading", { level: 1, name });
+    open("/approvals");
+    for (const [name, heading] of [
+      ["API keys", "API keys"],
+      ["Usage and kill switch", "General"],
+      ["Get started", "Get started"],
+      ["Approvals", "Approvals"],
+    ] as const) {
+      const nav = await screen.findByRole("navigation", { name: "Sections" });
+      fireEvent.click(await within(nav).findByRole("link", { name }));
+      await screen.findByRole("heading", { level: 1, name: heading });
     }
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe("/approvals");
   });
 
   it("from the queue to the action, its receipt and back", async () => {
-    open("/");
+    open("/approvals");
     fireEvent.click(await screen.findByRole("link", { name: "cms.publish_post" }));
     fireEvent.click(await screen.findByRole("link", { name: "Receipt" }));
     await screen.findByRole("heading", { level: 1, name: "Receipt" });
