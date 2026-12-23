@@ -58,7 +58,7 @@ describe.each([
     expect(labels(again)).toContain("Publish your policy");
   });
 
-  it("dismissing every step left hides the card; a done step is never offered for dismissal", async () => {
+  it("dismissing every step left keeps a way back; a done step is never offered for dismissal", async () => {
     render(
       <OverviewSetup
         api={api({
@@ -75,6 +75,25 @@ describe.each([
     expect(within(c).getAllByRole("button", { name: /^Dismiss: / })).toHaveLength(1);
     fireEvent.click(within(c).getByRole("button", { name: "Dismiss: Publish your policy" }));
     expect(screen.queryByRole("region", { name: "Set up Levyrail" })).toBeNull();
+    const back = screen.getByRole("button", { name: "Show 1 hidden step" });
+    expect(document.activeElement).toBe(back);
+    fireEvent.click(back);
+    expect(labels(await card())).toContain("Publish your policy");
+  });
+
+  it("after a dismiss the focus goes to the next step's Dismiss, else the one before", async () => {
+    render(<OverviewSetup api={api({ ...none, agent_key: true, agent_called: true })} who={who} />);
+    const c = await card();
+    fireEvent.click(
+      within(c).getByRole("button", { name: "Dismiss: Approve or reject an action" }),
+    );
+    expect(document.activeElement).toBe(
+      within(c).getByRole("button", { name: "Dismiss: Connect Telegram or Slack for approvals" }),
+    );
+    fireEvent.click(within(c).getByRole("button", { name: "Dismiss: Publish your policy" }));
+    expect(document.activeElement).toBe(
+      within(c).getByRole("button", { name: "Dismiss: Connect Telegram or Slack for approvals" }),
+    );
   });
 });
 

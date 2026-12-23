@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./ui/Icon.js";
 import type { OnboardingApi, OnboardingSteps } from "./onboarding.js";
 import { Link } from "./router.js";
@@ -58,8 +58,23 @@ export function OverviewSetup({
   const [dismissed, setDismissed] = useState(() => ({ who, ids: readDismissed(who) }));
   // Another person or org: their own dismissals, never the last person's.
   const hidden = dismissed.who === who ? dismissed.ids : readDismissed(who);
-  const dismiss = (id: string) => {
+  // Where the focus goes once a dismissal has rendered (WCAG 2.4.3): the pressed button is gone.
+  const wrap = useRef<HTMLDivElement>(null);
+  const focusNext = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const target = focusNext.current;
+    if (target === null) return;
+    focusNext.current = null;
+    const el = wrap.current?.querySelector<HTMLElement>(
+      target === "show" ? ".overview-setup-show" : `[data-dismiss="${target}"]`,
+    );
+    el?.focus();
+  }, [dismissed]);
+  /** `open`: the steps still offered for dismissal, in order; the focus moves to a neighbour. */
+  const dismiss = (id: string, open: readonly string[]) => {
     if (who === undefined) return;
+    const at = open.indexOf(id);
+    focusNext.current = open[at + 1] ?? open[at - 1] ?? "show";
     const ids = new Set(hidden).add(id);
     writeDismissed(who, ids);
     setDismissed({ who, ids });
@@ -95,9 +110,21 @@ export function OverviewSetup({
   // A step is hidden only while not done: once done it shows as done again.
   const shown = STEPS.filter((s) => steps[s.key] || !hidden.has(s.key));
   const hiddenCount = STEPS.length - shown.length;
-  if (shown.every((s) => steps[s.key])) return null;
+  const open = shown.filter((s) => !steps[s.key]).map((s) => s.key);
+  const showHidden = hiddenCount > 0 && (
+    <button type="button" className="overview-setup-show" onClick={showAll}>
+      {`Show ${String(hiddenCount)} hidden ${hiddenCount === 1 ? "step" : "steps"}`}
+    </button>
+  );
+  // Every step not done is dismissed: the card goes, but the way back stays (no dead end).
+  if (open.length === 0)
+    return (
+      <div className="overview-setup" ref={wrap}>
+        <p className="overview-setup-hidden">Setup steps are hidden. {showHidden}</p>
+      </div>
+    );
   return (
-    <div className="overview-setup">
+    <div className="overview-setup" ref={wrap}>
       <Checklist
         title="Set up Levyrail"
         steps={shown.map((s) => ({
@@ -113,10 +140,11 @@ export function OverviewSetup({
                 <button
                   type="button"
                   className="overview-setup-dismiss"
+                  data-dismiss={s.key}
                   aria-label={`Dismiss: ${s.label}`}
                   title="Dismiss"
                   onClick={() => {
-                    dismiss(s.key);
+                    dismiss(s.key, open);
                   }}
                 >
                   <Icon name="x" />
@@ -126,11 +154,7 @@ export function OverviewSetup({
           ),
         }))}
       />
-      {hiddenCount > 0 && (
-        <button type="button" className="overview-setup-show" onClick={showAll}>
-          {`Show ${String(hiddenCount)} hidden ${hiddenCount === 1 ? "step" : "steps"}`}
-        </button>
-      )}
+      {showHidden}
     </div>
   );
 }

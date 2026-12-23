@@ -1491,6 +1491,8 @@ html.no-splash #splash {
   min-height: 44px;
   margin-top: var(--lr-space-2);
   padding: 0;
+  /* In line with the card's steps (checklist.css pads the card by --lr-space-5). */
+  margin-inline-start: var(--lr-space-5);
   border: 0;
   background: none;
   color: var(--lr-color-accent);
@@ -1504,4 +1506,11 @@ html.no-splash #splash {
     color: var(--lr-color-accent);
     text-decoration-thickness: 2px;
   }
+}
+.overview-setup-hidden {
+  margin: 0;
+  color: var(--lr-color-text-muted);
+}
+.overview-setup .overview-setup-hidden .overview-setup-show {
+  margin: 0;
 }
