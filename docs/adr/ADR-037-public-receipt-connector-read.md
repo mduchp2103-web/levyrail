@@ -1,8 +1,8 @@
 # ADR-037 — A public receipt for an action verified by a connector read
 
-- Status: **Proposed** on 23/12/2026; needs maintainer approval. §7 lists the points that need a
-  maintainer decision. The public field list (§3) goes back to the maintainer for approval by
-  24/12 12:00 (levyrail-ops #4, 7998198149).
+- Status: **Accepted** on 23/12/2026 by the maintainer (levyrail-ops #4, 8000621683): §3, §4 and
+  the sentences of §2 as proposed; §7 point 4 changed to "live at the read" (§2). Proposed the same
+  day (7998198149).
 - Date: 2026-12-23
 - Ticket: 28/12 list, the connector proof page (levyrail-ops #4, 7998198149) · hard rules 2, 6, 8
   and 10
@@ -57,8 +57,8 @@ The one change is in the "at least one" gate. Today it needs at least one passed
 - **(a)** at least one passed check with `address_class = 'public'` (unchanged); or
 - **(b)** at least one passed `connector_read` check whose **reading account** is all of:
   - an account of the action's own org (rule 2);
-  - not revoked **now** (accounts are never deleted, only revoked);
-  - live **at the time of the read**: `created_at <= checked_at`, and not revoked before it.
+  - live **at the time of the read**: `created_at <= checked_at`, and not revoked before it
+    (accounts are never deleted, only revoked).
 
 **The reading account.** Today no row records which account made a read: the worker picks the live
 account of the org for the provider (and the host, for Shopify, WooCommerce, Search Console,
@@ -75,17 +75,16 @@ at most one such account at a time. So:
   the row not count (fail closed).
 - **A read with no account** (`bluesky.publish_post` reads a public API) never counts under (b).
 
-Each condition is read again at every public read, as today. Revoking the connector account, or
-withdrawing the publication, ends the page at once with the generic `404`. Reconnecting creates a
-**new** account, so pages resting on the revoked one stay `404` for good; their actions are not
-read again.
+Each condition is read again at every public read, as today. Withdrawing the publication ends the
+page at once with the generic `404`; so does the org's erasure.
 
-**Why live now, and not only at the read.** A revocation may mean the access was compromised, and
-nothing records why an account was revoked. A page resting on a read made with a revoked account
-therefore ends with it. The cost is real: every client link resting on that account ends, for good,
-at the first revoke-and-reconnect (to change scopes, after a token problem, or because connecting
-again needs a revoke first). The alternative, "live at the read and not revoked for compromise",
-needs a revoke reason, which is its own change. §7 point 4 asks the maintainer to accept the trade.
+**A later revoke or reconnect does not end the page** (maintainer, 8000621683). The page states
+what was true at the time of the read, and the reading account was the org's and live then. When
+the owner or an `admin` revokes a connector account, the dashboard asks whether to withdraw, as
+well, the public links that rest on it: **off by default**, with their number shown. The withdrawal
+is the same append-only withdrawal as today, by the same roles, and touches only that org's
+publications (C4, 8000736934). A reconnect creates a new account and changes nothing for pages
+resting on the old one.
 
 **What replaces the public-address protection.** The reader cannot repeat the check, so the page
 rests on what the reader can check without trusting Levyrail's word, and says what it cannot:
@@ -102,7 +101,10 @@ rests on what the reader can check without trusting Levyrail's word, and says wh
   owner's read-only access. You cannot repeat this check yourself; the signature shows Levyrail
   made it." A page without its signature (§4) says instead: "Checked by Levyrail at the source with
   the owner's read-only access. You cannot repeat this check yourself. The signature is held
-  privately by the owner."
+  privately by the owner." A receipt that is not signed (signing is not on, or not done yet) shows no
+  signature clause at all: "Checked by Levyrail at the source with the owner's read-only access.
+  You cannot repeat this check yourself." (C8, 8001262127). The page never claims a signature it
+  does not have.
 
 Only the owner or an `admin` of the org may publish, as today (ADR-017 §2.2). Nothing else changes:
 the append-only `receipt_publications`, a new `public_id` after a withdrawal, the same generic `404`
@@ -198,8 +200,10 @@ C1's migration and C2's route are red before and green after on each:
    publishable, and the page is the generic `404`.
 3. **A failed or unknown read:** one failed or `unknown` `connector_read` among passed ones makes
    the action not publishable.
-4. **Revoked:** an account revoked after the publication turns the page into the generic `404` at
-   the next read. An account revoked before the read never made it eligible.
+4. **Revoked:** an account revoked after the read leaves the page as it was. An account revoked
+   before the read, or created after it, never made it eligible. Revoking with "withdraw the public
+   links" withdraws exactly the pages resting on that account, of that org only (two orgs), and
+   only for the owner or an `admin`; revoking without it withdraws none.
 5. **Erased:** an erased org's page is the generic `404`.
 6. **Leakage:** for each connector type, a canary object id, page id, account label, property name
    and value, amount, currency, person's name and e-mail address never appear in the page's bytes,
@@ -209,17 +213,19 @@ C1's migration and C2's route are red before and green after on each:
    neither the page's bytes nor any decoded payload. A `notion.update_page` page carries its
    signatures, whose decoded `target.host` is `api.notion.com`.
 8. **The reading account:** a row with `connector_account_id` of another org is refused by the
-   trigger; a row without it counts only when exactly one account was live at `checked_at`; revoke
-   then reconnect leaves the old page `404`; a Teams or Discord account bound to another tenant is
-   a different account.
+   trigger; a row without it counts only when exactly one account of that provider (and host, for
+   the per-site providers) was live at `checked_at`, with a case of two live shops in one org (C4,
+   8001207618); revoke then reconnect leaves the old page as it was; a Teams or Discord account
+   bound to another tenant is a different account.
 9. **Unchanged:** a WordPress receipt's page is byte for byte as before, and a sandbox action is
    still `409 sandbox_receipt_not_public`.
 
-## 7. Points for a maintainer decision
+## 7. Maintainer decisions (8000621683)
 
-1. **The public field list of §3** (requested by 24/12 12:00).
-2. **The shop's host (§4):** publish without the signature (proposed), or keep these receipts
-   private until an opt-in ADR.
-3. **The page's sentence of §2**, word for word.
-4. **Revoke ends every page (§2):** accept that a reconnect ends every client link resting on the
-   old account (proposed), or add a revoke reason so only a revocation for compromise ends them.
+1. **The public field list of §3:** approved as written, `target.host` on the closed provider list
+   included.
+2. **The shop's host (§4):** approved: publishable without the signature, `host_private`.
+3. **The page's sentences of §2:** approved.
+4. **Revoke:** the reading account is the org's and live at the time of the read; a later revoke or
+   reconnect does not end the page. Revoking asks whether to withdraw the links that rest on the
+   account, off by default (§2).
