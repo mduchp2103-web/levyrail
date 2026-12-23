@@ -34,6 +34,7 @@ import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse, sendProblem } from "../problems.js";
 import { DEFAULT_DAILY_ACTIONS, notFound, parseBody } from "./actions.js";
+import { DEFAULT_REGISTRY } from "./delegated.js";
 
 /** The offer of an undo lasts as long as the longest forward proposal may ask (spec §4.1). */
 export const UNDO_OFFER_MS = 7 * 24 * 3_600_000;
@@ -161,6 +162,9 @@ export function registerUndoRoute(app: Hono<Env>, deps: ApiDeps): void {
                 expiresAt: new Date(t.getTime() + UNDO_OFFER_MS),
                 maxExpiresAt: new Date(t.getTime() + UNDO_OFFER_MS),
                 dailyActionLimit,
+                // The reverse of a delegated original comes from the API's registry, as on
+                // `POST /v1/actions` (ADR-020 §3.1): without it every delegated type has no undo.
+                registry: deps.registry ?? DEFAULT_REGISTRY,
               },
               t,
             );
@@ -216,6 +220,13 @@ export function registerUndoRoute(app: Hono<Env>, deps: ApiDeps): void {
         if (e.code === "undo_exists") return fail(c, "undo_exists");
         if (e.code === "target_busy") return fail(c, "target_busy");
         if (e.code === "policy_changed") return fail(c, "policy_changed");
+        // The zero hold of a delegated undo (ADR-020 §3.1) meets the budget, as on `POST /v1/actions`.
+        if (
+          e.code === "budget_exceeded" ||
+          e.code === "budget_blocked" ||
+          e.code === "budget_unavailable"
+        )
+          return fail(c, e.code);
         if (e.code === "sandbox_type_unsupported") return fail(c, "sandbox_type_unsupported");
         if (e.code === "quota_exceeded") {
           // As `POST /v1/actions`: the database's clock decides the quota's day; an unreadable

@@ -266,6 +266,11 @@ export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS
   "woocommerce.create_product": "woocommerce",
   // ADR-020 §3.2: the reverse of notion.create_page, the same page read back, now in the trash.
   "notion.archive_page": "notion",
+  // ADR-020 §3.2: the reverses of the F1c Shopify types, the same object read back by id.
+  "shopify.unpublish_product": "shopify",
+  "shopify.unpublish_article": "shopify",
+  // ADR-020 §3.2: the reverse of slack.post_message, the channel read at exactly the message's ts.
+  "slack.delete_message": "slack",
 };
 const ConnectorReadEvidence = z
   .object({
@@ -292,7 +297,10 @@ const ConnectorReadEvidence = z
       .regex(/^[A-Z]{3}$/)
       .nullable(),
     created_at: OutRfc3339.nullable(),
-    /** Notion: when the page was last edited (to the minute); Webflow: when the item was last published. */
+    /**
+     * Notion: when the page was last edited (to the minute); Webflow: when the item was last
+     * published; a Shopify unpublish (ADR-020 A2): the time of its latest `unpublished` event.
+     */
     last_edited_time: OutRfc3339.nullable(),
     /** Slack: when the message was posted. */
     posted_at: OutRfc3339.nullable(),
@@ -366,6 +374,9 @@ const ConnectorReadEvidence = z
         "scope_missing",
         // ADR-011c: the store's clock and the time of the read are too far apart to trust the object's time (its `Date` is missing or off, or the object is from its future)
         "clock_skew",
+        // ADR-020 amendment A2: the object is unpublished, but Shopify lists no unpublish of it, so
+        // nothing proves this undo did it
+        "no_unpublish_event",
         // ADR-029 §2.2: the verifier bot holds a write permission in the channel, so it is not read with
         "credential_can_write",
         "unrecognised",

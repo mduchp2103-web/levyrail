@@ -61,6 +61,7 @@ import { TEMPLATES_PATH, templatesOn } from "./policy-templates.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
 import { createPublicationApi, type PublicationApi } from "./publication.js";
 import { SIGNED_OUT_TITLE, titleOf } from "./page-title.js";
+import { endSplashWhenPainted } from "./splash.js";
 import { go, Link, navigate, usePath } from "./router.js";
 import { type NavItem, type NavSection, Sidebar } from "./ui/Sidebar.js";
 import { Icon, type IconName } from "./ui/Icon.js";
@@ -81,6 +82,7 @@ import {
   createConnectorsApi,
   type ConnectorsApi,
 } from "./connectors.js";
+import { createMailchimpConnectApi, type MailchimpConnectApi } from "./mailchimp-connect.js";
 import { createMembersApi, type MembersApi, MEMBERS_PATH, membersOn } from "./members.js";
 import {
   createWebhookDeliveriesApi,
@@ -180,6 +182,11 @@ export function App({ client, humanCheck }: AppProps) {
     main.current.focus();
   }, [path]);
 
+  // The opening splash ends once the first screen past the session check has painted (splash.ts).
+  useEffect(() => {
+    if (state.kind !== "loading") endSplashWhenPainted();
+  }, [state.kind]);
+
   // WCAG 2.4.2: the tab names the page shown. The client version keeps the title it sets itself
   // (this effect runs after the screen's own, so it must not overwrite it).
   useEffect(() => {
@@ -254,6 +261,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createOnboardingApi(api),
       ...createMembersApi(api),
       ...createConnectorsApi(api),
+      ...createMailchimpConnectApi(api),
       ...createWebhooksApi(api),
       ...createWebhookDeliveriesApi(api),
       ...createVerifiedRateApi(api),
@@ -637,6 +645,7 @@ function route(
     AnomalyApi &
     MembersApi &
     ConnectorsApi &
+    MailchimpConnectApi &
     WebhooksApi &
     WebhookDeliveriesApi &
     VerifiedRateApi &
