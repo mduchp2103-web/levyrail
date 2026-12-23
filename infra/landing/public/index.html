@@ -178,7 +178,10 @@
               <label class="ctab" for="ctab-api" id="ctab-l-api">API</label>
               <div class="ctab-panels">
                 <div class="ctab-panel ctab-p-mcp">
-                  <p>Add Levyrail to your AI agent and ask it to verify what it just did.</p>
+                  <p>
+                    Add Levyrail to your AI agent. At launch its MCP server gains a verify tool, so
+                    you can ask the agent to check what it just did.
+                  </p>
                   <div class="code" tabindex="0" role="group" aria-labelledby="ctab-l-mcp">
                     <pre><code>{
   &quot;mcpServers&quot;: {
@@ -194,11 +197,13 @@
                 </div>
                 <div class="ctab-panel ctab-p-sdk">
                   <p>
-                    TypeScript and Python. In Python, ready-made hooks for the Claude Agent SDK,
-                    OpenAI Agents and LangChain.
+                    Python, with ready-made hooks for the Claude Agent SDK, OpenAI Agents and
+                    LangChain. The TypeScript SDK gets verify later.
                   </p>
                   <div class="code" tabindex="0" role="group" aria-labelledby="ctab-l-sdk">
-                    <pre><code>from levyrail.verify_after import Tool, create_verify_after
+                    <pre><code>import os
+
+from levyrail.verify_after import Tool, create_verify_after
 
 verify = create_verify_after(
     api_key=os.environ[&quot;LEVYRAIL_API_KEY&quot;],
