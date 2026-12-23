@@ -120,6 +120,9 @@ const notServed = [
   // ADR-032 (spec §4.20): planned by C3 in #1862; C2's route PR moves it to a sweep (another
   // org's verification, another agent's for an agent key, and an unknown id give the same 404).
   "GET /v1/verifications/{id}",
+  // ADR-037 §2 (spec §6.6a): planned by C3 in #2015; C2's route PR moves it to `sweptBySession`
+  // (another org's account and an unknown id give the same generic 404).
+  "GET /v1/connectors/accounts/{id}/public-links",
 ] as const;
 
 const spec = JSON.parse(
