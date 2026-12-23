@@ -61,9 +61,13 @@ function providerOf(r: PublicReceipt): string | null {
 }
 
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
+/** A strict UTC instant that `absoluteUtc()` can write for people; anything else shows as given. */
+function isInstant(t: string): boolean {
+  return INSTANT.test(t) && !Number.isNaN(Date.parse(t));
+}
 function closedAtOf(r: PublicReceipt): string | null {
   const t = field(r.execution, "closed_at");
-  return typeof t === "string" && INSTANT.test(t) && !Number.isNaN(Date.parse(t)) ? t : null;
+  return typeof t === "string" && isInstant(t) ? t : null;
 }
 
 /**
@@ -256,6 +260,9 @@ export function PublicReceiptPage({
               <>
                 Read at the source, <UtcTime at={c.checked_at} />
               </>
+            ) : isInstant(c.checked_at) ? (
+              // One element holds the whole line, so it reads (and matches) as one sentence.
+              <time dateTime={c.checked_at}>{`${c.check} at ${absoluteUtc(c.checked_at)}`}</time>
             ) : (
               `${c.check} at ${c.checked_at}`
             )}
