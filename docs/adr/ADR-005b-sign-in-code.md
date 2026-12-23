@@ -28,7 +28,7 @@ the page that asked for it removes both problems. The link stays: it is simpler 
 
 `POST /v1/auth/magic-link` is unchanged in its request, its limits and its answer (always
 `202 { "status": "sent" }`, ADR-005 §2.1 step 6). The e-mail now also shows a **six-digit code**,
-under the link, with the words "or type this code on the sign-in page; do not give it to anyone".
+under the link, with the words "or type this code on the sign-in page; do not give it to anyone. Levyrail never asks you for it."
 The e-mail text is the same for a new and a known address.
 
 - **The code:** six decimal digits from the CSPRNG, uniform (no modulo bias), leading zeros allowed.
@@ -90,6 +90,9 @@ is higher, because an attacker can cause codes to exist:
   attack on one chosen address. The victim sees e-mails arrive; the attack is noisy.
 - **Many addresses from one IP:** at most 30 verify calls an hour, 720 a day, each a 1-in-1,000,000
   guess: about 7 in 10,000 a day per IP, and only against an address that has a live code.
+- **The system's bound is per address, not per IP.** Whatever the number of IPs, each address faces
+  at most 1 in 100,000 a day; across _k_ addresses that have a live code, the expected hits a day
+  are at most _k_ × 10⁻⁵. The per-IP figure above is only what one IP can do.
 - **Alarm:** the operator metric `signin_code_wrong_total` is exported (ADR-022); a rate above
   100 an hour across all addresses is an alert (the reviewer-set number may change in the PR).
 - **What a failed attack costs the victim:** five wrong tries by anyone void the victim's code, and
@@ -103,7 +106,7 @@ is higher, because an attacker can cause codes to exist:
 - **Rule 2:** the tenant is not in the request. The address finds the person, and the person's org
   comes from the account, never from the body. Person A's code cannot sign in person B.
 - **Rule 3:** consuming the token, provisioning and the session commit together or not at all.
-- **Rule 10:** no digit is stored or logged; the log carries the address hash, not the code.
+- **Secrets hygiene (hard rule 10):** no digit is stored or logged; the log carries the address hash, not the code.
 - **Rule 16:** two people and two orgs in every test.
 
 ## 4. Data (C1)
