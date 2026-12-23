@@ -1,0 +1,7 @@
+/* The public receipt's limit sentence (ADR-037 §2): the page's key caveat, in the quiet tone of its
+   other notes, set apart from the list of checks above it. */
+.public-receipt-limit {
+  margin-block-start: var(--lr-space-4);
+  color: var(--lr-color-text-muted);
+  max-width: 65ch;
+}

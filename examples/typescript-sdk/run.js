@@ -10,19 +10,53 @@ export function required(name) {
   return value;
 }
 
+const PRODUCTION = "https://api.levyrail.com";
+/** @param {string} baseUrl */
+const isProduction = (baseUrl) => baseUrl.replace(/\/+$/, "") === PRODUCTION;
+const baseUrlFromEnv = () => process.env.LEVYRAIL_BASE_URL ?? PRODUCTION;
+
 export const clientFromEnv = () =>
-  createClient({
-    apiKey: required("LEVYRAIL_API_KEY"),
-    baseUrl: process.env.LEVYRAIL_BASE_URL ?? "https://api.levyrail.com",
-  });
+  createClient({ apiKey: required("LEVYRAIL_API_KEY"), baseUrl: baseUrlFromEnv() });
+
+/** How long `runAction` waits for a person to approve, in milliseconds. */
+export const APPROVAL_WAIT_MS = 180_000;
 
 /** @param {string} id */
 export const receiptLink = (id) => `https://app.levyrail.com/actions/${id}`;
 
 /**
+ * Where to look at an action afterwards: the dashboard link for the real API, and the action's id
+ * for any other base URL (which has no dashboard page for it).
+ * @param {string} baseUrl
+ * @param {string} id
+ */
+export const whereIs = (baseUrl, id) => (isProduction(baseUrl) ? receiptLink(id) : `action ${id}`);
+
+/**
+ * What to tell a person while the action waits for approval, as lines of text. The dashboard link
+ * only exists for the real API: on any other base URL (the contract mock, a local server) it would
+ * point at a page that does not know the action, so the lines show the approval call instead. The
+ * human key is never printed: the call names the variable that holds it.
+ * @param {{ baseUrl: string, id: string, hash: string }} action
+ */
+export function waitHint({ baseUrl, id, hash }) {
+  const minutes = APPROVAL_WAIT_MS / 60_000;
+  const wait = `If the policy asks for approval, keep this window open: the script waits ${minutes} minutes for it, then stops.\n`;
+  if (isProduction(baseUrl)) return `Approve it in the dashboard: ${receiptLink(id)}\n${wait}`;
+  const url = `${baseUrl.replace(/\/+$/, "")}/v1/approvals/${id}/decision`;
+  return (
+    `This is not the real API, so there is no dashboard link. Approve it from a second terminal, ` +
+    `with a human key in LEVYRAIL_HUMAN_KEY:\n` +
+    `curl -sS -X POST ${url} -H "Authorization: Bearer $LEVYRAIL_HUMAN_KEY" ` +
+    `-H "Content-Type: application/json" ` +
+    `-d '{"decision":"approve","snapshot_hash":"${hash}"}'\n${wait}`
+  );
+}
+
+/**
  * @param {ReturnType<typeof createClient>} client
  * @param {Parameters<ReturnType<typeof createClient>["actions"]["propose"]>[0]} proposal
- * @param {{ work: () => Promise<void>, announced?: (id: string) => void,
+ * @param {{ work: () => Promise<void>, announced?: (id: string, hash: string) => void,
  *           requireHuman?: boolean, waitMs?: number }} options
  */
 export async function runAction(client, proposal, options) {
@@ -30,8 +64,8 @@ export async function runAction(client, proposal, options) {
   if (policy.decision === "DENY") throw new Error("Policy denied the proposal");
   if (options.requireHuman && policy.decision !== "REQUIRE_APPROVAL")
     throw new Error("Configure the policy to require approval before publishing");
-  options.announced?.(id);
-  const deadline = Date.now() + 180_000;
+  options.announced?.(id, hash);
+  const deadline = Date.now() + APPROVAL_WAIT_MS;
   for (;;) {
     const current = await client.actions.get(id);
     if (current.snapshot_hash !== hash) throw new Error("The approved snapshot changed");
@@ -68,8 +102,11 @@ export const demoProposal = () => ({
 
 if (import.meta.main) {
   const receipt = await runAction(clientFromEnv(), demoProposal(), {
-    announced: (id) => process.stdout.write(`Review if requested: ${receiptLink(id)}\n`),
+    announced: (id, hash) =>
+      process.stdout.write(waitHint({ baseUrl: baseUrlFromEnv(), id, hash })),
     work: () => Promise.resolve(),
   });
-  process.stdout.write(`${receipt.execution.status} · ${receiptLink(receipt.action_id)}\n`);
+  process.stdout.write(
+    `${receipt.execution.status} · ${whereIs(baseUrlFromEnv(), receipt.action_id)}\n`,
+  );
 }

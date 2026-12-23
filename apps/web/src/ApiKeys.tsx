@@ -76,7 +76,7 @@ export function ApiKeys({ api }: { api: Api }) {
         code === null
           ? "No clear answer arrived, so a key may have been created. Check the list below and revoke any key you do not recognise."
           : code === "key_limit_reached"
-            ? "This workspace has the maximum number of live keys. Revoke one first."
+            ? "This workspace has the maximum number of live keys. A live key is one that is not revoked: revoke a key you no longer use, then create the new one."
             : code === "validation_failed" && body.kind === "human"
               ? "The human key was not created: the API refused the request (validation_failed). Human keys may not be available in this workspace yet."
               : code === "validation_failed"
