@@ -1309,3 +1309,38 @@ html.no-splash #splash {
     padding-top: calc(var(--lr-topbar-height) + var(--lr-above-app, 0px));
   }
 }
+
+/* IA v2: while the org's kill switch is on, a red banner above every page (PauseAll.tsx). It
+   appears once the state is read, so on the first load of a paused org it moves the page down
+   once; after that it stays from page to page. */
+.lr-paused-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-3);
+  margin: 0 0 var(--lr-space-4);
+  padding: var(--lr-space-3) var(--lr-space-4);
+  border: 1px solid var(--lr-color-danger-border);
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-danger-soft);
+  color: var(--lr-color-danger);
+}
+.lr-paused-banner p {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+/* The confirm sheet's reason: the label above a full-width field. */
+.lr-pause-form label {
+  display: grid;
+  gap: var(--lr-space-2);
+}
+.lr-pause-form input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* While the first kill switch read is on its way (at most PAUSE_HOLD_MS), the page is laid out
+   but not shown: a paused org's banner then arrives above it without moving anything seen. */
+.lr-app-page[data-holding] {
+  visibility: hidden;
+}
