@@ -104,9 +104,9 @@ export const mockKey = (kind: Kind, n: number): string =>
   `lr_test_${kind}${String(n).padStart(3, "0")}_${"k".repeat(42)}A`;
 const KEY = /^lr_test_(agent|human)[0-9]{3}_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 /** The scopes of each kind of key, as apps/api gives them (spec §1.3). */
-const SCOPES: Record<Kind, readonly string[]> = {
-  agent: ["actions:write", "actions:read", "receipts:read", "verifications:write"],
-  human: ["actions:read", "receipts:read", "approvals:decide", "verifications:write"],
+export const MOCK_SCOPES: Record<Kind, readonly string[]> = {
+  agent: ["actions:write", "actions:read", "receipts:read"],
+  human: ["actions:read", "receipts:read", "approvals:decide"],
 };
 /**
  * The verifiable types the mock knows (ADR-032 §3.2): their provider and their object rule. Any
@@ -492,8 +492,10 @@ export class MockLevyrail {
         ["approvals:decide"],
         () => this.resolve(it(), key, body),
       ],
+      // ADR-032 §3.2 as amended: no scope of its own; an agent key with actions:write, a person's
+      // key with approvals:decide (every person of the mock is an approver or above)
       "POST /v1/verifications": [
-        ["verifications:write"],
+        ["actions:write", "approvals:decide"],
         () => {
           const k = idem();
           if (kind === "human" && k.length > 213)
@@ -503,10 +505,7 @@ export class MockLevyrail {
           return this.verifyCreate(key, kind, k, body);
         },
       ],
-      "GET /v1/verifications/{id}": [
-        ["actions:read", "verifications:write"],
-        () => ok(this.verifyGet(url, key, kind)),
-      ],
+      "GET /v1/verifications/{id}": [["actions:read"], () => ok(this.verifyGet(url, key, kind))],
       "GET /v1/budget": [["actions:read"], () => ok(this.getBudget(url))],
       "GET /v1/usage": [["actions:read"], () => ok(this.usage())],
       "GET /v1/kill-switch": [
@@ -521,7 +520,7 @@ export class MockLevyrail {
     const r = routes[`${method} ${template}`];
     if (r === undefined) throw new Refusal("not_found");
     // the scope first, then the kind (§1.2): with these keys, a scope is always what is missing
-    if (!r[0].some((s) => SCOPES[kind].includes(s))) throw new Refusal("forbidden_scope");
+    if (!r[0].some((s) => MOCK_SCOPES[kind].includes(s))) throw new Refusal("forbidden_scope");
     return r[1]();
   }
 

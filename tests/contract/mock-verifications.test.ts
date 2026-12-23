@@ -4,7 +4,7 @@
 // key, the scope, the quota. Two agents and two people of its one org (rule 16 in the mock's form).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as api from "../../packages/contracts/src/api/index.js";
-import { MockLevyrail, mockKey } from "./mock/server.js";
+import { MOCK_SCOPES, MockLevyrail, mockKey } from "./mock/server.js";
 
 const AGENT = mockKey("agent", 1);
 const OTHER_AGENT = mockKey("agent", 2);
@@ -143,6 +143,32 @@ describe("idempotency (spec §1.6)", () => {
     const mismatch = await verify(page("page-b"), AGENT, '"twice"');
     expect([mismatch.status, mismatch.body.code]).toEqual([409, "idempotency_key_mismatch"]);
     expect((await verify(page("page-c"), AGENT, null)).body.code).toBe("idempotency_key_missing");
+  });
+});
+
+describe("who may verify (ADR-032 §3.2 as amended: no scope of its own)", () => {
+  it("gives each kind of key only the scopes the v1 contract has (auth.ts)", () => {
+    expect([...MOCK_SCOPES.agent].sort()).toEqual([
+      "actions:read",
+      "actions:write",
+      "receipts:read",
+    ]);
+    for (const s of MOCK_SCOPES.human)
+      expect([
+        "actions:read",
+        "receipts:read",
+        "approvals:decide",
+        "policies:write",
+        "kill_switch:write",
+      ]).toContain(s);
+  });
+
+  it("lets an agent key with actions:write and a person's key with approvals:decide verify, and both read", async () => {
+    const byAgent = await verify(page("page-scope-a"), AGENT);
+    const byPerson = await verify(page("page-scope-h"), HUMAN);
+    expect([byAgent.status, byPerson.status]).toEqual([201, 201]);
+    const id = byPerson.body.verification_id as string;
+    expect((await call("GET", `/v1/verifications/${id}`, HUMAN)).status).toBe(200);
   });
 });
 
