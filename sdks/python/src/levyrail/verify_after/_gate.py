@@ -33,7 +33,8 @@ class CallState:
 @dataclass(frozen=True)
 class GateResult:
     """What the gate found. ``passed`` is the whole answer; the rest is for the model and the
-    developer."""
+    developer. With ``gate="off"`` nothing was evaluated: ``passed`` is true, ``verified`` is 0 and
+    ``calls`` is empty, so show it as "not checked", never as a verified run."""
 
     passed: bool
     mode: str

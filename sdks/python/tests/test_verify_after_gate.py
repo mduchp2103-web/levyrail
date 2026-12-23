@@ -6,7 +6,9 @@ A recorded fake of the two verification routes answers from a script and keeps w
 from __future__ import annotations
 
 import asyncio
+import copy
 import re
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -14,7 +16,7 @@ from typing import Any
 import pytest
 
 from levyrail.errors import LevyrailError, LevyrailNetworkError
-from levyrail.verify_after import Call, LevyrailGateError, Outcome, Run, Tool
+from levyrail.verify_after import Call, LevyrailGateError, Run, Tool
 
 NOW = 1_766_480_000_123.0
 V1 = "00000000-0000-4000-8000-000000000001"
@@ -43,9 +45,13 @@ class Port:
     gets: list[Any] = field(default_factory=list)
     seen: list[tuple[dict[str, Any], str]] = field(default_factory=list)
     got: list[str] = field(default_factory=list)
+    overrun: int = 0  # a call past the end of the script (an extra POST or GET)
 
     def create(self, body: Mapping[str, Any], *, idempotency_key: str) -> Mapping[str, Any]:
-        self.seen.append((dict(body), idempotency_key))
+        self.seen.append((copy.deepcopy(dict(body)), idempotency_key))
+        if not self.posts:
+            self.overrun += 1
+            raise IndexError("the script has no answer left")
         step = self.posts.pop(0)
         if isinstance(step, BaseException):
             raise step
@@ -53,6 +59,9 @@ class Port:
 
     def get(self, verification_id: str) -> Mapping[str, Any]:
         self.got.append(verification_id)
+        if not self.gets:
+            self.overrun += 1
+            raise IndexError("the script has no answer left")
         step = self.gets.pop(0)
         if isinstance(step, BaseException):
             raise step
@@ -118,6 +127,8 @@ def test_2_a_verdict_that_is_not_verified_does_not_pass_and_ends_with_the_error(
         last.raise_if_exhausted()
     assert e.value.result is last and "create_page" in str(e.value)
     assert "Launch notes" not in str(e.value) and "Launch notes" not in last.message
+    assert len(port.seen) == 3 and not port.overrun
+    assert len({key for _, key in port.seen}) == 3
 
 
 def test_3_a_fixed_mismatch_passes_on_the_next_round_with_a_new_key() -> None:
@@ -176,10 +187,10 @@ def test_5_report_ends_the_run_with_the_result_on_the_handle_and_off_skips_the_g
     assert not result.passed and not result.must_continue and not result.exhausted
     assert report.gate_result is result
     result.raise_if_exhausted()  # report never raises
-    off_port = Port([answer("NOT_FOUND", V1, "page_not_found")])
+    off_port = Port([READING], [answer("VERIFIED", V1)])
     off = run_of(off_port, gate="off")
     call(off)
-    assert off.gate().passed and off_port.gets == []
+    assert off.gate().passed and off_port.got == [] and len(off_port.seen) == 1
 
 
 def test_6_a_202_is_read_again_by_the_gate_with_one_get() -> None:
@@ -296,9 +307,17 @@ def test_two_runs_have_their_own_gate() -> None:
 
 
 def test_agate_runs_in_a_worker_thread() -> None:
-    run = run_of(Port([answer("VERIFIED", V1)]))
+    threads: list[int] = []
+
+    class Spy(Port):
+        def get(self, verification_id: str) -> Mapping[str, Any]:
+            threads.append(threading.get_ident())
+            return super().get(verification_id)
+
+    run = run_of(Spy([READING], [answer("VERIFIED", V1)]))
     call(run)
     assert asyncio.run(run.agate()).passed
+    assert threads and threads[0] != threading.get_ident()
 
 
 def test_the_error_names_no_content() -> None:
@@ -306,4 +325,158 @@ def test_the_error_names_no_content() -> None:
     call(run, arg="CANARY")
     result = run.gate(can_continue=False)
     assert "CANARY" not in repr(result) and "CANARY" not in str(LevyrailGateError(result))
-    assert Outcome("READING").state == "READING"
+    assert not result.passed and result.exhausted
+
+
+# --- the gate's review: a failed re-attempt never erases a stored verdict (rule 6) ---
+
+DOWN = LevyrailNetworkError(timed_out=False, outcome_unknown=True, attempts=3)
+SPENT = LevyrailError(status=429, code="quota_exceeded", retryable=False, attempts=1)
+
+
+@pytest.mark.parametrize("verdict", ["NOT_FOUND", "MISMATCH", "PENDING", "UNVERIFIABLE"])
+@pytest.mark.parametrize("failure", [DOWN, SPENT], ids=["unavailable", "quota"])
+def test_a_failed_reattempt_does_not_turn_a_stored_verdict_into_a_pass_when_open(
+    verdict: str, failure: BaseException
+) -> None:
+    port = Port([answer("VERIFIED", V1), answer(verdict, V2, "title", "title"), failure])
+    run = run_of(port, on_no_verdict="open", min_verified=1)
+    call(run)
+    call(run, "send_mail", "a@b.c")
+    assert not run.gate().passed  # round 1: the verdict stands
+    second = run.gate()  # round 2: the extra attempt could not be sent
+    assert not second.passed and second.calls[1].state == verdict
+    assert second.not_checked == () and len(port.seen) == 3 and not port.overrun
+
+
+def test_a_failed_reattempt_is_kept_in_the_history_and_the_verdict_decides() -> None:
+    port = Port([answer("NOT_FOUND", V1, "page_not_found"), DOWN])
+    run = run_of(port, on_no_verdict="open", min_verified=0)
+    c = call(run)
+    run.gate()
+    run.gate()
+    assert c.outcome is not None and c.outcome.state == "NOT_FOUND"
+    assert [o.state for o in c.history] == ["NOT_FOUND", "NOT_CHECKED"]  # the failed try is kept
+
+
+def test_a_call_that_never_had_a_verdict_still_passes_open_after_a_failed_reattempt() -> None:
+    run = run_of(Port([DOWN, DOWN]), on_no_verdict="open", min_verified=0)
+    call(run)
+    run.gate()
+    assert run.gate().passed
+
+
+# --- the gate counts evidence once ---
+
+
+def test_the_same_write_twice_counts_once_toward_min_verified() -> None:
+    port = Port([answer("VERIFIED", V1), answer("VERIFIED", V2)])
+    run = run_of(port, min_verified=2)
+    args = {"title": "Launch notes"}
+    for _ in range(2):
+        c = run.before("create_page", args, call_id="c1")
+        assert c is not None
+        run.after(c, {})
+    result = run.gate()
+    assert result.verified == 1 and not result.passed
+
+
+def test_two_calls_with_one_verification_id_count_once() -> None:
+    port = Port([answer("VERIFIED", V1), answer("VERIFIED", V1)])
+    run = run_of(port, min_verified=2)
+    call(run)
+    call(run, "send_mail", "a@b.c")
+    result = run.gate()
+    assert result.verification_ids == (V1,) and not result.passed
+
+
+def test_two_different_writes_with_a_reused_call_id_both_count() -> None:
+    port = Port([answer("VERIFIED", V1), answer("VERIFIED", V2)])
+    run = run_of(port, min_verified=2)
+    for title in ("One", "Two"):
+        c = run.before("create_page", {"title": title}, call_id="call_0")
+        assert c is not None
+        run.after(c, {})
+    assert run.gate().passed
+
+
+# --- the gate reads the verification it asked for ---
+
+
+def test_a_read_that_answers_for_another_verification_is_not_taken() -> None:
+    run = run_of(Port([READING], [answer("VERIFIED", V3)]))
+    call(run)
+    result = run.gate()
+    assert not result.passed and result.calls[0].state == "READING"
+
+
+# --- behaviour the first tests left unpinned ---
+
+
+def test_a_retry_after_levyrail_unavailable_can_pass_the_next_round() -> None:
+    port = Port([DOWN, answer("VERIFIED", V2)])
+    run = run_of(port)
+    call(run)
+    assert not run.gate().passed
+    second = run.gate()
+    assert second.passed and second.round == 2 and len(port.seen) == 2
+
+
+def test_open_with_nothing_verified_still_fails_when_a_verified_write_is_needed() -> None:
+    run = run_of(Port([DOWN]), on_no_verdict="open", min_verified=1)
+    call(run)
+    result = run.gate()
+    assert not result.passed and "needs 1 verified" in result.message
+
+
+def test_open_does_not_let_a_call_that_is_still_reading_through() -> None:
+    run = run_of(Port([READING], [READING]), on_no_verdict="open", min_verified=0)
+    call(run)
+    assert not run.gate().passed
+
+
+@pytest.mark.parametrize(
+    ("rounds", "expected"), [(0, [False]), (1, [True, False]), (3, [True] * 3)]
+)
+def test_max_gate_rounds_sets_how_many_times_the_run_continues(
+    rounds: int, expected: list[bool]
+) -> None:
+    port = Port([answer("NOT_FOUND", V1, "page_not_found")] * 5)
+    run = run_of(port, max_gate_rounds=rounds)
+    call(run)
+    got = [run.gate().must_continue for _ in expected]
+    assert got == expected
+    assert run.gate_result is not None and run.gate_result.exhausted == (not expected[-1])
+
+
+def test_report_evaluates_each_time_but_never_sends_an_extra_attempt() -> None:
+    port = Port([answer("MISMATCH", V1, "title", "title")])
+    run = run_of(port, gate="report")
+    call(run)
+    first, second = run.gate(), run.gate()
+    assert (first.round, second.round) == (1, 2) and not second.passed
+    assert len(port.seen) == 1 and not port.overrun  # no round was spent: nothing continues
+
+
+def test_the_options_of_the_gate_are_checked_by_the_run() -> None:
+    with pytest.raises(ValueError, match="gate"):
+        run_of(Port(), gate="Required")
+    with pytest.raises(ValueError, match="on_no_verdict"):
+        run_of(Port(), on_no_verdict="Open")
+
+
+def test_the_reattempt_checks_the_same_body_even_if_the_args_are_changed_in_between() -> None:
+    port = Port([answer("MISMATCH", V1, "title", "title"), answer("VERIFIED", V2)])
+    tools = {"nest": Tool(type="notion.create_page", expected=lambda a: {"p": a["p"]})}
+    run = Run(
+        port=port, tools=tools, run_id="run-1", context={}, source="sdk_python", unmapped="allow",
+        read_only=frozenset(), since_margin_ms=60_000, wait_ms=10_000, now=lambda: NOW,
+    )  # fmt: skip
+    args: dict[str, Any] = {"p": {"k": 1}}
+    c = run.before("nest", args)
+    assert c is not None
+    run.after(c, {})
+    run.gate()
+    args["p"].clear()  # the framework reuses and empties its dict
+    run.gate()
+    assert [b["expected"] for b, _ in port.seen] == [{"p": {"k": 1}}, {"p": {"k": 1}}]

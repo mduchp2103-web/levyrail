@@ -10,6 +10,7 @@ again, and it never sends a second verification for the same attempt.
 from __future__ import annotations
 
 import asyncio
+import copy
 import inspect
 import json
 import threading
@@ -23,6 +24,8 @@ from levyrail._canonical import canonical_bytes
 from levyrail.errors import LevyrailError, LevyrailNetworkError
 from levyrail.verify_after import _text as text
 from levyrail.verify_after._gate import (
+    GATES,
+    ON_NO_VERDICT,
     OPEN_REASONS,
     RETRY_REASONS,
     CallState,
@@ -195,6 +198,10 @@ class Run:
         self._margin = since_margin_ms
         self._wait = "async" if wait_ms <= 0 else "sync"
         self._now = now
+        if gate not in GATES:
+            raise ValueError(f"gate must be one of {', '.join(GATES)}")
+        if on_no_verdict not in ON_NO_VERDICT:
+            raise ValueError(f"on_no_verdict must be one of {', '.join(ON_NO_VERDICT)}")
         self._gate_mode = gate
         self._min_verified = min_verified
         self._open = on_no_verdict == "open"
@@ -338,7 +345,8 @@ class Run:
         """Run the gate. It first reads each ``READING`` call once. From the second round on, it
         verifies each non-verified call once more (``attempt + 1``, a new key): a corrected
         ``MISMATCH`` then passes. ``can_continue=False`` is for streamed output, where the model's
-        text is out already: a failing ``required`` gate is then exhausted at once."""
+        text is out already: a failing ``required`` gate is then exhausted at once. Call it once
+        per stop: each call that does not pass uses one round, with no model turn in between."""
         with self._gate_lock:
             if self._gate_mode == "off":
                 self.gate_result = GateResult(True, "off", 0, (), (), ())
@@ -370,7 +378,11 @@ class Run:
                 answer = outcome_of(self._port.get(o.verification_id))
             except Exception:  # still reading: the next round reads again
                 answer = None
-            if answer is not None and answer.state in text.VERDICTS:
+            if (
+                answer is not None
+                and answer.state in text.VERDICTS
+                and answer.verification_id == o.verification_id
+            ):
                 self._set(call, answer)
 
     def _reattempt(self) -> None:
@@ -388,6 +400,13 @@ class Run:
                 self._send(call)
             except Exception as exc:  # never into the run
                 self._set(call, classify_error(exc))
+            latest = call.outcome
+            if latest is not None and latest.state == "NOT_CHECKED" and o.state in text.VERDICTS:
+                # The extra attempt got no answer, so it supersedes nothing: the stored verdict
+                # stays the deciding one (rule 6); the failed attempt stays in the history.
+                with self._lock:
+                    call.history.append(latest)
+                self._set(call, o)
 
     @staticmethod
     def _retryable(o: Outcome) -> bool:
@@ -402,12 +421,20 @@ class Run:
         ids: list[str] = []
         not_checked: list[str] = []
         failing = False
+        counted: set[tuple[str, str, str]] = set()
         for call in list(self.calls):
             o = call.outcome or Outcome("READING")
             m = self._tools[call.tool]
             states.append(CallState(call.tool, m.type, o.state, o.verification_id, o.reason))
             if o.state == "VERIFIED":
-                ids.append(o.verification_id or "")
+                # One piece of evidence counts once: the same write replayed (same call id, tool
+                # and arguments) or one verification shared by two entries is not two writes.
+                same_write = (call.call_id, call.tool, call.args_key)
+                vid = o.verification_id or ""
+                if same_write in counted or (vid and vid in ids):
+                    continue
+                counted.add(same_write)
+                ids.append(vid)
             elif o.state == "NOT_CHECKED" and self._open and o.reason in OPEN_REASONS:
                 not_checked.append(call.tool)
             else:
@@ -448,7 +475,7 @@ class Run:
             expected = _apply(m.expected, call.args, result)
             if not isinstance(expected, Mapping):
                 raise MapError
-            body: dict[str, Any] = {"type": m.type, "expected": dict(expected)}
+            body: dict[str, Any] = {"type": m.type, "expected": copy.deepcopy(dict(expected))}
             if m.object_id is not None:
                 oid = _apply(m.object_id, call.args, result)
                 if not isinstance(oid, str) or not oid:
