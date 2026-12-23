@@ -18,10 +18,11 @@ import {
 } from "@levyrail/connectors-verified/chain";
 import type { AnchorEvidence, AnchorOpenAttempt } from "@levyrail/db";
 import type { AnchorChainReader, AnchorRead } from "./anchor-check-job.js";
-import type {
-  AnchorChainSender,
-  AnchorRecordFields,
-  SignedAnchorAttempt,
+import {
+  type AnchorChainSender,
+  type AnchorRecordFields,
+  AnchorSignerError,
+  type SignedAnchorAttempt,
 } from "./anchor-send-job.js";
 import type { ChainRpcPort } from "./chain-rpc.js";
 
@@ -56,14 +57,6 @@ export const localBaseSigner = (key: Uint8Array): BaseAnchorSigner => {
     sign: (fields: BaseAnchorFields) => Promise.resolve(signBaseAnchor(fields, key)),
   });
 };
-
-/** A signer's answer that the send path's guard refuses: nothing is recorded or sent. */
-export class AnchorSignerError extends Error {
-  constructor(readonly code: "signer_mismatch" | "signer_refused" | "signer_unavailable") {
-    super(`anchor signer: ${code}`);
-    this.name = "AnchorSignerError";
-  }
-}
 
 export interface BaseAnchorConfig {
   /** `eip155:8453` or `eip155:84532`. */

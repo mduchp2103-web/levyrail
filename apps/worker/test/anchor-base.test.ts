@@ -15,7 +15,6 @@ import type { AnchorOpenAttempt } from "@levyrail/db";
 import { describe, expect, it } from "vitest";
 import {
   AnchorRpcError,
-  AnchorSignerError,
   BASE_MIN_TIP,
   type BaseAnchorConfig,
   type BaseAnchorSigner,
@@ -24,6 +23,7 @@ import {
   baseRecordData,
   localBaseSigner,
 } from "../src/anchor-base.js";
+import { AnchorSignerError } from "../src/anchor-send-job.js";
 import type { ChainRpcPort } from "../src/chain-rpc.js";
 
 const BASE = "eip155:8453";
