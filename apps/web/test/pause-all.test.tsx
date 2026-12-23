@@ -122,8 +122,8 @@ describe.each([
     const { api, fake, sent } = setup(org);
     await fake.setKillSwitch({ scope: "org", state: "on", reason: "before" });
     render(<Harness api={api} who={`${org}:u`} />);
-    const banner = await screen.findByRole("status");
-    fireEvent.click(within(banner).getByRole("button", { name: "Resume" }));
+    await screen.findByRole("status");
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     const dialog = await screen.findByRole("dialog", { name: "Resume all agents?" });
     fireEvent.change(within(dialog).getByLabelText("Reason"), { target: { value: "fixed" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Resume" }));

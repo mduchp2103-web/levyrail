@@ -1,4 +1,4 @@
-import { type SyntheticEvent, useCallback, useEffect, useId, useState } from "react";
+import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import {
   type AccountApi,
@@ -6,7 +6,7 @@ import {
   type KillSwitchStatus,
   listAllApiKeys,
 } from "./planned-account.js";
-import { Button } from "./ui/Button.js";
+import { Button, buttonClass } from "./ui/Button.js";
 import { Icon } from "./ui/Icon.js";
 import { Sheet } from "./ui/Sheet.js";
 import { Time } from "./ui/Time.js";
@@ -30,33 +30,50 @@ const UNKNOWN =
  * and nothing claims the agents run or stop. The caller keys this by org and user.
  */
 export function usePauseAll(api: Api, path: string, who: string | null) {
-  // The state is kept with the session it was read under: another org or user never sees it.
+  // Every answer is kept with the session it was read under: another org or user never sees it.
   // `refused`: the API said no to the read (a locked org, a missing permission). Then the bar
-  // offers no switch at all, since the API would refuse it too; any other failure keeps it.
+  // offers no switch at all, since the API would refuse it too. Any other failure keeps the last
+  // state read for this session: a lost read never turns "paused" into "running".
   const [read_, setRead] = useState<{
     who: string;
     value: KillSwitchStatus | null;
     refused: boolean;
   } | null>(null);
-  const status = read_ !== null && read_.who === who ? read_.value : null;
-  const refused = read_ !== null && read_.who === who && read_.refused;
-  const [asking, setAsking] = useState<"on" | "off" | null>(null);
+  const mine = read_ !== null && read_.who === who ? read_ : null;
+  const status = mine?.value ?? null;
+  const refused = mine?.refused === true;
+  // The confirm sheet belongs to the session that opened it; it is not drawn under another.
+  const [asking_, setAsking] = useState<{ who: string; turnTo: "on" | "off" } | null>(null);
+  const asking = asking_ !== null && asking_.who === who ? asking_.turnTo : null;
+  const barButton = useRef<HTMLButtonElement>(null);
+  // Only the newest read may answer: an older one (another page, before a change) is dropped.
+  const latest = useRef(0);
   const read = useCallback(() => {
-    if (who === null) return undefined;
-    let live = true;
+    if (who === null) return;
+    const n = ++latest.current;
     api.getKillSwitch().then(
       (value) => {
-        if (live) setRead({ who, value, refused: false });
+        if (n === latest.current) setRead({ who, value, refused: false });
       },
       (err: unknown) => {
-        if (live) setRead({ who, value: null, refused: isDefiniteRefusal(err) });
+        if (n !== latest.current) return;
+        const refusedNow = isDefiniteRefusal(err);
+        setRead((was) =>
+          refusedNow
+            ? { who, value: null, refused: true }
+            : was !== null && was.who === who
+              ? { ...was, refused: false }
+              : { who, value: null, refused: false },
+        );
       },
     );
-    return () => {
-      live = false;
-    };
   }, [api, who]);
-  useEffect(() => read(), [read, path]);
+  useEffect(() => {
+    read();
+    return () => {
+      latest.current++; // a session or page left: its read no longer answers
+    };
+  }, [read, path]);
   useEffect(() => {
     const again = () => {
       read();
@@ -68,23 +85,31 @@ export function usePauseAll(api: Api, path: string, who: string | null) {
   }, [read]);
   if (who === null || refused) return { button: null, banner: null, dialog: null };
   const paused = status?.org.state === "on";
+  const label = paused ? "Resume agents" : "Pause all agents";
+  const ask = (turnTo: "on" | "off") => {
+    setAsking({ who, turnTo });
+  };
+  // C12's top-bar kill switch look: a danger outline; on a phone its icon only, the name kept.
   const button = (
-    <Button
-      variant="danger"
-      size="sm"
-      icon={<Icon name={paused ? "play" : "power"} />}
+    <button
+      ref={barButton}
+      type="button"
+      className={`${buttonClass("danger", "sm")} lr-topbar-kill`}
       aria-haspopup="dialog"
+      title={label}
+      data-on={paused || undefined}
       onClick={() => {
-        setAsking(paused ? "off" : "on");
+        ask(paused ? "off" : "on");
       }}
     >
-      {paused ? "Resume agents" : "Pause all agents"}
-    </Button>
+      <Icon name={paused ? "play" : "power"} />
+      <span className="lr-topbar-kill-label">{label}</span>
+    </button>
   );
   const banner = status !== null && status.org.state === "on" && (
-    <div className="lr-paused-banner" role="status">
+    <div className="lr-paused-banner">
       <Icon name="power" />
-      <p>
+      <p role="status">
         All agents are paused
         {status.org.since !== null && (
           <>
@@ -99,22 +124,25 @@ export function usePauseAll(api: Api, path: string, who: string | null) {
         icon={<Icon name="play" />}
         aria-haspopup="dialog"
         onClick={() => {
-          setAsking("off");
+          ask("off");
         }}
       >
         Resume
       </Button>
     </div>
   );
+  const close = () => {
+    setAsking(null);
+    barButton.current?.focus(); // the banner's Resume may be gone; the bar's button stays
+  };
   const dialog = asking !== null && (
     <Confirm
+      key={who}
       api={api}
       turnTo={asking}
-      onClose={() => {
-        setAsking(null);
-      }}
+      onClose={close}
       onDone={() => {
-        setAsking(null);
+        close();
         killSwitchChanged();
       }}
     />
@@ -137,7 +165,8 @@ function Confirm({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [keys, setKeys] = useState<readonly ApiKey[] | null>(null);
+  // null while counting; "failed" when the keys could not be listed (pausing still works).
+  const [keys, setKeys] = useState<readonly ApiKey[] | "failed" | null>(null);
   useEffect(() => {
     if (turnTo !== "on") return;
     let live = true;
@@ -145,7 +174,9 @@ function Confirm({
       (all) => {
         if (live) setKeys(all.filter((k) => k.revoked_at === null));
       },
-      () => undefined,
+      () => {
+        if (live) setKeys("failed");
+      },
     );
     return () => {
       live = false;
@@ -175,10 +206,12 @@ function Confirm({
   const pausing = turnTo === "on";
   const count =
     keys === null
-      ? null
-      : keys.length === 1
-        ? "1 active API key stops."
-        : `${String(keys.length)} active API keys stop.`;
+      ? "Counting the active API keys…"
+      : keys === "failed"
+        ? "Could not count the active API keys. Pausing still stops every one of them."
+        : keys.length === 1
+          ? "1 active API key stops."
+          : `${String(keys.length)} active API keys stop.`;
   return (
     <Sheet
       open
@@ -206,8 +239,8 @@ function Confirm({
         </>
       }
     >
-      <form id={formId} onSubmit={(e) => void send(e)}>
-        {pausing && count !== null && <p>{count}</p>}
+      <form id={formId} className="lr-pause-form" onSubmit={(e) => void send(e)}>
+        {pausing && <p aria-live="polite">{count}</p>}
         <label>
           Reason
           <input
