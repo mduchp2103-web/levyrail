@@ -108,7 +108,7 @@ describe("templates screen behind VITE_POLICY_TEMPLATES", () => {
     vi.stubEnv("VITE_POLICY_TEMPLATES", "1");
     open("/policies/templates", "a");
     await screen.findByRole("heading", { name: "Policy templates", level: 2 });
-    expect(screen.getByRole("link", { name: "Policy templates" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Templates" }).getAttribute("href")).toBe(
       "/policies/templates",
     );
     for (const t of POLICY_TEMPLATES.filter((x) => x.current))
