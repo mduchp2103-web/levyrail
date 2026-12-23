@@ -1,7 +1,8 @@
 # ADR-035 — Dual anchoring: a qualified RFC 3161 timestamp on the day's root, and the public roots page
 
-- Status: **Proposed** (must-have 4 before Product Hunt, levyrail-ops #4 7886360251; owner C1 by
-  7987562826 point 4)
+- Status: **Accepted** by the maintainer (levyrail-ops #4 7989291432 point 1), with the §11 decisions
+  recorded there; the gates' findings are folded in (C9 7988613327, C13 7989219869). Must-have 4
+  before Product Hunt (7886360251); owner C1 (7987562826 point 4)
 - Date: 2026-12-23
 - Ticket: must-have 4 ("dual anchoring") · hard rules 3, 5, 6, 8, 10 and 16
 - Builds on:
@@ -100,16 +101,32 @@ a closed reason and no token is stored:
 
 1. `PKIStatusInfo.status` is `granted` (0) or `grantedWithMods` (1); anything else is
    `tsa_refused` with the status code (the text is not stored).
-2. The token is a CMS `SignedData` with exactly one `SignerInfo`, content type `id-ct-TSTInfo`.
+2. The token is a CMS `SignedData` with exactly one `SignerInfo`, and its encapsulated content
+   type is `id-ct-TSTInfo`: else `malformed_token`.
 3. `TSTInfo.messageImprint` equals the request's (algorithm and hash): else `imprint_mismatch`.
 4. `TSTInfo.nonce` equals the request's: else `nonce_mismatch`.
 5. `TSTInfo.policy` equals `LEVYRAIL_TSA_POLICY_OID` when that is set: else `policy_mismatch`.
 6. `genTime` is within 10 minutes of the worker's clock at receipt, and not before the batch's
    `built_at`: else `time_out_of_range`.
-7. The signature verifies with the signer certificate carried in the token, whose extended key
-   usage is exactly `id-kp-timeStamping`, marked critical (RFC 3161 §2.3): else `bad_signature`.
+7. **What is signed** (C13 B2). Each with its own reason, never left to one library call's
+   defaults:
+   1. the `SignerInfo` has signed attributes: else `no_signed_attributes`;
+   2. its `content-type` attribute is `id-ct-TSTInfo`: else `bad_content_type`;
+   3. its digest algorithm is SHA-256 or stronger (SHA-1 and MD5 refused): else `weak_digest`;
+   4. its `message-digest` attribute equals that digest of the encapsulated `TSTInfo` DER: else
+      `digest_mismatch`;
+   5. a `signingCertificateV2` (ESSCertIDv2, RFC 5816) or `signingCertificate` (ESSCertID, RFC 3161
+      §2.4.1) attribute is present, and its first certificate hash matches the carried signer
+      certificate (issuer and serial too, when given): else `signer_cert_mismatch`;
+   6. the signature verifies over the DER of the signed attributes with that certificate's key:
+      else `bad_signature`;
+   7. that certificate's extended key usage is exactly `id-kp-timeStamping`, marked critical (RFC
+      3161 §2.3): else `bad_eku`.
 8. That certificate chains to one of the trust anchors in `LEVYRAIL_TSA_TRUST` (PEM, public data;
-   the authority's published root or issuing CA) and is valid at `genTime`: else `untrusted_tsa`.
+   the authority's published root or issuing CA) and is valid at `genTime` by its dates: else
+   `untrusted_tsa`. **Revocation is not checked by the worker** (C13 S2): no OCSP or CRL request is
+   made in this version. DSS checks it when a person validates the pair, from the EU trusted
+   lists; §8 names what that leaves.
 
 Levyrail does **not** decide whether the stamp is qualified. It records what it checked, and the
 product says "dated by <authority> at <time>"; "qualified" is DSS's conclusion from the EU trusted
@@ -136,14 +153,24 @@ Each `anchors[]` entry (ADR-023 §4.1) gains one key, `timestamp`, for the entry
   and `failed`, `gen_time`, `tsa` and `token_sha256` are `null`.
 - `gen_time` is `TSTInfo.genTime` in the format of ADR-018 §2, milliseconds included as given or
   `.000`.
-- `tsa` is the signer certificate's subject as an RFC 4514 string, at most 256 characters.
+- `tsa` is the signer certificate's subject as an RFC 4514 string. The worker escapes every
+  character outside printable ASCII (RFC 4514 `\XX` hex escapes, control characters included)
+  and refuses a result longer than 256 characters (`malformed_token`) before it is stored; the
+  table checks the same, and every page escapes it again for display.
+- `gen_time` and `tsa` are, like the rest of `anchors[]`, outside the receipt's signature: they are
+  Levyrail's statement of what its worker checked (§3.3), not a signed claim.
 - `token_sha256` is the SHA-256 of the stored token's DER, so a reader can match it to the token
   served by §6.1 or found in a pack.
 - Like the rest of `anchors[]`, it is outside the receipt's signature (ADR-023 §4.1). The verifier
   libraries check, when given the token: its DER hashes to `token_sha256`, its
   `messageImprint` is `SHA-256(root)`, and its `genTime` equals `gen_time`. They do **not** check
-  the CMS signature or the authority's chain; that is DSS's job, and the README says so. A
-  library result never says "qualified".
+  the CMS signature or the authority's chain; that is DSS's job.
+  - **Their answer is closed** (C13 S1): `timestamp: "matches_receipt"` when those three hold,
+    `"mismatch"` when one does not, and `"absent"` with no token. Never `valid`, never
+    "qualified". The README says: "this checks the token belongs to this root; check its signature
+    with the EU DSS validator."
+  - A vector: a token re-signed by an unrelated key with the same imprint and `genTime` gives
+    `matches_receipt`, so no reader takes it for a signature check.
 - A receipt with `anchors: []` has no timestamp either.
 
 ## 4. Database (C1)
@@ -163,7 +190,7 @@ through the receipt function and `public_anchor_periods` (§6.1).
 | `reason`          | a closed code of §3.3 for `rejected`; `timeout`/`network` for `unknown` |
 | `token`           | DER, at most 16 KiB; only with `stamped`                                |
 | `token_sha256`    | of `token`                                                              |
-| `gen_time`, `tsa` | from the checked token                                                  |
+| `gen_time`, `tsa` | from the checked token; `tsa` printable ASCII, at most 256 characters   |
 | `made_by`         | `worker`, or the person for a manual series                             |
 
 - Append-only, except that `outcome`, `reason`, `token`, `token_sha256`, `gen_time` and `tsa` are
@@ -198,7 +225,15 @@ through the receipt function and `public_anchor_periods` (§6.1).
   follow them. The verifier rule (amends ADR-023 §4.2 and §5.1):
   - the first 44 bytes are the record, read exactly as now;
   - the rest is empty, or exactly one well-formed ERC-8021 suffix that ends the data;
-  - anything else after the record is `record_mismatch`, as today.
+  - anything else after the record is `wrong_data`, the result both libraries return today
+    (`packages/sdk-ts/src/anchor/onchain.ts:265`, `sdks/python/src/levyrail/_anchor_onchain.py:305`).
+    The ADR-023 §4.2 amendment names `wrong_data`.
+- **Order (C13 B1).** Both libraries on main compare the whole calldata with the 44-byte record, so
+  a suffix sent before they accept it would make every new anchor `wrong_data`. So:
+  - PR 5's suffix rule (C3) merges before PR 4 (C1) goes live;
+  - until then `LEVYRAIL_BASE_BUILDER_CODE` stays unset in every environment, and the anchor ships
+    without a suffix (the maintainer: the anchor does not wait, 7989291432 point 1);
+  - neither package is published yet, so main is the only reader to fix.
 - Records already on chain (no suffix) verify unchanged. The shared vectors gain a record with a
   suffix, one with two suffixes, one with trailing garbage, and one with a suffix that does not end
   the data.
@@ -216,6 +251,8 @@ through the receipt function and `public_anchor_periods` (§6.1).
   `block_time`) and `timestamp` (§3.4). No leaf, salt, path or tenant data: only what is already
   public on chain or in a receipt.
 - **`GET /public/anchors/{period}`**: the same object for one day; `404` for a day with no batch.
+  `{period}` matches `^[0-9]{4}-[0-9]{2}-[0-9]{2}$` exactly, and the suffix (`.tst`, `.root`, or
+  none) is picked explicitly; anything else, `2026-12-24.tst.root` included, is `404` (C13 nit).
 - **`GET /public/anchors/{period}.tst`**: the stored token's DER, `404` until stamped. RFC 3161
   registers a media type only for the whole response (`application/timestamp-reply`), so the token
   alone is served as `application/octet-stream` with `Content-Disposition: attachment;
@@ -246,7 +283,7 @@ limit)`, granted to `levyrail_api`, because `receipt_anchor_events` has no API g
   | chain `unknown`                           | "Anchoring on <chain>: held for review" |
   | `timestamp.status` `stamped`              | "Dated by <tsa> at <gen_time>"          |
   | `timestamp.status` `pending`              | "Not dated yet"                         |
-  | `timestamp.status` `failed`               | "Dating failed; retried by hand"        |
+  | `timestamp.status` `failed`               | "Dating failed; held for review"        |
   | no `timestamp` key (the authority is off) | "No timestamp for this day"             |
 
   The chain rows reuse ADR-023 §4.3's words and its rule for test networks ("Base Sepolia (test
@@ -277,6 +314,10 @@ limit)`, granted to `levyrail_api`, because `receipt_anchor_events` has no API g
   lists while they serve it. An archive timestamp over the old token (re-stamping) is the standard
   answer and is not in this version; the runbook dates when the first authority certificate
   expires.
+- **No revocation data is kept** (C13 S2). The worker checks the certificate's dates, not its
+  revocation, and stores no OCSP response or CRL. DSS checks revocation while the authority's
+  data is served; after that, validation depends on the archive timestamp above. Storing the
+  revocation data at stamping time is the first step of that later work.
 - **The authority sees Levyrail's request rate:** one request a day, no tenant data.
 - **A token stored but its day's chain record `unknown`** (or the reverse): each anchor is shown
   with its own state; neither is folded into the other.
@@ -294,19 +335,24 @@ limit)`, granted to `levyrail_api`, because `receipt_anchor_events` has no API g
 - **Worker (C1, a fake authority from recorded and derived DER):** a granted token is stored; each
   check of §3.3 is red with its reason (`grantedWithMods` accepted; `rejection`, a wrong imprint, a
   wrong nonce, a wrong policy, a `genTime` 11 minutes off, a token without the critical
-  `timeStamping` EKU, a signature by another key, a chain to an unlisted anchor); a timeout is
+  `timeStamping` EKU, a signature by another key, a chain to an unlisted anchor, and for C13 B2: no
+  signed attributes, a `message-digest` of another `TSTInfo`, a SHA-1 digest, no
+  `signingCertificateV2`, an `ESSCertIDv2` naming another certificate); a `tsa` with control or
+  non-ASCII characters is stored escaped; a timeout is
   `unknown` and the next attempt uses a new nonce; a redirect and a body over 64 KiB are refused;
   `LEVYRAIL_TSA_URL` unset enqueues nothing and logs `anchor_tsa_off`; no URL or credential appears
   in any row, event or log line.
 - **Base send (C1):** the data is the 44-byte record followed by the Schema 2 suffix with the
   configured code; unset, the data is the record alone.
-- **Verifiers (C3, shared vectors):** the four suffix cases of §5; a token whose DER does not hash
-  to `token_sha256`, whose imprint is another root, or whose `genTime` differs from `gen_time`, is
-  refused.
+- **Verifiers (C3, shared vectors):** the four suffix cases of §5 (`wrong_data` for the bad ones);
+  a token whose DER does not hash to `token_sha256`, whose imprint is another root, or whose
+  `genTime` differs from `gen_time`, is `mismatch`; the re-signed token of §3.4 is
+  `matches_receipt`.
 - **Page (C8):** each state of §6.2 shows its fixed words; a test network is named as one; the
   page's text never contains "qualified".
 - **Routes (C2):** the list and day routes on two days; a day with no batch is `404`; `.tst` is
-  `404` before stamping; nothing tenant-scoped is returned.
+  `404` before stamping; `2026-12-24.tst.root` and other path shapes are `404`; nothing
+  tenant-scoped is returned.
 - **DSS (CI job of ADR-034 §6 item 18):** a `.root` and `.tst` pair from a test authority
   validates as a valid timestamp (never "qualified").
 
@@ -323,17 +369,20 @@ limit)`, granted to `levyrail_api`, because `receipt_anchor_events` has no API g
 | 7   | C8    | The `/anchors` page and the receipt link                                                       |
 | 8   | C1    | ADR-034's `.tst` and `.root` files in the pack, once 2–3 are on main                           |
 
-- Target: PRs 1–4 and 6 by the 28/12 deploy; the rest by 12/1 (7987562826).
+- **The anchor does not wait for the timestamp** (7989291432 point 1). By the 28/12 deploy: the
+  Base anchor as it is (ADR-023, Solana off), PR 1, and PR 5's suffix rule. PR 4 goes live only
+  after PR 5's suffix rule is on main (§5). PRs 2, 3, 6 to 8 follow, by 12/1; the timestamp runs in
+  production once the maintainer's account exists (early January).
 - **Go-live:** the timestamp runs on staging against the authority's test service first; production
   only with the maintainer's account and a week of staging stamps without a `rejected`.
 
-## 11. Needs maintainer decision
+## 11. Maintainer decisions (7989291432 point 1)
 
-1. **Which authority.** A qualified time-stamping service on the EU trusted list with an HTTP RFC
-   3161 endpoint, a test endpoint for staging, and a per-stamp or monthly price. The maintainer
-   opens the account; its URL, credential and trust anchor go to Render by the maintainer (C2's
-   runbook). Proposed: choose by price and the availability of a test endpoint; C13 reviews the
-   choice.
-2. **The page's path:** `/anchors` (proposed) or `/roots`.
-3. **Builder Code on the anchor send:** the code is the one already registered for Levyrail
-   (ADR-019a §4); confirm it is the same code, not a second one.
+1. **The authority:** a qualified time-stamping service on the EU trusted list, chosen by price and
+   the availability of a test endpoint; C13 reviews the choice (its trust-list entry, its test
+   endpoint, and whether its tokens carry `signingCertificateV2`). The maintainer opens the account
+   in early January; its URL, credential and trust anchor go to Render by the maintainer (C2's
+   runbook).
+2. **The page's path:** `/anchors`.
+3. **One Builder Code for every Levyrail transaction:** the anchor send uses the same code as
+   ADR-019a §4. C2 posted the registration steps (7989370250).
