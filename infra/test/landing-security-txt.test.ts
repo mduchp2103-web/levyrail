@@ -8,7 +8,7 @@ const txt = readFileSync(join(pub, "security.txt"), "utf8");
 const redirects = readFileSync(join(pub, "_redirects"), "utf8");
 const page = readFileSync(join(pub, "security.html"), "utf8");
 const field = (name: string) =>
-  [...txt.matchAll(new RegExp(`^${name}: (.+)$`, "gm"))].map((m) => m[1].trim());
+  [...txt.matchAll(new RegExp(`^${name}: (.+)$`, "gm"))].map((m) => (m[1] ?? "").trim());
 
 describe("security.txt", () => {
   it("has the required fields once each, with an https canonical address", () => {
@@ -37,9 +37,10 @@ describe("security.txt", () => {
   });
 
   it("expires more than 30 days ahead and less than a year after it was last set", () => {
-    const expires = Date.parse(field("Expires")[0]);
+    const value = field("Expires")[0] ?? "";
+    const expires = Date.parse(value);
     expect(Number.isNaN(expires)).toBe(false);
-    expect(field("Expires")[0]).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/);
+    expect(value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/);
     // Red 30 days before it lapses, so the renewal is a normal PR (RFC 9116 §2.5.5).
     expect(expires - Date.now()).toBeGreaterThan(30 * 864e5);
     expect(expires - Date.parse("2026-12-23T00:00:00Z")).toBeLessThanOrEqual(366 * 864e5);
