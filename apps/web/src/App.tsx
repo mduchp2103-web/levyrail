@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { ActionQueue } from "./ActionQueue.js";
+import { usePauseAll } from "./PauseAll.js";
 import {
   API_KEYS_PATH,
   APPROVALS_PATH,
@@ -157,6 +158,9 @@ export interface AppProps {
   readonly humanCheck?: HumanCheck;
 }
 
+/** How long the opening splash waits for the first kill switch read (IA v2 Pause all). */
+export const PAUSE_HOLD_MS = 1500;
+
 /**
  * Session and routes. Who is signed in is asked of the API on every load (`GET /v1/session`,
  * ADR-005 §2.3): the browser keeps no session of its own. On sign-in, sign-out or a session that
@@ -201,11 +205,6 @@ export function App({ client, humanCheck }: AppProps) {
     if (main.current === null || main.current.contains(document.activeElement)) return;
     main.current.focus();
   }, [path]);
-
-  // The opening splash ends once the first screen past the session check has painted (splash.ts).
-  useEffect(() => {
-    if (state.kind !== "loading") endSplashWhenPainted();
-  }, [state.kind]);
 
   // WCAG 2.4.2: the tab names the page shown. The client version keeps the title it sets itself
   // (this effect runs after the screen's own, so it must not overwrite it).
@@ -289,6 +288,33 @@ export function App({ client, humanCheck }: AppProps) {
     }),
     [api, planned],
   );
+  // "Pause all agents" in the top bar and the paused banner on every page (IA v2, PauseAll.tsx).
+  const pause = usePauseAll(
+    screens,
+    path,
+    state.kind === "signed-in" ? `${state.session.org.id}:${state.session.user.id}` : null,
+  );
+
+  // The opening splash ends once the first screen past the session check has painted (splash.ts).
+  // Signed in, it also waits for the first kill switch read, at most PAUSE_HOLD_MS: a paused org's
+  // banner is then in the first paint and moves nothing (C12, #1867 S1).
+  const [pauseHoldOver, setPauseHoldOver] = useState(false);
+  useEffect(() => {
+    if (state.kind !== "signed-in") return;
+    const t = window.setTimeout(() => {
+      setPauseHoldOver(true);
+    }, PAUSE_HOLD_MS);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [state.kind]);
+  // Until then the page is laid out but not shown (visibility: hidden), so the banner arriving
+  // above it moves nothing anyone sees (CLS 0); its own reads run meanwhile.
+  const holding = state.kind === "signed-in" && !pause.settled && !pauseHoldOver;
+  useEffect(() => {
+    if (state.kind === "loading" || holding) return;
+    endSplashWhenPainted();
+  }, [state.kind, holding]);
 
   /**
    * Ask the API who is signed in. `quiet` keeps the current screen while the answer is awaited;
@@ -618,6 +644,7 @@ export function App({ client, humanCheck }: AppProps) {
               /* On a phone the account line is in the drawer: the closed bar still names the
                  client this session acts for (spec §6.3a). */
               switcher={<span className="current-client">{session.org.name}</span>}
+              actions={pause.button}
               account={phone ? undefined : account}
             />
             {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
@@ -633,7 +660,11 @@ export function App({ client, humanCheck }: AppProps) {
           tabIndex={-1}
           ref={main}
           className="lr-app-content lr-app-page"
+          data-holding={holding || undefined}
+          aria-busy={holding || undefined}
         >
+          {pause.banner}
+          {pause.dialog}
           {/* Keyed by path: a page that did not load leaves nothing behind for the next one. */}
           <PageBoundary key={path}>
             <Suspense fallback={<Loading>Loading the page…</Loading>}>{page}</Suspense>
