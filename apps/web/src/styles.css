@@ -55,6 +55,58 @@ a.go {
   align-items: center;
   min-height: 44px;
 }
+/* In a card's head ("See all"), the 44px are taken back by the margin: the head keeps the height
+   of its title line, so the target grows and the card does not. */
+.lr-card-actions > a.go {
+  margin-block: -10px;
+}
+/* A wallet address in one line at every width (the ten-column table squeezes it on a desktop
+   too): the first 6 and last 4 characters, drawn here and silent for a reader (empty alternative
+   text); the whole value stays in the text, the title and a copy. */
+.wallet-address {
+  white-space: nowrap;
+}
+.wallet-address::before {
+  content: attr(data-short); /* the fallback for a browser without alternative text: keep it */
+  content: attr(data-short) / "";
+}
+.wallet-address-full {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The address is its own button: a tap shows the whole value, so a look-alike can be told apart. */
+.wallet-address-toggle {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .wallet-address-toggle:hover:not(:disabled) {
+    background: none;
+    color: inherit;
+    text-decoration: underline;
+  }
+}
+.wallet-address-toggle[aria-expanded="true"] .wallet-address::before {
+  content: none;
+}
+.wallet-address-toggle[aria-expanded="true"] .wallet-address-full {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: nowrap; /* in one line: the column widens and the table scrolls in its card */
+}
 summary {
   min-height: 44px;
   padding-block: 10px; /* stays a list item, so the disclosure triangle stays */
@@ -382,6 +434,35 @@ input[type="radio"] {
   input[type="radio"] {
     width: 24px;
     height: 24px;
+  }
+  /* Spec v1: every target on a phone is 44px tall (the design owner's 375px walk). A check box or
+     radio is a row of its label, the box staying 24px; the row is the target. */
+  .tap-row {
+    display: flex;
+    align-items: center;
+    gap: var(--lr-space-2);
+    min-height: 44px;
+    margin: 0;
+  }
+  .tap-row > input {
+    flex: none;
+    margin: 0;
+  }
+  /* A name that stands on its own in a bordered row (a template's name): 44px tall, the padding
+     taken back by the margin, so the line and the row around it keep their height. */
+  .tap-link {
+    display: inline-flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-height: 44px;
+    padding-block: 10px;
+    margin-block: -10px;
+  }
+  /* A template's name resets its button (policy-templates.css, two classes): three to win. */
+  .template-choice > .template-choice-button.tap-link {
+    min-height: 44px;
+    padding-block: 10px;
+    margin-block: -10px;
   }
 }
 label {
@@ -1403,6 +1484,30 @@ html.no-splash #splash {
   }
   .lr-settings-fields dd {
     margin-bottom: var(--lr-space-3);
+  }
+}
+/* A phone: the sections wrap to a second line, so none is cut or hidden behind a fade; each keeps
+   the 44px of the rule above. The kill switch's text boxes are as wide as the button under them. */
+@media (max-width: 640px) {
+  .lr-settings-nav {
+    flex-wrap: wrap;
+    row-gap: var(--lr-space-2);
+    overflow-x: visible;
+    mask-image: none;
+  }
+  .lr-settings-nav ul {
+    flex-wrap: wrap;
+  }
+  .lr-switch-form > label {
+    display: block;
+  }
+  .lr-switch-form > label > input:not([type="checkbox"]) {
+    width: 100%;
+    box-sizing: border-box;
+    margin-inline: 0;
+  }
+  .lr-switch-form > button {
+    margin-inline-end: 0;
   }
 }
 @media (hover: hover) {

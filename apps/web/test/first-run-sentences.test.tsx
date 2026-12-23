@@ -245,7 +245,7 @@ describe.each(ORGS)("receipt, org %s", (org, id, index) => {
   it("a Notion receipt shows the target its approved snapshot names, not 'not reported'", async () => {
     await receiptOf(notionOrgs(), org, id);
     // The receipt names nothing itself: the rows come from the approved snapshot, and say so.
-    expect(term("Target (as approved)")).toBe("api.notion.com");
+    expect(term("Target (as proposed)")).toBe("api.notion.com");
     expect(term("Target")).toBeNull();
     expect(term("URL")).toBe(`https://api.notion.com/v1/pages/${page}`);
     expect(term("Site")).toBeNull();
@@ -265,7 +265,7 @@ describe.each(ORGS)("receipt, org %s", (org, id, index) => {
   ])("%s: still 'not reported', nothing invented", async (_name, content) => {
     await receiptOf(notionOrgs(content), org, id);
     expect(term("Target")).toBe("not reported");
-    expect(term("Target (as approved)")).toBeNull();
+    expect(term("Target (as proposed)")).toBeNull();
     expect(term("URL")).toBeNull();
   });
 
@@ -276,7 +276,7 @@ describe.each(ORGS)("receipt, org %s", (org, id, index) => {
     });
     await receiptOf(orgs, org, id);
     expect(term("Target")).toBe("api.example.com");
-    expect(term("Target (as approved)")).toBeNull();
+    expect(term("Target (as proposed)")).toBeNull();
     expect(term("URL")).toBe("https://api.example.com/v1/x");
   });
 
@@ -284,7 +284,7 @@ describe.each(ORGS)("receipt, org %s", (org, id, index) => {
     await receiptOf(twoOrgs(), org, id);
     const site = index === 0 ? SITE_A : SITE_B;
     expect(term("Target")).toBe(`site ${site}, post 42, draft version 1`);
-    expect(term("Target (as approved)")).toBeNull();
+    expect(term("Target (as proposed)")).toBeNull();
     expect(term("URL")).toBeNull();
   });
 });

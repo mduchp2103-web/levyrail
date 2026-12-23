@@ -61,6 +61,21 @@ function providerOf(r: PublicReceipt): string | null {
 }
 
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
+/**
+ * What each check read, in words (C3's wording 8010028802, spec §3): the line describes the check,
+ * not its outcome, since every listed check passed. An unknown code shows as itself.
+ */
+const CHECK_WORDS: Readonly<Record<string, string>> = {
+  public_url: "Read the page at its public address and matched it to this post",
+  rest_readback: "Read the post back through the site's API: its status and its content",
+  http_check:
+    "Called the address set before approval and compared the answer with what was declared",
+};
+function checkLine(check: string, at: string): string {
+  const words = Object.hasOwn(CHECK_WORDS, check) ? CHECK_WORDS[check] : undefined;
+  return words === undefined ? `${check} at ${at}` : `${words}, ${at}`;
+}
+
 /** A strict UTC instant that `absoluteUtc()` can write for people; anything else shows as given. */
 function isInstant(t: string): boolean {
   return INSTANT.test(t) && !Number.isNaN(Date.parse(t));
@@ -262,9 +277,9 @@ export function PublicReceiptPage({
               </>
             ) : isInstant(c.checked_at) ? (
               // One element holds the whole line, so it reads (and matches) as one sentence.
-              <time dateTime={c.checked_at}>{`${c.check} at ${absoluteUtc(c.checked_at)}`}</time>
+              <time dateTime={c.checked_at}>{checkLine(c.check, absoluteUtc(c.checked_at))}</time>
             ) : (
-              `${c.check} at ${c.checked_at}`
+              checkLine(c.check, c.checked_at)
             )}
           </li>
         ))}

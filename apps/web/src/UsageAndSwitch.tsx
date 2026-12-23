@@ -248,6 +248,7 @@ export function UsageAndSwitch({
                 : "Switching on makes Levyrail refuse every new proposal and execution token of this workspace, revoke the tokens already issued (their actions become UNKNOWN unless a result was reported) and stop its own dispatch. It cannot stop a call your agent has already started. Approvals, rejections, cancels, result reports and reads continue."}
             </p>
             <form
+              className="lr-switch-form"
               onSubmit={(e) =>
                 void change(e, { scope: "org", state: turnTo, reason: reason.trim() })
               }
@@ -284,6 +285,7 @@ export function UsageAndSwitch({
             )}
             {chosen !== undefined && (
               <form
+                className="lr-switch-form"
                 onSubmit={(e) =>
                   void change(e, {
                     scope: "api_key",

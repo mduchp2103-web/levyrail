@@ -34,6 +34,7 @@ import {
   type AnchorLoopSettings,
   type ChatSendSettings,
   type KillSwitchEventsSettings,
+  type VerifyLoopSettings,
   type WeeklyQueueSettings,
   type WebhookSendSettings,
   runLoop,
@@ -47,6 +48,9 @@ import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/g
 import { TeamsReadConfigError, teamsReaderFromEnv } from "./verify/teams-read.js";
 import { boundedViesClient } from "./vat.js";
 import { wordPressFactory } from "./wordpress.js";
+import { DEFAULT_REGISTRY } from "./run.js";
+import { type VerifyDeps, connectorPortFor } from "./verify/run.js";
+import { type VerifyPassDeps, runVerifyPass, verifyLeaseSeconds } from "./verify/verify-pass.js";
 
 /**
  * What the entry point prints when it stops: the message only for error types whose messages are
@@ -147,6 +151,19 @@ export async function main(
     sealedFirstSource(db, connectorKey, envCredentialResolver(env)),
     factory,
   );
+  const publicCheck = publicCheckSettings(config, env);
+  // Absent key: nothing is decrypted and a connector check ends `no_credential`.
+  // Absent Google pair: a Search Console read ends `no_credential` too (ADR-011b §2.2).
+  // Absent Discord pair: a Discord read ends `no_credential` (ADR-029 §2.1). One reader for
+  // the process, shared by the action verifier and the verify-only pass, so that its per-org
+  // budget is the process's; never a development port.
+  const connector = {
+    key: connectorKey,
+    google: googleConnectClientFromEnv(env),
+    discord: discordReaderFromEnv(env, publicCheck),
+    // Absent Teams pair: a Teams read ends `no_credential` (ADR-030 §2.1).
+    teams: teamsReaderFromEnv(env, publicCheck),
+  };
   const stop = new AbortController();
   const onSignal = () => {
     stop.abort();
@@ -165,18 +182,8 @@ export async function main(
         writer: cms,
         cmsFor,
         now: () => new Date(),
-        publicCheck: publicCheckSettings(config, env),
-        // Absent key: nothing is decrypted and a connector check ends `no_credential`.
-        // Absent Google pair: a Search Console read ends `no_credential` too (ADR-011b §2.2).
-        // Absent Discord pair: a Discord read ends `no_credential` (ADR-029 §2.1). One reader for
-        // the process, so that its per-org budget is the process's; never a development port.
-        connector: {
-          key: connectorKey,
-          google: googleConnectClientFromEnv(env),
-          discord: discordReaderFromEnv(env, publicCheckSettings(config, env)),
-          // Absent Teams pair: a Teams read ends `no_credential` (ADR-030 §2.1).
-          teams: teamsReaderFromEnv(env, publicCheckSettings(config, env)),
-        },
+        publicCheck,
+        connector,
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
         // VAT information (ADR-012 §2.4): VIES at its fixed host, the table shipped in the package.
@@ -209,6 +216,9 @@ export async function main(
         // ...and the weekly report is queued (ADR-027 §2.3) only when its e-mail can be sent.
         ...optional("weekly", weeklyQueueSettings(config)),
         ...anchorLoopSettings(env),
+        // ...and the verify-only reads (ADR-032 §3.4): always on, because a job exists only once
+        // the API stored a verification; each read uses the org's own pinned account.
+        verify: verifyLoopSettings(db, publicCheck, connector, config.leaseSeconds),
       },
       stop.signal,
     );
@@ -217,6 +227,24 @@ export async function main(
     process.off("SIGINT", onSignal);
     await pool.end();
   }
+}
+
+/** The verify-only pass (ADR-032 §3.4) over the process's connector readers and the registry. */
+export function verifyLoopSettings(
+  db: Db,
+  publicCheck: VerifyDeps["publicCheck"],
+  connector: NonNullable<VerifyDeps["connector"]>,
+  workerLeaseSeconds: number,
+): VerifyLoopSettings {
+  const deps: VerifyPassDeps = {
+    registry: DEFAULT_REGISTRY,
+    leaseSeconds: verifyLeaseSeconds(workerLeaseSeconds),
+    port: (orgId) => connectorPortFor({ db, publicCheck, connector }, orgId),
+    log: (l) => {
+      console.error(l);
+    },
+  };
+  return { run: (d, stopped) => runVerifyPass(deps, d, stopped) };
 }
 
 /**

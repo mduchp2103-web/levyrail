@@ -326,7 +326,7 @@ describe("landing pages: what the page may and may not say", () => {
     for (const page of pages)
       expect(text(read(page)), page).not.toMatch(/each client a report|report of the agents/i);
     const t = text(read("index.html"));
-    expect(t).toMatch(/Works with the agents you already run: n8n, MCP, SDK or API\. At launch\./);
+    expect(t).toMatch(/At launch: receipts anchored on Base\. Next: an EU time stamp \(eIDAS\)\./);
     expect(t).toMatch(/at launch/i);
     expect(t).not.toMatch(/you copy one prompt/i);
     expect(t).not.toMatch(/show each client what was done/i);
