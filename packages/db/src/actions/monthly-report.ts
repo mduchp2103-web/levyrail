@@ -46,6 +46,12 @@ export interface MonthlyReportRow {
   readonly policyVersion: number | null;
   /** The ids of the rules that matched, in evaluation order; empty when none (ADR-027 §2.7). */
   readonly matchedRules: readonly string[];
+  /**
+   * ADR-031 §2.2: the action's public id when its receipt is public at this snapshot, by the very
+   * rule of `GET /public/receipts/{public_id}` (`public_receipt_action`, migration 0097): the latest
+   * publication of the action, public, and the action still eligible. Otherwise null.
+   */
+  readonly publicId: string | null;
   readonly cost:
     | { readonly state: "pending" | "not_applicable" }
     | {
@@ -360,6 +366,7 @@ export async function readReportWindow(
     settled: boolean;
     policy_version: number | null;
     policy_matched_rules: string[] | null;
+    public_id: string | null;
     state: ReportCostState | null;
     currency: string | null;
     currencies: number | string | null;
@@ -380,6 +387,13 @@ export async function readReportWindow(
                       WHERE e.action_id = a.id AND e.axis = 'execution' AND e.from_status = 'UNKNOWN'
                         AND e.source = 'operator' AND e.actor_kind = 'user') AS settled,
              a.policy_version, a.policy_matched_rules,
+             -- ADR-031 §2.2: the id the public read answers for this action, by its own function
+             -- (latest row public, action eligible), so the report and the public page cannot drift.
+             -- At most one id passes: only the latest row can.
+             (SELECT p.public_id FROM receipt_publications p
+               WHERE p.action_id = a.id
+                 AND EXISTS (SELECT 1 FROM public_receipt_action(p.public_id) x
+                              WHERE x.action_id = a.id)) AS public_id,
              st.state, st.currency, st.currencies,
              coalesce(per.parts, '[]'::json) AS parts,
              coalesce(per.self_parts, '[]'::json) AS self_parts
@@ -425,6 +439,7 @@ export async function readReportWindow(
       settledByCustomer: r.settled,
       policyVersion: r.policy_version,
       matchedRules: r.policy_matched_rules ?? [],
+      publicId: r.public_id,
       cost,
     };
   });
