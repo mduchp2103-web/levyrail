@@ -25,7 +25,7 @@ import {
   solanaAnchorAddress,
 } from "@levyrail/connectors-verified/chain";
 import { type AnchorAddressEntry, parseAnchorAddressList } from "@levyrail/contracts/api";
-import { baseAnchorReader, baseAnchorSender } from "./anchor-base.js";
+import { baseAnchorReader, baseAnchorSender, localBaseSigner } from "./anchor-base.js";
 import type { AnchorChainReader } from "./anchor-check-job.js";
 import type { AnchorChainSender } from "./anchor-send-job.js";
 import { solanaAnchorReader, solanaAnchorSender } from "./anchor-solana.js";
@@ -164,13 +164,15 @@ export function anchorSetup(
         notes.push(`anchor_chain_off chain=${chain} reason=${b.reason}`);
         continue;
       }
-      const address = baseAnchorAddress(b.value.key);
+      const { key, ...limits } = b.value;
+      const signer = localBaseSigner(key);
+      const address = signer.address;
       if (!published(chain, address)) {
         notes.push(`anchor_chain_off chain=${chain} reason=address_not_published`);
         continue;
       }
       const send = anchorSendPort(address, first, rpc);
-      const config = { chain, ...b.value, sources: two, send, read };
+      const config = { chain, signer, ...limits, sources: two, send, read };
       senders.set(chain, baseAnchorSender(config));
       readers.set(chain, baseAnchorReader(config));
     } else {
