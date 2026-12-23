@@ -176,7 +176,7 @@ describe("the page", () => {
 
   it("a signature still pending says so", async () => {
     show(stub(() => Promise.resolve(done({ signature: "pending" }))));
-    await screen.findByText("Pending: the signer runs within seconds.");
+    await screen.findByText("Pending: not signed yet.");
   });
 
   it("reading: no verdict, and 'Check again' reads once more", async () => {

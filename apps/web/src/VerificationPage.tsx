@@ -243,7 +243,7 @@ function Shown({ v, now, onAgain }: { v: Verification; now: number; onAgain: () 
             <dt>Signature</dt>
             <dd>
               {v.signature === "pending" ? (
-                "Pending: the signer runs within seconds."
+                "Pending: not signed yet."
               ) : (
                 <>
                   Signed, key <code>{v.signature.kid}</code>
