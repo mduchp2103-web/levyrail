@@ -133,10 +133,37 @@ describePg("the reading account of a connector read (ADR-037 §2, real Postgres)
       const job = await ready(k);
       await expectDbError(
         record(k, job, [read(account[other])]),
-        /cross-organization|same org|connector_account_id/,
+        /cross-tenant reference: connector_account_id/,
       );
       expect(await rowsOf(job.actionId)).toEqual([]);
     }
+  });
+
+  it("a malformed or unknown account id is refused and nothing is written; a revoked account is recorded (liveness is judged at the read, ADR-037 §2)", async () => {
+    const bad = await ready("A");
+    await expectDbError(
+      record("A", bad, [read("not-a-uuid")]),
+      /invalid input syntax for type uuid/,
+    );
+    expect(await rowsOf(bad.actionId)).toEqual([]);
+    const unknown = await ready("A");
+    await expectDbError(
+      record("A", unknown, [read(randomUUID())]),
+      /cross-tenant reference: connector_account_id/,
+    );
+    expect(await rowsOf(unknown.actionId)).toEqual([]);
+    const revoked = randomUUID();
+    // A revoked account as stored (its guard, which refuses a revoked insert, is not the subject).
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`insert into connector_accounts (id, org_id, provider, label, credential_ref, created_by_user_id, revoked_at, revoked_by_user_id)
+          values (${revoked}::uuid, ${ten.A.org}::uuid, 'notion', 'Old', ${`connector/${revoked}`}, ${ten.A.user}::uuid, now(), ${ten.A.user}::uuid)`,
+      );
+    });
+    const late = await ready("A");
+    expect(await record("A", late, [read(revoked)])).not.toBe("claim_lost");
+    expect(await rowsOf(late.actionId)).toEqual([{ check: "connector_read", account: revoked }]);
   });
 
   it("an account on any check but connector_read is refused, by record_verification and by a direct insert", async () => {
