@@ -21,12 +21,15 @@ function snapshotTarget(content: unknown): { host: string; url: string } | null 
  * The rows that describe an action's target, on its page and on its receipt. A generic target
  * that names nothing itself (a connector action, e.g. Notion: the API sends `{ kind: "generic" }`)
  * shows the host and URL of the approved snapshot the same answer carries, labelled "Target (as
- * approved)"; "not reported" only when neither names one. Any other target as described.
+ * approved)", or "Target (as proposed)" while the action is not approved (`approved` false);
+ * "not reported" only when neither names one. Any other target as described.
  */
 export function targetRows(
   target: ActionReceipt["target"],
   content: unknown,
+  approved = true,
 ): readonly (readonly [string, string])[] {
+  const label = approved ? "Target (as approved)" : "Target (as proposed)";
   const named = snapshotTarget(content);
   return targetKnown(target) &&
     target.kind === "generic" &&
@@ -34,7 +37,7 @@ export function targetRows(
     target.url === undefined &&
     named !== null
     ? describeTarget({ kind: "generic", ...named }).map(
-        ([label, text]) => [label === "Target" ? "Target (as approved)" : label, text] as const,
+        ([l, text]) => [l === "Target" ? label : l, text] as const,
       )
     : describeTarget(target);
 }

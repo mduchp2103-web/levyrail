@@ -58,9 +58,25 @@ const term = (name: string) =>
   screen.queryByText(name, { selector: "dt" })?.nextElementSibling?.textContent ?? null;
 
 describe.each(ORGS)("the action page of a Notion action (org %s)", (org, id, _i, page) => {
-  it("shows the target as approved: its host and URL, as text", async () => {
+  it.each([
+    ["AUTHORIZED", "Target (as approved)", "Target (as proposed)"],
+    ["REJECTED", "Target (as proposed)", "Target (as approved)"],
+    ["EXPIRED", "Target (as proposed)", "Target (as approved)"],
+  ] as const)("when %s, the label is %s", async (authorization, shown, notShown) => {
+    const orgs = notionOrgs();
+    orgs.forEach((o) => {
+      const a = o.actions[0];
+      if (a) Object.assign(a.status, { status: { ...a.status.status, authorization } });
+    });
+    await actionPage(orgs, org, id);
+    expect(term(shown)).toBe("api.notion.com");
+    expect(term(notShown)).toBeNull();
+  });
+
+  it("while pending, shows the target as proposed: its host and URL, as text", async () => {
     await actionPage(notionOrgs(), org, id);
-    expect(term("Target (as approved)")).toBe("api.notion.com");
+    expect(term("Target (as proposed)")).toBe("api.notion.com");
+    expect(term("Target (as approved)")).toBeNull();
     expect(term("URL")).toBe(`https://api.notion.com/v1/pages/${page}`);
     expect(term("Target")).toBeNull();
     expect(document.querySelector("a[href^='https://api.notion.com']")).toBeNull();

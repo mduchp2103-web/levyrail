@@ -287,12 +287,14 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       )}
       {waitingLine !== null && <p>{waitingLine}</p>}
       <dl>
-        {targetRows(target, snapshot.content).map(([label, text]) => (
-          <Fragment key={label}>
-            <dt>{label}</dt>
-            <dd>{text}</dd>
-          </Fragment>
-        ))}
+        {targetRows(target, snapshot.content, status.status.authorization === "AUTHORIZED").map(
+          ([label, text]) => (
+            <Fragment key={label}>
+              <dt>{label}</dt>
+              <dd>{text}</dd>
+            </Fragment>
+          ),
+        )}
         <dt>Snapshot hash</dt>
         <dd data-testid="snapshot-hash">{snapshot.hash}</dd>
         {/* The API's word as given; the tone never carries the meaning alone. */}
