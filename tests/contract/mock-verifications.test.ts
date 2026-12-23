@@ -86,6 +86,52 @@ describe("the verdicts the mock's source gives (§3.3)", () => {
     expect((await verify({ ...body, object: { id: "1" } })).body.code).toBe("object_not_accepted");
   });
 
+  it("knows the Shopify types of decision A: a product and an article by key, a refund by id", async () => {
+    const product = { type: "shopify.publish_product", expected: { handle: "tee" }, since: SINCE };
+    const article = {
+      type: "shopify.publish_article",
+      expected: { blog_id: "7", handle: "launch" },
+      since: SINCE,
+    };
+    for (const body of [product, article]) {
+      const r = await verify(body);
+      expect([r.status, r.body.matched_by, r.body.object_id]).toEqual([201, "search", null]);
+      expect((await verify({ ...body, object: { id: "1" } })).body.code).toBe(
+        "object_not_accepted",
+      );
+    }
+    const refund = { type: "shopify.refund_order", expected: { order_id: "5" }, since: SINCE };
+    expect((await verify(refund)).body.code).toBe("object_required");
+    const gid = await verify({ ...refund, object: { id: "gid://shopify/Refund/901" } });
+    expect([gid.status, gid.body.code, gid.body.detail]).toEqual([
+      422,
+      "invalid_payload",
+      "object_id_malformed",
+    ]);
+    const r = await verify({ ...refund, object: { id: "901" } });
+    expect([r.status, r.body.matched_by, r.body.object_id]).toEqual([201, "reported", "901"]);
+  });
+
+  it("reads an article by <blog_id>/<handle>: the same handle in two blogs is two objects", async () => {
+    const article = (blog_id: string, handle: string) => ({
+      type: "shopify.publish_article",
+      expected: { blog_id, handle },
+      since: SINCE,
+    });
+    const keyless = await verify({ ...article("7", "x"), expected: { handle: "x" } });
+    expect([keyless.body.code, keyless.body.detail]).toEqual([
+      "invalid_payload",
+      "object_key_missing",
+    ]);
+    expect((await verify(article("7", "missing-post"))).body.verdict).toBe("NOT_FOUND");
+    const first = await verify(article("7", "news"));
+    const other = await verify(article("8", "news"));
+    const again = await verify(article("7", "news"));
+    expect([first.body.verdict, other.body.verdict]).toEqual(["VERIFIED", "VERIFIED"]);
+    expect(other.body.duplicate_of).toBeNull();
+    expect(again.body.duplicate_of).toBe(first.body.verification_id);
+  });
+
   it("signs a done record from its next read on, and never echoes expected", async () => {
     const r = await verify(page("page-sign"));
     expect(r.body).not.toHaveProperty("expected");
