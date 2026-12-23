@@ -98,7 +98,8 @@ code {
   position: sticky;
   top: 0;
   z-index: 5;
-  background: rgba(245, 244, 240, 0.94);
+  /* Opaque, so page text never shows through it while scrolling. */
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
 .top .wrap {
@@ -907,9 +908,10 @@ pre code {
   }
 }
 
-/* "Read more" link lists: each link is a 44px tap target. */
+/* "Read more" link lists: each link is a 44px tap target. A block link keeps the bullet on the
+   first line when the link wraps on a phone (an inline-block puts it on the last). */
 #more + ul a {
-  display: inline-block;
+  display: block;
   padding: 10px 0;
 }
 #more + ul li {

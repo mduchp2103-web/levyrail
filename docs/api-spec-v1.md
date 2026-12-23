@@ -2536,8 +2536,10 @@ The answer is the state that stands, so a second call changes nothing:
 Eligible (ADR-005 §2.11, read again at every public read): execution `SUCCEEDED`, verification
 `VERIFIED` with `evidence_level` `verified`, not a sandbox action, the org's content not erased;
 every check the latest verification cites passed; every cited check that has an address class has
-`public` (`dev_allowed` is never public), and at least one has one, so an action verified only by
-reads with no address (`rest_readback`, `connector_read`) is not eligible; a `cms_post` also needs a
+`public` (`dev_allowed` is never public), and at least one has one, **or** (ADR-037 §2,
+`planned`) at least one passing `connector_read` whose reading account is the action's org's and
+was live at the time of the read (a later revoke or reconnect does not end the page); an action
+verified only by `rest_readback` is not eligible; a `cms_post` also needs a
 passing `rest_readback` and a passing `public_url` (docs/lev-002/api-spec.md §4.3). `planned`
 (§4.14a): a `chain_payment` row has the address class `public`, and an action on a test network is
 not eligible. Another org's action, an unknown one and a malformed id are the generic `404`.
@@ -2558,6 +2560,19 @@ is built by copying an allowlist, never by deleting from the private receipt:
 | `anchors`                       | Each signature's place in a day's Merkle tree and that tree's record on chain, salt included (§6.6e); `planned`: absent until production anchors on mainnet                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
+**connector receipt** (ADR-037 §3, `planned`: every shown check is `connector_read`) adds exactly
+`provider` (the prefix of `type`), `verification.status` (`VERIFIED`) and `evidence_level`
+(`verified`), and `execution` with `status` (`SUCCEEDED`) and `closed_at`, no attempts; its
+`target.host` is shown only when it is one of `PUBLIC_PROVIDER_HOSTS` (`api.mailchimp.com`,
+`api.notion.com`, `api.stripe.com`, `api.webflow.com`, `discord.com`, `graph.microsoft.com`,
+`searchconsole.googleapis.com`, `slack.com`). Any other signed host (a Shopify shop, a WooCommerce
+store) is `unsigned_reason: host_private` (§6.6d): no `target`, `signatures: []`, no `anchors`.
+A signed connector receipt always shows its `target.host` (every connector adapter signs one). A
+receipt that mixes `connector_read` with another check keeps the generic shape (no connector
+fields, no `host_private`); no adapter plans both today, and one that does needs its own line here
+first.
+Never: object or page ids, the account or its label, property names or values, titles, amounts,
+people or `target.url`. A
 `cms_post` receipt (managed demo, `internal`) carries the additional fields of
 docs/lev-002/api-spec.md §4.3 under the same `schema`; clients ignore fields they do not know.
 
@@ -2765,13 +2780,14 @@ production and absent before that (a client reads an absent `signatures` as "not
   otherwise the case of ADR-018 §7. With `signatures: []` it is never `null`; beside older
   signatures it is only `not_signed_yet` or `held_for_review`:
 
-  | `unsigned_reason`        | Meaning                                                                   |
-  | ------------------------ | ------------------------------------------------------------------------- |
-  | `sandbox`                | a sandbox action, never signed (private receipt only)                     |
-  | `test_network`           | `planned` (§4.14a): an x402 payment on a test network, never signed       |
-  | `held_for_review`        | held for manual review by Levyrail (over 16 KiB, or the data drifted)     |
-  | `before_signing_started` | its last change was before the first key's `activated_at`, and none since |
-  | `not_signed_yet`         | any other case                                                            |
+  | `unsigned_reason`        | Meaning                                                                                                                                                                                                             |
+  | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `sandbox`                | a sandbox action, never signed (private receipt only)                                                                                                                                                               |
+  | `test_network`           | `planned` (§4.14a): an x402 payment on a test network, never signed                                                                                                                                                 |
+  | `held_for_review`        | held for manual review by Levyrail (over 16 KiB, or the data drifted)                                                                                                                                               |
+  | `before_signing_started` | its last change was before the first key's `activated_at`, and none since                                                                                                                                           |
+  | `not_signed_yet`         | any other case                                                                                                                                                                                                      |
+  | `host_private`           | public receipt only (ADR-037 §4, `planned`): signed, but the signed `target.host` is the owner's own; always with `signatures: []` and no `anchors`, so a verifier answers `unsigned`, never the older-version path |
 
 - **What the public receipt adds.** `signatures[]` and `unsigned_reason` join the allowlist of
   §6.6. A public JWS payload shows more than the generic §6.6 fields: `execution.status` and
