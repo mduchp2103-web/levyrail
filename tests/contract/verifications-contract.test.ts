@@ -355,12 +355,12 @@ describe("the OpenAPI operations", () => {
     expect(JSON.stringify(responses["400"])).toContain("idempotency_key_missing");
   });
 
-  it("are secured by verifications:write; the read also by actions:read, so a key can poll its 202", () => {
+  it("are secured by the scopes keys already hold (ADR-032 §3.2, amended: no new scope)", () => {
     const scopes = (op: Obj | undefined) =>
       ((op?.security ?? []) as Record<string, string[]>[]).flatMap((r) => Object.values(r).flat());
-    expect(scopes(post)).toContain("verifications:write");
-    expect(scopes(post)).not.toContain("actions:write");
-    expect(scopes(get)).toEqual(expect.arrayContaining(["actions:read", "verifications:write"]));
+    expect(scopes(post)).toEqual(expect.arrayContaining(["actions:write", "approvals:decide"]));
+    expect(scopes(post)).not.toContain("verifications:write");
+    expect(scopes(get)).toEqual(["actions:read"]);
     // either scope: two alternatives, never both in one requirement
     const apiKeyReqs = ((get?.security ?? []) as Record<string, string[]>[]).filter(
       (r) => Object.values(r).flat().length > 0,
