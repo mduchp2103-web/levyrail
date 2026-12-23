@@ -11,8 +11,9 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from levyrail import Client
+from levyrail._transport import check_base_url
 from levyrail.verify_after._gate import GATES, ON_NO_VERDICT, UNMAPPED
-from levyrail.verify_after._run import Run, Tool, Verifications, new_run_id, wall_clock_ms
+from levyrail.verify_after._run import Run, Tool, Verifications, _ms, new_run_id, wall_clock_ms
 from levyrail.verify_after._text import SOURCES
 
 
@@ -38,8 +39,49 @@ def _one_of(value: object, name: str, allowed: tuple[str, ...]) -> str:
     return value
 
 
+def _check_tools(tools: object) -> dict[str, Tool]:
+    if not isinstance(tools, Mapping) or not tools:
+        raise ValueError("tools must map at least one tool name to a Tool")
+    for name, tool in tools.items():
+        if not isinstance(name, str) or not name or not isinstance(tool, Tool):
+            raise ValueError("tools must map a tool name to a Tool")
+        if not isinstance(tool.type, str) or not tool.type.strip() or not callable(tool.expected):
+            raise ValueError(f"tool {name}: type and expected are required")
+        for field in ("object_id", "account"):
+            fn = getattr(tool, field)
+            if fn is not None and not callable(fn):
+                raise ValueError(f"tool {name}: {field} must be a function or None")
+        if not isinstance(tool.allow_repeat, bool):
+            raise ValueError(f"tool {name}: allow_repeat must be True or False")
+    return dict(tools)
+
+
+def _check_port(verifications: object) -> None:
+    if verifications is None:
+        return
+    if hasattr(verifications, "create") or hasattr(verifications, "get"):
+        if not callable(getattr(verifications, "create", None)) or not callable(
+            getattr(verifications, "get", None)
+        ):
+            raise ValueError("verifications must have create(body, idempotency_key=) and get(id)")
+    elif not callable(verifications):
+        raise ValueError("verifications must be a client port or a function of the key")
+
+
+def _check_key(value: object, name: str) -> str:
+    if not isinstance(value, str) or not value or not value.isprintable() or " " in value:
+        raise ValueError(f"{name} must be a non-empty string without spaces")
+    return value
+
+
+#: ``run(api_key=...)`` was not given. ``None`` is not "not given": a host that looks a key up
+#: and gets nothing must fail, never fall back to the configured org's key (rule 2).
+_UNSET: Any = object()
+
+
 class VerifyAfter:
-    """The configuration of the core: the map, the options, the port. ``run()`` opens a run."""
+    """The configuration of the core: the map, the options, the port. ``run()`` opens a run.
+    Every option is checked here, once, so a typo cannot weaken the gate later."""
 
     def __init__(
         self,
@@ -59,58 +101,63 @@ class VerifyAfter:
         wait_ms: float = 10_000,
         now: Callable[[], float] | None = None,
     ) -> None:
-        if not isinstance(tools, Mapping) or not all(
-            isinstance(k, str) and isinstance(v, Tool) for k, v in tools.items()
-        ):
-            raise ValueError("tools must map a tool name to a Tool")
-        for name, tool in tools.items():
-            if not tool.type or not callable(tool.expected):
-                raise ValueError(f"tool {name}: type and expected are required")
-        if isinstance(read_only, str):
+        self._tools = _check_tools(tools)
+        if isinstance(read_only, (str, bytes)) or not all(isinstance(n, str) for n in read_only):
             raise ValueError("read_only must be a list of tool names")
-        self._tools = dict(tools)
+        self._read_only = frozenset(read_only)
         self._source = _one_of(source, "source", SOURCES)
         self._unmapped = _one_of(unmapped, "unmapped", UNMAPPED)
-        self._read_only = frozenset(read_only)
         self._gate = _one_of(gate, "gate", GATES)
         self._min_verified = _whole(min_verified, "min_verified", 0, 1_000)
         self._on_no_verdict = _one_of(on_no_verdict, "on_no_verdict", ON_NO_VERDICT)
         self._max_rounds = _whole(max_gate_rounds, "max_gate_rounds", 0, 10)
-        self._margin = since_margin_ms  # checked, with wait_ms, when a run is made
+        if not _ms(since_margin_ms, 86_400_000):
+            raise ValueError("since_margin_ms must be a number of milliseconds from 0 to one day")
+        if not _ms(wait_ms, 10_000):
+            raise ValueError("wait_ms must be a number of milliseconds from 0 to 10000")
+        self._margin = since_margin_ms
         self._wait_ms = wait_ms
+        if now is not None and not callable(now):
+            raise ValueError("now must be a function returning milliseconds, or None")
         self._now = now or wall_clock_ms
-        self._base_url = base_url
-        self._api_key = api_key
-        self._verifications = verifications
+        _check_port(verifications)
         if api_key is None and verifications is None:
             raise ValueError("an api_key (from your configuration) or a verifications port")
-        if api_key is not None and (not isinstance(api_key, str) or not api_key):
-            raise ValueError("api_key must be a non-empty string")
-        if isinstance(verifications, Mapping):
-            raise ValueError("verifications must be a client port or a function of the key")
+        if api_key is not None:
+            _check_key(api_key, "api_key")
+        if base_url is not None:
+            if not isinstance(base_url, str):
+                raise ValueError("base_url must be a string")
+            check_base_url(base_url)
+        if hasattr(verifications, "create") and (api_key is not None or base_url is not None):
+            raise ValueError("api_key and base_url are for the client: a port is already built")
+        self._api_key = api_key
+        self._base_url = base_url
+        self._verifications = verifications
 
     def __repr__(self) -> str:  # never the key
         return f"VerifyAfter(tools={sorted(self._tools)}, gate={self._gate!r})"
 
     def run(
-        self, *, run_id: str | None = None, api_key: str | None = None, context: Any = None
+        self, *, run_id: str | None = None, api_key: str | None = _UNSET, context: Any = None
     ) -> Run:
         """One run: its own ledger and its own port. ``run_id`` is the framework's own run or
         thread id where it has one. ``api_key`` replaces the configured key for this run (a
-        multi-tenant host)."""
-        key = api_key if api_key is not None else self._api_key
+        multi-tenant host); ``None`` is refused, never the configured key."""
+        if api_key is None:
+            raise ValueError("api_key must be a non-empty string, not None")
+        per_run = api_key is not _UNSET
+        key = _check_key(api_key, "api_key") if per_run else self._api_key
         port = self._verifications
-        if callable(port) and not hasattr(port, "create"):
-            if key is None:
-                raise ValueError("this run has no api_key")
-            port = port(key)
+        if port is not None and hasattr(port, "create"):
+            if per_run:
+                raise ValueError("api_key per run needs a verifications function, not one port")
+        elif key is None:
+            raise ValueError("this run has no api_key")
         elif port is None:
-            if key is None:
-                raise ValueError("this run has no api_key")
             port = _port_of(key, self._base_url)
-        elif api_key is not None:
-            raise ValueError("api_key per run needs a verifications function, not one port")
-        assert not callable(port) or hasattr(port, "create")  # noqa: S101
+        else:
+            port = port(key)
         return Run(
             port=port,  # type: ignore[arg-type]
             tools=self._tools,
@@ -129,6 +176,6 @@ class VerifyAfter:
         )
 
 
-def create_verify_after(**options: Any) -> VerifyAfter:
-    """The entry of ADR-033 §2.2: ``create_verify_after(api_key=..., tools={...}, gate=...)``."""
-    return VerifyAfter(**options)
+#: The entry of ADR-033 §2.2: ``create_verify_after(api_key=..., tools={...}, gate=...)``. The class
+#: itself, so an editor and mypy see every option; a misspelt one raises ``TypeError``.
+create_verify_after = VerifyAfter

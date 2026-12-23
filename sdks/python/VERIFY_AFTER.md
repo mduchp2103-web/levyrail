@@ -3,8 +3,9 @@
 The framework-free core of [ADR-033](../../docs/adr/ADR-033-framework-wrappers.md): after an agent's
 write tool runs, ask Levyrail whether the object is really at the source (one
 `POST /v1/verifications`, [ADR-032](../../docs/adr/ADR-032-verify-only.md)), tell the model the
-answer, and refuse a "done" that has no verified write. Standard library only. The framework
-packages (OpenAI Agents, LangChain, Claude Agent SDK) wrap this core and add nothing to the logic.
+answer, and refuse a "done" that has no verified write. Standard library only. Framework packages
+for OpenAI Agents, LangChain and the Claude Agent SDK are planned in ADR-033 and are **not available
+yet**: today you call the core yourself, as below.
 
 ## A run, step by step
 
@@ -35,30 +36,48 @@ else:
         raise
     run.after(step, result)  # never raises; one POST
     reply = f"{result}\n{run.line(step)}"  # the model sees the verdict
-result = run.gate()  # when the agent is about to finish
-if result.must_continue:  # required: give the model result.message and run again
-    ...
+while True:  # when the agent is about to finish
+    result = run.gate()
+    if not result.must_continue:
+        break
+    ...  # required: give the model result.message and let it run again
+result.raise_if_exhausted()  # no round left: LevyrailGateError, never the model's "done"
 ```
 
 - **The map.** Only the tools you map are verified; nothing is guessed from a name. `expected` is
-  pure (it calls nothing). `account` (optional) comes from the run's `context`, never from tool
-  arguments or model output.
+  pure (it calls nothing). `account` (optional) comes from the run's `context`
+  (`verify.run(context={...})`), never from tool arguments or model output. `run.start` returns
+  `None` for a tool that is not mapped (and allowed): run it, and do not call `after`. Pass
+  `call_id=` to `start` when the framework has its own tool-call id.
+- **The end of a run is yours to check.** `run.gate()` never raises: it returns a result. Under
+  `required`, loop while `result.must_continue`, then call `result.raise_if_exhausted()` (or use
+  `run.finish()`, which does both for streamed output), or the run ends with the model's "done".
 - **The key** comes from your configuration. The tenant comes from the key on the server.
   `verify.run(api_key=...)` gives one run its own key (a host with several orgs); the runs share
-  nothing. A sandbox key is refused (`sandbox_not_verifiable`).
+  nothing. A missing per-run key (`None`) is an error, never the configured key: a host with
+  several orgs should configure no default key. A sandbox key is refused (`sandbox_not_verifiable`).
+- **Every option is checked** when `create_verify_after` is called: a typo in an option name or a
+  value raises, and nothing falls back to a weaker setting.
 - **Async.** `await run.aafter(call, result)` and `await run.agate()` run the sync transport in a
   worker thread, so the event loop never blocks.
 
 ## Options
 
-| Option           | Default       | Meaning                                                                                     |
-| ---------------- | ------------- | ------------------------------------------------------------------------------------------- |
-| `gate`           | `required`    | `required` continues the run until a write is verified; `report` only records; `off` skips  |
-| `min_verified`   | `1`           | the `VERIFIED` writes a run needs; `0` lets a run with no mapped write pass                 |
-| `on_no_verdict`  | `closed`      | `open` lets a call that Levyrail could not answer (network, spent quota) not fail the gate  |
-| `unmapped`       | `allow`       | `block` refuses any unmapped tool except those in `read_only`                               |
-| `max_gate_rounds`| `2`           | rounds the gate gives the model; then `LevyrailGateError`                                   |
-| `since_margin_ms`| `60000`       | `since` = the time before the tool ran minus this                                           |
+| Option            | Default      | Meaning                                                                                             |
+| ----------------- | ------------ | --------------------------------------------------------------------------------------------------- |
+| `tools`           | required     | the write tools you map: name to `Tool(type, expected, object_id, account, allow_repeat)`           |
+| `api_key`         | none         | your key from configuration; or give `verifications` (a client port, or a function of the key)      |
+| `base_url`        | the SDK's    | an `https` address, or `http` to localhost; no user name, query or fragment                         |
+| `source`          | `sdk_python` | the ADR-032 `external.source` value                                                                 |
+| `gate`            | `required`   | `required` continues the run until a write is verified; `report` only records; `off` skips the gate |
+| `min_verified`    | `1`          | the distinct `VERIFIED` writes a run needs (0 to 1000); `0` lets a run with no mapped write pass    |
+| `on_no_verdict`   | `closed`     | `open` lets a call that Levyrail could not answer (network, spent quota) not fail the gate          |
+| `max_gate_rounds` | `2`          | times the gate continues the run (0 to 10); then `result.exhausted` and `raise_if_exhausted()`      |
+| `unmapped`        | `allow`      | `block` refuses any unmapped tool except those in `read_only`                                       |
+| `read_only`       | none         | tool names that are never verified and never blocked                                                |
+| `since_margin_ms` | `60000`      | `since` is the time before the tool ran minus this (0 to one day)                                   |
+| `wait_ms`         | `10000`      | `0` asks for an async verification, anything else a sync one (0 to 10000); see the limits           |
+| `now`             | the clock    | a function returning milliseconds, for tests                                                        |
 
 ## What the gate checks, and what it does not
 
