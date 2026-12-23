@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
 import { Badge, type Tone } from "./Badge.js";
 import { Button } from "./Button.js";
 import { Icon } from "./Icon.js";
@@ -20,7 +20,10 @@ export interface PageHeaderProps {
   actions?: ReactNode;
   /** Org › Agents › name. The last crumb is the page and is not a link. */
   breadcrumb?: readonly Crumb[];
-  /** A crumb's click, for an app router; without it the links load the page. */
+  /**
+   * A crumb's plain left click, for an app router. It must call `e.preventDefault()` itself, or
+   * the browser loads the page as well. Without it the links load the page.
+   */
   onNavigate?: (href: string, e: MouseEvent<HTMLAnchorElement>) => void;
 }
 
@@ -113,7 +116,19 @@ export function ResourceHeader({
   copy = clipboard,
 }: ResourceHeaderProps) {
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
+  // The line fades after a while, so a later copy is announced again.
+  useEffect(() => {
+    if (copied === null) return;
+    const t = window.setTimeout(() => {
+      setCopied(null);
+    }, 3000);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [copied]);
   const copyId = () => {
+    // Cleared first: a second "Copied." is a change a screen reader announces.
+    setCopied(null);
     // A clipboard that throws before it returns a promise (no Clipboard API) is a failure too.
     let done: Promise<void>;
     try {
@@ -134,14 +149,15 @@ export function ResourceHeader({
     <header className="lr-page-header lr-resource-header">
       <div className="lr-page-header-row">
         <div className="lr-page-header-text">
-          <h1>
-            {name}
+          {/* The chips beside the h1, not in it: a heading list reads the name alone. */}
+          <div className="lr-resource-title">
+            <h1>{name}</h1>
             {chips.map((c) => (
               <Badge key={c.label} tone={c.tone}>
                 {c.label}
               </Badge>
             ))}
-          </h1>
+          </div>
           <dl className="lr-resource-facts">
             <div>
               <dt>ID</dt>

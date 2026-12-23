@@ -1,11 +1,11 @@
 // IA v2 page header and resource header (brief 7857064738 points 3 and 4): one h1, a one-line
 // description, the primary action at the right, a breadcrumb whose last crumb is the page, and a
 // resource's name, state chips, ID with copy, creation and last action.
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Button } from "../src/ui/Button.js";
 import { PageHeader, ResourceHeader } from "../src/ui/PageHeader.js";
 
@@ -76,8 +76,10 @@ describe("ResourceHeader", () => {
         lastActionAt={null}
       />,
     );
+    // The chips sit beside the h1, not in it: a heading list reads the name alone.
     const h1 = screen.getByRole("heading", { level: 1 });
-    expect(h1.textContent).toBe("writer-botActiveSandbox");
+    expect(h1.textContent).toBe("writer-bot");
+    expect(h1.parentElement?.textContent).toBe("writer-botActiveSandbox");
     expect(screen.getByText(ID).tagName).toBe("CODE");
     expect(screen.getByText("No action yet")).toBeTruthy();
     expect(screen.getByText("Created").nextElementSibling?.querySelector("time")).toBeTruthy();
@@ -102,6 +104,11 @@ describe("ResourceHeader", () => {
     fireEvent.click(button);
     expect(await screen.findByText("Copied.")).toBeTruthy();
     expect(copied).toEqual([ID]);
+    // A second press clears the line first, so "Copied." is announced again.
+    fireEvent.click(button);
+    expect(screen.queryByText("Copied.")).toBeNull();
+    expect(await screen.findByText("Copied.")).toBeTruthy();
+    expect(copied).toEqual([ID, ID]);
     cleanup();
     render(
       <ResourceHeader
@@ -119,6 +126,34 @@ describe("ResourceHeader", () => {
   });
 });
 
+describe("the copy line fades", () => {
+  it("clears a few seconds after it is shown", async () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <ResourceHeader
+          name="x"
+          id="i"
+          createdAt="2026-12-01T09:00:00Z"
+          lastActionAt={null}
+          copy={() => Promise.resolve()}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Copy ID" }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByText("Copied.")).toBeTruthy();
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(screen.queryByText("Copied.")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("its CSS", () => {
   const css = readFileSync(
     join(dirname(fileURLToPath(import.meta.url)), "..", "src", "ui", "header.css"),
@@ -126,6 +161,11 @@ describe("its CSS", () => {
   );
   it("a fact's label never shrinks, so its colon stays on its line next to a long ID", () => {
     expect(css).toMatch(/\.lr-resource-facts dt \{[^}]*flex: none;/);
+  });
+  it("keeps the copy button next to a wrapped ID", () => {
+    // Inline flow: the button follows the ID's last line instead of a full-width flex box's edge.
+    expect(css).toMatch(/\.lr-resource-facts dd \{[^}]*display: block;/);
+    expect(css).not.toMatch(/\.lr-resource-facts dd \{[^}]*display: inline-flex;/);
   });
   it("puts the actions under the title on a phone", () => {
     expect(css).toMatch(
