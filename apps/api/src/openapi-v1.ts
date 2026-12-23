@@ -223,6 +223,8 @@ const RESPONSES = {
   CreateApiKeyResponse: api.CreateApiKeyResponse,
   ConnectorAccount: api.ConnectorAccount,
   ConnectorAccountList: api.ConnectorAccountList,
+  RevokedConnectorAccount: api.RevokedConnectorAccount,
+  ConnectorAccountPublicLinks: api.ConnectorAccountPublicLinks,
   UsageResponse: api.UsageResponse,
   PublicationResponse: api.PublicationResponse,
   PublicReceiptV1: api.PublicReceiptV1,
@@ -284,6 +286,7 @@ const QUERIES = {
   OAuthCallbackQuery: api.OAuthCallbackQuery,
   WoocommerceConnectReturnQuery: api.WoocommerceConnectReturnQuery,
   VerifiedRateQuery: api.VerifiedRateQuery,
+  RevokeConnectorAccountQuery: api.RevokeConnectorAccountQuery,
 };
 
 /**
@@ -1798,11 +1801,26 @@ const DEFS: readonly Def[] = [
     id: "revokeConnectorAccount",
     status: "implemented",
     summary:
-      "Revoke an account and delete its ciphertext; a revoked account answers the same row again (spec §6.6a; F1 §5b)",
+      "Revoke an account and delete its ciphertext; a revoked account answers the same row again. With withdraw_public_links=true (ADR-037 §2, planned: no client sends it before the route ships), also withdraw the org's public links that rest on it, owner or admin only (spec §6.6a; F1 §5b)",
     credential: "session",
     audience: "dashboard",
     params: [CONNECTOR_ACCOUNT_ID],
-    ok: [["200", "The account, revoked", "ConnectorAccount"]],
+    query: "RevokeConnectorAccountQuery",
+    ok: [["200", "The account, revoked", "RevokedConnectorAccount"]],
+    forbiddenCodes:
+      "csrf_failed, session_required, account_locked or insufficient_role (withdraw_public_links=true below admin; required_role names it; nothing is written)",
+  },
+  {
+    method: "get",
+    path: "/v1/connectors/accounts/{id}/public-links",
+    id: "countConnectorAccountPublicLinks",
+    status: "planned",
+    summary:
+      "How many of the org's public links rest on this account now, shown before a revoke (spec §6.6a; ADR-037 §2)",
+    credential: "session",
+    audience: "dashboard",
+    params: [CONNECTOR_ACCOUNT_ID],
+    ok: [["200", "The number", "ConnectorAccountPublicLinks"]],
   },
   {
     method: "post",
