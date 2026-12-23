@@ -5,7 +5,6 @@
 import {
   type Json,
   type ProblemCode,
-  jcsSha256,
   parseAgentIdempotencyKey,
   parseIdempotencyKey,
   uuidv7,
@@ -29,7 +28,7 @@ import { type Env, requireScopeFor } from "../auth.js";
 import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
-import { expectedSha256 } from "../verification-ports.js";
+import { expectedSha256, requestSha256 } from "../verification-ports.js";
 import { DEFAULT_REGISTRY } from "./delegated.js";
 
 const SYNC_WAIT_MS = 10_000;
@@ -227,7 +226,7 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
             wait: body.wait,
             external: body.external ?? null,
             idempotencyKey,
-            requestSha256: jcsSha256(body),
+            requestSha256: requestSha256(hashKey, orgId, body),
             expectedSha256: expectedSha256(hashKey, orgId, body.expected),
             payload,
           }),
