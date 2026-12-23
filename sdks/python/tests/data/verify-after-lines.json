@@ -1,0 +1,125 @@
+{
+  "note": "What the model reads for each state (docs/adr/ADR-033 §2.4, §2.5). The Python and the TypeScript core must give these exact strings.",
+  "cases": [
+    {
+      "name": "verified",
+      "tool": "create_notion_page",
+      "type": "notion.create_page",
+      "outcome": { "state": "VERIFIED", "verification_id": "3f2c9d1e-5b7a-4c80-9a21-0d4e6f8a1b23" },
+      "line": "[levyrail] VERIFIED notion.create_page (verification 3f2c9d1e-5b7a-4c80-9a21-0d4e6f8a1b23).",
+      "gate_message": "`create_notion_page`: the outcome is not confirmed. Do not call `create_notion_page` again for this. Report it as not confirmed."
+    },
+    {
+      "name": "mismatch on the title",
+      "tool": "create_notion_page",
+      "type": "notion.create_page",
+      "outcome": { "state": "MISMATCH", "code": "title_mismatch", "failed": "title" },
+      "line": "[levyrail] MISMATCH notion.create_page: the title differs at the source. Correct it with an update tool, or report it as not done.",
+      "gate_message": "`create_notion_page` wrote something that differs at the source (`title`). Correct it with an update tool, or report it as not done."
+    },
+    {
+      "name": "not found",
+      "tool": "create_notion_page",
+      "type": "notion.create_page",
+      "outcome": { "state": "NOT_FOUND", "code": "page_not_found" },
+      "line": "[levyrail] NOT_FOUND notion.create_page: the connected account cannot see the object at the source. Do not call `create_notion_page` again for this. Report it as not confirmed.",
+      "gate_message": "`create_notion_page`: the outcome is not confirmed. Do not call `create_notion_page` again for this. Report it as not confirmed."
+    },
+    {
+      "name": "pending",
+      "tool": "refund",
+      "type": "stripe.refund",
+      "outcome": { "state": "PENDING", "code": "pending" },
+      "line": "[levyrail] PENDING stripe.refund: the source has not settled it yet. Do not call `refund` again for this. Report it as not confirmed.",
+      "gate_message": "`refund`: the outcome is not confirmed. Do not call `refund` again for this. Report it as not confirmed."
+    },
+    {
+      "name": "unverifiable, the object is older than the call",
+      "tool": "create_notion_page",
+      "type": "notion.create_page",
+      "outcome": { "state": "UNVERIFIABLE", "code": "object_older_than_token" },
+      "line": "[levyrail] UNVERIFIABLE notion.create_page: the object was made before this call. Do not call `create_notion_page` again for this. Report it as not confirmed.",
+      "gate_message": "`create_notion_page`: the outcome is not confirmed. Do not call `create_notion_page` again for this. Report it as not confirmed."
+    },
+    {
+      "name": "a code that is not in the table",
+      "tool": "t",
+      "type": "notion.create_page",
+      "outcome": { "state": "UNVERIFIABLE", "code": "brand_new_code" },
+      "line": "[levyrail] UNVERIFIABLE notion.create_page: the source did not confirm it (`brand_new_code`). Do not call `t` again for this. Report it as not confirmed.",
+      "gate_message": "`t`: the outcome is not confirmed. Do not call `t` again for this. Report it as not confirmed."
+    },
+    {
+      "name": "a code that has not the shape of one is not echoed",
+      "tool": "t",
+      "type": "notion.create_page",
+      "outcome": { "state": "UNVERIFIABLE", "code": "Launch notes: secret title" },
+      "line": "[levyrail] UNVERIFIABLE notion.create_page: the source did not confirm it. Do not call `t` again for this. Report it as not confirmed.",
+      "gate_message": "`t`: the outcome is not confirmed. Do not call `t` again for this. Report it as not confirmed."
+    },
+    {
+      "name": "reading",
+      "tool": "create_notion_page",
+      "type": "notion.create_page",
+      "outcome": { "state": "READING", "verification_id": "3f2c9d1e-5b7a-4c80-9a21-0d4e6f8a1b23" },
+      "line": "[levyrail] NOT CONFIRMED notion.create_page: the read has not ended. Do not call `create_notion_page` again for this. Report it as not confirmed.",
+      "gate_message": "`create_notion_page`: the outcome is not confirmed. Do not call `create_notion_page` again for this. Report it as not confirmed."
+    },
+    {
+      "name": "not checked, Levyrail could not be reached",
+      "tool": "create_notion_page",
+      "type": "notion.create_page",
+      "outcome": { "state": "NOT_CHECKED", "reason": "levyrail_unavailable" },
+      "line": "[levyrail] NOT CONFIRMED notion.create_page: Levyrail could not be reached. Do not call `create_notion_page` again for this. Report it as not confirmed.",
+      "gate_message": "`create_notion_page`: the outcome is not confirmed. Do not call `create_notion_page` again for this. Report it as not confirmed."
+    },
+    {
+      "name": "not checked, the tool failed",
+      "tool": "create_notion_page",
+      "type": "notion.create_page",
+      "outcome": { "state": "NOT_CHECKED", "reason": "tool_failed" },
+      "line": "[levyrail] NOT CONFIRMED notion.create_page: the tool failed, so there is nothing to check. Do not call `create_notion_page` again for this. Report it as not confirmed.",
+      "gate_message": "`create_notion_page`: the outcome is not confirmed. Do not call `create_notion_page` again for this. Report it as not confirmed."
+    },
+    {
+      "name": "not checked, the map threw",
+      "tool": "create_notion_page",
+      "type": "notion.create_page",
+      "outcome": { "state": "NOT_CHECKED", "reason": "map_error" },
+      "line": "[levyrail] NOT CONFIRMED notion.create_page: the check could not be built from the tool's arguments. Do not call `create_notion_page` again for this. Report it as not confirmed.",
+      "gate_message": "`create_notion_page`: the outcome is not confirmed. Do not call `create_notion_page` again for this. Report it as not confirmed."
+    },
+    {
+      "name": "not checked, the key was refused",
+      "tool": "create_notion_page",
+      "type": "notion.create_page",
+      "outcome": { "state": "NOT_CHECKED", "reason": "unauthorized", "status": 403, "code": "forbidden_scope" },
+      "line": "[levyrail] NOT CONFIRMED notion.create_page: the Levyrail key was refused. Do not call `create_notion_page` again for this. Report it as not confirmed.",
+      "gate_message": "`create_notion_page`: the outcome is not confirmed. Do not call `create_notion_page` again for this. Report it as not confirmed."
+    },
+    {
+      "name": "not checked, the quota is spent",
+      "tool": "create_notion_page",
+      "type": "notion.create_page",
+      "outcome": { "state": "NOT_CHECKED", "reason": "quota_exceeded", "status": 429, "code": "quota_exceeded" },
+      "line": "[levyrail] NOT CONFIRMED notion.create_page: the verification quota is spent. Do not call `create_notion_page` again for this. Report it as not confirmed.",
+      "gate_message": "`create_notion_page`: the outcome is not confirmed. Do not call `create_notion_page` again for this. Report it as not confirmed."
+    },
+    {
+      "name": "not checked, Levyrail refused it with a status and a code",
+      "tool": "create_notion_page",
+      "type": "notion.create_page",
+      "outcome": { "state": "NOT_CHECKED", "reason": "rejected", "status": 422, "code": "invalid_since" },
+      "line": "[levyrail] NOT CONFIRMED notion.create_page: Levyrail refused the check (422 invalid_since). Do not call `create_notion_page` again for this. Report it as not confirmed.",
+      "gate_message": "`create_notion_page`: the outcome is not confirmed. Do not call `create_notion_page` again for this. Report it as not confirmed."
+    },
+    {
+      "name": "not checked, refused with a status and no usable code",
+      "tool": "create_notion_page",
+      "type": "notion.create_page",
+      "outcome": { "state": "NOT_CHECKED", "reason": "rejected", "status": 418, "code": "I'm a teapot!" },
+      "line": "[levyrail] NOT CONFIRMED notion.create_page: Levyrail refused the check (418). Do not call `create_notion_page` again for this. Report it as not confirmed.",
+      "gate_message": "`create_notion_page`: the outcome is not confirmed. Do not call `create_notion_page` again for this. Report it as not confirmed."
+    }
+  ]
+}
