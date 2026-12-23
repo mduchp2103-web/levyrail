@@ -1,0 +1,120 @@
+{
+  "about": "ADR-035 \u00a75: what may follow the 44-byte LRA1 record in a Base anchor transaction's data. `tail` is lower-case hex appended to the record; `result` is checkAnchorOnChain's / check_anchor_on_chain's answer for an otherwise valid anchor. Both SDKs run every case.",
+  "cases": [
+    {
+      "name": "no suffix",
+      "tail": "",
+      "result": "anchored"
+    },
+    {
+      "name": "one suffix with the app code",
+      "tail": "a161616b62635f3437646461726c62000f0280218021802180218021802180218021",
+      "result": "anchored"
+    },
+    {
+      "name": "one suffix with app, service and wallet codes",
+      "tail": "a361616b62635f3437646461726c626173826762635f737663316b62635f3437646461726c6261776a62635f77616c6c65743100330280218021802180218021802180218021",
+      "result": "anchored"
+    },
+    {
+      "name": "one suffix with an empty map",
+      "tail": "a000010280218021802180218021802180218021",
+      "result": "anchored"
+    },
+    {
+      "name": "two suffixes",
+      "tail": "a161616b62635f3437646461726c62000f0280218021802180218021802180218021a161616b62635f3437646461726c62000f0280218021802180218021802180218021",
+      "result": "wrong_data"
+    },
+    {
+      "name": "trailing garbage, no suffix",
+      "tail": "00",
+      "result": "wrong_data"
+    },
+    {
+      "name": "garbage before a suffix",
+      "tail": "00a161616b62635f3437646461726c62000f0280218021802180218021802180218021",
+      "result": "wrong_data"
+    },
+    {
+      "name": "a suffix that does not end the data",
+      "tail": "a161616b62635f3437646461726c62000f028021802180218021802180218021802100",
+      "result": "wrong_data"
+    },
+    {
+      "name": "schema 0",
+      "tail": "a161616b62635f3437646461726c62000f0080218021802180218021802180218021",
+      "result": "wrong_data"
+    },
+    {
+      "name": "schema 1",
+      "tail": "a161616b62635f3437646461726c62000f0180218021802180218021802180218021",
+      "result": "wrong_data"
+    },
+    {
+      "name": "a length one too short",
+      "tail": "a161616b62635f3437646461726c62000e0280218021802180218021802180218021",
+      "result": "wrong_data"
+    },
+    {
+      "name": "a length one too long",
+      "tail": "a161616b62635f3437646461726c6200100280218021802180218021802180218021",
+      "result": "wrong_data"
+    },
+    {
+      "name": "the marker alone",
+      "tail": "80218021802180218021802180218021",
+      "result": "wrong_data"
+    },
+    {
+      "name": "the marker seven times",
+      "tail": "8021802180218021802180218021",
+      "result": "wrong_data"
+    },
+    {
+      "name": "not a map",
+      "tail": "816b62635f3437646461726c62000d0280218021802180218021802180218021",
+      "result": "wrong_data"
+    },
+    {
+      "name": "a key that is not text",
+      "tail": "a1016b62635f3437646461726c62000e0280218021802180218021802180218021",
+      "result": "wrong_data"
+    },
+    {
+      "name": "a key twice",
+      "tail": "a261616b62635f3437646461726c6261616b62635f3437646461726c62001d0280218021802180218021802180218021",
+      "result": "wrong_data"
+    },
+    {
+      "name": "an app code that is not text",
+      "tail": "a161610100040280218021802180218021802180218021",
+      "result": "wrong_data"
+    },
+    {
+      "name": "service codes that are not an array",
+      "tail": "a161736b62635f3437646461726c62000f0280218021802180218021802180218021",
+      "result": "wrong_data"
+    },
+    {
+      "name": "a service code that is not text",
+      "tail": "a16173810100050280218021802180218021802180218021",
+      "result": "wrong_data"
+    },
+    {
+      "name": "an indefinite-length map",
+      "tail": "bf61616b62635f3437646461726c62ff00100280218021802180218021802180218021",
+      "result": "wrong_data"
+    },
+    {
+      "name": "invalid UTF-8 in a text",
+      "tail": "a1616162fffe00060280218021802180218021802180218021",
+      "result": "wrong_data"
+    },
+    {
+      "name": "a map with bytes left over",
+      "tail": "a161616b62635f3437646461726c62617800110280218021802180218021802180218021",
+      "result": "wrong_data"
+    }
+  ]
+}
