@@ -35,4 +35,25 @@ describe("verify and getVerification", () => {
       `GET https://api.example.test/v1/verifications/${ID} -`,
     ]);
   });
+
+  it("names the library in external.source unless the caller did, and forwards a caller's key", async () => {
+    const bodies: unknown[] = [];
+    const keys: unknown[] = [];
+    const client = createClient({
+      apiKey: KEY,
+      baseUrl: "https://api.example.test",
+      fetch: (_url, init) => {
+        bodies.push(JSON.parse(init?.body as string));
+        keys.push((init?.headers as Record<string, string>)["Idempotency-Key"]);
+        return Promise.resolve(new Response("{}", { status: 201 }));
+      },
+    });
+    await client.verify({ type: "t" } as never, { idempotencyKey: "mine" });
+    await client.verify({ type: "t", external: { source: "langchain", action_id: "c1" } } as never);
+    expect(bodies).toEqual([
+      { type: "t", external: { source: "sdk_ts" } },
+      { type: "t", external: { source: "langchain", action_id: "c1" } },
+    ]);
+    expect(keys[0]).toBe('"mine"');
+  });
 });

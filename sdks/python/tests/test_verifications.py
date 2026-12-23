@@ -3,6 +3,8 @@ calls as the port the verify-after core takes. Both forms send the same method, 
 
 from __future__ import annotations
 
+import json
+
 from conftest import ID, KEY, Fake, reply
 from levyrail import Client
 
@@ -21,3 +23,16 @@ def test_both_names_send_the_same_calls(fake: Fake) -> None:
         f"GET /v1/verifications/{ID} -",
         f"GET /v1/verifications/{ID} -",
     ]
+
+
+def test_verify_names_the_library_and_forwards_the_key(fake: Fake) -> None:
+    fake.default = reply(201, {})
+    c = Client(api_key=KEY, base_url=fake.url)
+    c.verify({"type": "t"}, idempotency_key="mine")  # type: ignore[typeddict-item]
+    c.verify({"type": "t", "external": {"source": "langchain"}})  # type: ignore[typeddict-item]
+    bodies = [json.loads(s.body) for s in fake.seen]
+    assert bodies == [
+        {"type": "t", "external": {"source": "sdk_python"}},
+        {"type": "t", "external": {"source": "langchain"}},
+    ]
+    assert fake.seen[0].headers["Idempotency-Key"] == '"mine"'

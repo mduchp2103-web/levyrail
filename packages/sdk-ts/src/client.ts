@@ -161,7 +161,13 @@ export function createClient(options: ClientOptions) {
      * read it again with `getVerification`. The SDK makes the `Idempotency-Key`.
      */
     verify: (body: Body<"createVerification">, options: CallOptions = {}) =>
-      post<Reply<"createVerification">>("/v1/verifications", body, undefined, options),
+      post<Reply<"createVerification">>(
+        "/v1/verifications",
+        // ADR-032 §3.2: the library names itself, unless the caller already did
+        { ...body, external: { ...body.external, source: body.external?.source ?? "sdk_ts" } },
+        undefined,
+        options,
+      ),
     getVerification: (verificationId: string) =>
       get<Reply<"getVerification">>("/v1/verifications/{id}", undefined, verificationId),
     /** The same two calls as one port, for the verify-after core (ADR-033 §2.1). */

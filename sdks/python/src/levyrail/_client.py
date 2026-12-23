@@ -259,7 +259,11 @@ class Client:
         Levyrail reads the source and answers a verdict. Only ``VERIFIED`` means it happened as
         claimed; never repeat the write after another answer. ``201`` with the verdict, or ``202``
         (``state: "reading"``): read it again with ``get_verification``. The SDK makes the key."""
-        return self.verifications.create(body, idempotency_key=idempotency_key)
+        # ADR-032 section 3.2: the library names itself, unless the caller already did
+        external = dict(body.get("external") or {})
+        external.setdefault("source", "sdk_python")
+        sent = cast("s.CreateVerificationRequest", {**body, "external": external})
+        return self.verifications.create(sent, idempotency_key=idempotency_key)
 
     def get_verification(self, verification_id: str) -> s.VerificationV1:
         return self.verifications.get(verification_id)

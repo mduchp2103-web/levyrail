@@ -148,7 +148,8 @@ A key sent with an **agent key** must not start with `user:`; such a key is
 keys sent by a person (a dashboard session or a human key), which Levyrail stores as
 `user:<user id>:<key>` (ADR-020 §2.1). The match is exact and case-sensitive (`User:x` is an
 ordinary key). On `POST /v1/actions/{id}/undo` (§4.1b) and `POST /v1/verifications` (§4.20), a key sent by a
-**session or a human key** is 1–213 characters, and is scoped to (org, user) as below. On `POST /v1/verifications` (§4.20) a replay answers the record's **current**
+**session or a human key** is 1–213 characters, and is scoped to (org, user), as it is stored
+under `user:<user id>:`. On `POST /v1/verifications` (§4.20) a replay answers the record's **current**
 state, not the first body, so a replay after a `202` gives the verdict once there is one.
 
 A key is scoped to (org, agent, route); a person's key on `POST /v1/actions/{id}/undo` is scoped to
@@ -285,7 +286,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/actions/{id}/cancel`                    | any     | see §3.3              | `implemented` | C1 · lev-002 §2.5                    |
 | `POST /v1/actions/{id}/undo`                      | any     | see §4.1b             | `implemented` | C3 · ADR-020 §3.5 (§4.1b)            |
 | `POST /v1/verifications`                          | any     | `verifications:write` | `planned`     | C2 route, C3 spec · ADR-032 (§4.20)  |
-| `GET /v1/verifications/{id}`                      | any     | `actions:read`        | `planned`     | C2 route, C3 spec · ADR-032 (§4.20)  |
+| `GET /v1/verifications/{id}`                      | any     | see §4.20             | `planned`     | C2 route, C3 spec · ADR-032 (§4.20)  |
 | `POST /v1/approvals/{action_id}/decision`         | human   | `approvals:decide`    | `implemented` | C1 · lev-002 §2.6                    |
 | `POST /v1/workflows`                              | agent   | `workflows:write`     | `internal`    | C1 · lev-002 §2.1 (managed demo)     |
 | `POST /v1/actions` (managed `cms.publish_post`)   | agent   | `actions:write`       | `internal`    | C1 · lev-002 §2.2 (managed demo)     |
@@ -2188,9 +2189,9 @@ an agent key sees its own agent's verifications, a person the org's; anything el
 **The record** (`VerificationV1`): `verification_id`, `state` (`reading`, then `done` once),
 `type`, `provider`, `account`, `object_id`, `since`, `since_by: "caller"`, `tier`, `verdict` and
 `code` (null while reading; `code` is null for `VERIFIED` only), `failed` (the first failing check
-of a `MISMATCH`, else null), `counts` (the counts the judge reports, no field values), `hint`
+of a `MISMATCH`, or `object_older_than_token` on that `UNVERIFIABLE`, else null), `counts` (the counts the judge reports, no field values), `hint`
 (`"send an earlier since"`, with `same_second_as_token` only), `matched_by` (`reported` or
-`search`), `duplicate_of` (an earlier `VERIFIED` of the same object within 30 days that the caller
+`search`; null while reading), `duplicate_of` (an earlier `VERIFIED` of the same object within 30 days that the caller
 may read, else null), `rechecks_of`, `external`, `cost` (`{ "state": "known", "amount_micros":
 "0" }`, a declared zero, hard rule 7), `signature` (null while reading, `"pending"` once done
 until the signer runs, then `{ kid, jws }`), `created_at` and `decided_at`. The verdict is written
@@ -2199,7 +2200,8 @@ once and never changed.
 **How the verdict is found** (`verdictOf` in the contract, one source for the API and the worker):
 the reads are taken in plan order and the first that is not a pass decides, by the table below; a
 plan with no read is `UNVERIFIABLE` with code `invalid_plan`; in `full`, a read still `PENDING`
-after the last re-read ends `UNVERIFIABLE` with code `pending`. In `lite`, `PENDING` is the final,
+after the last re-read ends `UNVERIFIABLE`, keeping that read's code (`finalVerdictOf`), so a
+`full` record is never done and `PENDING`. In `lite`, `PENDING` is the final,
 signed verdict; in `full` the state stays `reading` through the re-reads. A read whose payload is
 gone (ADR-032 §3.5) is never judged: `UNVERIFIABLE`, code `payload_gone`. A `MISMATCH` and an
 `object_older_than_token` carry `failed`, equal to `code`; no other record does.
