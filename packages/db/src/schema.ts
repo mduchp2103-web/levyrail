@@ -1165,6 +1165,8 @@ const API_KEY_SCOPES_STORED = [
   // Policy and kill switch (ADR-008 §2.1, §2.5).
   "policies:write",
   "kill_switch:write",
+  // Verify only (ADR-032 §3.2): agents and people alike, so not in PERSON_ONLY_SCOPES (0156).
+  "verifications:write",
 ] as const;
 
 type RetiredApiKeyScope = (typeof RETIRED_API_KEY_SCOPES)[number];
