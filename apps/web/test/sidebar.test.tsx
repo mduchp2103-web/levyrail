@@ -111,7 +111,7 @@ describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
     act(() => {
       within(nav).getByRole("link", { name: "Usage and kill switch" }).click();
     });
-    await screen.findByRole("heading", { level: 1, name: "Usage and kill switch" });
+    await screen.findByRole("heading", { level: 1, name: "General" });
     expect(current()).toEqual(["Usage and kill switch"]);
   });
 

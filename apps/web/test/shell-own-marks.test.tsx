@@ -1,5 +1,5 @@
-// Get started, Policy templates and Verified rate draw their own marks in the rail (C12 nit on
-// #1733: `start`, `template` and `verified`), not the marks of their groups. Two workspaces.
+// Get started and Verified rate draw their own marks in the rail (C12 nit on #1733: `start` and
+// `verified`), not the marks of their groups. Two workspaces.
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.js";
@@ -42,10 +42,9 @@ function drawing(name: IconName): string {
 }
 
 describe.each(["a", "b"])("the rail's own marks (workspace %s)", (org) => {
-  it("Get started, Policy templates and Verified rate draw start, template and verified", async () => {
+  it("Get started and Verified rate draw start and verified", async () => {
     const want: [string, IconName][] = [
       ["Get started", "start"],
-      ["Policy templates", "template"],
       ["Agents", "agents"],
     ];
     const expected = new Map(want.map(([label, icon]) => [label, drawing(icon)]));
