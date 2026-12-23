@@ -25,31 +25,35 @@ off too, never a crash. `LEVYRAIL_ANCHOR_CHAINS`, the floor and the fee cap stay
 
 ## 2. Before the first transaction (ADR-023a §7; the maintainer, then C13)
 
-1. In the CDP documentation and portal, confirm and write **one line on #4 per point**: the enclave
+1. In the CDP documentation and portal, confirm and write **one line on levyrail-ops #4 per point**: the enclave
    custody; that signing needs the wallet secret; that rotation does not change the address; the
    `signEvmTransaction` rules on `evmAddress` and `ethValue`; that `signEvmTransaction` only signs and
    never submits; **default deny** (an operation with no `accept` rule is refused, and whether an
    account policy or a project policy is evaluated first); **export** (this account's key cannot be
    exported, or its policy denies export). If one does not hold, the ADR is reopened.
 2. Create a **new CDP project for anchoring only**, with two-factor sign-in by a **security key** (not
-   SMS). Create one EVM account in it. Put each secret in the password manager as you create it.
+   SMS). Create one EVM account in it and the **wallet secret** that CDP requires for signing. Put each secret in the password manager as you create it.
 3. **The policy** (ADR-023a §6), attached to that account (or the project, which holds only it):
    - one `accept` rule for `signEvmTransaction`: `evmAddress` (the destination) in `[the anchor
 address]` and `ethValue` `<=` `0`;
    - a network restriction to Base (Base Sepolia on staging), where the portal offers one for signing;
    - **no rule for any other operation**: `sendEvmTransaction`, hash, message and typed-data signing,
      user operations, EIP-7702 authorizations, export and any transfer must all be refused.
-4. Create the API key. **Say on #4 whether the portal can make one without the right to manage
+4. Create the API key. **Say on levyrail-ops #4 whether the portal can make one without the right to manage
    policies.** If it can, use that one. If not, say so: the "both" row of ADR-023a §5 then reads "assume
    the key is out", and the float stays at the floor of `anchor-wallets.md` §3 plus a few days.
 5. **Staging first:** a Base Sepolia account in a separate CDP project (or the plain key), a week of
    anchors with no `signer_mismatch` and no refusal, then production.
-6. **Production:** set the five variables on `levyrail-worker` (Environment, _Save only_), remove
-   `LEVYRAIL_ANCHOR_KEY_BASE`, then _Deploy a specific commit `<SHA>`_ (the release commit). Fund the
-   account on **Base mainnet** with a small float only. Post on #4 only the **address** and "deploy done".
-   `LEVYRAIL_ANCHOR_ADDRESSES` gets the CDP address as one open entry for the chain, with `from` = the
-   first anchor's time (`anchor-wallets.md` §6). C13 then checks the published list and the first
-   anchor transaction.
+6. **Production**, in this order, so Base is never half on:
+   1. In Render, `LEVYRAIL_ANCHOR_ADDRESSES` is **the same value on `levyrail-api` and `levyrail-worker`**
+      (`anchor-wallets.md` §6). Add the CDP address as one open entry for `eip155:8453`, with a `from`
+      **not later than the worker's start**, and close (`until`) any older open entry for that chain:
+      with two open entries the whole list is refused, and Solana stops too. Deploy the API first.
+   2. On `levyrail-worker` (Environment, _Save only_), set the five variables of §1 and **remove
+      `LEVYRAIL_ANCHOR_KEY_BASE`**. Then _Deploy a specific commit `<SHA>`_ (the release commit).
+      Until the address is in the list, Base stays off with the note `address_not_published`.
+   3. Fund the account on **Base mainnet** with a small float only. Post on levyrail-ops #4 only the
+      **address** and "deploy done". C13 then checks the published list and the first anchor transaction.
 
 ## 3. Rotation (ADR-023a §6)
 
@@ -62,16 +66,28 @@ address]` and `ethValue` `<=` `0`;
 
 ## 4. What the alerts mean (worker log lines, never with a value)
 
-- `anchor_signer_refused`: CDP's policy or API refused to sign. Read the policy and the account's
-  state in the portal. Nothing was sent. Do not widen the policy to make it pass; tell C1 and C13.
+- `anchor_signer_refused`: CDP's **policy** refused to sign. Read the policy and the account's state in
+  the portal. Nothing was sent. Do not widen the policy to make it pass; tell C1 and C13.
+- `anchor_signer_unavailable`: CDP could not be reached or did not answer in time (a 401, 429, a 5xx or a
+  timeout). Nothing was sent. If it lasts, check the API key in the portal (deleted or rotated?) and CDP's
+  status; the worker retries on its own and never sends twice for one batch.
 - `anchor_signer_mismatch`: CDP returned a signature by an address that is not the configured one.
-  **Stop:** suspend the worker's anchoring (unset `LEVYRAIL_ANCHOR_CHAINS`, deploy) and tell C13. Nothing
-  was recorded.
-- The anchor account's balance under the floor: top it up as in `anchor-wallets.md` §3.
+  **Stop Base anchoring:** unset `LEVYRAIL_ANCHOR_CHAINS` on the worker (this also stops Solana) and
+  _Deploy a specific commit `<SHA>`_, and tell C13. Nothing was recorded.
+- `anchor_wallet_low`: top up as in `anchor-wallets.md` §4.
 
-## 5. What a leak allows (summary of ADR-023a §5)
+## 5. What a leak allows, and the response (ADR-023a §5; the ADR is the authority)
 
-A leaked API key without the wallet secret cannot sign. A leaked wallet secret without the API key
-cannot sign. Both together can sign only what the policy accepts: a self-transaction of value 0 to the
-anchor address, which costs gas from the float and nothing else. On a suspected leak: rotate both in
-the portal, deploy the worker, and tell C13.
+| What leaks               | Response                                                                                                                            |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| The API key alone        | Delete the key in the portal and make a new one; check that the policy is unchanged                                                 |
+| The wallet secret alone  | Rotate the wallet secret in the portal                                                                                              |
+| Both                     | Both of the above, **and move to a new address** (§3 and `anchor-wallets.md` §6.2): rotating credentials does not undo a leaked key |
+| The worker's environment | Both credentials at once: the row above                                                                                             |
+| The CDP portal login     | Rotate everything, and read the policy and the project's accounts                                                                   |
+
+Whether the "both" case is bounded to gas (the key cannot be exported, the API key cannot change
+policies) is what §2 points 1 and 4 establish; **until they are on levyrail-ops #4, assume the key itself is
+out.** A transaction from the anchor address that Levyrail did not record raises `nonce_consumed` at the next
+attempt and stops Base sends until a person clears it (`anchor-wallets.md` §5). Tell C13 on any suspected
+leak.
