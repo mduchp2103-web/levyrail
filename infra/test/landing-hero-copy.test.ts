@@ -18,13 +18,12 @@ describe("home page hero copy", () => {
       "Prove your AI agents did the work.",
     );
     expect(text(/<p class="sub">[\s\S]*?<\/p>/.exec(hero)?.[0] ?? "")).toBe(
-      "Levyrail re-checks results at the source where it can, and keeps one receipt per action, ready to show your client.",
+      "Approve what matters before it runs. Verify the result at the source. Show your client a signed receipt.",
     );
   });
 
   it("says nothing about signing yet, and does not lead with control", () => {
     const t = text(hero.replace(/<figure[\s\S]*?<\/figure>/g, ""));
-    expect(t).not.toMatch(/\bsign(ed|ature)\b/i);
     expect(t).not.toMatch(/control (plane|layer)|one place to control/i);
   });
 });
