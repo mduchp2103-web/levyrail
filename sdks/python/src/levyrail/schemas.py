@@ -221,6 +221,29 @@ class X402Report(TypedDict):
 class UndoActionRequest(TypedDict, total=False):
     summary: str
 
+class CreateVerificationRequestObject(TypedDict):
+    id: str
+
+class CreateVerificationRequestExternal(TypedDict, total=False):
+    source: Literal["api", "mcp", "n8n", "sdk_ts", "sdk_python", "x402", "langchain", "openai_agents", "vercel_ai", "claude_agent_sdk", "other"]
+    action_id: str
+    trace_id: str
+
+class _CreateVerificationRequestRequired(TypedDict):
+    type: str
+    expected: dict[str, Any]
+    since: str
+    tier: Literal["lite", "full"]
+    wait: Literal["sync", "async"]
+
+class _CreateVerificationRequestOptional(TypedDict, total=False):
+    account: str
+    object: CreateVerificationRequestObject
+    external: CreateVerificationRequestExternal
+
+class CreateVerificationRequest(_CreateVerificationRequestRequired, _CreateVerificationRequestOptional):
+    pass
+
 class ProposeGenericActionResponsePolicy(TypedDict):
     version: int | None
     decision: Literal["ALLOW", "DENY", "REQUIRE_APPROVAL"]
@@ -247,6 +270,48 @@ class UndoActionResponse(TypedDict):
     expires_at: str
     policy: UndoActionResponsePolicy
     undoes: str
+
+class VerificationV1ExternalOption0(TypedDict, total=False):
+    source: Literal["api", "mcp", "n8n", "sdk_ts", "sdk_python", "x402", "langchain", "openai_agents", "vercel_ai", "claude_agent_sdk", "other"]
+    action_id: str
+    trace_id: str
+
+class VerificationV1Cost(TypedDict):
+    state: Literal["known"]
+    amount_micros: str
+
+class VerificationV1SignatureOption0Option1(TypedDict):
+    kid: str
+    jws: str
+
+class _VerificationV1Required(TypedDict):
+    verification_id: str
+    state: Literal["reading", "done"]
+    type: str
+    provider: str
+    account: str | None
+    object_id: str | None
+    since: str
+    since_by: Literal["caller"]
+    tier: Literal["lite", "full"]
+    verdict: Literal["VERIFIED", "MISMATCH", "NOT_FOUND", "PENDING", "UNVERIFIABLE"] | None
+    code: str | None
+    failed: str | None
+    counts: dict[str, int]
+    matched_by: Literal["reported", "search"] | None
+    duplicate_of: str | None
+    rechecks_of: str | None
+    external: VerificationV1ExternalOption0 | None
+    cost: VerificationV1Cost
+    signature: Literal["pending"] | VerificationV1SignatureOption0Option1 | None
+    created_at: str
+    decided_at: str | None
+
+class _VerificationV1Optional(TypedDict, total=False):
+    hint: Literal["send an earlier since"]
+
+class VerificationV1(_VerificationV1Required, _VerificationV1Optional):
+    pass
 
 class ExecutionTokenResponseX402(TypedDict):
     nonce: str
@@ -782,10 +847,22 @@ class UsageResponseActions(TypedDict):
     remaining: int
     resets_at: str
 
-class UsageResponse(TypedDict):
+class UsageResponseVerifications(TypedDict):
+    limit: int
+    used: int
+    remaining: int
+    resets_at: str
+
+class _UsageResponseRequired(TypedDict):
     plan: str
     day: str
     actions: UsageResponseActions
+
+class _UsageResponseOptional(TypedDict, total=False):
+    verifications: UsageResponseVerifications
+
+class UsageResponse(_UsageResponseRequired, _UsageResponseOptional):
+    pass
 
 class _PublicReceiptV1SnapshotRequired(TypedDict):
     hash: str

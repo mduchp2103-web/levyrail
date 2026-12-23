@@ -8,6 +8,7 @@ import { StatusBadge } from "./ui/Badge.js";
 import { Button } from "./ui/Button.js";
 import { Card } from "./ui/Card.js";
 import { EmptyState } from "./ui/EmptyState.js";
+import { FirstRunCases } from "./FirstRunCases.js";
 import { type Column, Table } from "./ui/Table.js";
 import { type Tab, Tabs } from "./ui/Tabs.js";
 import { Time } from "./ui/Time.js";
@@ -109,7 +110,7 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
       key: "action",
       header: "Action",
       cell: (a) => (
-        <Link to={`/actions/${encodeURIComponent(a.action_id)}/receipt`} className="go">
+        <Link to={`/actions/${encodeURIComponent(a.action_id)}/receipt`} className="go" rowLink>
           {a.type}
         </Link>
       ),
@@ -183,6 +184,12 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             />
           )}
         </Card>
+        {/* No actions at all, on the unfiltered view: a new workspace, shown what it can do. */}
+        {view === "all" &&
+          type === "" &&
+          typeof rows !== "string" &&
+          rows.list.length === 0 &&
+          rows.next === null && <FirstRunCases />}
         {typeof rows !== "string" && rows.next !== null && more !== "failed" && (
           <p className="activity-more">
             <Button

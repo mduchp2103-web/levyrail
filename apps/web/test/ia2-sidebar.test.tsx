@@ -74,7 +74,7 @@ describe.each(["a", "b"] as const)("the IA v2 sidebar (workspace %s)", (account)
     vi.stubEnv("VITE_MCP_URL", "");
     const nav = await show(account);
     expect(groups(nav)).toEqual([
-      ["", ["Overview", "Approvals", "Get started"], ["/overview", "/approvals", "/start"]],
+      ["", ["Overview", "Approvals"], ["/overview", "/approvals"]],
       ["Agents", ["Policies"], ["/policies"]],
       // No MCP address: the install page has nothing to install, so it is not listed.
       ["Connect", ["Connections"], ["/connections"]],
@@ -92,8 +92,8 @@ describe.each(["a", "b"] as const)("the IA v2 sidebar (workspace %s)", (account)
     vi.stubEnv("VITE_MCP_URL", "https://mcp.example.com");
     const nav = await show(account);
     expect(groups(nav).map(([label, names]) => [label, names])).toEqual([
-      ["", ["Overview", "Approvals", "Activity", "Get started"]],
-      ["Agents", ["Agents", "Policies", "Policy templates"]],
+      ["", ["Overview", "Approvals", "Activity"]],
+      ["Agents", ["Agents", "Policies"]],
       ["Connect", ["Connections", "Install"]],
       ["Spend", ["Budgets", "Wallets", "Reports"]],
       ["Organization", ["Members", "API keys", "Webhooks", "Approval channels"]],
@@ -135,7 +135,7 @@ describe.each(["a", "b"] as const)("the IA v2 sidebar (workspace %s)", (account)
     expect(current()).toEqual(["Approval channels"]);
   });
 
-  it("with templates on, the templates page marks only its own item, not Policies too", async () => {
+  it("with templates on, the templates page marks Policies, whose tab it is", async () => {
     vi.stubEnv("VITE_POLICY_TEMPLATES", "1");
     const nav = await show(account);
     act(() => {
@@ -146,7 +146,7 @@ describe.each(["a", "b"] as const)("the IA v2 sidebar (workspace %s)", (account)
         .getAllByRole("link")
         .filter((l) => l.getAttribute("aria-current") === "page")
         .map((l) => l.textContent),
-    ).toEqual(["Policy templates"]);
+    ).toEqual(["Policies"]);
   });
 
   it("with Activity on, an action page marks Activity", async () => {
