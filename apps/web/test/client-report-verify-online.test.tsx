@@ -1,7 +1,8 @@
 // "Verify online" on the client version (ADR-031 §2.4): a row with a public id shows its QR and a
-// link under it, both to `<this origin>/r/<public_id>`, with one fixed line above the table. Until
-// §2.5 is decided this is option (b): the free plan only, and a plan that cannot be read shows no
-// link (fail closed). A row without a public id shows nothing. Two workspaces (rule 16).
+// link under it, both to `<this origin>/r/<public_id>`, with one fixed line above the table. §2.5
+// (a), decided 21/12: the same on every plan, read or not; only the href and the QR carry the app
+// origin, and the visible text never names Levyrail. A row without a public id shows nothing.
+// Two workspaces (rule 16).
 import { cleanup, render, screen } from "@testing-library/react";
 import jsQR from "jsqr";
 import { afterEach, describe, expect, it } from "vitest";
@@ -67,9 +68,15 @@ const WORKSPACES = [
   { name: "Agency B", ids: ["zzzzzzzzzzzzzzzzzzzzzQ", "0123456789-_ABCDEFGHIg"] },
 ] as const;
 
-async function show(name: string, rows: readonly Row[], getUsage?: () => Promise<Usage>) {
+async function show(
+  name: string,
+  rows: readonly Row[],
+  getUsage?: () => Promise<Usage>,
+  origin?: string,
+) {
   render(
     <ClientReport
+      {...(origin === undefined ? {} : { origin })}
       api={{
         getReport: () => Promise.resolve(report(rows)),
         getReportBranding: () => Promise.resolve(brand(name)),
@@ -123,19 +130,41 @@ describe("Verify online on the client version", () => {
       expect(document.body.textContent).not.toMatch(/not public/i);
     });
 
-    it(`${ws.name}, a paid plan: no link, no code, no line (option b)`, async () => {
+    it(`${ws.name}, a paid plan: the same link, code and line (§2.5 (a))`, async () => {
       await show(ws.name, [row(1, ws.ids[0])], () => Promise.resolve(usage("plan_2")));
-      await settle();
-      expect(screen.queryByRole("link", { name: "Verify online" })).toBeNull();
-      expect(screen.queryByRole("img", { name: /QR code/ })).toBeNull();
-      expect(screen.queryByText(NOTE)).toBeNull();
+      const link = await screen.findByRole("link", { name: "Verify online" });
+      expect(link.getAttribute("href")).toBe(`${window.location.origin}/r/${ws.ids[0]}`);
+      expect(screen.getAllByRole("img", { name: /QR code/ })).toHaveLength(1);
+      expect(screen.getAllByText(NOTE)).toHaveLength(1);
     });
 
-    it(`${ws.name}, the plan could not be read: no link (fail closed)`, async () => {
+    it(`${ws.name}, the plan could not be read: the link still shows`, async () => {
       await show(ws.name, [row(1, ws.ids[0])], () => Promise.reject(new TypeError("network")));
-      await settle();
-      expect(screen.queryByRole("link", { name: "Verify online" })).toBeNull();
-      expect(screen.queryByText(NOTE)).toBeNull();
+      expect(await screen.findByRole("link", { name: "Verify online" })).toBeTruthy();
+      expect(screen.getAllByText(NOTE)).toHaveLength(1);
+    });
+
+    it(`${ws.name}, a paid plan on the app's real origin: only the href and the QR name it`, async () => {
+      const origin = "https://app.levyrail.com";
+      await show(
+        ws.name,
+        [row(1, ws.ids[0]), row(2, ws.ids[1])],
+        () => Promise.resolve(usage("plan_2")),
+        origin,
+      );
+      const links = await screen.findAllByRole("link", { name: "Verify online" });
+      expect(links.map((a) => a.getAttribute("href"))).toEqual(
+        ws.ids.map((id) => `${origin}/r/${id}`),
+      );
+      const codes = screen.getAllByRole("img", { name: "QR code of this receipt's public page" });
+      expect(codes.map(decode)).toEqual(ws.ids.map((id) => `${origin}/r/${id}`));
+      // Visible text: never. Markup: only in an href or the QR's own data-url.
+      expect(document.body.textContent).not.toMatch(/levyrail/i);
+      const rest = document.body.innerHTML
+        .replace(/ href="https:\/\/app\.levyrail\.com\/r\/[A-Za-z0-9_-]{22}"/g, "")
+        .replace(/ data-url="https:\/\/app\.levyrail\.com\/r\/[A-Za-z0-9_-]{22}"/g, "");
+      expect(rest).not.toMatch(/levyrail/i);
+      expect(document.title).not.toMatch(/levyrail/i);
     });
   }
 
@@ -147,9 +176,8 @@ describe("Verify online on the client version", () => {
     expect(screen.queryByText(NOTE)).toBeNull();
   });
 
-  it("without a plan reader: no link", async () => {
+  it("without a plan reader: the link still shows", async () => {
     await show("Agency A", [row(1, "AAAAAAAAAAAAAAAAAAAAAA")]);
-    await settle();
-    expect(screen.queryByRole("link", { name: "Verify online" })).toBeNull();
+    expect(await screen.findByRole("link", { name: "Verify online" })).toBeTruthy();
   });
 });

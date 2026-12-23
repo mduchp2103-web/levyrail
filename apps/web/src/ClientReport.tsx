@@ -159,10 +159,13 @@ const ACTION_COLUMNS: readonly Column<Row>[] = [
 export function ClientReport({
   api,
   now = () => new Date(),
+  origin = window.location.origin,
 }: {
   /** `getUsage` gives the org's plan; without it, or when it fails, the page stays white-label. */
   api: ReportApi & BrandingApi & { readonly getUsage?: AccountApi["getUsage"] };
   now?: () => Date;
+  /** The app's own origin, for the "Verify online" links (ADR-031 §2.3); tests pass their own. */
+  origin?: string;
 }) {
   const months = lastMonths(now());
   const [month, setMonth] = useState(months[0] ?? "");
@@ -337,6 +340,7 @@ export function ClientReport({
         report={report.value}
         current={report.value.month === months[0]}
         free={free}
+        origin={origin}
       />
     </>
   );
@@ -347,18 +351,21 @@ function ClientBody({
   report,
   current,
   free,
+  origin,
 }: {
   branding: ReportBranding;
   report: MonthlyReport;
   current: boolean;
   /** The org is on the free plan: the footer carries "Generated with Levyrail". */
   free: boolean;
+  /** The app's origin for the "Verify online" links. */
+  origin: string;
 }) {
   const { totals, cost, x402_payments: x402, budget } = report;
   const rows: readonly Row[] = report.rows;
-  // ADR-031 §2.5 option (b) until the maintainer decides: free plan only, and fail closed.
-  const origin = window.location.origin;
-  const verify = free && rows.some((r) => verifyUrl(r, origin) !== null);
+  // ADR-031 §2.5 (a): on every plan. Only the link's href and the QR carry the app origin; the
+  // visible text never names Levyrail.
+  const verify = rows.some((r) => verifyUrl(r, origin) !== null);
   const accent =
     branding.accent_color !== null && ACCENT.test(branding.accent_color)
       ? ({ "--accent": branding.accent_color } as CSSProperties)
