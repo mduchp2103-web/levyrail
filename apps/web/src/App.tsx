@@ -753,71 +753,78 @@ function route(
 }
 
 /**
- * The sections in groups (IA, #278 7744164532). A group with no live page is left out (Clients has
- * none yet); a page joins its group behind its flag. Paths and names are the pages' own, so
- * bookmarks keep working.
+ * The sections in groups (IA v2, C12's nav map: levyrail-ops #4 7857355028 §1, 7860429603). Items
+ * whose page is not live are left out, never greyed: a page joins behind its flag, and a group
+ * with nothing left is not drawn. A detail page marks the item it sits under.
  */
 function navSections(path: string): NavSection[] {
-  // The rail (960–1099px) shows icons only: each page carries its group's icon until the
-  // sections become spec v1's one item per group.
+  const under = (href: string) =>
+    path === href ||
+    path.startsWith(`${href}/`) ||
+    (href === (activityOn() ? ACTIVITY_PATH : APPROVALS_PATH) && path.startsWith("/actions/"));
   const item = (href: string, label: string, icon: IconName): NavItem => ({
     href,
     label,
-    current: path === href,
+    current: under(href),
     icon: <Icon name={icon} />,
   });
-  const groups: { id: string; label: string; items: (NavItem | false)[] }[] = [
+  const groups: { id: string; label?: string; items: (NavItem | false)[] }[] = [
     {
-      id: "overview",
-      label: "Overview",
+      id: "home",
       items: [
         item(OVERVIEW_PATH, "Overview", "overview"),
-        item("/start", "Get started", "start"),
-        mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null &&
-          item("/install", "Install", "overview"),
-      ],
-    },
-    {
-      id: "activity",
-      label: "Activity",
-      items: [
-        activityOn() && item(ACTIVITY_PATH, "Activity", "activity"),
         item(APPROVALS_PATH, "Approvals", "approvals"),
+        activityOn() && item(ACTIVITY_PATH, "Activity", "activity"),
+        // Until the Overview's Recommendations card (PR4).
+        item("/start", "Get started", "start"),
       ],
     },
     {
       id: "agents",
       label: "Agents",
       items: [
-        item(POLICIES_PATH, "Policy", "policy"),
+        verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Agents", "agents"),
+        item(POLICIES_PATH, "Policies", "policy"),
+        // Until Templates is a tab of Policies.
         templatesOn() && item(TEMPLATES_PATH, "Policy templates", "template"),
-        item(BUDGETS_PATH, "Budget", "budget"),
+      ],
+    },
+    {
+      id: "connect",
+      label: "Connect",
+      items: [
+        item(CONNECTORS_PATH, "Connections", "connectors"),
+        item("/install", "Install", "terminal"),
+      ],
+    },
+    {
+      // An org with no clients has Reports here (7860429603 Q1); the Clients group comes with
+      // its page.
+      id: "spend",
+      label: "Spend",
+      items: [
+        item(BUDGETS_PATH, "Budgets", "budget"),
         item(WALLETS_PATH, "Wallets", "wallet"),
-        verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Verified rate", "verified"),
+        item(REPORT_PATH, "Reports", "reports"),
       ],
     },
     {
-      id: "connections",
-      label: "Connections",
+      id: "organization",
+      label: "Organization",
       items: [
-        item(CONNECTORS_PATH, "Connectors", "connectors"),
-        item(NOTIFICATIONS_PATH, "Notifications", "notifications"),
-      ],
-    },
-    { id: "reports", label: "Reports", items: [item(REPORT_PATH, "Report", "reports")] },
-    {
-      id: "settings",
-      label: "Settings",
-      items: [
+        membersOn() && item(MEMBERS_PATH, "Members", "users"),
         item(API_KEYS_PATH, "API keys", "keys"),
-        membersOn() && item(MEMBERS_PATH, "Members", "clients"),
-        webhooksOn() && item(WEBHOOKS_PATH, "Webhooks", "connections"),
+        webhooksOn() && item(WEBHOOKS_PATH, "Webhooks", "webhook"),
+        // Until the Settings hub (PR2) has its own section for them.
+        item(NOTIFICATIONS_PATH, "Approval channels", "notifications"),
       ],
     },
   ];
-  return groups.map((g) => ({
-    id: g.id,
-    label: g.label,
-    items: g.items.filter((i): i is NavItem => i !== false),
-  }));
+  return groups
+    .map((g) => ({
+      id: g.id,
+      ...(g.label !== undefined ? { label: g.label } : {}),
+      items: g.items.filter((i): i is NavItem => i !== false),
+    }))
+    .filter((g) => g.items.length > 0);
 }
