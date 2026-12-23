@@ -27,14 +27,18 @@ describe("home page: the proof layer", () => {
     expect(text(proof)).toContain("Proof your client can check without trusting us.");
   });
 
-  it("has the four cards in order, each with exactly one At launch label", () => {
+  it("has the four cards in order; the first three are At launch, the EU time stamp Coming soon", () => {
     expect(cards.map((c) => /<span class="flow-k">([^<]+)</.exec(c)?.[1])).toEqual([
       "Signed",
       "One link",
       "On-chain on Base",
       "EU time stamp",
     ]);
-    for (const c of cards) expect(c.match(/<span class="tag">At launch<\/span>/g)).toHaveLength(1);
+    // coordinator 8011512743, C13 8010952123: the time stamp is not certain for launch
+    const tags = cards.map((c) =>
+      [...c.matchAll(/<span class="tag[^"]*">([^<]+)</g)].map((m) => m[1]),
+    );
+    expect(tags).toEqual([["At launch"], ["At launch"], ["At launch"], ["Coming soon"]]);
   });
 
   it("says what each card does, in the maintainer's words", () => {
