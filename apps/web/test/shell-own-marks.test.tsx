@@ -46,7 +46,7 @@ describe.each(["a", "b"])("the rail's own marks (workspace %s)", (org) => {
     const want: [string, IconName][] = [
       ["Get started", "start"],
       ["Policy templates", "template"],
-      ["Verified rate", "verified"],
+      ["Agents", "agents"],
     ];
     const expected = new Map(want.map(([label, icon]) => [label, drawing(icon)]));
     for (const flag of ["VITE_POLICY_TEMPLATES", "VITE_VERIFIED_RATE"]) vi.stubEnv(flag, "1");

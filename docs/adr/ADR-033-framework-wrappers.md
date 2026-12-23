@@ -1,7 +1,7 @@
 # ADR-033 — Framework wrappers: verify after every write tool, and no "done" without a verified write
 
-- Status: **Proposed** on 23/12/2026; needs maintainer approval. §8 lists the points that need a
-  maintainer decision. This is pre-debut must-have 2 (levyrail-ops #4, 7886360251).
+- Status: **Accepted** on 23/12/2026 (levyrail-ops #4, 7987562826); §8 records the maintainer's
+  decisions. Proposed on 23/12/2026. This is pre-debut must-have 2 (levyrail-ops #4, 7886360251).
 - Date: 2026-12-23
 - Ticket: pre-Product-Hunt item 2, framework wrappers · hard rules 2, 5, 6, 8, 10 and 16
 - Depends on: **ADR-032** (verify only, #1845). Every wrapper calls only `POST /v1/verifications`
@@ -374,7 +374,11 @@ framework package then runs the same cases through its wrapping.
   examples cover the common Notion, Slack and WordPress tools.
 - Each verification counts on the org's quota (ADR-032 §3.8), including the gate's extra attempts.
 
-## 8. Needs maintainer decision
+## 8. Maintainer decisions (23/12/2026, 7987562826)
+
+Each point follows the proposal: (1) `required`; (2) `1`; (3) `closed`; (4) one `levyrail` package
+with extras; (5) the Python packages are built by C11 (7989291432 point 3). The points as they were
+put:
 
 1. **The gate's default:** `required` (proposed), or `report`, which never stops a run.
 2. **`minVerified`'s default:** `1` (proposed: "no done without a verified write"), or `0`, which

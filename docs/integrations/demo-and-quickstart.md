@@ -1,7 +1,7 @@
 # The "agent said done, but it wasn't" demo, and the 5-minute quickstart
 
-- Status: **proposed spec**, 23/12/2026; needs maintainer approval. §6 lists the points that need a
-  maintainer decision. This is pre-debut must-have 8 (levyrail-ops #4, 7886360251): "a demo with a
+- Status: **approved spec**, 23/12/2026 (levyrail-ops #4, 7987667903); every §6 point as proposed.
+  This is pre-debut must-have 8 (levyrail-ops #4, 7886360251): "a demo with a
   caught 'agent said done but it wasn't', and a 5-minute quickstart: one-line MCP install, the n8n
   node, runnable code".
 - Owners:
@@ -292,7 +292,7 @@ There are two options:
 - **Secrets:** no key or token in the repository, the video or the page. The page uses
   `$LEVYRAIL_API_KEY`, never an inline key.
 
-## 6. Needs maintainer decision
+## 6. Maintainer decisions (23/12/2026, 7987667903: every point as proposed)
 
 1. **The demo source:** bring your own Notion for the debut (proposed), or a Levyrail-run demo
    source (§4 b) with its own ADR.

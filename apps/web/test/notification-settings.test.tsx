@@ -295,7 +295,7 @@ describe("notification settings (api-spec §4.15, F2 §5)", () => {
       () => "",
     );
     render(<App client={client} humanCheck={() => Promise.reject(new Error("unused"))} />);
-    fireEvent.click(await screen.findByRole("link", { name: "Notifications" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Approval channels" }));
     await screen.findByRole("heading", { level: 1, name: "Notifications" });
     await waitFor(() => {
       expect(screen.getByText("E-mail ops@a.example")).toBeTruthy();
