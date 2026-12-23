@@ -191,10 +191,12 @@ const REQUESTS = {
   ConfirmEmailCheckRequest: api.ConfirmEmailCheckRequest,
   PlanReservationRequest: api.PlanReservationRequest,
   UndoActionRequest: api.UndoActionRequest,
+  CreateVerificationRequest: api.CreateVerificationRequest,
 } as const;
 const RESPONSES = {
   ProposeGenericActionResponse: api.ProposeGenericActionResponse,
   UndoActionResponse: api.UndoActionResponse,
+  VerificationV1: api.VerificationV1,
   ExecutionTokenResponse: api.ExecutionTokenResponse,
   ReportResultResponse: api.ReportResultResponse,
   ResolveUnknownResponse: api.ResolveUnknownResponse,
@@ -845,6 +847,44 @@ const DEFS: readonly Def[] = [
         "sandbox_type_unsupported (a sandbox undo of a delegated type, as its original type would be, spec §4.16) or budget_unavailable (no budget in the currency of a delegated undo's zero hold)",
       "429": "rate_limited or quota_exceeded",
     },
+  },
+  {
+    method: "post",
+    path: "/v1/verifications",
+    id: "createVerification",
+    status: "planned",
+    summary:
+      "Verify an action Levyrail did not run (ADR-032, spec §4.20): Levyrail reads the source and answers a verdict, signed within seconds. An agent key or a human key with verifications:write, or a session of an approver or above",
+    credential: "any",
+    scope: "verifications:write",
+    request: "CreateVerificationRequest",
+    idempotent: true,
+    ok: [
+      ["201", "Created: the read ended within the wait, with its verdict", "VerificationV1"],
+      ["202", "Created: still reading (state reading, no verdict yet)", "VerificationV1"],
+      ["200", "Replay: the record's current state, as GET answers it", "VerificationV1"],
+    ],
+    errors: {
+      "403":
+        "csrf_failed (a session without its token), forbidden_scope (a key without verifications:write), insufficient_role (below approver; required_role names it) or account_locked",
+      "404": "not_found (an unknown account, or another org's)",
+      "409": "idempotency_key_mismatch",
+      "422":
+        "type_not_verifiable, object_required, object_mismatch, object_not_accepted, invalid_since, account_mismatch, sandbox_not_verifiable or invalid_payload",
+      "429": "rate_limited or quota_exceeded (the day's verifications, spec §6.5)",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/verifications/{id}",
+    id: "getVerification",
+    status: "planned",
+    summary:
+      "A verification's current state, verdict and signature (agent key: its own agent's; a person: the org's)",
+    credential: "any",
+    scope: "actions:read",
+    params: [pathParam("id", undefined, "The verification_id.")],
+    ok: [["200", "State", "VerificationV1"]],
   },
   {
     method: "post",
