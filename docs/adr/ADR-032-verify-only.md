@@ -208,6 +208,7 @@ The result then comes by webhook (`verify_only.completed`, §3.5) and from
 | `409`  | `idempotency_key_mismatch`                                                                                                                                                                 |
 | `422`  | `type_not_verifiable`, `object_required`, `object_mismatch`, `object_not_accepted`, `invalid_since`, `account_mismatch`, `sandbox_not_verifiable`, and the adapter's `invalid_payload`     |
 | `429`  | `rate_limited`, `quota_exceeded` (§3.8)                                                                                                                                                    |
+| `503`  | `service_unavailable`: the key of §3.5 is not set                                                                                                                                          |
 
 `GET /v1/verifications/{id}` answers under the same rules as `GET /v1/actions/{id}` (spec §1.4):
 
@@ -286,11 +287,44 @@ A match by search within a 7-day `since` can find an object a person made, and t
 - **The row (§3.9):**
   - the tenant, from the credential;
   - `type`, `account`, `object_id`, `since`, `tier`, `wait` and `external`;
-  - the stored idempotency key and `request_sha256`, the sha256 of the body's JCS;
+  - the stored idempotency key and `request_sha256`, the HMAC-SHA256 of the body's JCS under the
+    same per-org key as `expected_sha256` (below): the body holds `expected`, so a plain hash would
+    let a short title be guessed from the row;
   - `state`, and the `verdict` with its code and `decided_at`.
 - **What is not stored:** `expected` is not stored as sent. Only `expected_sha256` is kept, an
   HMAC-SHA256 under a per-org key, so a short title cannot be guessed from its hash. The object
   itself is stored only in full, when the org has opted in (§3.7).
+- **The per-org key of `expected_sha256` (amended 23/12/2026, levyrail-ops #4 7999522423,
+  7999910314):**
+  - **The secret:** a new variable, `LEVYRAIL_VERIFY_HASH_KEY`: 32 random bytes in base64, as
+    `LEVYRAIL_PII_KEK` and `LEVYRAIL_CHAT_CODE_KEY` are written; on the API only, `sync: false`,
+    never logged. It is not `LEVYRAIL_PII_KEK`: the vault key keeps one purpose, so a leak of one
+    never opens the other and rotating one never changes the other's meaning. Start-up refuses a
+    value that does not decode to exactly 32 bytes, and one whose bytes equal those of any other
+    key the API holds.
+  - **The per-org key:** HKDF-SHA256 with the secret as input key material, an empty salt, a
+    length of 32 bytes, and as `info` the ASCII label `levyrail/verification-expected/v1`, one
+    `0x00` byte, then the org id as its 16 UUID bytes in network byte order.
+  - **The hash:** `expected_sha256` is the lower-case hex of HMAC-SHA256 under the per-org key of
+    the UTF-8 bytes of `JCS(expected)`, with the shared RFC 8785 canonicalizer
+    (`packages/contracts/src/jcs.ts`). The same org with the same `expected` gives the same value;
+    two orgs never do, by design. Key order in `expected` does not matter.
+  - **What stays open:** inside one org the value is deterministic, so whoever can call the route
+    for that org and read its receipts can test a guessed `expected` by verifying it and comparing
+    the two values. That needs the org's own credential and counts against its quota. It is
+    accepted: the org already reads its own objects through its own connectors.
+  - **Unset:** `POST /v1/verifications` answers `503 service_unavailable` and stores nothing; there
+    is no unkeyed fallback. `/ready` is unchanged (it is public and is Render's health check); the
+    deploy's step list names the variable.
+  - **Rotation or loss:** stored values and signed receipts stay as they are, and re-checks reuse
+    the stored value. Only a repeat of the same `expected` after a rotation stops matching the
+    earlier one, which is accepted. A replay of the same key and body across a rotation no longer
+    matches `request_sha256` and answers `409 idempotency_key_mismatch`; it is never run twice.
+  - **Verifiers:** a verifier holds no key and never recomputes the value; the signature binds it.
+  - **Tests (C2's route):** one fixed vector (secret, org id, `expected`, hex) for each of
+    `expected_sha256` and `request_sha256`; two orgs differ; one org is equal; key order does not
+    matter; unset gives `503` and stores nothing; a value that does not decode to 32 bytes is
+    refused at start-up. The variable is new configuration in `render.yaml`, gated by C4.
 - **The payload, while a read still needs it:** `prepare`'s payload is kept in
   `verifications.payload` (jsonb, under RLS) only as long as a read can still use it:
   - a `sync` call that ends within its 10 seconds clears it in the transaction that writes the

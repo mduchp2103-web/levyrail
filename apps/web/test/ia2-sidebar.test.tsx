@@ -74,7 +74,7 @@ describe.each(["a", "b"] as const)("the IA v2 sidebar (workspace %s)", (account)
     vi.stubEnv("VITE_MCP_URL", "");
     const nav = await show(account);
     expect(groups(nav)).toEqual([
-      ["", ["Overview", "Approvals", "Get started"], ["/overview", "/approvals", "/start"]],
+      ["", ["Overview", "Approvals"], ["/overview", "/approvals"]],
       ["Agents", ["Policies"], ["/policies"]],
       // No MCP address: the install page has nothing to install, so it is not listed.
       ["Connect", ["Connections"], ["/connections"]],
@@ -92,7 +92,7 @@ describe.each(["a", "b"] as const)("the IA v2 sidebar (workspace %s)", (account)
     vi.stubEnv("VITE_MCP_URL", "https://mcp.example.com");
     const nav = await show(account);
     expect(groups(nav).map(([label, names]) => [label, names])).toEqual([
-      ["", ["Overview", "Approvals", "Activity", "Get started"]],
+      ["", ["Overview", "Approvals", "Activity"]],
       ["Agents", ["Agents", "Policies"]],
       ["Connect", ["Connections", "Install"]],
       ["Spend", ["Budgets", "Wallets", "Reports"]],
