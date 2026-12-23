@@ -70,7 +70,7 @@ const proposal = {
 };
 
 describe("the shell", () => {
-  it("serves tools/list with exactly the nine tools and no approval tool", async () => {
+  it("serves tools/list with exactly the seven tools and no approval tool", async () => {
     const r = await answer(post(rpc(1, "tools/list"), auth(KEY_A)));
     expect(r.status).toBe(200);
     const names = (result(r.body)["tools"] as { name: string }[]).map((t) => t.name).sort();
@@ -78,12 +78,10 @@ describe("the shell", () => {
       "check_budget",
       "get_action",
       "get_receipt",
-      "get_verification",
       "list_actions",
       "propose_action",
       "report_result",
       "undo_action",
-      "verify",
     ]);
   });
 

@@ -1,5 +1,7 @@
-"""Function-calling tools for an agent: the nine tools of the MCP server, for any model that calls
-functions (docs/integrations/function-calling.md).
+"""Function-calling tools for an agent: the tools of the MCP server, for any model that calls
+functions (docs/integrations/function-calling.md). ``verify`` and ``get_verification`` are offered
+only with ``verify=True`` (pass ``verify_available(client)``), as the MCP server offers them only
+once the API serves verifications.
 
 ``propose_action``, ``check_budget``, ``get_receipt``, ``get_action``, ``list_actions``,
 ``report_result``, ``undo_action``, ``verify`` and ``get_verification`` are the same tools, with
@@ -40,6 +42,7 @@ __all__ = [
     "openai_responses_tools",
     "openai_tools",
     "run_tool",
+    "verify_available",
 ]
 
 #: ``tools.json`` is the one copy of the definitions; a test of ``packages/mcp-server`` fails when
@@ -47,6 +50,14 @@ __all__ = [
 _TOOLS: list[dict[str, Any]] = json.loads(
     resources.files("levyrail").joinpath("tools.json").read_text("utf-8")
 )
+#: ``verify`` and ``get_verification`` (ADR-032), offered only with ``verify=True``: the MCP server
+#: offers them once ``GET /v1/usage`` carries ``verifications``, and ``verify_available`` asks the
+#: same, so neither offers a tool whose route does not answer yet (rule 10).
+_VERIFY_TOOLS: list[dict[str, Any]] = json.loads(
+    resources.files("levyrail").joinpath("tools_verify.json").read_text("utf-8")
+)
+#: the sentence ``report_result`` gains when ``verify`` is offered, as on the MCP server
+REPORT_NOT_VERIFY = " Levyrail checks a reported write itself; do not also call verify for it."
 
 _DECISION_NOTE = {
     "ALLOW": "ALLOW: policy allows this action. Nothing has been executed.",
@@ -66,17 +77,36 @@ _UNKNOWN_OUTCOME = (
 )
 
 
-def definitions() -> list[dict[str, Any]]:
-    """The tools as ``{name, description, input_schema}`` (JSON Schema, draft 7), a fresh copy."""
-    return copy.deepcopy(_TOOLS)
+def definitions(*, verify: bool = False) -> list[dict[str, Any]]:
+    """The tools as ``{name, description, input_schema}`` (JSON Schema, draft 7), a fresh copy.
+
+    ``verify=True`` adds ``verify`` and ``get_verification``; pass ``verify_available(client)``.
+    """
+    if not verify:
+        return copy.deepcopy(_TOOLS)
+    tools = copy.deepcopy(_TOOLS + _VERIFY_TOOLS)
+    for t in tools:
+        if t["name"] == "report_result":
+            t["description"] += REPORT_NOT_VERIFY
+    return tools
 
 
-def anthropic_tools() -> list[dict[str, Any]]:
+def verify_available(client: Client) -> bool:
+    """Whether the API serves verifications: ``GET /v1/usage`` carries ``verifications``
+    (ADR-032 3.8). Any failure reads as no, the safe side."""
+    try:
+        usage: object = client.usage.get()
+    except Exception:
+        return False
+    return isinstance(usage, dict) and "verifications" in usage
+
+
+def anthropic_tools(*, verify: bool = False) -> list[dict[str, Any]]:
     """For the ``tools`` argument of the Anthropic Messages API (same shape as ``definitions``)."""
-    return definitions()
+    return definitions(verify=verify)
 
 
-def openai_tools() -> list[dict[str, Any]]:
+def openai_tools(*, verify: bool = False) -> list[dict[str, Any]]:
     """For the ``tools`` argument of the OpenAI Chat Completions API."""
     return [
         {
@@ -87,11 +117,11 @@ def openai_tools() -> list[dict[str, Any]]:
                 "parameters": t["input_schema"],
             },
         }
-        for t in definitions()
+        for t in definitions(verify=verify)
     ]
 
 
-def openai_responses_tools() -> list[dict[str, Any]]:
+def openai_responses_tools(*, verify: bool = False) -> list[dict[str, Any]]:
     """For the ``tools`` argument of the OpenAI Responses API (the flat form)."""
     return [
         {
@@ -100,7 +130,7 @@ def openai_responses_tools() -> list[dict[str, Any]]:
             "description": t["description"],
             "parameters": t["input_schema"],
         }
-        for t in definitions()
+        for t in definitions(verify=verify)
     ]
 
 
@@ -431,7 +461,7 @@ def _report(client: Client, args: dict[str, Any]) -> ToolResult:
 
 
 def _run(client: Client, name: str, arguments: dict[str, Any] | str | None) -> ToolResult:
-    tool = next((t for t in _TOOLS if t["name"] == name), None)
+    tool = next((t for t in _TOOLS + _VERIFY_TOOLS if t["name"] == name), None)
     if tool is None:
         return _fail("unknown_tool")
     args: object = arguments

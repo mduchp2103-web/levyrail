@@ -11,7 +11,23 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { createClient } from "@levyrail/sdk";
 import { CALL_LIMITS, ConfigError } from "./config.js";
 import { DEFAULT_RATE, clientAddress, createRateLimiter, type RateConfig } from "./rate-limit.js";
-import { createServer } from "./server.js";
+import { createServer, verificationsOffered } from "./server.js";
+
+const VERIFY_TOOLS = new Set(["verify", "get_verification"]);
+/**
+ * Whether this JSON-RPC body can see `verify`: the initialize answer (its instructions), the tool
+ * list, or a call of one of the two tools. Only these ask `GET /v1/usage`, so other calls cost no
+ * extra request. A batch is asked about when any member is.
+ */
+export function asksAboutVerify(body: unknown): boolean {
+  if (Array.isArray(body)) return body.some(asksAboutVerify);
+  if (typeof body !== "object" || body === null) return false;
+  const { method, params } = body as { method?: unknown; params?: unknown };
+  if (method === "initialize" || method === "tools/list") return true;
+  if (method !== "tools/call" || typeof params !== "object" || params === null) return false;
+  const name = (params as { name?: unknown }).name;
+  return typeof name === "string" && VERIFY_TOOLS.has(name);
+}
 
 export const MAX_BODY_BYTES = 1_048_576;
 export const MCP_PATH = "/mcp";
@@ -141,12 +157,10 @@ export function createHttpHandler(
 
     try {
       // built per request, from this request's key, and dropped below: no cache anywhere
-      const server = createServer(
-        createClient({ apiKey, baseUrl: config.baseUrl, ...CALL_LIMITS }),
-        {
-          apiKey,
-        },
-      );
+      const client = createClient({ apiKey, baseUrl: config.baseUrl, ...CALL_LIMITS });
+      // verify is offered only once the API serves verifications (ADR-032; rule 10)
+      const verify = asksAboutVerify(parsed) && (await verificationsOffered(client));
+      const server = createServer(client, { apiKey, verify });
       const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
       await server.connect(transport);
       const headers = new Headers(req.headers);

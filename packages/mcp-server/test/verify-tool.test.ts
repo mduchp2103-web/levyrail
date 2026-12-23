@@ -6,7 +6,16 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
 import { LevyrailError, LevyrailNetworkError, type LevyrailClient } from "@levyrail/sdk";
-import { createServer, INSTRUCTIONS, verificationLine } from "../src/server.js";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { asksAboutVerify } from "../src/http.js";
+import {
+  createServer,
+  INSTRUCTIONS,
+  REPORT_NOT_VERIFY,
+  verificationLine,
+  verificationsOffered,
+} from "../src/server.js";
 
 const KEY = "lr_test_abcd1234_" + "K".repeat(43);
 const VID = "3f2c9d1e-5b7a-4c80-9a21-0d4e6f8a1b2c";
@@ -38,7 +47,7 @@ function stub(verify: () => Promise<unknown>, get: () => Promise<unknown> = veri
   return { sdk, sent, read };
 }
 async function connect(sdk: LevyrailClient) {
-  const server = createServer(sdk, { apiKey: KEY });
+  const server = createServer(sdk, { apiKey: KEY, verify: true });
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "0.0.0" });
   await Promise.all([server.connect(a), client.connect(b)]);
@@ -185,5 +194,70 @@ describe("get_verification and the instructions", () => {
     );
     const v = tools.find((t) => t.name === "verify");
     expect(v?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+  });
+});
+
+// Coordinator decision 8006248922 (rule 10): the two tools are offered only once the API serves
+// verifications, which `GET /v1/usage` shows by carrying `verifications` (ADR-032 §3.8).
+describe("verify is offered only when the API serves verifications", () => {
+  const usage = (get: () => Promise<unknown>) => ({ usage: { get } }) as unknown as LevyrailClient;
+
+  it("by default lists neither tool, gives no instructions, and report_result names no verify", async () => {
+    const server = createServer(stub(() => Promise.resolve(null)).sdk, { apiKey: KEY });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: "test", version: "0.0.0" });
+    await Promise.all([server.connect(a), c.connect(b)]);
+    const { tools } = await c.listTools();
+    const names = tools.map((t) => t.name);
+    expect(names).not.toContain("verify");
+    expect(names).not.toContain("get_verification");
+    expect(c.getInstructions()).toBeUndefined();
+    expect(JSON.stringify(tools)).not.toMatch(/\bverify\b/);
+    expect(tools.find((t) => t.name === "report_result")?.description).not.toContain(
+      REPORT_NOT_VERIFY.trim(),
+    );
+  });
+
+  it("asks GET /v1/usage: yes only when it carries verifications; a failure is no", async () => {
+    const counters = { actions: { used: 0, limit: 100 } };
+    expect(await verificationsOffered(usage(() => Promise.resolve(counters)))).toBe(false);
+    expect(
+      await verificationsOffered(usage(() => Promise.resolve({ ...counters, verifications: {} }))),
+    ).toBe(true);
+    expect(await verificationsOffered(usage(() => Promise.resolve(null)))).toBe(false);
+    expect(
+      await verificationsOffered(
+        usage(() => Promise.reject(new LevyrailNetworkError("x" as never))),
+      ),
+    ).toBe(false);
+  });
+
+  it("over HTTP, asks only for initialize, tools/list and a call of the two tools", () => {
+    expect(asksAboutVerify({ jsonrpc: "2.0", id: 1, method: "initialize" })).toBe(true);
+    expect(asksAboutVerify({ jsonrpc: "2.0", id: 1, method: "tools/list" })).toBe(true);
+    for (const name of ["verify", "get_verification"])
+      expect(asksAboutVerify({ method: "tools/call", params: { name } })).toBe(true);
+    expect(asksAboutVerify({ method: "tools/call", params: { name: "check_budget" } })).toBe(false);
+    expect(asksAboutVerify([{ method: "ping" }, { method: "tools/list" }])).toBe(true);
+    for (const body of [null, "x", {}, { method: "tools/call" }, [{ method: "ping" }]])
+      expect(asksAboutVerify(body)).toBe(false);
+  });
+
+  it("with verify on, lists exactly tools.json and tools_verify.json, report_result with its sentence", async () => {
+    const dir = "../../../sdks/python/src/levyrail/";
+    const read = (f: string) =>
+      JSON.parse(readFileSync(fileURLToPath(new URL(dir + f, import.meta.url)), "utf8")) as {
+        name: string;
+        description: string;
+      }[];
+    const file = [...read("tools.json"), ...read("tools_verify.json")];
+    const c = await connect(stub(() => Promise.resolve(null)).sdk);
+    const { tools } = await c.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(file.map((t) => t.name).sort());
+    for (const t of tools) {
+      const def = file.find((d) => d.name === t.name);
+      const extra = t.name === "report_result" ? REPORT_NOT_VERIFY : "";
+      expect(t.description, t.name).toBe((def?.description ?? "") + extra);
+    }
   });
 });
