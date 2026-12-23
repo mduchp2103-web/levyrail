@@ -148,6 +148,48 @@
               back at the source and gives you a signed receipt. No plan needed.
             </p>
           </div>
+          <figure class="proof-demo" tabindex="0" aria-labelledby="pd-cap">
+            <div class="pd-rounds">
+              <ol class="pd-round pd-r1" aria-label="First run: the work is there">
+                <li class="pd-step pd-s1">
+                  <span class="pd-k">Agent</span
+                  ><span class="pd-v">Done: Notion page updated.</span>
+                </li>
+                <li class="pd-step pd-s2">
+                  <span class="pd-k">Levyrail</span
+                  ><span class="pd-v">Reads the page back in Notion.</span>
+                </li>
+                <li class="pd-step pd-s3">
+                  <span class="badge b-ok">VERIFIED</span
+                  ><span class="pd-v">Status = Published, as the agent said.</span>
+                </li>
+                <li class="pd-step pd-s4">
+                  <span class="pd-k">Receipt</span><span class="pd-v">Receipt signed.</span>
+                </li>
+              </ol>
+              <ol class="pd-round pd-r2" aria-label="Second run: the work is not there">
+                <li class="pd-step pd-s1">
+                  <span class="pd-k">Agent</span
+                  ><span class="pd-v">Done: Notion page updated.</span>
+                </li>
+                <li class="pd-step pd-s2">
+                  <span class="pd-k">Levyrail</span
+                  ><span class="pd-v">Reads the page back in Notion: no change found.</span>
+                </li>
+                <li class="pd-step pd-s3">
+                  <span class="badge b-mis">MISMATCH</span
+                  ><span class="pd-v">The receipt shows where it differs.</span>
+                </li>
+                <li class="pd-step pd-s4">
+                  <span class="pd-k">Where</span
+                  ><span class="pd-v">Expected: Status = Published · Found: Status = Draft</span>
+                </li>
+              </ol>
+            </div>
+            <figcaption id="pd-cap" class="illus">
+              Illustration with sample data, not a real receipt.
+            </figcaption>
+          </figure>
           <ul class="connect-grid" role="list">
             <li class="card connect-card connect-wide">
               <p class="connect-when"><span class="tag">At launch</span></p>
