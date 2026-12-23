@@ -1405,6 +1405,30 @@ html.no-splash #splash {
     margin-bottom: var(--lr-space-3);
   }
 }
+/* A phone: the sections wrap to a second line, so none is cut or hidden behind a fade; each keeps
+   the 44px of the rule above. The kill switch's text boxes are as wide as the button under them. */
+@media (max-width: 640px) {
+  .lr-settings-nav {
+    flex-wrap: wrap;
+    row-gap: var(--lr-space-2);
+    overflow-x: visible;
+    mask-image: none;
+  }
+  .lr-settings-nav ul {
+    flex-wrap: wrap;
+  }
+  .lr-switch-form > label {
+    display: block;
+  }
+  .lr-switch-form > label > input:not([type="checkbox"]) {
+    width: 100%;
+    box-sizing: border-box;
+    margin-inline: 0;
+  }
+  .lr-switch-form > button {
+    margin-inline-end: 0;
+  }
+}
 @media (hover: hover) {
   .lr-settings-nav a.go:hover {
     background: var(--lr-color-surface-sunken);
