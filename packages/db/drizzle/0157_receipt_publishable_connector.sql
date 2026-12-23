@@ -1,7 +1,9 @@
 -- ADR-037 §2: an action verified through a connector read is publishable. receipt_publishable
 -- (0097) needed a passed check on a public address; it now needs that, or (b) a passed
 -- connector_read whose reading account is of the action's org and of the type's provider, and was
--- live at the time of the read (the maintainer's point 4: a later revoke does not end the page).
+-- live at the time of the read. This follows the maintainer's change to ADR-037 point 4: the
+-- account is judged live at the read, and a later revoke or reconnect does not end the page (the
+-- ADR's "not revoked now" is dropped).
 -- Every other gate is unchanged: SUCCEEDED, VERIFIED with evidence `verified`, not sandbox, not
 -- erased, every cited check passed and of this action, no dev_allowed row, a cms_post's read-back
 -- and public page. Same body as 0097 otherwise; CREATE OR REPLACE keeps owner and grants.
@@ -29,14 +31,16 @@ BEGIN
   IF NOT FOUND THEN RETURN false; END IF;
   -- The host of a per-host provider, as the read used it: the store, the guild or the site of the
   -- action's own snapshot (Teams binds the team instead, below). Only for deriving an older row.
-  SELECT CASE a.provider
-           WHEN 'woocommerce' THEN s.content->'payload'->>'store'
-           WHEN 'discord' THEN s.content->'payload'->>'guild_id'
-           WHEN 'search_console' THEN s.content->'payload'->>'site_url'
-           WHEN 'teams' THEN s.content->'payload'->>'team_id'
-         END INTO site
-    FROM public.action_snapshots s
-    WHERE s.action_id = a.id AND s.org_id = a.org_id;
+  IF a.provider IN ('woocommerce', 'discord', 'search_console', 'teams') THEN
+    SELECT CASE a.provider
+             WHEN 'woocommerce' THEN s.content->'payload'->>'store'
+             WHEN 'discord' THEN s.content->'payload'->>'guild_id'
+             WHEN 'search_console' THEN s.content->'payload'->>'site_url'
+             WHEN 'teams' THEN s.content->'payload'->>'team_id'
+           END INTO site
+      FROM public.action_snapshots s
+      WHERE s.action_id = a.id AND s.org_id = a.org_id;
+  END IF;
   SELECT e.to_status, e.data INTO ev
     FROM public.action_events e
     WHERE e.action_id = a.id AND e.org_id = a.org_id AND e.axis = 'verification'
@@ -61,7 +65,7 @@ BEGIN
     INTO n, passed, open_class, other_class, readback, page
     FROM public.verification_results r
     WHERE r.id = ANY (ids) AND r.action_id = a.id AND r.org_id = a.org_id;
-  -- ADR-037 §2 (b): connector reads (every cited check passed, above) whose reading account is of the action's org and of the
+  -- ADR-037 §2 (b): passed connector reads whose reading account is of the action's org and of the
   -- type's provider, and was live at the read: made at or before it, not revoked before it. A later
   -- revoke does not undo a read made while the account was live. A row written before the reading
   -- account was recorded (0156) counts only when exactly one such account was live at its read;
@@ -70,7 +74,7 @@ BEGIN
   SELECT count(*) INTO connector
     FROM public.verification_results r
     WHERE r.id = ANY (ids) AND r.action_id = a.id AND r.org_id = a.org_id
-      AND r."check" = 'connector_read'
+      AND r."check" = 'connector_read' AND r.result = 'pass'
       AND CASE
         WHEN r.connector_account_id IS NOT NULL THEN EXISTS (
           SELECT 1 FROM public.connector_accounts c
@@ -78,7 +82,9 @@ BEGIN
              AND c.provider = a.provider
              AND c.created_at <= r.checked_at
              AND (c.revoked_at IS NULL OR c.revoked_at > r.checked_at))
-        ELSE (SELECT count(*) FROM public.connector_accounts c
+        -- A row with no account: derived only for a read of the type's own provider (the judge
+        -- writes it into the evidence); a read with no account at all (a public API) never counts.
+        ELSE r.evidence->>'provider' = a.provider AND (SELECT count(*) FROM public.connector_accounts c
                WHERE c.org_id = a.org_id AND c.provider = a.provider
                  AND c.created_at <= r.checked_at
                  AND (c.revoked_at IS NULL OR c.revoked_at > r.checked_at)
@@ -88,7 +94,7 @@ BEGIN
                    WHEN a.provider = 'teams' THEN EXISTS (
                      SELECT 1 FROM public.connector_account_objects o
                       WHERE o.account_id = c.id AND o.org_id = a.org_id
-                        AND o.provider = 'teams' AND o.object_id = site
+                        AND o.provider = 'teams' AND o.host = c.host AND o.object_id = site
                         AND o.created_at <= r.checked_at
                         AND (o.released_at IS NULL OR o.released_at > r.checked_at))
                    ELSE true

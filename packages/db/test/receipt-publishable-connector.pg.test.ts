@@ -25,7 +25,15 @@ import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.j
 const HOUR = 3_600_000;
 const NOW = Date.now();
 const at = (hours: number) => new Date(NOW + hours * HOUR);
-type Read = { result?: "pass" | "fail" | "unknown"; account?: string | null; checkedAt?: Date };
+type Read = {
+  result?: "pass" | "fail" | "unknown";
+  account?: string | null;
+  checkedAt?: Date;
+  /** Another check than connector_read, on an address of this class (a gate of 0097). */
+  page?: "public" | "dev_allowed";
+  /** The provider the read's evidence names, when not the type's own. */
+  read?: string;
+};
 
 describePg("receipt_publishable for a connector read (ADR-037, real Postgres)", () => {
   let pgx: FreshPostgres;
@@ -80,22 +88,42 @@ describePg("receipt_publishable for a connector read (ADR-037, real Postgres)", 
         .insert(jobs)
         .values({ orgId: t.org, kind: "verify", actionId, runAfter: at(-48) })
         .returning();
+      const [a] = await tx.select().from(actions).where(eq(actions.id, actionId));
+      // The judge writes the type's provider into the evidence of its read.
+      const provider = a?.type.split(".")[0] ?? "";
       const stored = await tx
         .insert(verificationResults)
         .values(
-          reads.map((r) => ({
-            orgId: t.org,
-            actionId,
-            jobId: job?.id ?? "",
-            check: "connector_read",
-            result: r.result ?? "pass",
-            evidence: { provider: "notion", object_id: `obj-${String(++n)}` },
-            checkedAt: r.checkedAt ?? at(0),
-            connectorAccountId: r.account ?? null,
-          })),
+          reads.map((r) =>
+            r.page === undefined
+              ? {
+                  orgId: t.org,
+                  actionId,
+                  jobId: job?.id ?? "",
+                  check: "connector_read",
+                  result: r.result ?? "pass",
+                  // A passed read names a provider with an evidence key; a type with no connector
+                  // provider (Bluesky) cannot store its own, so its row names Notion's.
+                  evidence: {
+                    provider: r.read ?? (provider === "bluesky" ? "notion" : provider),
+                    object_id: `obj-${String(++n)}`,
+                  },
+                  checkedAt: r.checkedAt ?? at(0),
+                  connectorAccountId: r.account ?? null,
+                }
+              : {
+                  orgId: t.org,
+                  actionId,
+                  jobId: job?.id ?? "",
+                  check: "public_url",
+                  result: r.result ?? "pass",
+                  addressClass: r.page,
+                  evidence: { url: "https://page.example/p" },
+                  checkedAt: r.checkedAt ?? at(0),
+                },
+          ),
         )
         .returning();
-      const [a] = await tx.select().from(actions).where(eq(actions.id, actionId));
       await tx.insert(actionEvents).values({
         orgId: t.org,
         actionId,
@@ -145,18 +173,19 @@ describePg("receipt_publishable for a connector read (ADR-037, real Postgres)", 
   });
 
   it("live at the read is what counts: a revoke after it keeps the receipt; an account revoked before, or made after, never counts", async () => {
-    const [a] = await pair();
-    const later = await account(a, at(-24), at(-1));
-    const kept = await delegated(a);
-    await run(a, kept, [{ account: later, checkedAt: at(-2) }]);
-    expect(await publishable(kept)).toBe(true);
-    const before = await delegated(a);
-    await run(a, before, [{ account: later, checkedAt: at(-0.5) }]);
-    expect(await publishable(before)).toBe(false);
-    const fresh = await account(a, at(1));
-    const early = await delegated(a);
-    await run(a, early, [{ account: fresh, checkedAt: at(0) }]);
-    expect(await publishable(early)).toBe(false);
+    for (const a of await pair()) {
+      const later = await account(a, at(-24), at(-1));
+      const kept = await delegated(a);
+      await run(a, kept, [{ account: later, checkedAt: at(-2) }]);
+      expect(await publishable(kept)).toBe(true);
+      const before = await delegated(a);
+      await run(a, before, [{ account: later, checkedAt: at(-0.5) }]);
+      expect(await publishable(before)).toBe(false);
+      const fresh = await account(a, at(1));
+      const early = await delegated(a);
+      await run(a, early, [{ account: fresh, checkedAt: at(0) }]);
+      expect(await publishable(early)).toBe(false);
+    }
   });
 
   it("a failed or unknown read among passed ones, or an account of another provider, is not publishable", async () => {
@@ -326,5 +355,37 @@ describePg("receipt_publishable for a connector read (ADR-037, real Postgres)", 
     const control = await delegated(a);
     await run(a, control, [{ account: ours }]);
     expect(await publishable(control)).toBe(true);
+  });
+  it("an older row derives nothing from an account revoked before its read, of another provider, or for a read of another provider", async () => {
+    for (const t of await pair()) {
+      await account(t, at(-24), at(-3));
+      const revoked = await delegated(t);
+      await run(t, revoked, [{ checkedAt: at(-2) }]);
+      expect(await publishable(revoked)).toBe(false);
+      await account(t, at(-24), null, "stripe");
+      const other = await delegated(t);
+      await run(t, other, [{ checkedAt: at(0) }]);
+      expect(await publishable(other)).toBe(false);
+      // A live account of the type's provider, but the read was of another provider: never.
+      await account(t, at(-1));
+      const foreign = await delegated(t);
+      await run(t, foreign, [{ checkedAt: at(0), read: "stripe" }]);
+      expect(await publishable(foreign)).toBe(false);
+      const own = await delegated(t);
+      await run(t, own, [{ checkedAt: at(0) }]);
+      expect(await publishable(own)).toBe(true);
+    }
+  });
+
+  it("every other gate of 0097 still holds beside a passed connector read: a dev_allowed page beside it is not publishable, a public one is", async () => {
+    for (const t of await pair()) {
+      const live = await account(t, at(-24));
+      const dev = await delegated(t);
+      await run(t, dev, [{ account: live }, { page: "dev_allowed" }]);
+      expect(await publishable(dev)).toBe(false);
+      const both = await delegated(t);
+      await run(t, both, [{ account: live }, { page: "public" }]);
+      expect(await publishable(both)).toBe(true);
+    }
   });
 });
