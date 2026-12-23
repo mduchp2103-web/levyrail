@@ -411,7 +411,8 @@ def test_a_tool_name_that_is_not_a_name_is_handled_and_a_refusal_is_one_clean_li
     assert refusal is not None and "\n" not in refusal.message
     assert refusal.message.count("`") == 2  # only the two that wrap the name
     assert run.before(["unhashable"], {}) is None  # type: ignore[arg-type]
-    assert run.start(["unhashable"], {}) is None  # type: ignore[arg-type]
+    blocked = run.start(["unhashable"], {})  # type: ignore[arg-type]
+    assert isinstance(blocked, r.Refusal) and blocked.kind == "blocked"
 
 
 def test_the_line_of_a_call_with_no_outcome_yet_says_not_confirmed() -> None:
