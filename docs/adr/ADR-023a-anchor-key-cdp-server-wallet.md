@@ -68,7 +68,7 @@ fallback** from one signer to the other.
 - **What the worker takes from the answer (rule 6).** Only the signature: `yParity`, `r` and `s`.
   - The worker parses CDP's signed transaction and refuses it unless every field other than the
     signature equals the ones it asked for.
-  - It normalises `s` to the low half of the curve order (flipping `yParity`), which is the same
+  - It normalizes `s` to the low half of the curve order (flipping `yParity`), which is the same
     signature by the same key.
   - It rebuilds the raw bytes from **its own** unsigned fields and that signature, and runs the send
     path's guard on them, `isBaseAnchorTransaction`
@@ -85,7 +85,7 @@ fallback** from one signer to the other.
 - **A sign call that errors or times out** records nothing and sends nothing. The next try asks for
   a signature again with the **same nonce**.
   - Two signatures of one transaction can exist then. Only the one recorded is ever broadcast by
-    Levyrail. CDP does not broadcast a signature it returns.
+    Levyrail. CDP does not broadcast a signature it returns (to be confirmed, §7 item 1).
   - If an unrecorded one were broadcast by someone else, it would carry the same valid record, so
     it is benign as an anchor. Its nonce has no recorded hash, though, so the next attempt's check
     raises `nonce_consumed`, a key alert, and a person decides (ADR-023 §5.3 items 4 and 7).
@@ -111,7 +111,7 @@ fallback** from one signer to the other.
     `LEVYRAIL_ANCHOR_KEY_BASE`) and `cdp`;
   - `sign(record, nonce)` keeps its contract, and the send, check and balance paths do not change.
 - **Choosing the signer.** `LEVYRAIL_ANCHOR_SIGNER_BASE`:
-  - unset or `local`: today's behaviour, so an environment that has only the key keeps anchoring;
+  - unset or `local`: today's behavior, so an environment that has only the key keeps anchoring;
   - `cdp`: the CDP signer;
   - any other value, a missing variable the chosen signer needs, or `cdp` with
     `LEVYRAIL_ANCHOR_KEY_BASE` also set: Base anchoring is off with a note, as in ADR-023 §5.1.
@@ -132,8 +132,10 @@ fallback** from one signer to the other.
   - `LEVYRAIL_ANCHOR_CDP_WALLET_SECRET`;
   - `LEVYRAIL_ANCHOR_CDP_ADDRESS` (public; equal to the open entry).
 - **The call.** Through `bounded-http`, with a 15 s timeout, no redirect, a capped body, and one
-  origin (CDP's API host, added to the worker's allowed hosts). The CDP SDK may be used if it can be
-  held to those limits; that is C1's choice, gated by C4.
+  origin (CDP's API host, added to the worker's allowed hosts). The CDP SDK may be used only if it can be
+  held to those limits: its exact version pinned, any usage or error reporting it sends to its vendor
+  turned off, and a test that the only outbound host during a sign is CDP's API origin. Otherwise
+  the worker calls the REST endpoint directly. That is C1's choice, gated by C4.
 - **Unchanged:**
   - the balance floor and the fee cap, read from Levyrail's own sources, never from CDP;
   - the one-live-attempt rule and the nonce allocation;
@@ -147,7 +149,7 @@ fallback** from one signer to the other.
   - CDP returns a transaction with another nonce, value, `to`, `data`, chain id (mainnet against
     Sepolia), gas limit or fee, a non-type-2 transaction, a non-empty access list, trailing bytes,
     or a signature by another address: `signer_mismatch`, nothing recorded;
-  - CDP returns a high-`s` signature: normalised, recorded once, and the recorded bytes pass
+  - CDP returns a high-`s` signature: normalized, recorded once, and the recorded bytes pass
     `isBaseAnchorTransaction`;
   - the worker stops between CDP's answer and the record: nothing recorded, and the next try signs
     again;
@@ -171,7 +173,7 @@ The harm of any leak is bounded as in ADR-023 §5.4:
 | The wallet secret alone                         | Nothing without an API key of the project                                                                                                                                                                                                            | Rotate the wallet secret in the portal                                                                           |
 | Both                                            | If the key cannot be exported and the API key cannot change policies: signing within the policy, that is records from Levyrail's address and the float spent on gas, not a transfer out. Otherwise, assume the key itself is out, the float included | Both of the above, and **move to a new address** (runbook §6.2): rotating credentials does not undo a leaked key |
 | The worker's environment (a compromised worker) | Both credentials at once: the row above                                                                                                                                                                                                              | As above (runbook §5.2)                                                                                          |
-| The CDP portal login (the organisation)         | New API keys, policy edits, possibly other projects                                                                                                                                                                                                  | Recover the login, revoke every key, check every policy, and move to a new address                               |
+| The CDP portal login (the organization)         | New API keys, policy edits, possibly other projects                                                                                                                                                                                                  | Recover the login, revoke every key, check every policy, and move to a new address                               |
 | Coinbase's service itself                       | Signing anything with the account. This is the custody trade-off of using a provider                                                                                                                                                                 | Move to a new address (runbook §6.2), on CDP or a local key                                                      |
 
 - **Detection is unchanged.** A transaction from the anchor address that Levyrail did not record
@@ -191,7 +193,7 @@ The harm of any leak is bounded as in ADR-023 §5.4:
   - a network restriction to Base (or Base Sepolia on staging), where the portal offers one for
     signing;
   - no rule for any other operation. This relies on default deny (§7 item 1): `sendEvmTransaction`,
-    hash, message and typed-data signing, user operations, EIP-7702 authorisations, export and any
+    hash, message and typed-data signing, user operations, EIP-7702 authorizations, export and any
     transfer must all be refused.
 
   A policy cannot read the record's bytes: CDP's data rules apply to function calls, and the record
@@ -211,7 +213,8 @@ The harm of any leak is bounded as in ADR-023 §5.4:
   - The libraries take the addresses they trust only from their options (ADR-023 §4.2).
   - Nothing in a receipt or a record says that CDP signed. The page and the docs may say "the
     anchor key is held in a Coinbase CDP server wallet" as a fact of operation, never as a claim
-    that Coinbase vouches for a record (rule 10).
+    that Coinbase vouches for a record (rule 10), and never as a partnership with Coinbase
+    (`docs/integrations/listings.md` §5).
 
 ## 7. Before go-live (the maintainer, then C13 checks)
 
@@ -220,6 +223,8 @@ The harm of any leak is bounded as in ADR-023 §5.4:
    - that signing needs the wallet secret;
    - that rotation does not change the address;
    - the `signEvmTransaction` rules on `evmAddress` and `ethValue`;
+   - that `signEvmTransaction` only signs and never submits the transaction, in the API and in the
+     SDK if one is used (§3);
    - **default deny**: an operation with no `accept` rule is refused, and whether an account
      policy or a project policy is evaluated first;
    - **export**: that this account's key cannot be exported, or that its policy denies export.
