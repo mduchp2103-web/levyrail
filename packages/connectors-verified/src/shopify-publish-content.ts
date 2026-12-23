@@ -125,7 +125,9 @@ function adapterFor(kind: Kind): Adapter {
     modes: ["delegated"],
     capabilities: { execute: false, observe: true, verify: true, report_cost: false },
     // ADR-032 §3.2, "found by key": the read finds the object by its handle (an article's within
-    // its blog), so `object.id` is refused. The key is the payload's own, as `prepare` checked it.
+    // its blog), so `object.id` is refused. The key is the payload's own, as `prepare` checked it
+    // (digits and `[a-z0-9-]`, so never a `/` inside a part). It is unique per account and type
+    // only, and is not the duplicate key: that is the evidence's `object_id` (ADR-032 §3.4).
     verify_only: {
       provider: "shopify",
       rule: {

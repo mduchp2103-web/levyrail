@@ -63,6 +63,7 @@ describe("Shopify verify-only declarations", () => {
     const canonical = v.rule.canonicalObjectId;
     if (canonical === undefined) throw new Error("expected canonicalObjectId");
     expect(canonical("1234567890")).toBe("1234567890");
+    expect(canonical("9".repeat(20))).toBe("9".repeat(20));
     for (const bad of ["", "0", "01", "12a", " 12", "gid://shopify/Refund/12", "1".repeat(21)])
       expect([bad, canonical(bad)]).toEqual([bad, null]);
   });
