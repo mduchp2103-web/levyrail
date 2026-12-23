@@ -287,13 +287,17 @@ Rules:
    set by the server; the model cannot set them, and no input names an org, a client or an agent.
    One `Idempotency-Key` per call; an unknown outcome names it, and the line says to retry
    `verify` with the same key, never to repeat the write (rule 5).
-4. **Only VERIFIED means done.** Every other answer's line says "Not confirmed" and names a phrase
-   from ADR-033's closed table, never content from the write; `expected` is never echoed.
-5. **Who may call it.** An agent key with `actions:write`, or a person's key with
-   `approvals:decide`; a sandbox key is refused (ADR-032 §3.2, spec §4.20).
+4. **Only VERIFIED means done.** Every other line says "Not confirmed" (or, while the read goes on,
+   "Not confirmed yet"). A MISMATCH, NOT_FOUND, PENDING or UNVERIFIABLE line names a phrase from
+   ADR-033's closed table; a refusal, a limit or a network failure names only its code. No line
+   carries content from the write, and `expected` is never echoed.
+5. **Who may call it** (ADR-032 §3.2 as amended, spec §4.20): an agent key with `actions:write`,
+   or a person's key with `approvals:decide`; `get_verification` takes `actions:read`. A sandbox key
+   is refused (`422 sandbox_not_verifiable`). There is no scope of its own.
 
 The Python SDK has the same two tools for function calling: `definitions(verify=True)`, with
-`verify_available(client)` asking `/v1/usage` the same way ([function calling](function-calling.md)).
+`verify_available(client)` asking `/v1/usage` for the same `verifications` object, within the
+client's own timeouts ([function calling](function-calling.md)).
 
 ## Errors and the unknown outcome
 
