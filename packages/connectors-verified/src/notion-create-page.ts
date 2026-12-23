@@ -71,6 +71,8 @@ export const notionCreatePageAdapter: Adapter = {
   types: ["notion.create_page"],
   modes: ["delegated"],
   capabilities: { execute: false, observe: true, verify: true, report_cost: false },
+  /** Verify only (ADR-032 §3.2): a new page's id is not in the payload, so the caller gives it. */
+  verify_only: { provider: "notion", rule: { kind: "from_caller" } },
   prepare(payload) {
     for (const k of Object.keys(payload))
       if (!["parent", "title", "properties", "account"].includes(k))

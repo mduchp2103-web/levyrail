@@ -1,4 +1,4 @@
-import type { Adapter } from "./adapter.js";
+import type { Adapter, VerifyObjectRule } from "./adapter.js";
 import { ACTION_TYPE_PATTERN, type ExecutionMode } from "./snapshot.js";
 
 export type RegistryRefusal = "unknown_action_type" | "execution_mode_not_allowed";
@@ -12,7 +12,22 @@ export interface AdapterRegistry {
    * mode. False for an unknown type.
    */
   undoOnly(type: string): boolean;
+  /**
+   * The adapter, provider and object rule of a type a verify-only call may name (ADR-032 §3.2);
+   * `null` for an unknown type, a type with no connector read, and a reverse type, which the route
+   * answers as `422 type_not_verifiable`.
+   */
+  verifiable(type: string): Verifiable | null;
 }
+
+export interface Verifiable {
+  readonly adapter: Adapter;
+  readonly provider: string;
+  readonly rule: VerifyObjectRule;
+}
+
+const PROVIDER_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
+const RULE_KINDS = ["in_payload", "from_caller", "by_key"];
 
 const DOMAIN_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 const isDomain = (t: Adapter["types"]): t is { readonly domain: string } => !Array.isArray(t);
@@ -41,6 +56,22 @@ export function createRegistry(adapters: readonly Adapter[]): AdapterRegistry {
     // A reverse type is named exactly: a whole domain is never undo-only.
     if (a.undo_only !== undefined && ((a.undo_only as unknown) !== true || isDomain(a.types)))
       throw new Error("adapter registry: undo_only is true, on exact types only");
+    if (a.verify_only !== undefined) {
+      const v = a.verify_only;
+      if (isDomain(a.types) || a.undo_only !== undefined)
+        throw new Error("adapter registry: verify_only is on exact forward types only");
+      if (!c.verify || !c.observe)
+        throw new Error("adapter registry: verify_only needs the verify and observe capabilities");
+      if (typeof v.provider !== "string" || !PROVIDER_PATTERN.test(v.provider))
+        throw new Error("adapter registry: verify_only has an invalid provider");
+      const r = v.rule as { kind?: unknown; objectIdOf?: unknown; objectKeyOf?: unknown };
+      if (
+        !RULE_KINDS.includes(r.kind as string) ||
+        (r.kind === "in_payload") !== (typeof r.objectIdOf === "function") ||
+        (r.kind === "by_key") !== (typeof r.objectKeyOf === "function")
+      )
+        throw new Error("adapter registry: verify_only has an invalid object rule");
+    }
     if (isDomain(a.types)) {
       const d = a.types.domain;
       if (!DOMAIN_PATTERN.test(d)) throw new Error(`adapter registry: invalid domain ${d}`);
@@ -65,6 +96,13 @@ export function createRegistry(adapters: readonly Adapter[]): AdapterRegistry {
     undoOnly(type) {
       if (typeof type !== "string" || !ACTION_TYPE_PATTERN.test(type)) return false;
       return find(type)?.undo_only === true;
+    },
+    verifiable(type) {
+      if (typeof type !== "string" || !ACTION_TYPE_PATTERN.test(type)) return null;
+      const adapter = find(type);
+      const v = adapter?.verify_only;
+      if (adapter === undefined || v === undefined) return null;
+      return { adapter, provider: v.provider, rule: v.rule };
     },
     resolve(type, mode) {
       if (typeof type !== "string" || !ACTION_TYPE_PATTERN.test(type)) {

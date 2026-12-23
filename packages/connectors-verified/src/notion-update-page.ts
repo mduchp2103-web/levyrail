@@ -73,6 +73,14 @@ export const notionUpdatePageAdapter: Adapter = {
   types: ["notion.update_page"],
   modes: ["delegated"],
   capabilities: { execute: false, observe: true, verify: true, report_cost: false },
+  /** Verify only (ADR-032 §3.2): the page is named by the payload's `page_id`. */
+  verify_only: {
+    provider: "notion",
+    rule: {
+      kind: "in_payload",
+      objectIdOf: (p) => (typeof p.page_id === "string" ? p.page_id : null),
+    },
+  },
   prepare(payload) {
     onlyKeys(payload, ["page_id", "properties", "account"], "$");
     for (const k of ["page_id", "properties"])
