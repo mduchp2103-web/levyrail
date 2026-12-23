@@ -39,6 +39,9 @@ address]` and `ethValue` `<=` `0`;
    - a network restriction to Base (Base Sepolia on staging), where the portal offers one for signing;
    - **no rule for any other operation**: `sendEvmTransaction`, hash, message and typed-data signing,
      user operations, EIP-7702 authorizations, export and any transfer must all be refused.
+     If the portal offers a policy simulation or dry run, check against it, before funding, that a transfer of
+     value 1 to another address and a message signature are both refused: that turns default deny from a line in
+     the documentation into an observed fact.
 4. Create the API key. **Say on levyrail-ops #4 whether the portal can make one without the right to manage
    policies.** If it can, use that one. If not, say so: the "both" row of ADR-023a §5 then reads "assume
    the key is out", and the float stays at the floor of `anchor-wallets.md` §3 plus a few days.
@@ -59,7 +62,7 @@ address]` and `ethValue` `<=` `0`;
 
 - **Wallet secret and API key:** rotate in the portal; the address does not change. Update the two
   variables in Render, then _Deploy a specific commit `<SHA>`_ on the worker. Check on the next anchor
-  that no `signer_mismatch` appears.
+  that neither `anchor_signer_unavailable` (a 401 from a wrong or stale credential) nor `anchor_signer_mismatch` appears.
 - **The address** does not rotate. Leaving it is the move of `anchor-wallets.md` §6.2: a new address
   (another CDP account in a new project, or a plain key) with a `from` date, and the old entry closed
   with `until`. Entries are never removed.
@@ -71,20 +74,22 @@ address]` and `ethValue` `<=` `0`;
 - `anchor_signer_unavailable`: CDP could not be reached or did not answer in time (a 401, 429, a 5xx or a
   timeout). Nothing was sent. If it lasts, check the API key in the portal (deleted or rotated?) and CDP's
   status; the worker retries on its own and never sends twice for one batch.
-- `anchor_signer_mismatch`: CDP returned a signature by an address that is not the configured one.
+- `anchor_signer_mismatch`: CDP's answer was not a signature of exactly the transaction asked for, by the
+  configured address (another signer, changed fields, a form that is not the expected one, or extra bytes).
   **Stop Base anchoring:** unset `LEVYRAIL_ANCHOR_CHAINS` on the worker (this also stops Solana) and
   _Deploy a specific commit `<SHA>`_, and tell C13. Nothing was recorded.
 - `anchor_wallet_low`: top up as in `anchor-wallets.md` §4.
 
 ## 5. What a leak allows, and the response (ADR-023a §5; the ADR is the authority)
 
-| What leaks               | Response                                                                                                                            |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| The API key alone        | Delete the key in the portal and make a new one; check that the policy is unchanged                                                 |
-| The wallet secret alone  | Rotate the wallet secret in the portal                                                                                              |
-| Both                     | Both of the above, **and move to a new address** (§3 and `anchor-wallets.md` §6.2): rotating credentials does not undo a leaked key |
-| The worker's environment | Both credentials at once: the row above                                                                                             |
-| The CDP portal login     | Rotate everything, and read the policy and the project's accounts                                                                   |
+| What leaks                | Response                                                                                                                            |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| The API key alone         | Delete the key in the portal and make a new one; check that the policy is unchanged                                                 |
+| The wallet secret alone   | Rotate the wallet secret in the portal                                                                                              |
+| Both                      | Both of the above, **and move to a new address** (§3 and `anchor-wallets.md` §6.2): rotating credentials does not undo a leaked key |
+| The worker's environment  | Both credentials at once: the row above                                                                                             |
+| The CDP portal login      | Recover the login, revoke every key, check every policy, **and move to a new address**                                              |
+| Coinbase's service itself | **Move to a new address** (`anchor-wallets.md` §6.2), on CDP or a plain key                                                         |
 
 Whether the "both" case is bounded to gas (the key cannot be exported, the API key cannot change
 policies) is what §2 points 1 and 4 establish; **until they are on levyrail-ops #4, assume the key itself is
