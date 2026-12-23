@@ -82,6 +82,19 @@ export function verdictOf(reads: readonly VerificationReadOutcome[]): {
   return { verdict: "VERIFIED", code: null };
 }
 
+/**
+ * The verdict that is written (§3.3): `verdictOf`, except that a `full` verification whose last
+ * read is still `PENDING` ends `UNVERIFIABLE`, with the code of that read. A `lite` `PENDING` is
+ * final as it is.
+ */
+export function finalVerdictOf(
+  reads: readonly VerificationReadOutcome[],
+  tier: "lite" | "full",
+): { verdict: Verdict; code: string | null } {
+  const v = verdictOf(reads);
+  return tier === "full" && v.verdict === "PENDING" ? { verdict: "UNVERIFIABLE", code: v.code } : v;
+}
+
 /** Where a call comes from (§3.2): set by the client libraries themselves (§5). A closed list. */
 export const VERIFICATION_SOURCES = [
   "api",
@@ -240,6 +253,8 @@ export const VerificationV1 = z
       case "PENDING":
         if (!has(PENDING_CODES, code) && !has(PENDING_PORT_ERRORS, code))
           issue("code", "a PENDING code is one of PENDING_CODES or PENDING_PORT_ERRORS");
+        // §3.3: a full verification still PENDING after its last read ends UNVERIFIABLE
+        if (v.tier === "full") issue("verdict", "a full verification never ends PENDING");
         break;
       case "UNVERIFIABLE":
         if (v.code === null) issue("code", "UNVERIFIABLE names its code");

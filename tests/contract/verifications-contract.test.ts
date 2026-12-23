@@ -361,10 +361,44 @@ describe("the OpenAPI operations", () => {
     expect(scopes(post)).toContain("verifications:write");
     expect(scopes(post)).not.toContain("actions:write");
     expect(scopes(get)).toEqual(expect.arrayContaining(["actions:read", "verifications:write"]));
+    // either scope: two alternatives, never both in one requirement
+    const apiKeyReqs = ((get?.security ?? []) as Record<string, string[]>[]).filter(
+      (r) => Object.values(r).flat().length > 0,
+    );
+    for (const r of apiKeyReqs) expect(Object.values(r).flat()).toHaveLength(1);
   });
 
   it("are no dashboard route: the SDKs, MCP and n8n build on them", () => {
     expect(post?.["x-levyrail-audience"]).toBeUndefined();
     expect(get?.["x-levyrail-audience"]).toBeUndefined();
+  });
+});
+
+describe("a full verification never ends PENDING (§3.3)", () => {
+  const pending = { verdict: "PENDING", code: "not_published", matched_by: "reported" };
+  it("accepts a lite PENDING and refuses a done full PENDING", () => {
+    expect(okRecord(record(pending))).toBe(true);
+    expect(okRecord(record({ ...pending, tier: "full" }))).toBe(false);
+    expect(okRecord(record({ ...pending, tier: "full", verdict: "UNVERIFIABLE" }))).toBe(true);
+  });
+
+  it("ends a full PENDING as UNVERIFIABLE with the deciding code, and keeps a lite one", () => {
+    const reads: api.VerificationReadOutcome[] = [
+      { result: "pass" },
+      { result: "unknown", code: "not_published" },
+    ];
+    expect(api.finalVerdictOf(reads, "full")).toEqual({
+      verdict: "UNVERIFIABLE",
+      code: "not_published",
+    });
+    expect(api.finalVerdictOf(reads, "lite")).toEqual({
+      verdict: "PENDING",
+      code: "not_published",
+    });
+    expect(api.finalVerdictOf([{ port_error: "provider_unavailable" }], "full")).toEqual({
+      verdict: "UNVERIFIABLE",
+      code: "provider_unavailable",
+    });
+    expect(api.finalVerdictOf([{ result: "pass" }], "full").verdict).toBe("VERIFIED");
   });
 });
