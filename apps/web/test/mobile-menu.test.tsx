@@ -11,7 +11,7 @@ import { createApiClient } from "../src/api.js";
 
 afterEach(cleanup);
 beforeEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
 });
 
 const session = (org: string) => ({
@@ -106,7 +106,7 @@ describe.each(["a", "b"])("the ☰ menu (workspace %s)", (org) => {
       await Promise.resolve();
     });
     expect(nav.hasAttribute("data-open")).toBe(false);
-    expect(window.location.pathname).toBe("/keys");
+    expect(window.location.pathname).toBe("/settings/api-keys");
   });
 
   it("closed, Tab is not caught", async () => {
