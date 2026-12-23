@@ -859,7 +859,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/verifications",
     id: "createVerification",
-    status: "planned",
+    status: "implemented",
     summary:
       "Verify an action Levyrail did not run (ADR-032, spec §4.20): Levyrail reads the source and answers a verdict, signed within seconds. An agent key (actions:write), or a person of role approver or above by human key (approvals:decide) or session, the role read at each call (ADR-032 §3.2: no new scope)",
     credential: "any",
@@ -885,7 +885,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/verifications/{id}",
     id: "getVerification",
-    status: "planned",
+    status: "implemented",
     summary:
       "A verification's current state, verdict and signature (agent key: its own agent's; a person: the org's)",
     credential: "any",
