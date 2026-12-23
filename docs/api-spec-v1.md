@@ -350,6 +350,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /public/plan-reservations`                  | none    | –                   | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)   |
 | `GET /.well-known/levyrail-receipt-keys.json`     | none    | –                   | `implemented` | C2 · ADR-018 §5 (§6.6d)              |
 | `GET /.well-known/levyrail-anchor-addresses.json` | none    | –                   | `implemented` | C2 · ADR-023 §5.4 (§6.6e)            |
+| `GET /openapi.json`                               | none    | –                   | `implemented` | C2 · agent discovery §4.2 (§6.6h)    |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
 the credential store (LEV-007), billing (LEV-011) and everything tax-related.
@@ -2993,6 +2994,24 @@ All the codes are already in `PROBLEMS`; this route adds none.
   suffix is not `us[0-9]{1,2}` makes no call;
 - each answer of the mapping above;
 - the switch: `off` and unset answer `404`, and another value stops start-up.
+
+### 6.6h The public OpenAPI document (docs/integrations/agent-discovery.md §4.2; `implemented`)
+
+`GET /openapi.json` (C2's route) takes no credential and answers `200` with
+`Cache-Control: public, max-age=300`. The body is the **public projection** of the OpenAPI
+document of the deployed commit (§0): the same document as `apps/api/openapi.json`, with
+
+- only the operations whose `x-levyrail-status` is `implemented` and whose `x-levyrail-audience`
+  is not `dashboard`;
+- no component that no kept operation reaches, and no `oneOf` or `anyOf` branch that points at a
+  component marked `x-levyrail-status: internal`;
+- the security schemes that a kept operation names.
+
+"Live" therefore means implemented in the document built from the commit that is deployed. The
+document is built once when the process starts and is the same for every caller. The route reads
+no table and sets no cookie; the per-IP limiter of `GET /public/*` applies (`429 rate_limited`).
+The projection is one function (`apps/api/src/openapi-public.ts`), which the generator of
+`llms-full.txt` shares, so the two cannot disagree.
 
 ### 6.7 Problem codes of ADR-005
 
