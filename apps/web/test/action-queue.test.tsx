@@ -52,7 +52,7 @@ describe("work queue (spec LEV-005 §3.1, §3.4)", () => {
       expect(rows()).toHaveLength(2);
     });
     const cells = [...(rows()[1]?.querySelectorAll("td") ?? [])].map((td) => td.textContent);
-    expect(cells.slice(3, 6)).toEqual(["AUTHORIZED", "QUEUED", "NOT_CHECKED"]);
+    expect(cells.slice(3, 6)).toEqual(["Authorized", "Queued", "Not checked"]);
     expect(rows()[1]?.querySelector("a")?.getAttribute("href")).toBe(`/actions/${ACTION_A2}`);
   });
 
@@ -96,11 +96,11 @@ describe("work queue (spec LEV-005 §3.1, §3.4)", () => {
     render(<ActionQueue api={api} />);
     select(/^State/, "AUTHORIZED");
     waiting[1]?.(); // the AUTHORIZED answer first …
-    await screen.findByText("AUTHORIZED", { selector: "td > .lr-badge" });
+    await screen.findByText("Authorized", { selector: "td > .lr-badge" });
     waiting[0]?.(); // … then the late PENDING answer
     await new Promise((r) => setTimeout(r, 0));
     expect(rows()).toHaveLength(1);
-    expect(rows()[0]?.textContent).toContain("AUTHORIZED");
+    expect(rows()[0]?.textContent).toContain("Authorized");
   });
 
   it("a failed load says so and can be retried; an empty list says so", async () => {
