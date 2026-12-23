@@ -292,6 +292,26 @@
   width: 72px;
   height: 72px;
 }
+/* With the ninth column the page's 1060px fit only if the time and the agent's name may wrap, the
+   column's header wraps and the QR is a little smaller on screen; print keeps its own sizes. */
+@media screen and (min-width: 641px) {
+  .client-actions--verify .lr-table.lr-table thead th:last-child {
+    white-space: normal;
+  }
+  .client-actions--verify td:first-child .nowrap,
+  .client-actions--verify td:nth-child(4) .nowrap {
+    white-space: normal;
+  }
+  /* At least a date wide, so the time wraps at its space, never at a hyphen of the date. */
+  .client-actions--verify td:first-child .nowrap {
+    display: inline-block;
+    min-width: 10.5ch;
+  }
+  .client-actions--verify .client-qr {
+    width: 56px;
+    height: 56px;
+  }
+}
 .client-verify-note {
   color: var(--muted);
   font-size: 0.875rem;

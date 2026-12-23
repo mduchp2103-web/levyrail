@@ -448,14 +448,16 @@ function ClientBody({
               Links open each receipt as it is now; a receipt withdrawn later no longer opens.
             </p>
           )}
-          <Table
-            caption="Each action"
-            captionHidden
-            stack
-            columns={verify ? [...ACTION_COLUMNS, verifyColumn(origin)] : ACTION_COLUMNS}
-            rows={rows}
-            rowKey={(r) => r.action_id}
-          />
+          <div className={verify ? "client-actions--verify" : undefined}>
+            <Table
+              caption="Each action"
+              captionHidden
+              stack
+              columns={verify ? [...ACTION_COLUMNS, verifyColumn(origin)] : ACTION_COLUMNS}
+              rows={rows}
+              rowKey={(r) => r.action_id}
+            />
+          </div>
         </>
       )}
 

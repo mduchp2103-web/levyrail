@@ -5,6 +5,8 @@
 // Two workspaces (rule 16).
 import { cleanup, render, screen } from "@testing-library/react";
 import jsQR from "jsqr";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ReportBranding } from "../src/branding.js";
 import { ClientReport } from "../src/ClientReport.js";
@@ -179,5 +181,29 @@ describe("Verify online on the client version", () => {
   it("without a plan reader: the link still shows", async () => {
     await show("Agency A", [row(1, "AAAAAAAAAAAAAAAAAAAAAA")]);
     expect(await screen.findByRole("link", { name: "Verify online" })).toBeTruthy();
+  });
+});
+
+describe("layout: the column fits the page on screen", () => {
+  it("rows with links sit in a frame where the time, the agent and the header may wrap, on screen only", async () => {
+    await show("Agency A", [row(1, "AAAAAAAAAAAAAAAAAAAAAA")]);
+    const link = await screen.findByRole("link", { name: "Verify online" });
+    expect(link.closest(".client-actions--verify")).not.toBeNull();
+    const css = readFileSync(
+      join(import.meta.dirname, "..", "src", "client-report.css"),
+      "utf8",
+    ).replace(/\/\*[\s\S]*?\*\//g, "");
+    const block = css.slice(
+      css.indexOf("@media screen and (min-width: 641px) {\n  .client-actions--verify"),
+    );
+    expect(block).toMatch(
+      /^@media screen and \(min-width: 641px\) \{\s*\.client-actions--verify \.lr-table\.lr-table thead th:last-child \{\s*white-space: normal;\s*\}\s*\.client-actions--verify td:first-child \.nowrap,\s*\.client-actions--verify td:nth-child\(4\) \.nowrap \{\s*white-space: normal;\s*\}\s*\.client-actions--verify td:first-child \.nowrap \{\s*display: inline-block;\s*min-width: 10\.5ch;\s*\}\s*\.client-actions--verify \.client-qr \{\s*width: 56px;\s*height: 56px;\s*\}\s*\}/,
+    );
+  });
+
+  it("without links, the table keeps its usual padding", async () => {
+    await show("Agency A", [row(1, null)]);
+    await screen.findByText("type.1");
+    expect(document.querySelector(".client-actions--verify")).toBeNull();
   });
 });
