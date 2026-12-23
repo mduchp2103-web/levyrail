@@ -8,6 +8,7 @@ import {
   type ConnectorReconnectReason,
   type ShopifyReadScope,
   actions,
+  connectorAccountObjects,
   connectorAccounts,
   connectorEvidenceKeys,
 } from "../schema.js";
@@ -282,6 +283,34 @@ export async function connectorAccountFor(
         eq(connectorAccounts.provider, provider),
         isNull(connectorAccounts.revokedAt),
         perHost && host !== null ? eq(connectorAccounts.host, host) : undefined,
+      ),
+    );
+  return r === undefined ? null : accountOf(r);
+}
+
+/**
+ * The live Teams account of `orgId` that a team is bound to, or null (ADR-030 §2.4): the team's live,
+ * unreleased row of this org, joined to its live account, as the worker's Teams read finds it. A
+ * Teams payload names a team, not the tenant that is the account's `host`, so `connectorAccountFor`
+ * cannot select it. `tx` is inside `withOrg(orgId)`.
+ */
+export async function connectorAccountForTeam(
+  tx: Db,
+  orgId: string,
+  teamId: string,
+): Promise<ConnectorAccount | null> {
+  const [r] = await tx
+    .select(accountColumns)
+    .from(connectorAccountObjects)
+    .innerJoin(connectorAccounts, eq(connectorAccounts.id, connectorAccountObjects.accountId))
+    .where(
+      and(
+        eq(connectorAccountObjects.orgId, orgId),
+        eq(connectorAccountObjects.provider, "teams"),
+        eq(connectorAccountObjects.objectId, teamId),
+        isNull(connectorAccountObjects.releasedAt),
+        eq(connectorAccounts.orgId, orgId),
+        isNull(connectorAccounts.revokedAt),
       ),
     );
   return r === undefined ? null : accountOf(r);
