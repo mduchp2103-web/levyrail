@@ -4,7 +4,8 @@ import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
 import { isSandboxFlag, SANDBOX } from "./SandboxNote.js";
 import { EmptyState } from "./EmptyState.js";
-import { LoadFailed, Loading } from "./PageState.js";
+import { FirstRunCases } from "./FirstRunCases.js";
+import { noAccessState, LoadFailed, Loading, NoAccess } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
 import { Time } from "./ui/Time.js";
 import { Button } from "./ui/Button.js";
@@ -23,13 +24,14 @@ const STATES = [
 ] as const;
 const PAGE = 25;
 
-type Load = "loading" | "ready" | "failed";
+type Load = "loading" | "ready" | "failed" | "no-role" | "no-scope";
 
 /**
  * Work queue (spec LEV-005 §3.1): the actions of the signed-in user's org, pending first. Which
  * org is never chosen here: the API takes it from the session (hard rule 2). The three status
  * axes are shown separately; none is derived from another.
  */
+
 export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   const [state, setState] = useState<string>("PENDING");
   const [site, setSite] = useState("");
@@ -61,8 +63,8 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             setCursor(page.next_cursor);
             setLoad("ready");
           },
-          () => {
-            if (mine === latest.current) setLoad("failed");
+          (err: unknown) => {
+            if (mine === latest.current) setLoad(noAccessState(err));
           },
         );
     },
@@ -117,12 +119,12 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           </select>
         </label>
       </div>
-      {shown.some(isSandbox) && (
+      {load !== "no-role" && load !== "no-scope" && shown.some(isSandbox) && (
         <p>
           Rows marked {SANDBOX} were proposed with a sandbox key. Open one to see what that means.
         </p>
       )}
-      {!empty && (
+      {!empty && load !== "no-role" && load !== "no-scope" && (
         // `cards`: on a phone each row is a card, each value under its column's name (data-label).
         <table role="table" className="cards" tabIndex={0} aria-labelledby="approvals-title">
           <thead role="rowgroup">
@@ -172,6 +174,9 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
         </table>
       )}
       {load === "loading" && <Loading />}
+      {(load === "no-role" || load === "no-scope") && (
+        <NoAccess what="the actions" reason={load === "no-role" ? "role" : "scope"} />
+      )}
       {load === "failed" && (
         <LoadFailed
           onRetry={() => {
@@ -196,6 +201,10 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             </p>
           )}
         </EmptyState>
+      )}
+      {/* The same workspace as the "New here?" line: nothing waiting, nothing loaded. */}
+      {empty && cursor === null && (state === "" || state === "PENDING") && items.length === 0 && (
+        <FirstRunCases />
       )}
       {load === "ready" && cursor !== null && (
         <Button

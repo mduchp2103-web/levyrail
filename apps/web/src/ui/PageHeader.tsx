@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
+import { type MouseEvent, type ReactNode, type Ref, useEffect, useState } from "react";
 import { Badge, type Tone } from "./Badge.js";
 import { Button } from "./Button.js";
 import { Icon } from "./Icon.js";
@@ -25,6 +25,13 @@ export interface PageHeaderProps {
    * the browser loads the page as well. Without it the links load the page.
    */
   onNavigate?: (href: string, e: MouseEvent<HTMLAnchorElement>) => void;
+  /** The h1's `id`, for a region's `aria-labelledby`. Left out: the h1 has no `id`. */
+  titleId?: string;
+  /**
+   * The h1, for a page that moves focus to its title after a change; the h1 then also gets
+   * `tabIndex={-1}`. Left out: the h1 is not focusable, as before.
+   */
+  titleRef?: Ref<HTMLHeadingElement>;
 }
 
 /**
@@ -38,6 +45,8 @@ export function PageHeader({
   actions,
   breadcrumb,
   onNavigate,
+  titleId,
+  titleRef,
 }: PageHeaderProps) {
   return (
     <header className="lr-page-header">
@@ -71,7 +80,12 @@ export function PageHeader({
       )}
       <div className="lr-page-header-row">
         <div className="lr-page-header-text">
-          <h1>{title}</h1>
+          <h1
+            {...(titleId !== undefined ? { id: titleId } : {})}
+            {...(titleRef !== undefined ? { ref: titleRef, tabIndex: -1 } : {})}
+          >
+            {title}
+          </h1>
           {description !== undefined && <p className="lr-page-header-desc">{description}</p>}
         </div>
         {actions !== undefined && <div className="lr-page-header-actions">{actions}</div>}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PageHeader } from "./ui/PageHeader.js";
 import { ApiProblem } from "./api.js";
 import { BrandingSettings } from "./BrandingSettings.js";
 import type { BrandingApi } from "./branding.js";
@@ -261,7 +262,7 @@ export function Report({
 
   return (
     <section aria-labelledby="report-title" className="report-page">
-      <h1 id="report-title">Monthly report</h1>
+      <PageHeader title="Monthly report" titleId="report-title" />
       <label className="report-month">
         Month (UTC){" "}
         <select
