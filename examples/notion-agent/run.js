@@ -60,6 +60,52 @@ export function update(config) {
   };
 }
 
+/** How long the script waits for a person to approve (the same 3 minutes as `runAction`). */
+export const APPROVAL_MINUTES = 3;
+
+/**
+ * What to say when the person presses Ctrl+C, in one sentence, by the point the script has reached:
+ * `proposing` (no action yet), `waiting` (proposed, not approved), `writing` (the PATCH is in
+ * flight), `checking` (written; Levyrail is reading the page back).
+ * @param {"proposing" | "waiting" | "writing" | "checking"} phase
+ * @param {string | undefined} id
+ */
+export function interruptedMessage(phase, id) {
+  if (phase === "proposing" || id === undefined)
+    return "Stopped before anything was proposed: nothing was written to Notion.";
+  if (phase === "waiting")
+    return `Stopped: nothing was written to Notion, and action ${id} was not run (if it is approved, or already was, it stays approved and not started); run the script again for a new one.`;
+  if (phase === "writing") return "Writing to Notion now: wait a moment for it to finish.";
+  return `Stopped: the page was written, and Levyrail checks it without this script; the receipt is ${receiptLink(id)}.`;
+}
+
+/**
+ * What to say when nobody approved in time, or the approval was refused: the error as it is, and,
+ * for a wait that ran out, what the action is left as.
+ * @param {unknown} error
+ * @param {string | undefined} id
+ */
+export function failedMessage(error, id) {
+  const text = error instanceof Error ? error.message : String(error);
+  if (id !== undefined && text.includes("(PENDING)"))
+    return `No approval in ${APPROVAL_MINUTES} minutes: nothing was written to Notion, and action ${id} is still PENDING (a person can approve it, but nothing will run it); run the script again for a new one.`;
+  return text;
+}
+
+/**
+ * Ctrl+C handling: one clear sentence, then exit 130, except while the write is in flight, where
+ * the script finishes it (a half-sent write must be reported, not abandoned).
+ * @param {{ on: (event: "SIGINT", handler: () => void) => unknown, exit: (code: number) => unknown }} proc
+ * @param {{ phase: "proposing" | "waiting" | "writing" | "checking", id?: string }} state
+ * @param {(line: string) => unknown} say
+ */
+export function onInterrupt(proc, state, say) {
+  proc.on("SIGINT", () => {
+    say(`${interruptedMessage(state.phase, state.id)}\n`);
+    if (state.phase !== "writing") proc.exit(130);
+  });
+}
+
 if (import.meta.main) {
   const { proposal, work } = update({
     pageId: required("NOTION_PAGE_ID"),
@@ -72,16 +118,39 @@ if (import.meta.main) {
     account: process.env.LEVYRAIL_NOTION_ACCOUNT,
   });
   const client = clientFromEnv();
-  let receipt = await runAction(client, proposal, {
-    announced: (id) => process.stdout.write(`Approve the page update: ${receiptLink(id)}\n`),
-    work,
-    requireHuman: true,
-  });
-  for (let attempt = 0; receipt.verification.status === "NOT_CHECKED" && attempt < 20; attempt++) {
-    await wait(3000);
-    receipt = await client.actions.receipt(receipt.action_id);
+  /** @type {{ phase: "proposing" | "waiting" | "writing" | "checking", id?: string }} */
+  const state = { phase: "proposing" };
+  const say = (/** @type {string} */ line) => process.stdout.write(line);
+  onInterrupt(process, state, say);
+  try {
+    let receipt = await runAction(client, proposal, {
+      announced: (id) => {
+        state.id = id;
+        state.phase = "waiting";
+        say(
+          `Approve the page update in the dashboard: ${receiptLink(id)}\n` +
+            `Keep this window open: the script waits ${APPROVAL_MINUTES} minutes for your approval, then stops.\n` +
+            "Press Ctrl+C to stop; nothing is written to Notion until you approve.\n",
+        );
+      },
+      work: () => {
+        state.phase = "writing";
+        return work();
+      },
+      requireHuman: true,
+    });
+    state.phase = "checking";
+    for (
+      let attempt = 0;
+      receipt.verification.status === "NOT_CHECKED" && attempt < 20;
+      attempt++
+    ) {
+      await wait(3000);
+      receipt = await client.actions.receipt(receipt.action_id);
+    }
+    say(`Verification ${receipt.verification.status} · ${receiptLink(receipt.action_id)}\n`);
+  } catch (error) {
+    say(`${failedMessage(error, state.id)}\n`);
+    process.exitCode = 1;
   }
-  process.stdout.write(
-    `Verification ${receipt.verification.status} · ${receiptLink(receipt.action_id)}\n`,
-  );
 }
