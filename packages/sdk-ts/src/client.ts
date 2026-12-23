@@ -154,6 +154,29 @@ export function createClient(options: ClientOptions) {
       setSettings: (body: Body<"setAnomalySettings">) =>
         put<Reply<"setAnomalySettings">>("/v1/anomaly/settings", body),
     },
+    /**
+     * Verify only (spec §4.20, ADR-032 §5; `planned`): the agent acted with its own tools, Levyrail
+     * reads the source and answers a verdict. Only `VERIFIED` means it happened as claimed; never
+     * repeat the write after another answer. `201` with the verdict, or `202` (`state: "reading"`):
+     * read it again with `getVerification`. The SDK makes the `Idempotency-Key`.
+     */
+    verify: (body: Body<"createVerification">, options: CallOptions = {}) =>
+      post<Reply<"createVerification">>(
+        "/v1/verifications",
+        // ADR-032 §3.2: the library names itself, unless the caller already did
+        { ...body, external: { ...body.external, source: body.external?.source ?? "sdk_ts" } },
+        undefined,
+        options,
+      ),
+    getVerification: (verificationId: string) =>
+      get<Reply<"getVerification">>("/v1/verifications/{id}", undefined, verificationId),
+    /** The same two calls as one port, for the verify-after core (ADR-033 §2.1). */
+    verifications: {
+      create: (body: Body<"createVerification">, options: CallOptions = {}) =>
+        post<Reply<"createVerification">>("/v1/verifications", body, undefined, options),
+      get: (verificationId: string) =>
+        get<Reply<"getVerification">>("/v1/verifications/{id}", undefined, verificationId),
+    },
   };
 }
 

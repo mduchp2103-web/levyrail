@@ -1,7 +1,7 @@
 # ADR-034 — Re-checks at 7 and 30 days, confirmations by agency and client, and the evidence pack
 
-- Status: **Proposed** on 23/12/2026; needs maintainer approval. §8 lists the points that need a
-  maintainer decision. This is pre-debut must-haves 5, 6 and 7 (levyrail-ops #4, 7886360251).
+- Status: **Accepted** on 23/12/2026 (levyrail-ops #4, 7987562826); §8 records the maintainer's
+  decisions, one of which changes §2.4. Proposed on 23/12/2026. This is pre-debut must-haves 5, 6 and 7 (levyrail-ops #4, 7886360251).
 - Date: 2026-12-23
 - Ticket: pre-Product-Hunt items 5 (re-check), 6 (co-signed receipts) and 7 (evidence pack) · hard
   rules 2, 3, 5, 6, 7, 10 and 16
@@ -121,6 +121,12 @@ recheck_due)`, so each due time runs once.
 
 - **Due times:** 7 and 30 days after the original's verdict time. That is `decided_at` for a
   verification, or the `checked_at` of the action's latest `VERIFIED` verification.
+- **Which plans (§8 point 1, as decided):** the 7-day re-check runs for every plan. The 30-day
+  re-check runs only for an org whose plan has the entitlement `recheck_30d`, which only paid plans
+  have. It is checked when the scheduler writes the row: an org without it gets no 30-day row and
+  no `recheck_skipped` event. Nothing is charged for it yet; the entitlement only gates it.
+  A plan change between the two due times counts at the 30-day due time: the row follows the
+  plan the org has when the scheduler would write it.
 - **The scheduler** (C1) runs every 5 minutes. For each original past a due time with no row for
   it, it writes the re-check's row, its event and its job in one transaction (rule 3). It writes at
   most `LEVYRAIL_RECHECK_RATE` rows per run (default 200), oldest due first.
@@ -580,6 +586,15 @@ audience)`.
     `.root` and `.tst` from a test timestamp authority validate as a valid timestamp. A test
     authority is never "qualified", and the test does not expect it.
 19. **No provider call:** building a pack sends no request to any provider.
+20. **The 30-day entitlement** (§2.4): two account orgs, the first with `recheck_30d` and the second
+    without, each with a verified original:
+    - on day 7, both get their 7-day re-check;
+    - after day 30, only the first has a 30-day row;
+    - the second has no 30-day row and no `recheck_skipped` event;
+    - an org that gains the entitlement before the 30-day due time gets the row; one that loses it
+      before then does not.
+
+    The builder writes this case red first.
 
 ## 7. Plan (rule 11, each PR stands alone)
 
@@ -608,7 +623,12 @@ audience)`.
 7. **C5/C8:** the history and confirmation parts of the receipt page, and the client's link page.
 8. **Must-have 4's owner:** the `.tst` files, once the timestamp ships.
 
-## 8. Needs maintainer decision
+## 8. Maintainer decisions (23/12/2026, 7987562826)
+
+Each point follows the proposal except point 1: (1) **changed:** the 7-day re-check is on for every
+plan, and the 30-day re-check is for paid plans only, built as an entitlement (§2.4), with nothing
+charged yet; (2) a follow-up amendment; (3) no public re-checks in this version; (4) option (a);
+(5) as proposed; (6) an unsigned PDF; (7) keep 31 days. The points as they were put:
 
 1. **Re-checks by default:** on for every plan (proposed), or only for paid plans. They use no quota
    either way.

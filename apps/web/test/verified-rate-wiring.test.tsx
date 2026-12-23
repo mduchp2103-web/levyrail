@@ -81,7 +81,7 @@ describe("verified rate screen behind VITE_VERIFIED_RATE", () => {
   it("flag off: no nav link, /verified-rate is not found, and the route is never asked", async () => {
     const asked = open("/agents", "a");
     await screen.findByRole("heading", { name: "Page not found" });
-    expect(screen.queryByRole("link", { name: "Verified rate" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Agents" })).toBeNull();
     expect(asked).not.toContain("GET /v1/agents/verified-rate");
     await waitFor(() => {
       expect(document.title).toBe("Page not found · Levyrail");
@@ -92,14 +92,14 @@ describe("verified rate screen behind VITE_VERIFIED_RATE", () => {
     vi.stubEnv("VITE_VERIFIED_RATE", "1");
     const asked = open("/agents", "a");
     await screen.findByRole("heading", { name: "Verified rate", level: 1 });
-    const link = screen.getByRole("link", { name: "Verified rate" });
+    const link = screen.getByRole("link", { name: "Agents" });
     expect(link.getAttribute("href")).toBe("/agents");
     const group = link.closest("ul");
     if (group === null) throw new Error("the link is in no list");
     const names = within(group)
       .getAllByRole("link")
       .map((l) => l.textContent);
-    expect(names.indexOf("Verified rate")).toBe(names.indexOf("Wallets") + 1);
+    expect(names.indexOf("Agents")).toBe(names.indexOf("Policies") - 1);
     await screen.findByText("6 of 6 finished actions verified · last 30 days");
     expect(asked).toContain("GET /v1/agents/verified-rate");
     await waitFor(() => {

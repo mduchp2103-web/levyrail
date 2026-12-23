@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../src/App.js";
 import { createApiClient } from "../src/api.js";
@@ -119,7 +119,7 @@ describe.each(["a", "b"])("skip link after client-side moves (org %s)", (org) =>
   it("after a nav link, the skip link still targets the one main and keeps the path", async () => {
     render(<App client={client(org, "network")} humanCheck={noHumanCheck} />);
     await screen.findByRole("button", { name: "Sign out" });
-    for (const name of ["API keys", "Budget", "Wallets"]) {
+    for (const name of ["API keys", "Budgets", "Wallets"]) {
       fireEvent.click(screen.getByRole("link", { name }));
       await waitFor(() => {
         expect(document.activeElement).toBe(screen.getByRole("main"));
@@ -139,7 +139,9 @@ describe.each(["a", "b"])("skip link after client-side moves (org %s)", (org) =>
     window.history.replaceState(null, "", "/settings/api-keys");
     render(<App client={client(org, "network")} humanCheck={noHumanCheck} />);
     await screen.findByRole("button", { name: "Sign out" });
-    const link = screen.getByRole("link", { name: "API keys" });
+    const link = within(screen.getByRole("navigation", { name: "Sections" })).getByRole("link", {
+      name: "API keys",
+    });
     link.focus();
     fireEvent.click(link);
     await act(() => new Promise((r) => setTimeout(r, 20)));
