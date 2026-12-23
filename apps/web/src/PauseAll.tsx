@@ -1,4 +1,12 @@
-import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  type SyntheticEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { isDefiniteRefusal } from "./api.js";
 import {
   type AccountApi,
@@ -46,6 +54,13 @@ export function usePauseAll(api: Api, path: string, who: string | null) {
   const [asking_, setAsking] = useState<{ who: string; turnTo: "on" | "off" } | null>(null);
   const asking = asking_ !== null && asking_.who === who ? asking_.turnTo : null;
   const barButton = useRef<HTMLButtonElement>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  // Set when the confirmation closes: the focus goes back to the bar's button (or, without it, the
+  // banner's status line). Not at once: the modal dialog is still open then, and the browser
+  // ignores focus() outside it, so the focus fell to <body> when the dialog left the page. The
+  // layout effect below runs after the commit that removed it. After a change (`read`: the answer
+  // shown at close) the focus is checked again until the next answer has redrawn the bar.
+  const focusBack = useRef<{ changed: boolean; read: unknown } | null>(null);
   // Only the newest read may answer: an older one (another page, before a change) is dropped.
   const latest = useRef(0);
   const read = useCallback(() => {
@@ -83,6 +98,16 @@ export function usePauseAll(api: Api, path: string, who: string | null) {
       window.removeEventListener(KILL_SWITCH_CHANGED, again);
     };
   }, [read]);
+  useLayoutEffect(() => {
+    const back = focusBack.current;
+    if (back === null || asking_ !== null) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body || !active.isConnected) {
+      const target = barButton.current ?? statusLine.current;
+      target?.focus();
+    }
+    if (!back.changed || read_ !== back.read) focusBack.current = null; // the new state is drawn
+  }, [asking_, read_]);
   // `settled`: the first read for this session has answered (or there is nothing to read).
   if (who === null || refused) return { button: null, banner: null, dialog: null, settled: true };
   const paused = status?.org.state === "on";
@@ -110,7 +135,7 @@ export function usePauseAll(api: Api, path: string, who: string | null) {
   const banner = status !== null && status.org.state === "on" && (
     <div className="lr-paused-banner">
       <Icon name="power" />
-      <p role="status">
+      <p role="status" ref={statusLine} tabIndex={-1}>
         All agents are paused.{" "}
         {status.org.since !== null && (
           <>
@@ -131,18 +156,21 @@ export function usePauseAll(api: Api, path: string, who: string | null) {
       </Button>
     </div>
   );
-  const close = () => {
+  // The banner's Resume may be gone after a change; the bar's button stays.
+  const close = (changed: boolean) => {
+    focusBack.current = { changed, read: read_ };
     setAsking(null);
-    barButton.current?.focus(); // the banner's Resume may be gone; the bar's button stays
   };
   const dialog = asking !== null && (
     <Confirm
       key={who}
       api={api}
       turnTo={asking}
-      onClose={close}
+      onClose={() => {
+        close(false);
+      }}
       onDone={() => {
-        close();
+        close(true);
         killSwitchChanged();
       }}
     />
