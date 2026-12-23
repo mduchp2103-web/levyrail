@@ -125,7 +125,8 @@ function reasonPhrase(o: Outcome): string {
 function detail(o: Outcome): string {
   if (o.state === "READING") return "the read has not ended";
   if (o.state === "NOT_CHECKED") return reasonPhrase(o);
-  const failed = o.state === "MISMATCH" && typeof o.failed === "string" && o.failed !== "";
+  // as the Python core: a MISMATCH's `failed`, when it is set at all, is the one phrased
+  const failed = o.state === "MISMATCH" && Boolean(o.failed);
   return phrase(failed ? o.failed : o.code);
 }
 
@@ -169,8 +170,13 @@ export const sinceString = (nowMs: number, marginMs: number): string =>
   new Date(Math.floor(nowMs - marginMs)).toISOString();
 
 /** The next attempt after `same_second_as_token` (ADR-033 §2.4): one more second back. */
-export const earlierByOneSecond = (since: string): string =>
-  new Date(Date.parse(since) - 1000).toISOString();
+export function earlierByOneSecond(since: string): string {
+  // strict, as the Python core's strptime: only the form `sinceString` writes, a real date
+  const ms = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(since) ? Date.parse(since) : NaN;
+  if (Number.isNaN(ms) || new Date(ms).toISOString() !== since)
+    throw new RangeError("since must be RFC 3339 UTC with three fraction digits");
+  return new Date(ms - 1000).toISOString();
+}
 
 const hex = (b: ArrayBuffer): string =>
   Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
