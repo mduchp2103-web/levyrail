@@ -12,9 +12,9 @@ const CASES: readonly { icon: IconName; title: string; line: string; to: string;
   {
     icon: "approvals",
     title: "Approve before it publishes",
-    line: "Your agent proposes a WordPress post; a person approves it; Levyrail publishes it and reads it back.",
-    to: INSTALL,
-    go: "Connect your agent",
+    line: "Your agent proposes a WordPress post; a person approves it; it is published, and Levyrail reads it back.",
+    to: "/start",
+    go: "Propose a first action",
   },
   {
     icon: "budget",
@@ -52,10 +52,10 @@ export function FirstRunCases() {
       <ul className="first-run-cards">
         {CASES.map((c) => (
           <li key={c.title} className="first-run-card">
-            <h2 className="first-run-card-title">
+            <h3 className="first-run-card-title">
               <Icon name={c.icon} />
               {c.title}
-            </h2>
+            </h3>
             <p>{c.line}</p>
             <Link className="go" to={c.to}>
               {c.go}

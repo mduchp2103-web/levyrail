@@ -1718,3 +1718,9 @@ tr:has(a[data-row-link]) > td:has(> a[data-row-link]) {
   align-items: center;
   gap: var(--lr-space-2);
 }
+/* On the narrowest phones the docs link goes under the button rather than squeeze it. */
+@media (max-width: 399px) {
+  .first-run-actions a.go {
+    flex-basis: 100%;
+  }
+}

@@ -20,12 +20,19 @@ describe("the empty Approvals queue", () => {
     const cards = within(region).getAllByRole("listitem");
     expect(cards).toHaveLength(3);
     const links = cards.map((card) => {
-      within(card).getByRole("heading", { level: 2 });
+      within(card).getByRole("heading", { level: 3 });
       const [link, ...more] = within(card).getAllByRole("link");
       expect(more).toEqual([]);
       return link?.getAttribute("href");
     });
-    expect(links).toEqual(["/install", "/budgets", "/settings/general"]);
+    expect(links).toEqual(["/start", "/budgets", "/settings/general"]);
+    // Under the section's own h2, so the cards are not its siblings.
+    within(region).getByRole("heading", { level: 2, name: "What Levyrail does for your agents" });
+    expect(within(region).getAllByRole("heading", { level: 2 })).toHaveLength(1);
+    // True whoever publishes (a connector, or the agent with its own access): Levyrail reads back.
+    within(cards[0] as HTMLElement).getByText(
+      "Your agent proposes a WordPress post; a person approves it; it is published, and Levyrail reads it back.",
+    );
     // Each card's icon is decoration: the heading names the card.
     for (const card of cards)
       for (const svg of card.querySelectorAll("svg"))
@@ -71,5 +78,20 @@ describe("the empty Approvals queue", () => {
     await screen.findAllByRole("link", { name: "cms.publish_post" });
     expect(screen.queryByRole("region", { name: "What Levyrail does for your agents" })).toBeNull();
     if (org === ORG_A) screen.getByText(SITE_A, { selector: "td" });
+  });
+});
+
+describe("the docs link on a narrow phone", () => {
+  it("wraps under the button below 400px instead of squeezing it", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const css = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "src", "styles.css"),
+      "utf8",
+    );
+    expect(css).toMatch(
+      /@media \(max-width: 399px\) \{\s*\.first-run-actions a\.go \{\s*flex-basis: 100%;/,
+    );
   });
 });
