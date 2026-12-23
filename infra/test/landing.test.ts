@@ -96,8 +96,11 @@ describe("landing pages: structure", () => {
           '<form class="form" method="post" action="/api/early-access">',
         ]);
       } else if (page === "index.html") {
-        // structured data only (founder, #278 7516092610): a data block, never run
-        expect(scripts, page).toEqual(['<script type="application/ld+json">']);
+        // structured data, and our own deferred splash (maintainer 8007459443 amends #278 7516092610)
+        expect(scripts, page).toEqual([
+          '<script src="/splash.js" defer>',
+          '<script type="application/ld+json">',
+        ]);
         expect(forms, page).toEqual([]);
       } else {
         // at most one structured data block (C4, #278 7544694144); any other script stays forbidden
