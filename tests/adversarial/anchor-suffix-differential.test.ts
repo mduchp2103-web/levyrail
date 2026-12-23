@@ -155,7 +155,7 @@ suite("the ERC-8021 suffix rule: TypeScript and Python never disagree (ADR-035 Â
     tails: tails.map((t) => isErc8021Suffix(t)),
     datas: datas.map((d) => anchorDataHolds(d, RECORD)),
   };
-  const py = pythonAnswers(tails, datas);
+  const py = hasPython ? pythonAnswers(tails, datas) : { tails: [], datas: [] };
 
   it("runs a few thousand distinct tails", () => {
     expect(tails.length).toBeGreaterThan(3000);
