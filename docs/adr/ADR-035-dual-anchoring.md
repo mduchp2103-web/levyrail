@@ -191,7 +191,7 @@ through the receipt function and `public_anchor_periods` (§6.1).
 | `token`           | DER, at most 16 KiB; only with `stamped`                                |
 | `token_sha256`    | of `token`                                                              |
 | `gen_time`, `tsa` | from the checked token; `tsa` printable ASCII, at most 256 characters   |
-| `made_by`         | `worker`, or the person for a manual series                             |
+| `made_by`         | `worker` or `ops`, a closed code; never a person's id                   |
 
 - Append-only, except that `outcome`, `reason`, `token`, `token_sha256`, `gen_time` and `tsa` are
   set once, together, from `null` (a `BEFORE UPDATE` trigger as on `receipt_anchor_attempts`).
@@ -205,8 +205,11 @@ through the receipt function and `public_anchor_periods` (§6.1).
     `stamped` row has a token of at most 16 KiB and its `token_sha256` is computed here;
     `gen_time` is not before the batch's `built_at`. It writes the state event and, for
     `unknown` or `rejected` under 5 attempts, the next job, in the same transaction (rule 3);
-  - `record_anchor_timestamp_manual(batch, person)`: an ops function that starts a new series of
-    5 after `failed`, with its event.
+  - `record_anchor_timestamp_manual(batch, person)`: starts a new series of 5 after `failed`, with
+    its event. Its `EXECUTE` goes to `levyrail_ops` only (0046), never to `levyrail_app` or
+    `levyrail_worker`, and it is run from an ops script, never from an API route. The series' rows
+    say `made_by = ops`; who ran it is on the ops event of the existing ops audit, which a person's
+    erasure already reaches. The global table never holds a person's id.
 - **Jobs:** a new kind `anchor_timestamp` in the anchor queue (ADR-023 §6, one queued per key, the
   key being the batch). `record_anchor_batch` enqueues it in the same transaction as the chain
   sends, when `LEVYRAIL_TSA_URL` is set; with it unset the worker logs `anchor_tsa_off` at start
@@ -260,8 +263,9 @@ filename="<period>.tst"`.
 - **`GET /public/anchors/{period}.root`**: the 32 raw bytes, so a person can give DSS the same two
   files as in a pack.
 - The API reads these through one `SECURITY DEFINER` function, `public_anchor_periods(before,
-limit)`, granted to `levyrail_api`, because `receipt_anchor_events` has no API grant (ADR-023
-  §6).
+limit)`, granted to `levyrail_app`, because `receipt_anchor_events` has no app grant (ADR-023
+  §6). `levyrail_worker` inherits it through `levyrail_app` (0107), which is harmless: its output
+  is public.
 
 ### 6.2 The page (C8)
 
@@ -329,7 +333,9 @@ limit)`, granted to `levyrail_api`, because `receipt_anchor_events` has no API g
   a second `stamped` row for a batch is refused; a settled row cannot be changed; `gen_time` before
   `built_at` is refused; a token over 16 KiB is refused; the 6th attempt of a series is refused and
   the 5th failure writes `failed` with no next job; the manual series starts again; state, event
-  and next job commit together; `levyrail_api` has no grant on the table and reads it only through the two functions; the public
+  and next job commit together; `levyrail_app` has no `SELECT` on `receipt_anchor_timestamps` and reads it only through the two
+  functions; `levyrail_app` and `levyrail_worker` get `permission denied` on
+  `record_anchor_timestamp_manual`; no row holds a person's id; the public
   function returns no tenant data. The anchor tables' two-tenant test is unchanged (no tenant rows
   here).
 - **Worker (C1, a fake authority from recorded and derived DER):** a granted token is stored; each
