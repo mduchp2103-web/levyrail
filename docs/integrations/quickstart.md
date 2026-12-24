@@ -151,7 +151,20 @@ The answer is `201` (`200` on a replay) with, among others, `execution_status`, 
 word**: the receipt shows `evidence_level: "self_reported"`, never `verified`. To make it
 verifiable, name a public URL the proposal can be checked at (`payload.verification`): Levyrail
 reads it anonymously from outside after you report, and only a passing independent read produces
-`verified`.
+`verified`. Its shape, in the `http.request` payload of step 2:
+
+```json
+"verification": {
+  "check": "http_check",
+  "url": "https://www.example.com/orders/42",
+  "expect": { "status": 200, "body_contains": "Order 42 shipped" }
+}
+```
+
+`check` is always `"http_check"`; `url` is https on a public host name; `expect.status` is one
+code from 200 to 299; `body_contains` (1 to 256 characters) and `body_sha256` (64 hex
+characters) are optional. Any other key, or a value outside these, is refused with
+`422 invalid_payload` before anything is created.
 
 A cost is counted once per `provider_request_id`: send the same item again and it comes back as
 `"status": "duplicate"`. Pending cost is never shown as 0: until you report one, the receipt says
