@@ -10,6 +10,10 @@
   api-spec §1.6 (a replay after `202`) and §6.5 (`verifications` in `GET /v1/usage`), and ADR-017
   §2.2 (the route's minimum role). ADR-005 §2.9 (the scopes of each key kind) is **not** amended:
   no new scope (§3.2, amended 23/12/2026).
+- Amended 24/12/2026 (levyrail-ops #4, C1 8036504883, C3 8036622245; the signing of a verification,
+  coordinator 8036305930): §3.6 `checks` items are exactly `check`, `result` and `checked_at`, and
+  `matched_by` may be `null`; the signer has its own queue; §3.9 signatures are deleted on an org's
+  erasure, as an action's are.
 - Owner of what follows:
   - **C3:** the spec, the contract, the OpenAPI, the verdict table, and the SDK, MCP and n8n
     methods;
@@ -390,26 +394,26 @@ The payload follows every rule of ADR-018 §2:
 
 Its keys are exactly these:
 
-| Key               | Value                                                                                                                         |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `iss`             | As ADR-018 §2                                                                                                                 |
-| `schema`          | `levyrail.verification_receipt.v1`                                                                                            |
-| `verification_id` | The record's UUID                                                                                                             |
-| `type`            | The type, as ADR-018 §2's `type`                                                                                              |
-| `provider`        | The connector provider label                                                                                                  |
-| `object_sha256`   | The sha256 of `<provider>:<object_id>`. It binds the object; it does not hide it (below)                                      |
-| `since`           | The caller's `since`, RFC 3339 with three fraction digits, `Z`                                                                |
-| `since_by`        | `"caller"`, a fixed marker: it carries no choice, it says in the payload whose `since` it is                                  |
-| `expected_sha256` | As §3.5                                                                                                                       |
-| `verdict`         | One of the five verdicts                                                                                                      |
-| `code`            | The judge's code that decided, or `null` for `VERIFIED`                                                                       |
-| `checks`          | Each read's `check`, `result` and `checked_at`, and the judge's evidence fields that ADR-018 §2 already allows for that check |
-| `matched_by`      | `reported` or `search`                                                                                                        |
-| `failed`          | As §3.5, or `null`                                                                                                            |
-| `external_sha256` | The sha256 of the JCS of `external`, or `null`                                                                                |
-| `duplicate_of`    | A verification UUID or `null`                                                                                                 |
-| `rechecks_of`     | A verification UUID or `null`                                                                                                 |
-| `tier`            | `lite` or `full`                                                                                                              |
+| Key               | Value                                                                                                           |
+| ----------------- | --------------------------------------------------------------------------------------------------------------- |
+| `iss`             | As ADR-018 §2                                                                                                   |
+| `schema`          | `levyrail.verification_receipt.v1`                                                                              |
+| `verification_id` | The record's UUID                                                                                               |
+| `type`            | The type, as ADR-018 §2's `type`                                                                                |
+| `provider`        | The connector provider label                                                                                    |
+| `object_sha256`   | The sha256 of `<provider>:<object_id>`. It binds the object; it does not hide it (below)                        |
+| `since`           | The caller's `since`, RFC 3339 with three fraction digits, `Z`                                                  |
+| `since_by`        | `"caller"`, a fixed marker: it carries no choice, it says in the payload whose `since` it is                    |
+| `expected_sha256` | As §3.5                                                                                                         |
+| `verdict`         | One of the five verdicts                                                                                        |
+| `code`            | The judge's code that decided, or `null` for `VERIFIED`                                                         |
+| `checks`          | Each read's `check`, `result` and `checked_at`, exactly these three keys, ordered as ADR-018 §2 (amended 24/12) |
+| `matched_by`      | `reported` or `search`, or `null` when nothing was matched (amended 24/12)                                      |
+| `failed`          | As §3.5, or `null`                                                                                              |
+| `external_sha256` | The sha256 of the JCS of `external`, or `null`                                                                  |
+| `duplicate_of`    | A verification UUID or `null`                                                                                   |
+| `rechecks_of`     | A verification UUID or `null`                                                                                   |
+| `tier`            | `lite` or `full`                                                                                                |
 
 What is never in it:
 
@@ -433,8 +437,10 @@ never one call that takes both kinds. The shared vectors hold both cross-kind ca
 (C1), the only builder of this schema. It is an allowlist copy, as `receipt_sign_input` is.
 
 **The store.** Signatures go in `verification_signatures` (`verification_id`, `kid`, the JWS),
-written by the same signer job kind with the same keys (ADR-018a). There is one version, since the
-verdict never changes.
+written by the same signer with the same keys, `kid` and issuer (ADR-018a). There is one version,
+since the verdict never changes. **Amended 24/12:** the queue is its own, `verification_sign_jobs`,
+one row per verification, queued in the transaction that moves the verification from `reading` to
+`done`; the `jobs` table, which belongs to actions, is unchanged.
 
 **The verifiers.** Both offline verifiers (TS, Python) accept the new schema with exactly its keys
 and compare `verification_id` where they now compare `action_id`. A verifier that knows only v1 and
@@ -518,8 +524,9 @@ C1's migration, with RLS on each table (rule 2) and a two-tenant test:
 - **`verification_signatures`:** §3.6.
 - **Jobs:** one `verify_only` job per verification, unique by verification. A full re-read or
   re-check is a new job.
-- **Erasure:** an org's erasure removes `payload`, `external` and any snapshot. The hashes, verdicts and
-  signatures stay, as for actions.
+- **Erasure:** an org's erasure removes `payload`, `external` and any snapshot. The hashes and
+  verdicts stay. **Amended 24/12:** its `verification_signatures` are deleted, as an action's
+  `receipt_signatures` are, and nothing is built or signed for an erased org.
 
 ## 4. Hard rules
 
