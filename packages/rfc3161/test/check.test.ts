@@ -381,32 +381,79 @@ describe("one reason per check of 7 and 8, each with the check before it passing
 });
 
 describe("the TSA name and the limits of the result", () => {
-  const name = (...values: Array<[string, string]>): pkijs.RelativeDistinguishedNames =>
-    new pkijs.RelativeDistinguishedNames({
-      typesAndValues: values.map(
-        ([type, value]) =>
-          new pkijs.AttributeTypeAndValue({ type, value: new asn1js.Utf8String({ value }) }),
+  /** A certificate-shaped DER (a TBS of version-less shape: serial, signature, issuer, validity, subject), one array per RDN. */
+  const withSubject = (...rdns: Array<Array<[string, string]>>): Uint8Array => {
+    const subject = new asn1js.Sequence({
+      value: rdns.map(
+        (rdn) =>
+          new asn1js.Set({
+            value: rdn.map(
+              ([type, value]) =>
+                new asn1js.Sequence({
+                  value: [
+                    new asn1js.ObjectIdentifier({ value: type }),
+                    new asn1js.Utf8String({ value }),
+                  ],
+                }),
+            ),
+          }),
       ),
     });
+    const tbs = new asn1js.Sequence({
+      value: [
+        new asn1js.Integer({ value: 1 }),
+        new asn1js.Sequence(),
+        new asn1js.Sequence(),
+        new asn1js.Sequence(),
+        subject,
+      ],
+    });
+    return new Uint8Array(new asn1js.Sequence({ value: [tbs] }).toBER(false));
+  };
+  const cn = (value: string): Uint8Array => withSubject([["2.5.4.3", value]]);
+  const certificateText = (file: string): string | undefined => subjectText(certificateDer(file));
 
   it("is the subject as RFC 4514 writes it, most specific name first, with \\XX for anything but printable ASCII", () => {
-    expect(subjectText(name(["2.5.4.6", "EU"], ["2.5.4.10", "Acme"], ["2.5.4.3", "TSA 1"]))).toBe(
-      "CN=TSA 1, O=Acme, C=EU",
-    );
-    expect(subjectText(name(["2.5.4.3", "Tên\u0000\u202e đẹp\n"]))).toBe(
+    expect(
+      subjectText(withSubject([["2.5.4.6", "EU"]], [["2.5.4.10", "Acme"]], [["2.5.4.3", "TSA 1"]])),
+    ).toBe("CN=TSA 1, O=Acme, C=EU");
+    expect(subjectText(cn("Tên\u0000\u202e đẹp\n"))).toBe(
       "CN=T\\C3\\AAn\\00\\E2\\80\\AE \\C4\\91\\E1\\BA\\B9p\\0A",
     );
-    expect(subjectText(name(["2.5.4.3", ' a,b+c"d\\e<f>g;h# ']))).toBe(
-      'CN=\\ a\\,b\\+c\\"d\\\\e\\<f\\>g\\;h#\\ ',
-    );
-    expect(subjectText(name(["2.5.4.3", "#hash"]))).toBe("CN=\\#hash");
-    expect(subjectText(name(["1.2.3.4", "x"]))).toBe("1.2.3.4=x");
+    expect(subjectText(cn(' a,b+c"d\\e<f>g;h# '))).toBe('CN=\\ a\\,b\\+c\\"d\\\\e\\<f\\>g\\;h#\\ ');
+    expect(subjectText(cn("#hash"))).toBe("CN=\\#hash");
   });
 
-  it("is refused (undefined) when empty or longer than 256 characters", () => {
-    expect(subjectText(name())).toBeUndefined();
-    expect(subjectText(name(["2.5.4.3", "a".repeat(253)]))).toHaveLength(256);
-    expect(subjectText(name(["2.5.4.3", "a".repeat(254)]))).toBeUndefined();
+  it("agrees with OpenSSL's RFC 2253 writer on certificates it made (multi-valued RDN, non-ASCII, escapes)", () => {
+    expect(certificateText("subject-multi.crt")).toBe("CN=z, O=T+CN=Multi");
+    expect(certificateText("subject-unicode.crt")).toBe(
+      "CN=\\#x, O=T\\C3\\AAn \\C4\\91\\E1\\BA\\B9p\\, a\\+b",
+    );
+  });
+
+  it("writes a type without a short name as its dotted OID and the value as # and hex (RFC 4514 §2.4)", () => {
+    const hexOf = (text: string): string => Buffer.from(text).toString("hex");
+    expect(certificateText("subject-orgid.crt")).toBe(
+      `CN=TSA, 2.5.4.97=#0c07${hexOf("VATPL-1")}, 2.5.4.5=#1303${hexOf("123")}, C=PL`,
+    );
+  });
+
+  it("is refused (undefined) when empty, unreadable or longer than 256 characters", () => {
+    expect(subjectText(withSubject())).toBeUndefined();
+    expect(subjectText(withSubject([]))).toBeUndefined();
+    expect(subjectText(new Uint8Array([0x30, 0x00]))).toBeUndefined();
+    expect(subjectText(new Uint8Array([1, 2, 3]))).toBeUndefined();
+    expect(subjectText(cn("a".repeat(253)))).toHaveLength(256);
+    expect(subjectText(cn("a".repeat(254)))).toBeUndefined();
+    expect(certificateText("subject-long.crt")).toBeUndefined();
+  });
+
+  it("the whole check records the signer's subject exactly, and a unit with a longer one is malformed_token", async () => {
+    const result = await checkTimestampResponse(GRANTED, GOOD);
+    expect(result.ok && result.tsa).toBe(
+      "CN=Test time stamping unit (no legal value), O=Levyrail test",
+    );
+    expect(await outcome(read("unit-longsubj.tsr"))).toBe("malformed_token");
   });
 
   it("never throws, whatever byte of the answer is changed", async () => {
@@ -466,10 +513,12 @@ describe("the SignerInfo is read member by member, and the signer is found as th
 
   it("finds the signer by its subject key identifier too; another one is signer_cert_mismatch", async () => {
     const found = tamper(GRANTED, ({ signerInfo }) => {
+      signerInfo.valueBlock.value[0] = new asn1js.Integer({ value: 3 }); // RFC 5652 §5.3: 3 with a key identifier
       signerInfo.valueBlock.value[1] = keyIdentifier(keyIdOf(signerCertificate()));
     });
     expect(await outcome(found)).toBe("ok");
     const other = tamper(GRANTED, ({ signerInfo }) => {
+      signerInfo.valueBlock.value[0] = new asn1js.Integer({ value: 3 });
       signerInfo.valueBlock.value[1] = keyIdentifier(Uint8Array.from([1, 2, 3]));
     });
     expect(await outcome(other)).toBe("signer_cert_mismatch");
@@ -670,5 +719,114 @@ describe("the signer is found by BOTH parts of the IssuerAndSerialNumber (review
       constructed(member(signerInfo, 1)).valueBlock.value[0] = new asn1js.Sequence({ value: [] });
     });
     expect(await outcome(issuer)).toBe("signer_cert_mismatch");
+  });
+});
+
+describe("the path under the second independent review: every guard of chain.ts has its own vector", () => {
+  it.each([
+    ["an expired intermediate", "tsa-ca-expired.tsr"],
+    ["an intermediate that is not valid yet", "tsa-ca-future.tsr"],
+    ["an intermediate with cA FALSE", "tsa-ca-notca.tsr"],
+    ["an intermediate with no basicConstraints", "tsa-ca-nobasic.tsr"],
+    ["an intermediate whose key usage lacks keyCertSign", "tsa-ca-nokcs.tsr"],
+    ["an intermediate with a critical extension nobody knows", "tsa-ca-critunk.tsr"],
+    ["an intermediate certified with SHA-1", "tsa-ca-sha1.tsr"],
+    ["a unit certified with SHA-1", "unit-sha1.tsr"],
+    ["a unit with an RSA-1024 key", "rsa1024.tsr"],
+    ["an intermediate with an RSA-1024 key", "tsa-ca-rsa1024.tsr"],
+  ])("%s is untrusted_tsa", async (_name, file) => {
+    expect(await outcome(read(file))).toBe("untrusted_tsa");
+  });
+
+  it("an expired anchor anchors nothing", async () => {
+    expect(await outcome(read("tsa-oldroot.tsr"), { trustAnchorsPem: pem("oldroot.crt") })).toBe(
+      "untrusted_tsa",
+    );
+  });
+
+  it("a mesh of 6 CAs certified by each other ends in a moment (the step limit), as untrusted_tsa", async () => {
+    const mesh = read("mesh.tsr");
+    expect(mesh.length).toBeLessThan(64 * 1024);
+    const started = Date.now();
+    expect(await outcome(mesh)).toBe("untrusted_tsa");
+    expect(Date.now() - started).toBeLessThan(3_000);
+  });
+
+  it("the certificates are judged at the token's genTime, not at the clock of the check", async () => {
+    // the unit's certificate ended two minutes after genTime; the check runs five minutes after it
+    const later = new Date(GEN.getTime() + 300_000);
+    expect(await outcome(read("short-lived.tsr"), { now: later })).toBe("ok");
+    const unit = loadCertificate(certificateDer("short-lived.crt")) ?? failure();
+    expect(usableSigner(unit, GEN)).toBe(true);
+    expect(usableSigner(unit, later)).toBe(false);
+    // the same for an issuing CA that ended two minutes after genTime
+    expect(await outcome(read("tsa-ca-short.tsr"), { now: later })).toBe("ok");
+  });
+});
+
+describe("7.5 the signingCertificate attributes: all of them name the signer, none is repeated", () => {
+  const FROM_V1 = (): asn1js.Sequence => {
+    let found: asn1js.Sequence | undefined;
+    tamper(read("tsa-ess1.tsr"), (parts) => {
+      found = attribute(parts, OID.signingCertificate);
+    });
+    return found ?? failure();
+  };
+  const add = (extra: asn1js.BaseBlock) =>
+    tamper(GRANTED, ({ signerInfo }) => {
+      constructed(member(signerInfo, 3)).valueBlock.value.push(extra);
+    });
+
+  it("a repeated v2 attribute is signer_cert_mismatch, not a fall back to v1", async () => {
+    const repeated = tamper(GRANTED, (parts) => {
+      constructed(member(parts.signerInfo, 3)).valueBlock.value.push(
+        attribute(parts, OID.signingCertificateV2),
+      );
+    });
+    expect(await outcome(repeated)).toBe("signer_cert_mismatch");
+  });
+
+  it("a v2 attribute with two values is signer_cert_mismatch", async () => {
+    const two = tamper(GRANTED, (parts) => {
+      const values = constructed(member(attribute(parts, OID.signingCertificateV2), 1));
+      values.valueBlock.value.push(values.valueBlock.value[0] ?? failure());
+    });
+    expect(await outcome(two)).toBe("signer_cert_mismatch");
+  });
+
+  it("a valid v2 and a v1 that names another certificate is signer_cert_mismatch", async () => {
+    const v1 = FROM_V1();
+    flip(member(member(member(member(v1, 1), 0), 0), 0), 0, 3); // the certHash of the first ESSCertID
+    expect(await outcome(add(v1))).toBe("signer_cert_mismatch");
+  });
+
+  it("a valid v2 and a valid v1 together pass this check (the signature, which the edit broke, is next)", async () => {
+    expect(await outcome(add(FROM_V1()))).toBe("bad_signature");
+  });
+});
+
+describe("the versions and integer types of SignedData and SignerInfo (RFC 5652)", () => {
+  it("a SignerInfo version that does not match its sid, or is not an INTEGER, is malformed_token", async () => {
+    for (const version of [0, 2, 3, 5]) {
+      const changed = tamper(GRANTED, ({ signerInfo }) => {
+        constructed(signerInfo).valueBlock.value[0] = new asn1js.Integer({ value: version });
+      });
+      expect(await outcome(changed), `version ${version}`).toBe("malformed_token");
+    }
+    const enumerated = tamper(GRANTED, ({ signerInfo }) => {
+      constructed(signerInfo).valueBlock.value[0] = new asn1js.Enumerated({ value: 1 });
+    });
+    expect(await outcome(enumerated)).toBe("malformed_token");
+  });
+
+  it("an ENUMERATED in place of the SignedData version or of the serial number of the sid is malformed_token", async () => {
+    const version = tamper(GRANTED, ({ signedData }) => {
+      constructed(signedData).valueBlock.value[0] = new asn1js.Enumerated({ value: 3 });
+    });
+    expect(await outcome(version)).toBe("malformed_token");
+    const serial = tamper(GRANTED, ({ signerInfo }) => {
+      constructed(member(signerInfo, 1)).valueBlock.value[1] = new asn1js.Enumerated({ value: 5 });
+    });
+    expect(await outcome(serial)).toBe("malformed_token");
   });
 });

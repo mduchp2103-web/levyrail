@@ -217,16 +217,26 @@ export function checkSignature(answer: ParsedAnswer): SignatureCheck {
       return false;
     }
   });
-  const v2 = attributeValue(attributes, ID_SIGNING_CERTIFICATE_V2);
-  const v1 = attributeValue(attributes, ID_SIGNING_CERTIFICATE);
-  const essValue = v2 ?? v1;
-  const ess = essValue === undefined ? undefined : firstCertificateId(essValue, v2 !== undefined);
-  if (signerDer === undefined || ess === undefined || !same(ess.hash, sha(ess.digest, signerDer))) {
-    return fail("signer_cert_mismatch");
-  }
+  if (signerDer === undefined) return fail("signer_cert_mismatch");
   const certificate = pkijs.Certificate.fromBER(signerDer.slice());
-  if (ess.issuerSerial !== undefined && !issuerSerialMatches(ess.issuerSerial, certificate))
-    return fail("signer_cert_mismatch");
+  // every signingCertificate(V2) attribute that is there must be single-valued and name this certificate
+  // (a repeated or malformed one is not "absent"); at least one of the two must be there
+  const present = [ID_SIGNING_CERTIFICATE_V2, ID_SIGNING_CERTIFICATE].filter((type) =>
+    attributes.some((attribute) => attribute.type === type),
+  );
+  const names = (type: string): boolean => {
+    const value = attributeValue(attributes, type);
+    const ess =
+      value === undefined
+        ? undefined
+        : firstCertificateId(value, type === ID_SIGNING_CERTIFICATE_V2);
+    return (
+      ess !== undefined &&
+      same(ess.hash, sha(ess.digest, signerDer)) &&
+      (ess.issuerSerial === undefined || issuerSerialMatches(ess.issuerSerial, certificate))
+    );
+  };
+  if (present.length === 0 || !present.every(names)) return fail("signer_cert_mismatch");
   const signer = new X509Certificate(Buffer.from(signerDer));
   // 7.6
   if (!signatureVerifies(answer, signerInfo, signer, digest)) return fail("bad_signature");

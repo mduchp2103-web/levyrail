@@ -21,6 +21,18 @@ const DIGITAL_SIGNATURE = 0x80;
 const CONTENT_COMMITMENT = 0x40;
 const KEY_CERT_SIGN = 0x04;
 
+/** Certificate signature algorithms accepted on a link of the path: SHA-256/384/512 with RSA PKCS#1 or ECDSA. */
+const STRONG_SIGNATURES = new Set([
+  "1.2.840.113549.1.1.11", // sha256WithRSAEncryption
+  "1.2.840.113549.1.1.12", // sha384WithRSAEncryption
+  "1.2.840.113549.1.1.13", // sha512WithRSAEncryption
+  "1.2.840.10045.4.3.2", // ecdsa-with-SHA256
+  "1.2.840.10045.4.3.3", // ecdsa-with-SHA384
+  "1.2.840.10045.4.3.4", // ecdsa-with-SHA512
+]);
+const STRONG_CURVES = new Set(["prime256v1", "secp384r1", "secp521r1"]);
+const MIN_RSA_BITS = 2048;
+
 export interface Certificate {
   der: Uint8Array;
   hex: string;
@@ -71,6 +83,19 @@ function keyUsageBits(certificate: Certificate): number | undefined {
   return view[0] ?? 0;
 }
 
+/** The key is RSA of at least 2048 bits or ECDSA on P-256, P-384 or P-521. */
+function strongKey(certificate: Certificate): boolean {
+  const key = certificate.x509.publicKey;
+  const details = key.asymmetricKeyDetails;
+  if (key.asymmetricKeyType === "rsa") return (details?.modulusLength ?? 0) >= MIN_RSA_BITS;
+  return key.asymmetricKeyType === "ec" && STRONG_CURVES.has(details?.namedCurve ?? "");
+}
+
+/** The certificate's own signature is made with a strong algorithm (not SHA-1, not MD5). */
+function strongSignature(certificate: Certificate): boolean {
+  return STRONG_SIGNATURES.has(certificate.parsed.signatureAlgorithm.algorithmId);
+}
+
 function validAt(certificate: Certificate, at: Date): boolean {
   const { notBefore, notAfter } = certificate.parsed;
   return notBefore.value.getTime() <= at.getTime() && at.getTime() <= notAfter.value.getTime();
@@ -97,6 +122,7 @@ export function usableSigner(certificate: Certificate, at: Date): boolean {
   return (
     understood(certificate) &&
     validAt(certificate, at) &&
+    strongKey(certificate) &&
     (bits === undefined || (bits & (DIGITAL_SIGNATURE | CONTENT_COMMITMENT)) !== 0)
   );
 }
@@ -104,7 +130,8 @@ export function usableSigner(certificate: Certificate, at: Date): boolean {
 /**
  * Whether `leaf` chains to one of `anchors`, each certificate valid at `at`, each signature checked,
  * each issuer a CA that may sign certificates, its path length respected, no unknown critical
- * extension. The search walks the certificates the token carries with a visited set, a depth limit and a
+ * extension on the unit or an intermediate (an anchor's are the operator's to judge), every certificate
+ * below an anchor signed with SHA-256 or stronger, and keys of a usable size. The search walks the certificates the token carries with a visited set, a depth limit and a
  * step limit, so a token of crossed certificates ends. Revocation is not looked at, and the
  * anchors are authorities (an issuing CA or a root), not the signer itself.
  */
@@ -134,6 +161,8 @@ export function chainsToAnchor(
       const { ca, pathLength } = constraintsOf(candidate);
       const anchor = anchorHexes.has(candidate.hex);
       if (
+        !strongSignature(subject) ||
+        !strongKey(candidate) ||
         !ca ||
         !validAt(candidate, at) ||
         (!anchor && !understood(candidate)) ||

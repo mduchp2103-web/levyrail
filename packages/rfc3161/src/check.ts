@@ -71,7 +71,7 @@ function check(response: Uint8Array, expect: CheckTimestampExpectation): CheckTi
       return { ok: false, reason: "untrusted_tsa" };
     }
     // ADR-035 §3.4: the subject of the signer certificate, or no stamp is recorded
-    const tsa = subjectText(signer.parsed.subject);
+    const tsa = subjectText(signer.der);
     if (tsa === undefined) return { ok: false, reason: "malformed_token" };
     return { ok: true, token: answer.token, genTime: answer.genTime, tsa };
   } catch {
@@ -84,7 +84,7 @@ function check(response: Uint8Array, expect: CheckTimestampExpectation): CheckTi
  * Checks 1–8 of ADR-035 §3.3, as `check` does, answered as a promise (the interface C1 confirmed, so a
  * later check that needs I/O does not change it). Never rejects on an answer.
  */
-export function checkTimestampResponse(
+export async function checkTimestampResponse(
   response: Uint8Array,
   expect: CheckTimestampExpectation,
 ): Promise<CheckTimestampResult> {

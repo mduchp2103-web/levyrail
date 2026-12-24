@@ -127,7 +127,6 @@ function statusOf(info: asn1js.BaseBlock | undefined): bigint | undefined {
     : undefined;
 }
 
-/** The structure of a `SignedData` (RFC 5652 §5.1) down to its encapsulated TSTInfo bytes. */
 /** `SignerInfo` (RFC 5652 §5.3) down to what checks 7.1–7.6 read. */
 export interface SignerInfoParts {
   /** `IssuerAndSerialNumber` (the issuer as DER, the serial as hex), or a `SubjectKeyIdentifier`. */
@@ -165,6 +164,7 @@ function parseSignerInfo(block: asn1js.BaseBlock | undefined): SignerInfoParts |
   if (
     !(block instanceof asn1js.Sequence) ||
     !(version instanceof asn1js.Integer) ||
+    version.idBlock.tagNumber !== 2 || // an ENUMERATED is a subclass of INTEGER to asn1js
     digestAlgorithm === undefined ||
     signatureOid === undefined ||
     !(signature instanceof asn1js.OctetString) ||
@@ -180,6 +180,9 @@ function parseSignerInfo(block: asn1js.BaseBlock | undefined): SignerInfoParts |
     if (
       issuer instanceof asn1js.Sequence &&
       serial instanceof asn1js.Integer &&
+      serial.idBlock.tagNumber === 2 &&
+      version.valueBlock.valueHexView.length === 1 &&
+      version.valueBlock.valueHexView[0] === 1 && // RFC 5652 §5.3: 1 with issuerAndSerialNumber
       more.length === 0
     ) {
       const hex = Buffer.from(serial.valueBlock.valueHexView).toString("hex");
@@ -192,7 +195,9 @@ function parseSignerInfo(block: asn1js.BaseBlock | undefined): SignerInfoParts |
   } else if (
     sid instanceof asn1js.Primitive &&
     sid.idBlock.tagClass === 3 &&
-    sid.idBlock.tagNumber === 0
+    sid.idBlock.tagNumber === 0 &&
+    version.valueBlock.valueHexView.length === 1 &&
+    version.valueBlock.valueHexView[0] === 3 // 3 with a subjectKeyIdentifier
   ) {
     identifier = { kind: "keyId", keyId: new Uint8Array(sid.valueBlock.valueHexView) };
   }
@@ -235,6 +240,7 @@ function signedDataContent(inner: asn1js.BaseBlock | undefined): SignedDataParts
   const [content, ...wrapperExtra] = membersOf(wrapper);
   if (
     !(version instanceof asn1js.Integer) ||
+    version.idBlock.tagNumber !== 2 ||
     integerValue(version) !== SIGNED_DATA_VERSION ||
     !(digests instanceof asn1js.Set) ||
     !(encap instanceof asn1js.Sequence) ||
