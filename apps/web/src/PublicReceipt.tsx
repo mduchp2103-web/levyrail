@@ -3,11 +3,19 @@ import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { ReceiptSignature } from "./ReceiptSignature.js";
-import type { SignatureCheck } from "./receipt-verdict.js";
+import { RECEIPT_KEYS_PATH, type SignatureCheck } from "./receipt-verdict.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { absoluteUtc } from "./ui/Time.js";
 import { VerifiedBadge } from "./VerifiedBadge.js";
 import "./public-receipt.css";
+
+/**
+ * For strangers: the keys a receipt's signature is checked with, on this deployment's own origin,
+ * which serves the API's keys file (render.yaml), as the page's own check reads them; and the
+ * receipt standard, on the public site.
+ */
+const PUBLIC_KEYS_URL = RECEIPT_KEYS_PATH;
+const STANDARD_URL = "https://levyrail.com/receipt-standard";
 
 /**
  * `GET /public/receipts/{public_id}` (api-spec §6.6, ADR-005 §2.11): `planned`, typed by hand
@@ -140,10 +148,6 @@ function isPublicReceipt(a: unknown): a is PublicReceipt {
  * The page around a public receipt that is not shown (loading, not found, failed): one landmark
  * and one heading, which is not the receipt's own heading, since no receipt is shown.
  */
-/** The receipt keys (ADR-018 §5, `receipt-keys.ts`) and the receipt standard, for strangers. */
-const PUBLIC_KEYS_URL = "https://api.levyrail.com/.well-known/levyrail-receipt-keys.json";
-const STANDARD_URL = "https://levyrail.com/receipt-standard";
-
 export function PublicReceiptFrame({ children }: { children: ReactNode }) {
   return (
     <main>

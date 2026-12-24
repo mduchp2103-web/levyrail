@@ -50,8 +50,10 @@ describe.each(RECEIPTS)("public receipt $pub", ({ pub, body }) => {
     expect(how.textContent).toBe(
       "Anyone can check this receipt's signature with Levyrail's public keys. How to check it",
     );
+    // On this deployment's own origin, which serves the API's keys file, as the signature check
+    // reads them: staging, a preview or a local stack each link to their own keys (C7 S1).
     expect(within(how).getByRole("link", { name: "public keys" }).getAttribute("href")).toBe(
-      "https://api.levyrail.com/.well-known/levyrail-receipt-keys.json",
+      "/.well-known/levyrail-receipt-keys.json",
     );
     expect(within(how).getByRole("link", { name: "How to check it" }).getAttribute("href")).toBe(
       "https://levyrail.com/receipt-standard",
