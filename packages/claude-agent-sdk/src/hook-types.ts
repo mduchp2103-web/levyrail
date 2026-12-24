@@ -3,7 +3,8 @@
  * package needs the SDK at neither build nor run time: the hooks are plain functions that take and
  * return JSON objects. Written from `@anthropic-ai/claude-agent-sdk` 0.3.358 (`sdk.d.ts`:
  * `HookCallback`, `HookCallbackMatcher`, `SyncHookJSONOutput`, `PreToolUseHookInput`,
- * `PostToolUseHookInput`, `PostToolUseFailureHookInput`, `StopHookInput`); each value here is
+ * `PostToolUseHookInput`, `PostToolUseFailureHookInput`, `PermissionDeniedHookInput`,
+ * `StopHookInput`); each value here is
  * assignable to that version's own type. The README names the tested version.
  */
 
@@ -43,4 +44,6 @@ export type HookCallback = (
 export interface HookCallbackMatcher {
   matcher?: string;
   hooks: HookCallback[];
+  /** What a failure of these hooks does (not on `Stop`). */
+  onFailure?: "continue" | "block";
 }

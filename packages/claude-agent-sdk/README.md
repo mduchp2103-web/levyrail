@@ -16,7 +16,9 @@ const levyrail = levyrailHooks({
     mcp__notion__create_page: {
       type: "notion.create_page",
       expected: (args) => ({ parent: (args as any).parent, title: (args as any).title }),
-      objectId: (_args, result) => (result as any).id,
+      // `result` is the hook's `tool_response`: its shape is your tool's (an MCP tool's is its
+      // CallToolResult). Read the page id from it; a map that throws gives `map_error`.
+      objectId: (_args, result) => readPageId(result),
     },
   },
 });
@@ -27,8 +29,9 @@ for await (const message of query({ prompt, options: { hooks: levyrail.hooks } }
 const gate = await levyrail.finish(); // throws LevyrailGateError if the required gate did not pass
 ```
 
-`finish()` is part of the contract: call it after the messages end. A turn limit can end the run
-before the `Stop` hook runs; `finish()` runs the gate then.
+`finish()` is part of the contract: call it after the messages end. It runs the gate over every
+call of the run, so a turn limit that ends the run before `Stop`, or a write after a passed stop,
+cannot end it as done. One handle is one query: open a new one for the next.
 
 ## What each hook does
 
@@ -37,6 +40,7 @@ before the `Stop` hook runs; `finish()` runs the gate then.
 - **`PostToolUse`:** one verification; the model gets one line, such as
   `[levyrail] VERIFIED notion.create_page (verification 3f2c…).`
 - **`PostToolUseFailure`:** a tool that failed is not verified (`tool_failed`); nothing is sent.
+- **`PermissionDenied`:** a call denied after `PreToolUse` never ran; it ends as `tool_failed`.
 - **`Stop`:** the completion gate. Under `gate: "required"` (the default) a stop that does not pass
   is blocked with the gate's message, once per gate round; after `maxGateRounds` (default 2) the
   stop goes through and `finish()` throws `LevyrailGateError`. `report` never blocks; `off` has no
@@ -54,8 +58,16 @@ If you have hooks of your own, put both in the event's list: `[...levyrail.hooks
   gets past it.
 - **Tools that cannot be wrapped:** a tool your hooks never see (a hosted tool, or one run outside
   the SDK) is unmapped.
-- **Subagents:** each subagent's calls are its own run (`subagentRuns`); they are verified, but do
-  not count in the main run's gate.
-- **A denied permission:** a call your permissions deny after `PreToolUse` stays recorded with no
-  verdict, and the gate does not pass on it.
+- **Subagents:** each subagent's calls are its own run (`subagentRuns`); they are verified and the
+  model is told the verdict, but no gate runs for them and they do not count in the main gate. Gate
+  them yourself if a subagent's write must be verified (`run.gate()` on each).
+- **A denied call:** a call denied after `PreToolUse` (by your permissions, or by another
+  `PreToolUse` hook, since hooks run side by side) ends as `tool_failed`. It fails the gate, and the
+  same call again is refused as a repeat.
+- **`updatedInput`:** another hook that rewrites a tool's input is not seen; `expected` is built
+  from the input the SDK reported.
+- **A hook that fails:** with `unmapped: "block"`, a failing `PreToolUse` hook blocks the tool;
+  otherwise the SDK goes on and the call is not recorded. A long gate can outlast a hook's
+  timeout; `finish()` still runs the gate.
+- **A resumed session** is a new handle with an empty ledger.
 - **Nothing is guessed from a tool's name:** only the tools you map are verified.

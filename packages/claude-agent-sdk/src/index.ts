@@ -42,6 +42,7 @@ export interface LevyrailHooks {
     readonly PreToolUse: HookCallbackMatcher[];
     readonly PostToolUse: HookCallbackMatcher[];
     readonly PostToolUseFailure: HookCallbackMatcher[];
+    readonly PermissionDenied: HookCallbackMatcher[];
     readonly Stop: HookCallbackMatcher[];
   };
   /** The main thread's run, once its first hook fired; `null` before. */
@@ -49,8 +50,8 @@ export interface LevyrailHooks {
   /** Each subagent's own run, by `agent_id`: its calls never count in the main gate (§2.3). */
   readonly subagentRuns: ReadonlyMap<string, Run>;
   /**
-   * Call after the query's messages end. It runs the gate once more where the last stop did not
-   * pass (a turn limit can end a run before `Stop`), and throws `LevyrailGateError` when a
+   * Call after the query's messages end. It runs the gate once more over every call of the run (a
+   * turn limit can end a run before `Stop`, and writes can follow a passed stop), and throws `LevyrailGateError` when a
    * `required` gate did not pass. Under `report` it returns the result; under `off` it passes.
    */
   finish(): Promise<GateResult>;
@@ -106,6 +107,8 @@ export function levyrailHooks(
   const pre: HookCallback = (i) => {
     if (typeof i.tool_name !== "string" || typeof i.tool_use_id !== "string")
       return Promise.resolve(NOTHING);
+    // the same tool use presented again (a deferred permission, a retry): its entry stands
+    if (started.has(i.tool_use_id)) return Promise.resolve(NOTHING);
     const run = runFor(i);
     const r = run.start(i.tool_name, i.tool_input, { callId: i.tool_use_id });
     if (r === null) return Promise.resolve(NOTHING);
@@ -150,7 +153,19 @@ export function levyrailHooks(
     });
   };
 
+  /**
+   * A call denied after the pre hook (by the permission system or another hook) never ran. The core
+   * has no "never ran" state, so it ends as `tool_failed`: not confirmed, and not sent.
+   */
+  const denied: HookCallback = (i) => {
+    const s = take(i);
+    if (s !== undefined) s.run.toolFailed(s.call);
+    return Promise.resolve(NOTHING);
+  };
+
   const stop: HookCallback = async (i) => {
+    // a subagent's stop never spends a round of the main gate
+    if (typeof i.agent_id === "string" && i.agent_id !== "") return NOTHING;
     const g = await mainRun(i.session_id).gate();
     // each stop is one gate round, so a stop is never blocked twice in a round; the loop ends
     // after `maxGateRounds` blocked stops, when the core no longer asks to continue
@@ -160,20 +175,20 @@ export function levyrailHooks(
 
   return {
     hooks: {
-      PreToolUse: [{ hooks: [pre] }],
+      // under unmapped "block" a failing pre hook blocks the tool instead of letting it run
+      PreToolUse: [
+        options.unmapped === "block" ? { hooks: [pre], onFailure: "block" } : { hooks: [pre] },
+      ],
       PostToolUse: [{ hooks: [post] }],
       PostToolUseFailure: [{ hooks: [failed] }],
+      PermissionDenied: [{ hooks: [denied] }],
       Stop: [{ hooks: [stop] }],
     },
     get run() {
       return main;
     },
     subagentRuns: subagents,
-    async finish() {
-      const run = mainRun(undefined);
-      const last = run.gateResult;
-      if (last !== null && last.passed) return last;
-      return run.finish();
-    },
+    // always evaluated again: a pass at an earlier stop says nothing of the writes after it
+    finish: () => mainRun(undefined).finish(),
   };
 }

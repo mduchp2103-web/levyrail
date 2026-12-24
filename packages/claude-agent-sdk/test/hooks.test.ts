@@ -320,6 +320,90 @@ describe("a call denied after the pre hook", () => {
   });
 });
 
+// the independent review of this package: each case was red before its fix, or pins what was untested
+describe("review fixes", () => {
+  it("finish() evaluates again: a write after a passed stop that got NOT_FOUND fails the run", async () => {
+    const { p } = port([v("VERIFIED", 1), v("NOT_FOUND", 2, "page_not_found"), v("NOT_FOUND", 3)]);
+    const lr = make(p);
+    await write(lr, "A", "toolu_a");
+    expect(await stop(lr)).toEqual({});
+    await write(lr, "B", "toolu_b", "p2");
+    // a turn limit ends the run here, before another stop
+    await expect(lr.finish()).rejects.toBeInstanceOf(LevyrailGateError);
+  });
+
+  it("the same tool use presented twice keeps one entry, and is never refused as a repeat", async () => {
+    const { p, sent } = port([v("VERIFIED", 1)]);
+    const lr = make(p);
+    expect(await pre(lr, "mcp__notion__create_page", { title: "A" }, "toolu_a")).toEqual({});
+    expect(await pre(lr, "mcp__notion__create_page", { title: "A" }, "toolu_a")).toEqual({});
+    await post(lr, "mcp__notion__create_page", { title: "A" }, "toolu_a", { id: "p1" });
+    expect(lr.run?.calls).toHaveLength(1);
+    expect(sent).toHaveLength(1);
+    expect((await lr.finish()).passed).toBe(true);
+  });
+
+  it("a denied permission ends the call not confirmed, sends nothing, and a later post finds nothing", async () => {
+    const { p, sent } = port([]);
+    const lr = make(p);
+    await pre(lr, "mcp__notion__create_page", { title: "A" }, "toolu_a");
+    await call(lr.hooks.PermissionDenied[0]?.hooks[0], {
+      hook_event_name: "PermissionDenied",
+      tool_name: "mcp__notion__create_page",
+      tool_input: { title: "A" },
+      tool_use_id: "toolu_a",
+      reason: "denied",
+    });
+    expect(lr.run?.calls[0]?.outcome).toMatchObject({
+      state: "NOT_CHECKED",
+      reason: "tool_failed",
+    });
+    expect(await post(lr, "mcp__notion__create_page", { title: "A" }, "toolu_a", {})).toEqual({});
+    expect(sent).toHaveLength(0);
+    await expect(lr.finish()).rejects.toBeInstanceOf(LevyrailGateError);
+  });
+
+  it("a subagent's stop spends no round of the main gate", async () => {
+    const { p } = port([v("VERIFIED", 1)]);
+    const lr = make(p);
+    await write(lr, "A", "toolu_a");
+    expect(
+      await call(lr.hooks.Stop[0]?.hooks[0], { hook_event_name: "Stop", agent_id: "agent-7" }),
+    ).toEqual({});
+    expect(lr.run?.gateResult).toBeNull();
+  });
+
+  it("unmapped block makes the pre hook fail closed; the default lets the SDK go on", () => {
+    expect(make(port([]).p, { unmapped: "block" }).hooks.PreToolUse[0]?.onFailure).toBe("block");
+    expect(make(port([]).p).hooks.PreToolUse[0]?.onFailure).toBeUndefined();
+  });
+
+  it("a port that throws: the post hook does not throw, and the model is told it is not confirmed", async () => {
+    const p: VerificationsPort = {
+      create: () => Promise.reject(new Error("socket hang up")),
+      get: () => Promise.reject(new Error("socket hang up")),
+    };
+    const lr = make(p);
+    const out = await write(lr, "A", "toolu_a");
+    expect(context(out)).toMatch(/^\[levyrail\] NOT CONFIRMED notion\.create_page/);
+  });
+
+  it("since is the pre hook's time minus the margin, in UTC with milliseconds", async () => {
+    const { p, sent } = port([v("VERIFIED", 1)]);
+    await write(make(p), "A", "toolu_a");
+    expect(sent[0]?.body.since).toBe("2026-12-24T11:59:00.000Z");
+  });
+
+  it("neither a refusal nor the gate's message carries the arguments (a canary)", async () => {
+    const { p } = port([v("NOT_FOUND", 1, "page_not_found")]);
+    const lr = make(p);
+    await write(lr, "Canary 7781", "toolu_a");
+    const again = await pre(lr, "mcp__notion__create_page", { title: "Canary 7781" }, "toolu_b");
+    const blocked = await stop(lr);
+    expect(JSON.stringify([again, blocked])).not.toContain("Canary");
+  });
+});
+
 describe("the options", () => {
   it("refuses another source, an unknown run option and a bad per-run key at once", () => {
     const p = port([]).p;
