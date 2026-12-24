@@ -32,7 +32,7 @@ const PAGES: Readonly<Record<string, string>> = {
   "/install": "Install in two minutes",
   "/start": "Get started",
   [API_KEYS_PATH]: "API keys",
-  [GENERAL_PATH]: "Usage and kill switch",
+  [GENERAL_PATH]: "General",
   [PROFILE_PATH]: "Profile",
   [BUDGETS_PATH]: "Budget",
   // A tab's own heading, then its page (C12, 7994949024): the three Policies tabs differ.

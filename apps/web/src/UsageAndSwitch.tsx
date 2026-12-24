@@ -42,7 +42,7 @@ export function UsageAndSwitch({
 }: {
   api: Api;
   alerts?: AnomalyApi;
-  /** The page's h1. Settings › Usage and kill switch passes the same name as the menu (IA v2 Settings hub). */
+  /** The page's h1. Settings › General passes "General" (IA v2 Settings hub). */
   title?: string;
   /** Drawn first, under the h1, with this page's own usage read (one read, not two). */
   lead?: (usage: Loaded<Usage>) => ReactNode;
