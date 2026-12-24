@@ -125,7 +125,7 @@ function portOf(apiKey: string, baseUrl: string | undefined): VerificationsPort 
     verifications?: VerificationsPort;
   };
   if (client.verifications === undefined)
-    throw new TypeError("this version of @levyrail/sdk has no verifications client (ADR-032)");
+    throw new TypeError("this version of the Levyrail SDK has no verifications client (ADR-032)");
   return client.verifications;
 }
 
