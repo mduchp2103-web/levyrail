@@ -154,4 +154,9 @@ describe("home page: the maintainer's four conditions (8007459443)", () => {
       expect(Math.max(...lines.map((l) => l.length)), k).toBeLessThanOrEqual(k === "api" ? 72 : 60);
     }
   });
+
+  it("the API snippet's since is a placeholder, not a date that ages past the 7-day limit (C3)", () => {
+    expect(html).toContain("&quot;since&quot;: &quot;&lt;when your agent started, UTC&gt;&quot;");
+    expect(html).not.toMatch(/&quot;since&quot;: &quot;\d{4}-/);
+  });
 });
