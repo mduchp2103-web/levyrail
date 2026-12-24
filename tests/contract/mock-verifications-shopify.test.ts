@@ -36,10 +36,14 @@ const verify = async (
 
 describe("the mock's Shopify types (decision A)", () => {
   it("knows the Shopify types of decision A: a product and an article by key, a refund by id", async () => {
-    const product = { type: "shopify.publish_product", expected: { handle: "tee" }, since: SINCE };
+    const product = {
+      type: "shopify.publish_product",
+      expected: { shop: "s.myshopify.com", handle: "tee", title: "Tee" },
+      since: SINCE,
+    };
     const article = {
       type: "shopify.publish_article",
-      expected: { blog_id: "7", handle: "launch" },
+      expected: { shop: "s.myshopify.com", blog_id: "7", handle: "launch", title: "Launch" },
       since: SINCE,
     };
     for (const body of [product, article]) {
@@ -68,7 +72,7 @@ describe("the mock's Shopify types (decision A)", () => {
   it("reads an article by <blog_id>/<handle>: the same handle in two blogs is two objects", async () => {
     const article = (blog_id: string, handle: string) => ({
       type: "shopify.publish_article",
-      expected: { blog_id, handle },
+      expected: { shop: "s.myshopify.com", blog_id, handle, title: "News" },
       since: SINCE,
     });
     const keyless = await verify({ ...article("7", "x"), expected: { handle: "x" } });

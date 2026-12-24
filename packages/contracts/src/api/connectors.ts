@@ -77,6 +77,35 @@ export const ConnectorAccountList = z
 export type ConnectorAccountList = z.infer<typeof ConnectorAccountList>;
 
 /*
+ * ADR-037 §2: a later revoke does not end a public page, but revoking can withdraw, as well, the
+ * public links that rest on the account (off by default, the number shown first). A link rests on
+ * an account when the action is public now and its latest verification cites a passing
+ * `connector_read` read with that account (spec §6.6a).
+ */
+
+/**
+ * `DELETE /v1/connectors/accounts/{id}` query. `withdraw_public_links=true` withdraws those links in
+ * the revoke's transaction (the revoke already needs `admin`); absent or `false` withdraws none.
+ */
+export const RevokeConnectorAccountQuery = z
+  .object({ withdraw_public_links: z.enum(["true", "false"]).optional() })
+  .strict();
+export type RevokeConnectorAccountQuery = z.infer<typeof RevokeConnectorAccountQuery>;
+
+/** The revoke's answer: the account, and the number of links it withdrew (`0` without the query). */
+export const RevokedConnectorAccount = ConnectorAccount.extend({
+  /** Optional until ADR-037's withdrawal ships (`planned`); then always present. */
+  withdrawn_public_links: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+}).strict();
+export type RevokedConnectorAccount = z.infer<typeof RevokedConnectorAccount>;
+
+/** `GET /v1/connectors/accounts/{id}/public-links`: how many of the org's links rest on it now. */
+export const ConnectorAccountPublicLinks = z
+  .object({ account_id: Uuid, count: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER) })
+  .strict();
+export type ConnectorAccountPublicLinks = z.infer<typeof ConnectorAccountPublicLinks>;
+
+/*
  * WooCommerce connect (docs/connectors/woocommerce.md §5; ADR-011c §2; spec §6.6f). The store hands
  * Levyrail a read key through its application authentication endpoint: the dashboard starts the
  * flow, the store's server POSTs the key to the callback, and the person's browser comes back to the
