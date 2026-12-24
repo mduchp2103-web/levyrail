@@ -234,7 +234,7 @@ export function UsageAndSwitch({
             )}
             <p data-testid="org-switch" tabIndex={-1}>
               {org.state === "on"
-                ? `Workspace switch ON since ${org.since === null || org.since === undefined ? "an unknown time" : utcText(org.since)}: Levyrail refuses new proposals and execution tokens for this workspace.`
+                ? `Workspace switch ON since ${org.since === null ? "an unknown time" : utcText(org.since)}: Levyrail refuses new proposals and execution tokens for this workspace.`
                 : othersOn
                   ? "Workspace switch OFF, but another switch above or below still applies."
                   : "Workspace switch OFF."}
