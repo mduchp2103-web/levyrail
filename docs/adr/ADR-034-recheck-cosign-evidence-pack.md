@@ -452,29 +452,33 @@ No name, address, user id or org id is in it (ADR-018 §2).
   - `file_count`: the number of entries in `files`, withheld ones included, as `size`'s pattern;
   - no time of its own: the pack's time is in the ZIP and the README, outside the signature.
 - **The verifier** takes the pack, the trusted keys of §4.4 (never the pack's `jwks.json`), the
-  expected issuer, and the receipt it expects: its kind and id (a mismatch is `malformed`, as in
-  ADR-032 §3.6). It checks, in this order, and stops at the first failure:
-  1. the ZIP (above) and `manifest.json` (its bytes, keys, entries and order), else `malformed`;
-  2. `manifest.jws`: if there is none, the result is `unsigned`, never a pass; the files are still
-     checked against the list (step 4), but the list itself is unauthenticated. Otherwise the JWS
-     as ADR-018 §6, with the results there (`malformed` includes a JWS over 22025 characters, a
-     16 KiB payload with this header and the signature): `unknown_kid`, `invalid_signature`,
-     `wrong_issuer`, `key_revoked`;
-  3. the payload against `manifest.json`: the same `receipt_kind`, `receipt_id` and `audience`,
-     and its `files` gives `files_sha256` and `file_count`, else `manifest_mismatch`;
+  expected issuer, and the receipt it expects: its kind and id. It runs these steps in order; the
+  first failure is the result:
+  1. the ZIP (above) and `manifest.json`: present, its bytes, keys, entries, codes and paths, order
+     and audience rules, and its `receipt_kind` and `receipt_id` equal to the expected receipt (as
+     ADR-032 §3.6); any failure is `malformed`;
+  2. `manifest.jws`: when there is none, the pack is unsigned, step 3 is skipped and step 4 still
+     runs. Otherwise the JWS as ADR-018 §6, with its results there (`malformed` includes a JWS over
+     22025 characters, a 16 KiB payload with this header and the signature): `unknown_kid`,
+     `invalid_signature`, `wrong_issuer`, `key_revoked`;
+  3. the payload against `manifest.json`: the same `receipt_kind`, `receipt_id` and `audience`, and
+     its `files` gives `files_sha256` and `file_count`, else `manifest_mismatch`;
   4. each file against its entry, and no file beyond the list: a different size or hash, an entry
      not in the ZIP and not withheld, a withheld entry that is in the ZIP, or a ZIP entry not
-     listed, is `file_mismatch`;
-  5. otherwise `valid`, or `valid_key_retired` (ADR-018 §6).
+     listed, is `file_mismatch`. A verifier may refuse, as `malformed`, an entry whose size or
+     decompressed size is over the pack's 25 MiB;
+  5. otherwise `unsigned` (no `manifest.jws`: the files match an unauthenticated list, never a
+     pass), `valid` or `valid_key_retired` (ADR-018 §6).
 
-  A pass says only what §4.4 says the manifest proves. Each JWS in the pack (the receipt, each
-  confirmation) keeps its own verifier and its own result, `unsigned` pack or not.
+  The answer names the `audience` of the list it checked. A pass says only what §4.4 says the
+  manifest proves. Each JWS in the pack (the receipt, each confirmation) keeps its own verifier and
+  its own result, whatever the pack's.
 
 **It is signed by the worker,** not by a request; ADR-018a §2.5 says the API never signs.
 
 - **When:** whenever the rows the list covers change (a new signature, anchor, re-check or
-  confirmation), a job builds the list and signs it. The three lists (`private`, `private_withheld`,
-  `public`) are signed separately.
+  confirmation), a job builds the list and signs it. Each list (`private`, `private_withheld` and, for an
+  action receipt, `public`) is signed separately.
 - **What a pack serves:** the latest stored list and JWS. If the rows changed after the last
   signature, the pack carries the new list unsigned, with no `manifest.jws`, and `README.txt` says
   the signature is pending. The next job run signs it; no list is too large to sign.
@@ -629,12 +633,17 @@ audience)`.
     - a pack whose copy says `active` for a key the live set has revoked, with a signature after
       `untrusted_from`, never verifies as `valid`;
     - a key's pack and a `viewer`'s pack have no `snapshot/`.
+    - a key's or a `viewer`'s pack verifies with `audience` `private_withheld`, its `snapshot`
+      entries with `null` size and hash; a `private` signature over a withheld list is refused;
+    - shared vectors give each result of §4.2's verifier, `unsigned`, `manifest_mismatch` and
+      `file_mismatch` included, and an unsigned pack with a changed file gives `file_mismatch`.
 15. **The public pack:**
     - it has no `evidence/`, `snapshot/` or `rechecks/` and no client name;
     - a withdrawn public id is the generic `404`;
     - the public route is rate-limited.
 16. **Pending signature:** a confirmation added after the last manifest signature gives a pack with
-    no `manifest.jws` and a README that says so. The next job run signs it.
+    no `manifest.jws` and a README that says so; the verifier answers `unsigned`. The next job
+    run signs it.
 17. **Deterministic:** two packs from the same rows have identical files.
 18. **DSS** (a CI job of its own, with a pinned DSS version, once must-have 4 ships): a pack's
     `.root` and `.tst` from a test timestamp authority validate as a valid timestamp. A test
