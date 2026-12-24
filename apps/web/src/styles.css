@@ -66,6 +66,13 @@ a.go {
 .wallet-address {
   white-space: nowrap;
 }
+/* The /wallets amounts line up by their digits: end-aligned, whole and in figures of one width,
+   as on every lr-table (third first-user walk). */
+.wallets-table [data-align="end"] {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 .wallet-address::before {
   content: attr(data-short); /* the fallback for a browser without alternative text: keep it */
   content: attr(data-short) / "";
