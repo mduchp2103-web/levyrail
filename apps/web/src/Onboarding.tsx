@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { refocus } from "./focus.js";
+import { type Copy, CopyCommand } from "./CopyCommand.js";
 import { SecretKey } from "./SecretKey.js";
 import type { AccountApi, CreatedApiKey } from "./planned-account.js";
 import type { PlannedApi } from "./planned.js";
@@ -83,6 +84,7 @@ export function Onboarding({
   pollMs = 3000,
   sdkPublished,
   setup,
+  copy,
 }: {
   api: Api;
   userId: string;
@@ -92,6 +94,8 @@ export function Onboarding({
   sdkPublished?: boolean;
   /** Reads for the setup checklist; without them the page shows no checklist. */
   setup?: SetupApi;
+  /** The clipboard for the Copy buttons; tests pass their own. */
+  copy?: Copy;
 }) {
   const clockNow = useRef(now);
   clockNow.current = now;
@@ -273,6 +277,7 @@ export function Onboarding({
           >
             {script.propose}
           </pre>
+          <CopyCommand text={script.propose} label="Copy the command that proposes" copy={copy} />
         </li>
         <li>
           <h2>Approve it</h2>
@@ -308,6 +313,11 @@ export function Onboarding({
           >
             {script.execute}
           </pre>
+          <CopyCommand
+            text={script.execute}
+            label="Copy the command that executes and reports"
+            copy={copy}
+          />
         </li>
       </ol>
       <QuickstartTs
