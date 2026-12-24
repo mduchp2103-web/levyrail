@@ -45,6 +45,7 @@ function listOf(expression: string, payload: unknown): string[] {
     input: JSON.stringify(payload),
     encoding: "utf8",
   });
+  expect(r.error, "the jq binary is needed to run this test").toBeUndefined();
   expect(r.status, r.stderr).toBe(0);
   return r.stdout.split("\n").filter((l) => l !== "");
 }
