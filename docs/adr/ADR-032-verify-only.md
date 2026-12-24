@@ -455,7 +455,9 @@ points fixed for this kind, and the shared vectors
 
 - A JWS longer than 22036 characters (a 16 KiB payload with this header and the signature) is
   `malformed` with no `kid`, before the header is read.
-- After the signature, a payload byte above 0x7F is `malformed`.
+- After the signature, a payload byte above 0x7F is `malformed`. This is defence in depth: every
+  field form is ASCII already. The vector "non-ASCII digits in since" tells it apart only for a
+  verifier whose digit class is Unicode (Python's `\d`).
 - The caller names the verification it asked about (required). A receipt of another verification
   is `malformed`, checked after the payload's form and before the issuer.
 - `provider` is the contract's form `[a-z][a-z0-9_]{0,31}`; `code` and `failed` are

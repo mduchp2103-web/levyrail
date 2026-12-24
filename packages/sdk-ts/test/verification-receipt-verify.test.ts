@@ -1,6 +1,7 @@
 // verifyVerificationReceipt (ADR-032 §3.6) against the shared vectors of
 // tests/contract/fixtures/verification-receipts/ (TEST KEYS only, made by generate.py), which the
-// Python verifier (C11, in progress) is checked against too. The two kinds never cross: each entry point refuses the other's JWS.
+// Python verifier (#2156) is checked against too. The two kinds never cross: each entry point
+// refuses the other's JWS.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { verifyReceipt, verifyVerificationReceipt } from "../src/index.js";
@@ -53,7 +54,7 @@ describe("verifyVerificationReceipt (ADR-032 §3.6)", () => {
     expect(v.payload).toEqual(vectors.payload);
   });
 
-  it("requires the expected verification id (as the Python SDK does)", async () => {
+  it("requires the expected verification id (as the Python verifier of #2156 does)", async () => {
     for (const o of [undefined, null, {}, { expectedVerificationId: 1 }])
       await expect(
         verifyVerificationReceipt(
