@@ -329,11 +329,11 @@ describe("the OpenAPI operations", () => {
   const post = doc.paths["/v1/verifications"]?.post;
   const get = doc.paths["/v1/verifications/{id}"]?.get;
 
-  it("are planned, with the documented ids", () => {
+  it("are implemented, with the documented ids", () => {
     expect(post?.operationId).toBe("createVerification");
-    expect(post?.["x-levyrail-status"]).toBe("planned");
+    expect(post?.["x-levyrail-status"]).toBe("implemented");
     expect(get?.operationId).toBe("getVerification");
-    expect(get?.["x-levyrail-status"]).toBe("planned");
+    expect(get?.["x-levyrail-status"]).toBe("implemented");
   });
 
   it("answer 201, 202 and 200 with the record, and the documented errors", () => {

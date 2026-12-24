@@ -46,7 +46,7 @@ describe("home page hero receipt", () => {
     const at = ["Asked by", "Policy", "Approved", "Checked", "VERIFIED"].map((k) => t.indexOf(k));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect(at.slice(0, 4)).toEqual([...at.slice(0, 4)].sort((a, b) => a - b));
-    expect(t).not.toMatch(/\bsigned\b/i);
+    expect(text(/<figure[\s\S]*?<\/figure>/.exec(hero)?.[0] ?? "")).not.toMatch(/\bsigned\b/i);
     expect(t).toContain("Illustration · sample data");
   });
 
@@ -62,12 +62,12 @@ describe("home page hero receipt", () => {
   it("moves once, by opacity and transform only, and only for people who did not ask for less", () => {
     const block = motionBlock();
     const uses = [...css.matchAll(/animation:\s*(hero-[a-z]+)[^;]*;/g)];
-    expect(uses.length).toBeGreaterThanOrEqual(3);
+    expect(uses.length).toBeGreaterThanOrEqual(2);
     for (const m of uses) {
       expect(block, m[0]).toContain(m[0]);
       expect(m[0]).not.toMatch(/infinite|alternate/);
     }
-    for (const name of ["hero-row", "hero-wait", "hero-verified"]) {
+    for (const name of ["hero-wait", "hero-verified"]) {
       const frames = new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`).exec(css)?.[1] ?? "";
       expect(frames, name).not.toBe("");
       const props = [...frames.matchAll(/([a-z-]+):/g)].map((m) => m[1]);

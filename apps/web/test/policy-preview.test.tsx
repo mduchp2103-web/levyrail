@@ -84,11 +84,11 @@ describe("the policy preview screen", () => {
     expect(first?.textContent).toBe("AllowNeeds approval1");
     const rows = within(screen.getByRole("table", { name: "Actions" })).getAllByRole("row");
     expect(rows[1]?.textContent).toBe(
-      "2026-12-08T09:00:00.000Zhttp.requestAllowNeeds approvalask-first",
+      "8 Dec 2026, 09:00 UTChttp.requestAllowNeeds approvalask-first",
     );
     // An action the draft cannot read is shown as unreadable, never dropped.
     expect(rows[2]?.textContent).toBe(
-      "2026-12-07T09:00:00.000Zpayment.sendNeeds approvalUnreadablenone",
+      "7 Dec 2026, 09:00 UTCpayment.sendNeeds approvalUnreadablenone",
     );
   });
 
