@@ -116,7 +116,23 @@ const VERIFIABLE: Readonly<Record<string, { provider: string; object: "caller" |
   "notion.create_page": { provider: "notion", object: "caller" },
   "slack.post_message": { provider: "slack", object: "caller" },
   "shopify.update_product": { provider: "shopify", object: "key" },
+  // decision A (maintainer 8004992070; C1's declarations, #1949): a product and an article are
+  // found by key, a refund by the id the caller reports
+  "shopify.publish_product": { provider: "shopify", object: "key" },
+  "shopify.publish_article": { provider: "shopify", object: "key" },
+  "shopify.refund_order": { provider: "shopify", object: "caller" },
 };
+/**
+ * The key a type found by key is read by (spec §4.20): the payload's `handle`, and for an article
+ * `<blog_id>/<handle>`, since a handle is unique only within its blog. Null when it is missing.
+ */
+function objectKeyOf(type: string, expected: Readonly<Record<string, unknown>>): string | null {
+  const handle = expected["handle"];
+  if (typeof handle !== "string" || handle === "") return null;
+  if (type !== "shopify.publish_article") return handle;
+  const blog = expected["blog_id"];
+  return typeof blog === "string" && blog !== "" ? `${blog}/${handle}` : null;
+}
 /** The org's one connector account per provider; any other id is `404` (rule 2). */
 const MOCK_ACCOUNTS: Readonly<Record<string, string>> = {
   notion: "01900000-0000-7000-8000-0000000000b1",
@@ -1116,13 +1132,15 @@ export class MockLevyrail {
     let objectId: string;
     if (rule.object === "caller") {
       if (req.object === undefined) throw new Refusal("object_required");
+      // a Shopify refund id is REST digits; a GraphQL gid is refused, not rewritten (#1949)
+      if (req.type === "shopify.refund_order" && !/^[1-9][0-9]{0,19}$/.test(req.object.id))
+        throw new Refusal("invalid_payload", { detail: "object_id_malformed" });
       objectId = req.object.id;
     } else {
       if (req.object !== undefined) throw new Refusal("object_not_accepted");
-      const handle = req.expected["handle"];
-      if (typeof handle !== "string" || handle === "")
-        throw new Refusal("invalid_payload", { detail: "expected.handle is required" });
-      objectId = `handle:${handle}`;
+      const objectKey = objectKeyOf(req.type, req.expected);
+      if (objectKey === null) throw new Refusal("invalid_payload", { detail: "missing_field" });
+      objectId = `handle:${objectKey}`;
     }
     const now = this.now().getTime();
     const since = Date.parse(req.since);
@@ -1170,7 +1188,8 @@ export class MockLevyrail {
   private decideVerification(id: string, objectId: string, rule: "caller" | "key"): void {
     const v = this.verifications.get(id);
     if (v === undefined) return;
-    const bare = objectId.replace(/^handle:/, "");
+    // an article's key is `<blog_id>/<handle>`: the verdict prefix is the handle's
+    const bare = objectId.replace(/^handle:/, "").replace(/^[^/]*\//, "");
     const read: api.VerificationReadOutcome = bare.startsWith("missing-")
       ? { result: "unknown", code: "page_not_found" }
       : bare.startsWith("pending-")
