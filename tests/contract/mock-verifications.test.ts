@@ -183,7 +183,11 @@ describe("the refusals (§3.2)", () => {
       "expected.account that differs",
       {
         account: NOTION_ACCOUNT,
-        expected: { account: "01900000-0000-7000-8000-0000000000b9", title: "x" },
+        expected: {
+          account: "01900000-0000-7000-8000-0000000000b9",
+          title: "x",
+          parent: { page_id: "01900000-0000-7000-8000-0000000000c1" },
+        },
       },
       422,
       "account_mismatch",
