@@ -123,6 +123,15 @@ const VERIFIABLE: Readonly<Record<string, { provider: string; object: "caller" |
   "shopify.refund_order": { provider: "shopify", object: "caller" },
 };
 /**
+ * The fields the adapter's `prepare` takes for a type found by key
+ * (packages/connectors-verified/src/shopify-publish-content.ts), each required, `account` aside.
+ * Their formats (`shop`, `blog_id`, `handle`, `title`) are not checked here.
+ */
+const KEY_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  "shopify.publish_product": ["shop", "handle", "title"],
+  "shopify.publish_article": ["shop", "blog_id", "handle", "title"],
+};
+/**
  * The key a type found by key is read by (spec §4.20): the payload's `handle`, and for an article
  * `<blog_id>/<handle>`, since a handle is unique only within its blog. Null when it is missing.
  */
@@ -1124,6 +1133,15 @@ export class MockLevyrail {
     const req = parse(api.CreateVerificationRequest, body);
     const rule = VERIFIABLE[req.type];
     if (rule === undefined) throw new Refusal("type_not_verifiable");
+    // the type's own payload check comes first, as the route runs `prepare` before the account and
+    // object rules (spec §4.20): an unknown field, then a missing one (C4's nit on #2081)
+    const fields = KEY_FIELDS[req.type];
+    if (fields !== undefined) {
+      if (Object.keys(req.expected).some((k) => k !== "account" && !fields.includes(k)))
+        throw new Refusal("invalid_payload", { detail: "unknown_field" });
+      if (fields.some((k) => req.expected[k] === undefined))
+        throw new Refusal("invalid_payload", { detail: "missing_field" });
+    }
     if (req.account !== undefined && req.account !== MOCK_ACCOUNTS[rule.provider])
       throw new Refusal("not_found", HIDDEN);
     const expectedAccount = req.expected["account"];
