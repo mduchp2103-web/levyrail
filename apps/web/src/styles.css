@@ -546,6 +546,11 @@ thead th {
 tbody tr:last-child > * {
   border-bottom: 0;
 }
+/* Overview, "Waiting for you": the actions whose outcome is unknown, in the warning tone. */
+.lr-stat-review {
+  color: var(--lr-color-warning);
+  font-weight: 600;
+}
 dl {
   display: grid;
   /* minmax(0, …): a long value (a hash, an id) wraps instead of widening the page. The label
