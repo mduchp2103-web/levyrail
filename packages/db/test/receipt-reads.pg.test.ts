@@ -415,6 +415,8 @@ describePg("receipt reads (0119, real Postgres)", () => {
         );
       await tx.execute(sql`set local enable_seqscan = off`);
       await tx.execute(sql`set local enable_indexonlyscan = off`);
+      await tx.execute(sql`set local enable_bitmapscan = off`);
+      await tx.execute(sql`set local plan_cache_mode = force_custom_plan`);
       const before = new Map((await stats()).map((x) => [x.t, x]));
       const got = await receiptUnsignedReason(tx, actionId, issuer);
       const used: Record<string, { seq: number; rows: number }> = {};

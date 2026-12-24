@@ -345,7 +345,7 @@ export function AnomalyAlerts({
         <form onSubmit={(e) => void save(e)}>
           <fieldset>
             <legend>Spending fast</legend>
-            <label>
+            <label className="tap-row">
               <input
                 type="checkbox"
                 checked={form.spendEnabled}
@@ -368,7 +368,7 @@ export function AnomalyAlerts({
               />
             </label>
             {spend !== null && "reason" in spend && <p id={spendNote}>{spend.reason}</p>}
-            <label>
+            <label className="tap-row">
               <input
                 type="checkbox"
                 checked={form.spendAuto}
@@ -382,7 +382,7 @@ export function AnomalyAlerts({
           </fieldset>
           <fieldset>
             <legend>Many failures</legend>
-            <label>
+            <label className="tap-row">
               <input
                 type="checkbox"
                 checked={form.failEnabled}
@@ -405,7 +405,7 @@ export function AnomalyAlerts({
               />
             </label>
             {fail !== null && "reason" in fail && <p id={failNote}>{fail.reason}</p>}
-            <label>
+            <label className="tap-row">
               <input
                 type="checkbox"
                 checked={form.failAuto}
@@ -418,7 +418,7 @@ export function AnomalyAlerts({
           </fieldset>
           <fieldset>
             <legend>An operation cost more than its hold</legend>
-            <label>
+            <label className="tap-row">
               <input
                 type="checkbox"
                 checked={form.overageEnabled}

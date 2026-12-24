@@ -9,6 +9,7 @@ import {
 } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import type { ChatSendReport } from "./chat-send.js";
+import { VERIFY_STOP_WAIT_MS } from "./verify/verify-pass.js";
 import type { WeeklyQueueReport } from "./weekly-report.js";
 import type { KillSwitchEventsReport } from "./kill-switch-events.js";
 import type { WebhookSendReport } from "./webhook-send.js";
@@ -114,6 +115,14 @@ export interface KillSwitchEventsSettings {
   readonly stopWaitMs?: number;
 }
 
+/** The verify-only queue (ADR-032 §3.4): one pass claims and reads due verification jobs. */
+export interface VerifyLoopSettings {
+  /** `stopped()` turns true once the loop is told to stop: the pass then starts no further job. */
+  readonly run: (db: Db, stopped: () => boolean) => Promise<number>;
+  /** Replaced only in tests; default `VERIFY_STOP_WAIT_MS` of verify-pass.ts. */
+  readonly stopWaitMs?: number;
+}
+
 /** On stop, the loop waits this long for an anchor pass in flight (ADR-023 §5.3). */
 export const ANCHOR_STOP_WAIT_MS = 15_000;
 
@@ -172,6 +181,12 @@ export interface LoopSettings {
    * interval of the change). The loop does not wait for it.
    */
   readonly killSwitchEvents?: KillSwitchEventsSettings;
+  /**
+   * When set, the loop starts a verify-only pass at the top of a poll and between the jobs of a
+   * claimed batch, at most once per `pollMs` and never while one is running. The loop does not
+   * wait for it: a `sync` caller of the API gets its answer within a poll or two.
+   */
+  readonly verify?: VerifyLoopSettings;
 }
 
 /** Resolves after `ms`, or at once when `signal` aborts. */
@@ -203,7 +218,8 @@ function report(
     | "kill switch events"
     | "weekly queue"
     | "signing"
-    | "anchor",
+    | "anchor"
+    | "verify-only",
   e: unknown,
   kind?: string,
 ): void {
@@ -282,6 +298,28 @@ export async function runLoop(
         storingSwitch = undefined;
       });
   };
+  // The verify-only pass: single flight, never a gate for the jobs, started like the kill switch
+  // pass. Reads only, so a pass cut off by a stop leaves its jobs to be read again (rule 5).
+  let verifying: Promise<void> | undefined;
+  let lastVerify: number | undefined;
+  const startVerifyPass = (): void => {
+    const vo = settings.verify;
+    if (vo === undefined || verifying !== undefined || stopped()) return;
+    const at = deps.now().getTime();
+    if (lastVerify !== undefined && at - lastVerify < settings.pollMs && at >= lastVerify) return;
+    lastVerify = at;
+    verifying = vo
+      .run(deps.db, stopped)
+      .then((n) => {
+        if (n > 0) console.log(`worker verify-only: jobs=${String(n)}`);
+      })
+      .catch((e: unknown) => {
+        report("verify-only", e);
+      })
+      .finally(() => {
+        verifying = undefined;
+      });
+  };
   let lastAnchor: number | undefined;
   // The anchor pass in flight, if any: single flight, so two passes never hold anchor claims at once.
   let anchoring: Promise<void> | undefined;
@@ -304,6 +342,7 @@ export async function runLoop(
       }
     }
     startSwitchPass();
+    startVerifyPass();
     const wh = settings.webhooks;
     if (wh !== undefined && sendingHooks === undefined) {
       const at = deps.now().getTime();
@@ -501,6 +540,7 @@ export async function runLoop(
     for (const job of claimed) {
       if (stopped()) break;
       startSwitchPass();
+      startVerifyPass();
       // Not enough lease left for this job: leave it untouched; it is handed out again when the
       // lease ends (no attempt was made).
       if (!enoughLeaseLeft(deps, claimedAt, settings.leaseSeconds)) continue;
@@ -530,6 +570,7 @@ export async function runLoop(
     p === undefined ? Promise.resolve() : Promise.race([p, pause(ms, over.signal)]);
   await Promise.all([
     bounded(anchoring, settings.anchor?.stopWaitMs ?? ANCHOR_STOP_WAIT_MS),
+    bounded(verifying, settings.verify?.stopWaitMs ?? VERIFY_STOP_WAIT_MS),
     bounded(sending, settings.chat?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS),
     bounded(sendingHooks, settings.webhooks?.stopWaitMs ?? WEBHOOK_SEND_STOP_WAIT_MS),
     bounded(

@@ -40,15 +40,25 @@ function open(body: unknown) {
 describe("public receipt: each check's time for people", () => {
   it("reads '<check> at 1 Dec 2026, 00:00 UTC' and keeps the exact instant in dateTime", async () => {
     open(receipt("2026-12-01T00:00:01Z"));
-    const line = await screen.findByText("public_url at 1 Dec 2026, 00:00 UTC");
+    const line = await screen.findByText(
+      "Read the page at its public address and matched it to this post, 1 Dec 2026, 00:00 UTC",
+    );
     expect(line.tagName).toBe("TIME");
     expect(line.getAttribute("datetime")).toBe("2026-12-01T00:00:01Z");
-    expect(screen.getByText("rest_readback at 3 Dec 2026, 10:02 UTC")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Read the post back through the site's API: its status and its content, 3 Dec 2026, 10:02 UTC",
+      ),
+    ).toBeTruthy();
   });
 
   it("a time that is not a strict UTC instant shows as given", async () => {
     open(receipt("2026-12-01 00:00:01"));
-    expect(await screen.findByText("public_url at 2026-12-01 00:00:01")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Read the page at its public address and matched it to this post, 2026-12-01 00:00:01",
+      ),
+    ).toBeTruthy();
     expect(document.body.textContent).not.toContain("Invalid");
   });
 });

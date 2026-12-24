@@ -83,7 +83,7 @@ export function PolicyTemplates({
             <li key={t.id} className="template-choice">
               <button
                 type="button"
-                className="template-choice-button"
+                className="template-choice-button tap-link"
                 aria-describedby={`${id}-needs-${t.id}`}
                 onClick={() => {
                   setErrors({});

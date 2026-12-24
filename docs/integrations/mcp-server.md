@@ -1,7 +1,8 @@
 # MCP server (LEV-016): what it does and what it does not
 
 `packages/mcp-server` lets an MCP client (an agent runtime that speaks the Model Context Protocol)
-use Levyrail's public API v1 through seven tools. It is a thin layer over the TypeScript SDK
+use Levyrail's public API v1 through seven tools, and two more, `verify` and `get_verification`, once
+the API serves verifications (below). It is a thin layer over the TypeScript SDK
 (`packages/sdk-ts`): it adds no rule of its own, so the retry rule of
 [`docs/api-spec-v1.md`](../api-spec-v1.md) §1.6–§1.8 and the types of the OpenAPI projection apply
 unchanged. The contract is the spec and `apps/api/openapi.json`; where this page differs, they win.
@@ -260,6 +261,43 @@ Rules:
    action is the API's `404`.
 
 Tests: `test/undo-action.test.ts` and `sdks/python/tests/test_undo_tool.py`.
+
+## `verify` and `get_verification` (ADR-032, agent-discovery §3)
+
+For a write the agent made with **another** tool, not proposed to Levyrail: Levyrail reads the
+source and answers a verdict. The wording of each answer is fixed by
+[agent-discovery §3.1–§3.3](agent-discovery.md); this section says when the tools are there.
+
+| Tool               | Calls                                 | Input                                                                                                                                                                   | Result                                                                                        |
+| ------------------ | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `verify`           | `POST /v1/verifications` (spec §4.20) | `type`, `expected`, optional `object_id` and `account`, `since` (RFC 3339 UTC with three fraction digits), optional `idempotency_key`. Never a tier, a wait or a tenant | one fixed line (agent-discovery §3.1), then the API's JSON (on a failure, the failure's JSON) |
+| `get_verification` | `GET /v1/verifications/{id}`          | `verification_id` (a UUID)                                                                                                                                              | the same line, then the API's JSON (on a failure, the failure's JSON)                         |
+
+Rules:
+
+1. **Offered only when the API serves verifications.** At start-up (stdio), and for each HTTP
+   request that can see the tools (`initialize`, `tools/list`, a call of one of the two), the server
+   reads `GET /v1/usage`. The tools, the server's instructions and `report_result`'s sentence
+   "do not also call verify for it" are there only when that answer carries a `verifications`
+   object (ADR-032 §3.8). A failure, or no answer within 5 seconds, reads as no: the server never
+   offers a tool whose route does not answer (rule 10).
+2. **Over stdio, the answer is read once.** If `/v1/usage` was down when the process started,
+   `verify` stays off until the process restarts. Over HTTP it is read again on each such request.
+3. **The server sets the rest.** `tier: "lite"`, `wait: "sync"` and `external.source: "mcp"` are
+   set by the server; the model cannot set them, and no input names an org, a client or an agent.
+   One `Idempotency-Key` per call; an unknown outcome names it, and the line says to retry
+   `verify` with the same key, never to repeat the write (rule 5).
+4. **Only VERIFIED means done.** Every other line says "Not confirmed" (or, while the read goes on,
+   "Not confirmed yet"). A MISMATCH, NOT_FOUND, PENDING or UNVERIFIABLE line names a phrase from
+   ADR-033's closed table; a refusal, a limit or a network failure names only its code. No line
+   carries content from the write, and `expected` is never echoed.
+5. **Who may call it** (ADR-032 §3.2 as amended, spec §4.20): an agent key with `actions:write`,
+   or a person's key with `approvals:decide`; `get_verification` takes `actions:read`. A sandbox key
+   is refused (`422 sandbox_not_verifiable`). There is no scope of its own.
+
+The Python SDK has the same two tools for function calling: `definitions(verify=True)`, with
+`verify_available(client)` asking `/v1/usage` for the same `verifications` object, within the
+client's own timeouts ([function calling](function-calling.md)).
 
 ## Errors and the unknown outcome
 

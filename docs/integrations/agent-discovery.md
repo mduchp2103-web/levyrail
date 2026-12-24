@@ -83,7 +83,7 @@ not repeat the write. The signed receipt follows; read it with get_verification.
   org's id is `404`. The tool text says nothing about other orgs.
 - **`idempotency_key`** follows the existing tools: optional, else a UUID made by the server. A
   failure with an unknown outcome names that key, so a retry of the same call is a replay.
-- **The key** needs `verifications:write` (ADR-032 §3.2).
+- **The key:** an agent key, which holds `actions:write` (ADR-032 §3.2, amended).
 
 **Annotations:** `readOnlyHint: false`, `destructiveHint: false`, `openWorldHint: true`, the same
 pair as `propose_action`. `verify` writes nothing at the source, but it creates a record, counts on
