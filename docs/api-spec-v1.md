@@ -2160,12 +2160,14 @@ The **body** is at most 4 KiB, with these fields and no others:
   second of two concurrent resends.
 - `409 endpoint_inactive`: a test of a switched-off endpoint.
 
-### 4.20 Verify only (ADR-032, `planned`)
+### 4.20 Verify only (ADR-032, `implemented`)
 
 The caller acted with its own tools; Levyrail reads the source with the org's read-only connector
 account and answers a **verdict**, signed within seconds. A verification is its own record, never
 an action: it has no policy, approval, execution or cost hold (ADR-032 §3.1). The tenant (org,
-client, agent) comes from the credential (hard rule 2).
+client, agent) comes from the credential (hard rule 2). Both routes are always registered; a
+deployment without `LEVYRAIL_VERIFY_HASH_KEY` (ADR-032 §3.5) answers `POST` with
+`503 service_unavailable` and stores nothing.
 
 **`POST /v1/verifications`.** An agent key with `actions:write`, a human key (`approvals:decide`) or
 a session, the person's role being `approver` or above, read at each call (§1.3, §6.3b; CSRF as
@@ -2517,16 +2519,15 @@ key. A human key with it, or any other value, is `400 validation_failed`.
 ### 6.5 Usage, daily quota and rate-limit headers
 
 `GET /v1/usage` — session or any key with `actions:read`:
-`{ "plan": "free", "day": "2026-12-10", "actions": { "limit", "used", "remaining", "resets_at" } }`;
+`{ "plan": "free", "day": "2026-12-10", "actions": { "limit", "used", "remaining", "resets_at" }, "verifications": { … } }`;
 `plan` is an open label (`^[a-z][a-z0-9_]{0,63}$`) whose only value today is `free`.
 These are counts, not money: plain non-negative integers, with `remaining` equal to what is left of
 `limit` (never below 0) and `resets_at` the next UTC midnight after `day`. An action is counted when it is **created**, a replay or a refused
 body costs nothing, and a `DENY` decision counts. Over the limit, propose answers
 `429 quota_exceeded` with `Retry-After` (seconds to UTC midnight); nothing is written.
 
-Once `POST /v1/verifications` (§4.20) ships, the answer also has `verifications` with the same
-four fields (`planned`; absent before). A verification counts when it is created (`201` or `202`),
-whatever its verdict; a replay or a re-check Levyrail made itself does not. The free plan's daily
+The answer also has `verifications` with the same four fields (§4.20). A verification counts when
+it is created (`201` or `202`), whatever its verdict; a replay or a re-check Levyrail made itself does not. The free plan's daily
 number is 20, a configuration value (`LEVYRAIL_FREE_VERIFICATIONS_PER_DAY`, ADR-032 §9). Over it,
 `POST /v1/verifications` answers `429 quota_exceeded`; actions and verifications are counted
 apart.
