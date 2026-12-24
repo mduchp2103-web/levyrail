@@ -13,7 +13,7 @@ import {
   type INodeTypeDescription,
 } from "n8n-workflow";
 import { connect, runItem } from "./call.js";
-import { levyrailApiTest } from ".//credentialTest.js";
+import { levyrailApiTest } from "./credentialTest.js";
 
 const on = (...operation: string[]) => ({ show: { operation } });
 const KEYED = ["propose", "issueExecutionToken", "reportResult", "verify"];

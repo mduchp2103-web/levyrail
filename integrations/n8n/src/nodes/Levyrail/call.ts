@@ -46,17 +46,13 @@ const BAD_URL =
 /** The checks of `connect`, as a value: the node throws them, the credential test reports them. */
 export function checkCredentials(
   credentials: Record<string, unknown>,
-  timeoutMs?: number,
+  limits: { readonly timeoutMs?: number; readonly maxRetries?: number } = {},
 ): Checked {
   const apiKey = typeof credentials.apiKey === "string" ? credentials.apiKey : "";
   const baseUrl = typeof credentials.baseUrl === "string" ? credentials.baseUrl : "";
   if (!KEY_SHAPE.test(apiKey)) return { ok: false, message: BAD_KEY };
   try {
-    const client = createClient({
-      apiKey,
-      baseUrl,
-      ...(timeoutMs === undefined ? {} : { timeoutMs }),
-    });
+    const client = createClient({ apiKey, baseUrl, ...limits });
     return { ok: true, connection: { apiKey, client } };
   } catch {
     // the key is valid: only the address can be refused here
