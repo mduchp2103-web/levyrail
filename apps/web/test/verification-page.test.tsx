@@ -264,7 +264,9 @@ describe("/v/<id> in the app, with no build flag", () => {
   it("no flag: the page exists and asks the route", async () => {
     const asked = open(`/v/${ID_A}`, "a");
     await screen.findByRole("heading", { name: "Verification", level: 1 });
-    expect(asked).toContain(`GET /v1/verifications/${ID_A}`);
+    await waitFor(() => {
+      expect(asked).toContain(`GET /v1/verifications/${ID_A}`);
+    });
   });
 
   it.each(["a", "b"] as const)(
