@@ -174,7 +174,17 @@ PUBLIC = {
     if op.get("x-levyrail-status") != "internal"
     and op.get("x-levyrail-audience") != "dashboard"
     and op["operationId"]
-    not in ("getPublicReceipt", "getReceiptKeys", "getAnchorAddresses", "getOpenApi", "health")
+    not in (
+        "getPublicReceipt",
+        "getReceiptKeys",
+        "getAnchorAddresses",
+        "listPublicAnchors",
+        "getPublicAnchor",
+        "getPublicAnchorTimestampToken",
+        "getPublicAnchorRoot",
+        "getOpenApi",
+        "health",
+    )
 }
 
 
