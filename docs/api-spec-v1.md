@@ -2169,7 +2169,9 @@ client, agent) comes from the credential (hard rule 2).
 **`POST /v1/verifications`.** An agent key with `actions:write`, a human key (`approvals:decide`) or
 a session, the person's role being `approver` or above, read at each call (§1.3, §6.3b; CSRF as
 every session write).
-`Idempotency-Key` is required (§1.6). The body (`CreateVerificationRequest`, closed):
+`Idempotency-Key` is required (§1.6). On this route, once unquoted, it is printable ASCII from `!`
+to `~`: a space is `400 validation_failed` (the problem's path `header.Idempotency-Key`), before
+the body is read or anything is stored. The body (`CreateVerificationRequest`, closed):
 
 | Field      | Required | Meaning                                                                                                                                                                                                                               |
 | ---------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2184,6 +2186,15 @@ every session write).
 
 A sandbox key is `422 sandbox_not_verifiable`.
 
+**A type found by key** is read by a key its adapter takes from `expected`: for
+`shopify.publish_product` the `handle`; for `shopify.publish_article` `<blog_id>/<handle>`, since a
+handle is unique only within its blog. `expected` is checked as the type's payload first, so a
+missing `handle` or `blog_id` is `422 invalid_payload` (detail `missing_field`). The key finds the
+object; it is not the duplicate key, which is the `object_id` the read records (ADR-032 §3.4), so
+the same handle in two blogs is two objects. `shopify.refund_order` is not found by key: the caller
+reports the refund's id, Shopify's REST digits with no leading zero; any other spelling, a GraphQL
+`gid://…` among them, is `422 invalid_payload` (detail `object_id_malformed`), never rewritten.
+
 **Answers.** `201` (the read ended: `state: "done"` with its verdict), `202` (`state: "reading"`,
 no verdict yet) and `200` (a replay of the same key and body). A replay answers the record's
 **current** state, as `GET` does, so a replay after a `202` gives the verdict once there is one;
@@ -2192,9 +2203,12 @@ this is the one exception to §1.6's "same body". `400 idempotency_key_missing` 
 `account`); `409 idempotency_key_mismatch`; the `422` codes above; `429 rate_limited` or
 `quota_exceeded` (§6.5).
 
-**`GET /v1/verifications/{id}`.** `actions:read`, which every key holds, under the rules of
-`GET /v1/actions/{id}` (§1.4):
-an agent key sees its own agent's verifications, a person the org's; anything else is `404`.
+**`GET /v1/verifications/{id}`.** `actions:read`, which every key minted today holds (§6.4), under
+the rules of `GET /v1/actions/{id}` (§1.4):
+an agent key sees its own agent's verifications, a person the org's; anything else is `404`. A key
+with `actions:write` and without `actions:read` can create a verification but cannot read it:
+`GET` is `403 forbidden_scope`. It learns the verdict of a `202` by sending the same `POST` again
+(same key, same body), which answers the record's current state.
 
 **The record** (`VerificationV1`): `verification_id`, `state` (`reading`, then `done` once),
 `type`, `provider`, `account`, `object_id`, `since`, `since_by: "caller"`, `tier`, `verdict` and

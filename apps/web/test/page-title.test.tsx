@@ -67,7 +67,7 @@ const PAGES: [string, string, string?][] = [
   ["/settings/approval-channels/email", "Confirm an address for alerts"],
   ["/reports", "Monthly report"],
   ["/wallets", "Wallet limits"],
-  ["/settings/approval-channels", "Notifications"],
+  ["/settings/approval-channels", "Approval channels"],
   ["/actions/00000000-0000-4000-8000-000000000a01", "Action"],
   ["/actions/00000000-0000-4000-8000-000000000a01/receipt", "Receipt"],
   ["/no-such-page", "Page not found"],
