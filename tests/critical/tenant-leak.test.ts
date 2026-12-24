@@ -29,7 +29,7 @@ import {
 } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { json, missingId, useApiFixture } from "./api-fixture.js";
+import { json, missingId, personFor, useApiFixture } from "./api-fixture.js";
 import {
   delegatedWorld,
   proposeDelegated,
@@ -493,7 +493,13 @@ describePg("tenant leak — delegated routes (LEV-012, ADR-007 §5.2, §5.10, §
 
   /** A client org beside A under the same parent agency, with its own agent and person. */
   const siblingOfA = async (f: Fixture) =>
-    tenant(f.pg.admin, "A2", 2, await createOrg(f.pg.admin, "Client A2", "seller", f.parentOrg));
+    tenant(
+      f.pg.admin,
+      "A2",
+      2,
+      await createOrg(f.pg.admin, "Client A2", "seller", f.parentOrg),
+      await personFor(f.pg, "a2"),
+    );
   const parentAgent = async (f: Fixture) => {
     const r = await f.pg.adminPool.query<{ id: string }>(
       "select id from action_agents where org_id = $1",
