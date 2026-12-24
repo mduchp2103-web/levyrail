@@ -14,7 +14,14 @@ import type { WeeklyQueueReport } from "./weekly-report.js";
 import type { KillSwitchEventsReport } from "./kill-switch-events.js";
 import type { WebhookSendReport } from "./webhook-send.js";
 import { errorFrames, errorLabel } from "./error-label.js";
-import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
+import {
+  type WorkerDeps,
+  assertJobBudget,
+  enoughLeaseLeft,
+  kindsFor,
+  runJob,
+  runVerificationSignPass,
+} from "./run.js";
 
 /** The longest the loop waits for one heartbeat write before going on to its jobs. */
 export const HEARTBEAT_WAIT_MS = 2_000;
@@ -558,7 +565,24 @@ export async function runLoop(
         report("job", e, job.kind);
       }
     }
-    if (claimed.length === 0) await wait(settings.pollMs, signal);
+    // ADR-032 §3.6: verification signing, only while the signing gate is on.
+    let signed = 0;
+    if (!stopped()) {
+      try {
+        signed = await runVerificationSignPass(
+          deps,
+          settings.leaseSeconds,
+          settings.batch,
+          (e) => {
+            report("signing", e);
+          },
+          stopped,
+        );
+      } catch (e) {
+        report("signing", e);
+      }
+    }
+    if (claimed.length === 0 && signed === 0) await wait(settings.pollMs, signal);
   }
   // An anchor pass in flight may be between recording an attempt and sending it; the chat pass
   // and the webhook pass have claimed rows (recorded as `unknown`, hard rule 5) and may be between

@@ -1,0 +1,259 @@
+import { createHash, createPublicKey, sign as edSign, verify as edVerify } from "node:crypto";
+import {
+  type Db,
+  ReceiptSignRefused,
+  ReceiptSignerDbError,
+  type VerificationSignClaim,
+  type VerificationSignJob,
+  endVerificationSignJob,
+  listReceiptSigningKeys,
+  listVerificationSignatures,
+  recordVerificationSignature,
+  releaseVerificationSignJob,
+  verificationSignInput,
+  withOrg,
+} from "@levyrail/db";
+import { canonicalBytes, canonicalize } from "@levyrail/sdk";
+import { MAX_PAYLOAD_BYTES, SIGNING_OFF_DEFER_MS, type SigningDeps } from "./receipt-sign-job.js";
+import type { SigningKey } from "./receipt-signing.js";
+
+/**
+ * The verification signing job (ADR-032 §3.6): read `verification_sign_input`, add `iss`,
+ * canonicalize with the SDK's one canonicalizer, sign the JWS signing input with Ed25519, check the
+ * JWS against the published key before anything is stored, then `record_verification_signature`
+ * and act on its refusal class, as the action receipt signer does (receipt-sign-job.ts, ADR-018a
+ * §2.4, §2.5). Same key, `kid`, issuer and gate. Only the `kid`, the verification id and reason
+ * codes are logged: never the key, the payload or the claim token.
+ */
+
+/** Tests only. */
+export interface VerificationSignHooks {
+  /** Replaces the builder's read (a payload the self-check must refuse). */
+  readonly input?: (db: Db, claim: VerificationSignClaim) => Promise<Record<string, unknown>>;
+}
+
+/** The schema of a verification's payload (§3.6). */
+export const VERIFICATION_RECEIPT_SCHEMA = "levyrail.verification_receipt.v1";
+/** Exactly the keys of §3.6. */
+export const VERIFICATION_RECEIPT_KEYS: readonly string[] = [
+  "iss",
+  "schema",
+  "verification_id",
+  "type",
+  "provider",
+  "object_sha256",
+  "since",
+  "since_by",
+  "expected_sha256",
+  "verdict",
+  "code",
+  "checks",
+  "matched_by",
+  "failed",
+  "external_sha256",
+  "duplicate_of",
+  "rechecks_of",
+  "tier",
+].sort();
+
+/** While signing is off a job waits this long, as an action's (never cancelled). */
+const RETRY_SECONDS = SIGNING_OFF_DEFER_MS / 1000;
+
+export type VerificationSignOutcome =
+  | "signed"
+  | "released"
+  | "ended_already_signed"
+  | "ended_org_erased"
+  | "ended_content_changed"
+  | "ended_too_large"
+  | "self_check_failed"
+  | "reconciled_signed"
+  | "unknown_left";
+
+const HEADER = (kid: string) =>
+  canonicalize({ alg: "EdDSA", kid, typ: "levyrail-verification+jws" });
+const b64u = (b: Uint8Array) => Buffer.from(b).toString("base64url");
+const edSigner = (key: SigningKey, input: Uint8Array) =>
+  new Uint8Array(edSign(null, input, key.privateKey));
+const sameBytes = (a: Uint8Array, b: Uint8Array) =>
+  a.length === b.length && a.every((v, i) => v === b[i]);
+const hasNumber = (v: unknown): boolean =>
+  typeof v === "number" ||
+  typeof v === "bigint" ||
+  (typeof v === "object" && v !== null && Object.values(v).some(hasNumber));
+
+/**
+ * The JWS as a verifier of verifications would take it, with the published public key: the exact
+ * header, the Ed25519 signature, the schema, the verification id, exactly the 18 keys, no number.
+ * Returns a reason code, or null when it passes.
+ */
+function selfCheck(
+  jws: string,
+  kid: string,
+  publicKey: Uint8Array,
+  verificationId: string,
+): string | null {
+  const parts = jws.split(".");
+  if (parts.length !== 3) return "jws_malformed";
+  const [h, p, s] = parts as [string, string, string];
+  if (Buffer.from(h, "base64url").toString("latin1") !== HEADER(kid)) return "header";
+  const pub = createPublicKey({
+    key: { kty: "OKP", crv: "Ed25519", x: b64u(publicKey) },
+    format: "jwk",
+  });
+  const ok = edVerify(
+    null,
+    new TextEncoder().encode(`${h}.${p}`),
+    pub,
+    Buffer.from(s, "base64url"),
+  );
+  if (!ok) return "signature";
+  let payload: unknown;
+  try {
+    payload = JSON.parse(Buffer.from(p, "base64url").toString("utf8"));
+  } catch {
+    return "payload_json";
+  }
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return "payload";
+  const doc = payload as Record<string, unknown>;
+  if (doc.schema !== VERIFICATION_RECEIPT_SCHEMA) return "schema";
+  if (doc.verification_id !== verificationId) return "verification_id";
+  if (canonicalize(Object.keys(doc).sort()) !== canonicalize(VERIFICATION_RECEIPT_KEYS))
+    return "key_set";
+  if (hasNumber(doc)) return "number";
+  return null;
+}
+
+export async function runVerificationSign(
+  db: Db,
+  signing: SigningDeps,
+  job: VerificationSignJob,
+  now: () => Date,
+  hooks: VerificationSignHooks = {},
+): Promise<VerificationSignOutcome> {
+  const claim = { jobId: job.jobId, claimToken: job.claimToken };
+  const key = signing.gate.key;
+  const release = async (): Promise<VerificationSignOutcome> => {
+    await releaseVerificationSignJob(db, claim, RETRY_SECONDS);
+    return "released";
+  };
+  const end = async (o: VerificationSignOutcome): Promise<VerificationSignOutcome> => {
+    await endVerificationSignJob(db, claim);
+    return o;
+  };
+  // Signing off or no key: the job waits; it is never ended for that.
+  if (!signing.gate.on || key === null) return release();
+
+  // 1. What to sign.
+  let input: Record<string, unknown>;
+  try {
+    input = await (hooks.input ?? verificationSignInput)(db, claim);
+  } catch (err) {
+    if (err instanceof ReceiptSignRefused && err.refusal === "receipt_org_erased")
+      return end("ended_org_erased");
+    throw err;
+  }
+
+  // 2. The bytes and the signature, checked with the published key before anything is stored.
+  const payload = canonicalBytes({ ...input, iss: key.issuer });
+  if (payload.length > MAX_PAYLOAD_BYTES) {
+    signing.log(
+      `verification_held_for_review verification=${job.verificationId} reason=payload_too_large`,
+    );
+    return end("ended_too_large");
+  }
+  const signingInput = `${b64u(new TextEncoder().encode(HEADER(key.kid)))}.${b64u(payload)}`;
+  const signature = (signing.sign ?? edSigner)(key, new TextEncoder().encode(signingInput));
+  const published = (await listReceiptSigningKeys(db, key.issuer)).find((r) => r.kid === key.kid);
+  if (published === undefined) {
+    signing.gate.turnOff(now(), "key_not_found");
+    return release();
+  }
+  // TODO(#issue): switch to verifyVerificationReceipt from @levyrail/sdk once on main; until then
+  // this local check takes its place (header, signature, schema, id, exact key set, no number).
+  const failed = selfCheck(
+    `${signingInput}.${b64u(signature)}`,
+    key.kid,
+    published.publicKey,
+    job.verificationId,
+  );
+  if (failed !== null) {
+    // Never sent to the database. Signing stops; the job waits for a fixed signer.
+    signing.log(
+      `verification_self_check_failed verification=${job.verificationId} kid=${key.kid} reason=${failed}`,
+    );
+    signing.gate.turnOff(now(), "self_verify_failed");
+    await release();
+    return "self_check_failed";
+  }
+  const digest = new Uint8Array(createHash("sha256").update(payload).digest());
+  const record = () =>
+    recordVerificationSignature(db, claim, {
+      payload,
+      payloadSha256: digest,
+      kid: key.kid,
+      signature,
+    });
+
+  // 3. Store it; act on the refusal class; an unknown outcome is reconciled by a read (rule 5).
+  //
+  // At most two record calls, as runReceiptSign. The action signer asks the `jobs` table whether
+  // its claim is still live; no tenant role (and so not levyrail_worker) can read
+  // verification_sign_jobs. Instead the claim is probed with verification_sign_input, which changes
+  // nothing and raises 55P03 unless the claim is live: since the writer marks the job done in the
+  // same statement that stores the row, a live claim after a read that found no row means the first
+  // call did not commit (its FOR UPDATE also waits for a commit still in flight), so a second call
+  // cannot sign twice. 55P03 means gone (another holder, an ended lease, or a late commit): the job
+  // is left, never called again. A 55P03 on the second call is read back once more, never called.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await record();
+      await signing.afterRecord?.();
+      return "signed";
+    } catch (err) {
+      if (err instanceof ReceiptSignRefused) {
+        switch (err.refusal) {
+          case "receipt_already_signed":
+            return end("ended_already_signed");
+          case "receipt_org_erased":
+            return end("ended_org_erased");
+          case "receipt_content_changed":
+            signing.log(
+              `verification_content_changed verification=${job.verificationId} kid=${key.kid}`,
+            );
+            return end("ended_content_changed");
+          case "receipt_key_unusable":
+            signing.gate.turnOff(now(), "key_unusable");
+            return release();
+          case "receipt_drift":
+            // 0160 never raises it; were it to, nothing was stored: leave the claim to lapse.
+            throw err;
+        }
+      }
+      const gone = err instanceof ReceiptSignerDbError && err.code === "55P03";
+      // The database answered: nothing was stored; the claim lapses and the job runs again.
+      if (err instanceof ReceiptSignerDbError && err.code !== undefined && !gone) throw err;
+      if (attempt > 0 && !gone) throw err;
+      // Unknown outcome: read what is stored before anything else.
+      const rows = await withOrg(db, job.orgId, (tx) =>
+        listVerificationSignatures(tx, job.verificationId),
+      );
+      if (rows.some((r) => r.kid === key.kid && sameBytes(r.payload, payload)))
+        return "reconciled_signed";
+      let live: boolean;
+      try {
+        await verificationSignInput(db, claim);
+        live = true;
+      } catch (probe) {
+        if (probe instanceof ReceiptSignRefused && probe.refusal === "receipt_org_erased")
+          return end("ended_org_erased");
+        if (!(probe instanceof ReceiptSignerDbError && probe.code === "55P03")) throw probe;
+        live = false;
+      }
+      // Not stored and no longer ours: another claim holds it, or its lease ended. Leave it.
+      if (!live) return "unknown_left";
+      // Not stored and still ours: calling once more cannot sign twice.
+      if (attempt > 0) throw err;
+    }
+  }
+}
