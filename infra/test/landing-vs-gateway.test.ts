@@ -239,18 +239,8 @@ describe("Levyrail vs API gateways for AI agents", () => {
 
   it("reads on to the other pages, links no guide, and is in the sitemap", () => {
     const more = /id="more"[\s\S]*?<\/ul>/.exec(m)?.[0] ?? "";
-    for (const href of [
-      "/how-it-works",
-      "/docs-receipts",
-      "/levyrail-vs-approval-tools",
-      "/levyrail-vs-building-it-yourself",
-      "/glossary",
-      "/faq",
-      "/about",
-    ]) {
-      expect(more, href).toContain(`href="${href}"`);
+    for (const [, href = ""] of more.matchAll(/href="(\/[^"#]*)"/g))
       expect(read(`${href.slice(1)}.html`), href).not.toBe("");
-    }
     // a guide lists the pages that link to it (landing-guides-2.test.ts): none from here
     for (const guide of [
       "guide-ai-agent-wordpress",

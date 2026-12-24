@@ -1,5 +1,6 @@
 /**
- * The seven tools of docs/integrations/mcp-server.md over the SDK. The server adds no rule of its
+ * The seven tools of docs/integrations/mcp-server.md over the SDK, and `verify` and
+ * `get_verification` once the API serves verifications (`ServerOptions.verify`). The server adds no rule of its
  * own: each result is the API's reply as JSON text, untouched (amounts stay strings of micro-units,
  * pending figures stay as the API states them), and the SDK's retry rule applies (spec §1.8). No
  * tool takes a tenant, a key or a token: the scope is the key's alone, and every input refuses extra
@@ -12,12 +13,48 @@ import {
   LevyrailNetworkError,
   type LevyrailClient,
   type ListActionsQuery,
+  verificationPhrase,
 } from "@levyrail/sdk";
 import { toolInput } from "./tool-inputs.js";
 
 export interface ServerOptions {
   /** The key the client sends: taken out of every text the server gives back. */
   readonly apiKey: string;
+  /**
+   * Offer `verify` and `get_verification` (ADR-032). Off by default: the entry points turn it on
+   * only when `verificationsOffered` finds the API serving verifications, so the server never
+   * offers a tool whose route does not answer yet (rule 10; coordinator decision 8006248922), or
+   * when `LEVYRAIL_MCP_VERIFY=on` says the route answers already.
+   */
+  readonly verify?: boolean;
+}
+
+/**
+ * Whether the API serves verifications: `GET /v1/usage` carries the `verifications` counter
+ * (ADR-032 §3.8), which ships with the routes. Any failure reads as no, the safe side: the two
+ * tools are then not offered.
+ */
+export async function verificationsOffered(
+  client: LevyrailClient,
+  timeoutMs = 5_000,
+): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // a slow API never holds the start-up: past the limit the answer is no
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(null);
+    }, timeoutMs);
+  });
+  try {
+    const usage: unknown = await Promise.race([client.usage.get(), late]);
+    if (typeof usage !== "object" || usage === null) return false;
+    const v = (usage as { verifications?: unknown }).verifications;
+    return typeof v === "object" && v !== null;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The filters of `GET /v1/actions` (spec §4.8); stated with the inputs in `@levyrail/sdk`. */
@@ -31,6 +68,60 @@ const actionInput = toolInput("get_action");
 const listInput = toolInput("list_actions");
 const reportInput = toolInput("report_result");
 const undoInput = toolInput("undo_action");
+const verifyInput = toolInput("verify");
+const getVerificationInput = toolInput("get_verification");
+
+/** The sentence `report_result` gains when `verify` is offered (agent-discovery §3.3). */
+export const REPORT_NOT_VERIFY =
+  " Levyrail checks a reported write itself; do not also call verify for it.";
+
+/** The MCP initialize answer's instructions (agent-discovery §3.3). */
+export const INSTRUCTIONS =
+  "After a write you made with another tool and did not propose to Levyrail, call verify before " +
+  "you report it as done.";
+
+const TYPE = /^[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}$/;
+const VID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const CODE = /^[a-z][a-z0-9_]{0,63}$/;
+const safe = (re: RegExp, v: unknown): string | null =>
+  typeof v === "string" && re.test(v) ? v : null;
+
+/**
+ * The fixed line of agent-discovery §3.1 for an answer of `POST` or `GET /v1/verifications`. It
+ * names only the type, the verdict, the id and a phrase from ADR-033 §2.5's closed table, never
+ * content. Every line but VERIFIED says "not confirmed" and never invites the write again (rule 5).
+ */
+export function verificationLine(reply: unknown, askedType: string): string {
+  const r = isRecord(reply) ? reply : {};
+  const type = safe(TYPE, r.type) ?? askedType;
+  const id = safe(VID, r.verification_id);
+  const verdict = r.verdict;
+  if (r.state === "reading" && id !== null)
+    return `[levyrail] Still reading ${type} (verification ${id}). Not confirmed yet: call get_verification ${id} later. Do not repeat the write.`;
+  if (verdict === "VERIFIED" && id !== null)
+    return `[levyrail] VERIFIED ${type} (verification ${id}). The signed receipt follows: get_verification ${id}.`;
+  const code = safe(CODE, r.code);
+  const failed = safe(CODE, r.failed);
+  if (verdict === "MISMATCH")
+    return `[levyrail] MISMATCH ${type}: ${verificationPhrase(failed ?? code)}. Not confirmed. Correct it with an update, or report it as not done.`;
+  if (verdict === "NOT_FOUND" || verdict === "PENDING" || verdict === "UNVERIFIABLE")
+    return `[levyrail] ${verdict} ${type}: ${verificationPhrase(code)}. Not confirmed. Do not repeat the write; report it as not confirmed.`;
+  return `[levyrail] No verdict for ${type}. Not confirmed. Do not repeat the write; report it as not confirmed.`;
+}
+
+/** The line of a failed verify (agent-discovery §3.1): a refusal, a limit or an unknown outcome. */
+function verifyFailureLine(e: unknown, key: string): string {
+  if (e instanceof LevyrailNetworkError || (e instanceof LevyrailError && e.outcomeUnknown))
+    return `[levyrail] Could not reach Levyrail (idempotency key ${key}). Not confirmed. Retry verify with the same idempotency key; do not repeat the write.`;
+  if (e instanceof LevyrailError) {
+    const code = safe(CODE, e.code) ?? "error";
+    if (e.status === 403) return `[levyrail] This key may not verify: ${code}. Not confirmed.`;
+    if (e.status === 422) return `[levyrail] Levyrail cannot verify this: ${code}. Not confirmed.`;
+    if (e.status === 429) return "[levyrail] Verification limit reached. Not confirmed.";
+    return `[levyrail] Levyrail cannot verify this: ${String(e.status)} ${code}. Not confirmed.`;
+  }
+  return "[levyrail] Levyrail cannot verify this: no answer. Not confirmed.";
+}
 
 const DECISION_NOTE: Readonly<Record<string, string>> = {
   ALLOW: "ALLOW: policy allows this action. Nothing has been executed.",
@@ -48,6 +139,12 @@ const REPORT_UNKNOWN_OUTCOME =
 
 const NO_DECISION =
   "The reply is not the expected shape: no decision known: treat as not allowed. Nothing has been executed.";
+
+/** JSON text of an answer; `JSON.stringify(undefined)` is undefined at run time. */
+function asJson(v: unknown): string {
+  const t = JSON.stringify(v) as string | undefined;
+  return t ?? "null";
+}
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -170,7 +267,10 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
     };
   }
 
-  const server = new McpServer({ name: "levyrail", version: "0.1.0" });
+  const server = new McpServer(
+    { name: "levyrail", version: "0.1.0" },
+    options.verify === true ? { instructions: INSTRUCTIONS } : {},
+  );
   server.registerTool(
     "propose_action",
     {
@@ -268,7 +368,8 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
         "tell your user. Read `late` in the result: true means the permission had expired and a " +
         "person must settle the outcome. This tool never makes a result verified: Levyrail checks it " +
         "separately, and a custom action stays self-reported. The first report stands: to repeat a " +
-        "call whose outcome was unknown, send the same input; never change outcome or cost.",
+        "call whose outcome was unknown, send the same input; never change outcome or cost." +
+        (options.verify === true ? REPORT_NOT_VERIFY : ""),
       inputSchema: reportInput,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -356,5 +457,72 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
       );
     },
   );
+  // `verify` and `get_verification`: offered only with `options.verify` (see `ServerOptions`)
+  if (options.verify === true) {
+    server.registerTool(
+      "verify",
+      {
+        description:
+          "Ask Levyrail to check at the source that a write you made with another tool really " +
+          "happened. Call it after a tool created, changed, published, sent or paid for something " +
+          "Levyrail can read (a Notion page, a Slack message, a Shopify product, a refund), and " +
+          "before you tell the user it is done. Do not call it for a write you proposed to Levyrail " +
+          "with propose_action and reported with report_result: Levyrail checks those already.\n" +
+          "Give `since`: the time just before you made the write. Use the time your host gives you; " +
+          "if you have none, use the time shown in your write tool's result, minus one minute.\n" +
+          "The answer is a verdict. Only VERIFIED means it is done. MISMATCH, NOT_FOUND, PENDING, " +
+          'UNVERIFIABLE, "still reading" or an error all mean it is not confirmed: tell the user so, ' +
+          "and do not repeat the write. The signed receipt follows; read it with get_verification.",
+        inputSchema: verifyInput,
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      },
+      async ({ type, expected, object_id, since, account, idempotency_key }) => {
+        // one key per call, made here so an unknown outcome can name it
+        const key = idempotency_key ?? crypto.randomUUID();
+        // tier, wait and the source are the server's, never the model's (agent-discovery §3.1)
+        const body = {
+          type,
+          expected,
+          since,
+          tier: "lite" as const,
+          wait: "sync" as const,
+          external: { source: "mcp" as const },
+          ...(object_id === undefined ? {} : { object: { id: object_id } }),
+          ...(account === undefined ? {} : { account }),
+        };
+        try {
+          const reply = await client.verify(body, { idempotencyKey: key });
+          return {
+            content: [text(verificationLine(reply, type)), text(asJson(reply))],
+          };
+        } catch (e) {
+          return {
+            isError: true,
+            content: [text(verifyFailureLine(e, key)), text(JSON.stringify(failure(e, key)))],
+          };
+        }
+      },
+    );
+    server.registerTool(
+      "get_verification",
+      {
+        description:
+          "Read a verification by its id (GET /v1/verifications/{id}): its verdict, and its signed " +
+          "receipt once signed. Only VERIFIED means the write is done.",
+        inputSchema: getVerificationInput,
+        annotations: { readOnlyHint: true, openWorldHint: true },
+      },
+      async ({ verification_id }) => {
+        try {
+          const reply = await client.getVerification(verification_id);
+          return {
+            content: [text(verificationLine(reply, "the write")), text(asJson(reply))],
+          };
+        } catch (e) {
+          return { isError: true, content: [text(JSON.stringify(failure(e, null)))] };
+        }
+      },
+    );
+  }
   return server;
 }

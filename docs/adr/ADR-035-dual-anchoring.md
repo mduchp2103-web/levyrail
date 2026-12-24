@@ -107,7 +107,11 @@ a closed reason and no token is stored:
 4. `TSTInfo.nonce` equals the request's: else `nonce_mismatch`.
 5. `TSTInfo.policy` equals `LEVYRAIL_TSA_POLICY_OID` when that is set: else `policy_mismatch`.
 6. `genTime` is within 10 minutes of the worker's clock at receipt, and not before the batch's
-   `built_at`: else `time_out_of_range`.
+   `built_at`: else `time_out_of_range`. The rule is decided by the value, not by how the token
+   wrote it: a `genTime` whose sub-second part is zero (`gen_time = date_trunc('second', gen_time)`)
+   is compared with `built_at` truncated to the whole second, so a batch stamped in the second it was
+   built passes; any other `genTime` is compared exactly. The module and the SQL of §3.4 use this one
+   definition (levyrail #2029, #2038).
 7. **What is signed** (C13 B2). Each with its own reason, never left to one library call's
    defaults:
    1. the `SignerInfo` has signed attributes: else `no_signed_attributes`;
@@ -203,7 +207,8 @@ through the receipt function and `public_anchor_periods` (§6.1).
   - `settle_anchor_timestamp(job, claim, attempt, outcome, reason, token, gen_time, tsa)`: checks
     in SQL what it can without parsing CMS: the outcome and reason are of the closed sets; a
     `stamped` row has a token of at most 16 KiB and its `token_sha256` is computed here;
-    `gen_time` is not before the batch's `built_at`. It writes the state event and, for
+    `gen_time` is not before the batch's `built_at`, by the rule of §3.3 6
+    (`date_trunc('second', built_at)` when `gen_time = date_trunc('second', gen_time)`, exact otherwise). It writes the state event and, for
     `unknown` or `rejected` under 5 attempts, the next job, in the same transaction (rule 3);
   - `record_anchor_timestamp_manual(batch, person)`: starts a new series of 5 after `failed`, with
     its event. Its `EXECUTE` goes to `levyrail_ops` only (0046), never to `levyrail_app` or
@@ -262,6 +267,11 @@ through the receipt function and `public_anchor_periods` (§6.1).
 filename="<period>.tst"`.
 - **`GET /public/anchors/{period}.root`**: the 32 raw bytes, so a person can give DSS the same two
   files as in a pack.
+- **Details fixed by the contract (PR 1, 24/12):** the list answers `{ "periods": [...] }`, the days
+  strictly before `before` (all days when it is absent), newest first, `limit` 25 when absent as
+  every list (spec §1.9); a malformed or unknown parameter is `400 validation_failed`. The `.root`
+  file is served as the `.tst` one (`application/octet-stream`, `Content-Disposition: attachment;
+filename="<period>.root"`), and both send `X-Content-Type-Options: nosniff`.
 - The API reads these through one `SECURITY DEFINER` function, `public_anchor_periods(before,
 limit)`, granted to `levyrail_app`, because `receipt_anchor_events` has no app grant (ADR-023
   §6). `levyrail_worker` inherits it through `levyrail_app` (0107), which is harmless: its output
@@ -331,6 +341,8 @@ limit)`, granted to `levyrail_app`, because `receipt_anchor_events` has no app g
 
 - **DB (C1, real PostgreSQL):** an attempt is recorded before the call and its number is returned;
   a second `stamped` row for a batch is refused; a settled row cannot be changed; `gen_time` before
+  the second of `built_at` is refused, and one whose sub-second part is zero in the same second passes
+  (including a token written `…:00.000Z`), while one with a non-zero sub-second part before
   `built_at` is refused; a token over 16 KiB is refused; the 6th attempt of a series is refused and
   the 5th failure writes `failed` with no next job; the manual series starts again; state, event
   and next job commit together; `levyrail_app` has no `SELECT` on `receipt_anchor_timestamps` and reads it only through the two
@@ -377,10 +389,21 @@ limit)`, granted to `levyrail_app`, because `receipt_anchor_events` has no app g
 
 - **The anchor does not wait for the timestamp** (7989291432 point 1). By the 28/12 deploy: the
   Base anchor as it is (ADR-023, Solana off), PR 1, and PR 5's suffix rule. PR 4 goes live only
-  after PR 5's suffix rule is on main (§5). PRs 2, 3, 6 to 8 follow, by 12/1; the timestamp runs in
-  production once the maintainer's account exists (early January).
-- **Go-live:** the timestamp runs on staging against the authority's test service first; production
-  only with the maintainer's account and a week of staging stamps without a `rejected`.
+  after PR 5's suffix rule is on main (§5). PRs 2, 3, 6 to 8 follow as early as possible, at the
+  latest by 29/12 (levyrail-ops #4 8012025827, 8012171009); the timestamp runs in production once
+  the maintainer's account exists.
+- **Go-live, without staging** (there is one live environment; the same shape as ADR-023a §7 item 4):
+  1. **Before production:** tokens from the chosen authority's free test service are recorded as
+     fixed test vectors. They are public test data with no secret. PR 3's checks of §3.3 must accept
+     them, and, with one byte changed, refuse them with the right reason. So a real token of that
+     authority has passed §3.3 before the account exists.
+  2. **The first production stamp is the test.** Within the hour of its `stamped`, C13 checks the
+     token: its imprint against the day's root, its chain to `LEVYRAIL_TSA_TRUST`, `gen_time`, and
+     the EU DSS validator. A refused or broken token can only end `rejected` or `failed` (§3.3), and
+     the page then says so (§6.2), so a wrong stamp is never shown as valid.
+  3. **Go or no-go** on a stamp for each day since the start (8012025827). Until the go, the public
+     text says "Next: an EU time stamp (eIDAS)"; with a no-go it stays so, and
+     `LEVYRAIL_TSA_URL` is unset on the worker until the cause is fixed.
 
 ## 11. Maintainer decisions (7989291432 point 1)
 

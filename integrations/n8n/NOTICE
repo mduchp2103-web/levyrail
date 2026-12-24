@@ -1,0 +1,18 @@
+Levyrail n8n node
+Copyright 2026 Levyrail contributors
+
+This package is licensed under the MIT License (see LICENSE). It is part of the Levyrail
+repository; see LICENSING.md at the repository root for which parts of that repository are open
+source and which are not. Only this package is MIT: the rest of the repository keeps its own
+licence.
+
+The files in dist/ contain a copy of the Levyrail TypeScript SDK (@levyrail/sdk, the directory
+packages/sdk-ts of the repository), which is licensed under the Apache License, Version 2.0. Its
+licence text is in LICENSE-APACHE-2.0, and its own notice follows:
+
+    Levyrail
+    Copyright 2026 Đỗ Minh Đức, trading as Levyrail
+
+    This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+    It is part of the Levyrail repository; see LICENSING.md at the repository root
+    for which parts of that repository are open source and which are not.

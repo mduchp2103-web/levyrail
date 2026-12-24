@@ -831,3 +831,39 @@ describe("checkAnchorOnChain: the calls it makes and the checks they pin", () =>
     expect(() => evmAnchorData({ ...ENTRY, tree_size: 2 ** 32 })).toThrow(RangeError);
   });
 });
+
+// ADR-035 §5: the record may be followed by exactly one ERC-8021 suffix that ends the data. The
+// cases are shared with the Python SDK (tests/contract/vectors/anchor-suffix.json).
+const suffixVectors = JSON.parse(
+  readFileSync(
+    new URL("../../../tests/contract/vectors/anchor-suffix.json", import.meta.url),
+    "utf8",
+  ),
+) as { cases: { name: string; tail: string; result: string }[] };
+
+describe("checkAnchorOnChain on Base, what may follow the record (ADR-035 §5)", () => {
+  it("has the shared cases, accepted and refused", () => {
+    const results = new Set(suffixVectors.cases.map((c) => c.result));
+    expect(results).toEqual(new Set(["anchored", "wrong_data"]));
+  });
+
+  it.each(suffixVectors.cases.map((c) => [c.name, c.tail, c.result] as const))(
+    "%s → %s",
+    async (_name, tail, want) => {
+      const input = `${evmAnchorData(ENTRY)}${tail}`;
+      expect(
+        (await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(base({ tx: { input } })))).result,
+      ).toBe(want);
+    },
+  );
+
+  it("never accepts a suffix in place of the record, or a record that differs", async () => {
+    const valid = suffixVectors.cases.find((c) => c.name === "one suffix with the app code");
+    if (valid === undefined) throw new Error("the shared vector is missing");
+    const otherRoot = `${evmAnchorData(ENTRY).slice(0, -2)}00${valid.tail}`;
+    for (const input of [`0x${valid.tail}`, otherRoot])
+      expect(
+        (await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(base({ tx: { input } })))).result,
+      ).toBe("wrong_data");
+  });
+});

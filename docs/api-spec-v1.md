@@ -84,9 +84,9 @@ A key holds a set of scopes; a route needs one. Missing scope → `403 forbidden
 | `receipts:read`    | read a receipt                                                  | `implemented` |
 | `approvals:decide` | approve or reject; cancel (human keys); propose an undo (§4.1b) | `implemented` |
 
-Delegated mode reuses these scopes (§4). Verify only (§4.20) adds `verifications:write` for agent
-and human keys (`planned`, ADR-032 §3.2): it joins this table with the migration that lets the
-database hold it and the key rules that grant it (ADR-032 §7 steps 2 and 3). Two more arrive with migration 0036 (`0036_person_only_scopes`, ADR-008 §6) and
+Delegated mode reuses these scopes (§4). Verify only (§4.20) adds no scope (ADR-032 §3.2,
+amended): an agent key calls it with `actions:write`, a human key with `approvals:decide` and a
+role of `approver` or above. Two more arrive with migration 0036 (`0036_person_only_scopes`, ADR-008 §6) and
 need a **human** key, like `approvals:decide`: `policies:write` and `kill_switch:write`. The
 tax-era scopes (`quotes:*`,
 `connectors:write`, `events:write`, `settings:write`) are not part of v1 and leave with the
@@ -280,91 +280,95 @@ a breaking change, and a client treats a value it does not know as "unknown" and
 
 Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§0).
 
-| Method and path                                   | Kind    | Scope                 | Status        | Owner · source                       |
-| ------------------------------------------------- | ------- | --------------------- | ------------- | ------------------------------------ |
-| `GET /health`                                     | none    | –                     | `implemented` | C2                                   |
-| `GET /v1/actions/{id}`                            | any     | `actions:read`        | `implemented` | C1 · lev-002 §2.3                    |
-| `GET /v1/actions/{id}/receipt`                    | any     | `receipts:read`       | `implemented` | C1 · lev-002 §2.4, §4                |
-| `POST /v1/actions/{id}/cancel`                    | any     | see §3.3              | `implemented` | C1 · lev-002 §2.5                    |
-| `POST /v1/actions/{id}/undo`                      | any     | see §4.1b             | `implemented` | C3 · ADR-020 §3.5 (§4.1b)            |
-| `POST /v1/verifications`                          | any     | `verifications:write` | `planned`     | C2 route, C3 spec · ADR-032 (§4.20)  |
-| `GET /v1/verifications/{id}`                      | any     | see §4.20             | `planned`     | C2 route, C3 spec · ADR-032 (§4.20)  |
-| `POST /v1/approvals/{action_id}/decision`         | human   | `approvals:decide`    | `implemented` | C1 · lev-002 §2.6                    |
-| `POST /v1/workflows`                              | agent   | `workflows:write`     | `internal`    | C1 · lev-002 §2.1 (managed demo)     |
-| `POST /v1/actions` (managed `cms.publish_post`)   | agent   | `actions:write`       | `internal`    | C1 · lev-002 §2.2 (managed demo)     |
-| `POST /v1/actions` (delegated, generic)           | agent   | `actions:write`       | `implemented` | C1 · ADR-006, ADR-007 (§4.1)         |
-| `GET /v1/actions`                                 | any     | `actions:read`        | `implemented` | C1 · LEV-005 §3.2 (§4.8)             |
-| `POST /v1/actions/{id}/execution-token`           | agent   | `actions:write`       | `implemented` | C1 · ADR-007 §2.3 (§4.2)             |
-| `POST /v1/actions/{id}/result`                    | agent   | `actions:write`       | `implemented` | C1 · ADR-007 §2.5 (§4.3)             |
-| `POST /v1/actions/{id}/resolution`                | human   | `approvals:decide`    | `implemented` | C1 · ADR-007 §2.4 (§4.7)             |
-| `GET /v1/budget`                                  | any     | `actions:read`        | `implemented` | C3 · ADR-007 §2.7 (§4.4)             |
-| `GET /v1/policy`                                  | any     | `actions:read`        | `implemented` | C1 · ADR-008 (§4.5)                  |
-| `POST /v1/policy/versions`                        | human   | `policies:write`      | `implemented` | C1 · ADR-008 §2.1 (§4.5)             |
-| `PUT /v1/policy`                                  | human   | `policies:write`      | `implemented` | C1 · ADR-026 §2.5 (§4.5b)            |
-| `GET /v1/kill-switch`                             | any     | `actions:read`        | `implemented` | C1 · ADR-008 §2.5 (§4.6)             |
-| `POST /v1/kill-switch`                            | human   | `kill_switch:write`   | `implemented` | C1 · ADR-008 §2.5 (§4.6)             |
-| `GET /v1/anomaly/alerts`                          | human   | `actions:read`        | `implemented` | C1 · LEV-019 §4 (§4.6a)              |
-| `GET /v1/anomaly/settings`                        | human   | `actions:read`        | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
-| `PUT /v1/anomaly/settings`                        | human   | `kill_switch:write`   | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
-| `POST /v1/policy/preview`                         | session | –                     | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
-| `GET /v1/report`                                  | session | –                     | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
-| `GET /v1/onboarding`                              | session | –                     | `implemented` | C3 contract, C1 db (§4.17)           |
-| `GET /v1/report/export`                           | session | CSRF                  | `implemented` | C2 · ADR-027 §2.7 (§4.12b)           |
-| `GET /v1/webhooks/endpoints`                      | session | CSRF                  | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
-| `POST /v1/webhooks/endpoints`                     | session | CSRF                  | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
-| `POST /v1/webhooks/endpoints/{id}/state`          | session | CSRF                  | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
-| `POST /v1/webhooks/endpoints/{id}/test`           | session | CSRF                  | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
-| `GET /v1/webhooks/deliveries`                     | session | –                     | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
-| `POST /v1/webhooks/deliveries/{event_id}/resend`  | session | CSRF                  | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
-| `GET /v1/report/branding`                         | session | –                     | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
-| `PUT /v1/report/branding`                         | session | CSRF                  | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
-| `GET /v1/wallets/limits`                          | session | –                     | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
-| `PUT /v1/wallets/limits`                          | session | –                     | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
-| `POST /v1/chat/links`                             | session | –                     | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
-| `GET /v1/chat/identities`                         | session | –                     | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
-| `POST /v1/chat/identities/{id}/confirm`           | session | –                     | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
-| `DELETE /v1/chat/identities/{id}`                 | session | –                     | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
-| `POST /v1/chat/slack/install`                     | session | –                     | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
-| `GET /v1/chat/slack/install/callback`             | none    | –                     | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
-| `GET /v1/chat/slack/installation`                 | session | –                     | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
-| `DELETE /v1/chat/slack/installation`              | session | –                     | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
-| `GET /v1/notifications/settings`                  | session | –                     | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
-| `PUT /v1/notifications/settings`                  | session | –                     | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
-| `POST /v1/notifications/email-checks`             | session | –                     | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
-| `POST /v1/notifications/email-checks/confirm`     | session | –                     | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
-| `GET /v1/usage`                                   | any     | `actions:read`        | `implemented` | C2 · ADR-005 §2.10 (§6.5)            |
-| `POST /v1/auth/magic-link`                        | none    | –                     | `implemented` | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
-| `POST /v1/auth/magic-link/verify`                 | none    | –                     | `implemented` | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
-| `GET /v1/auth/providers`                          | none    | –                     | `implemented` | C1 · ADR-011 §2.6 (§6.2a, dashboard) |
-| `POST /v1/auth/oauth/{provider}/start`            | none    | –                     | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
-| `GET /v1/auth/oauth/{provider}/callback`          | none    | –                     | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
-| `GET /v1/session`                                 | session | –                     | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
-| `DELETE /v1/session`                              | session | –                     | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
-| `GET /v1/clients`                                 | session | –                     | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
-| `POST /v1/clients`                                | session | –                     | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
-| `POST /v1/session/client`                         | session | –                     | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
-| `GET /v1/members`                                 | session | –                     | `planned`     | C3 contract, C2 routes (§6.3b)       |
-| `PUT /v1/members/{user_id}/role`                  | session | –                     | `planned`     | C3 contract, C2 routes (§6.3b)       |
-| `GET /v1/agents/verified-rate`                    | session | –                     | `implemented` | C3 contract · ADR-016 (§4.18)        |
-| `GET /v1/api-keys`                                | session | –                     | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
-| `POST /v1/api-keys`                               | session | –                     | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
-| `POST /v1/api-keys/{id}/revoke`                   | session | –                     | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
-| `GET /v1/connectors/accounts`                     | session | –                     | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
-| `POST /v1/connectors/accounts`                    | session | –                     | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
-| `DELETE /v1/connectors/accounts/{id}`             | session | –                     | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
-| `POST /v1/connectors/oauth/{provider}/start`      | session | –                     | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
-| `GET /v1/connectors/oauth/{provider}/callback`    | none    | –                     | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
-| `POST /v1/connectors/woocommerce/start`           | session | –                     | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
-| `POST /v1/connectors/woocommerce/callback`        | none    | –                     | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
-| `GET /v1/connectors/woocommerce/return`           | none    | –                     | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
-| `POST /v1/connectors/mailchimp/connect`           | session | –                     | `planned`     | C2 · D-m1 (§6.6g, dashboard)         |
-| `POST /v1/actions/{id}/publication`               | session | –                     | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
-| `GET /public/receipts/{public_id}`                | none    | –                     | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
-| `GET /public/metrics`                             | none    | –                     | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)   |
-| `POST /public/plan-reservations`                  | none    | –                     | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)   |
-| `GET /.well-known/levyrail-receipt-keys.json`     | none    | –                     | `implemented` | C2 · ADR-018 §5 (§6.6d)              |
-| `GET /.well-known/levyrail-anchor-addresses.json` | none    | –                     | `implemented` | C2 · ADR-023 §5.4 (§6.6e)            |
-| `GET /openapi.json`                               | none    | –                     | `implemented` | C2 · agent discovery §4.2 (§6.6h)    |
+| Method and path                                   | Kind    | Scope                                               | Status        | Owner · source                       |
+| ------------------------------------------------- | ------- | --------------------------------------------------- | ------------- | ------------------------------------ |
+| `GET /health`                                     | none    | –                                                   | `implemented` | C2                                   |
+| `GET /v1/actions/{id}`                            | any     | `actions:read`                                      | `implemented` | C1 · lev-002 §2.3                    |
+| `GET /v1/actions/{id}/receipt`                    | any     | `receipts:read`                                     | `implemented` | C1 · lev-002 §2.4, §4                |
+| `POST /v1/actions/{id}/cancel`                    | any     | see §3.3                                            | `implemented` | C1 · lev-002 §2.5                    |
+| `POST /v1/actions/{id}/undo`                      | any     | see §4.1b                                           | `implemented` | C3 · ADR-020 §3.5 (§4.1b)            |
+| `POST /v1/verifications`                          | any     | `actions:write` (agent), `approvals:decide` (human) | `implemented` | C2 route, C3 spec · ADR-032 (§4.20)  |
+| `GET /v1/verifications/{id}`                      | any     | see §4.20                                           | `implemented` | C2 route, C3 spec · ADR-032 (§4.20)  |
+| `POST /v1/approvals/{action_id}/decision`         | human   | `approvals:decide`                                  | `implemented` | C1 · lev-002 §2.6                    |
+| `POST /v1/workflows`                              | agent   | `workflows:write`                                   | `internal`    | C1 · lev-002 §2.1 (managed demo)     |
+| `POST /v1/actions` (managed `cms.publish_post`)   | agent   | `actions:write`                                     | `internal`    | C1 · lev-002 §2.2 (managed demo)     |
+| `POST /v1/actions` (delegated, generic)           | agent   | `actions:write`                                     | `implemented` | C1 · ADR-006, ADR-007 (§4.1)         |
+| `GET /v1/actions`                                 | any     | `actions:read`                                      | `implemented` | C1 · LEV-005 §3.2 (§4.8)             |
+| `POST /v1/actions/{id}/execution-token`           | agent   | `actions:write`                                     | `implemented` | C1 · ADR-007 §2.3 (§4.2)             |
+| `POST /v1/actions/{id}/result`                    | agent   | `actions:write`                                     | `implemented` | C1 · ADR-007 §2.5 (§4.3)             |
+| `POST /v1/actions/{id}/resolution`                | human   | `approvals:decide`                                  | `implemented` | C1 · ADR-007 §2.4 (§4.7)             |
+| `GET /v1/budget`                                  | any     | `actions:read`                                      | `implemented` | C3 · ADR-007 §2.7 (§4.4)             |
+| `GET /v1/policy`                                  | any     | `actions:read`                                      | `implemented` | C1 · ADR-008 (§4.5)                  |
+| `POST /v1/policy/versions`                        | human   | `policies:write`                                    | `implemented` | C1 · ADR-008 §2.1 (§4.5)             |
+| `PUT /v1/policy`                                  | human   | `policies:write`                                    | `implemented` | C1 · ADR-026 §2.5 (§4.5b)            |
+| `GET /v1/kill-switch`                             | any     | `actions:read`                                      | `implemented` | C1 · ADR-008 §2.5 (§4.6)             |
+| `POST /v1/kill-switch`                            | human   | `kill_switch:write`                                 | `implemented` | C1 · ADR-008 §2.5 (§4.6)             |
+| `GET /v1/anomaly/alerts`                          | human   | `actions:read`                                      | `implemented` | C1 · LEV-019 §4 (§4.6a)              |
+| `GET /v1/anomaly/settings`                        | human   | `actions:read`                                      | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
+| `PUT /v1/anomaly/settings`                        | human   | `kill_switch:write`                                 | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
+| `POST /v1/policy/preview`                         | session | –                                                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
+| `GET /v1/report`                                  | session | –                                                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
+| `GET /v1/onboarding`                              | session | –                                                   | `implemented` | C3 contract, C1 db (§4.17)           |
+| `GET /v1/report/export`                           | session | CSRF                                                | `implemented` | C2 · ADR-027 §2.7 (§4.12b)           |
+| `GET /v1/webhooks/endpoints`                      | session | CSRF                                                | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
+| `POST /v1/webhooks/endpoints`                     | session | CSRF                                                | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
+| `POST /v1/webhooks/endpoints/{id}/state`          | session | CSRF                                                | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
+| `POST /v1/webhooks/endpoints/{id}/test`           | session | CSRF                                                | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
+| `GET /v1/webhooks/deliveries`                     | session | –                                                   | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
+| `POST /v1/webhooks/deliveries/{event_id}/resend`  | session | CSRF                                                | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
+| `GET /v1/report/branding`                         | session | –                                                   | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
+| `PUT /v1/report/branding`                         | session | CSRF                                                | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
+| `GET /v1/wallets/limits`                          | session | –                                                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
+| `PUT /v1/wallets/limits`                          | session | –                                                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
+| `POST /v1/chat/links`                             | session | –                                                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
+| `GET /v1/chat/identities`                         | session | –                                                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
+| `POST /v1/chat/identities/{id}/confirm`           | session | –                                                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
+| `DELETE /v1/chat/identities/{id}`                 | session | –                                                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
+| `POST /v1/chat/slack/install`                     | session | –                                                   | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
+| `GET /v1/chat/slack/install/callback`             | none    | –                                                   | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
+| `GET /v1/chat/slack/installation`                 | session | –                                                   | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
+| `DELETE /v1/chat/slack/installation`              | session | –                                                   | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
+| `GET /v1/notifications/settings`                  | session | –                                                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
+| `PUT /v1/notifications/settings`                  | session | –                                                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
+| `POST /v1/notifications/email-checks`             | session | –                                                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
+| `POST /v1/notifications/email-checks/confirm`     | session | –                                                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
+| `GET /v1/usage`                                   | any     | `actions:read`                                      | `implemented` | C2 · ADR-005 §2.10 (§6.5)            |
+| `POST /v1/auth/magic-link`                        | none    | –                                                   | `implemented` | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
+| `POST /v1/auth/magic-link/verify`                 | none    | –                                                   | `implemented` | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
+| `GET /v1/auth/providers`                          | none    | –                                                   | `implemented` | C1 · ADR-011 §2.6 (§6.2a, dashboard) |
+| `POST /v1/auth/oauth/{provider}/start`            | none    | –                                                   | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
+| `GET /v1/auth/oauth/{provider}/callback`          | none    | –                                                   | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
+| `GET /v1/session`                                 | session | –                                                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
+| `DELETE /v1/session`                              | session | –                                                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
+| `GET /v1/clients`                                 | session | –                                                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `POST /v1/clients`                                | session | –                                                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `POST /v1/session/client`                         | session | –                                                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `GET /v1/members`                                 | session | –                                                   | `planned`     | C3 contract, C2 routes (§6.3b)       |
+| `PUT /v1/members/{user_id}/role`                  | session | –                                                   | `planned`     | C3 contract, C2 routes (§6.3b)       |
+| `GET /v1/agents/verified-rate`                    | session | –                                                   | `implemented` | C3 contract · ADR-016 (§4.18)        |
+| `GET /v1/api-keys`                                | session | –                                                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
+| `POST /v1/api-keys`                               | session | –                                                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
+| `POST /v1/api-keys/{id}/revoke`                   | session | –                                                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
+| `GET /v1/connectors/accounts`                     | session | –                                                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
+| `POST /v1/connectors/accounts`                    | session | –                                                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
+| `DELETE /v1/connectors/accounts/{id}`             | session | –                                                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
+| `POST /v1/connectors/oauth/{provider}/start`      | session | –                                                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
+| `GET /v1/connectors/oauth/{provider}/callback`    | none    | –                                                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
+| `POST /v1/connectors/woocommerce/start`           | session | –                                                   | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
+| `POST /v1/connectors/woocommerce/callback`        | none    | –                                                   | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
+| `GET /v1/connectors/woocommerce/return`           | none    | –                                                   | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
+| `POST /v1/connectors/mailchimp/connect`           | session | –                                                   | `planned`     | C2 · D-m1 (§6.6g, dashboard)         |
+| `POST /v1/actions/{id}/publication`               | session | –                                                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
+| `GET /public/receipts/{public_id}`                | none    | –                                                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
+| `GET /public/metrics`                             | none    | –                                                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)   |
+| `POST /public/plan-reservations`                  | none    | –                                                   | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)   |
+| `GET /.well-known/levyrail-receipt-keys.json`     | none    | –                                                   | `implemented` | C2 · ADR-018 §5 (§6.6d)              |
+| `GET /.well-known/levyrail-anchor-addresses.json` | none    | –                                                   | `implemented` | C2 · ADR-023 §5.4 (§6.6e)            |
+| `GET /public/anchors`                             | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)            |
+| `GET /public/anchors/{period}`                    | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)            |
+| `GET /public/anchors/{period}.tst`                | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)            |
+| `GET /public/anchors/{period}.root`               | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)            |
+| `GET /openapi.json`                               | none    | –                                                   | `implemented` | C2 · agent discovery §4.2 (§6.6h)    |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
 the credential store (LEV-007), billing (LEV-011) and everything tax-related.
@@ -560,13 +564,13 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     `downloaded`, the times and the counts of errors and warnings are Google's, `item_not_found`
     is a sitemap Google does not list and `malformed` a count that is not a whole number; the
     receipt contract also already carries the values of the F1c types
-    (docs/debut/f1c-notion-shopify-content-spec.md), which `POST /v1/actions` does **not** accept
-    yet: the check `title` (the created page, product or article does not have the approved title)
+    (docs/debut/f1c-notion-shopify-content-spec.md), which `POST /v1/actions` accepts
+    (`apps/api/src/routes/delegated.ts`, `DEFAULT_REGISTRY`): the check `title` (the created page, product or article does not have the approved title)
     is added to the `failed` list, and the errors `reported_missing` (the agent reported no id of
     the page it created) and `scope_missing` (the account's read-only key lacks the scope the type
     needs, F1c §5) are added to the closed list; ADR-029 adds the provider `discord` and the error
     `credential_can_write`, a read that was not made because the verifier bot holds a write
-    permission in the channel, which `POST /v1/actions` does **not** accept yet either; the
+    permission in the channel (`discord.post_message` is accepted the same way); the
     provider `bluesky` is added the same way (docs/connectors/bluesky.md), with no new error or
     `failed` value; ADR-030 adds the provider `teams` and the check `author` (the sender is not the
     one the approval named); the provider `mailchimp` is added for `mailchimp.create_campaign`
@@ -1379,7 +1383,9 @@ month that is not `YYYY-MM` is `400 validation_failed`.
   eligibility of `GET /public/receipts/{public_id}` itself, otherwise `null`. It is read in the same
   snapshot, so a row never carries an id the public read would answer with `404` at that moment.
   Every person who may read the report, `viewer` included, reads it; publishing stays `admin`. The
-  report never publishes. `GET /v1/report/export` (§4.12b) does not carry it.
+  report never publishes. `GET /v1/report/export` (§4.12b) does not carry it. Until the route reads it the contract
+  has the key as optional (absent, never `null` in its place); it becomes required on every row in
+  the PR that ships the read, as ADR-031 §4 says.
 
 The branding of the report (name, logo, accent, footer) is not part of this route: it is its own
 session route, with CSRF (§4.12a).
@@ -2160,8 +2166,9 @@ account and answers a **verdict**, signed within seconds. A verification is its 
 an action: it has no policy, approval, execution or cost hold (ADR-032 §3.1). The tenant (org,
 client, agent) comes from the credential (hard rule 2).
 
-**`POST /v1/verifications`.** An agent key or a human key with `verifications:write` (§1.3), or a
-session of a person whose role is `approver` or above (§6.3b; CSRF as every session write).
+**`POST /v1/verifications`.** An agent key with `actions:write`, a human key (`approvals:decide`) or
+a session, the person's role being `approver` or above, read at each call (§1.3, §6.3b; CSRF as
+every session write).
 `Idempotency-Key` is required (§1.6). The body (`CreateVerificationRequest`, closed):
 
 | Field      | Required | Meaning                                                                                                                                                                                                                               |
@@ -2177,6 +2184,15 @@ session of a person whose role is `approver` or above (§6.3b; CSRF as every ses
 
 A sandbox key is `422 sandbox_not_verifiable`.
 
+**A type found by key** is read by a key its adapter takes from `expected`: for
+`shopify.publish_product` the `handle`; for `shopify.publish_article` `<blog_id>/<handle>`, since a
+handle is unique only within its blog. `expected` is checked as the type's payload first, so a
+missing `handle` or `blog_id` is `422 invalid_payload` (detail `missing_field`). The key finds the
+object; it is not the duplicate key, which is the `object_id` the read records (ADR-032 §3.4), so
+the same handle in two blogs is two objects. `shopify.refund_order` is not found by key: the caller
+reports the refund's id, Shopify's REST digits with no leading zero; any other spelling, a GraphQL
+`gid://…` among them, is `422 invalid_payload` (detail `object_id_malformed`), never rewritten.
+
 **Answers.** `201` (the read ended: `state: "done"` with its verdict), `202` (`state: "reading"`,
 no verdict yet) and `200` (a replay of the same key and body). A replay answers the record's
 **current** state, as `GET` does, so a replay after a `202` gives the verdict once there is one;
@@ -2185,8 +2201,8 @@ this is the one exception to §1.6's "same body". `400 idempotency_key_missing` 
 `account`); `409 idempotency_key_mismatch`; the `422` codes above; `429 rate_limited` or
 `quota_exceeded` (§6.5).
 
-**`GET /v1/verifications/{id}`.** `actions:read` or `verifications:write` (so a key that verifies can
-read its own `202`), under the rules of `GET /v1/actions/{id}` (§1.4):
+**`GET /v1/verifications/{id}`.** `actions:read`, which every key holds, under the rules of
+`GET /v1/actions/{id}` (§1.4):
 an agent key sees its own agent's verifications, a person the org's; anything else is `404`.
 
 **The record** (`VerificationV1`): `verification_id`, `state` (`reading`, then `done` once),
@@ -2508,6 +2524,12 @@ number is 20, a configuration value (`LEVYRAIL_FREE_VERIFICATIONS_PER_DAY`, ADR-
 `POST /v1/verifications` answers `429 quota_exceeded`; actions and verifications are counted
 apart.
 
+For a session or a person's key, the answer also has `api_keys: { "limit", "live" }` (ADR-032
+§3.8, `planned`; absent before, and always absent for an agent key): `limit` is
+`LEVYRAIL_FREE_MAX_KEYS` and `live` the org's keys that count toward it, unrevoked and not expired
+(§6.4), live OAuth grants included (ADR-011a §2.6): the same count the `409` check uses. Plain non-negative integers; `live` may exceed `limit` after the limit is lowered, and then
+`POST /v1/api-keys` answers `409 key_limit_reached` until enough keys are revoked.
+
 Every limited route answers `429 rate_limited` with `Retry-After` (seconds) and, on every limited
 route, `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds) for the narrowest
 bucket that applied. The order is per IP, authentication, account lock, per key or session, scope,
@@ -2536,8 +2558,10 @@ The answer is the state that stands, so a second call changes nothing:
 Eligible (ADR-005 §2.11, read again at every public read): execution `SUCCEEDED`, verification
 `VERIFIED` with `evidence_level` `verified`, not a sandbox action, the org's content not erased;
 every check the latest verification cites passed; every cited check that has an address class has
-`public` (`dev_allowed` is never public), and at least one has one, so an action verified only by
-reads with no address (`rest_readback`, `connector_read`) is not eligible; a `cms_post` also needs a
+`public` (`dev_allowed` is never public), and at least one has one, **or** (ADR-037 §2,
+`planned`) at least one passing `connector_read` whose reading account is the action's org's and
+was live at the time of the read (a later revoke or reconnect does not end the page); an action
+verified only by `rest_readback` is not eligible; a `cms_post` also needs a
 passing `rest_readback` and a passing `public_url` (docs/lev-002/api-spec.md §4.3). `planned`
 (§4.14a): a `chain_payment` row has the address class `public`, and an action on a test network is
 not eligible. Another org's action, an unknown one and a malformed id are the generic `404`.
@@ -2558,6 +2582,19 @@ is built by copying an allowlist, never by deleting from the private receipt:
 | `anchors`                       | Each signature's place in a day's Merkle tree and that tree's record on chain, salt included (§6.6e); `planned`: absent until production anchors on mainnet                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
+**connector receipt** (ADR-037 §3, `planned`: every shown check is `connector_read`) adds exactly
+`provider` (the prefix of `type`), `verification.status` (`VERIFIED`) and `evidence_level`
+(`verified`), and `execution` with `status` (`SUCCEEDED`) and `closed_at`, no attempts; its
+`target.host` is shown only when it is one of `PUBLIC_PROVIDER_HOSTS` (`api.mailchimp.com`,
+`api.notion.com`, `api.stripe.com`, `api.webflow.com`, `discord.com`, `graph.microsoft.com`,
+`searchconsole.googleapis.com`, `slack.com`). Any other signed host (a Shopify shop, a WooCommerce
+store) is `unsigned_reason: host_private` (§6.6d): no `target`, `signatures: []`, no `anchors`.
+A signed connector receipt always shows its `target.host` (every connector adapter signs one). A
+receipt that mixes `connector_read` with another check keeps the generic shape (no connector
+fields, no `host_private`); no adapter plans both today, and one that does needs its own line here
+first.
+Never: object or page ids, the account or its label, property names or values, titles, amounts,
+people or `target.url`. A
 `cms_post` receipt (managed demo, `internal`) carries the additional fields of
 docs/lev-002/api-spec.md §4.3 under the same `schema`; clients ignore fields they do not know.
 
@@ -2765,13 +2802,14 @@ production and absent before that (a client reads an absent `signatures` as "not
   otherwise the case of ADR-018 §7. With `signatures: []` it is never `null`; beside older
   signatures it is only `not_signed_yet` or `held_for_review`:
 
-  | `unsigned_reason`        | Meaning                                                                   |
-  | ------------------------ | ------------------------------------------------------------------------- |
-  | `sandbox`                | a sandbox action, never signed (private receipt only)                     |
-  | `test_network`           | `planned` (§4.14a): an x402 payment on a test network, never signed       |
-  | `held_for_review`        | held for manual review by Levyrail (over 16 KiB, or the data drifted)     |
-  | `before_signing_started` | its last change was before the first key's `activated_at`, and none since |
-  | `not_signed_yet`         | any other case                                                            |
+  | `unsigned_reason`        | Meaning                                                                                                                                                                                                             |
+  | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `sandbox`                | a sandbox action, never signed (private receipt only)                                                                                                                                                               |
+  | `test_network`           | `planned` (§4.14a): an x402 payment on a test network, never signed                                                                                                                                                 |
+  | `held_for_review`        | held for manual review by Levyrail (over 16 KiB, or the data drifted)                                                                                                                                               |
+  | `before_signing_started` | its last change was before the first key's `activated_at`, and none since                                                                                                                                           |
+  | `not_signed_yet`         | any other case                                                                                                                                                                                                      |
+  | `host_private`           | public receipt only (ADR-037 §4, `planned`): signed, but the signed `target.host` is the owner's own; always with `signatures: []` and no `anchors`, so a verifier answers `unsigned`, never the older-version path |
 
 - **What the public receipt adds.** `signatures[]` and `unsigned_reason` join the allowlist of
   §6.6. A public JWS payload shows more than the generic §6.6 fields: `execution.status` and
@@ -2940,6 +2978,53 @@ lists every anchor address this deployment has used:
   listed with its `from` (ADR-023 §5.4).
 - The verifier libraries never fetch this document on their own: `checkAnchorOnChain` takes the
   address and window the caller trusts as required options, as `expectedIssuer` is for keys.
+
+**The day's timestamp (ADR-035 §3.4; `planned`).** Each `anchors[]` entry may carry one more key,
+`timestamp`, for its period; it is absent while the timestamp authority is off:
+
+```json
+{
+  "timestamp": {
+    "status": "stamped",
+    "gen_time": "2026-12-24T00:16:31.000Z",
+    "tsa": "CN=Example TSA 01,O=Example,C=EU",
+    "token_sha256": "<64 lower-case hex>"
+  }
+}
+```
+
+- `status` is `pending` (no stored token yet: attempts in progress, `unknown` and `rejected` ones), `stamped`, or
+  `failed` (five attempts without a stored token). `gen_time`, `tsa` and `token_sha256` are set
+  exactly when it is `stamped`, and `null` otherwise.
+- `gen_time` is the token's `genTime` in the spelling of `block_time`. `tsa` is the signer
+  certificate's subject as an RFC 4514 string, printable ASCII only (anything else is already
+  escaped as `\XX`), at most 256 characters; a page escapes it again before showing it.
+- `token_sha256` is the SHA-256 of the token's DER, so a reader can match it to the `.tst` file
+  below or to the one in an evidence pack.
+- Like the rest of `anchors[]`, it is outside the receipt's signature: Levyrail's statement of what
+  its worker checked, not a signed claim. The verifier libraries, given the token, answer only
+  `matches_receipt`, `mismatch` or `absent` (ADR-035 §3.4); they never check the token's signature.
+  Public text says "dated by <authority>" and uses no other wording for it (ADR-035 §6.2).
+
+**The public roots (ADR-035 §6.1; C2's routes; `planned`).** No credential;
+`Cache-Control: public, max-age=300`; rate-limited (`429 rate_limited`). Nothing in them is tenant
+data: only what is already public on chain or in a receipt (no leaf, salt or path).
+
+- `GET /public/anchors?before=<YYYY-MM-DD>&limit=<1..100>` answers `{ "periods": [...] }`
+  (`PublicAnchorsResponse`): the days strictly before `before` (all days when absent), newest
+  first, each once, at most `limit` (25 when absent). A malformed `before` or `limit`, or an
+  unknown parameter, is `400 validation_failed`. Each day (`PublicAnchorPeriod`) has `period`,
+  `tree_size`, `root`, `chains[]` (as in `anchors[]`) and, unless the authority is off,
+  `timestamp`.
+- `GET /public/anchors/{period}` answers the same object for one day.
+- `GET /public/anchors/{period}.tst` answers the stored token's DER as
+  `application/octet-stream` with `Content-Disposition: attachment; filename="<period>.tst"`,
+  `404` until the day is stamped. `GET /public/anchors/{period}.root` answers the 32 raw bytes of
+  `root` the same way (`<period>.root`), so a person gives a validator the same two files as in a
+  pack. Both send `X-Content-Type-Options: nosniff`.
+- `{period}` is exactly `YYYY-MM-DD` and the suffix is none, `.tst` or `.root`, picked explicitly:
+  a day with no batch and any other path (`2026-12-24.tst.root`, `2026-12-24.json`, a lower or
+  longer date) all give the same `404 not_found`.
 
 ### 6.6f WooCommerce connect (ADR-011c §2; `planned`)
 

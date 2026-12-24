@@ -5,6 +5,7 @@ import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-acc
 import { refocus } from "./focus.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
+import { SecretKey } from "./SecretKey.js";
 
 type Api = Pick<AccountApi, "listApiKeys" | "createApiKey" | "revokeApiKey">;
 type Load = "loading" | "ready" | "failed";
@@ -76,7 +77,7 @@ export function ApiKeys({ api }: { api: Api }) {
         code === null
           ? "No clear answer arrived, so a key may have been created. Check the list below and revoke any key you do not recognise."
           : code === "key_limit_reached"
-            ? "This workspace has the maximum number of live keys. Revoke one first."
+            ? "This workspace has the maximum number of live keys. A live key is one that is not revoked: revoke a key you no longer use, then create the new one."
             : code === "validation_failed" && body.kind === "human"
               ? "The human key was not created: the API refused the request (validation_failed). Human keys may not be available in this workspace yet."
               : code === "validation_failed"
@@ -128,7 +129,7 @@ export function ApiKeys({ api }: { api: Api }) {
             and create another.
           </p>
           {created.sandbox === true && <p>This is a sandbox key.</p>}
-          <code data-testid="new-key">{created.key}</code>
+          <SecretKey secret={created.key} />
           <button
             type="button"
             onClick={() => {
@@ -171,7 +172,7 @@ export function ApiKeys({ api }: { api: Api }) {
         )}
         {kind === "agent" && (
           <>
-            <label>
+            <label className="tap-row">
               <input
                 type="checkbox"
                 checked={sandbox}

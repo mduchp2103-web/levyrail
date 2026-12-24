@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { refocus } from "./focus.js";
+import { SecretKey } from "./SecretKey.js";
 import type { AccountApi, CreatedApiKey } from "./planned-account.js";
 import type { PlannedApi } from "./planned.js";
 import { QuickstartTs } from "./QuickstartTs.js";
@@ -186,7 +187,7 @@ export function Onboarding({
         !isDefiniteRefusal(err)
           ? "No clear answer arrived, so a key may have been created. Check the API keys page and revoke any key you do not recognise."
           : err.problem.code === "key_limit_reached"
-            ? "This workspace has the maximum number of live keys. Revoke one on the API keys page."
+            ? "This workspace has the maximum number of live keys. A live key is one that is not revoked: revoke a key you no longer use on the API keys page, then create the new one."
             : `The key was not created (${err.problem.code}).`,
       );
     }
@@ -240,7 +241,7 @@ export function Onboarding({
               <pre role="region" tabIndex={0} aria-label="Command that reads the key">
                 read -rs LEVYRAIL_API_KEY &amp;&amp; export LEVYRAIL_API_KEY
               </pre>
-              <code data-testid="new-key">{key.key}</code>
+              <SecretKey secret={key.key} />
               <button
                 type="button"
                 onClick={() => {

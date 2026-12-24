@@ -42,7 +42,7 @@
     <main id="main" class="page docs">
       <div class="wrap">
         <nav class="docs-nav" aria-label="Documentation">
-          <ul>
+          <ul class="docs-nav-list">
             <li><a href="/docs">Overview</a></li>
             <li><a href="/docs-quickstart">Quickstart, no code</a></li>
             <li><a href="/docs-mcp">MCP server</a></li>
@@ -51,9 +51,23 @@
             <li><a href="/docs-receipts" aria-current="page">Receipts and verification</a></li>
             <li><a href="/receipt-standard">Receipt standard</a></li>
           </ul>
+          <details class="docs-menu">
+            <summary>Docs: Receipts and verification</summary>
+            <ul>
+              <li><a href="/docs">Overview</a></li>
+              <li><a href="/docs-quickstart">Quickstart, no code</a></li>
+              <li><a href="/docs-mcp">MCP server</a></li>
+              <li><a href="/docs-python">Python SDK</a></li>
+              <li><a href="/docs-api">REST API</a></li>
+              <li><a href="/docs-receipts" aria-current="page">Receipts and verification</a></li>
+              <li><a href="/receipt-standard">Receipt standard</a></li>
+            </ul>
+          </details>
         </nav>
         <article>
-          <p class="draft">PRE-LAUNCH · final at launch in January 2027</p>
+          <p class="draft">
+            PRE-LAUNCH · <span class="draft-long">final at launch in </span>January 2027
+          </p>
           <h1>Receipts and verification</h1>
           <p class="lead">
             Every action ends in one receipt. It answers four questions separately, so one good
@@ -137,11 +151,15 @@
           <a class="brand" href="/"
             ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
           >
-          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+          <p>Trust your agents. Verify their work.</p>
+          <p><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
         </div>
         <div>
+          <h2>Product</h2>
           <ul>
-            <li><a href="/">Levyrail</a></li>
+            <li><a href="/#how">How it works</a></li>
+            <li><a href="/#demo">Demo</a></li>
+            <li><a href="/#pricing">Pricing</a></li>
             <li><a href="/about">About</a></li>
             <li><a href="/faq">FAQ</a></li>
             <li><a href="/docs">Docs</a></li>
@@ -150,6 +168,7 @@
           </ul>
         </div>
         <div>
+          <h2>Company</h2>
           <ul>
             <li><a href="/security">Security</a></li>
             <li><a href="/privacy">Privacy</a></li>
@@ -159,6 +178,7 @@
           </ul>
         </div>
         <div>
+          <h2>Learn</h2>
           <ul>
             <li><a href="/how-it-works">How Levyrail works</a></li>
             <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
