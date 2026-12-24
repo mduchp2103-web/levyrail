@@ -5,11 +5,12 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFakeApi } from "../src/fake-api.js";
 import { ReceiptPage } from "../src/Receipt.js";
-import { navigate } from "../src/router.js";
+import { goBackTo, navigate, setLeaveCheck } from "../src/router.js";
 import { ACTION_A1, ACTION_B1, ORG_A, ORG_B, twoOrgs } from "./fixtures.js";
 
 afterEach(() => {
   cleanup();
+  setLeaveCheck(null);
   vi.restoreAllMocks();
   window.history.replaceState(null, "", "/");
 });
@@ -52,5 +53,24 @@ describe.each([
     fireEvent.click(await open());
     expect(back).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe(actionPath);
+  });
+});
+
+describe("goBackTo and a page's leave check", () => {
+  it("asks once; staying keeps the page and adds no history entry", () => {
+    window.history.replaceState(null, "", "/actions/a1");
+    navigate("/actions/a1/receipt");
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
+    const push = vi.spyOn(window.history, "pushState");
+    let asked = 0;
+    setLeaveCheck(() => {
+      asked += 1;
+      return false;
+    });
+    goBackTo("/actions/a1");
+    expect(asked).toBe(1);
+    expect(back).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe("/actions/a1/receipt");
   });
 });

@@ -51,8 +51,12 @@ export function goBackTo(path: string): void {
   const state: unknown = window.history.state;
   const from =
     typeof state === "object" && state !== null ? (state as { from?: unknown }).from : undefined;
-  if (from === path && (leaveCheck === null || leaveCheck())) window.history.back();
-  else go(path);
+  // Decide the branch first, then ask the leave check once (C7 S1 on #2086).
+  if (from === path) {
+    if (leaveCheck === null || leaveCheck()) window.history.back();
+    return;
+  }
+  go(path);
 }
 
 export function usePath(): string {
