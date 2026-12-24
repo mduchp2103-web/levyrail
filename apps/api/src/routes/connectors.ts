@@ -34,6 +34,7 @@ import type { Hono } from "hono";
 import type { Env } from "../auth.js";
 import { tooMany } from "../auth/rate-limit.js";
 import type { ApiDeps } from "../deps.js";
+import { requireRole } from "../auth/member-role.js";
 import { problemResponse } from "../problems.js";
 import { checkBody, notFound, readBounded } from "./actions.js";
 import { signedInGate } from "./signed-in.js";
@@ -135,6 +136,10 @@ export function registerConnectorRoutes(app: Hono<Env>, deps: ApiDeps): void {
   app.post("/v1/connectors/accounts", async (c) => {
     const state = await signedIn(c);
     if (state instanceof Response) return state;
+    // ADR-017 §2.2: connecting an account needs `admin`; the role is read before the body, the
+    // limit and the provider are touched (§6.3b).
+    const refused = requireRole(c, state.session.role, "admin");
+    if (refused !== null) return refused;
     const { orgId, userId } = state.session;
     // Counted before anything is read or asked, refused requests included: the route must not
     // be an oracle for testing stolen keys (spec §5b point 6). On the pool, outside a transaction.
@@ -213,6 +218,9 @@ export function registerConnectorRoutes(app: Hono<Env>, deps: ApiDeps): void {
   app.delete("/v1/connectors/accounts/:id", async (c) => {
     const state = await signedIn(c);
     if (state instanceof Response) return state;
+    // ADR-017 §2.2: revoking an account needs `admin`, before the id is looked at (§6.3b).
+    const refused = requireRole(c, state.session.role, "admin");
+    if (refused !== null) return refused;
     const accountId = c.req.param("id");
     if (!UUID.test(accountId)) return notFound();
     const { orgId, userId } = state.session;
