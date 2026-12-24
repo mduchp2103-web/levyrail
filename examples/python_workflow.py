@@ -6,6 +6,10 @@ from datetime import datetime, timedelta, timezone
 
 from levyrail import Client
 
+PRODUCTION = "https://api.levyrail.com"
+#: How long `complete` waits for a person to approve.
+APPROVAL_WAIT_SECONDS = 180
+
 
 def client_from_env():
     return Client(
@@ -38,7 +42,7 @@ def complete(client, proposal, *, interval=1.5):
     action_id = proposal["action_id"]
     if proposal["policy"]["decision"] == "DENY":
         raise RuntimeError("The action was denied")
-    deadline = time.monotonic() + 180
+    deadline = time.monotonic() + APPROVAL_WAIT_SECONDS
     while True:
         action = client.actions.get(action_id)
         if action["snapshot_hash"] != proposal["snapshot_hash"]:
@@ -64,11 +68,39 @@ def complete(client, proposal, *, interval=1.5):
     return client.actions.receipt(action_id)
 
 
+def wait_hint(base_url, action_id, snapshot_hash):
+    """What to tell a person while the action may wait for approval.
+
+    The dashboard link exists only for the real API: on any other base URL (the contract mock, a
+    local server) it would point at a page that does not know the action, so the lines show the
+    approval call instead. The human key is never printed: the call names the variable that holds it.
+    """
+    minutes = APPROVAL_WAIT_SECONDS // 60
+    wait = (
+        "If the policy asks for approval, keep this window open: the script waits "
+        f"{minutes} minutes for it, then stops."
+    )
+    if base_url.rstrip("/") == PRODUCTION:
+        return f"Approve it in the dashboard: https://app.levyrail.com/actions/{action_id}\n{wait}"
+    return (
+        "This is not the real API, so there is no dashboard link. Approve it from a second "
+        "terminal, with a human key in LEVYRAIL_HUMAN_KEY:\n"
+        f"curl -sS -X POST {base_url.rstrip('/')}/v1/approvals/{action_id}/decision "
+        '-H "Authorization: Bearer $LEVYRAIL_HUMAN_KEY" -H "Content-Type: application/json" '
+        f"""-d '{{"decision":"approve","snapshot_hash":"{snapshot_hash}"}}'\n{wait}"""
+    )
+
+
 def finish(client, proposals):
     if len(proposals) != 1:
         raise RuntimeError("The model did not propose the demo action")
     proposal = proposals[0]
-    url = f"https://app.levyrail.com/actions/{proposal['action_id']}"
-    print(f"Review if requested: {url}", flush=True)
+    base_url = os.getenv("LEVYRAIL_BASE_URL", PRODUCTION)
+    print(wait_hint(base_url, proposal["action_id"], proposal["snapshot_hash"]), flush=True)
     receipt = complete(client, proposal)
-    print(f"{receipt['execution']['status']} · {url}")
+    where = (
+        f"https://app.levyrail.com/actions/{proposal['action_id']}"
+        if base_url.rstrip("/") == PRODUCTION
+        else f"action {proposal['action_id']}"
+    )
+    print(f"{receipt['execution']['status']} · {where}")

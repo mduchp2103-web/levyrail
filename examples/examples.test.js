@@ -102,10 +102,12 @@ it("Claude MCP: walks the HTTP contract with a scripted agent", async () => {
       "check_budget",
       "get_action",
       "get_receipt",
+      "get_verification",
       "list_actions",
       "propose_action",
       "report_result",
       "undo_action",
+      "verify",
     ]);
     expect(await call("check_budget", {})).toMatchObject({ currency: "USD" });
     const { action_id } = await call("propose_action", demoProposal());
