@@ -8,6 +8,7 @@ import {
   cmsDrafts,
   cmsSites,
   createApiKey,
+  people,
   users,
 } from "@levyrail/db";
 import { createApp } from "../src/index.js";
@@ -49,10 +50,17 @@ async function org(db: Db, name: string, parent: string | null = null): Promise<
   const o = await createOrg(db, name, "seller", parent);
   const agent = first(await db.insert(actionAgents).values({ orgId: o, name: "a1" }).returning());
   const agent2 = first(await db.insert(actionAgents).values({ orgId: o, name: "a2" }).returning());
+  // A user with a person: a user without one reads as `viewer` (0109), the least role.
+  const person = first(
+    await db
+      .insert(people)
+      .values({ email: `approver-${name.toLowerCase()}-${o.slice(0, 8)}@example.com` })
+      .returning(),
+  );
   const user = first(
     await db
       .insert(users)
-      .values({ orgId: o, displayName: `Approver ${name}` })
+      .values({ orgId: o, displayName: `Approver ${name}`, personId: person.id })
       .returning(),
   );
   const sites: string[] = [];

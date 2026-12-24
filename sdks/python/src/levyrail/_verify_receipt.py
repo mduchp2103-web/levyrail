@@ -1,8 +1,11 @@
 """Off-line verification of one Levyrail receipt signature (ADR-018 §6): a compact JWS checked with
-Ed25519 against a JWKS the caller holds. The same steps, in the same order and with the same
-results, as the TypeScript SDK (packages/sdk-ts/src/receipt/verify.ts), which the shared vectors of
-tests/contract/fixtures/signed-receipts/jws.json hold together. No network. The Ed25519 check needs
-the optional `cryptography` package (`pip install levyrail[verify]`), imported only when called."""
+Ed25519 against a JWKS the caller holds, for an action's receipt (`verify_receipt`) and for a
+verification's (`verify_verification_receipt`, ADR-032 §3.6). The same steps, in the same order and
+with the same results, as the TypeScript SDK (packages/sdk-ts/src/receipt/verify.ts and
+verification.ts), which the shared vectors of tests/contract/fixtures/signed-receipts/jws.json and
+tests/contract/fixtures/verification-receipts/jws.json hold together. No network. The Ed25519 check
+needs the optional `cryptography` package (`pip install levyrail[verify]`), imported only when
+called."""
 
 from __future__ import annotations
 
@@ -14,7 +17,8 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from levyrail._canonical import canonical_bytes
-from levyrail._receipt_payload import check_signed_receipt_payload
+from levyrail._receipt_payload import PayloadCheck, check_signed_receipt_payload
+from levyrail._verification_payload import check_verification_receipt_payload
 
 #: The production API origin: the issuer a verifier expects unless told otherwise (ADR-018 §6).
 LEVYRAIL_ISSUER = "https://api.levyrail.com"
@@ -45,8 +49,11 @@ class SignatureVerdict:
 
 _TYP = "levyrail-receipt+jws"
 _KID = re.compile(r"lr-[0-9]{4}(0[1-9]|1[0-2])-[0-9a-f]{8}")
-#: The contract's cap (`CompactJws`): a 16 KiB payload and its header and signature in base64url.
+#: The cap of an action receipt's JWS (`CompactJws`): a 16 KiB payload with a 71-byte header and a
+#: 64-byte signature in base64url (95 + 1 + 21846 + 1 + 86 characters). Each kind has its own: a
+#: verification's header is 5 bytes longer (`_MAX_VERIFICATION_JWS`).
 _MAX_JWS = 22029
+_MAX_VERIFICATION_JWS = 22036
 _B64URL = re.compile(r"[A-Za-z0-9_-]*")
 
 _P = 2**255 - 19
@@ -82,7 +89,8 @@ def _load_ed25519() -> _Loader:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     except ImportError as e:
         raise ImportError(
-            "levyrail.verify_receipt needs the cryptography package: pip install levyrail[verify]"
+            "the Levyrail receipt verifiers need the cryptography package: "
+            "pip install levyrail[verify]"
         ) from e
 
     def load(raw: bytes) -> _Verifier | None:
@@ -176,25 +184,23 @@ def _json(b: bytes, parse_int: Callable[[str], Any] | None = None) -> Any:
     return json.loads(b.decode("utf-8"), parse_int=parse_int, parse_constant=_refuse_constant)
 
 
-def verify_receipt(
-    jws: str, jwks: Any, *, expected_issuer: str | None = LEVYRAIL_ISSUER
+def _verify_jws(
+    jws: str,
+    jwks: Any,
+    issuer: str,
+    *,
+    typ: str,
+    max_jws: int,
+    check_payload: Callable[[Any], PayloadCheck],
+    accept: Callable[[dict[str, Any]], bool],
 ) -> SignatureVerdict:
-    """Verifies one compact JWS of a Levyrail receipt (ADR-018 §6) with a saved JWKS, off-line. The
-    steps: parse the compact form and the exact header, find the `kid`, check the Ed25519 signature,
-    parse the payload and require it to be in RFC 8785 form, check the issuer (both the JWKS's
-    `issuer` and the payload's `iss` must equal `expected_issuer`; None means `LEVYRAIL_ISSUER`, as
-    null does in the TypeScript SDK), apply the key's status.
-
-    Untrusted input never raises: each failure is one result. Raises ImportError when the optional
-    `cryptography` package is missing (`pip install levyrail[verify]`), and lets through
-    `cryptography.exceptions.UnsupportedAlgorithm` when its OpenSSL has no Ed25519, as the
-    TypeScript SDK rethrows `NotSupportedError`: neither is a property of the input.
-
-    On Python before 3.12, `kid` may be None for a header nested beyond about 1000 levels (the
-    parser's recursion limit); the result is `malformed` either way."""
-    issuer = LEVYRAIL_ISSUER if expected_issuer is None else expected_issuer
+    """The steps of ADR-018 §6 for one kind of receipt: `typ` is the header's exact type, `max_jws`
+    the longest JWS of that kind (a longer one is `malformed` before its header is read),
+    `check_payload` the closed form of that kind's payload, and `accept` the comparison with what
+    the caller expects: for a verification, its own id (always true for an action receipt). A
+    payload that fails it is `malformed`, as an unknown schema."""
     load = _load_ed25519()
-    if not isinstance(jws, str) or len(jws) > _MAX_JWS:
+    if not isinstance(jws, str) or len(jws) > max_jws:
         return SignatureVerdict("malformed", None)
     parts = jws.split(".")
     if len(parts) != 3:
@@ -216,7 +222,7 @@ def verify_receipt(
     kid = header.get("kid") if isinstance(header, dict) else None
     if not isinstance(kid, str) or not _KID.fullmatch(kid):
         return SignatureVerdict("malformed", None)
-    if header_bytes != canonical_bytes({"alg": "EdDSA", "kid": kid, "typ": _TYP}):
+    if header_bytes != canonical_bytes({"alg": "EdDSA", "kid": kid, "typ": typ}):
         return SignatureVerdict("malformed", kid)
 
     key = _find_key(jwks, kid, load)
@@ -233,12 +239,14 @@ def verify_receipt(
         value = _json(payload_bytes)
     except (ValueError, RecursionError):
         return SignatureVerdict("malformed", kid)
-    checked = check_signed_receipt_payload(value)
+    checked = check_payload(value)
     # A payload that passed the check holds only ASCII strings and bounded numbers, so it always
     # has an RFC 8785 form.
     if checked.payload is None or payload_bytes != canonical_bytes(value):
         return SignatureVerdict("malformed", kid)
     payload = checked.payload
+    if not accept(payload):
+        return SignatureVerdict("malformed", kid)
 
     if payload["iss"] != issuer or jwks.get("issuer") != issuer:
         return SignatureVerdict("wrong_issuer", kid, untrusted_payload=payload)
@@ -248,3 +256,72 @@ def verify_receipt(
     if status == "retired":
         return SignatureVerdict("valid_key_retired", kid, payload=payload)
     return SignatureVerdict("key_revoked", kid, untrusted_payload=payload)
+
+
+def verify_receipt(
+    jws: str, jwks: Any, *, expected_issuer: str | None = LEVYRAIL_ISSUER
+) -> SignatureVerdict:
+    """Verifies one compact JWS of a Levyrail receipt (ADR-018 §6) with a saved JWKS, off-line. The
+    steps: parse the compact form and the exact header, find the `kid`, check the Ed25519 signature,
+    parse the payload and require it to be in RFC 8785 form, check the issuer (both the JWKS's
+    `issuer` and the payload's `iss` must equal `expected_issuer`; None means `LEVYRAIL_ISSUER`, as
+    null does in the TypeScript SDK), apply the key's status.
+
+    Untrusted input never raises: each failure is one result. Raises ImportError when the optional
+    `cryptography` package is missing (`pip install levyrail[verify]`), and lets through
+    `cryptography.exceptions.UnsupportedAlgorithm` when its OpenSSL has no Ed25519, as the
+    TypeScript SDK rethrows `NotSupportedError`: neither is a property of the input.
+
+    On Python before 3.12, `kid` may be None for a header nested beyond about 1000 levels (the
+    parser's recursion limit); the result is `malformed` either way."""
+    return _verify_jws(
+        jws,
+        jwks,
+        LEVYRAIL_ISSUER if expected_issuer is None else expected_issuer,
+        typ=_TYP,
+        max_jws=_MAX_JWS,
+        check_payload=check_signed_receipt_payload,
+        accept=lambda _: True,
+    )
+
+
+_VERIFICATION_TYP = "levyrail-verification+jws"
+
+
+def verify_verification_receipt(
+    jws: str,
+    jwks: Any,
+    *,
+    expected_verification_id: str,
+    expected_issuer: str | None = LEVYRAIL_ISSUER,
+) -> SignatureVerdict:
+    """Verifies one compact JWS of a Levyrail verification receipt (ADR-032 §3.6,
+    `levyrail.verification_receipt.v1`) with a saved JWKS, off-line. The same steps and results as
+    `verify_receipt` (ADR-018 §6), for the header type `levyrail-verification+jws`: an action
+    receipt's JWS is `malformed` here at the header, before any payload is read, and a verification
+    receipt's JWS is `malformed` in `verify_receipt`. The two kinds have two entry points, never one
+    call that takes both.
+
+    `expected_verification_id` is required: it is the id the caller asked about, and a receipt that
+    is validly signed but for another verification is `malformed`, never `valid`. The issuer is as
+    in `verify_receipt`.
+
+    Untrusted input never raises: each failure is one result. Raises TypeError when
+    `expected_verification_id` is not a str (it is the caller's own value, not untrusted input),
+    ImportError when the optional `cryptography` package is missing (`pip install
+    levyrail[verify]`), and lets through `cryptography.exceptions.UnsupportedAlgorithm` when its
+    OpenSSL has no Ed25519, as `verify_receipt` does. On Python before 3.12, `kid` may be None for a
+    header nested beyond about 1000 levels; the result is `malformed` either way."""
+    if not isinstance(expected_verification_id, str):
+        # The id is the caller's own, not untrusted input: a `uuid.UUID` or a missing column is a
+        # mistake to raise, as the TypeScript SDK does, not a receipt to call malformed.
+        raise TypeError("expected_verification_id must be a str")
+    return _verify_jws(
+        jws,
+        jwks,
+        LEVYRAIL_ISSUER if expected_issuer is None else expected_issuer,
+        typ=_VERIFICATION_TYP,
+        max_jws=_MAX_VERIFICATION_JWS,
+        check_payload=check_verification_receipt_payload,
+        accept=lambda payload: payload["verification_id"] == expected_verification_id,
+    )

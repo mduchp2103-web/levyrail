@@ -56,7 +56,7 @@ describe("withdraw on revoke (ADR-037 §2)", () => {
 
   it("is in the OpenAPI document: the count planned for the dashboard and the revoke's query", () => {
     const count = doc.paths["/v1/connectors/accounts/{id}/public-links"]?.get;
-    expect(count?.["x-levyrail-status"]).toBe("planned");
+    expect(count?.["x-levyrail-status"]).toBe("implemented");
     expect(count?.["x-levyrail-audience"]).toBe("dashboard");
     const revoke = doc.paths["/v1/connectors/accounts/{id}"]?.delete;
     const params = (revoke?.parameters ?? []) as { name?: string; in?: string }[];

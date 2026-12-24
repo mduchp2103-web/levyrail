@@ -40,6 +40,11 @@ The key decides whose actions these are. The node has no field for an org, a cli
 A wrong key shape or an address that is not https (or that holds a user name) stops the node with a
 message that does not repeat the value.
 
+"Test" on the credential runs one `GET /v1/usage` with the key (no body, one attempt, 10 seconds). It
+checks the key's shape and the base URL (https, or http to `localhost`) first and sends nothing when
+either is wrong. A refused key reads "The API refused the key (401)". No message repeats the key or the
+address.
+
 ## Operations
 
 | Operation             | Call                                                              |

@@ -1,7 +1,7 @@
 // Same world as tests/adversarial/api-fixture.ts (kept unchanged), plus the app itself and the
 // parent agency, which the critical route sweep needs.
 import { OpenWorkflowResponse, ProposeActionResponse, type CmsReader } from "@levyrail/contracts";
-import { actionAgents, createApiKey, type ApiKeyScope } from "@levyrail/db";
+import { actionAgents, createApiKey, people, type ApiKeyScope, type Db } from "@levyrail/db";
 import { afterEach, beforeEach, expect } from "vitest";
 import { createApp } from "../../apps/api/src/index.js";
 import { T0, tenant } from "../../packages/db/test/action-fixtures.js";
@@ -21,13 +21,25 @@ export const tokenKeys = loadTokenKeys({
 export const missingId = "0190f5d2-0000-7000-8000-000000000001";
 export const json = async (response: Response): Promise<unknown> => response.json();
 
-async function setup() {
+/** A person for a fixture user (the admin connection): without one the user reads as `viewer`. */
+export async function personFor(pg: { admin: Db }, name: string): Promise<string | undefined> {
+  const [row] = await pg.admin
+    .insert(people)
+    .values({ email: `approver-${name.toLowerCase()}@example.com` })
+    .returning({ id: people.id });
+  return row?.id;
+}
+
+async function setup(persons: boolean) {
   const pg = await freshPostgres();
   try {
-    const parent = await tenant(pg.admin, "Parent");
+    // Each approver has a person: a user without one reads as `viewer` (0109, ADR-017 §2.2), and the
+    // kill-switch, policy and resolution routes need `admin`.
+    const personOf = (name: string) => (persons ? personFor(pg, name) : Promise.resolve(undefined));
+    const parent = await tenant(pg.admin, "Parent", 2, undefined, await personOf("parent"));
     const child = await createOrg(pg.admin, "Client A", "seller", parent.org);
-    const A = await tenant(pg.admin, "A", 4, child);
-    const B = await tenant(pg.admin, "B", 4);
+    const A = await tenant(pg.admin, "A", 4, child, await personOf("a"));
+    const B = await tenant(pg.admin, "B", 4, undefined, await personOf("b"));
     const [secondAgent] = await pg.admin
       .insert(actionAgents)
       .values({ orgId: A.org, name: "second writer" })
@@ -133,10 +145,14 @@ async function setup() {
   }
 }
 
-export function useApiFixture() {
+/**
+ * `persons: false` leaves the approvers without a person, as before: a test that erases an org
+ * through `erase_account` refuses an org whose user belongs to another person (`refused_shared_account`).
+ */
+export function useApiFixture(options: { persons?: boolean } = {}) {
   let fixture: Awaited<ReturnType<typeof setup>> | undefined;
   beforeEach(async () => {
-    fixture = await setup();
+    fixture = await setup(options.persons ?? true);
   });
   afterEach(async () => {
     await fixture?.pg.close();
