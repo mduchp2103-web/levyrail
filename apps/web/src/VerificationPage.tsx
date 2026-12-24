@@ -296,7 +296,7 @@ function Shown({
             <dd>
               {v.signature === "pending" ? (
                 signing ? (
-                  <span role="status">Signing in progress. This page checks again by itself.</span>
+                  <span role="status">Not signed yet. This page checks again by itself.</span>
                 ) : (
                   <>
                     Not signed yet.{" "}

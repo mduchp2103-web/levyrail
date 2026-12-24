@@ -56,14 +56,14 @@ const facts = () => document.querySelector("dl")?.textContent ?? "";
 describe.each(WORKSPACES)("verification $id", ({ id, kid }) => {
   const jws = { kid, jws: "aGVhZA.cGF5bG9hZA.c2ln" };
 
-  it("pending: signing in progress, then the key once the answer carries it", async () => {
+  it("pending: not signed yet, then the key once the answer carries it", async () => {
     const a = api("pending", "pending", jws);
     render(<VerificationPage api={a} id={id} signWaits={[1, 1, 1]} />);
-    const line = await screen.findByText("Signing in progress. This page checks again by itself.");
+    const line = await screen.findByText("Not signed yet. This page checks again by itself.");
     expect(line.getAttribute("role")).toBe("status");
     await screen.findByText(kid);
     expect(facts()).toContain(`Signed, key ${kid}`);
-    expect(facts()).not.toContain("Signing in progress");
+    expect(facts()).not.toContain("Not signed yet");
     expect(a.calls).toEqual([id, id, id]);
     // The re-reads are quiet: the verdict never left the page.
     expect(screen.getByText("Verified.")).toBeTruthy();
@@ -94,6 +94,6 @@ describe.each(WORKSPACES)("verification $id", ({ id, kid }) => {
     await screen.findByText(kid);
     await new Promise((r) => setTimeout(r, 20));
     expect(a.calls).toEqual([id]);
-    expect(document.body.textContent).not.toContain("Signing in progress");
+    expect(document.body.textContent).not.toContain("Not signed yet");
   });
 });
