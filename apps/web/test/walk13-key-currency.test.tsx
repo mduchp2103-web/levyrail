@@ -27,6 +27,11 @@ describe.each([
     await screen.findByRole("button", { name: "Create key" });
     fireEvent.click(screen.getByRole("button", { name: "Create key" }));
     await screen.findByText(/Copy this key now/);
+    // The leave guard is set by an effect of the render that shows the key; on a loaded runner the
+    // text can be found before that effect has run, so let the pending effects finish first.
+    await act(async () => {
+      await Promise.resolve();
+    });
   }
 
   it("a link asks first: staying keeps the page and the secret, leaving goes", async () => {
