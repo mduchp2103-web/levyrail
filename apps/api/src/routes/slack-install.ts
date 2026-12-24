@@ -9,6 +9,7 @@ import { type FetchLike, OAuthError, newState, sameToken, sha256Hex } from "@lev
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { Env } from "../auth.js";
+import { requireRole } from "../auth/member-role.js";
 import { OAUTH_COOKIE, OAUTH_COOKIE_CLEAR, oauthCookie } from "../auth/oauth-login.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
@@ -136,6 +137,9 @@ export function registerSlackInstallRoutes(app: Hono<Env>, slack: SlackInstallDe
   app.post("/v1/chat/slack/install", async (c) => {
     const state = typeof gate === "function" ? await gate(c) : await signedInGate(gate.deps)(c);
     if (state instanceof Response) return state;
+    // ADR-017 §2.2: installing the workspace needs `admin`, read before the body or a flow.
+    const refused = requireRole(c, state.session.role, "admin");
+    if (refused !== null) return refused;
     // The tenant is the session's only (hard rule 2).
     const { orgId, userId } = state.session;
     // No body (api-spec §4.15); requests are strict, so `{"org_id":…}` is refused, never ignored.
@@ -258,6 +262,9 @@ export function registerSlackInstallRoutes(app: Hono<Env>, slack: SlackInstallDe
   app.delete("/v1/chat/slack/installation", async (c) => {
     const state = typeof gate === "function" ? await gate(c) : await signedInGate(gate.deps)(c);
     if (state instanceof Response) return state;
+    // ADR-017 §2.2: removing the installation needs `admin`; reading it stays open to every role.
+    const refused = requireRole(c, state.session.role, "admin");
+    if (refused !== null) return refused;
     const { orgId, userId } = state.session;
     // Idempotent by state: no live installation is the answer a revoke gives.
     const live = await store.live(orgId);
