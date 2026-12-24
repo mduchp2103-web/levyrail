@@ -43,103 +43,259 @@
       <div class="wrap">
         <h1>Integrations</h1>
         <p class="lead">
-          What your agents can use to reach Levyrail when accounts open in January 2027, and what
-          comes later. We only list a tool as at launch when it exists today, or when it is planned
-          for launch and says so in its row.
+          What Levyrail checks, and how your agents call it. Each label says how far along it is:
+          only Live has run in production with a real account.
         </p>
-        <h2 id="at-launch">At launch</h2>
-        <div class="table-wrap" tabindex="0" role="group" aria-labelledby="at-launch">
-          <table>
-            <caption>
-              Integrations available at launch
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Integration</th>
-                <th scope="col">What it is</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">REST API</th>
-                <td>
-                  Version 1 of the HTTP API, for any language. See the
-                  <a href="/docs-api">API page</a>.
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">MCP server</th>
-                <td>
-                  A remote MCP server at <code>mcp.levyrail.com</code> for agent tools that speak
-                  MCP. See the <a href="/docs-mcp">MCP page</a>.
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">Python and TypeScript SDKs</th>
-                <td>
-                  Typed calls with safe retries. They exist today; the Python SDK will be on PyPI at
-                  launch, and the TypeScript SDK will come to npm later. See the
-                  <a href="/docs-python">Python page</a>.
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">LangChain</th>
-                <td>
-                  Tools for a LangChain agent that asks Levyrail before it acts, built on the Python
-                  SDK. A template to copy, not a package; not tested inside a LangChain agent. The
-                  Python SDK also has a ready-made hook that asks Levyrail to verify after a
-                  LangChain agent acts.
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">n8n Verify step</th>
-                <td>
-                  A Verify step in the Levyrail n8n node, added after the node that did the work.
-                  Planned for launch and not released yet; this page says so when it is.
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">Make and Zapier</th>
-                <td>
-                  Step-by-step guides for their HTTP modules. Guides, not apps in their stores, and
-                  not tested inside those tools.
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">Notion check</th>
-                <td>
-                  After an agent updates a Notion page, Levyrail reads the page back with the
-                  read-only Notion connection you set up, and records what it found. Page updates
-                  only, for now.
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">WordPress check</th>
-                <td>
-                  After an agent publishes on a WordPress site, Levyrail reads a public HTTPS page
-                  you name, such as the published post, and records what it found.
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <h2 id="coming-soon">Coming soon</h2>
-        <p>Not available at launch. No dates until they are ready.</p>
-        <ul>
-          <li>Shopify</li>
-          <li>Stripe refunds</li>
-          <li>Gmail</li>
-          <li>Slack</li>
-          <li>Approvals in Telegram and Slack</li>
-        </ul>
-        <h2 id="ask">Need something else?</h2>
-        <p>
-          Tell us what your agents work with:
-          <a href="mailto:dev@levyrail.com">dev@levyrail.com</a>.
+        <!-- cards:start (from infra/landing/data/integrations.json, printed by render-integrations.py) -->
+        <section class="ints-group" id="int-source" aria-labelledby="int-source-h">
+          <h2 id="int-source-h">Checks at the source</h2>
+          <ul class="ints-grid" role="list">
+            <li class="card ints-card" data-label="beta">
+              <div class="ints-head">
+                <img src="/notion-logo.png" alt="" width="28" height="28" />
+                <h3>Notion</h3>
+                <span class="tag ints-tag">Beta</span>
+              </div>
+              <p>
+                After an agent updates a Notion page, Levyrail reads the page back with the
+                read-only Notion connection you set up, and records what it found. Page updates
+                only, for now.
+              </p>
+            </li>
+            <li class="card ints-card" data-label="beta">
+              <div class="ints-head">
+                <img src="/icon-integration.svg" alt="" width="28" height="28" />
+                <h3>WordPress</h3>
+                <span class="tag ints-tag">Beta</span>
+              </div>
+              <p>
+                Levyrail reads a public HTTPS page you name, such as the published post, and records
+                what it found.
+              </p>
+            </li>
+            <li class="card ints-card" data-label="coming-soon">
+              <div class="ints-head">
+                <img src="/icon-integration.svg" alt="" width="28" height="28" />
+                <h3>Shopify</h3>
+                <span class="tag ints-tag">Coming soon</span>
+              </div>
+              <p>Levyrail checks that the product or page shows the change the agent made.</p>
+            </li>
+            <li class="card ints-card" data-label="coming-soon">
+              <div class="ints-head">
+                <img src="/icon-integration.svg" alt="" width="28" height="28" />
+                <h3>WooCommerce</h3>
+                <span class="tag ints-tag">Coming soon</span>
+              </div>
+              <p>Levyrail checks that the product or refund is there in the store.</p>
+            </li>
+            <li class="card ints-card" data-label="coming-soon">
+              <div class="ints-head">
+                <img src="/icon-integration.svg" alt="" width="28" height="28" />
+                <h3>Stripe</h3>
+                <span class="tag ints-tag">Coming soon</span>
+              </div>
+              <p>Levyrail checks that the refund exists in Stripe.</p>
+            </li>
+            <li class="card ints-card" data-label="coming-soon">
+              <div class="ints-head">
+                <img src="/icon-integration.svg" alt="" width="28" height="28" />
+                <h3>Slack</h3>
+                <span class="tag ints-tag">Coming soon</span>
+              </div>
+              <p>Levyrail checks that the message was posted in the channel.</p>
+            </li>
+            <li class="card ints-card" data-label="coming-soon">
+              <div class="ints-head">
+                <img src="/icon-integration.svg" alt="" width="28" height="28" />
+                <h3>Gmail</h3>
+                <span class="tag ints-tag">Coming soon</span>
+              </div>
+              <p>Levyrail checks that the email is in the sent folder.</p>
+            </li>
+            <li class="card ints-card" data-label="coming-soon">
+              <div class="ints-head">
+                <img src="/icon-integration.svg" alt="" width="28" height="28" />
+                <h3>Webflow</h3>
+                <span class="tag ints-tag">Coming soon</span>
+              </div>
+              <p>Levyrail checks that the item is published.</p>
+            </li>
+            <li class="card ints-card" data-label="coming-soon">
+              <div class="ints-head">
+                <img src="/icon-integration.svg" alt="" width="28" height="28" />
+                <h3>Mailchimp</h3>
+                <span class="tag ints-tag">Coming soon</span>
+              </div>
+              <p>Levyrail checks that the campaign exists.</p>
+            </li>
+          </ul>
+        </section>
+        <section class="ints-group" id="int-call" aria-labelledby="int-call-h">
+          <h2 id="int-call-h">Call it from</h2>
+          <ul class="ints-grid" role="list">
+            <li class="card ints-card" data-label="beta">
+              <div class="ints-head">
+                <img src="/icon-rest-api.svg" alt="" width="28" height="28" />
+                <h3>REST API</h3>
+                <span class="tag ints-tag">Beta</span>
+              </div>
+              <p>One HTTP call from any language.</p>
+              <p class="ints-guide"><a href="/docs-api">REST API guide</a></p>
+            </li>
+            <li class="card ints-card" data-label="beta">
+              <div class="ints-head">
+                <a
+                  class="ints-mark"
+                  href="https://modelcontextprotocol.io"
+                  target="_blank"
+                  rel="noopener"
+                  aria-label="MCP home page (opens modelcontextprotocol.io in a new tab)"
+                  ><img src="/mcp.svg" alt="" width="28" height="28"
+                /></a>
+                <h3>MCP</h3>
+                <span class="tag ints-tag">Beta</span>
+              </div>
+              <p>
+                A remote MCP server at mcp.levyrail.com for agent tools that speak MCP. When
+                accounts open, it has a verify tool, so you can ask the agent to check what it just
+                did.
+              </p>
+              <p class="ints-guide"><a href="/docs-mcp">MCP guide</a></p>
+            </li>
+            <li class="card ints-card" data-label="beta">
+              <div class="ints-head">
+                <img src="/python.svg" alt="" width="28" height="28" />
+                <h3>Python</h3>
+                <span class="tag ints-tag">Beta</span>
+              </div>
+              <p>Typed calls with safe retries. The Python SDK will be on PyPI at launch.</p>
+              <p class="ints-guide"><a href="/docs-python">Python guide</a></p>
+            </li>
+            <li class="card ints-card" data-label="beta">
+              <div class="ints-head">
+                <img src="/icon-code.svg" alt="" width="28" height="28" />
+                <h3>TypeScript</h3>
+                <span class="tag ints-tag">Beta</span>
+              </div>
+              <p>Typed calls with safe retries. The TypeScript SDK will come to npm later.</p>
+            </li>
+            <li class="card ints-card" data-label="at-launch">
+              <div class="ints-head">
+                <img src="/n8n.svg" alt="" width="28" height="28" />
+                <h3>n8n</h3>
+                <span class="tag ints-tag">At launch</span>
+              </div>
+              <p>
+                A Levyrail Verify step after the node that did the work. Planned for launch and not
+                released yet; this page says so when it is.
+              </p>
+            </li>
+            <li class="card ints-card" data-label="guide">
+              <div class="ints-head">
+                <img src="/icon-integration.svg" alt="" width="28" height="28" />
+                <h3>Make</h3>
+                <span class="tag ints-tag">Guide</span>
+              </div>
+              <p>
+                A step-by-step guide for its HTTP module. A guide, not an app in its store, and not
+                tested inside Make.
+              </p>
+            </li>
+            <li class="card ints-card" data-label="guide">
+              <div class="ints-head">
+                <img src="/icon-integration.svg" alt="" width="28" height="28" />
+                <h3>Zapier</h3>
+                <span class="tag ints-tag">Guide</span>
+              </div>
+              <p>
+                A step-by-step guide for its HTTP module. A guide, not an app in its store, and not
+                tested inside Zapier.
+              </p>
+            </li>
+            <li class="card ints-card" data-label="beta">
+              <div class="ints-head">
+                <img src="/langchain-symbol-dark.svg" alt="" width="28" height="28" />
+                <h3>LangChain</h3>
+                <span class="tag ints-tag">Beta</span>
+              </div>
+              <p>
+                A ready-made hook in the Python SDK that asks Levyrail to verify after the agent
+                acts. Tools that ask before it acts are a template to copy, not a package; not
+                tested inside a LangChain agent.
+              </p>
+            </li>
+            <li class="card ints-card" data-label="beta">
+              <div class="ints-head">
+                <img src="/icon-nodes.svg" alt="" width="28" height="28" />
+                <h3>OpenAI Agents</h3>
+                <span class="tag ints-tag">Beta</span>
+              </div>
+              <p>
+                A ready-made hook in the Python SDK that asks Levyrail to verify after the agent
+                acts.
+              </p>
+            </li>
+            <li class="card ints-card" data-label="beta">
+              <div class="ints-head">
+                <img src="/icon-prompt.svg" alt="" width="28" height="28" />
+                <h3>Claude Agent SDK</h3>
+                <span class="tag ints-tag">Beta</span>
+              </div>
+              <p>
+                A ready-made hook in the Python SDK that asks Levyrail to verify after the agent
+                acts.
+              </p>
+            </li>
+          </ul>
+        </section>
+        <section class="ints-group" id="int-proof" aria-labelledby="int-proof-h">
+          <h2 id="int-proof-h">Anchored and timestamped</h2>
+          <ul class="ints-grid" role="list">
+            <li class="card ints-card" data-label="at-launch">
+              <div class="ints-head">
+                <img src="/icon-integration.svg" alt="" width="28" height="28" />
+                <h3>Base</h3>
+                <span class="tag ints-tag">At launch</span>
+              </div>
+              <p>A daily fingerprint of the receipts, written to Base.</p>
+            </li>
+            <li class="card ints-card" data-label="coming-soon">
+              <div class="ints-head">
+                <img src="/icon-integration.svg" alt="" width="28" height="28" />
+                <h3>EU time stamp (eIDAS)</h3>
+                <span class="tag ints-tag">Coming soon</span>
+              </div>
+              <p>
+                A time stamp on the same daily fingerprint, from an EU time-stamping authority (RFC
+                3161).
+              </p>
+            </li>
+            <li class="card ints-card" data-label="later">
+              <div class="ints-head">
+                <img src="/icon-integration.svg" alt="" width="28" height="28" />
+                <h3>Solana</h3>
+                <span class="tag ints-tag">Later</span>
+              </div>
+              <p>Planned.</p>
+            </li>
+          </ul>
+        </section>
+        <p class="ints-note">
+          Notion, MCP, Python, n8n and LangChain are marks of their owners. No endorsement implied.
         </p>
-        <div class="actions">
-          <a class="btn btn-p" href="/early-access">Get early access</a>
-          <a class="btn btn-s" href="/docs">Read the docs</a>
+        <!-- cards:end -->
+        <div class="card ints-ask" id="ask">
+          <h2 id="ask-h">Need another tool? Tell us</h2>
+          <p>
+            Tell us what your agents work with, on the
+            <a href="/early-access">early access form</a> or at
+            <a href="mailto:dev@levyrail.com">dev@levyrail.com</a>.
+          </p>
+          <div class="actions">
+            <a class="btn btn-p" href="/early-access">Tell us</a>
+            <a class="btn btn-s" href="/docs">Read the docs</a>
+          </div>
         </div>
       </div>
     </main>
