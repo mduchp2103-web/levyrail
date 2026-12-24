@@ -249,53 +249,62 @@ function WalletTable({ list }: { list: WalletLimitList }) {
           <p>No wallet has limits yet. An x402 payment from a wallet without limits is refused.</p>
         </EmptyState>
       ) : (
-        <table tabIndex={0} aria-labelledby="wallets-title">
-          <thead>
-            <tr>
-              <th scope="col">Wallet</th>
-              <th scope="col">Token</th>
-              <th scope="col">Per payment</th>
-              <th scope="col">Per day (UTC)</th>
-              <th scope="col">Per month (UTC)</th>
-              <th scope="col">Recipients</th>
-              <th scope="col">Held today (UTC)</th>
-              <th scope="col">Spent today (UTC)</th>
-              <th scope="col">Held this month (UTC)</th>
-              <th scope="col">Spent this month (UTC)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map((w) => {
-              const asset = findAsset(assets, w.network, w.asset);
-              const t = w.totals;
-              return (
-                <tr key={`${w.network} ${w.asset} ${w.wallet}`}>
-                  <th scope="row">
-                    <WalletAddress value={w.wallet} />
-                  </th>
-                  <td>
-                    {asset === undefined ? (
-                      <>
-                        <code>{w.asset}</code> on {w.network}
-                      </>
-                    ) : (
-                      `${asset.symbol} on ${w.network}`
-                    )}
-                    {asset?.testnet === true && " (test network: not real money)"}
-                  </td>
-                  <td>{limit(w.max_per_payment, asset)}</td>
-                  <td>{limit(w.max_per_day, asset)}</td>
-                  <td>{limit(w.max_per_month, asset)}</td>
-                  <td>{recipients(w.allowed_recipients)}</td>
-                  <td>{tokenAmount(t.held_today, asset)}</td>
-                  <td>{tokenAmount(t.spent_today, asset)}</td>
-                  <td>{tokenAmount(t.held_this_month, asset)}</td>
-                  <td>{tokenAmount(t.spent_this_month, asset)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <>
+          {/* Said once, for every day and month column; the table carries it to a screen reader. */}
+          <p id="wallets-utc">Limits and totals count by UTC day and month.</p>
+          <table
+            className="lr-scroll-cue"
+            tabIndex={0}
+            aria-labelledby="wallets-title"
+            aria-describedby="wallets-utc"
+          >
+            <thead>
+              <tr>
+                <th scope="col">Wallet</th>
+                <th scope="col">Token</th>
+                <th scope="col">Per payment</th>
+                <th scope="col">Per day</th>
+                <th scope="col">Per month</th>
+                <th scope="col">Recipients</th>
+                <th scope="col">Held today</th>
+                <th scope="col">Spent today</th>
+                <th scope="col">Held (month)</th>
+                <th scope="col">Spent (month)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((w) => {
+                const asset = findAsset(assets, w.network, w.asset);
+                const t = w.totals;
+                return (
+                  <tr key={`${w.network} ${w.asset} ${w.wallet}`}>
+                    <th scope="row">
+                      <WalletAddress value={w.wallet} />
+                    </th>
+                    <td>
+                      {asset === undefined ? (
+                        <>
+                          <code>{w.asset}</code> on {w.network}
+                        </>
+                      ) : (
+                        `${asset.symbol} on ${w.network}`
+                      )}
+                      {asset?.testnet === true && " (test network: not real money)"}
+                    </td>
+                    <td>{limit(w.max_per_payment, asset)}</td>
+                    <td>{limit(w.max_per_day, asset)}</td>
+                    <td>{limit(w.max_per_month, asset)}</td>
+                    <td>{recipients(w.allowed_recipients)}</td>
+                    <td>{tokenAmount(t.held_today, asset)}</td>
+                    <td>{tokenAmount(t.spent_today, asset)}</td>
+                    <td>{tokenAmount(t.held_this_month, asset)}</td>
+                    <td>{tokenAmount(t.spent_this_month, asset)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </>
       )}
       {more && <p>Only the first 100 wallets are shown.</p>}
       <p>

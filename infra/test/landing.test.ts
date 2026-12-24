@@ -295,7 +295,7 @@ describe("landing pages: what the page may and may not say", () => {
     expect(en).toContain("Approve before. Verify after.");
     expect(en).toContain("Launching January 2027");
     for (const page of pages) {
-      expect(text(read(page)), page).toContain("Duc — Warsaw, Poland");
+      expect(part(read(page), "footer"), page).not.toMatch(/run by|Warsaw|Poland/);
       const addresses = [
         ...text(read(page)).matchAll(/[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g),
       ].map((m) => m[0]);
