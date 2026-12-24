@@ -3,6 +3,8 @@ import {
   EvidencePackFile,
   EvidencePackManifest,
   EvidencePackPayload,
+  EVIDENCE_PACK_JWS_TYP,
+  EVIDENCE_PACK_RESULTS,
   MAX_EVIDENCE_PACK_JWS,
 } from "../src/api/evidence-pack.js";
 
@@ -24,6 +26,8 @@ const privateFiles = [
   file("jwks.json", "public_keys"),
   file("receipt.json", "receipt"),
   file("receipt.jws", "receipt_signature"),
+  file(`rechecks/${ID}/receipt.json`, "recheck_receipt"),
+  file(`rechecks/${ID}/receipt.jws`, "recheck_receipt"),
   file("snapshot/connector_read.json", "snapshot"),
   file("summary.pdf", "summary"),
 ];
@@ -35,6 +39,7 @@ const manifest = (over: Record<string, unknown> = {}) => ({
   files: privateFiles,
   ...over,
 });
+const NOT_PUBLIC = ["evidence", "snapshot", "recheck_receipt"];
 const ok = (m: unknown) => EvidencePackManifest.safeParse(m).success;
 
 describe("manifest.json (ADR-034 §4.2)", () => {
@@ -50,7 +55,7 @@ describe("manifest.json (ADR-034 §4.2)", () => {
   });
 
   it("accepts a public list without evidence, snapshot or re-checks", () => {
-    const files = privateFiles.filter((f) => !["evidence", "snapshot"].includes(f.meaning));
+    const files = privateFiles.filter((f) => !NOT_PUBLIC.includes(f.meaning));
     expect(ok(manifest({ audience: "public", files }))).toBe(true);
   });
 
@@ -63,6 +68,8 @@ describe("manifest.json (ADR-034 §4.2)", () => {
       ["receipt.json", "summary"],
       ["evidence/Connector.json", "evidence"],
       ["anchors/2026-13-01.root", "merkle_root"],
+      ["anchors/2026-02-31.root", "merkle_root"],
+      [`rechecks/${ID}/receipt.pdf`, "recheck_receipt"],
     ])
       expect(EvidencePackFile.safeParse(file(path, meaning)).success, path).toBe(false);
   });
@@ -77,13 +84,23 @@ describe("manifest.json (ADR-034 §4.2)", () => {
     ).toBe(false);
   });
 
-  it("refuses a size with a leading zero or over 25 MiB", () => {
-    expect(
-      EvidencePackFile.safeParse({ ...file("summary.pdf", "summary"), size: "012" }).success,
-    ).toBe(false);
-    expect(
-      EvidencePackFile.safeParse({ ...file("summary.pdf", "summary"), size: "26214401" }).success,
-    ).toBe(false);
+  it("refuses a size with a leading zero or nine digits; over 25 MiB is the verifier's call", () => {
+    const sized = (size: string) =>
+      EvidencePackFile.safeParse({ ...file("summary.pdf", "summary"), size }).success;
+    expect(sized("012")).toBe(false);
+    expect(sized("100000000")).toBe(false);
+    // ADR-034 §4.2 step 4: a verifier "may refuse" it; the form accepts the pattern
+    expect(sized("26214401")).toBe(true);
+  });
+
+  it("refuses another key in an entry and a hash not in lower-case hex", () => {
+    expect(EvidencePackFile.safeParse({ ...file("summary.pdf", "summary"), x: "1" }).success).toBe(
+      false,
+    );
+    for (const sha256 of ["A".repeat(64), "a".repeat(63)])
+      expect(
+        EvidencePackFile.safeParse({ ...file("summary.pdf", "summary"), sha256 }).success,
+      ).toBe(false);
   });
 
   it("refuses an unsorted list and a path twice", () => {
@@ -93,6 +110,10 @@ describe("manifest.json (ADR-034 §4.2)", () => {
 
   it("refuses lists against their audience", () => {
     expect(ok(manifest({ audience: "public" }))).toBe(false);
+    for (const code of NOT_PUBLIC) {
+      const pub = privateFiles.filter((f) => !NOT_PUBLIC.includes(f.meaning) || f.meaning === code);
+      expect(ok(manifest({ audience: "public", files: pub })), code).toBe(false);
+    }
     const withheld = privateFiles.map((f) =>
       f.meaning === "snapshot" ? file(f.path, "snapshot", true) : f,
     );
@@ -131,9 +152,26 @@ describe("levyrail.evidence_pack.v1 (ADR-034 §4.2)", () => {
     expect(EvidencePackPayload.safeParse({ ...payload, file_count: 11 }).success).toBe(false);
     expect(EvidencePackPayload.safeParse({ ...payload, file_count: "011" }).success).toBe(false);
     expect(EvidencePackPayload.safeParse({ ...payload, audience: "public" }).success).toBe(false);
+    for (const files_sha256 of ["A".repeat(64), "a".repeat(63)])
+      expect(EvidencePackPayload.safeParse({ ...payload, files_sha256 }).success).toBe(false);
   });
 
-  it("caps the JWS at 22025 characters", () => {
+  it("names the header, the cap and the ten results of §4.2", () => {
+    expect(EVIDENCE_PACK_JWS_TYP).toBe("levyrail-pack+jws");
     expect(MAX_EVIDENCE_PACK_JWS).toBe(22025);
+    expect([...EVIDENCE_PACK_RESULTS].sort()).toEqual(
+      [
+        "valid",
+        "valid_key_retired",
+        "unsigned",
+        "key_revoked",
+        "unknown_kid",
+        "invalid_signature",
+        "malformed",
+        "wrong_issuer",
+        "manifest_mismatch",
+        "file_mismatch",
+      ].sort(),
+    );
   });
 });

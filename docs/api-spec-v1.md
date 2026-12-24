@@ -3244,8 +3244,12 @@ stored rows and stored signatures only: they sign nothing and call no provider (
 | `GET /public/receipts/{public_id}/evidence-pack` | No credential; only for a public action receipt (§6.6), with its public files; anything else is the generic `404`. Rate-limited per IP (`429 rate_limited`) |
 
 - **The answer:** `200 application/zip`, `Content-Disposition: attachment;
-filename="levyrail-evidence-<id>.zip"`, `Cache-Control: no-store`. A pack over 25 MiB is
-  `413 pack_too_large` and is never built in part.
+filename="levyrail-evidence-<id>.zip"` (`<id>` is the action or verification id; on the public
+  route, the `public_id`, never the action id), `Cache-Control: no-store`,
+  `X-Content-Type-Options: nosniff`. A pack over 25 MiB is `413 pack_too_large` and is never built
+  in part.
+- **The public pack** carries every confirmation of the receipt, so publishing shows them. A pack
+  once downloaded cannot be recalled: withdrawing the publication stops new downloads only.
 - **The list:** `snapshot/` files go only to a session of `approver` or above (list `private`).
   Any other private caller gets them listed as withheld (list `private_withheld`); the public pack
   is list `public`. Each list is signed on its own.

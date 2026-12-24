@@ -38,8 +38,13 @@ export type EvidencePackAudience = z.infer<typeof EvidencePackAudience>;
 /** A check label, as on the receipt. */
 const CHECK = "[a-z][a-z0-9_]{0,63}";
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-/** ADR-023's period, a date; whether the date exists is not this form's check. */
+/** ADR-023's period, a date; `realDate` then checks that it exists, as receipt-anchor.ts does. */
 const PERIOD = "[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])";
+const ANCHOR_PERIOD = new RegExp(`^anchors/(${PERIOD})\\.(json|root|tst)$`);
+const realDate = (period: string): boolean => {
+  const d = new Date(`${period}T00:00:00.000Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === period;
+};
 
 /** Each meaning code, with the only paths it may name (ADR-034 §4.2). v1 is closed. */
 export const EVIDENCE_PACK_MEANING_PATHS = {
@@ -92,8 +97,9 @@ export const EvidencePackFile = z
       ctx.addIssue({ code: "custom", message: "size and sha256 are both null or both set" });
     if (f.size === null && f.meaning !== "snapshot")
       ctx.addIssue({ code: "custom", path: ["meaning"], message: "only a snapshot is withheld" });
-    if (f.size !== null && Number(f.size) > MAX_EVIDENCE_PACK_BYTES)
-      ctx.addIssue({ code: "custom", path: ["size"], message: "over the pack's 25 MiB" });
+    const period = ANCHOR_PERIOD.exec(f.path)?.[1];
+    if (period !== undefined && !realDate(period))
+      ctx.addIssue({ code: "custom", path: ["path"], message: "a date that exists" });
   });
 export type EvidencePackFile = z.infer<typeof EvidencePackFile>;
 
