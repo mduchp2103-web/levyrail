@@ -140,13 +140,17 @@ describe("expectedSha256: one body, one hash; two bodies, two hashes", () => {
     }
   });
 
-  it("an all-zero key is accepted today: the start-up guard against a placeholder key is still to come (C13, 8010170148)", () => {
-    // Pinned as it is, not as it should be. An all-zero key is the classic placeholder left in an
-    // environment, and anyone who has read the ADR could then compute every org's expected_sha256.
-    // When the reader refuses it, this case flips to a refusal (a rule 9 edit, one line).
-    expect(verifyHashKeyFromEnv({ LEVYRAIL_VERIFY_HASH_KEY: "00".repeat(32) })).toEqual(
-      new Uint8Array(32),
-    );
+  it("an all-zero key and a key of one repeated byte are refused at start-up, naming only the variable (#2002)", () => {
+    for (const hex of ["00".repeat(32), "ab".repeat(32), "ff".repeat(32)]) {
+      let message = "";
+      try {
+        verifyHashKeyFromEnv({ LEVYRAIL_VERIFY_HASH_KEY: hex });
+      } catch (e) {
+        message = e instanceof Error ? e.message : "";
+      }
+      expect(message, hex).toContain("LEVYRAIL_VERIFY_HASH_KEY");
+      expect(message, hex).not.toContain(hex);
+    }
     // not configured at all (unset or empty) is "no key", and the route then answers 503
     expect(verifyHashKeyFromEnv({ LEVYRAIL_VERIFY_HASH_KEY: "" })).toBeUndefined();
     expect(verifyHashKeyFromEnv({})).toBeUndefined();

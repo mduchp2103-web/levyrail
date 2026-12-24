@@ -26,12 +26,6 @@ export function verificationIdOf(path: string): string | undefined {
   }
 }
 
-/**
- * The route is `planned` (spec §4.20): the page exists only when the build flag
- * `VITE_VERIFICATIONS` is "1", so the route is never asked while it is off. Read on each call.
- */
-export const verificationsOn = (): boolean => import.meta.env.VITE_VERIFICATIONS === "1";
-
 /** The five verdicts (§3.3). Only `VERIFIED` is a pass. */
 export const VERDICTS = ["VERIFIED", "MISMATCH", "NOT_FOUND", "PENDING", "UNVERIFIABLE"] as const;
 export type Verdict = (typeof VERDICTS)[number];
