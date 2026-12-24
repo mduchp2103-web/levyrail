@@ -5,7 +5,7 @@
  */
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { ConfigError, loadConfig, type Config } from "./config.js";
-import { createServer } from "./server.js";
+import { createServer, verificationsOffered } from "./server.js";
 
 let config: Config;
 try {
@@ -16,4 +16,8 @@ try {
   );
   process.exit(2);
 }
-await createServer(config.client, { apiKey: config.apiKey }).connect(new StdioServerTransport());
+// verify is offered only once the API serves verifications (ADR-032; rule 10)
+const verify = await verificationsOffered(config.client);
+await createServer(config.client, { apiKey: config.apiKey, verify }).connect(
+  new StdioServerTransport(),
+);

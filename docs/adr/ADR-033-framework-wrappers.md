@@ -84,7 +84,7 @@ const verify = createVerifyAfter({
 });
 ```
 
-- **The key:** an agent key with `verifications:write` (ADR-032 §3.2). A sandbox key gets
+- **The key:** an agent key; it calls the route with `actions:write` (ADR-032 §3.2, amended). A sandbox key gets
   `sandbox_not_verifiable` on its first call, which gives `NOT_CHECKED` / `rejected` (§2.3). The
   key's prefix says nothing about the sandbox (api-spec §4.16), so the core does not guess from it. The key comes from configuration (an environment variable in the
   examples), never from the model or a tool's arguments.
