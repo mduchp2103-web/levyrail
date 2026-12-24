@@ -123,12 +123,16 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
         label="Waiting for you"
         value={waiting === "failed" ? "—" : waiting}
         hint={
-          waiting === "failed" ? (
-            dash
-          ) : review !== undefined && review !== "failed" && review.count !== "0" ? (
+          // The review line shows whenever its own read succeeded, whatever the PENDING read did;
+          // a failed review read never looks like "none need review" (C9 S1, S2 on #2027).
+          review !== undefined && review !== "failed" && review.count !== "0" ? (
             <span className="lr-stat-review">
               {review.count} {review.one ? "needs" : "need"} review
             </span>
+          ) : waiting === "failed" ? (
+            dash
+          ) : review === "failed" ? (
+            <abbr title={NOT_READ}>Review count not available</abbr>
           ) : (
             "now"
           )

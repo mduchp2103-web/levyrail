@@ -56,10 +56,29 @@ describe("the review line", () => {
     expect(within(card()).queryByText(/review/)).toBeNull();
   });
 
-  it("a failed read says nothing, never 0", async () => {
+  it("a failed read never looks like none: it says the count is not available, and why", async () => {
     render(<OverviewStats api={orgApi(2, "fails")} now={now} />);
-    await within(card()).findByText("now");
-    expect(within(card()).queryByText(/review/)).toBeNull();
+    const why = await within(card()).findByText("Review count not available");
+    expect(why.getAttribute("title")).toBe("This figure could not be read just now.");
+    expect(within(card()).queryByText("now")).toBeNull();
+  });
+
+  it("a failed pending read does not hide a known review count", async () => {
+    const api = orgApi(0, 2);
+    render(
+      <OverviewStats
+        api={{
+          ...api,
+          listActions: (q) =>
+            q?.execution_status === "UNKNOWN"
+              ? api.listActions(q)
+              : Promise.reject(new Error("offline")),
+        }}
+        now={now}
+      />,
+    );
+    await within(card()).findByText("2 need review");
+    within(card()).getByText("—");
   });
 
   it("asks for UNKNOWN only, one page", async () => {
