@@ -180,7 +180,13 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
       )}
       {!empty && load !== "no-role" && load !== "no-scope" && (
         // `cards`: on a phone each row is a card, each value under its column's name (data-label).
-        <table role="table" className="cards" tabIndex={0} aria-labelledby="approvals-title">
+        // `lr-scroll-cue`: wider than its card (a 768px tablet), an edge shadow says it scrolls.
+        <table
+          role="table"
+          className="cards lr-scroll-cue"
+          tabIndex={0}
+          aria-labelledby="approvals-title"
+        >
           <thead role="rowgroup">
             <tr role="row">
               <th role="columnheader">Action</th>
@@ -189,7 +195,12 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
               <th role="columnheader">Authorization</th>
               <th role="columnheader">Execution</th>
               <th role="columnheader">Verification</th>
-              <th role="columnheader">Offer ends</th>
+              <th
+                role="columnheader"
+                title="After this time the approval request expires and the action will not run."
+              >
+                Offer ends
+              </th>
             </tr>
           </thead>
           <tbody role="rowgroup">

@@ -68,14 +68,16 @@ const text = (v: unknown, name: string): string => {
   if (typeof v !== "string") throw new ParameterError(`${name} must be text, not a ${typeof v}`);
   return v;
 };
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
 const object = (v: unknown, name: string): Record<string, unknown> => {
-  let parsed: unknown = v;
-  if (typeof v === "string")
-    try {
-      parsed = JSON.parse(v);
-    } catch {
-      throw new ParameterError(`${name} must be a JSON object`);
-    }
+  // a text that is not JSON is no object either: the one refusal below, not a throw inside `catch`
+  const parsed: unknown = typeof v === "string" ? parseJson(v) : v;
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
     throw new ParameterError(`${name} must be a JSON object`);
   return parsed as Record<string, unknown>;
@@ -281,7 +283,10 @@ export function redact(value: string, apiKey: string): string {
     .reduce((s, k) => s.split(k).join("[redacted]"), value);
 }
 
-/** The error of a failed call: never the key, the body or the address. */
+/**
+ * The error of a failed call: never the key, the request body or the address. A refusal keeps the
+ * API's own `title`, `detail` and `remediation`, redacted with the whole item in `runItem`.
+ */
 export function failure(e: unknown, idempotencyKey: string | null): Record<string, unknown> {
   if (e instanceof LevyrailError)
     return {
@@ -293,6 +298,11 @@ export function failure(e: unknown, idempotencyKey: string | null): Record<strin
       idempotency_key: e.idempotencyKey ?? idempotencyKey,
       ...(e.retryAfterSeconds === undefined ? {} : { retry_after_seconds: e.retryAfterSeconds }),
       ...(e.errors === undefined ? {} : { errors: e.errors }),
+      // the API's own words for a person (which field, what to do): never branched on, and
+      // redacted whole with the rest of the item (`clean` in runItem)
+      ...(e.title === undefined ? {} : { title: e.title }),
+      ...(e.detail === undefined ? {} : { detail: e.detail }),
+      ...(e.remediation === undefined ? {} : { remediation: e.remediation }),
     };
   if (e instanceof LevyrailNetworkError)
     return {
@@ -326,6 +336,10 @@ export function failure(e: unknown, idempotencyKey: string | null): Record<strin
   };
 }
 
+// a server's text in an n8n message stays on one line
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f]+/g;
+
 /** One item: the reply as the API gave it, or the failure (as output, or thrown). */
 export async function runItem(
   ctx: IExecuteFunctions,
@@ -346,7 +360,16 @@ export async function runItem(
     const f = clean(failure(e, key)) as Record<string, unknown>;
     if (ctx.continueOnFail()) return { json: { error: f }, pairedItem: { item: i } };
     const status = typeof f.status === "number" ? ` (${String(f.status)})` : "";
-    const detail = typeof f.message === "string" ? `: ${f.message}` : "";
+    // the API's own words (which field, what is wrong), else the local error's message; redacted
+    // the whole text is redacted first, then cut to one line of 200 characters: a cut or split
+    // key would no longer match (C4 B1 on #2137). The base URL is the user's: any server's text.
+    const said =
+      e instanceof LevyrailError
+        ? redact(e.detail ?? "", conn.apiKey)
+            .replace(CONTROL, " ")
+            .slice(0, 200)
+        : f.message;
+    const detail = typeof said === "string" && said !== "" ? `: ${said}` : "";
     const message = `Levyrail ${String(f.code)}${status}, outcome_unknown: ${String(f.outcome_unknown)}${detail}`;
     const description =
       f.outcome_unknown === true && key !== null

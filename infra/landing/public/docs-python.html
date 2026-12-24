@@ -74,6 +74,11 @@
             the retry rule built in. Not on PyPI yet: it will be published as
             <code>levyrail</code> at launch.
           </p>
+          <h2 id="install">Install</h2>
+          <p>The package is on PyPI from launch. Until then, this command finds no package.</p>
+          <div class="code" tabindex="0" role="group" aria-labelledby="install">
+            <pre><code>pip install levyrail</code></pre>
+          </div>
           <h2 id="propose">Propose an action</h2>
           <div class="code" tabindex="0" role="group" aria-labelledby="propose">
             <pre><code>import os
@@ -91,7 +96,7 @@ try:
                 &quot;url&quot;: &quot;https://api.example.com/v1/orders&quot;,
                 &quot;summary&quot;: &quot;Create order 1234&quot;,
             },
-            &quot;estimate&quot;: {&quot;amount_micros&quot;: &quot;250000&quot;, &quot;currency&quot;: &quot;EUR&quot;},  # a string, never a float
+            &quot;estimate&quot;: {&quot;amount_micros&quot;: &quot;250000&quot;, &quot;currency&quot;: &quot;USD&quot;},  # a string, never a float
             &quot;expires_at&quot;: (datetime.now(timezone.utc) + timedelta(days=1)).strftime(
                 &quot;%Y-%m-%dT%H:%M:%S.000Z&quot;
             ),
@@ -104,19 +109,34 @@ except LevyrailNetworkError as e:  # no answer: the outcome is unknown
     print(e.timed_out, e.idempotency_key)</code></pre>
           </div>
           <h2 id="flow">The rest of the flow</h2>
-          <ol class="doc-steps">
-            <li>
-              Read the decision. <code>DENY</code> is final: stop. With
-              <code>REQUIRE_APPROVAL</code>, wait until a person approves in the dashboard.
-            </li>
-            <li>
-              Ask for the one-time execution token:
-              <code>client.actions.issue_execution_token(action_id)</code>.
-            </li>
-            <li>Do the work yourself, with your own credentials.</li>
-            <li>Report the outcome: <code>client.actions.report_result(action_id, ...)</code>.</li>
-            <li>Read the receipt: <code>client.actions.receipt(action_id)</code>.</li>
-          </ol>
+          <p>
+            Read the decision. <code>DENY</code> is final: stop. With <code>REQUIRE_APPROVAL</code>,
+            a person approves in the dashboard, or from a script with a person&#x27;s key (an agent
+            key cannot approve):
+          </p>
+          <div class="code" tabindex="0" role="group" aria-labelledby="flow">
+            <pre><code>human = Client(api_key=os.environ[&quot;LEVYRAIL_HUMAN_KEY&quot;])
+human.actions.decide(
+    action[&quot;action_id&quot;], {&quot;decision&quot;: &quot;approve&quot;, &quot;snapshot_hash&quot;: action[&quot;snapshot_hash&quot;]}
+)
+
+token = client.actions.issue_execution_token(action[&quot;action_id&quot;])
+# ... do the work here, exactly once, with your own credentials ...
+client.actions.report_result(
+    action[&quot;action_id&quot;],
+    {
+        &quot;execution_token&quot;: token[&quot;execution_token&quot;],
+        &quot;outcome&quot;: &quot;succeeded&quot;,  # or &quot;failed&quot; (not applied) or &quot;unknown&quot;
+        &quot;cost&quot;: {&quot;state&quot;: &quot;unknown&quot;},  # or &quot;reported&quot;, with one item per provider request
+    },
+)
+receipt = client.actions.receipt(action[&quot;action_id&quot;])
+print(receipt[&quot;evidence_level&quot;])  # self_reported until Levyrail&#x27;s own read passes</code></pre>
+          </div>
+          <p>
+            The token lasts ten minutes at most and is a secret for one report. If you do not know
+            whether the work happened, do not repeat it: report <code>unknown</code>.
+          </p>
           <h2 id="retry">What it resends, and what it never does</h2>
           <ul>
             <li>A read is resent after a network error, a timeout or a retryable answer.</li>

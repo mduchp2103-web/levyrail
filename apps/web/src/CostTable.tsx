@@ -78,6 +78,15 @@ const COLUMNS = [
   "Best known",
 ] as const;
 
+/** One hint per cost column (walk 18, C9 8040924184); shown on hover, the name stays the label. */
+const HINTS: Partial<Record<(typeof COLUMNS)[number], string>> = {
+  Estimated: "The most this could cost, set before it ran",
+  Reserved: "Held from the budget before it ran",
+  Metered: "Computed from the provider's usage",
+  Reconciled: "Matched against the provider's bill",
+  "Best known": "Reconciled if known, else metered",
+};
+
 /**
  * The cost axis of a receipt. Estimated, reserved, metered and reconciled are four columns and
  * are never merged (hard rule 7); "best known" is the server's own `amount` (reconciled, else
@@ -95,7 +104,7 @@ export function CostTable({ cost }: { cost: ReceiptCost }) {
         <thead role="rowgroup">
           <tr role="row">
             {COLUMNS.map((name) => (
-              <th role="columnheader" key={name}>
+              <th role="columnheader" key={name} title={HINTS[name]}>
                 {name}
               </th>
             ))}
