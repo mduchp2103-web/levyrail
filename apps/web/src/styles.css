@@ -546,6 +546,22 @@ thead th {
 tbody tr:last-child > * {
   border-bottom: 0;
 }
+/* A table wider than its card says so: an edge shadow shows on the side that has more to scroll
+   to. The card-coloured covers move with the content (local) and hide each shadow (fixed to the
+   edge, scroll) once that end is reached. Cells have no background of their own, so the shadows
+   show through them (the /wallets table at 1440, second first-user walk). */
+table.lr-scroll-cue {
+  background:
+    linear-gradient(to right, var(--lr-color-surface) 30%, transparent) left center / 40px 100%
+      no-repeat local,
+    linear-gradient(to left, var(--lr-color-surface) 30%, transparent) right center / 40px 100%
+      no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(17 17 17 / 0.16), transparent) left center / 14px
+      100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(17 17 17 / 0.16), transparent) right center /
+      14px 100% no-repeat scroll,
+    var(--lr-color-surface);
+}
 /* Overview, "Waiting for you": the actions whose outcome is unknown, in the warning tone. */
 .lr-stat-review {
   color: var(--lr-color-warning);
@@ -1356,6 +1372,15 @@ html.no-splash #splash {
     border-right: 1px solid var(--lr-color-border);
     box-shadow: var(--lr-shadow-lg);
     animation: drawer-in 0.18s ease-out;
+  }
+  /* One scroll: the panel above. The sidebar grows to its content and the sections have no
+     scroll of their own, so the last links are reached like the rest (third first-user walk). */
+  .lr-app-side:has(nav[data-open]) .lr-sidebar {
+    height: auto;
+  }
+  .lr-app-side:has(nav[data-open]) .lr-sidebar-nav {
+    flex: none;
+    overflow-y: visible;
   }
   .menu-scrim {
     position: fixed;
