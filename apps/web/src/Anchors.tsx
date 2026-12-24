@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
+import type { ChainEntry } from "./anchor-lines.js";
 import type { ApiClient } from "./api.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import {
   type AnchorDay,
+  chainName,
   chainWords,
   explorerUrl,
   publicAnchors,
   timestampWords,
 } from "./public-anchors.js";
+import { Button } from "./ui/Button.js";
+import { Icon } from "./ui/Icon.js";
+import { type Column, Table } from "./ui/Table.js";
 import { absoluteUtc } from "./ui/Time.js";
 import "./anchors.css";
 
@@ -20,10 +25,14 @@ type State =
   | { readonly kind: "failed" }
   | { readonly kind: "ready"; readonly days: readonly AnchorDay[] };
 
+/** A day as `/anchors#<period>` names it: a period needs no decoding, so nothing else is read. */
+const DAY_HASH = /^#([0-9]{4}-[0-9]{2}-[0-9]{2})$/;
+
 /**
  * `/anchors` (ADR-035 §6.2): the public roots, one row per UTC day, newest first. For signed-out
  * readers: it asks only `GET /public/anchors`, with no credential, and shows nothing a tenant owns.
- * Every state has fixed words, so nothing is shown blank; completeness is never claimed.
+ * Every state has fixed words, so nothing is shown blank; completeness is never claimed. On a phone
+ * each day stacks as a card, so the chain and the timestamp are never off-screen.
  */
 export function AnchorsPage({
   client,
@@ -51,109 +60,148 @@ export function AnchorsPage({
   }, [client]);
   useEffect(load, [load]);
   // A receipt links to `/anchors#<period>`: the rows come after the load, so the browser cannot
-  // scroll to the row by itself.
+  // scroll to the day by itself. Any other fragment is ignored.
   useEffect(() => {
     if (state.kind !== "ready") return;
-    const id = decodeURIComponent(window.location.hash.slice(1));
-    if (id === "") return;
-    const row = document.getElementById(id);
-    if (row instanceof HTMLTableRowElement) row.scrollIntoView({ block: "center" });
+    const id = DAY_HASH.exec(window.location.hash)?.[1];
+    if (id === undefined) return;
+    document.getElementById(id)?.scrollIntoView({ block: "center" });
   }, [state]);
+
+  const columns: readonly Column<AnchorDay>[] = [
+    {
+      key: "day",
+      header: "Day (UTC)",
+      cell: (d) => (
+        <strong id={d.period} className="anchors-nowrap">
+          {d.period}
+        </strong>
+      ),
+    },
+    { key: "root", header: "Root", cell: (d) => <RootCell day={d} copy={copy} /> },
+    {
+      key: "size",
+      header: "Size",
+      cell: (d) => (
+        <span className="anchors-nowrap">Up to {d.treeSize.toLocaleString("en-GB")}</span>
+      ),
+    },
+    { key: "chain", header: "On chain", cell: (d) => <Chains chains={d.chains} /> },
+    { key: "timestamp", header: "Timestamp", cell: (d) => <TimestampCell day={d} /> },
+  ];
 
   return (
     <main className="anchors-page">
       <h1>Public roots</h1>
-      <p>{ANCHORS_LINE}</p>
+      <p className="anchors-intro">{ANCHORS_LINE}</p>
       {state.kind === "loading" && <Loading />}
       {state.kind === "failed" && (
         <LoadFailed onRetry={() => void load()}>Could not load the roots.</LoadFailed>
       )}
       {state.kind === "ready" && state.days.length === 0 && <p>No root has been made yet.</p>}
       {state.kind === "ready" && state.days.length > 0 && (
-        <table tabIndex={0} aria-label="Roots by day">
-          <thead>
-            <tr>
-              <th scope="col">Day (UTC)</th>
-              <th scope="col">Root</th>
-              <th scope="col">Size</th>
-              <th scope="col">On chain</th>
-              <th scope="col">Timestamp</th>
-            </tr>
-          </thead>
-          <tbody>
-            {state.days.map((d) => (
-              <Row key={d.period} day={d} copy={copy} />
-            ))}
-          </tbody>
-        </table>
+        <Table
+          caption="Roots by day"
+          captionHidden
+          columns={columns}
+          rows={state.days}
+          rowKey={(d) => d.period}
+          stack
+        />
       )}
     </main>
   );
 }
 
-function Row({ day, copy }: { day: AnchorDay; copy: (text: string) => Promise<void> }) {
+function RootCell({ day, copy }: { day: AnchorDay; copy: (text: string) => Promise<void> }) {
   const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
+  return (
+    <div className="anchors-root">
+      <code title={day.root} className="anchors-nowrap">
+        {day.root.slice(0, 12)}…
+      </code>
+      <Button
+        icon={<Icon name="copy" />}
+        aria-label={`Copy the root of ${day.period}`}
+        onClick={() => {
+          copy(day.root).then(
+            () => {
+              setCopied("yes");
+            },
+            () => {
+              setCopied("failed");
+            },
+          );
+        }}
+      >
+        Copy
+      </Button>
+      <span role="status">
+        {copied === "yes" ? "Copied." : copied === "failed" ? "Could not copy." : ""}
+      </span>
+    </div>
+  );
+}
+
+/** ADR-023 §4.3's words; the date of an anchored chain never breaks at its hyphens. */
+function ChainLine({ chain }: { chain: ChainEntry }) {
+  const url = explorerUrl(chain);
+  const date = chain.blockTime?.slice(0, 10);
+  return (
+    <>
+      {chain.status === "anchored" && date !== undefined ? (
+        <>
+          Anchored on {chainName(chain.chain)} on{" "}
+          <time dateTime={date} className="anchors-nowrap">
+            {date}
+          </time>{" "}
+          (UTC)
+        </>
+      ) : (
+        chainWords(chain)
+      )}
+      {url !== null && (
+        <>
+          {" "}
+          <a href={url} rel="noreferrer noopener" target="_blank">
+            View on Basescan
+          </a>
+        </>
+      )}
+    </>
+  );
+}
+
+/** One chain is one line; a list only when there are several. */
+function Chains({ chains }: { chains: readonly ChainEntry[] }) {
+  const [only] = chains;
+  if (chains.length === 1 && only !== undefined) return <ChainLine chain={only} />;
+  return (
+    <ul className="anchors-chains">
+      {chains.map((c) => (
+        <li key={c.chain}>
+          <ChainLine chain={c} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function TimestampCell({ day }: { day: AnchorDay }) {
   const file = (suffix: "root" | "tst") => `/public/anchors/${day.period}.${suffix}`;
   return (
-    <tr id={day.period}>
-      <th scope="row">{day.period}</th>
-      <td>
-        <code title={day.root}>{day.root.slice(0, 12)}…</code>{" "}
-        <button
-          type="button"
-          aria-label={`Copy the root of ${day.period}`}
-          onClick={() => {
-            copy(day.root).then(
-              () => {
-                setCopied("yes");
-              },
-              () => {
-                setCopied("failed");
-              },
-            );
-          }}
-        >
-          Copy
-        </button>
-        <span role="status">
-          {copied === "yes" ? " Copied." : copied === "failed" ? " Could not copy." : ""}
-        </span>
-      </td>
-      <td>Up to {day.treeSize.toLocaleString("en-GB")}</td>
-      <td>
-        <ul>
-          {day.chains.map((c) => {
-            const url = explorerUrl(c);
-            return (
-              <li key={c.chain}>
-                {chainWords(c)}
-                {url !== null && (
-                  <>
-                    {" "}
-                    <a href={url} rel="noreferrer noopener" target="_blank">
-                      View on Basescan
-                    </a>
-                  </>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </td>
-      <td>
-        {timestampWords(day.timestamp, absoluteUtc)}{" "}
+    <div className="anchors-stamp">
+      <span>{timestampWords(day.timestamp, absoluteUtc)}</span>
+      <span className="anchors-files">
         <a href={file("root")} download>
           .root
         </a>
         {day.timestamp.status === "stamped" && (
-          <>
-            {" "}
-            <a href={file("tst")} download>
-              .tst
-            </a>
-          </>
+          <a href={file("tst")} download>
+            .tst
+          </a>
         )}
-      </td>
-    </tr>
+      </span>
+    </div>
   );
 }

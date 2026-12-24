@@ -75,10 +75,8 @@ describe("/anchors, the public roots", () => {
   it("a stamped, anchored day: its words, Basescan, the shortened root and both files", async () => {
     open({ periods: [day()] });
     const row = within(await table()).getByRole("row", { name: /2026-12-23/ });
-    expect(row.id).toBe("2026-12-23");
-    expect(
-      within(row).getByText("Anchored on Base on 2026-12-23 (UTC)", { exact: false }),
-    ).toBeTruthy();
+    expect(within(row).getByText("2026-12-23", { selector: "strong" }).id).toBe("2026-12-23");
+    expect(row.textContent).toContain("Anchored on Base on 2026-12-23 (UTC)");
     const scan = within(row).getByRole("link", { name: "View on Basescan" });
     expect(scan.getAttribute("href")).toBe(`https://basescan.org/tx/${TX}`);
     expect(within(row).getByText(`${ROOT.slice(0, 12)}…`).title).toBe(ROOT);
@@ -161,6 +159,42 @@ describe("/anchors, the public roots", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy the root of 2026-12-23" }));
     await screen.findByText("Copied.", { exact: false });
     expect(copied).toEqual([ROOT]);
+  });
+
+  it("stacks on a phone (the shared table), with the date of an anchored chain kept whole", async () => {
+    open({ periods: [day()] });
+    const t = await table();
+    expect(t.classList.contains("lr-table--stack")).toBe(true);
+    const date = within(t).getByText("2026-12-23", { selector: "time" });
+    expect(date.getAttribute("datetime")).toBe("2026-12-23");
+    expect(date.className).toBe("anchors-nowrap");
+  });
+
+  it("one chain is one line, with no list; several are a list", async () => {
+    open({ periods: [day()] });
+    expect(within(await table()).queryByRole("list")).toBeNull();
+    cleanup();
+    const sol = {
+      chain: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+      status: "pending",
+      tx: null,
+      block: null,
+      block_time: null,
+    };
+    open({ periods: [day({ chains: [anchored, sol] })] });
+    expect(within(await table()).getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("Copy is the shared button with its icon; the file links have their own class", async () => {
+    open({ periods: [day()] });
+    const copyButton = (await screen.findByRole("button", {
+      name: "Copy the root of 2026-12-23",
+    })) as HTMLButtonElement;
+    expect(copyButton.classList.contains("lr-btn")).toBe(true);
+    expect(copyButton.querySelector("svg")).not.toBeNull();
+    const files = screen.getByRole("link", { name: ".root" }).parentElement;
+    expect(files?.className).toBe("anchors-files");
+    expect(screen.getByText(ANCHORS_LINE).className).toBe("anchors-intro");
   });
 
   it("no day yet: says so, with no table", async () => {

@@ -48,7 +48,9 @@ describe("/anchors behind VITE_PUBLIC_ANCHORS", () => {
     const calls = open(true);
     await screen.findByText("No root has been made yet.");
     expect(screen.getByRole("heading", { name: "Public roots", level: 1 })).toBeTruthy();
-    await waitFor(() => { expect(document.title).toBe("Public roots · Levyrail"); });
+    await waitFor(() => {
+      expect(document.title).toBe("Public roots · Levyrail");
+    });
     expect(calls).toEqual(["/public/anchors?limit=30"]);
   });
 });

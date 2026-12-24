@@ -1,19 +1,36 @@
-/* The public roots (ADR-035 §6.2): a wide table scrolls inside itself, never the page, and its
-   columns keep their width rather than break words. */
-.anchors-page table {
-  display: block;
-  overflow-x: auto;
+/* The public roots (ADR-035 §6.2). The table is the shared one: on a phone each day stacks as a
+   card (`lr-table--stack`), so the chain and the timestamp are never off-screen. */
+.anchors-page .anchors-intro {
+  max-inline-size: 70ch;
 }
-.anchors-page thead,
-.anchors-page tbody {
-  min-width: 56rem;
-}
-.anchors-page th[scope="row"],
-.anchors-page td:nth-child(3),
-.anchors-page td code {
+/* A day, a size, a shortened root and a date never break at a hyphen or a digit. */
+.anchors-page .anchors-nowrap {
   white-space: nowrap;
 }
-.anchors-page td ul {
+.anchors-page .anchors-root {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2);
+}
+.anchors-page .anchors-chains {
   margin: 0;
   padding-inline-start: var(--lr-space-4);
+}
+/* The words, then the files, with a gap between them, wrapping as a whole. */
+.anchors-page .anchors-stamp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--lr-space-3);
+}
+/* The file links stand alone: each is a 44px target (dashboard spec). */
+.anchors-page .anchors-files {
+  display: inline-flex;
+  gap: var(--lr-space-3);
+}
+.anchors-page .anchors-files a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
 }

@@ -1,4 +1,4 @@
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { AnchorsPage } from "../src/Anchors.js";
 import { createApiClient } from "../src/api.js";
@@ -65,4 +65,35 @@ describe("/anchors#<period>", () => {
     });
     Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   });
+
+  it.each(["#%E0", "#%", "#2026-12-16%20", "#lr-skip"])(
+    "a fragment that is not a day (%s): the rows stay, nothing scrolls",
+    async (hash) => {
+      const seen: string[] = [];
+      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+        configurable: true,
+        value(this: HTMLElement) {
+          seen.push(this.id);
+        },
+      });
+      window.history.replaceState(null, "", `/anchors${hash}`);
+      const { period, tree_size, root, chains } = entry("2026-12-16");
+      const client = createApiClient(
+        () =>
+          Promise.resolve(
+            new Response(JSON.stringify({ periods: [{ period, tree_size, root, chains }] }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+          ),
+        () => "",
+      );
+      render(<AnchorsPage client={client} />);
+      expect(await screen.findByRole("table", { name: "Roots by day" })).toBeTruthy();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.getByRole("table", { name: "Roots by day" })).toBeTruthy();
+      expect(seen).toEqual([]);
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    },
+  );
 });
