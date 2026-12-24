@@ -95,7 +95,7 @@ describe("checkAnswerStructure: the granted answer of the test authority (ADR-03
         Buffer.from(GRANTED.subarray(GRANTED.length - result.answer.token.length)),
       ),
     ).toBe(true);
-    expect(result.answer.signedData.signerInfos).toHaveLength(1);
+    expect(result.answer.signerInfo.digestAlgorithm).toBe("2.16.840.1.101.3.4.2.1");
     expect(result.answer.tstInfo.policy).toBe(vectors["policy_oid"]);
   });
 
@@ -424,6 +424,14 @@ describe("6. genTime is read from its own text (review 2)", () => {
     if (result.ok) expect(result.answer.genTime.getTime()).toBe(GEN.getTime() + 250);
   });
 
+  it("a token that gives a fraction of a second is compared with built_at exactly (third review)", () => {
+    const answer = withGenTime(`${base}.25Z`);
+    const at = (ms: number) => ({ ...GOOD, builtAt: new Date(GEN.getTime() + ms) });
+    expect(checkAnswerStructure(answer, at(250)).ok).toBe(true);
+    const late = checkAnswerStructure(answer, at(251));
+    expect(!late.ok && late.reason).toBe("time_out_of_range");
+  });
+
   it.each([
     ["an exponent that makes an invalid date", `${base}.1e999Z`],
     ["an exponent that shifts the time", `${base}.2e3Z`],
@@ -636,8 +644,8 @@ describe("never throws, and an answer is strict DER (second review)", () => {
   }, 30_000);
 
   it.each([
-    ["a token length that understates its content", 12, 0x6e, 0x00],
-    ["the [0] length that understates its content", 27, 0x5f, 0x00],
+    ["a token length that understates its content", 12, GRANTED[12] ?? 0, 0x00],
+    ["the [0] length that understates its content", 27, GRANTED[27] ?? 0, 0x00],
     ["an eContent that is a UTF8String", 71, 0x04, 0x0c],
     ["an eContent that is an INTEGER", 71, 0x04, 0x02],
     ["an eContent that is an IA5String", 71, 0x04, 0x16],
