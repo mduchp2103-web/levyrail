@@ -30,7 +30,7 @@ export interface AnswerExpectation {
   root: Uint8Array;
   nonce: Uint8Array;
   policyOid?: string;
-  /** The batch's `built_at`: the token must not be older. */
+  /** The batch's `built_at`: the token must not be older (compared in whole seconds, as a token's genTime is). */
   builtAt: Date;
   /** The worker's clock at receipt, passed in. */
   now: Date;
@@ -124,6 +124,7 @@ function signedDataContent(inner: asn1js.BaseBlock | undefined): Uint8Array | un
   const members = inner.valueBlock.value;
   const [version, digests, encap, ...rest] = members;
   const signers = rest.pop();
+  // `crls [1]` without `certificates [0]` is allowed by RFC 5652 but refused here: a TSA answer carries its certificates
   const ordered = rest.every((block, index) => isContext(block, index)) && rest.length <= 2;
   const [type, wrapper, ...encapExtra] = membersOf(encap);
   const [content, ...wrapperExtra] = membersOf(wrapper);
@@ -276,10 +277,12 @@ export function checkAnswerStructure(response: Uint8Array, expect: AnswerExpecta
       return fail("policy_mismatch");
     }
 
-    // 6. genTime within 10 minutes of the clock passed in, and not before the batch was built; a
+    // 6. genTime within 10 minutes of the clock passed in, and not before the batch was built, at the
+    // precision of a token (whole seconds: an authority stamps a batch built in the same second); a
     // clock or a built_at that is not a date can never pass
     const skew = Math.abs(genTime.getTime() - expect.now.getTime());
-    if (!(skew <= MAX_CLOCK_SKEW_MS) || !(genTime.getTime() >= expect.builtAt.getTime())) {
+    const builtSecond = Math.floor(expect.builtAt.getTime() / 1000) * 1000;
+    if (!(skew <= MAX_CLOCK_SKEW_MS) || !(genTime.getTime() >= builtSecond)) {
       return fail("time_out_of_range");
     }
 

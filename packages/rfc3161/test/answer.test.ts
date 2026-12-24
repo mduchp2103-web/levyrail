@@ -301,8 +301,17 @@ describe("6. genTime", () => {
   });
 
   it("a token older than the batch is time_out_of_range, one stamped at its built_at passes", () => {
-    expect(reason(GRANTED, { builtAt: new Date(GEN.getTime() + 1) })).toBe("time_out_of_range");
+    expect(reason(GRANTED, { builtAt: new Date(GEN.getTime() + 1000) })).toBe("time_out_of_range");
     expect(reason(GRANTED, { builtAt: GEN })).toBe("ok");
+  });
+
+  it("is compared at the precision of a token: a batch built in the same second passes (C13 S1 on this PR)", () => {
+    // an authority gives genTime in whole seconds; built_at has milliseconds
+    expect(GEN.getTime() % 1000).toBe(0);
+    expect(reason(GRANTED, { builtAt: new Date(GEN.getTime() + 1) })).toBe("ok");
+    expect(reason(GRANTED, { builtAt: new Date(GEN.getTime() + 500) })).toBe("ok");
+    expect(reason(GRANTED, { builtAt: new Date(GEN.getTime() + 999) })).toBe("ok");
+    expect(reason(GRANTED, { builtAt: new Date(GEN.getTime() + 1000) })).toBe("time_out_of_range");
   });
 });
 
