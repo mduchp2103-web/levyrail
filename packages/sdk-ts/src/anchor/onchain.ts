@@ -3,6 +3,7 @@
 // caller, never from the receipt. It reads only; it never sends a transaction. A source that does
 // not answer usably gives `source_error`, never an exception; only options out of form throw.
 import { isChainEntry, parseAnchorEntry, type AnchorEntry } from "./proof.js";
+import { anchorDataHolds } from "./erc8021.js";
 
 export type AnchorChainResult =
   | "anchored"
@@ -262,7 +263,9 @@ const checkEvm = async (
   const value = quantity(o["value"]);
   if (from !== w.address.toLowerCase() || !inWindow(w, blockTime))
     return { result: "wrong_sender" };
-  if (to !== from || value !== 0n || input !== evmAnchorData(a)) return { result: "wrong_data" };
+  // the record, alone or followed by exactly one ERC-8021 suffix (ADR-035 §5)
+  if (to !== from || value !== 0n || !anchorDataHolds(input, evmAnchorData(a)))
+    return { result: "wrong_data" };
   if (status !== "0x1") return { result: "failed_tx" };
   return { result: "anchored", block_time: blockTime, block: number.toString(10) };
 };
