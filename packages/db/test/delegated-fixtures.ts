@@ -74,7 +74,7 @@ export async function startDelegated(
   app: Db,
   t: DelegatedTenant,
   key: string,
-  o: { cap?: bigint; token?: boolean; plan?: string[]; sandbox?: boolean } = {},
+  o: { cap?: bigint; token?: boolean; plan?: string[]; sandbox?: boolean; type?: string } = {},
 ): Promise<StartedAction> {
   const name = `d${String(++serial)}`;
   const cap = o.cap ?? 1_000n;
@@ -83,7 +83,7 @@ export async function startDelegated(
       .insert(actions)
       .values({
         orgId: t.org,
-        type: "http.request",
+        type: o.type ?? "http.request",
         agentId: t.agent,
         apiKeyId: key,
         idempotencyKey: name,
