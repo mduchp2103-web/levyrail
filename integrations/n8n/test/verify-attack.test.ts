@@ -32,7 +32,10 @@ afterAll(async () => {
 const base = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   operation: "verify",
   verifyType: "notion.create_page",
-  expected: JSON.stringify({ parent: { kind: "page", id: "p1" }, title: "Launch notes" }),
+  expected: JSON.stringify({
+    parent: { page_id: "01900000-0000-7000-8000-0000000000c1" },
+    title: "Launch notes",
+  }),
   objectId: "page-1",
   since: SINCE,
   ...over,
@@ -61,7 +64,12 @@ describe("the key of a verification (Retry On Fail must replay, anything else mu
     expect(await keyOf(base(), "exec-k1")).toBe(same);
     const different: Record<string, unknown>[] = [
       { verifyType: "notion.update_page" },
-      { expected: JSON.stringify({ parent: { kind: "page", id: "p1" }, title: "Other" }) },
+      {
+        expected: JSON.stringify({
+          parent: { page_id: "01900000-0000-7000-8000-0000000000c1" },
+          title: "Other",
+        }),
+      },
       { objectId: "page-2" },
       { since: "2026-12-23T11:58:00.000Z" },
       { tier: "full" },
@@ -258,7 +266,10 @@ const hostile = async (
 
 describe("a server that answers badly", () => {
   const claimed = base({
-    expected: JSON.stringify({ parent: { kind: "page", id: "p1" }, title: CLAIM }),
+    expected: JSON.stringify({
+      parent: { page_id: "01900000-0000-7000-8000-0000000000c1" },
+      title: CLAIM,
+    }),
   });
   const run = async (url: string) => {
     const before = logs.length;
