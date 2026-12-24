@@ -168,6 +168,16 @@ canonicalizer and the payload check need no crypto library; checking the signatu
   `execution` or `cost`, because Levyrail ran and approved nothing. It runs the shared cases of
   `tests/contract/fixtures/verification-receipts/jws.json`, the same file the TypeScript SDK runs.
 
+- `levyrail.verify_evidence_pack(pack, jwks, expected_issuer=...)` checks an evidence pack's ZIP
+  (ADR-034 §4.2) off-line, from the bytes you downloaded: the ZIP is bounded (25 MiB, no path that
+  leaves it, no link), every file of `manifest.json` is present and exact (size and sha256), no
+  other file is, and `manifest.jws` verifies with a key of `jwks`, a key set from outside the pack
+  (never the pack's own `jwks.json`), and signs this very list. `result` is `valid`, `unsigned`
+  (the signature is still pending), `signature_not_trusted`, `list_mismatch`, `file_mismatch` or
+  `malformed`. `valid` says only that Levyrail's key signed this list and the files are the listed
+  ones: it does not check the receipt, its anchors or the timestamp token inside, and it does not
+  date the list. Needs the `verify` extra.
+
 - `levyrail.verify_receipt_signatures(receipt, jwks, expected_issuer=...)` gives the verdict of a
   whole receipt (ADR-018 §6) from its `signatures[]`: each entry is verified, the newest version
   decides, and its payload is compared with the receipt shown. It returns a frozen
