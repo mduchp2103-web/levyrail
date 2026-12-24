@@ -10,7 +10,8 @@
     "directory": "integrations/n8n"
   },
   "author": {
-    "name": "Levyrail"
+    "name": "Levyrail",
+    "email": "dev@levyrail.com"
   },
   "keywords": [
     "n8n-community-node-package",
