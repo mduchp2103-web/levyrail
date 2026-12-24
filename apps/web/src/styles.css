@@ -567,6 +567,12 @@ table.lr-scroll-cue {
   color: var(--lr-color-warning);
   font-weight: 600;
 }
+/* With Activity on, the line leads to its Needs review view: a 44px target whose height the margin
+   takes back, so the card keeps the height of its hint line (as a card head's "See all"). */
+.lr-stat-review > a.go {
+  margin-block: -12px;
+  color: inherit;
+}
 dl {
   display: grid;
   /* minmax(0, …): a long value (a hash, an id) wraps instead of widening the page. The label
