@@ -20,6 +20,12 @@ BEGIN
     RAISE EXCEPTION 'verification_payload_core: only a decided verification is signed'
       USING ERRCODE = 'check_violation';
   END IF;
+  -- with no object (neither read nor named) object_sha256 binds nothing: never for a verdict that
+  -- claims an object was checked (VERIFIED, MISMATCH)
+  IF v.object_key IS NULL AND v.object_id IS NULL AND v.verdict IN ('VERIFIED', 'MISMATCH') THEN
+    RAISE EXCEPTION 'verification_payload_core: a % verification without an object is not signed', v.verdict
+      USING ERRCODE = 'check_violation';
+  END IF;
   -- external holds printable ASCII strings only (§3.2); anything else has no payload form here
   IF v.external IS NOT NULL AND (pg_catalog.jsonb_typeof(v.external) <> 'object'
        OR EXISTS (SELECT 1 FROM pg_catalog.jsonb_each(v.external) e

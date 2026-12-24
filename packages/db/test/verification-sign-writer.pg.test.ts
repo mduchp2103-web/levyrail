@@ -267,4 +267,42 @@ describePg("verification signing builder and writer (0163, real Postgres)", () =
     await record(sb.job, sb.token, await bytesOf((await input(sb.job, sb.token)) ?? {}));
     expect(await jobStatus(sb.job)).toBe("done");
   });
+
+  it("a verdict without an object binds sha256('<provider>:') and is never VERIFIED or MISMATCH", async () => {
+    const [a] = await w.pair();
+    const decide = async (verdict: string) => {
+      const { id } = await w.create(a);
+      // a call that named no object (the fixture always names one): object_id cleared before the read
+      await pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.execute(sql`update verifications set object_id = null where id = ${id}::uuid`);
+      });
+      const job = (await w.claim()).find((r) => r.verification_id === id);
+      const reads = [
+        verdict === "NOT_FOUND"
+          ? read("page_found", "fail", "2026-12-24T12:00:03.120Z")
+          : read("title", "fail", "2026-12-24T12:00:03.120Z"),
+      ];
+      await queryRows(
+        pgx.worker,
+        sql`select * from record_verification_read(${job?.job_id}::uuid, ${job?.claim_token}::uuid,
+              ${JSON.stringify(reads)}::jsonb, ${verdict}, ${verdict === "NOT_FOUND" ? "page_not_found" : "title"},
+              ${verdict === "MISMATCH" ? "title" : null}, null, null)`,
+      );
+      const [s] = await queryRows<{ job_id: string; claim_token: string }>(
+        pgx.worker,
+        sql`select job_id, claim_token from claim_verification_sign_job(100, 60) where verification_id = ${id}::uuid`,
+      );
+      return { job: s?.job_id ?? "", token: s?.claim_token ?? "" };
+    };
+    const nf = await decide("NOT_FOUND");
+    const p = await input(nf.job, nf.token);
+    expect(p?.["object_sha256"]).toBe(sha("notion:"));
+    await record(nf.job, nf.token, await bytesOf(p ?? {}));
+    const mm = await decide("MISMATCH");
+    await expectDbError(
+      input(mm.job, mm.token),
+      /MISMATCH verification without an object is not signed/,
+    );
+  });
 });
