@@ -47,8 +47,11 @@ const BLOCK = /^(0|[1-9][0-9]{0,19})$/;
 // ADR-018 §2: RFC 3339 in UTC with milliseconds.
 const INSTANT = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
+const CHAIN_KEYS = ["chain", "status", "tx", "block", "block_time"];
+
 export function readChain(x: unknown): ChainEntry | null {
-  if (!isObject(x)) return null;
+  // Exactly the contract's keys (`AnchorChainEntry` is strict; C10 T12): one more is no entry.
+  if (!isObject(x) || !Object.keys(x).every((k) => CHAIN_KEYS.includes(k))) return null;
   const { chain, status, tx, block, block_time: blockTime } = x;
   if (typeof chain !== "string" || !Object.hasOwn(CHAIN_NAMES, chain)) return null;
   if (typeof status !== "string" || !(STATUSES as readonly string[]).includes(status)) return null;
