@@ -597,13 +597,28 @@ export type AnchorTimestampOutcome =
       readonly outcome: "stamped";
       /** The checked token's DER, 1 byte to 16 KiB. */
       readonly token: Uint8Array;
-      /** `TSTInfo.genTime`, at the precision the token gives (§3.3 6). */
-      readonly genTime: Date;
+      /**
+       * `TSTInfo.genTime` at the precision the token gives (§3.3 6), as RFC 3339 UTC:
+       * `YYYY-MM-DDTHH:MM:SS[.f]Z` with 1 to 6 fraction digits. A `Date` would cut it to
+       * milliseconds (a `.0004` read as no fraction); more than microseconds is refused, as the
+       * column cannot keep it.
+       */
+      readonly genTime: string;
       /** The signer's subject, RFC 4514, escaped to printable ASCII, at most 256 characters. */
       readonly tsa: string;
     }
   | { readonly outcome: "rejected"; readonly reason: AnchorTimestampRejected }
   | { readonly outcome: "unknown"; readonly reason: "timeout" | "network" };
+
+const GEN_TIME = /^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.[0-9]{1,6})?Z$/;
+
+/** RFC 3339 UTC, 1 to 6 fraction digits or none, a real calendar time (no leap second). */
+function isGenTime(v: unknown): v is string {
+  const m = typeof v === "string" ? GEN_TIME.exec(v) : null;
+  if (m === null) return false;
+  const d = new Date(`${m[1]}Z`);
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 19) === m[1];
+}
 
 /** The batch's stamp state after a settle (§3.4): `pending` means a retry is queued. */
 export type AnchorTimestampState = "pending" | "stamped" | "failed";
@@ -616,7 +631,8 @@ export type AnchorTimestampState = "pending" | "stamped" | "failed";
  * `genTime` is settled again as `rejected`, `time_out_of_range`. Only the job that recorded the
  * attempt settles it freely; another job of the batch may settle it only as `unknown`, `timeout`,
  * 60 s after it was recorded (else `AnchorRefused("anchor_timestamp_not_yours")`). A `genTime`
- * with sub-millisecond digits cannot be passed through a `Date`; an invalid `Date` is refused.
+ * that is not RFC 3339 UTC with at most 6 fraction digits, or not a calendar time, is a
+ * `TypeError` and nothing is sent; it goes to the database as text, every digit kept.
  */
 export async function settleAnchorTimestamp(
   db: Db,
@@ -626,14 +642,14 @@ export async function settleAnchorTimestamp(
 ): Promise<AnchorTimestampState> {
   const fn = "settle_anchor_timestamp";
   const stamped = o.outcome === "stamped";
-  if (stamped && !Number.isFinite(o.genTime.getTime()))
-    throw new TypeError(`${fn}: genTime is a valid time`);
+  if (stamped && !isGenTime(o.genTime))
+    throw new TypeError(`${fn}: genTime is RFC 3339 UTC, at most microseconds`);
   const r = await call(fn, () =>
     db.execute(
       sql`select settle_anchor_timestamp(${claim.jobId}::uuid, ${claim.claimToken}::uuid,
             ${attempt}::integer, ${o.outcome}, ${stamped ? null : o.reason},
             ${stamped ? Buffer.from(o.token) : null}::bytea,
-            ${stamped ? o.genTime.toISOString() : null}::timestamptz, ${stamped ? o.tsa : null}) as s`,
+            ${stamped ? o.genTime : null}::text::timestamptz, ${stamped ? o.tsa : null}) as s`,
     ),
   );
   const st = rowsOf(r)[0]?.s;
