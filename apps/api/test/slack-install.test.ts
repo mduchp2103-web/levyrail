@@ -103,7 +103,7 @@ const signedIn: SlackInstallDeps["signedIn"] = (c) => {
     kind: "active",
     sessionId: t.session,
     secretHash: "h",
-    session: { orgId: t.org, userId: t.user },
+    session: { orgId: t.org, userId: t.user, role: "owner" },
   } as ActiveSession);
 };
 const app = new Hono<Env>();
