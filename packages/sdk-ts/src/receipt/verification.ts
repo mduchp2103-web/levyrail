@@ -12,6 +12,9 @@ import {
 
 export const VERIFICATION_RECEIPT_V1 = "levyrail.verification_receipt.v1";
 const TYP = "levyrail-verification+jws";
+/** A 16 KiB payload with this kind's 76-byte header and a 64-byte signature, in base64url: 102 + 1
+ * + 21846 + 1 + 86 characters. A longer JWS is `malformed` before its header is read. */
+const MAX_JWS = 22036;
 
 export interface VerificationCheck {
   readonly check: string;
@@ -160,6 +163,7 @@ export const verifyVerificationReceipt = async (
   if (typeof id !== "string") throw new TypeError("expectedVerificationId is required");
   return verifyCompact(jws, jwks, options.expectedIssuer ?? LEVYRAIL_ISSUER, {
     typ: TYP,
+    maxJws: MAX_JWS,
     asciiOnly: true,
     check: checkVerificationReceiptPayload,
     sameObject: (p) => p.verification_id === id,

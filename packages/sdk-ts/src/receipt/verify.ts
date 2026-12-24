@@ -159,6 +159,8 @@ export interface SignedKind<T extends { readonly iss: string }> {
   readonly sameObject?: (payload: T) => boolean;
   /** Every payload byte must be ASCII (ADR-032 §3.6). */
   readonly asciiOnly?: boolean;
+  /** The longest JWS: a 16 KiB payload with this kind's header and the signature, in base64url. */
+  readonly maxJws: number;
 }
 
 export interface KindVerdict<T> {
@@ -181,7 +183,7 @@ export const verifyCompact = async <T extends { readonly iss: string }>(
   kind: SignedKind<T>,
 ): Promise<KindVerdict<T>> => {
   const malformed = (kid: string | null = null): KindVerdict<T> => ({ result: "malformed", kid });
-  if (typeof jws !== "string" || jws.length > MAX_JWS) return malformed();
+  if (typeof jws !== "string" || jws.length > kind.maxJws) return malformed();
   const parts = jws.split(".");
   if (parts.length !== 3) return malformed();
   const [h, p, s] = parts as [string, string, string];
@@ -208,9 +210,9 @@ export const verifyCompact = async <T extends { readonly iss: string }>(
   const signed = new TextEncoder().encode(`${h}.${p}`);
   if (!(await ed25519(key.key, signature, signed))) return { result: "invalid_signature", kid };
 
+  if (kind.asciiOnly === true && payloadBytes.some((b) => b > 0x7f)) return malformed(kid);
   // Equal content in another form is `malformed`: Levyrail never signs bytes that are not RFC 8785
   // (ADR-018 §6, C4 (b)). This also refuses a duplicate key, which JSON.parse would merge.
-  if (kind.asciiOnly === true && payloadBytes.some((b) => b > 0x7f)) return malformed(kid);
   let value: unknown;
   try {
     value = JSON.parse(utf8.decode(payloadBytes));
@@ -233,6 +235,7 @@ export const verifyCompact = async <T extends { readonly iss: string }>(
 
 const ACTION_KIND: SignedKind<SignedReceiptPayload> = {
   typ: TYP,
+  maxJws: MAX_JWS,
   check: (value) => {
     const c = checkSignedReceiptPayload(value);
     return c.ok ? { ok: true, payload: c.payload } : { ok: false };
