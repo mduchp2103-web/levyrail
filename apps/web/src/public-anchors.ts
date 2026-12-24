@@ -10,7 +10,14 @@ import { CHAIN_NAMES, type ChainEntry, line, readChain } from "./anchor-lines.js
  */
 export const ANCHORS_PATH = "/anchors";
 
-const PERIOD = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+// As the contract (`PublicAnchorPeriod`, ADR-035 PR 1); a test holds the two readers equal.
+const PERIOD = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+const TSA = /^[\x20-\x7e]{1,256}$/;
+const MIN_TREE = 16;
+const MAX_TREE = 2 ** 20;
+const MAX_DAYS = 100;
+const DAY_KEYS = ["period", "tree_size", "root", "chains", "timestamp"];
+const TIMESTAMP_KEYS = ["status", "gen_time", "tsa", "token_sha256"];
 const ROOT = /^[0-9a-f]{64}$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
@@ -33,21 +40,31 @@ const isObject = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
 const isInstant = (x: unknown): x is string =>
   typeof x === "string" && INSTANT.test(x) && !Number.isNaN(Date.parse(x));
-/** A power of two below 2^31 (ADR-023 §2.2, §4.4). */
+/** Only the named keys. */
+const onlyKeys = (x: Record<string, unknown>, keys: readonly string[]): boolean =>
+  Object.keys(x).every((k) => keys.includes(k));
+/** A power of two from 16 to 2^20 (ADR-023 §2.2). */
 const isTreeSize = (x: unknown): x is number =>
   Number.isSafeInteger(x) &&
-  (x as number) >= 1 &&
-  (x as number) < 2 ** 31 &&
+  (x as number) >= MIN_TREE &&
+  (x as number) <= MAX_TREE &&
   ((x as number) & ((x as number) - 1)) === 0;
+/** A `YYYY-MM-DD` that names a date that exists. */
+const isRealDate = (p: string): boolean => {
+  const d = new Date(`${p}T00:00:00.000Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === p;
+};
+const isTestChain = (chain: string): boolean =>
+  (CHAIN_NAMES[chain] ?? "").endsWith("(test network)");
 
 function readTimestamp(day: Record<string, unknown>): Timestamp | null {
   if (!Object.hasOwn(day, "timestamp")) return { status: "none" };
   const t = day["timestamp"];
   if (!isObject(t)) return null;
+  if (!onlyKeys(t, TIMESTAMP_KEYS) || TIMESTAMP_KEYS.some((k) => !Object.hasOwn(t, k))) return null;
   const { status, gen_time: genTime, tsa, token_sha256: sha } = t;
   if (status === "stamped") {
-    if (!isInstant(genTime) || typeof tsa !== "string" || tsa === "" || tsa.length > 256)
-      return null;
+    if (!isInstant(genTime) || typeof tsa !== "string" || !TSA.test(tsa)) return null;
     if (typeof sha !== "string" || !ROOT.test(sha)) return null;
     return { status, genTime, tsa };
   }
@@ -57,16 +74,19 @@ function readTimestamp(day: Record<string, unknown>): Timestamp | null {
 }
 
 export function readDay(x: unknown): AnchorDay | null {
-  if (!isObject(x)) return null;
+  if (!isObject(x) || !onlyKeys(x, DAY_KEYS)) return null;
   const { period, tree_size: treeSize, root, chains } = x;
   if (typeof period !== "string" || !PERIOD.test(period)) return null;
-  if (Number.isNaN(Date.parse(`${period}T00:00:00Z`))) return null;
+  if (!isRealDate(period)) return null;
   if (!isTreeSize(treeSize) || typeof root !== "string" || !ROOT.test(root)) return null;
   if (!Array.isArray(chains) || chains.length === 0) return null;
   const read = (chains as unknown[]).map(readChain);
   if (read.some((c) => c === null)) return null;
   const entries = read as ChainEntry[];
-  if (new Set(entries.map((c) => c.chain)).size !== entries.length) return null;
+  // Sorted by chain, one entry each; test networks only or mainnets only (contract `oneKind`).
+  if (!entries.every((c, i) => i === 0 || (entries[i - 1]?.chain ?? "") < c.chain)) return null;
+  const tests = entries.filter((c) => isTestChain(c.chain)).length;
+  if (tests !== 0 && tests !== entries.length) return null;
   const timestamp = readTimestamp(x);
   if (timestamp === null) return null;
   return { period, treeSize, root, chains: entries, timestamp };
@@ -77,8 +97,9 @@ const unreadable = () => new ApiProblem({ status: 200, code: "invalid_response" 
 /** Newest first, as the route answers; a repeated or out-of-order day makes the page unreadable. */
 export async function publicAnchors(client: ApiClient): Promise<readonly AnchorDay[]> {
   const answer = await client.request<unknown>("GET", "/public/anchors?limit=30");
-  const list = isObject(answer) ? answer["periods"] : undefined;
-  if (!Array.isArray(list)) throw unreadable();
+  if (!isObject(answer) || !onlyKeys(answer, ["periods"])) throw unreadable();
+  const list = answer["periods"];
+  if (!Array.isArray(list) || list.length > MAX_DAYS) throw unreadable();
   const days = (list as unknown[]).map(readDay);
   if (days.some((d) => d === null)) throw unreadable();
   const read = days as AnchorDay[];

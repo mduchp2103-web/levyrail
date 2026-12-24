@@ -174,6 +174,15 @@ describe("/anchors, the public roots", () => {
     ["a repeated day", { periods: [day(), day()] }],
     ["no list", { days: [day()] }],
     ["a bad root", { periods: [day({ root: "XYZ" })] }],
+    [
+      "more than 100 days",
+      {
+        periods: Array.from({ length: 101 }, (_, i) =>
+          day({ period: new Date(Date.UTC(2026, 11, 23 - i)).toISOString().slice(0, 10) }),
+        ),
+      },
+    ],
+    ["a key beside the list", { periods: [day()], next: "x" }],
   ])("%s: could not be read, nothing guessed", async (_, body) => {
     open(body);
     expect(await screen.findByText("Could not load the roots.")).toBeTruthy();
@@ -205,6 +214,46 @@ describe("readDay", () => {
     ["an anchored chain without its transaction", { chains: [{ ...anchored, tx: null }] }],
     ["two entries for one chain", { chains: [anchored, anchored] }],
     ["an unknown chain", { chains: [{ ...anchored, chain: "eip155:1" }] }],
+    ["a tree below the 16-leaf minimum", { tree_size: 8 }],
+    ["a tree above 2^20", { tree_size: 2 ** 21 }],
+    ["a date that does not exist", { period: "2026-02-30" }],
+    ["a key the contract does not have", { leaves: [] }],
+    [
+      "chains out of order",
+      {
+        chains: [
+          {
+            chain: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+            status: "pending",
+            tx: null,
+            block: null,
+            block_time: null,
+          },
+          anchored,
+        ],
+      },
+    ],
+    [
+      "a test network beside a mainnet",
+      { chains: [anchored, { ...anchored, chain: "eip155:84532" }] },
+    ],
+    [
+      "an authority outside printable ASCII",
+      {
+        timestamp: {
+          status: "stamped",
+          gen_time: "2026-12-23T00:16:31.000Z",
+          tsa: "CN=Zeit\u00e9",
+          token_sha256: "d".repeat(64),
+        },
+      },
+    ],
+    [
+      "a timestamp with a key too many",
+      {
+        timestamp: { status: "pending", gen_time: null, tsa: null, token_sha256: null, note: "x" },
+      },
+    ],
   ])("refuses %s", (_, over) => {
     expect(readDay(day(over))).toBeNull();
   });
