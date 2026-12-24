@@ -200,7 +200,7 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
       key: "action",
       header: "Action",
       cell: (a) => (
-        <Link to={`/actions/${encodeURIComponent(a.action_id)}/receipt`} className="go" rowLink>
+        <Link to={`/actions/${encodeURIComponent(a.action_id)}`} className="go" rowLink>
           {a.type}
         </Link>
       ),
