@@ -51,7 +51,7 @@ interface Parts {
   signedData: asn1js.Sequence;
   signerInfo: asn1js.Sequence;
   /** Index in `signerInfo` of each member: version, sid, digestAlgorithm, signedAttrs, signatureAlgorithm, signature. */
-  attributes: () => asn1js.Sequence[];
+  attributes: () => asn1js.BaseBlock[];
 }
 
 function constructed(block: asn1js.BaseBlock | undefined): asn1js.Constructed {
@@ -84,7 +84,7 @@ function tamper(source: Uint8Array, change: (parts: Parts) => void): Uint8Array 
     outer: sequence(outer),
     signedData: sequence(signedData),
     signerInfo: sequence(signerInfo),
-    attributes: () => constructed(member(signerInfo, 3)).valueBlock.value.map(sequence),
+    attributes: () => constructed(member(signerInfo, 3)).valueBlock.value,
   });
   shortenLengths(outer);
   return new Uint8Array(outer.toBER(false));
@@ -94,7 +94,7 @@ function tamper(source: Uint8Array, change: (parts: Parts) => void): Uint8Array 
 function attribute(parts: Parts, type: string): asn1js.Sequence {
   const found = parts.attributes().find((entry) => member(entry, 0).toString().includes(type));
   if (found === undefined) throw new Error(`no attribute ${type}`);
-  return found;
+  return sequence(found);
 }
 const attributeValue = (parts: Parts, type: string): asn1js.BaseBlock =>
   member(member(attribute(parts, type), 1), 0);
