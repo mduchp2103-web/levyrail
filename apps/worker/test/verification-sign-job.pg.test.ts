@@ -382,9 +382,10 @@ describePg("verification signing job (real Postgres)", () => {
     expect(await run(s, jb)).toBe("signed");
   });
 
-  it("a key revoked between the read and the record (LRR04): signing turns off, the job is released, nothing stored", async () => {
-    const [a] = await w.pair();
+  it("a key revoked between the read and the record (LRR04): signing turns off, the job is released, nothing stored; tenant b's job is untouched", async () => {
+    const [a, b] = await w.pair();
     const j = await signable(a);
+    const jb = await signable(b);
     const s = await signer({}, key2, ISS2);
     const hooks: VerificationSignHooks = {
       input: async (db, claim) => {
@@ -398,11 +399,13 @@ describePg("verification signing job (real Postgres)", () => {
     expect(lines.at(-1)).toBe(`receipt_signing_unavailable kid=${key2.kid} reason=key_unusable`);
     expect(await jobStatus(j.jobId)).toBe("queued");
     expect(await storedRows(j.verificationId)).toEqual([]);
+    await untouchedThenSigned(jb);
   });
 
-  it("the gate's key is not among the published keys: signing turns off (key_not_found), the job is released", async () => {
-    const [a] = await w.pair();
+  it("the gate's key is not among the published keys: signing turns off (key_not_found), the job is released; tenant b's job is untouched", async () => {
+    const [a, b] = await w.pair();
     const j = await signable(a);
+    const jb = await signable(b);
     const unpublished = config(newKey(), ISS);
     if (unpublished.state !== "configured") throw new Error("test key not configured");
     // The real gate would not turn on for an unpublished key; this one says it is on.
@@ -421,10 +424,11 @@ describePg("verification signing job (real Postgres)", () => {
     expect(reasons).toEqual(["key_not_found"]);
     expect(await jobStatus(j.jobId)).toBe("queued");
     expect(await storedRows(j.verificationId)).toEqual([]);
+    await untouchedThenSigned(jb);
   });
 
-  it("the self-check refuses a wrong header, schema or verification id: never stored, signing off, released", async () => {
-    const [a] = await w.pair();
+  it("the self-check refuses a wrong header, schema or verification id: never stored, signing off, released; tenant b's job is untouched", async () => {
+    const [a, b] = await w.pair();
     const other = randomUUID();
     const withInput =
       (over: Record<string, unknown>) => async (db: Db, c: VerificationSignClaim) => ({
@@ -441,6 +445,7 @@ describePg("verification signing job (real Postgres)", () => {
     ];
     for (const [hooks, reason] of cases) {
       const j = await signable(a);
+      const jb = await signable(b);
       const s = await signer();
       expect(await run(s, j, hooks)).toBe("self_check_failed");
       expect(s.gate.on).toBe(false);
@@ -449,6 +454,7 @@ describePg("verification signing job (real Postgres)", () => {
       expect(lines).toContain(
         `verification_self_check_failed verification=${j.verificationId} kid=${key.kid} reason=${reason}`,
       );
+      await untouchedThenSigned(jb);
     }
   });
 
