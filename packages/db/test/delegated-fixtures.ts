@@ -10,7 +10,9 @@ import {
   costReservations,
   issueExecutionToken,
   modelOperations,
+  people,
   reportExecutionResult,
+  users,
   withOrg,
 } from "../src/index.js";
 import { T0, type Tenant, authorize, hex, tenant } from "./action-fixtures.js";
@@ -33,7 +35,18 @@ export async function delegatedTenant(
   limitMicros: bigint,
 ): Promise<DelegatedTenant> {
   const org = await createOrg(pgx.admin, name);
-  const t = await withOrg(pgx.app, org, (tx) => tenant(tx, name, 1, org));
+  const made = await withOrg(pgx.app, org, (tx) => tenant(tx, name, 1, org));
+  // The tenant's user has no person, which reads as `viewer` (0109); a person-bearing owner is the
+  // user a signed-in person or a person key stands for.
+  const [person] = await pgx.admin
+    .insert(people)
+    .values({ email: `approver-${hex(`${name}:${org}`).slice(0, 12)}@example.com` })
+    .returning({ id: people.id });
+  const [owner] = await pgx.admin
+    .insert(users)
+    .values({ orgId: org, displayName: "Approver", personId: person?.id ?? "" })
+    .returning({ id: users.id });
+  const t = { ...made, user: owner?.id ?? made.user };
   const [b] = await pgx.admin
     .insert(budgets)
     .values({ orgId: org, currency: "USD", limitMicros })
