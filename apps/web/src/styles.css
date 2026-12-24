@@ -905,6 +905,12 @@ main.auth-card {
 .setup-checklist li {
   padding: 0.25rem 0;
 }
+/* A step's link is a 44px tap target (walk 7, finding 6): it was the line's own height, 20px. */
+.setup-checklist li a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--lr-tap-target);
+}
 .setup-mark {
   display: inline-block;
   width: 1.25rem;
@@ -1670,6 +1676,11 @@ html.no-splash #splash {
   }
   .lr-app-page {
     padding-bottom: calc(56px + env(safe-area-inset-bottom) + var(--lr-space-4));
+  }
+  /* A control scrolled or tabbed into view stops above the fixed bar, never under it (walk 10,
+     finding 3): the bar's height, its top border and a little air. */
+  html {
+    scroll-padding-block-end: calc(56px + 1px + env(safe-area-inset-bottom) + var(--lr-space-2));
   }
 }
 

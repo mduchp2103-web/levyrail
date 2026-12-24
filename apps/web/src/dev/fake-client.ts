@@ -179,6 +179,16 @@ export function createFakeClient(orgId: (typeof FAKE_ORGS)[number] = ORG): ApiCl
           ? Promise.reject(new ApiProblem({ status: 401, code: "unauthorized" }))
           : Promise.resolve(fakeRates(signedIn, query)),
     ],
+    // §6.6: the Connections page lists the workspace's linked accounts; without this the demo shows
+    // "Could not load the connectors" (walk 9, finding 10). One Notion account per workspace.
+    [
+      "GET",
+      /^\/v1\/connectors\/accounts$/,
+      () =>
+        signedIn === null
+          ? Promise.reject(new ApiProblem({ status: 401, code: "unauthorized" }))
+          : Promise.resolve({ data: [fakeAccount(signedIn)], more: false }),
+    ],
     ["GET", /^\/v1\/actions\/([^/]+)$/, (id) => actions.getAction(id)],
     ["GET", /^\/v1\/actions\/([^/]+)\/receipt$/, (id) => actions.getActionReceipt(id)],
     [
@@ -270,6 +280,19 @@ function listQuery(query: string) {
   return {
     ...Object.fromEntries(q),
     ...(limit === null ? {} : { limit: Number(limit) }),
+  };
+}
+
+/** A linked account of the workspace: its own id and label, so two workspaces never share one. */
+function fakeAccount(org: string) {
+  const b = org === ORG_B;
+  return {
+    id: b ? "00000000-0000-4000-8000-00000000c0b1" : "00000000-0000-4000-8000-00000000c0a1",
+    provider: "notion",
+    label: b ? "Globex notes" : "Acme notes",
+    host: null,
+    created_at: "2026-12-01T10:00:00Z",
+    revoked_at: null,
   };
 }
 
