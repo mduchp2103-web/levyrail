@@ -14,7 +14,7 @@ APPROVAL_WAIT_SECONDS = 180
 def client_from_env():
     return Client(
         api_key=os.environ["LEVYRAIL_API_KEY"],
-        base_url=os.getenv("LEVYRAIL_BASE_URL", "https://api.levyrail.com"),
+        base_url=os.getenv("LEVYRAIL_BASE_URL", PRODUCTION),
     )
 
 
@@ -96,8 +96,19 @@ def finish(client, proposals):
         raise RuntimeError("The model did not propose the demo action")
     proposal = proposals[0]
     base_url = os.getenv("LEVYRAIL_BASE_URL", PRODUCTION)
-    print(wait_hint(base_url, proposal["action_id"], proposal["snapshot_hash"]), flush=True)
-    receipt = complete(client, proposal)
+    # a policy that allows the action asks nobody: the hint is for an action that waits for a person
+    if proposal["policy"]["decision"] != "ALLOW":
+        print(wait_hint(base_url, proposal["action_id"], proposal["snapshot_hash"]), flush=True)
+    try:
+        receipt = complete(client, proposal)
+    except KeyboardInterrupt:
+        # Ctrl+C is a person's answer, not a crash: say what state the action is left in
+        print(
+            f"\nStopped. The action {proposal['action_id']} stays pending: "
+            "nothing was executed, and it can still be approved or denied.",
+            flush=True,
+        )
+        raise SystemExit(130) from None
     where = (
         f"https://app.levyrail.com/actions/{proposal['action_id']}"
         if base_url.rstrip("/") == PRODUCTION
