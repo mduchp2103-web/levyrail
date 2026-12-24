@@ -13,7 +13,7 @@ PRODUCT = [
     ("/integrations", "Integrations"),
     ("/docs", "Docs"),
     ("/faq", "FAQ"),
-    ("/early-access", "Get early access"),
+    ("https://app.levyrail.com", "Sign up"),
 ]
 COMPANY = [("/about", "About"), ("/contact", "Contact")]
 LEARN = [
@@ -24,6 +24,9 @@ LEARN = [
     ("/ai-agents-wordpress", "WordPress agents"),
     ("/mcp-agent-approval", "MCP approval"),
 ]
+# The company's own profiles, shown as text links under the address (no owner logos). Empty until
+# the addresses are confirmed on ops #4; then e.g. ("https://www.linkedin.com/company/…", "LinkedIn").
+SOCIAL: list[tuple[str, str]] = []
 LEGAL = [("/privacy", "Privacy"), ("/terms", "Terms"), ("/security", "Security"), ("/status", "Status")]
 
 
@@ -41,6 +44,18 @@ def col(title, items):
         </div>"""
 
 
+def social():
+    if not SOCIAL:
+        return ""
+    items = "\n".join(
+        f'            <li><a href="{h}" rel="me noopener" target="_blank">{t}</a></li>' for h, t in SOCIAL
+    )
+    return f"""
+          <ul class="f-social" aria-label="Levyrail elsewhere">
+{items}
+          </ul>"""
+
+
 BLOCK = f"""    <footer>
       <div class="wrap">
         <div class="about">
@@ -48,7 +63,7 @@ BLOCK = f"""    <footer>
             ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
           >
           <p>Trust your agents. Verify their work.</p>
-          <p><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+          <p><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>{social()}
         </div>
 {col("Product", PRODUCT)}
 {col("Company", COMPANY)}

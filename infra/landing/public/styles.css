@@ -2446,3 +2446,11 @@ pre code {
 .proof-small.proof-after {
   margin: -24px 0 40px;
 }
+/* The company's profiles under the address in the footer, in one row (debut: LinkedIn, X). */
+.f-social {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  gap: 0 20px;
+}
