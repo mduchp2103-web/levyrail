@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { refocus } from "./focus.js";
+import "./policy-preview.css";
 import type { PolicyPublishApi, PublishedPolicy } from "./policy.js";
 
 type Phase =
@@ -62,6 +63,15 @@ export function PublishPolicy({
   const readBack = useRef<HTMLParagraphElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const before = useRef<Phase["kind"]>("edit");
+  const sending = useRef(false);
+  const hintId = useId();
+  // A draft that is not JSON stays in the edit step, so no step change moves the focus: the notice
+  // takes it once it is drawn (C5 walk 9, W9-9: it was left on the button, below the screen).
+  const [badJson, setBadJson] = useState(0);
+  useLayoutEffect(() => {
+    // The button that was pressed keeps the focus here, so `refocus` (only when lost) would not move it.
+    if (badJson > 0) noticeRef.current?.focus();
+  }, [badJson]);
   useLayoutEffect(() => {
     const from = before.current;
     before.current = phase.kind;
@@ -85,6 +95,7 @@ export function PublishPolicy({
     if (apiBefore.current === api) return;
     apiBefore.current = api;
     epoch.current++;
+    sending.current = false; // an earlier session's request in flight never blocks this one
     setText("");
     setPhase({ kind: "edit" });
     setNotice(null);
@@ -97,6 +108,7 @@ export function PublishPolicy({
       document = JSON.parse(text);
     } catch {
       setNotice("That is not valid JSON, so nothing was sent.");
+      setBadJson((n) => n + 1);
       return;
     }
     setNotice(null);
@@ -105,12 +117,24 @@ export function PublishPolicy({
 
   async function send(document: unknown) {
     if (phase.kind !== "confirm") return; // one request per confirmation
+    // Two clicks in one tick both see "confirm" (no render between them): the ref is set at once,
+    // so the second sends nothing (C5 walk 9; it published two versions).
+    if (sending.current) return;
     if (current === undefined) return; // never send blind: what was there is unknown
     const mine = epoch.current;
+    sending.current = true;
     setPhase({ ...phase, kind: "sending" });
     setSentFrom(current);
     setAfterUnknown(false);
     onPublished(null);
+    try {
+      await publishOnce(document, mine);
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  async function publishOnce(document: unknown, mine: number) {
     try {
       const published = await api.publishPolicy(document);
       if (!alive.current || mine !== epoch.current) return;
@@ -164,9 +188,11 @@ export function PublishPolicy({
   return (
     <section aria-label="Publish a version">
       <h2>Publish a new version</h2>
-      <label>
-        Policy document (JSON, the `document` of api-spec §4.5)
+      {/* Label above, the field across the width, as the draft of Preview (C5 walk 9, W9-6). */}
+      <label className="policy-preview-draft">
+        Policy document (JSON)
         <textarea
+          aria-describedby={hintId}
           value={text}
           rows={12}
           disabled={phase.kind !== "edit"}
@@ -175,6 +201,12 @@ export function PublishPolicy({
           }}
         />
       </label>
+      {/* C5 walk 9, W9-3; words: C9 8031723750. */}
+      <p id={hintId}>
+        Start from the current policy: open Preview and choose{" "}
+        <strong>Use the current policy</strong>. A document needs <code>schema</code>,{" "}
+        <code>default</code> and <code>rules</code>.
+      </p>
       {notice !== null && (
         <p role="alert" ref={noticeRef} tabIndex={-1}>
           {notice}
@@ -202,10 +234,10 @@ export function PublishPolicy({
       ) : (
         <>
           <p ref={summary} tabIndex={-1}>
-            {phase.rules} {phase.rules === 1 ? "rule" : "rules"}, {phase.allows} of them ALLOW: no
-            approval is needed for an action an ALLOW rule matches, unless a DENY or
-            REQUIRE_APPROVAL rule also matches. A version is published once and never edited; a
-            resend would make another version.
+            {phase.rules} {phase.rules === 1 ? "rule" : "rules"}, {phase.allows} of them allow
+            without asking (ALLOW): no approval is needed for an action an ALLOW rule matches,
+            unless a DENY or REQUIRE_APPROVAL rule also matches. A version is published once and
+            never edited; a resend would make another version.
           </p>
           <button
             type="button"

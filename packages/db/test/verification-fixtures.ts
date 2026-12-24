@@ -107,7 +107,7 @@ export function verificationWorld(pgx: FreshPostgres, label: string) {
         sql`select * from create_verification(gen_random_uuid(), ${c.org}::uuid, ${c.agent}::uuid,
               ${c.key}::uuid, ${c.user}::uuid, 'notion.create_page', ${c.provider}, ${c.account}::uuid,
               'obj-1', ${c.since}::timestamptz, ${c.tier}, 'sync', '{"source":"n8n"}'::jsonb, ${c.idem},
-              ${c.sha}, ${H}, '{"title":"Launch notes"}'::jsonb)`,
+              ${c.sha}, ${H}, '{"title":"Launch notes"}'::jsonb, 1000000)`,
       ),
     );
     return { id: r?.verification_id ?? "", replay: r?.replay, idem: c.idem };

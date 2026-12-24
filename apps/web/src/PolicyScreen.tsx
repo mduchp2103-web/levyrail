@@ -27,6 +27,18 @@ type Loaded =
  */
 const clock = () => new Date();
 
+/**
+ * The engine's effect after plain words, so a person reads what happens first and the term the
+ * document uses second (C5 walk 9, W9-7; C9 8031723750). An unknown effect shows as it is.
+ */
+const EFFECT_WORDS: Readonly<Record<string, string>> = {
+  ALLOW: "allow without asking",
+  DENY: "refuse",
+  REQUIRE_APPROVAL: "ask a person",
+};
+export const effectWords = (effect: string): string =>
+  Object.hasOwn(EFFECT_WORDS, effect) ? `${EFFECT_WORDS[effect] ?? effect} (${effect})` : effect;
+
 export function PolicyScreen({
   api,
   publish,
@@ -140,7 +152,7 @@ function Version({ policy, readAt }: { policy: PolicyVersion; readAt: string | n
         A policy is read when an action is proposed. A new version never changes the decision of an
         action already proposed.
       </p>
-      <p>When no rule matches: {document.default}</p>
+      <p>When no rule matches: {effectWords(document.default)}</p>
       <p>
         When several rules match, the most restrictive effect wins (DENY over REQUIRE_APPROVAL over
         ALLOW), whatever the order. A condition that cannot be checked (no estimate, another

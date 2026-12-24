@@ -44,9 +44,7 @@ describe.each(ORGS)("times in words (org %s)", (org, id, index) => {
     fake.signInAs(org);
     render(<ActionDetail api={fake} id={id} />);
     await screen.findByText("Authorization", { selector: "dt" });
-    const ends = dd("Offer ends");
-    expect(ends?.querySelector("time")?.getAttribute("datetime")).toBe(EXPIRES);
-    expect(ends?.textContent).not.toContain(EXPIRES);
+    expect(dd("Offer ends")).toBeNull(); // settled: no offer left (walk 4, finding 10)
     const decision = dd("Decision");
     expect(decision?.querySelector("time")?.getAttribute("datetime")).toBe(DECIDED[index]);
     expect(decision?.textContent).not.toContain(DECIDED[index]);

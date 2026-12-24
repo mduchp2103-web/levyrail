@@ -36,16 +36,17 @@ Each entry below gets its own row above, with its `LICENSE` and `NOTICE`, in the
 
 ## Open source: MIT
 
-| Directory                | What it is                                            |
-| ------------------------ | ----------------------------------------------------- |
-| [`examples/`](examples/) | Sample code, meant to be copied into your own project |
+| Directory                                | What it is                                                                                                                                                                                          |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`examples/`](examples/)                 | Sample code, meant to be copied into your own project                                                                                                                                               |
+| [`integrations/n8n/`](integrations/n8n/) | The n8n nodes `@levyrail/n8n-nodes-levyrail` (MIT, as n8n's rules for a verified community node ask). Its built files contain a copy of the SDK, which stays Apache-2.0: see the package's `NOTICE` |
 
 ## Before this change
 
 No version of the SDKs or the MCP server has been published to a package registry. Until this
 change was merged (PR #1365), the files of `packages/sdk-ts/`, `packages/mcp-server/` and
-`sdks/python/` said MIT, and a copy taken from the repository before then keeps that licence. Every published release is
-under the Apache License 2.0.
+`sdks/python/` said MIT, and a copy taken from the repository before then keeps that licence. Every published release of
+these packages is under the Apache License 2.0.
 
 ## Contributions
 

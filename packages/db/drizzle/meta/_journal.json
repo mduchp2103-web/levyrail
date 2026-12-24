@@ -1125,8 +1125,36 @@
     {
       "idx": 160,
       "version": "7",
-      "when": 1798079916845,
-      "tag": "0160_anchor_timestamps",
+      "when": 1798117926386,
+      "tag": "0160_connect_role_admin",
+      "breakpoints": true
+    },
+    {
+      "idx": 161,
+      "version": "7",
+      "when": 1798128098475,
+      "tag": "0161_verification_limit_required",
+      "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1798129110606,
+      "tag": "0162_verification_signatures",
+      "breakpoints": true
+    },
+    {
+      "idx": 163,
+      "version": "7",
+      "when": 1798129181723,
+      "tag": "0163_verification_sign_writer",
+      "breakpoints": true
+    },
+    {
+      "idx": 164,
+      "version": "7",
+      "when": 1798151359063,
+      "tag": "0164_anchor_timestamps",
       "breakpoints": true
     }
   ]

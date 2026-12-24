@@ -18,7 +18,7 @@ import { sqlStateOf } from "../receipt-signer.js";
  *   calling again with the same tree.
  */
 
-/** The refusal classes of ADR-023 §6.1 and ADR-035 §4, one fixed SQLSTATE each (0125, 0126, 0160, 0161). */
+/** The refusal classes of ADR-023 §6.1 and ADR-035 §4, one fixed SQLSTATE each (0125, 0126, 0164, 0165). */
 export type AnchorRefusal =
   | "anchor_attempt_live"
   | "anchor_address_busy"
@@ -551,7 +551,7 @@ export async function recordAnchorState(
 }
 
 /**
- * `record_anchor_timestamp_attempt` (0160, ADR-035 §3.2, §4): the request to the timestamp
+ * `record_anchor_timestamp_attempt` (0164, ADR-035 §3.2, §4): the request to the timestamp
  * authority, recorded before it is sent, as the claimed `anchor_timestamp` job's batch. `nonce` is
  * the request's fresh 8 bytes. Returns the attempt's number. Refusals: `anchor_timestamp_stamped`
  * (nothing more to ask), `anchor_timestamp_open` (settle the open attempt, `AnchorRefused.attempt`,
@@ -611,7 +611,7 @@ export type AnchorTimestampOutcome =
 export type AnchorTimestampState = "pending" | "stamped" | "failed";
 
 /**
- * `settle_anchor_timestamp` (0160): the outcome of the claimed job's open attempt, its state event
+ * `settle_anchor_timestamp` (0164): the outcome of the claimed job's open attempt, its state event
  * and the job (done, or deferred 5, 15, 60 or 240 minutes) in one transaction (rule 3). Anything
  * outside §4's closed sets, or a `genTime` before the batch was built, is `AnchorDbError` 23514
  * and writes nothing. Such a refusal leaves the attempt open: a stamped settle refused for its

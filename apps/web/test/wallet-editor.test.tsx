@@ -257,7 +257,7 @@ describe("setting a wallet's limits on /wallets", () => {
       within(scope)
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toContain(`${addr("b")} (TUSD on eip155:84532)`);
+    ).toContain(`${addr("b")} (TUSD on Base Sepolia)`);
     cleanup();
     render(<WalletLimits api={fake([row(addr("c"))]).api} />);
     scope = await editor();

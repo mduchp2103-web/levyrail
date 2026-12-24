@@ -47,7 +47,7 @@ describe("the Policy screen (docs/lev-005/screen-policy.md, PR 1)", () => {
     await screen.findByText(/^Version 3/);
     expect(text()).toContain(`${"a".repeat(12)}…`);
     expect(text()).toContain("2 Dec 2026, 09:30 UTC");
-    expect(text()).toContain("When no rule matches: REQUIRE_APPROVAL");
+    expect(text()).toContain("When no rule matches: ask a person (REQUIRE_APPROVAL)");
     const rules = screen.getAllByRole("listitem").filter((li) => li.dataset["rule"] !== undefined);
     expect(rules.map((li) => li.dataset["rule"])).toEqual(["small-posts", "no-money-moves"]);
   });

@@ -44,7 +44,7 @@ const call = async (
 };
 const page = (id: string, extra: Record<string, unknown> = {}) => ({
   type: "notion.create_page",
-  expected: { parent: { kind: "page", id: "p1" }, title: "Launch notes" },
+  expected: { parent: { page_id: "01900000-0000-7000-8000-0000000000c1" }, title: "Launch notes" },
   object: { id },
   since: SINCE,
   ...extra,
@@ -183,7 +183,11 @@ describe("the refusals (§3.2)", () => {
       "expected.account that differs",
       {
         account: NOTION_ACCOUNT,
-        expected: { account: "01900000-0000-7000-8000-0000000000b9", title: "x" },
+        expected: {
+          account: "01900000-0000-7000-8000-0000000000b9",
+          title: "x",
+          parent: { page_id: "01900000-0000-7000-8000-0000000000c1" },
+        },
       },
       422,
       "account_mismatch",
@@ -266,5 +270,32 @@ describe("the quota (§3.8, spec §6.5)", () => {
     } finally {
       await small.stop();
     }
+  });
+});
+
+// The quickstart walk of 24/12: the mock accepted a Notion parent the API refuses. It now runs the
+// adapter's `prepare` as the route does (packages/connectors-verified/src/notion-create-page.ts).
+describe("notion.create_page: the parent the API takes", () => {
+  it("refuses {kind, id} with 422 invalid_payload, detail invalid_parent", async () => {
+    const r = await verify(
+      page("page-1", { expected: { parent: { kind: "page", id: "p1" }, title: "Launch notes" } }),
+    );
+    expect(r.status).toBe(422);
+    expect(r.body).toMatchObject({ code: "invalid_payload", detail: "invalid_parent" });
+  });
+  it("a property that is not a plain value is invalid_properties, as the API answers", async () => {
+    const expected = {
+      parent: { page_id: "01900000-0000-7000-8000-0000000000c1" },
+      title: "Launch notes",
+      properties: { Score: 1.5 },
+    };
+    const r = await verify(page("page-1", { expected }));
+    expect(r.status).toBe(422);
+    expect(r.body).toMatchObject({ code: "invalid_payload", detail: "invalid_properties" });
+  });
+  it("accepts a database_id parent", async () => {
+    const parent = { database_id: "01900000-0000-7000-8000-0000000000c2" };
+    const r = await verify(page("page-1", { expected: { parent, title: "Launch notes" } }));
+    expect(r.status).toBe(201);
   });
 });

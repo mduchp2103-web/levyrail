@@ -573,6 +573,7 @@ async function startApi(
     maxClients: auth.limits.maxClients,
     clientsPerHour: auth.limits.clientsPerHour,
     dailyActionLimit: auth.limits.freeDailyActions,
+    dailyVerificationLimit: auth.limits.freeDailyVerifications,
     sandboxBudgetLimitMicros: auth.limits.sandboxBudgetMicros,
     // ADR-022 §4: the reservation route; without a configured human check it answers 503.
     planReservations: {

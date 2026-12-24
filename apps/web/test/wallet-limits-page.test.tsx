@@ -75,7 +75,7 @@ describe("wallet limits page (api-spec §4.14)", () => {
     const rows = await screen.findAllByRole("row");
     const first = within(rows[1] as HTMLElement);
     expect(first.getByText(addr("a"))).toBeTruthy();
-    expect(first.getByText("USDC on eip155:8453")).toBeTruthy();
+    expect(first.getByText("USDC on Base")).toBeTruthy();
     expect(first.getByText("1.5 USDC")).toBeTruthy();
     expect(first.getByText("No limit")).toBeTruthy();
     expect(first.getAllByText("0 USDC")).toHaveLength(2); // the month limit and held this month
@@ -84,7 +84,7 @@ describe("wallet limits page (api-spec §4.14)", () => {
     expect(first.getByText("0.000001 USDC")).toBeTruthy();
     expect(first.getByText("12 USDC")).toBeTruthy();
     const second = rows[2]?.textContent ?? "";
-    expect(second).toContain("USDC on eip155:84532 (test network: not real money)");
+    expect(second).toContain("USDC on Base Sepolia (test network: not real money)");
     expect(second).toContain("None: no payment can be made");
     expect(document.body.textContent).not.toContain(addr("c"));
     expect(document.body.textContent).not.toContain("Only the first 100");
@@ -157,13 +157,13 @@ describe("wallet limits page (api-spec §4.14)", () => {
       "Wallet",
       "Token",
       "Per payment",
-      "Per day (UTC)",
-      "Per month (UTC)",
+      "Per day",
+      "Per month",
       "Recipients",
-      "Held today (UTC)",
-      "Spent today (UTC)",
-      "Held this month (UTC)",
-      "Spent this month (UTC)",
+      "Held today",
+      "Spent today",
+      "Held (month)",
+      "Spent (month)",
     ]);
     const row = screen.getAllByRole("row")[1] as HTMLElement;
     expect(within(row).getByRole("rowheader").textContent).toBe(addr("a"));
@@ -201,7 +201,7 @@ describe("wallet limits page (api-spec §4.14)", () => {
       <WalletLimits api={api({ data: [wallet({ asset: other })], more: false, assets: [USDC] })} />,
     );
     const row = (await screen.findAllByRole("row"))[1]?.textContent ?? "";
-    expect(row).toContain(`${other} on eip155:8453`);
+    expect(row).toContain(`${other} on Base`);
     expect(row).toContain("1500000 (smallest unit)");
   });
 

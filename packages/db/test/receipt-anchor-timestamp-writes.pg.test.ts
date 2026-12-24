@@ -1,4 +1,4 @@
-// REAL POSTGRES: the typed wrappers of the worker's timestamp writes (ADR-035 §4, migration 0160):
+// REAL POSTGRES: the typed wrappers of the worker's timestamp writes (ADR-035 §4, migration 0164):
 // recordAnchorTimestampAttempt and settleAnchorTimestamp. The functions' own rules are tested in
 // receipt-anchor-timestamps; these cases check the mapping: every parameter in its place, bytes
 // and times as sent, and each refusal as AnchorRefused or AnchorDbError with its code.
@@ -23,7 +23,7 @@ const failure = async (p: Promise<unknown>): Promise<unknown> => {
   throw new Error("the call succeeded");
 };
 
-describePg("anchor timestamp write wrappers (0160, real Postgres)", () => {
+describePg("anchor timestamp write wrappers (0164, real Postgres)", () => {
   let pgx: FreshPostgres;
   let day = 0;
 

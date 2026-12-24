@@ -37,7 +37,8 @@ export interface OauthBeginConnect {
 /**
  * Stores the connect flow that `start` is about to send to the provider, for `orgId` (from the
  * session, never from the request). `not_allowed`: `sessionId` is not a live session of exactly
- * this user and org, or the org is locked; nothing is stored. `connector_limit` (`google` only):
+ * this user and org, the user is not an owner or admin of the org (ADR-017 §2.2), or the org is
+ * locked; nothing is stored. `connector_limit` (`google` only):
  * the org already has 50 live Search Console accounts (ADR-011b §2.1); nothing is stored.
  */
 export async function oauthBeginConnect(
@@ -102,8 +103,8 @@ export interface OauthCompleteConnect {
  *   the flow's user.
  * - `flow_invalid`: the state is unknown, expired, already used or of another provider. Nothing
  *   changed.
- * - `not_allowed`: the flow's session is no longer live, its user is no longer of the org, or the
- *   org is locked. The flow is used up; nothing is stored.
+ * - `not_allowed`: the flow's session is no longer live, its user is no longer of the org or no
+ *   longer an owner or admin of it, or the org is locked. The flow is used up; nothing is stored.
  * - `connector_exists`: the org already has a live account of this provider, for `google` of this
  *   site (also when a concurrent connect won). The flow is used up; nothing is stored.
  * - `connector_limit` (`google` only): the org has 50 live Search Console accounts, counted under

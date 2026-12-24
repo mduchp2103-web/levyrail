@@ -29,6 +29,7 @@ import {
   gmailSendMessageAdapter,
   judgeStripeRefund,
   mailchimpCreateCampaignAdapter,
+  notionCreatePageAdapter,
   notionUpdatePageAdapter,
   shopifyRefundAdapter,
   slackPostMessageAdapter,
@@ -69,6 +70,11 @@ export interface MockOptions {
   readonly dailyActions?: number;
   /** Verifications the org may create per UTC day (spec §6.5, ADR-032 §3.8). Default 20. */
   readonly dailyVerifications?: number;
+  /**
+   * `api_keys.limit` of `GET /v1/usage` (`LEVYRAIL_FREE_MAX_KEYS`, ADR-032 §3.8): 1 to 1000, default
+   * 10. `api_keys.live` is the keys that have called this mock so far, so it grows during a test.
+   */
+  readonly maxLiveKeys?: number;
   readonly now?: () => Date;
 }
 /** A Stripe refund the mock holds: the minor unit as text, Unix seconds, as Stripe writes them. */
@@ -116,7 +122,32 @@ const VERIFIABLE: Readonly<Record<string, { provider: string; object: "caller" |
   "notion.create_page": { provider: "notion", object: "caller" },
   "slack.post_message": { provider: "slack", object: "caller" },
   "shopify.update_product": { provider: "shopify", object: "key" },
+  // decision A (maintainer 8004992070; C1's declarations, #1949): a product and an article are
+  // found by key, a refund by the id the caller reports
+  "shopify.publish_product": { provider: "shopify", object: "key" },
+  "shopify.publish_article": { provider: "shopify", object: "key" },
+  "shopify.refund_order": { provider: "shopify", object: "caller" },
 };
+/**
+ * The fields the adapter's `prepare` takes for a type found by key
+ * (packages/connectors-verified/src/shopify-publish-content.ts), each required, `account` aside.
+ * Their formats (`shop`, `blog_id`, `handle`, `title`) are not checked here.
+ */
+const KEY_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  "shopify.publish_product": ["shop", "handle", "title"],
+  "shopify.publish_article": ["shop", "blog_id", "handle", "title"],
+};
+/**
+ * The key a type found by key is read by (spec §4.20): the payload's `handle`, and for an article
+ * `<blog_id>/<handle>`, since a handle is unique only within its blog. Null when it is missing.
+ */
+function objectKeyOf(type: string, expected: Readonly<Record<string, unknown>>): string | null {
+  const handle = expected["handle"];
+  if (typeof handle !== "string" || handle === "") return null;
+  if (type !== "shopify.publish_article") return handle;
+  const blog = expected["blog_id"];
+  return typeof blog === "string" && blog !== "" ? `${blog}/${handle}` : null;
+}
 /** The org's one connector account per provider; any other id is `404` (rule 2). */
 const MOCK_ACCOUNTS: Readonly<Record<string, string>> = {
   notion: "01900000-0000-7000-8000-0000000000b1",
@@ -257,6 +288,13 @@ export class MockLevyrail {
   private readonly budget: { readonly currency: string; readonly limitMicros: bigint };
   private readonly dailyActions: number;
   private readonly dailyVerifications: number;
+  private readonly maxLiveKeys: number;
+  /**
+   * The keys that have called this mock so far, each once: a well-formed key is a live key of the
+   * one org (the route counts the org's unrevoked, unexpired rows). A first call sees 1, and the
+   * count grows as other keys call: never a stable org count. Never echoed.
+   */
+  private readonly seenKeys = new Set<string>();
   private readonly now: () => Date;
   private spent = 0n;
   private blocked = false;
@@ -266,6 +304,10 @@ export class MockLevyrail {
     this.budget = options.budget ?? { currency: "USD", limitMicros: 10_000_000n };
     this.dailyActions = options.dailyActions ?? 100;
     this.dailyVerifications = options.dailyVerifications ?? 20;
+    this.maxLiveKeys = options.maxLiveKeys ?? 10;
+    // as the route at start-up: a limit the contract refuses fails here, not inside a handler
+    if (!Number.isInteger(this.maxLiveKeys) || this.maxLiveKeys < 1 || this.maxLiveKeys > 1000)
+      throw new RangeError("maxLiveKeys must be an integer from 1 to 1000");
     this.now = options.now ?? (() => new Date());
   }
 
@@ -370,6 +412,9 @@ export class MockLevyrail {
       const kind = KEY.exec(key)?.[1] as Kind | undefined;
       if (kind === undefined)
         throw new Refusal("unauthorized", {}, { "WWW-Authenticate": "Bearer" });
+      // counted before the scope check: a well-formed key refused 403 forbidden_scope is still a live
+      // key, as its row is in production (C4 on #2104)
+      this.seenKeys.add(key);
       if (badJson) throw invalid([{ path: [], message: "the body is not JSON" }]);
       const idem = req.headers["idempotency-key"];
       const [status, answer] = this.route(method, url, key, kind, idem, body);
@@ -507,7 +552,7 @@ export class MockLevyrail {
       ],
       "GET /v1/verifications/{id}": [["actions:read"], () => ok(this.verifyGet(url, key, kind))],
       "GET /v1/budget": [["actions:read"], () => ok(this.getBudget(url))],
-      "GET /v1/usage": [["actions:read"], () => ok(this.usage())],
+      "GET /v1/usage": [["actions:read"], () => ok(this.usage(kind))],
       "GET /v1/kill-switch": [
         ["actions:read"],
         () => ok(api.KillSwitchStatus.parse({ org: OFF_SINCE, api_keys: [], global: OFF })),
@@ -1108,6 +1153,29 @@ export class MockLevyrail {
     const req = parse(api.CreateVerificationRequest, body);
     const rule = VERIFIABLE[req.type];
     if (rule === undefined) throw new Refusal("type_not_verifiable");
+    // the type's own payload check comes first, as the route runs `prepare` before the account and
+    // object rules (spec §4.20): an unknown field, then a missing one (C4's nit on #2081)
+    // notion.create_page: the real adapter's `prepare`, as the route runs it, so a payload the API
+    // refuses (`parent` must be one of `page_id` / `database_id`, a UUID) is refused here too
+    // (quickstart walk of 24/12: the mock accepted `{kind, id}`)
+    if (req.type === "notion.create_page") {
+      try {
+        notionCreatePageAdapter.prepare(
+          req.expected as Parameters<typeof notionCreatePageAdapter.prepare>[0],
+        );
+      } catch (e) {
+        if (e instanceof AdapterPayloadError)
+          throw new Refusal("invalid_payload", { detail: e.code });
+        throw e;
+      }
+    }
+    const fields = KEY_FIELDS[req.type];
+    if (fields !== undefined) {
+      if (Object.keys(req.expected).some((k) => k !== "account" && !fields.includes(k)))
+        throw new Refusal("invalid_payload", { detail: "unknown_field" });
+      if (fields.some((k) => req.expected[k] === undefined))
+        throw new Refusal("invalid_payload", { detail: "missing_field" });
+    }
     if (req.account !== undefined && req.account !== MOCK_ACCOUNTS[rule.provider])
       throw new Refusal("not_found", HIDDEN);
     const expectedAccount = req.expected["account"];
@@ -1116,13 +1184,15 @@ export class MockLevyrail {
     let objectId: string;
     if (rule.object === "caller") {
       if (req.object === undefined) throw new Refusal("object_required");
+      // a Shopify refund id is REST digits; a GraphQL gid is refused, not rewritten (#1949)
+      if (req.type === "shopify.refund_order" && !/^[1-9][0-9]{0,19}$/.test(req.object.id))
+        throw new Refusal("invalid_payload", { detail: "object_id_malformed" });
       objectId = req.object.id;
     } else {
       if (req.object !== undefined) throw new Refusal("object_not_accepted");
-      const handle = req.expected["handle"];
-      if (typeof handle !== "string" || handle === "")
-        throw new Refusal("invalid_payload", { detail: "expected.handle is required" });
-      objectId = `handle:${handle}`;
+      const objectKey = objectKeyOf(req.type, req.expected);
+      if (objectKey === null) throw new Refusal("invalid_payload", { detail: "missing_field" });
+      objectId = `handle:${objectKey}`;
     }
     const now = this.now().getTime();
     const since = Date.parse(req.since);
@@ -1170,7 +1240,8 @@ export class MockLevyrail {
   private decideVerification(id: string, objectId: string, rule: "caller" | "key"): void {
     const v = this.verifications.get(id);
     if (v === undefined) return;
-    const bare = objectId.replace(/^handle:/, "");
+    // an article's key is `<blog_id>/<handle>`: the verdict prefix is the handle's
+    const bare = objectId.replace(/^handle:/, "").replace(/^[^/]*\//, "");
     const read: api.VerificationReadOutcome = bare.startsWith("missing-")
       ? { result: "unknown", code: "page_not_found" }
       : bare.startsWith("pending-")
@@ -1231,7 +1302,11 @@ export class MockLevyrail {
     return this.verificationRead(id);
   }
 
-  private usage(): api.UsageResponse {
+  /**
+   * Spec §6.5. `api_keys` is a person's view, as the route serves it (#2073): present for a
+   * person's key, never for an agent key (least disclosure, ADR-032 §3.8).
+   */
+  private usage(kind: Kind): api.UsageResponse {
     const day = this.iso().slice(0, 10);
     const used = this.createdOn(day);
     const limit = this.dailyActions;
@@ -1247,6 +1322,8 @@ export class MockLevyrail {
       remaining: Math.max(0, vLimit - vUsed),
       resets_at,
     };
-    return api.UsageResponse.parse({ plan: "free", day, actions, verifications });
+    const api_keys =
+      kind === "human" ? { api_keys: { limit: this.maxLiveKeys, live: this.seenKeys.size } } : {};
+    return api.UsageResponse.parse({ plan: "free", day, actions, verifications, ...api_keys });
   }
 }

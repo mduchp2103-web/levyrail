@@ -1,4 +1,4 @@
-// The pinned "Usage and kill switch" row covers the nav's focus-ring padding: sticking at bottom 0
+// The pinned "General" row covers the nav's focus-ring padding: sticking at bottom 0
 // left a 4px strip open under it, and the scrolling list showed through (C5, ops #4 7843930005;
 // measured 4px at 800×900 and 1440×700 before, 0 after).
 import { readFileSync } from "node:fs";

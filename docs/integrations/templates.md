@@ -53,7 +53,10 @@ field the file does not have.
 ## The n8n node
 
 Operations: propose action, get action, list actions (`GET /v1/actions`, `implemented`), get
-budget, get receipt, issue execution token, report result. It does not approve, deny or touch the kill switch. Credentials: base URL
+budget, get receipt, issue execution token, report result, and verify (`POST /v1/verifications`,
+ADR-032 §5: placed after any node that writes; a keyed call, its `external.source` `n8n`) and get
+verification (`GET /v1/verifications/{id}`). A verdict other than `VERIFIED` is a value the workflow
+branches on, never an error and never a reason to run the write again. It does not approve, deny or touch the kill switch. Credentials: base URL
 and agent key, in n8n's credential store. It uses the retry rule above (keyed calls resend with the
 same key, others never), and it treats a 2xx as a value and any other answer as an error that
 carries `code` and `outcome_unknown`.
