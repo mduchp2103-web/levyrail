@@ -178,7 +178,7 @@ describe("alert list (LEV-019 web spec §5.1–5.5)", () => {
     await show(setup().api);
     const row = (await items())[1] ?? "";
     expect(row).toContain("Spending fast: Budget in EUR.");
-    expect(row).toContain("Observed 9007199254740993.000001 EUR at 2026-12-01T09:40:00Z UTC");
+    expect(row).toContain("Observed 9007199254740993.000001 EUR at 1 Dec 2026, 09:40 UTC");
     expect(row).toContain("limit 18014398509481986.00 EUR");
     expect(row).toContain("threshold 50 %");
     expect(row).not.toMatch(/\b49\.|\b50\.0|\b51\b/);
@@ -204,7 +204,7 @@ describe("alert list (LEV-019 web spec §5.1–5.5)", () => {
     await show(setup().api);
     const row = (await items())[0] ?? "";
     expect(row).toContain(
-      "Observed 6 at 2026-12-01T09:40:00Z UTC, threshold 5, window 2026-12-01T09:00:00Z to 2026-12-01T09:37:00Z UTC.",
+      "Observed 6 failed actions at 1 Dec 2026, 09:40 UTC, threshold 5, window 1 Dec 2026, 09:00 UTC to 1 Dec 2026, 09:37 UTC.",
     );
     expect(row).not.toMatch(/15 minutes/);
   });
@@ -222,7 +222,7 @@ describe("alert list (LEV-019 web spec §5.1–5.5)", () => {
     expect(burst).toContain("Levyrail turned a kill switch on for key lr_test_aaaaaaa1 (writer).");
     expect(burst).toContain("Only a person turns it off");
     expect(overage).toContain(
-      "The budget is blocked by the ledger because an operation cost more than its hold. No switch was turned on.",
+      "When this alert was recorded, the budget was blocked by the ledger because an operation cost more than its hold. See Budget for the budget now. No switch was turned on.",
     );
     expect(org).toContain("Levyrail turned a kill switch on for this workspace.");
     expect(none).toContain("This alert did not turn a switch on. See the switch status above.");
@@ -266,7 +266,7 @@ describe("alert list (LEV-019 web spec §5.1–5.5)", () => {
     const row = (await items())[0] ?? "";
     expect(row).toContain("slow_drift");
     expect(row).toContain("Key lr_test_aaaaaaa2 (human, revoked)");
-    expect(row).toContain("Observed not reported at not reported UTC");
+    expect(row).toContain("Observed not reported at not reported");
   });
 
   it("shows 'Older alerts exist' only when the answer says more", async () => {
