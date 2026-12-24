@@ -61,6 +61,8 @@ export function UsageAndSwitch({
   const [keyReason, setKeyReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // Said in a status region once a change has been stored, so a screen reader hears it (W11-5).
+  const [done, setDone] = useState("");
   // The alerts below are shown once the first reads above have an answer (or failed): what those
   // bring would push the alerts down (layout shift). They are mounted at once, so their own reads
   // run alongside; later reads keep the page as it is.
@@ -82,6 +84,17 @@ export function UsageAndSwitch({
   // Keyboard focus (WCAG 2.4.3): the forms are hidden while a change is in flight, so the button
   // that was pressed is gone. Once the state is read again, the line it changed takes the focus.
   const switchSection = useRef<HTMLElement>(null);
+  const reasonField = useRef<HTMLInputElement>(null);
+  const keyReasonField = useRef<HTMLInputElement>(null);
+  // Which reason a press found empty: the field says why and takes the focus (review S2).
+  const [needReason, setNeedReason] = useState<"org" | "key" | null>(null);
+  // Counts the presses that found a reason empty: the focus moves in an effect, after the hint is
+  // in the page, so a screen reader hears the field together with its reason (review S1 of C7).
+  const [nudge, setNudge] = useState(0);
+  useEffect(() => {
+    if (nudge === 0 || needReason === null) return;
+    (needReason === "org" ? reasonField : keyReasonField).current?.focus();
+  }, [nudge, needReason]);
   const changed = useRef<KillSwitchRequest | null>(null);
   const notice = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
@@ -145,14 +158,33 @@ export function UsageAndSwitch({
     };
   }, [readSwitch]);
 
+  // The key's name where it has one (an agent key), else its prefix, else its id.
+  const keyName = (id: string) => {
+    const k = keys.kind === "ready" ? keys.value.find((x) => x.id === id) : undefined;
+    return k === undefined ? id : k.kind === "agent" ? (k.agent_name ?? k.prefix) : k.prefix;
+  };
+
   async function change(e: SyntheticEvent, request: KillSwitchRequest) {
     e.preventDefault();
+    // The button stays in the Tab order while the reason is empty (aria-disabled), so it must not act.
+    if (request.reason === "") {
+      setNeedReason(request.scope === "org" ? "org" : "key");
+      setNudge((n) => n + 1);
+      return;
+    }
+    setNeedReason(null);
     changed.current = request;
     setBusy(true);
     setMessage(null);
+    setDone("");
     setStatus({ kind: "loading" }); // no stale state on the screen while the change is in flight
     try {
       await api.setKillSwitch(request);
+      setDone(
+        request.scope === "org"
+          ? `Workspace switch is now ${request.state.toUpperCase()}.`
+          : `Key switch for ${keyName(request.api_key_id)} is now ${request.state.toUpperCase()}.`,
+      );
       if (request.scope === "org") setReason("");
       else setKeyReason("");
     } catch (err) {
@@ -219,6 +251,7 @@ export function UsageAndSwitch({
             Could not read the switch, so its state is unknown.
           </LoadFailed>
         )}
+        <p role="status">{done}</p>
         {message !== null && (
           <p role="alert" tabIndex={-1} ref={notice}>
             {message}
@@ -257,6 +290,7 @@ export function UsageAndSwitch({
             </p>
             <form
               className="lr-switch-form"
+              noValidate
               onSubmit={(e) =>
                 void change(e, { scope: "org", state: turnTo, reason: reason.trim() })
               }
@@ -264,14 +298,24 @@ export function UsageAndSwitch({
               <label>
                 Reason (required, kept in the audit trail)
                 <input
+                  ref={reasonField}
                   value={reason}
                   required
+                  aria-describedby={needReason === "org" ? "switch-reason-hint" : undefined}
                   onChange={(e) => {
                     setReason(e.target.value);
+                    setNeedReason(null);
                   }}
                 />
               </label>
-              <button type="submit" disabled={busy || reason.trim() === ""}>
+              {needReason === "org" && (
+                <p id="switch-reason-hint">Write a reason first. It is kept in the audit trail.</p>
+              )}
+              <button
+                type="submit"
+                disabled={busy}
+                aria-disabled={reason.trim() === "" ? true : undefined}
+              >
                 {turnTo === "on" ? "Switch on: refuse new proposals and tokens" : "Switch off"}
               </button>
             </form>
@@ -294,6 +338,7 @@ export function UsageAndSwitch({
             {chosen !== undefined && (
               <form
                 className="lr-switch-form"
+                noValidate
                 onSubmit={(e) =>
                   void change(e, {
                     scope: "api_key",
@@ -323,14 +368,26 @@ export function UsageAndSwitch({
                 <label>
                   Why this key (kept in the audit trail)
                   <input
+                    ref={keyReasonField}
                     value={keyReason}
                     required
+                    aria-describedby={needReason === "key" ? "switch-key-reason-hint" : undefined}
                     onChange={(e) => {
                       setKeyReason(e.target.value);
+                      setNeedReason(null);
                     }}
                   />
                 </label>
-                <button type="submit" disabled={busy || keyReason.trim() === ""}>
+                {needReason === "key" && (
+                  <p id="switch-key-reason-hint">
+                    Write a reason first. It is kept in the audit trail.
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={busy}
+                  aria-disabled={keyReason.trim() === "" ? true : undefined}
+                >
                   {keyTurnTo === "on"
                     ? "Switch this key on: refuse its proposals and tokens"
                     : "Switch this key off"}
