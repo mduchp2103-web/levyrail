@@ -1,0 +1,118 @@
+// REAL POSTGRES: the typed wrappers of the worker's timestamp writes (ADR-035 §4, migration 0160):
+// recordAnchorTimestampAttempt and settleAnchorTimestamp. The functions' own rules are tested in
+// receipt-anchor-timestamps; these cases check the mapping: every parameter in its place, bytes
+// and times as sent, and each refusal as AnchorRefused or AnchorDbError with its code.
+import { randomBytes, randomUUID } from "node:crypto";
+import type pg from "pg";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import {
+  type AnchorClaim,
+  AnchorDbError,
+  AnchorRefused,
+  recordAnchorTimestampAttempt,
+  settleAnchorTimestamp,
+} from "../src/index.js";
+import { type FreshPostgres, describePg, freshPostgres } from "./pg.js";
+
+const failure = async (p: Promise<unknown>): Promise<unknown> => {
+  try {
+    await p;
+  } catch (err) {
+    return err;
+  }
+  throw new Error("the call succeeded");
+};
+
+describePg("anchor timestamp write wrappers (0160, real Postgres)", () => {
+  let pgx: FreshPostgres;
+  let day = 0;
+
+  const q = <T extends pg.QueryResultRow>(text: string, values: unknown[] = []) =>
+    pgx.adminPool.query<T>(text, values);
+  const batch = async () => {
+    day += 1;
+    const cut = new Date(Date.UTC(2025, 0, 1 + day));
+    const r = await q<{ id: string }>(
+      `with j as (insert into receipt_anchor_jobs (id, kind, status, run_after)
+                  values (gen_random_uuid(), 'anchor_build', 'done', now()) returning id)
+       insert into receipt_anchor_batches (id, period, cut_at, tree_size, root, build_job_id)
+       select gen_random_uuid(), $1::date, $2, 16, $3, j.id from j returning id`,
+      [new Date(cut.getTime() - 86_400_000).toISOString().slice(0, 10), cut, randomBytes(32)],
+    );
+    return r.rows[0]?.id ?? "";
+  };
+  const claimed = async (b: string): Promise<AnchorClaim> => {
+    const token = randomUUID();
+    const r = await q<{ id: string }>(
+      `insert into receipt_anchor_jobs (id, kind, batch_id, status, run_after, lease_until, claim_token, claims)
+       values (gen_random_uuid(), 'anchor_timestamp', $1, 'claimed', now(), now() + interval '10 minutes', $2, 1)
+       returning id`,
+      [b, token],
+    );
+    return { jobId: r.rows[0]?.id ?? "", claimToken: token };
+  };
+  const reclaim = async (c: AnchorClaim): Promise<AnchorClaim> => {
+    const token = randomUUID();
+    await q(
+      "update receipt_anchor_jobs set status = 'claimed', claim_token = $2, lease_until = now() + interval '10 minutes' where id = $1",
+      [c.jobId, token],
+    );
+    return { jobId: c.jobId, claimToken: token };
+  };
+
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+
+  it("an attempt and a stamped settle: the nonce, the token, gen_time and tsa stored as sent", async () => {
+    const b = await batch();
+    const c = await claimed(b);
+    const nonce = randomBytes(8);
+    expect(await recordAnchorTimestampAttempt(pgx.worker, c, nonce)).toBe(1);
+    const token = randomBytes(900);
+    const genTime = new Date("2099-01-02T03:04:05.678Z");
+    const tsa = "CN=Example TSA,O=Example\\2C Inc,C=EU";
+    expect(await settleAnchorTimestamp(pgx.worker, c, 1, { outcome: "stamped", token, genTime, tsa })).toBe("stamped"); // prettier-ignore
+    const [r] = (
+      await q<{ nonce: Buffer; token: Buffer; gen: string; tsa: string; outcome: string }>(
+        `select nonce, token, to_json(gen_time) #>> '{}' as gen, tsa, outcome
+           from receipt_anchor_timestamps where batch_id = $1`,
+        [b],
+      )
+    ).rows;
+    expect(r?.nonce.equals(nonce)).toBe(true);
+    expect(r?.token.equals(token)).toBe(true);
+    expect(new Date(r?.gen ?? "").toISOString()).toBe(genTime.toISOString());
+    expect([r?.tsa, r?.outcome]).toEqual([tsa, "stamped"]);
+    const again = await failure(recordAnchorTimestampAttempt(pgx.worker, await claimed(b), randomBytes(8))); // prettier-ignore
+    expect(again).toBeInstanceOf(AnchorRefused);
+    expect((again as AnchorRefused).refusal).toBe("anchor_timestamp_stamped");
+  });
+
+  it("rejected and unknown with their reasons; the refusals by name; bad input and a lost claim by code", async () => {
+    const b = await batch();
+    let c = await claimed(b);
+    expect(await recordAnchorTimestampAttempt(pgx.worker, c, randomBytes(8))).toBe(1);
+    const open = await failure(recordAnchorTimestampAttempt(pgx.worker, c, randomBytes(8)));
+    expect((open as AnchorRefused).refusal).toBe("anchor_timestamp_open");
+    const bad = await failure(settleAnchorTimestamp(pgx.worker, c, 1, { outcome: "unknown", reason: "bad_eku" } as never)); // prettier-ignore
+    expect(bad).toBeInstanceOf(AnchorDbError);
+    expect((bad as AnchorDbError).code).toBe("23514");
+    const lost = await failure(settleAnchorTimestamp(pgx.worker, { ...c, claimToken: randomUUID() }, 1, { outcome: "unknown", reason: "timeout" })); // prettier-ignore
+    expect((lost as AnchorDbError).code).toBe("55P03");
+    await expect(recordAnchorTimestampAttempt(pgx.worker, c, randomBytes(7))).rejects.toThrow(TypeError); // prettier-ignore
+    for (let n = 1; n <= 5; n++) {
+      if (n > 1) expect(await recordAnchorTimestampAttempt(pgx.worker, c, randomBytes(8))).toBe(n);
+      const o = n % 2 === 1 ? ({ outcome: "rejected", reason: "untrusted_tsa" } as const) : ({ outcome: "unknown", reason: "network" } as const); // prettier-ignore
+      expect(await settleAnchorTimestamp(pgx.worker, c, n, o)).toBe(n < 5 ? "pending" : "failed");
+      if (n < 5) c = await reclaim(c);
+    }
+    const done = await failure(recordAnchorTimestampAttempt(pgx.worker, await claimed(b), randomBytes(8))); // prettier-ignore
+    expect((done as AnchorRefused).refusal).toBe("anchor_timestamp_series_done");
+    const reasons = (await q<{ reason: string }>("select reason from receipt_anchor_timestamps where batch_id = $1 order by attempt", [b])).rows; // prettier-ignore
+    expect(reasons.map((x) => x.reason)).toEqual(["untrusted_tsa", "network", "untrusted_tsa", "network", "untrusted_tsa"]); // prettier-ignore
+  });
+});
