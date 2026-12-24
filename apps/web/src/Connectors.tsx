@@ -330,6 +330,10 @@ export function Connectors({
           />
         )}
       </div>
+      <p className="connectors-note">
+        WordPress needs no connection here: Levyrail checks the public page your agent names, such
+        as the published post.
+      </p>
       <h2>Connected accounts</h2>
       {toConfirm !== undefined && (
         // Away from the Revoke button, so the second click of a double click cannot confirm.

@@ -1,5 +1,5 @@
 {
-  "_doc": "One source for /integrations and the home page row (#connect). The home row shows the names in `home`, in order, without labels; the labels (Live, Beta, At launch, Guide, Coming soon, Later; At launch means planned for launch, not usable today) are shown on /integrations. infra/test/landing-integrations-data.test.ts checks that the home page matches this file. Live needs evidence: an action id or a link to a real run on production with a real account. A logo needs its file in public/, the official brand page it came from and the date it was taken; without one the name is shown as text.",
+  "_doc": "One source for /integrations and the home page row (#connect). The home row shows the names in `home`, in order, without labels; the labels (Live, Beta, At launch, Guide, Coming soon, Later; At launch means planned for launch, not usable today) are shown on /integrations. infra/test/landing-integrations-data.test.ts checks that the home page matches this file. Live needs evidence: an action id or a link to a real run on production with a real account. A logo needs its file in public/, the owner's page it came from, the date it was taken, the owner's rule and the SHA-256 of the file; without one the name shows a drawing of ours. A \"link\" (MCP only) makes the name a link to the owner's home page, the one use its rule allows.",
   "labels": ["Live", "Beta", "At launch", "Guide", "Coming soon", "Later"],
   "home": [
     "Notion",
@@ -21,7 +21,13 @@
           "name": "Notion",
           "label": "Beta",
           "evidence": null,
-          "logo": null,
+          "logo": {
+            "file": "notion-logo.png",
+            "source": "https://www.notion.com/",
+            "retrieved": "2026-12-24",
+            "rule": "Notion's rule: the marks (the cube is named) may be used to describe accurately how a product relates to Notion, with a line that they belong to Notion; no hint of partnership.",
+            "sha256": "483846a85e43e22879445047b83b22033e70fcc25ab34809ebadb7f856507ee0"
+          },
           "checks": "Levyrail checks that the Notion page now holds what the agent wrote, with a read-only key."
         },
         {
@@ -98,15 +104,28 @@
           "name": "MCP",
           "label": "Beta",
           "evidence": null,
-          "logo": null,
+          "logo": {
+            "file": "mcp.svg",
+            "source": "https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/favicon.svg",
+            "retrieved": "2026-12-24",
+            "rule": "LF Projects: the mark may be used as a link to the project's home page; anything else needs written permission (https://www.lfprojects.org/policies/).",
+            "sha256": "f6f33e24e95846f9ae2582ab72c4eae7beec5ec52c13d767d9f342bf639dd3e6"
+          },
           "checks": "Add Levyrail to your AI agent and ask it to verify what it just did.",
-          "guide": "/docs-mcp"
+          "guide": "/docs-mcp",
+          "link": "https://modelcontextprotocol.io"
         },
         {
           "name": "Python",
           "label": "Beta",
           "evidence": null,
-          "logo": null,
+          "logo": {
+            "file": "python.svg",
+            "source": "https://www.python.org/community/logos/",
+            "retrieved": "2026-12-24",
+            "rule": "Python Software Foundation: projects that use Python are encouraged to show the logo; the two snakes alone (python-logo-only.svg), colours unaltered.",
+            "sha256": "baec8662a1461c2cacc326b54d2727cb2f1ce07ba02d00f5b826d035104f649f"
+          },
           "checks": "Typed calls with safe retries.",
           "guide": "/docs-python"
         },
@@ -121,7 +140,13 @@
           "name": "n8n",
           "label": "At launch",
           "evidence": null,
-          "logo": null,
+          "logo": {
+            "file": "n8n.svg",
+            "source": "https://guidelines.n8n.design/",
+            "retrieved": "2026-12-24",
+            "rule": "n8n's rule: use the official files; no rule against integrations. The black symbol of the kit, the same shape as in n8n-io/n8n.",
+            "sha256": "13339446e29ead0ee2d5b9cb134b5adf1bccf0ceac0af5007155dce869812ae1"
+          },
           "checks": "A Levyrail Verify step after the node that did the work."
         },
         {
@@ -142,7 +167,13 @@
           "name": "LangChain",
           "label": "Beta",
           "evidence": null,
-          "logo": null,
+          "logo": {
+            "file": "langchain-symbol-dark.svg",
+            "source": "https://www.langchain.com/brand-assets",
+            "retrieved": "2026-12-24",
+            "rule": "LangChain's rule: approved for documentation and community content; unaltered, with clear space, next to its own name; no separate rule for integrations.",
+            "sha256": "7b59bcb805b0637f25fb36f1c6638ce4e850758e17e5930e6906304dfa70c99f"
+          },
           "checks": "A ready-made hook in the Python SDK that asks Levyrail to verify after the agent acts."
         },
         {
