@@ -90,7 +90,7 @@ describe.each(["a", "b"])("Ctrl+K (workspace %s)", (org) => {
     expect(all).toContain("Overview");
     expect(all).toContain("API keysOrganization");
     // The sidebar's pinned link is a page too.
-    expect(all).toContain("Usage and kill switch");
+    expect(all).toContain("General");
     const box = within(screen.getByRole("dialog", { name: "Search pages" })).getByRole("combobox");
     fireEvent.change(box, { target: { value: "KEY" } });
     expect(options()).toEqual(["API keysOrganization"]);
