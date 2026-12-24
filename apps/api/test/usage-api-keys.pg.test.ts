@@ -4,7 +4,7 @@
 // OAuth grant's key count, like every other row of `api_keys`). Two tenants (A, B) and an agency
 // with a client: no other org's key is in the count, and an agency does not see its client's.
 import { UsageResponse } from "@levyrail/contracts/api";
-import { createApiKey, revokeApiKey, withOrg } from "@levyrail/db";
+import { ApiKeyLimitError, createApiKey, revokeApiKey, withOrg } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createOrg } from "../../../packages/db/test/fixtures.js";
@@ -77,12 +77,14 @@ describePg("GET /v1/usage: api_keys (ADR-032 §3.8, real Postgres)", () => {
     expect((body.api_keys as { live: number }).live).toBeGreaterThanOrEqual(2);
   });
 
-  it("an agent key gets no api_keys at all (least disclosure), a sandbox agent key neither", async () => {
-    const [a] = await w.pair();
+  it("an agent key gets no api_keys at all (least disclosure), in either org, a sandbox agent key neither", async () => {
+    const [a, b] = await w.pair();
     const app = build();
-    const body = await get(app, await agent(a));
-    expect("api_keys" in body).toBe(false);
-    expect("api_keys" in (await get(app, await agent(a, true)))).toBe(false);
+    for (const o of [a, b]) {
+      await person(o); // the org holds keys: the field is absent because of the credential
+      expect("api_keys" in (await get(app, await agent(o)))).toBe(false);
+      expect("api_keys" in (await get(app, await agent(o, true)))).toBe(false);
+    }
   });
 
   it("the limit is the one the route is told (LEVYRAIL_FREE_MAX_KEYS)", async () => {
@@ -111,6 +113,54 @@ describePg("GET /v1/usage: api_keys (ADR-032 §3.8, real Postgres)", () => {
     await agent(a, true);
     expect(await liveOf()).toBe(before + 1);
     expect(await liveOf()).toBe(await live(a));
+  });
+
+  it("`live` is what the 409 check counts: at live == limit a create is refused, one more and it is not", async () => {
+    const [a] = await w.pair();
+    const app = build();
+    const key = await person(a);
+    const creator = await w.person(a, "admin");
+    const ROLLBACK = new Error("rollback");
+    // does a person's create (the trigger of migration 0070) refuse when the limit is `max`?
+    const refused = async (max: number) => {
+      try {
+        await withOrg(pgx.app, a.org, async (tx) => {
+          await createApiKey(tx, a.org, ["actions:read"], {
+            pepper: PEPPER,
+            agentId: a.agent,
+            createdBy: { userId: creator, maxLiveKeys: max },
+          });
+          throw ROLLBACK; // allowed: undo it, the count stays as it is
+        });
+      } catch (e) {
+        if (e === ROLLBACK) return false;
+        if (e instanceof ApiKeyLimitError) return true;
+        throw e;
+      }
+      return false;
+    };
+    const agree = async () => {
+      const n = ((await get(app, key)).api_keys as { live: number }).live;
+      expect(n).toBeGreaterThanOrEqual(1);
+      expect(await refused(n)).toBe(true);
+      if (n < 1000) expect(await refused(n + 1)).toBe(false);
+      return n;
+    };
+    const n0 = await agree();
+    await agent(a);
+    expect(await agree()).toBe(n0 + 1);
+    await agent(a, true); // a sandbox key counts for the 409 check
+    expect(await agree()).toBe(n0 + 2);
+    const gone = await createApiKey(pgx.admin, a.org, ["actions:read"], { pepper: PEPPER, agentId: a.agent }); // prettier-ignore
+    expect(await agree()).toBe(n0 + 3);
+    await withOrg(pgx.admin, a.org, (tx) => revokeApiKey(tx, gone.id)); // one revoked key frees a slot
+    expect(await agree()).toBe(n0 + 2);
+    await pgx.admin.execute(sql`
+      insert into api_keys (id, org_id, prefix, secret_hash, scopes, agent_id, created_at, expires_at)
+      select gen_random_uuid(), ${a.org}::uuid, 'lr_test_akexp002', ${"b".repeat(64)},
+             array['actions:write'], ${a.agent}::uuid,
+             statement_timestamp() - interval '25 hours', statement_timestamp() - interval '1 hour'`);
+    expect(await agree()).toBe(n0 + 2); // an expired key is not live for either
   });
 
   it("B's keys are not A's count, and A's person sees A's number only", async () => {
