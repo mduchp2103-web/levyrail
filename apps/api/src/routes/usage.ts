@@ -34,9 +34,11 @@ export function registerUsageRoute(app: Hono<Env>, deps: ApiDeps): void {
                coalesce((select u.actions from org_daily_usage u
                           where u.org_id = ${orgId}::uuid and u.day = d.day), 0)::int as used
           from (select (clock_timestamp() at time zone 'UTC')::date as day) d`);
-      // The count of the 409 check (migration 0070): the org's own keys, unrevoked and not
-      // expired, whatever their kind (an OAuth grant's key and a sandbox key are rows too). The
-      // org is named: row-level security also shows an agency its clients' keys.
+      // The count of the 409 check (`check_api_key_creator`, migration 0070): the org's own keys,
+      // unrevoked and not expired, whatever their kind (a sandbox key is a row too). This query and
+      // that trigger must change together: OAuth grants (ADR-011a §2.7) are planned as a table of
+      // their own and do not exist yet; when they do, both count them. The org is named: row-level
+      // security also shows an agency its clients' keys.
       let keys: number | undefined;
       if (person) {
         const k: unknown = await tx.execute(sql`

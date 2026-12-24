@@ -1,8 +1,9 @@
 // REAL POSTGRES, ADR-032 §3.8, docs/api-spec-v1.md §6.5: `GET /v1/usage` carries `api_keys {limit,
 // live}` for a person (a human key) and never for an agent key. `live` is the count that
-// `409 key_limit_reached` uses: the org's own keys, unrevoked and not expired (a sandbox key and an
-// OAuth grant's key count, like every other row of `api_keys`). Two tenants (A, B) and an agency
+// `409 key_limit_reached` uses: the org's own keys, unrevoked and not expired (a sandbox key counts, like
+// every other row of `api_keys`; an OAuth grant is counted too once it is a row there). Two tenants (A, B) and an agency
 // with a client: no other org's key is in the count, and an agency does not see its client's.
+import { randomUUID } from "node:crypto";
 import { UsageResponse } from "@levyrail/contracts/api";
 import { ApiKeyLimitError, createApiKey, revokeApiKey, withOrg } from "@levyrail/db";
 import { sql } from "drizzle-orm";
@@ -15,8 +16,11 @@ import {
   queryRows,
 } from "../../../packages/db/test/pg.js";
 import { type Org, verificationWorld } from "../../../packages/db/test/verification-fixtures.js";
+import { SESSION_COOKIE, newSessionSecret, sealSession } from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
 import { PEPPER, call } from "./actions-harness.js";
+
+const SESSION_SECRET = "s".repeat(40);
 
 describePg("GET /v1/usage: api_keys (ADR-032 §3.8, real Postgres)", () => {
   let pgx: FreshPostgres;
@@ -26,6 +30,7 @@ describePg("GET /v1/usage: api_keys (ADR-032 §3.8, real Postgres)", () => {
       db: pgx.app,
       apiKey: { pepper: PEPPER },
       now: () => new Date(),
+      session: { sessionSecret: SESSION_SECRET },
       ...(maxLiveKeys === undefined ? {} : { maxLiveKeys }),
     });
 
@@ -52,6 +57,23 @@ describePg("GET /v1/usage: api_keys (ADR-032 §3.8, real Postgres)", () => {
         ...(sandbox ? { sandbox: true } : {}),
       })
     ).key;
+  /** The dashboard's credential: a session of a new user of `o`, as the verify route leaves it. */
+  const cookie = async (o: Org): Promise<string> => {
+    const [personId, user, id] = [randomUUID(), randomUUID(), randomUUID()];
+    const { secret, secretHash } = newSessionSecret();
+    await pgx.admin.execute(
+      sql`insert into people (id, email) values (${personId}::uuid, ${`ak-${id.slice(0, 8)}@example.com`})`,
+    );
+    await pgx.admin.execute(
+      sql`insert into users (id, org_id, display_name, person_id) values (${user}::uuid, ${o.org}::uuid, 'ak', ${personId}::uuid)`,
+    );
+    await pgx.admin.execute(sql`
+      insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
+      select ${id}::uuid, ${o.org}::uuid, ${user}::uuid, ${personId}::uuid, ${secretHash}, ${"0".repeat(64)},
+             t.c, t.c + interval '8 hours'
+      from (select clock_timestamp() as c) t`);
+    return `${SESSION_COOKIE}=${sealSession(SESSION_SECRET, id, secret)}`;
+  };
   const get = async (a: ReturnType<typeof build>, key: string) => {
     const r = await call(a, "GET", "/v1/usage", key);
     expect(r.status).toBe(200);
@@ -85,6 +107,23 @@ describePg("GET /v1/usage: api_keys (ADR-032 §3.8, real Postgres)", () => {
       expect("api_keys" in (await get(app, await agent(o)))).toBe(false);
       expect("api_keys" in (await get(app, await agent(o, true)))).toBe(false);
     }
+  });
+
+  it("a dashboard session gets api_keys {limit, live}, each org its own", async () => {
+    const [a, b] = await w.pair();
+    const app = build(7);
+    await agent(b);
+    await agent(b);
+    const read = async (cookieHeader: string) => {
+      const r = await app.request("/v1/usage", { headers: { Cookie: cookieHeader } });
+      expect(r.status).toBe(200);
+      return UsageResponse.parse(await r.json()).api_keys;
+    };
+    const ua = await read(await cookie(a));
+    const ub = await read(await cookie(b));
+    expect(ua).toEqual({ limit: 7, live: await live(a) });
+    expect(ub).toEqual({ limit: 7, live: await live(b) });
+    expect(ub?.live).toBeGreaterThan(ua?.live ?? 0);
   });
 
   it("the limit is the one the route is told (LEVYRAIL_FREE_MAX_KEYS)", async () => {
