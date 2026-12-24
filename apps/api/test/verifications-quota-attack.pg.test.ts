@@ -134,10 +134,12 @@ describePg("the daily limit of verifications under attack (ADR-032 §3.8, real P
       post(app, key, body(a), "bad key with space"),
       post(app, readOnly, body(a)),
       post(app, "lr_live_not_a_key", body(a)),
-      post(app, key, body(a, { title: "other" }), "one"), // one key, another body: a conflict
+      // one key, another `expected`: a real conflict (a top-level `title` would be an unknown field)
+      post(app, key, body(a, { expected: { parent: { page_id: PAGE }, title: "other" } }), "one"),
     ];
     const statuses = (await Promise.all(refusals)).map((r) => r.status);
     for (const s of statuses) expect([400, 401, 403, 404, 409, 422]).toContain(s);
+    expect(statuses.at(-1)).toBe(409); // the conflict is the conflict, not a bad body
     expect(await stored(a)).toBe(1);
     expect(await used(app, key)).toBe(1);
     expect((await post(app, key, body(a))).status).toBe(202); // the second unit is still there
@@ -157,7 +159,7 @@ describePg("the daily limit of verifications under attack (ADR-032 §3.8, real P
       ["X-Levyrail-Max-Per-Day", "1000000"],
       ["X-Max-Per-Day", "1000000"],
       ["X-Quota-Limit", "1000000"],
-      ["X-Forwarded-For", "127.0.0.1"],
+      ["X-Forwarded-For", "127.0.0.1"], // not a limit: a probe that nothing changes
     ] as const) {
       const r = await app.request("/v1/verifications", {
         method: "POST",
@@ -181,7 +183,7 @@ describePg("the daily limit of verifications under attack (ADR-032 §3.8, real P
         },
         body: JSON.stringify(body(a)),
       });
-      expect(r.status, q).not.toBe(202);
+      expect(r.status, q).toBe(429); // an unknown query is ignored: the limit is still 1
     }
     expect(await stored(a)).toBe(1);
   });
