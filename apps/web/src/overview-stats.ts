@@ -75,5 +75,18 @@ export function formatSpend(b: BudgetStatus): { value: string; hint: string } | 
   const spent = formatMicrosToCents(b.spent_micros, "up");
   const limit = formatMicrosToCents(b.limit_micros, "down");
   if (spent === null || limit === null) return null;
-  return { value: `${spent} ${b.currency}`, hint: `of ${limit} ${b.currency} budget` };
+  const parts = [`of ${limit} ${b.currency} budget`];
+  // Held is cost not yet settled (hard rule 7): said whenever there is some, rounded up, so the
+  // card never reads as if nothing were committed (walk 19).
+  // An unreadable held amount is unknown, not none: the card says "Pending", never 0.
+  if (!/^\d+$/.test(b.held_micros)) return null;
+  if (BigInt(b.held_micros) > 0n) {
+    const text = formatMicrosToCents(b.held_micros, "up");
+    if (text === null) return null;
+    parts.push(`${text} ${b.currency} held, not settled yet`);
+  }
+  // A blocked budget (or one that went below zero) refuses new proposals; the card says so.
+  const below = /^-\d+$/.test(b.available_micros);
+  if (b.blocked || below) parts.push("Blocked: new proposals are refused");
+  return { value: `${spent} ${b.currency}`, hint: parts.join(" · ") };
 }
