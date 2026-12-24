@@ -4,6 +4,7 @@ import type { ChatApi, ChatIdentity, ChatLink } from "./notifications.js";
 import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
+import { utcText } from "./ui/Time.js";
 
 type Load = "loading" | "ready" | "failed" | "unavailable";
 
@@ -218,7 +219,8 @@ export function ChatAccounts({
           </p>
           <code data-testid="chat-code">/start {code.code}</code>
           <p>
-            The code works once, for 10 minutes (until {code.expires_at}), and is not shown again.
+            The code works once, for 10 minutes (until {utcText(code.expires_at)}), and is not shown
+            again.
             {botName !== null && CODE.test(code.code) && (
               <>
                 {" "}

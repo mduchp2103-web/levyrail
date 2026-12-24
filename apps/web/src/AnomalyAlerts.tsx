@@ -18,6 +18,7 @@ import {
 } from "./anomaly.js";
 import { isDefiniteRefusal } from "./api.js";
 import { formatMicros } from "./money.js";
+import { utcText } from "./ui/Time.js";
 import type { ApiKey } from "./planned-account.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
@@ -70,9 +71,13 @@ function subject(a: AnomalyAlert, keys: Loaded<readonly ApiKey[]>): string {
   return `Budget in ${currencyOf(a)}`;
 }
 
+/** A stored instant as people read it ("1 Dec 2026, 09:40 UTC"); missing is "not reported". */
+const instant = (v: string | null | undefined): string =>
+  v === null || v === undefined || v === "" ? NOT_REPORTED : utcText(v);
+
 function counted(a: AnomalyAlert): string {
-  const at = `at ${shown(a.recorded_at)} UTC`;
-  const window = `window ${shown(a.window_start)} to ${shown(a.window_end)} UTC`;
+  const at = `at ${instant(a.recorded_at)}`;
+  const window = `window ${instant(a.window_start)} to ${instant(a.window_end)}`;
   if (a.rule === "spend_rate") {
     const cur = currencyOf(a);
     const spend = a.spend as
@@ -85,7 +90,11 @@ function counted(a: AnomalyAlert): string {
       spend === null || spend === undefined ? NOT_REPORTED : `${money(spend.limit_micros)} ${cur}`;
     return `Observed ${observed} ${at}, limit ${limit}, threshold ${shown(a.threshold)} %, ${window}.`;
   }
-  return `Observed ${shown(a.observed)} ${at}, threshold ${shown(a.threshold)}, ${window}.`;
+  const unit =
+    a.rule === "failure_burst" && a.observed !== null && a.observed !== undefined
+      ? " failures"
+      : "";
+  return `Observed ${shown(a.observed)}${unit} ${at}, threshold ${shown(a.threshold)}, ${window}.`;
 }
 
 function outcome(a: AnomalyAlert, keys: Loaded<readonly ApiKey[]>): string {
