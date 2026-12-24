@@ -275,7 +275,7 @@ describePg("verification signing job (real Postgres)", () => {
     expect(await jobStatus(jb.jobId)).toBe("done");
   });
 
-  it("an already signed verification with a new job: LRR01 ends it, still one row", async () => {
+  it("an already signed verification with a new job: LRR01 ends it as done, still one row", async () => {
     const [a] = await w.pair();
     const s = await signer();
     const j = await signable(a);
@@ -291,7 +291,7 @@ describePg("verification signing job (real Postgres)", () => {
     expect(again).toBeDefined();
     if (again === undefined) return;
     expect(await run(s, again)).toBe("ended_already_signed");
-    expect(await jobStatus(again.jobId)).toBe("cancelled");
+    expect(await jobStatus(again.jobId)).toBe("done");
     expect((await storedRows(j.verificationId)).length).toBe(1);
   });
 });
