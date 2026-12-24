@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Levyrail: Trust your agents. Verify their work.</title>
+    <title>Levyrail: Prove your AI agents did the work.</title>
     <meta
       name="description"
       content="A person approves what matters before an agent acts, Levyrail checks the result at the source, and each action ends in a receipt. No-code connection at launch."
@@ -11,8 +11,11 @@
     <link rel="canonical" href="https://levyrail.com/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Levyrail" />
-    <meta property="og:title" content="Levyrail: Trust your agents. Verify their work." />
-    <meta property="og:description" content="Approve before. Verify after." />
+    <meta property="og:title" content="Levyrail: Prove your AI agents did the work." />
+    <meta
+      property="og:description"
+      content="Re-checked at the source where it can be. One receipt per action, ready to show your client."
+    />
     <meta property="og:url" content="https://levyrail.com/" />
     <meta property="og:image" content="https://levyrail.com/og.png" />
     <meta property="og:image:width" content="1200" />
@@ -55,7 +58,7 @@
             "url": "https://levyrail.com",
             "applicationCategory": "BusinessApplication",
             "operatingSystem": "Web",
-            "description": "Levyrail lets you approve what your AI agents do before they act, and gives you verified proof of what they actually did after.",
+            "description": "Levyrail lets you approve what your AI agents do before they act, and gives you a receipt of what they actually did after, verified where Levyrail can read the result back.",
             "publisher": {
               "@id": "https://levyrail.com/#org"
             }
@@ -71,17 +74,14 @@
         <a class="brand" href="/" aria-label="Levyrail home"
           ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
         >
-        <nav class="nav" aria-label="Sections">
+        <nav class="nav" id="site-nav" aria-label="Sections">
+          <a href="#connect">Connect</a>
           <a href="#how">How it works</a>
-          <a href="#demo">Demo</a>
-          <a href="#compare">Compare</a>
+          <a href="/integrations">Integrations</a>
           <a href="#pricing">Pricing</a>
-          <a href="#faq">FAQ</a>
-          <a href="/about">About</a>
           <a href="/docs">Docs</a>
         </nav>
         <div class="top-end">
-          <a class="top-link" href="/sign-up">Sign up</a>
           <a class="btn btn-p btn-sm" href="/early-access">Get early access</a>
         </div>
       </div>
@@ -94,19 +94,22 @@
             <p class="eyebrow">Launching January 2027</p>
             <h1>Prove your AI agents did the work.</h1>
             <p class="sub">
-              Levyrail re-checks results at the source where it can, and keeps one receipt per
-              action, ready to show your client.
-            </p>
-            <p class="lead">
-              Built for agencies that run AI agents for clients. Guardrails are included: a person
-              approves what matters before it runs, and the budget is a limit. What Levyrail could
-              not check is marked self-reported, never as done. Connecting your agents without code
-              is being built for launch.
+              Approve what matters before it runs. Verify the result at the source. Show your client
+              a signed receipt.
             </p>
             <div class="actions">
               <a class="btn btn-p" href="/early-access">Get early access</a>
-              <a class="btn btn-s" href="#how">See how it works</a>
+              <a class="btn btn-s" href="#connect">Add it to your agents</a>
             </div>
+            <ul class="hero-links" role="list">
+              <li><a href="#guard-approve">Approvals</a></li>
+              <li><a href="#guard-budget">Budget limits</a></li>
+              <li><a href="#guard-kill">Kill switch</a></li>
+              <li><a href="/docs-receipts">Signed receipts</a></li>
+            </ul>
+            <p class="hero-proof">
+              At launch: receipts anchored on Base. Next: an EU time stamp (eIDAS).
+            </p>
             <p class="note">Free during launch: 100 actions per day per account.</p>
           </div>
 
@@ -133,6 +136,92 @@
             </dl>
             <figcaption class="illus">Illustration · sample data, not a real receipt</figcaption>
           </figure>
+        </div>
+      </section>
+      <section id="connect" class="sec white" aria-labelledby="connect-h">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">Verify only · at launch</p>
+            <h2 id="connect-h">Keep your agents. Add the proof.</h2>
+            <p class="lead">
+              Keep the tools you run. When your agent finishes, call Levyrail. It reads the result
+              back at the source and gives you a signed receipt. No plan needed.
+            </p>
+          </div>
+          <ul class="connect-grid" role="list">
+            <li class="card connect-card connect-wide">
+              <h3>n8n <span class="connect-kind">No code</span></h3>
+              <p>Add the Levyrail Verify step after the node that did the work.</p>
+            </li>
+            <li class="card connect-card">
+              <h3>MCP <span class="connect-kind">No code</span></h3>
+              <p>Add Levyrail to your AI agent and ask it to verify what it just did.</p>
+            </li>
+            <li class="card connect-card">
+              <h3>SDK</h3>
+              <p>
+                TypeScript and Python. In Python, ready-made hooks for the Claude Agent SDK, OpenAI
+                Agents and LangChain.
+              </p>
+            </li>
+            <li class="card connect-card">
+              <h3>API</h3>
+              <p>One HTTP call from any language.</p>
+            </li>
+          </ul>
+          <ol class="connect-flow" aria-label="What happens">
+            <li>Your agent finishes</li>
+            <li>Levyrail reads the source</li>
+            <li>you get a signed receipt</li>
+          </ol>
+          <div class="strips">
+            <!-- strip:start (from infra/landing/data/integrations.json, printed by render-strip.py) -->
+            <div class="strip" role="group" aria-labelledby="strip-home">
+              <p class="strip-title" id="strip-home">Works with</p>
+              <div class="strip-view" tabindex="0">
+                <ul class="strip-track" role="list">
+                  <li class="strip-item"><span class="strip-name">Notion</span></li>
+                  <li class="strip-item"><span class="strip-name">n8n</span></li>
+                  <li class="strip-item"><span class="strip-name">MCP</span></li>
+                  <li class="strip-item"><span class="strip-name">REST API</span></li>
+                  <li class="strip-item"><span class="strip-name">Python</span></li>
+                  <li class="strip-item"><span class="strip-name">TypeScript</span></li>
+                  <li class="strip-item"><span class="strip-name">LangChain</span></li>
+                  <li class="strip-item"><span class="strip-name">OpenAI Agents</span></li>
+                  <li class="strip-item"><span class="strip-name">Claude Agent SDK</span></li>
+                </ul>
+                <ul class="strip-track strip-copy" aria-hidden="true">
+                  <li class="strip-item"><span class="strip-name">Notion</span></li>
+                  <li class="strip-item"><span class="strip-name">n8n</span></li>
+                  <li class="strip-item"><span class="strip-name">MCP</span></li>
+                  <li class="strip-item"><span class="strip-name">REST API</span></li>
+                  <li class="strip-item"><span class="strip-name">Python</span></li>
+                  <li class="strip-item"><span class="strip-name">TypeScript</span></li>
+                  <li class="strip-item"><span class="strip-name">LangChain</span></li>
+                  <li class="strip-item"><span class="strip-name">OpenAI Agents</span></li>
+                  <li class="strip-item"><span class="strip-name">Claude Agent SDK</span></li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- strip:end -->
+            <p class="strips-more">
+              <a href="/integrations">See what is live today <span aria-hidden="true">→</span></a>
+            </p>
+          </div>
+          <p class="connect-sources">
+            At launch, Levyrail reads back Notion pages. Shopify and WordPress come next.
+          </p>
+          <p class="connect-free">
+            Free during launch: 20 verifications a day with a free account, counted apart from
+            actions.
+          </p>
+          <p class="note">
+            Pay per verification, and agents that pay by themselves over x402: planned.
+          </p>
+          <div class="actions">
+            <a class="btn btn-p" href="/early-access">Get early access</a>
+          </div>
         </div>
       </section>
 
@@ -368,8 +457,8 @@
               every client, in the same dashboard.
             </p>
           </div>
-          <div class="g3">
-            <article class="card feature">
+          <div class="g3 guard">
+            <article class="card feature" id="guard-approve">
               <p class="tag">Policy and approval</p>
               <h3>A person approves what matters</h3>
               <p>
@@ -377,31 +466,37 @@
                 change the content and it no longer applies. Afterwards, a person can open the
                 receipt of each action in the dashboard.
               </p>
-              <p><a href="/approve-ai-agent-actions">Approving agent actions</a></p>
+              <p class="card-link">
+                <a href="/approve-ai-agent-actions">Approving agent actions</a>
+              </p>
             </article>
-            <article class="card">
+            <article class="card" id="guard-budget">
               <p class="tag">Budget</p>
               <h3>The budget is a limit, not a report</h3>
               <p>
                 Refunds, emails, paid API calls: each one passes your rules and your budget first,
                 and one that would go past the limit is refused before it runs.
               </p>
-              <p><a href="/ai-agent-spending-limits">Spending limits for agents</a></p>
+              <p class="card-link">
+                <a href="/ai-agent-spending-limits">Spending limits for agents</a>
+              </p>
             </article>
-            <article class="card">
+            <article class="card" id="guard-kill">
               <p class="tag">Kill switch</p>
               <h3>One switch stops every agent</h3>
               <p>
                 Stop one agent key or the whole organization at once. A stopped agent never runs
                 again by itself.
               </p>
-              <p><a href="/ai-agent-kill-switch">A kill switch for AI agents</a></p>
+              <p class="card-link">
+                <a href="/ai-agent-kill-switch">A kill switch for AI agents</a>
+              </p>
             </article>
           </div>
-          <p class="chips">policy · budget · kill switch</p>
           <p class="note">
             For developers: a versioned REST API, a Python SDK and an MCP server come at launch.
           </p>
+          <p class="chips">policy · budget · kill switch</p>
         </div>
       </section>
 

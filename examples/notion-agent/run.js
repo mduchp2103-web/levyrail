@@ -2,6 +2,7 @@
 import process from "node:process";
 import { setTimeout as wait } from "node:timers/promises";
 import { clientFromEnv, receiptLink, required, runAction } from "../typescript-sdk/run.js";
+import { APPROVAL_MINUTES, waitMessages } from "../typescript-sdk/wait.js";
 
 const PAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PROPERTY_TYPES = ["rich_text", "title"];
@@ -60,6 +61,11 @@ export function update(config) {
   };
 }
 
+/** @typedef {import("../typescript-sdk/wait.js").Phase} Phase */
+
+export { APPROVAL_MINUTES };
+export const { interruptedMessage, failedMessage, onInterrupt } = waitMessages("Notion", "page");
+
 if (import.meta.main) {
   const { proposal, work } = update({
     pageId: required("NOTION_PAGE_ID"),
@@ -72,16 +78,42 @@ if (import.meta.main) {
     account: process.env.LEVYRAIL_NOTION_ACCOUNT,
   });
   const client = clientFromEnv();
-  let receipt = await runAction(client, proposal, {
-    announced: (id) => process.stdout.write(`Approve the page update: ${receiptLink(id)}\n`),
-    work,
-    requireHuman: true,
-  });
-  for (let attempt = 0; receipt.verification.status === "NOT_CHECKED" && attempt < 20; attempt++) {
-    await wait(3000);
-    receipt = await client.actions.receipt(receipt.action_id);
+  /** @type {{ phase: Phase, id?: string }} */
+  const state = { phase: "proposing" };
+  const say = (/** @type {string} */ line) => process.stdout.write(line);
+  onInterrupt(process, state, say);
+  try {
+    let receipt = await runAction(client, proposal, {
+      announced: (id) => {
+        state.id = id;
+        state.phase = "waiting";
+        say(
+          `Approve the page update in the dashboard: ${receiptLink(id)}\n` +
+            `Keep this window open: the script waits ${APPROVAL_MINUTES} minutes for your approval, then stops.\n` +
+            "Press Ctrl+C to stop; nothing is written to Notion until you approve.\n",
+        );
+      },
+      beforeToken: () => {
+        state.phase = "handed";
+      },
+      work: () => {
+        state.phase = "writing";
+        return work();
+      },
+      requireHuman: true,
+    });
+    state.phase = "checking";
+    for (
+      let attempt = 0;
+      receipt.verification.status === "NOT_CHECKED" && attempt < 20;
+      attempt++
+    ) {
+      await wait(3000);
+      receipt = await client.actions.receipt(receipt.action_id);
+    }
+    say(`Verification ${receipt.verification.status} · ${receiptLink(receipt.action_id)}\n`);
+  } catch (error) {
+    say(`${failedMessage(error, state.id)}\n`);
+    process.exitCode = 1;
   }
-  process.stdout.write(
-    `Verification ${receipt.verification.status} · ${receiptLink(receipt.action_id)}\n`,
-  );
 }

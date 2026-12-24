@@ -4,8 +4,10 @@ import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
 import { isSandboxFlag, SANDBOX } from "./SandboxNote.js";
 import { EmptyState } from "./EmptyState.js";
-import { LoadFailed, Loading } from "./PageState.js";
-import { StatusBadge } from "./ui/Badge.js";
+import { FirstRunCases } from "./FirstRunCases.js";
+import { noAccessState, LoadFailed, Loading, NoAccess } from "./PageState.js";
+import { StatusBadge, statusLabel } from "./ui/Badge.js";
+import { Time } from "./ui/Time.js";
 import { Button } from "./ui/Button.js";
 
 /** `sandbox` on the action status (ADR-014 §2.6); only `true` is a sandbox action. */
@@ -22,13 +24,14 @@ const STATES = [
 ] as const;
 const PAGE = 25;
 
-type Load = "loading" | "ready" | "failed";
+type Load = "loading" | "ready" | "failed" | "no-role" | "no-scope";
 
 /**
  * Work queue (spec LEV-005 §3.1): the actions of the signed-in user's org, pending first. Which
  * org is never chosen here: the API takes it from the session (hard rule 2). The three status
  * axes are shown separately; none is derived from another.
  */
+
 export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   const [state, setState] = useState<string>("PENDING");
   const [site, setSite] = useState("");
@@ -60,8 +63,8 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             setCursor(page.next_cursor);
             setLoad("ready");
           },
-          () => {
-            if (mine === latest.current) setLoad("failed");
+          (err: unknown) => {
+            if (mine === latest.current) setLoad(noAccessState(err));
           },
         );
     },
@@ -80,6 +83,34 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   const shown = site === "" ? items : items.filter((a) => a.site_id === site);
   // Loaded and nothing to show: the empty state only, never a header-only table above it.
   const empty = load === "ready" && shown.length === 0;
+  // An empty pending view does not say the workspace is new: once, ask whether it has any action
+  // at all (one row, any state). "unknown" while that is out; a failed check keeps the way in.
+  const pendingEmpty = empty && cursor === null && state === "PENDING" && items.length === 0;
+  const [anyAction, setAnyAction] = useState<"unknown" | "yes" | "no">("unknown");
+  useEffect(() => {
+    if (!pendingEmpty) return;
+    let live = true;
+    setAnyAction("unknown");
+    api.listActions({ limit: 1 }).then(
+      (page) => {
+        if (live) setAnyAction(page.data.length > 0 ? "yes" : "no");
+      },
+      () => {
+        if (live) setAnyAction("no");
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, pendingEmpty]);
+  // The way in (the "New here?" line and the cards): nothing at all, or nothing waiting in a
+  // workspace with no action.
+  const firstRun =
+    empty &&
+    cursor === null &&
+    items.length === 0 &&
+    (state === "" || (state === "PENDING" && anyAction === "no"));
+  const nothingWaiting = pendingEmpty && anyAction === "yes";
 
   return (
     <section>
@@ -96,7 +127,9 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           >
             <option value="">All</option>
             {STATES.map((s) => (
-              <option key={s}>{s}</option>
+              <option key={s} value={s}>
+                {statusLabel(s)}
+              </option>
             ))}
           </select>
         </label>
@@ -116,12 +149,12 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           </select>
         </label>
       </div>
-      {shown.some(isSandbox) && (
+      {load !== "no-role" && load !== "no-scope" && shown.some(isSandbox) && (
         <p>
           Rows marked {SANDBOX} were proposed with a sandbox key. Open one to see what that means.
         </p>
       )}
-      {!empty && (
+      {!empty && load !== "no-role" && load !== "no-scope" && (
         // `cards`: on a phone each row is a card, each value under its column's name (data-label).
         <table role="table" className="cards" tabIndex={0} aria-labelledby="approvals-title">
           <thead role="rowgroup">
@@ -139,7 +172,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             {shown.map((a) => (
               <tr role="row" key={a.action_id}>
                 <td role="cell" data-label="Action">
-                  <Link className="go" to={`/actions/${encodeURIComponent(a.action_id)}`}>
+                  <Link className="go" rowLink to={`/actions/${encodeURIComponent(a.action_id)}`}>
                     {a.type}
                   </Link>
                   {isSandbox(a) && ` · ${SANDBOX}`}
@@ -150,20 +183,23 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
                 <td role="cell" data-label="Post">
                   {a.post_id ?? "none"}
                 </td>
-                <td role="cell" data-label="Authorization">
-                  {/* The API's word as given; the tone never carries the meaning alone. */}
-                  <StatusBadge status={a.status.authorization} label={a.status.authorization} />
+                <td role="cell" data-label="Authorization" data-status={a.status.authorization}>
+                  {/* The state's word; the enum stays in data-status. The tone never carries the
+                  meaning alone. */}
+                  <StatusBadge status={a.status.authorization} />
                 </td>
-                <td role="cell" data-label="Execution">
-                  {/* The API's word as given; the tone never carries the meaning alone. */}
-                  <StatusBadge status={a.status.execution} label={a.status.execution} />
+                <td role="cell" data-label="Execution" data-status={a.status.execution}>
+                  {/* The state's word; the enum stays in data-status. The tone never carries the
+                  meaning alone. */}
+                  <StatusBadge status={a.status.execution} />
                 </td>
-                <td role="cell" data-label="Verification">
-                  {/* The API's word as given; the tone never carries the meaning alone. */}
-                  <StatusBadge status={a.status.verification} label={a.status.verification} />
+                <td role="cell" data-label="Verification" data-status={a.status.verification}>
+                  {/* The state's word; the enum stays in data-status. The tone never carries the
+                  meaning alone. */}
+                  <StatusBadge status={a.status.verification} />
                 </td>
                 <td role="cell" data-label="Offer ends">
-                  {a.expires_at}
+                  <Time at={a.expires_at} />
                 </td>
               </tr>
             ))}
@@ -171,6 +207,9 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
         </table>
       )}
       {load === "loading" && <Loading />}
+      {(load === "no-role" || load === "no-scope") && (
+        <NoAccess what="the actions" reason={load === "no-role" ? "role" : "scope"} />
+      )}
       {load === "failed" && (
         <LoadFailed
           onRetry={() => {
@@ -180,12 +219,17 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           Could not load the actions.
         </LoadFailed>
       )}
-      {empty && (
+      {nothingWaiting && (
+        <EmptyState>
+          <p>Nothing is waiting for a decision.</p>
+        </EmptyState>
+      )}
+      {empty && !(pendingEmpty && anyAction !== "no") && (
         <EmptyState>
           <p>
             {cursor === null ? "No actions." : "No matching actions among those loaded so far."}
           </p>
-          {cursor === null && (state === "" || state === "PENDING") && items.length === 0 && (
+          {firstRun && (
             // Nothing waiting (or nothing at all) points to the way in. The page opens on PENDING,
             // so an empty list does not say the workspace is new, and the API does not say whether
             // the account is: a question and a link, never a redirect.
@@ -196,6 +240,8 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           )}
         </EmptyState>
       )}
+      {/* The same workspace as the "New here?" line. */}
+      {firstRun && <FirstRunCases />}
       {load === "ready" && cursor !== null && (
         <Button
           onClick={() => {

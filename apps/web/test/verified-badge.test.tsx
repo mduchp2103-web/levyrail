@@ -49,7 +49,7 @@ describe("Verified by Levyrail badge on the public receipt (api-spec §6.6; #278
     );
     const badge = await screen.findByRole("region", { name: "Verified by Levyrail" });
     expect(badge.textContent).toContain(
-      "3 independent checks passed, the last at 2026-12-03T10:00:00Z.",
+      "3 independent checks passed, the last at 3 Dec 2026, 10:00 UTC.",
     );
   });
 
@@ -57,7 +57,7 @@ describe("Verified by Levyrail badge on the public receipt (api-spec §6.6; #278
     show("pub_b", () => Promise.resolve(json(200, RECEIPT("b.example", ["2026-12-01T00:00:01Z"]))));
     const badge = await screen.findByRole("region", { name: "Verified by Levyrail" });
     expect(badge.textContent).toContain(
-      "1 independent check passed, the last at 2026-12-01T00:00:01Z.",
+      "1 independent check passed, the last at 1 Dec 2026, 00:00 UTC.",
     );
   });
 

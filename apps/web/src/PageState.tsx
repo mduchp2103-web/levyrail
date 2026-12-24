@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { ApiProblem } from "./api.js";
 import { useReading } from "./busy.js";
+import { Icon } from "./ui/Icon.js";
 import { refocus } from "./focus.js";
 
 /**
@@ -115,5 +117,44 @@ export function LoadFailed({ children, onRetry }: { children: ReactNode; onRetry
         </>
       )}
     </p>
+  );
+}
+
+/**
+ * Why a read was refused for good: `403 insufficient_role` (the person's role) or
+ * `403 forbidden_scope` (the credential's scopes), docs/api-spec-v1.md §6. Reading again cannot
+ * change either answer, so the page says so instead of "Could not load … Try again". Any other
+ * 403 (`account_locked`) is the session's, and any other failure keeps its retry: null.
+ */
+export type NoAccessReason = "role" | "scope";
+export function noAccess(err: unknown): NoAccessReason | null {
+  if (!(err instanceof ApiProblem) || err.problem.status !== 403) return null;
+  if (err.problem.code === "insufficient_role") return "role";
+  if (err.problem.code === "forbidden_scope") return "scope";
+  return null;
+}
+
+/** A failed read as a page keeps it: refused for good (by role or scope), or failed (with a retry). */
+export const noAccessState = (err: unknown): "failed" | "no-role" | "no-scope" => {
+  const why = noAccess(err);
+  return why === null ? "failed" : why === "role" ? "no-role" : "no-scope";
+};
+
+/**
+ * What a page shows for `noAccess`: a fact about the workspace, not a failure, so a quiet status
+ * (no red, no alert, no retry), centred like an empty list. `what` is the thing not seen, e.g.
+ * "the actions". Counted as a failed read for a retry's focus.
+ */
+export function NoAccess({ what, reason }: { what: string; reason: NoAccessReason }) {
+  const ref = useShown(failedShown);
+  return (
+    <div className="lr-no-access" role="status">
+      <Icon name="policy" size={24} />
+      <p ref={ref}>
+        {reason === "role"
+          ? `Your role in this workspace cannot see ${what}. An owner of this workspace can change your role.`
+          : `This sign-in cannot see ${what}.`}
+      </p>
+    </div>
   );
 }

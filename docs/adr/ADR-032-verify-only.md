@@ -7,9 +7,9 @@
 - Ticket: pre-Product-Hunt item 1, the verify-only API · hard rules 1, 2, 3, 5, 6, 7, 8 and 16
 - Amends, once accepted (§7): ADR-018 §2 and §6 (a second payload schema), ADR-018a §2.5 (its
   builder), ADR-023 §2.1 (a second leaf source), ADR-028 §2.2 and §2.3 (one new event type) and
-  api-spec §1.6 (a replay after `202`), §6.5 (`verifications` in `GET /v1/usage`) and the key
-  scopes (`verifications:write`), ADR-005 §2.9 (the scopes of each key kind) and ADR-017 §2.2 (the
-  route's minimum role).
+  api-spec §1.6 (a replay after `202`) and §6.5 (`verifications` in `GET /v1/usage`), and ADR-017
+  §2.2 (the route's minimum role). ADR-005 §2.9 (the scopes of each key kind) is **not** amended:
+  no new scope (§3.2, amended 23/12/2026).
 - Owner of what follows:
   - **C3:** the spec, the contract, the OpenAPI, the verdict table, and the SDK, MCP and n8n
     methods;
@@ -89,15 +89,25 @@ A verify-only call writes one row of a new table, `verifications` (§3.9), never
 
 `POST /v1/verifications` takes two kinds of credential:
 
-- **an agent key** with the new scope `verifications:write`;
+- **an agent key** with `actions:write`, which every real agent key holds (ADR-005 §2.9);
 - **a session, or a human key,** of a user whose role is `approver` or above (ADR-017 §2.2,
   amended: the route joins the `approver` row). A verification is a write in the org's name: it
   uses the org's connector credentials, counts against its quota and ends in a receipt signed by
   the org. `approver` is the lowest role that already attests for the org. The role is read at
   each call, so a user lowered to `viewer` gets `403 insufficient_role` on the next one.
-- **Scopes by key kind (ADR-005 §2.9, amended):** agent keys gain `verifications:write`; human
-  keys gain it too, so a person can call the route with a key as well as a session. A key without
-  the scope gets `403 forbidden_scope`.
+- **No new scope (amended 23/12/2026, maintainer, levyrail-ops #4 8001400072).** A new scope
+  would add a value to the closed `scopes` enum of the frozen `GET` and `POST /v1/api-keys`
+  answers, which spec §1.9 counts as breaking (`tests/contract/freeze.test.ts`), and every key made
+  before it would lack it. So the route takes the scopes keys already hold:
+  - an agent key needs `actions:write`: it already lets the key write in the org's name, and a
+    verification gives the agent a verdict, never the payload (C4, 8000736934);
+  - a human key needs `approvals:decide`, which every human key holds, **and** its user's role is
+    `approver` or above, read at each call;
+  - a key without the scope gets `403 forbidden_scope`; a sandbox key `422 sandbox_not_verifiable`;
+  - the quota counts each call (§3.8).
+
+  The cost: an org cannot give an agent proposals without verifications, or the other way round.
+  Scopes are fixed by key kind (ADR-005 §2.9), so no such key exists today.
 
 A sandbox key gets `422 sandbox_not_verifiable`, a new code (`sandbox_type_unsupported` keeps its
 api-spec §4.16 meaning). ADR-018 §3 signs no sandbox receipt, and a
@@ -203,11 +213,12 @@ The result then comes by webhook (`verify_only.completed`, §3.5) and from
 | `202`  | A new verification whose read has not ended: `state: "reading"`, no verdict yet                                                                                                            |
 | `200`  | A replay of the same key and body. It answers the record's **current** state, as `GET` does, so a replay after a `202` gives the verdict once there is one. This amends api-spec §1.6 here |
 | `400`  | `idempotency_key_missing`, `validation_failed`                                                                                                                                             |
-| `403`  | `insufficient_role` (a role below `approver`), `forbidden_scope` (a key without `verifications:write`)                                                                                     |
+| `403`  | `insufficient_role` (a role below `approver`), `forbidden_scope` (an agent key without `actions:write`)                                                                                    |
 | `404`  | An unknown or foreign `account`                                                                                                                                                            |
 | `409`  | `idempotency_key_mismatch`                                                                                                                                                                 |
 | `422`  | `type_not_verifiable`, `object_required`, `object_mismatch`, `object_not_accepted`, `invalid_since`, `account_mismatch`, `sandbox_not_verifiable`, and the adapter's `invalid_payload`     |
 | `429`  | `rate_limited`, `quota_exceeded` (§3.8)                                                                                                                                                    |
+| `503`  | `service_unavailable`: the key of §3.5 is not set                                                                                                                                          |
 
 `GET /v1/verifications/{id}` answers under the same rules as `GET /v1/actions/{id}` (spec §1.4):
 
@@ -286,11 +297,44 @@ A match by search within a 7-day `since` can find an object a person made, and t
 - **The row (§3.9):**
   - the tenant, from the credential;
   - `type`, `account`, `object_id`, `since`, `tier`, `wait` and `external`;
-  - the stored idempotency key and `request_sha256`, the sha256 of the body's JCS;
+  - the stored idempotency key and `request_sha256`, the HMAC-SHA256 of the body's JCS under the
+    same per-org key as `expected_sha256` (below): the body holds `expected`, so a plain hash would
+    let a short title be guessed from the row;
   - `state`, and the `verdict` with its code and `decided_at`.
 - **What is not stored:** `expected` is not stored as sent. Only `expected_sha256` is kept, an
   HMAC-SHA256 under a per-org key, so a short title cannot be guessed from its hash. The object
   itself is stored only in full, when the org has opted in (§3.7).
+- **The per-org key of `expected_sha256` (amended 23/12/2026, levyrail-ops #4 7999522423,
+  7999910314):**
+  - **The secret:** a new variable, `LEVYRAIL_VERIFY_HASH_KEY`: 32 random bytes in base64, as
+    `LEVYRAIL_PII_KEK` and `LEVYRAIL_CHAT_CODE_KEY` are written; on the API only, `sync: false`,
+    never logged. It is not `LEVYRAIL_PII_KEK`: the vault key keeps one purpose, so a leak of one
+    never opens the other and rotating one never changes the other's meaning. Start-up refuses a
+    value that does not decode to exactly 32 bytes, and one whose bytes equal those of any other
+    key the API holds.
+  - **The per-org key:** HKDF-SHA256 with the secret as input key material, an empty salt, a
+    length of 32 bytes, and as `info` the ASCII label `levyrail/verification-expected/v1`, one
+    `0x00` byte, then the org id as its 16 UUID bytes in network byte order.
+  - **The hash:** `expected_sha256` is the lower-case hex of HMAC-SHA256 under the per-org key of
+    the UTF-8 bytes of `JCS(expected)`, with the shared RFC 8785 canonicalizer
+    (`packages/contracts/src/jcs.ts`). The same org with the same `expected` gives the same value;
+    two orgs never do, by design. Key order in `expected` does not matter.
+  - **What stays open:** inside one org the value is deterministic, so whoever can call the route
+    for that org and read its receipts can test a guessed `expected` by verifying it and comparing
+    the two values. That needs the org's own credential and counts against its quota. It is
+    accepted: the org already reads its own objects through its own connectors.
+  - **Unset:** `POST /v1/verifications` answers `503 service_unavailable` and stores nothing; there
+    is no unkeyed fallback. `/ready` is unchanged (it is public and is Render's health check); the
+    deploy's step list names the variable.
+  - **Rotation or loss:** stored values and signed receipts stay as they are, and re-checks reuse
+    the stored value. Only a repeat of the same `expected` after a rotation stops matching the
+    earlier one, which is accepted. A replay of the same key and body across a rotation no longer
+    matches `request_sha256` and answers `409 idempotency_key_mismatch`; it is never run twice.
+  - **Verifiers:** a verifier holds no key and never recomputes the value; the signature binds it.
+  - **Tests (C2's route):** one fixed vector (secret, org id, `expected`, hex) for each of
+    `expected_sha256` and `request_sha256`; two orgs differ; one org is equal; key order does not
+    matter; unset gives `503` and stores nothing; a value that does not decode to 32 bytes is
+    refused at start-up. The variable is new configuration in `render.yaml`, gated by C4.
 - **The payload, while a read still needs it:** `prepare`'s payload is kept in
   `verifications.payload` (jsonb, under RLS) only as long as a read can still use it:
   - a `sync` call that ends within its 10 seconds clears it in the transaction that writes the
@@ -514,7 +558,7 @@ Every source calls the same route and sets `external.source`:
     `sandbox_not_verifiable`.
 11. **Roles and scopes:** a `viewer` session gets `403 insufficient_role`; an `approver` session
     passes; a human key of a user lowered from `approver` to `viewer` gets `403` on its next call;
-    a key without `verifications:write` gets `403 forbidden_scope`; the ADR-017 drift test finds
+    an agent key without `actions:write` gets `403 forbidden_scope`; the ADR-017 drift test finds
     the route in its table.
 12. **The payload is kept only while needed:** after the last read it is gone from the database;
     a re-check after an org's erasure is `UNVERIFIABLE`; an empty plan is never `VERIFIED`.
@@ -529,9 +573,8 @@ Every source calls the same route and sets `external.source`:
 1. **C3:** the contract and spec (§3.2–§3.8), the OpenAPI marked `planned`, and the mock. The
    amendments of api-spec §1.6 and §6.5 ride along.
 2. **C3:** the amendments of ADR-018 §2/§6, ADR-018a §2.5, ADR-023 §2.1, ADR-028 §2.2/§2.3,
-   ADR-017 §2.2 (the `approver` row) and ADR-005 §2.9 (`verifications:write` for both key kinds),
-   with the api-spec's scope list and `POST /v1/api-keys` rules, in one docs PR that each owner
-   reviews.
+   and ADR-017 §2.2 (the `approver` row), in one docs PR that each owner reviews. ADR-005 §2.9 and
+   the key rules are unchanged (§3.2).
 3. **C1:** the migration (§3.9, the `event_types` CHECK included), then the db functions.
 4. **C1:** the port's union, the worker's read and the synthetic plan (§3.4).
 5. **C2:** the routes.

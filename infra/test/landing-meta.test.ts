@@ -75,7 +75,10 @@ describe("landing meta tags", () => {
     expect(one(html, "property", "og:url")).toBe(url);
     expect(one(html, "property", "og:title")).toBe(title);
     const ogDesc = one(html, "property", "og:description");
-    if (page === "index.html") expect(ogDesc).toBe("Approve before. Verify after.");
+    if (page === "index.html")
+      expect(ogDesc).toBe(
+        "Re-checked at the source where it can be. One receipt per action, ready to show your client.",
+      );
     else expect(ogDesc).toBe(desc);
     expect(["website", "article"]).toContain(one(html, "property", "og:type"));
     expect(one(html, "property", "og:image")).toBe("https://levyrail.com/og.png");

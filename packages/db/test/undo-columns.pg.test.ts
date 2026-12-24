@@ -350,6 +350,9 @@ describePg("0145 stops on a stored `user:` key (real Postgres)", () => {
       let error: string | null = null;
       try {
         const run = migrate(admin as never, { migrationsFolder: MIGRATIONS_FOLDER });
+        // Handled from the start: the migration can fail while `release` is still awaited (it
+        // wakes on the commit before the commit's reply arrives); `await run` below rethrows it.
+        run.catch(() => undefined);
         if (release !== undefined) {
           await new Promise((r) => setTimeout(r, 300));
           await release();
