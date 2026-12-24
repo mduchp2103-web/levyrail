@@ -2260,9 +2260,14 @@ pre code {
 .ints-head img[src="/n8n.svg"] {
   height: auto;
 }
+/* The MCP mark's link: a 44px tap target around the 28px logo, without growing the head row. */
 .ints-mark {
-  display: inline-flex;
-  border-radius: 4px;
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  margin: -8px;
+  border-radius: 6px;
 }
 .ints-tag {
   margin: 0;

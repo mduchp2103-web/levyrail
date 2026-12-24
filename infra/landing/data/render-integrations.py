@@ -6,6 +6,14 @@
 import html, json, pathlib, re
 
 d = json.loads((pathlib.Path(__file__).parent / "integrations.json").read_text())
+# Our own drawings for names whose owners allow no logo (the same as in "Works with").
+ICONS = {
+    "REST API": "icon-rest-api.svg",
+    "TypeScript": "icon-code.svg",
+    "OpenAI Agents": "icon-nodes.svg",
+    "Claude Agent SDK": "icon-prompt.svg",
+}
+NEUTRAL = "icon-integration.svg"  # every other name without a logo, so every card has a mark
 slug = lambda s: re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
 out = []
 for row in d["rows"]:
@@ -13,9 +21,10 @@ for row in d["rows"]:
     for it in row["items"]:
         name = html.escape(it["name"])
         logo = it.get("logo")
-        mark = f'<img src="/{logo["file"]}" alt="" width="28" height="28" />' if logo else ""
+        file = logo["file"] if logo else ICONS.get(it["name"], NEUTRAL)
+        mark = f'<img src="/{file}" alt="" width="28" height="28" />'
         link = it.get("link")
-        if mark and link:
+        if logo and link:
             # The owner's rule allows its mark only as a link to its project's home page (MCP).
             mark = (
                 f'<a class="ints-mark" href="{html.escape(link)}" target="_blank" rel="noopener" '

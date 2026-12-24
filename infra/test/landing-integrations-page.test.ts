@@ -79,4 +79,17 @@ describe("/integrations: cards from the shared data file", () => {
     expect(clean(html)).not.toMatch(/partner|trusted by|official|certified|compliant/i);
     expect(html).not.toMatch(/eu-flag|trust-mark|trustmark/i);
   });
+
+  it("every card has a 28px mark, and the MCP mark's link is a 44px tap target (C12 S1)", () => {
+    const items = cards.match(/<li class="card ints-card"/g) ?? [];
+    const marks =
+      cards.match(/<img\s+src="\/[^"]+"\s+alt=""\s+width="28"\s+height="28"\s*\/>/g) ?? [];
+    expect(items.length).toBeGreaterThanOrEqual(20);
+    expect(marks).toHaveLength(items.length);
+    const css = readFileSync(resolve(root, "public/styles.css"), "utf8");
+    const rule = /\n\.ints-mark \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toMatch(/min-inline-size: 44px;/);
+    expect(rule).toMatch(/min-block-size: 44px;/);
+    expect(cards).toMatch(/<a\s+class="ints-mark"\s+href="https:\/\/modelcontextprotocol\.io"/);
+  });
 });
