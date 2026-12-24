@@ -4,6 +4,8 @@ import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { RECEIPT_KEYS_PATH } from "./receipt-verdict.js";
 import { absoluteUtc } from "./ui/Time.js";
+import { Badge, type Tone } from "./ui/Badge.js";
+import { Button } from "./ui/Button.js";
 import "./public-receipt.css";
 
 /**
@@ -76,12 +78,19 @@ export const namedVerificationId = (jws: string): string | null => {
 };
 
 /** The verdict in words. Placeholders until C9 gives them. */
-const VERDICT_WORDS: Record<VerificationReceiptPayload["verdict"], string> = {
-  VERIFIED: "Verified: the object was found as expected.",
-  MISMATCH: "Mismatch: the object was found, and it differs from what was expected.",
-  NOT_FOUND: "Not found: the object was not found.",
-  PENDING: "Pending: the object could not be confirmed yet.",
-  UNVERIFIABLE: "Could not be verified.",
+const VERDICT_WORDS: Record<
+  VerificationReceiptPayload["verdict"],
+  { readonly word: string; readonly line: string; readonly tone: Tone }
+> = {
+  VERIFIED: { word: "Verified", line: "The object was found as expected.", tone: "success" },
+  MISMATCH: {
+    word: "Mismatch",
+    line: "The object was found, and it differs from what was expected.",
+    tone: "danger",
+  },
+  NOT_FOUND: { word: "Not found", line: "The object was not found.", tone: "danger" },
+  PENDING: { word: "Pending", line: "The object could not be confirmed yet.", tone: "warning" },
+  UNVERIFIABLE: { word: "Unverifiable", line: "The object could not be checked.", tone: "neutral" },
 };
 const CHECK_WORDS: Record<"pass" | "fail" | "unknown", string> = {
   pass: "passed",
@@ -183,14 +192,13 @@ export function PublicVerificationPage({
 
   const again = (
     <p>
-      <button
-        type="button"
+      <Button
         onClick={() => {
           setAttempt((n) => n + 1);
         }}
       >
         Try again
-      </button>
+      </Button>
     </p>
   );
   if (state.kind === "loading")
@@ -224,15 +232,23 @@ export function PublicVerificationPage({
   if (state.kind === "bad")
     return (
       <PublicVerificationFrame>
-        <p role="alert">This verification's signature does not check out.</p>
+        {/* The one result that means "do not trust this": the receipt page's bad-signature tone. */}
+        <p role="alert" className="signature-note" data-tone="warning">
+          This verification's signature does not check out.
+        </p>
       </PublicVerificationFrame>
     );
   const { payload: p, retired, jws } = state;
+  const verdict = VERDICT_WORDS[p.verdict];
   return (
     <main>
       <h1>Levyrail verification</h1>
       <p className="public-receipt-lead">Checked by Levyrail. Not run or approved by Levyrail.</p>
-      <p className="public-verification-verdict">{VERDICT_WORDS[p.verdict]}</p>
+      {/* The answer first (C12 S1): the word in a badge, never the colour alone, then one line. */}
+      <div className="public-verification-verdict">
+        <Badge tone={verdict.tone}>{verdict.word}</Badge>
+        <p>{verdict.line}</p>
+      </div>
       <dl>
         <dt>Type</dt>
         <dd>
@@ -246,13 +262,32 @@ export function PublicVerificationPage({
         <dd>{p.tier === "full" ? "Full" : "Lite"}</dd>
       </dl>
       {p.checks.length > 0 && (
-        <ul aria-label="Checks">
-          {p.checks.map((c) => (
-            <li key={`${c.check}-${c.checked_at}`}>
-              <code>{c.check}</code> {CHECK_WORDS[c.result]}, {absoluteUtc(c.checked_at)}
-            </li>
-          ))}
-        </ul>
+        // Three columns, the time right-aligned (C12 S2, as the client's link page in #2203).
+        <table
+          tabIndex={0}
+          aria-labelledby="public-verification-checks"
+          className="public-verification-checks"
+        >
+          <caption id="public-verification-checks">Checks</caption>
+          <thead>
+            <tr>
+              <th scope="col">Check</th>
+              <th scope="col">Result</th>
+              <th scope="col">Checked at</th>
+            </tr>
+          </thead>
+          <tbody>
+            {p.checks.map((c) => (
+              <tr key={`${c.check}-${c.checked_at}`}>
+                <td>
+                  <code>{c.check}</code>
+                </td>
+                <td>{CHECK_WORDS[c.result]}</td>
+                <td>{absoluteUtc(c.checked_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
       <p role="group" aria-label="Signature" className="signature-note" data-tone="neutral">
         {retired
@@ -261,8 +296,7 @@ export function PublicVerificationPage({
       </p>
       <p className="public-receipt-how">
         Anyone can check this signature with Levyrail's <a href={RECEIPT_KEYS_PATH}>public keys</a>.{" "}
-        <button
-          type="button"
+        <Button
           onClick={() => {
             copy(jws).then(
               () => {
@@ -275,7 +309,7 @@ export function PublicVerificationPage({
           }}
         >
           Copy receipt (JWS)
-        </button>{" "}
+        </Button>{" "}
         <span role="status">
           {copied === "done" ? "Copied." : copied === "failed" ? "Could not copy." : ""}
         </span>

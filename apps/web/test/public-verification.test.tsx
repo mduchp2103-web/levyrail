@@ -91,7 +91,14 @@ describe("public verification: a signed receipt", () => {
   it("valid: the verdict, the fields, 'Signed by Levyrail', and no hash or record id", async () => {
     open(at(vector("valid: an active key")));
     await screen.findByRole("heading", { level: 1, name: "Levyrail verification" });
-    expect(screen.getByText("Verified: the object was found as expected.")).toBeTruthy();
+    expect(screen.getByText("Verified").className).toContain("lr-badge--success");
+    expect(screen.getByText("The object was found as expected.")).toBeTruthy();
+    const rows = screen.getAllByRole("row").map((r) => r.textContent);
+    expect(rows[0]).toBe("CheckResultChecked at");
+    expect(rows.slice(1)).toEqual([
+      "page_foundpassed24 Dec 2026, 12:00 UTC",
+      "titlepassed24 Dec 2026, 12:00 UTC",
+    ]);
     expect(screen.getByText("Checked by Levyrail. Not run or approved by Levyrail.")).toBeTruthy();
     expect(screen.getByText("notion.create_page").tagName).toBe("CODE");
     expect(screen.getByRole("group", { name: "Signature" }).textContent).toBe(
@@ -106,8 +113,9 @@ describe("public verification: a signed receipt", () => {
   it("a second receipt (MISMATCH) shows its own verdict", async () => {
     open(at(vector("valid: MISMATCH with its code and failed")));
     await screen.findByRole("heading", { level: 1, name: "Levyrail verification" });
+    expect(screen.getByText("Mismatch").className).toContain("lr-badge--danger");
     expect(
-      screen.getByText("Mismatch: the object was found, and it differs from what was expected."),
+      screen.getByText("The object was found, and it differs from what was expected."),
     ).toBeTruthy();
   });
 
@@ -142,11 +150,11 @@ describe("public verification: nothing shown unless the signature checks out", (
     "an action receipt's JWS (typ levyrail-receipt+jws)",
   ])("%s: one line, no field", async (name) => {
     open(at(vector(name)));
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "This verification's signature does not check out.",
-    );
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("This verification's signature does not check out.");
+    expect(alert.getAttribute("data-tone")).toBe("warning");
     expect(screen.queryByText("notion.create_page")).toBeNull();
-    expect(screen.queryByText(/Verified:/)).toBeNull();
+    expect(screen.queryByText("Verified")).toBeNull();
   });
 
   it("an unknown kid: not checked, no field", async () => {
