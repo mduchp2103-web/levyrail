@@ -180,8 +180,8 @@ canonicalizer and the payload check need no crypto library; checking the signatu
   the files are the listed ones: it does not check the receipt, its anchors or the timestamp
   token inside, and it does not date the list. Needs the `verify` extra.
 
-- `levyrail.verify_evidence_pack_proofs(pack, jwks, expected_kind=..., expected_receipt_id=...,
-  expected_issuer=...)` runs `verify_evidence_pack` and then, for a pack whose list holds (`valid`,
+- `levyrail.verify_evidence_pack_proofs(pack, jwks, ...)` takes the same arguments, runs
+  `verify_evidence_pack` and then, for a pack whose list holds (`valid`,
   `valid_key_retired` or `unsigned`), reads the pack's own proofs, each with its own result: one
   `verify_receipt` (or `verify_verification_receipt`) result per line of `receipt.jws`, where a
   signature for another receipt is `malformed`, and, for an action receipt, each anchor entry of
