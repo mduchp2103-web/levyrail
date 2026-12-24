@@ -1,7 +1,7 @@
 /**
- * The HTTP entry (docs/integrations/mcp-server.md, "The HTTP entry"): the same three tools over the
- * MCP streamable-HTTP transport, stateless, with the agent key in `Authorization: Bearer`. It
- * forwards the key to the API and never verifies, stores or logs it. Nothing survives a request:
+ * The HTTP entry (docs/integrations/mcp-server.md, "The HTTP entry"): the same tools as the stdio
+ * entry (with `verify` and `get_verification` when `server.ts` offers them) over the MCP
+ * streamable-HTTP transport, stateless, with the agent key in `Authorization: Bearer`. It forwards the key to the API and never verifies, stores or logs it. Nothing survives a request:
  * the SDK client and the server are built from that request's key and dropped when it ends, so two
  * requests in one process can never share a key, a client or an idempotency record. The only thing
  * that lives between requests is the rate limiter's counters (`rate-limit.ts`), kept by the SHA-256
