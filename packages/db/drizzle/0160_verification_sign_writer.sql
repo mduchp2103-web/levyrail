@@ -29,6 +29,11 @@ BEGIN
     RAISE EXCEPTION 'verification_unsignable: a % verification without an object is not signed', v.verdict
       USING ERRCODE = 'LRV01';
   END IF;
+  -- a VERIFIED verdict names how it matched (§3.6: a verifier calls it malformed otherwise)
+  IF v.verdict = 'VERIFIED' AND v.matched_by IS NULL THEN
+    RAISE EXCEPTION 'verification_unsignable: a VERIFIED verification without matched_by is not signed'
+      USING ERRCODE = 'LRV01';
+  END IF;
   -- external holds printable ASCII strings only (§3.2); anything else has no payload form here
   IF v.external IS NOT NULL AND (pg_catalog.jsonb_typeof(v.external) <> 'object'
        OR EXISTS (SELECT 1 FROM pg_catalog.jsonb_each(v.external) e
@@ -189,7 +194,12 @@ BEGIN
       NULL;
     END;
   END IF;
-  UPDATE public.verification_sign_jobs x SET status = 'cancelled', lease_until = NULL, claim_token = NULL
+  -- signed already: the job ended signed (done); else it ends without a signature (cancelled)
+  UPDATE public.verification_sign_jobs x
+     SET status = CASE WHEN EXISTS (SELECT 1 FROM public.verification_signatures s
+                                     WHERE s.verification_id = j.verification_id)
+                       THEN 'done' ELSE 'cancelled' END,
+         lease_until = NULL, claim_token = NULL
    WHERE x.id = j.id;
   RETURN true;
 END
