@@ -33,24 +33,42 @@ type ResultBody = Parameters<LevyrailClient["actions"]["reportResult"]>[1];
 /** The documented shape (spec §1.2): it also keeps the redaction from matching ordinary text. */
 const KEY_SHAPE = /^lr_(test|live)_[A-Za-z0-9_-]+$/;
 
-/** The credentials, checked; no message repeats a value (the key, or an address with a password). */
-export function connect(node: INode, credentials: Record<string, unknown>): Connection {
+/** The credentials, checked: the key or the address is refused with a message that repeats no value. */
+export type Checked =
+  | { readonly ok: true; readonly connection: Connection }
+  | { readonly ok: false; readonly message: string };
+
+const BAD_KEY =
+  "The Levyrail API key must have the documented shape: lr_test_ or lr_live_, then letters, digits, _ and -";
+const BAD_URL =
+  "The Levyrail base URL must be https (or http to localhost) with no user name, query or fragment";
+
+/** The checks of `connect`, as a value: the node throws them, the credential test reports them. */
+export function checkCredentials(
+  credentials: Record<string, unknown>,
+  timeoutMs?: number,
+): Checked {
   const apiKey = typeof credentials.apiKey === "string" ? credentials.apiKey : "";
   const baseUrl = typeof credentials.baseUrl === "string" ? credentials.baseUrl : "";
-  if (!KEY_SHAPE.test(apiKey))
-    throw new NodeOperationError(
-      node,
-      "The Levyrail API key must have the documented shape: lr_test_ or lr_live_, then letters, digits, _ and -",
-    );
+  if (!KEY_SHAPE.test(apiKey)) return { ok: false, message: BAD_KEY };
   try {
-    return { apiKey, client: createClient({ apiKey, baseUrl }) };
+    const client = createClient({
+      apiKey,
+      baseUrl,
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    });
+    return { ok: true, connection: { apiKey, client } };
   } catch {
     // the key is valid: only the address can be refused here
-    throw new NodeOperationError(
-      node,
-      "The Levyrail base URL must be https (or http to localhost) with no user name, query or fragment",
-    );
+    return { ok: false, message: BAD_URL };
   }
+}
+
+/** The credentials, checked; no message repeats a value (the key, or an address with a password). */
+export function connect(node: INode, credentials: Record<string, unknown>): Connection {
+  const checked = checkCredentials(credentials);
+  if (!checked.ok) throw new NodeOperationError(node, checked.message);
+  return checked.connection;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
