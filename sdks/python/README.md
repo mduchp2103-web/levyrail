@@ -178,7 +178,9 @@ canonicalizer and the payload check need no crypto library; checking the signatu
   `key_revoked`), `manifest_mismatch`, `file_mismatch`, then `unsigned` (no `manifest.jws`: never a
   pass), `valid` or `valid_key_retired`. A pass says only that Levyrail's key signed this list and
   the files are the listed ones: it does not check the receipt, its anchors or the timestamp
-  token inside, and it does not date the list. Needs the `verify` extra.
+  token inside, it does not date the list, and it does not show that the list is the latest (an
+  older pack, before a confirmation or its withdrawal, still verifies; read the live receipt for
+  the current state). Needs the `verify` extra.
 
 - `levyrail.verify_evidence_pack_proofs(pack, jwks, ...)` takes the same arguments, runs
   `verify_evidence_pack` and then, for a pack whose list holds (`valid`,

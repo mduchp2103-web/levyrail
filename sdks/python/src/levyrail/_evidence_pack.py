@@ -6,8 +6,9 @@ read here: it could hold anyone's key (§4.4). No network. Needs the optional `c
 for the signature (`pip install levyrail[verify]`).
 
 What a pass says: Levyrail's key signed exactly this list of files and every file is the one listed.
-It says nothing about the receipt inside, and it does not date the list (§4.2): each item's proof
-stays its own JWS and its own anchor. Each JWS in the pack keeps its own verifier."""
+It says nothing about the receipt inside, it does not date the list, and it does not show that the
+list is the latest: the payload has no time and no sequence, so an older pack still verifies (§4.2).
+Each item's proof stays its own JWS and its own anchor, and each JWS keeps its own verifier."""
 
 from __future__ import annotations
 
@@ -15,8 +16,10 @@ import datetime
 import hashlib
 import json
 import re
+import struct
 import zipfile
 import zlib
+from collections.abc import Iterator
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Any, Literal
@@ -123,8 +126,6 @@ def check_pack_payload(value: Any) -> PayloadCheck:
         _one_of(p["receipt_kind"], "$.receipt_kind", ("action", "verification"))
         _text(p["receipt_id"], "$.receipt_id", _UUID)
         _one_of(p["audience"], "$.audience", _AUDIENCES)
-        if p["receipt_kind"] == "verification" and p["audience"] == "public":
-            raise _Bad("$.audience", "no public pack for a verification")
         _text(p["files_sha256"], "$.files_sha256", _HASH)
         _text(p["file_count"], "$.file_count", _SIZE)
         return PayloadCheck(ok=True, payload=p)
@@ -171,48 +172,129 @@ def _named(name: str) -> bool:
     )
 
 
-def _read_zip(data: bytes) -> dict[str, bytes] | str:
-    """The entries by name, or why the ZIP is refused. Each entry is read to its declared size and
-    no further, so a small file that expands is stopped. `zipfile` itself refuses a name that
-    differs between the central directory and the local header."""
+_EOCD = struct.Struct("<4s4H2LH")
+_LOCAL = struct.Struct("<4s5H3L2H")
+_CHUNK = 1 << 16
+
+
+class _Pack:
+    """An opened pack ZIP. Nothing is inflated until asked, and never past a limit the caller
+    gives (ADR-034 §4.2: not past a listed size plus one byte, nor past 25 MiB)."""
+
+    def __init__(self, zf: zipfile.ZipFile) -> None:
+        self._zf = zf
+        self.names: list[str] = [i.filename for i in zf.infolist()]
+
+    def get(self, name: str, limit: int = MAX_PACK_BYTES) -> bytes | None:
+        """The entry's bytes, at most `limit` + 1 of them; None when it is absent. Raises
+        `_Unreadable` when it cannot be inflated."""
+        if name not in self.names:
+            return None
+        out = bytearray()
+        for chunk in self._chunks(name, limit):
+            out += chunk
+        return bytes(out)
+
+    def digest(self, name: str, limit: int) -> tuple[int, str]:
+        """Its length (read to `limit` + 1 at most) and sha256."""
+        h, n = hashlib.sha256(), 0
+        for chunk in self._chunks(name, limit):
+            h.update(chunk)
+            n += len(chunk)
+        return n, h.hexdigest()
+
+    def _chunks(self, name: str, limit: int) -> Iterator[bytes]:
+        left = limit + 1
+        try:
+            with self._zf.open(name) as f:
+                while left > 0:
+                    chunk = f.read(min(_CHUNK, left))
+                    if not chunk:
+                        return
+                    left -= len(chunk)
+                    yield chunk
+        except _READ_ERRORS as e:
+            raise _Unreadable(name) from e
+
+
+class _Unreadable(Exception):
+    pass
+
+
+_READ_ERRORS = (
+    zipfile.BadZipFile,
+    OSError,
+    ValueError,
+    NotImplementedError,
+    RuntimeError,
+    EOFError,
+    zlib.error,
+    OverflowError,
+    KeyError,
+    IndexError,
+    struct.error,
+)
+
+
+def _has_zip64_extra(extra: bytes) -> bool:
+    i = 0
+    while i + 4 <= len(extra):
+        tag, size = struct.unpack_from("<2H", extra, i)
+        if tag == 0x0001:
+            return True
+        i += 4 + size
+    return False
+
+
+def _local_name_ok(data: bytes, i: zipfile.ZipInfo) -> bool:
+    """The local header names the entry as the central directory does."""
+    head = _LOCAL.unpack_from(data, i.header_offset)
+    start = i.header_offset + _LOCAL.size
+    return head[0] == b"PK\x03\x04" and data[start : start + head[9]] == i.filename.encode()
+
+
+def _descriptor_ok(data: bytes, i: zipfile.ZipInfo) -> bool:
+    """A data descriptor (flag bit 3) must give the central directory's sizes."""
+    head = _LOCAL.unpack_from(data, i.header_offset)
+    at = i.header_offset + _LOCAL.size + head[9] + head[10] + i.compress_size
+    body = data[at : at + 16]
+    if body[:4] == b"PK\x07\x08":
+        body = body[4:]
+    crc, csize, size = struct.unpack("<3L", body[:12])
+    return (csize, size) == (i.compress_size, i.file_size) and crc == i.CRC
+
+
+def _open_pack(data: bytes) -> _Pack | str:
+    """The ZIP, or why it is refused (`malformed`): ADR-034 §4.2's list of refusals."""
     if len(data) > MAX_PACK_BYTES:
         return "too large"
+    # the end record is the last 22 bytes: no archive comment, no byte after it, no ZIP64 locator
+    if len(data) < _EOCD.size or data[-_EOCD.size : -_EOCD.size + 4] != b"PK\x05\x06":
+        return "an archive comment or bytes after the end record"
+    if data[-_EOCD.size - 20 : -_EOCD.size - 16] == b"PK\x06\x07":
+        return "a ZIP64 record"
     try:
-        z = zipfile.ZipFile(BytesIO(data))
-        infos = z.infolist()
+        zf = zipfile.ZipFile(BytesIO(data))
+        infos = zf.infolist()
         if len(infos) > _MAX_ENTRIES:
             return "too many entries"
-        if sum(i.file_size for i in infos) > MAX_PACK_BYTES:
-            return "too large"
-        out: dict[str, bytes] = {}
+        seen: set[str] = set()
         for i in infos:
             mode = (i.external_attr >> 16) & 0o170000
             if (
                 not _named(i.filename)
-                or i.filename in out
-                or i.flag_bits & 0x1
+                or i.filename in seen
+                or i.flag_bits & 0x41
                 or i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
                 or mode not in (0, 0o100000)
+                or not _local_name_ok(data, i)
+                or _has_zip64_extra(i.extra)
+                or (i.flag_bits & 0x8 and not _descriptor_ok(data, i))
             ):
                 return "an entry is not allowed"
-            with z.open(i) as f:
-                body = f.read(i.file_size + 1)
-            if len(body) != i.file_size:
-                return "an entry is not its declared size"
-            out[i.filename] = body
-        return out
-    except (
-        zipfile.BadZipFile,
-        OSError,
-        ValueError,
-        NotImplementedError,
-        RuntimeError,
-        EOFError,
-        zlib.error,
-        OverflowError,
-        KeyError,
-        IndexError,
-    ):
+            seen.add(i.filename)
+        return _Pack(zf)
+    except _READ_ERRORS:
         return "not a ZIP"
 
 
@@ -261,7 +343,6 @@ def _manifest_of(raw: bytes, kind: str, receipt_id: str) -> dict[str, Any] | Non
         or doc["receipt_kind"] != kind
         or doc["receipt_id"] != receipt_id
         or doc["audience"] not in _AUDIENCES
-        or (kind == "verification" and doc["audience"] == "public")
         or not isinstance(files, list)
         or not all(_entry_ok(e) for e in files)
     ):
@@ -304,18 +385,25 @@ def verify_evidence_pack(
 
     Untrusted input never raises: each failure is one result. Raises ImportError when the optional
     `cryptography` package is missing (`pip install levyrail[verify]`)."""
-    entries = _read_zip(pack) if isinstance(pack, bytes) else "not bytes"
-    if isinstance(entries, str):
-        return _bad(entries)
-    raw = entries.get("manifest.json")
-    doc = None if raw is None else _manifest_of(raw, expected_kind, expected_receipt_id)
-    if doc is None:
-        return _bad("manifest.json is missing or not the form")
+    opened = _open_pack(pack) if isinstance(pack, bytes) else "not bytes"
+    if isinstance(opened, str):
+        return _bad(opened)
+    try:
+        raw = opened.get("manifest.json")
+        signed = opened.get("manifest.jws")
+        doc = (
+            None
+            if raw is None or len(raw) > MAX_PACK_BYTES
+            else _manifest_of(raw, expected_kind, expected_receipt_id)
+        )
+        if doc is None or (signed is not None and len(signed) > MAX_PACK_BYTES):
+            return _bad("manifest.json is missing or not the form")
+    except _Unreadable:
+        return _bad("manifest.json or manifest.jws cannot be read")
     audience: str = doc["audience"]
     listing: list[dict[str, Any]] = doc["files"]
 
     sig: SignatureVerdict | None = None
-    signed = entries.get("manifest.jws")
     if signed is not None:
         try:
             text = signed.decode("ascii")
@@ -344,7 +432,7 @@ def verify_evidence_pack(
                 "manifest_mismatch", audience, sig, problem="the list is not the signed one"
             )
 
-    present = {n for n in entries if n not in _SIGNING}
+    present = {n for n in opened.names if n not in _SIGNING}
     expected = {e["path"] for e in listing if e["size"] is not None}
     if present != expected:
         return EvidencePackVerdict(
@@ -353,8 +441,12 @@ def verify_evidence_pack(
     for e in listing:
         if e["size"] is None:
             continue
-        body = entries[e["path"]]
-        if int(e["size"]) != len(body) or e["sha256"] != hashlib.sha256(body).hexdigest():
+        size = int(e["size"])
+        try:
+            n, digest = opened.digest(e["path"], size)
+        except _Unreadable:
+            n, digest = -1, ""
+        if n != size or digest != e["sha256"]:
             return EvidencePackVerdict(
                 "file_mismatch", audience, sig, problem=f"{e['path']} is not the listed file"
             )
