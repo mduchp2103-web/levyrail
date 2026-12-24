@@ -121,6 +121,7 @@ describePg("verify-only job: read, judge, record (real Postgres, fake port)", ()
         requestSha256: H,
         expectedSha256: H,
         payload: stored(over.payload ?? notionPrepared(PAGE.a)),
+        maxPerDay: 1_000_000,
       }),
     );
     return id;

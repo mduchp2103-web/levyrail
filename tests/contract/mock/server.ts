@@ -29,6 +29,7 @@ import {
   gmailSendMessageAdapter,
   judgeStripeRefund,
   mailchimpCreateCampaignAdapter,
+  notionCreatePageAdapter,
   notionUpdatePageAdapter,
   shopifyRefundAdapter,
   slackPostMessageAdapter,
@@ -1154,6 +1155,20 @@ export class MockLevyrail {
     if (rule === undefined) throw new Refusal("type_not_verifiable");
     // the type's own payload check comes first, as the route runs `prepare` before the account and
     // object rules (spec §4.20): an unknown field, then a missing one (C4's nit on #2081)
+    // notion.create_page: the real adapter's `prepare`, as the route runs it, so a payload the API
+    // refuses (`parent` must be one of `page_id` / `database_id`, a UUID) is refused here too
+    // (quickstart walk of 24/12: the mock accepted `{kind, id}`)
+    if (req.type === "notion.create_page") {
+      try {
+        notionCreatePageAdapter.prepare(
+          req.expected as Parameters<typeof notionCreatePageAdapter.prepare>[0],
+        );
+      } catch (e) {
+        if (e instanceof AdapterPayloadError)
+          throw new Refusal("invalid_payload", { detail: e.code });
+        throw e;
+      }
+    }
     const fields = KEY_FIELDS[req.type];
     if (fields !== undefined) {
       if (Object.keys(req.expected).some((k) => k !== "account" && !fields.includes(k)))

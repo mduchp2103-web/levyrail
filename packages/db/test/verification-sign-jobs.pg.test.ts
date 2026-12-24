@@ -12,7 +12,7 @@ import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows
 import { type Org, verificationWorld } from "./verification-fixtures.js";
 
 const MIGRATIONS = join(import.meta.dirname, "..", "drizzle");
-const MIGRATION = "0159_verification_signatures.sql";
+const MIGRATION = "0162_verification_signatures.sql";
 
 const read = () => [
   {
@@ -60,15 +60,18 @@ describePg("verification signing queue and store (0162, real Postgres)", () => {
     return v.id;
   };
   const signJobs = (v: string) =>
-    queryRows<{ id: string; status: string; claims: number; org_id: string }>(
+    queryRows<{ id: string; status: string; claims: number; lapses: number; org_id: string }>(
       pgx.admin,
-      sql`select id, status, claims, org_id from verification_sign_jobs where verification_id = ${v}::uuid`,
+      sql`select id, status, claims, lapses, org_id from verification_sign_jobs where verification_id = ${v}::uuid`,
     );
   const claimSign = () =>
-    queryRows<{ job_id: string; claim_token: string; verification_id: string; org_id: string }>(
-      pgx.worker,
-      sql`select * from claim_verification_sign_job(100, 60)`,
-    );
+    queryRows<{
+      job_id: string;
+      claim_token: string;
+      verification_id: string;
+      org_id: string;
+      claims: number;
+    }>(pgx.worker, sql`select * from claim_verification_sign_job(100, 60)`);
   /** The owner's insert, as the writer of the next migration will do it. */
   const ownerInsert = (org: string, v: string) =>
     queryRows(
@@ -440,5 +443,44 @@ describePg("verification signing queue and store (0162, real Postgres)", () => {
     await pgx.adminPool.query("select * from erase_account($1::uuid, 'operator one', 'request #1', false)", [p?.person]); // prettier-ignore
     await expectDbError(ownerInsert(a.org, va), /content_erased/);
     await ownerInsert(b.org, vb); // the other org still signs
+  });
+
+  it("releases never end a job; the 10th lapsed lease cancels it at the next claim", async () => {
+    const [a, b] = await w.pair();
+    const v = await decided(a);
+    const vb = await decided(b);
+    const forge = (set: ReturnType<typeof sql>) =>
+      pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.execute(
+          sql`update verification_sign_jobs set `
+            .append(set)
+            .append(sql` where verification_id = ${v}::uuid`),
+        );
+      });
+    // released 40 times (signing off, retried refusals): still handed out, no lapse counted
+    await forge(sql`claims = 40`);
+    const c = (await claimSign()).find((r) => r.verification_id === v);
+    expect(c?.claims).toBe(41);
+    const [rel] = await queryRows<{ ok: boolean }>(
+      pgx.worker,
+      sql`select release_verification_sign_job(${c?.job_id}::uuid, ${c?.claim_token}::uuid, 1) as ok`,
+    );
+    expect(rel?.ok).toBe(true);
+    expect(await signJobs(v)).toMatchObject([{ status: "queued", claims: 41, lapses: 0 }]);
+    await forge(sql`run_after = now() - interval '1 second'`);
+    // a lease that runs out is a lapse
+    const d = (await claimSign()).find((r) => r.verification_id === v);
+    await forge(sql`lease_until = now() - interval '1 second'`);
+    const e = (await claimSign()).find((r) => r.verification_id === v);
+    expect(e?.job_id).toBe(d?.job_id);
+    expect(await signJobs(v)).toMatchObject([{ status: "claimed", claims: 43, lapses: 1 }]);
+    // the 10th lapse ends it
+    await forge(sql`lapses = 8, lease_until = now() - interval '1 second'`);
+    expect((await claimSign()).some((r) => r.verification_id === v)).toBe(true); // 9th lapse: handed out
+    await forge(sql`lease_until = now() - interval '1 second'`);
+    expect((await claimSign()).some((r) => r.verification_id === v)).toBe(false);
+    expect(await signJobs(v)).toMatchObject([{ status: "cancelled", lapses: 10 }]);
+    expect(await signJobs(vb)).toMatchObject([{ status: "claimed", claims: 1, lapses: 0 }]); // B untouched
   });
 });

@@ -33,7 +33,10 @@ afterAll(async () => {
 const verify = (objectId: string, extra: Record<string, unknown> = {}) => ({
   operation: "verify",
   verifyType: "notion.create_page",
-  expected: JSON.stringify({ parent: { kind: "page", id: "p1" }, title: "Launch notes" }),
+  expected: JSON.stringify({
+    parent: { page_id: "01900000-0000-7000-8000-0000000000c1" },
+    title: "Launch notes",
+  }),
   objectId,
   since: SINCE,
   ...extra,
@@ -201,7 +204,10 @@ describe("Verify: the user's own key, the caller's id and the optional fields", 
   it("takes expected as an object as well as JSON text", async () => {
     const [out] = await run([
       verify("page-obj", {
-        expected: { parent: { kind: "page", id: "p1" }, title: "Launch notes" },
+        expected: {
+          parent: { page_id: "01900000-0000-7000-8000-0000000000c1" },
+          title: "Launch notes",
+        },
       }),
     ]);
     expect(out?.verdict).toBe("VERIFIED");
