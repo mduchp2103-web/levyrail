@@ -220,6 +220,23 @@ describe.each<[string, Tested]>([
     expect(result.message).toMatch(/does not look like the Levyrail API/);
   });
 
+  it.each([
+    ["actions: null", '{"actions":null}'],
+    ["actions: 5", '{"actions":5}'],
+    ["actions: a string", '{"actions":"x"}'],
+    ["actions: an array", '{"actions":[]}'],
+    ["actions: an empty object", '{"actions":{}}'],
+    ["actions without a number for used", '{"actions":{"limit":100,"used":"3"}}'],
+    ["actions without a number for limit", '{"actions":{"limit":null,"used":3}}'],
+  ])("a 2xx with %s is not the Levyrail API either (C10 T13)", async (_n, body) => {
+    const { url } = await serve((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" }).end(body);
+    });
+    const result = await check({ baseUrl: url, apiKey: AGENT }, node);
+    expect(result.status).toBe("Error");
+    expect(result.message).toMatch(/does not look like the Levyrail API/);
+  });
+
   it("an address nobody answers is an Error without the address", async () => {
     const result = await check({ baseUrl: "http://127.0.0.1:1", apiKey: AGENT }, node);
     expect(result.status).toBe("Error");

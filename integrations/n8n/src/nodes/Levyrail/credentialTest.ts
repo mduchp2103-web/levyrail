@@ -18,6 +18,15 @@ const LIMITS = { timeoutMs: 10_000, maxRetries: 0 } as const;
 /** A problem `code` of the API: lower case words with `_`. Anything else is not repeated. */
 const CODE = /^[a-z][a-z0-9_]{0,63}$/;
 
+/** The part of `UsageResponse` that tells the Levyrail API from any other JSON service. */
+function isUsage(value: unknown): boolean {
+  if (typeof value !== "object" || value === null || !("actions" in value)) return false;
+  const actions: unknown = value.actions;
+  if (typeof actions !== "object" || actions === null) return false;
+  const counts = actions as Record<string, unknown>;
+  return Number.isFinite(counts["limit"]) && Number.isFinite(counts["used"]);
+}
+
 const error = (message: string): INodeCredentialTestResult => ({ status: "Error", message });
 
 export async function levyrailApiTest(
@@ -29,8 +38,9 @@ export async function levyrailApiTest(
   const { apiKey, client } = checked.connection;
   try {
     const usage: unknown = await client.usage.get();
-    // another service behind the address may answer 2xx: the usage reply has `actions`
-    if (typeof usage !== "object" || usage === null || !("actions" in usage))
+    // another service behind the address may answer 2xx: the usage reply has `actions`, an object
+    // with a number `limit` and a number `used` (contract UsageResponse)
+    if (!isUsage(usage))
       return error(
         "The address answered, but it does not look like the Levyrail API: check the base URL.",
       );
