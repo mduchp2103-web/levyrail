@@ -1,6 +1,6 @@
 // Second first-user walk (23/12): the Pause dialog said only that no new action is dispatched.
 // Pausing is the workspace kill switch, which also revokes the tokens already issued, so an action
-// that was running may end as UNKNOWN (Settings → Usage and kill switch says so). The dialog now
+// that was running may end as UNKNOWN (Settings → General says so). The dialog now
 // says it too, before the person confirms, and it never claims a call in flight was halted (C9 B1
 // on #2011): it opens with what is not dispatched, and says a call already started goes on. The
 // Resume dialog is unchanged. Two orgs, the whole App on a stub.
