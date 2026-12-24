@@ -4,6 +4,9 @@
   recorded there; the gates' findings are folded in (C9 7988613327, C13 7989219869). Must-have 4
   before Product Hunt (7886360251); owner C1 (7987562826 point 4)
 - Date: 2026-12-23
+- Amended 2026-12-24 (§4, the database as built in PR 2; levyrail-ops #4 8017392141): the
+  worker's reads, the state events table, the attempt's job, the enqueue, the ops series. Needs
+  maintainer approval for the ops series point (who ran it is not in the database).
 - Ticket: must-have 4 ("dual anchoring") · hard rules 3, 5, 6, 8, 10 and 16
 - Builds on:
   - ADR-023 (the day's Merkle tree, `anchors[]` on the receipt, the Base and Solana records);
@@ -17,7 +20,10 @@
 - Amends, once accepted:
   - ADR-023 §4.1: an `anchors[]` entry gains `timestamp` (§3);
   - ADR-023 §5.1: a Base anchor transaction's data may end with one ERC-8021 suffix (§5);
-  - ADR-023 §6: one more global table and one more job kind in the anchor queue (§4);
+  - ADR-023 §6: two more global tables (the timestamp attempts and their state events) and one
+    more job kind in the anchor queue (§4);
+  - ADR-023 §5.3 item 4, for the manual timestamp series only: the database does not record who
+    started it (§4);
   - api-spec: two public routes (§6).
 - Does not change: the leaves, the tree, the batch rule, the `LRA1` record's 44 bytes, or any
   signed payload. Rule 8: the receipt and the spec change additively, and the contract PR lists it.
@@ -90,7 +96,7 @@ record.
   customer or provider of the customer. A second request gives a second, equally valid token over
   the same root, and costs one more stamp. The attempt is still recorded before the call (§4) so
   every request, and its cost, is accounted for; a timed-out attempt is `unknown` and the next
-  attempt is a new request with a new nonce. At most 5 attempts per batch, spaced 5, 15, 60 and 240
+  attempt is a new request with a new nonce. At most 5 attempts per series, spaced 5, 15, 60 and 240
   minutes; after the fifth the batch's stamp is `failed` with an alert, and an operator may start
   one more series by hand (`record_anchor_timestamp_manual`, §4).
 
@@ -100,7 +106,7 @@ The worker stores a token only when all of these hold; otherwise the attempt end
 a closed reason and no token is stored:
 
 1. `PKIStatusInfo.status` is `granted` (0) or `grantedWithMods` (1); anything else is
-   `tsa_refused` with the status code (the text is not stored).
+   `tsa_refused`; the worker logs the status code, and neither the code nor the text is stored.
 2. The token is a CMS `SignedData` with exactly one `SignerInfo`, and its encapsulated content
    type is `id-ct-TSTInfo`: else `malformed_token`.
 3. `TSTInfo.messageImprint` equals the request's (algorithm and hash): else `imprint_mismatch`.
@@ -180,9 +186,10 @@ Each `anchors[]` entry (ADR-023 §4.1) gains one key, `timestamp`, for the entry
 ## 4. Database (C1)
 
 **`receipt_anchor_timestamps`**, global like `receipt_anchor_batches` (ADR-023 §6): no `org_id`,
-hashes and the authority's public token only. RLS on, a `USING (true)` `SELECT` policy for
-`levyrail_worker` only, no write policy; writes by owner functions only. The API reads it only
-through the receipt function and `public_anchor_periods` (§6.1).
+hashes and the authority's public token only. RLS on, with no policy and no grant: as for
+`receipt_anchor_attempts`, the worker reads what it needs through owner functions
+(`anchor_timestamp_input`, below), not through a `SELECT` policy. Writes by owner functions only.
+The API reads it only through the receipt function and `public_anchor_periods` (§6.1).
 
 | Column            | Notes                                                                   |
 | ----------------- | ----------------------------------------------------------------------- |
@@ -196,32 +203,63 @@ through the receipt function and `public_anchor_periods` (§6.1).
 | `token_sha256`    | of `token`                                                              |
 | `gen_time`, `tsa` | from the checked token; `tsa` printable ASCII, at most 256 characters   |
 | `made_by`         | `worker` or `ops`, a closed code; never a person's id                   |
+| `job_id`          | the anchor job that recorded the attempt                                |
 
 - Append-only, except that `outcome`, `reason`, `token`, `token_sha256`, `gen_time` and `tsa` are
   set once, together, from `null` (a `BEFORE UPDATE` trigger as on `receipt_anchor_attempts`).
 - At most one `stamped` row per batch (a partial unique index); later attempts are refused once one
-  is stamped.
+  is stamped. `gen_time` is finite.
+- **The state events** go to a second global table, `receipt_anchor_timestamp_events`
+  (`batch_id`, `seq`, `state` `pending`|`stamped`|`failed`, `attempt`, `made_by`, `recorded_at`),
+  append-only like `receipt_anchor_events`, which cannot hold them without loosening its checks and
+  its attempt foreign key. RLS on, no policy and no grant, as the attempts table. An `ops` event is
+  `pending` only and starts a new series; its `attempt` is the batch's last attempt before it.
 - **Functions** (owner, `EXECUTE` to `levyrail_worker`, the claim checked as in ADR-018a §2.4):
   - `record_anchor_timestamp_attempt(job, claim, nonce)` → the attempt number; refuses when the
-    batch already has a `stamped` row or has 5 settled attempts in the current series;
+    batch already has a `stamped` row, when its last attempt is not settled yet (the refusal names
+    that attempt), or when the current series has 5 attempts. Every recorded attempt counts, settled
+    or not, since each may have been answered and paid;
   - `settle_anchor_timestamp(job, claim, attempt, outcome, reason, token, gen_time, tsa)`: checks
     in SQL what it can without parsing CMS: the outcome and reason are of the closed sets; a
     `stamped` row has a token of at most 16 KiB and its `token_sha256` is computed here;
     `gen_time` is not before the batch's `built_at`, by the rule of §3.3 6
     (`date_trunc('second', built_at)` when `gen_time = date_trunc('second', gen_time)`, exact otherwise). It writes the state event and, for
-    `unknown` or `rejected` under 5 attempts, the next job, in the same transaction (rule 3);
-  - `record_anchor_timestamp_manual(batch, person)`: starts a new series of 5 after `failed`, with
-    its event. Its `EXECUTE` goes to `levyrail_ops` only (0046), never to `levyrail_app` or
+    `unknown` or `rejected` under 5 attempts, defers the job to the next attempt (§3.2's spacing),
+    in the same transaction (rule 3); otherwise the job ends.
+    Only the job that recorded the attempt may settle it, with any outcome; that includes the same
+    job claimed again after its lease lapsed, so the job's lease must exceed the request timeout of
+    §3.2. A different job of the batch may settle it only as `unknown` (`timeout`), and only 60
+    seconds after `requested_at` (four times that timeout), so a second job never closes an attempt
+    whose request may still be answered. A `stamped` settle that
+    SQL refuses (for example by `gen_time`) leaves the attempt open; the worker then settles it
+    `rejected` with the reason. The status code of `tsa_refused` is logged by the worker, not stored;
+  - `anchor_timestamp_input(job, claim)`: the batch's root, `built_at` and its open attempt, if
+    any, for the worker (`levyrail_worker` only);
+  - `enqueue_anchor_timestamp(job, claim, batch)`: under the live `anchor_build` claim, queues the
+    `anchor_timestamp` job of a batch whose `build_job_id` is that job; refused when the batch
+    already has a timestamp job or attempt; see Jobs;
+  - `record_anchor_timestamp_manual(batch)`: starts a new series of 5 after `failed`, with its
+    `ops` event. Its `EXECUTE` goes to `levyrail_ops` only (0046), never to `levyrail_app` or
     `levyrail_worker`, and it is run from an ops script, never from an API route. The series' rows
-    say `made_by = ops`; who ran it is on the ops event of the existing ops audit, which a person's
-    erasure already reaches. The global table never holds a person's id.
+    say `made_by = ops`. The function takes no person: unlike `record_anchor_manual` (ADR-023
+    §6.1), whose `made_by` holds the operator's label, this table's `made_by` is a closed code, so
+    that no global row holds a person's id that erasure cannot reach. The database therefore does
+    not record who started a series; the ops script prints it (time, operator label, batch) and the
+    runbook keeps that line. Starting a series changes no receipt and costs at most 5 stamps.
 - **Jobs:** a new kind `anchor_timestamp` in the anchor queue (ADR-023 §6, one queued per key, the
-  key being the batch). `record_anchor_batch` enqueues it in the same transaction as the chain
-  sends, when `LEVYRAIL_TSA_URL` is set; with it unset the worker logs `anchor_tsa_off` at start
-  and no job is enqueued (the receipt then shows no `timestamp` key at all, not `pending`).
-- **Erasure:** nothing to do. The row holds no tenant data, as the batch row (ADR-023 §6).
+  key being the batch). The database does not know whether `LEVYRAIL_TSA_URL` is set, so the
+  worker that built the batch calls `enqueue_anchor_timestamp` with the batch id
+  `record_anchor_batch` returned, in one explicit transaction with it (rule 3: both commit or
+  neither), when the URL is set; `record_anchor_batch` keeps its signature. With it
+  unset the worker logs `anchor_tsa_off` at start and no job is enqueued (the receipt then shows
+  no `timestamp` key at all, not `pending`). A worker that claims an `anchor_timestamp` job while
+  `LEVYRAIL_TSA_URL` is unset (a job queued before the URL was removed, the no-go of §10) records
+  no attempt and makes no call: it defers the job, and the day stays `pending` until the URL is
+  set again.
+- **Erasure:** nothing to do. Neither table holds tenant data, as the batch row (ADR-023 §6).
 - **The receipt function** that builds `anchors[]` reads the batch's `stamped` row, or the latest
-  state, to fill §3.4.
+  state event, to fill §3.4; with no event, `pending` when the batch has an `anchor_timestamp` job
+  or an attempt, and no `timestamp` key when it has neither.
 
 ## 5. The Base anchor transaction carries Levyrail's Builder Code
 
@@ -335,7 +373,7 @@ limit)`, granted to `levyrail_app`, because `receipt_anchor_events` has no app g
 - **The authority sees Levyrail's request rate:** one request a day, no tenant data.
 - **A token stored but its day's chain record `unknown`** (or the reverse): each anchor is shown
   with its own state; neither is folded into the other.
-- **Cost:** one stamp a day, plus up to 4 retries on a bad day; the runbook states the plan's price.
+- **Cost:** one stamp a day, plus up to 4 retries per series on a bad day; the runbook states the plan's price.
 
 ## 9. Tests (written first)
 
@@ -344,7 +382,12 @@ limit)`, granted to `levyrail_app`, because `receipt_anchor_events` has no app g
   the second of `built_at` is refused, and one whose sub-second part is zero in the same second passes
   (including a token written `…:00.000Z`), while one with a non-zero sub-second part before
   `built_at` is refused; a token over 16 KiB is refused; the 6th attempt of a series is refused and
-  the 5th failure writes `failed` with no next job; the manual series starts again; state, event
+  the 5th failure writes `failed` and the job ends;
+  an open last attempt refuses the next and names it; an unsettled attempt counts toward 5; a
+  different job settles only `unknown` (`timeout`) and only after 60 seconds, while the recording
+  job settles any outcome; a non-finite `gen_time` is refused; a refused `stamped` settle leaves the
+  attempt open; `levyrail_worker` has no `SELECT` on either table; `enqueue_anchor_timestamp`
+  commits with the batch, or neither does; an `ops` event is `pending` only; the manual series starts again; state, event
   and next job commit together; `levyrail_app` has no `SELECT` on `receipt_anchor_timestamps` and reads it only through the two
   functions; `levyrail_app` and `levyrail_worker` get `permission denied` on
   `record_anchor_timestamp_manual`; no row holds a person's id; the public
@@ -358,7 +401,8 @@ limit)`, granted to `levyrail_app`, because `receipt_anchor_events` has no app g
   `signingCertificateV2`, an `ESSCertIDv2` naming another certificate); a `tsa` with control or
   non-ASCII characters is stored escaped; a timeout is
   `unknown` and the next attempt uses a new nonce; a redirect and a body over 64 KiB are refused;
-  `LEVYRAIL_TSA_URL` unset enqueues nothing and logs `anchor_tsa_off`; no URL or credential appears
+  `LEVYRAIL_TSA_URL` unset enqueues nothing and logs `anchor_tsa_off`; a job already queued and
+  claimed while the URL is unset records no attempt, makes no call and is deferred; no URL or credential appears
   in any row, event or log line.
 - **Base send (C1):** the data is the 44-byte record followed by the Schema 2 suffix with the
   configured code; unset, the data is the record alone.
@@ -376,16 +420,16 @@ limit)`, granted to `levyrail_app`, because `receipt_anchor_events` has no app g
 
 ## 10. Plan (rule 11; each PR stands alone; C13 gates, C9 for public text)
 
-| PR  | Owner | What                                                                                           |
-| --- | ----- | ---------------------------------------------------------------------------------------------- |
-| 1   | C3    | Contract: `timestamp` on `anchors[]`, the public anchor routes (OpenAPI `planned`)             |
-| 2   | C1    | Migration and functions of §4, with tests                                                      |
-| 3   | C1    | Worker: the `anchor_timestamp` job with the checks of §3.3, against a fake authority           |
-| 4   | C1    | Worker: the Builder Code suffix on the Base send (§5)                                          |
-| 5   | C3    | Verifier libraries: §3.4 and §5 checks, shared vectors                                         |
-| 6   | C2    | The public routes, `render.yaml` (`LEVYRAIL_TSA_*`, `LEVYRAIL_BASE_BUILDER_CODE`), the runbook |
-| 7   | C8    | The `/anchors` page and the receipt link                                                       |
-| 8   | C1    | ADR-034's `.tst` and `.root` files in the pack, once 2–3 are on main                           |
+| PR  | Owner | What                                                                                                                                                |
+| --- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | C3    | Contract: `timestamp` on `anchors[]`, the public anchor routes (OpenAPI `planned`)                                                                  |
+| 2   | C1    | Migration and functions of §4, with tests (in two parts: the tables, attempt and settle; then the manual series, the enqueue and the worker's read) |
+| 3   | C1    | Worker: the `anchor_timestamp` job with the checks of §3.3, against a fake authority                                                                |
+| 4   | C1    | Worker: the Builder Code suffix on the Base send (§5)                                                                                               |
+| 5   | C3    | Verifier libraries: §3.4 and §5 checks, shared vectors                                                                                              |
+| 6   | C2    | The public routes, `render.yaml` (`LEVYRAIL_TSA_*`, `LEVYRAIL_BASE_BUILDER_CODE`), the runbook                                                      |
+| 7   | C8    | The `/anchors` page and the receipt link                                                                                                            |
+| 8   | C1    | ADR-034's `.tst` and `.root` files in the pack, once 2–3 are on main                                                                                |
 
 - **The anchor does not wait for the timestamp** (7989291432 point 1). By the 28/12 deploy: the
   Base anchor as it is (ADR-023, Solana off), PR 1, and PR 5's suffix rule. PR 4 goes live only

@@ -3653,7 +3653,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. On `POST /v1/verifications`, the unquoted key is printable ASCII from `!` to `~`, no space: a space is 400 validation_failed. */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -3842,7 +3842,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. On `POST /v1/verifications`, the unquoted key is printable ASCII from `!` to `~`, no space: a space is 400 validation_failed. */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -3957,7 +3957,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. On `POST /v1/verifications`, the unquoted key is printable ASCII from `!` to `~`, no space: a space is 400 validation_failed. */
                 "Idempotency-Key": string;
                 /** @description The `csrf_token` of sign-in. Required when the request is made with the session cookie (missing or wrong is 403 csrf_failed); a key does not send it. */
                 "X-CSRF-Token"?: string;
@@ -4098,7 +4098,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. On `POST /v1/verifications`, the unquoted key is printable ASCII from `!` to `~`, no space: a space is 400 validation_failed. */
                 "Idempotency-Key": string;
                 /** @description The `csrf_token` of sign-in. Required when the request is made with the session cookie (missing or wrong is 403 csrf_failed); a key does not send it. */
                 "X-CSRF-Token"?: string;
@@ -4591,7 +4591,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. On `POST /v1/verifications`, the unquoted key is printable ASCII from `!` to `~`, no space: a space is 400 validation_failed. */
                 "Idempotency-Key": string;
             };
             path: {
@@ -4699,7 +4699,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. On `POST /v1/verifications`, the unquoted key is printable ASCII from `!` to `~`, no space: a space is 400 validation_failed. */
                 "Idempotency-Key": string;
             };
             path: {
@@ -8711,7 +8711,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. On `POST /v1/verifications`, the unquoted key is printable ASCII from `!` to `~`, no space: a space is 400 validation_failed. */
                 "Idempotency-Key": string;
                 /** @description The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed. */
                 "X-CSRF-Token": string;
