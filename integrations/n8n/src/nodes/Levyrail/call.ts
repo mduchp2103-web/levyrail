@@ -347,7 +347,14 @@ export async function runItem(
     if (ctx.continueOnFail()) return { json: { error: f }, pairedItem: { item: i } };
     const status = typeof f.status === "number" ? ` (${String(f.status)})` : "";
     // the API's own words (which field, what is wrong), else the local error's message; redacted
-    const said = e instanceof LevyrailError ? redact(e.detail ?? "", conn.apiKey) : f.message;
+    // capped, one line: the base URL is the user's, so the text may come from any server
+    const said =
+      e instanceof LevyrailError
+        ? redact(
+            (e.detail ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").slice(0, 200),
+            conn.apiKey,
+          )
+        : f.message;
     const detail = typeof said === "string" && said !== "" ? `: ${said}` : "";
     const message = `Levyrail ${String(f.code)}${status}, outcome_unknown: ${String(f.outcome_unknown)}${detail}`;
     const description =

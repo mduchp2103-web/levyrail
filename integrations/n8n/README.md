@@ -58,7 +58,8 @@ message that does not repeat the value.
 connected read-only account and answers a verdict. A verdict other than `VERIFIED` is an output
 item, never an error, so the workflow decides (an IF node on `verdict`). With no connected account
 for that source the verdict is `UNVERIFIABLE` with `code: no_credential`. **Async** answers at once
-with `state: reading`; read it again with **Get Verification**. See
+with `state: reading` (Sync does too when the source takes longer than its wait); read it again
+with **Get Verification**. A sandbox key cannot verify: the API answers `422 sandbox_not_verifiable`. See
 [docs/integrations/templates.md](../../docs/integrations/templates.md).
 
 It does not approve, deny or touch the kill switch. **The approval step is a person's**: they
