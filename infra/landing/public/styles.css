@@ -908,6 +908,69 @@ pre code {
   }
 }
 
+/* The docs menu on a phone (up to 640px): one closed row, "Docs: <this page>", that opens on a tap.
+   <details> needs no script (the CSP stays). Wider than that, the list stays as it was and the
+   row is hidden. The links inside reuse the .docs-nav a rules above (44px, current page chip). */
+.docs-menu {
+  display: none;
+}
+@media (max-width: 640px) {
+  .docs-nav .docs-nav-list {
+    display: none;
+  }
+  .docs-menu {
+    display: block;
+  }
+  .docs-menu summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 44px;
+    padding: 8px 14px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    color: var(--ink);
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+  }
+  .docs-menu summary::-webkit-details-marker {
+    display: none;
+  }
+  .docs-menu summary::after {
+    content: "";
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-top: -4px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg);
+  }
+  .docs-menu[open] summary::after {
+    margin-top: 4px;
+    transform: rotate(-135deg);
+  }
+  .docs-menu ul {
+    margin-top: 6px;
+  }
+  /* No empty band: the page starts under the header, and the pill fits one line. */
+  .docs.page {
+    padding-top: 20px;
+  }
+  .docs .wrap {
+    gap: 16px;
+  }
+  .docs .draft {
+    white-space: nowrap;
+  }
+  .draft-long {
+    display: none;
+  }
+}
+
 /* "Read more" link lists: each link is a 44px tap target. A block link keeps the bullet on the
    first line when the link wraps on a phone (an inline-block puts it on the last). */
 #more + ul a {
