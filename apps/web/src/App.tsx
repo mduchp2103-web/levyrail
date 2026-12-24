@@ -888,7 +888,7 @@ function navSections(path: string): NavSection[] {
       id: "agents",
       label: "Agents",
       items: [
-        verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Agents", "agents"),
+        verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Verified rate", "agents"),
         item(POLICIES_PATH, "Policies", "policy"),
       ],
     },
