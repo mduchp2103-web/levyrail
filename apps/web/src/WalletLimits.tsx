@@ -253,7 +253,7 @@ function WalletTable({ list }: { list: WalletLimitList }) {
           {/* Said once, for every day and month column; the table carries it to a screen reader. */}
           <p id="wallets-utc">Limits and totals count by UTC day and month.</p>
           <table
-            className="lr-scroll-cue"
+            className="lr-scroll-cue wallets-table"
             tabIndex={0}
             aria-labelledby="wallets-title"
             aria-describedby="wallets-utc"
@@ -262,14 +262,28 @@ function WalletTable({ list }: { list: WalletLimitList }) {
               <tr>
                 <th scope="col">Wallet</th>
                 <th scope="col">Token</th>
-                <th scope="col">Per payment</th>
-                <th scope="col">Per day</th>
-                <th scope="col">Per month</th>
+                <th scope="col" data-align="end">
+                  Per payment
+                </th>
+                <th scope="col" data-align="end">
+                  Per day
+                </th>
+                <th scope="col" data-align="end">
+                  Per month
+                </th>
                 <th scope="col">Recipients</th>
-                <th scope="col">Held today</th>
-                <th scope="col">Spent today</th>
-                <th scope="col">Held (month)</th>
-                <th scope="col">Spent (month)</th>
+                <th scope="col" data-align="end">
+                  Held today
+                </th>
+                <th scope="col" data-align="end">
+                  Spent today
+                </th>
+                <th scope="col" data-align="end">
+                  Held (month)
+                </th>
+                <th scope="col" data-align="end">
+                  Spent (month)
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -291,14 +305,14 @@ function WalletTable({ list }: { list: WalletLimitList }) {
                       )}
                       {asset?.testnet === true && " (test network: not real money)"}
                     </td>
-                    <td>{limit(w.max_per_payment, asset)}</td>
-                    <td>{limit(w.max_per_day, asset)}</td>
-                    <td>{limit(w.max_per_month, asset)}</td>
+                    <td data-align="end">{limit(w.max_per_payment, asset)}</td>
+                    <td data-align="end">{limit(w.max_per_day, asset)}</td>
+                    <td data-align="end">{limit(w.max_per_month, asset)}</td>
                     <td>{recipients(w.allowed_recipients)}</td>
-                    <td>{tokenAmount(t.held_today, asset)}</td>
-                    <td>{tokenAmount(t.spent_today, asset)}</td>
-                    <td>{tokenAmount(t.held_this_month, asset)}</td>
-                    <td>{tokenAmount(t.spent_this_month, asset)}</td>
+                    <td data-align="end">{tokenAmount(t.held_today, asset)}</td>
+                    <td data-align="end">{tokenAmount(t.spent_today, asset)}</td>
+                    <td data-align="end">{tokenAmount(t.held_this_month, asset)}</td>
+                    <td data-align="end">{tokenAmount(t.spent_this_month, asset)}</td>
                   </tr>
                 );
               })}

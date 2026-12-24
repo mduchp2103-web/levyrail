@@ -7,6 +7,7 @@
 //
 // Search Console alone makes one request more (ADR-011b §2.2): the stored refresh token is
 // exchanged first, by one form `POST` to Google's token endpoint, a constant of this file.
+import { withReadAccount } from "./read-account.js";
 import { createHash } from "node:crypto";
 import {
   type ConnectorPort,
@@ -269,12 +270,15 @@ async function readDiscord(
   checkPin(found, found.account?.id ?? null);
   if (deps.discord === undefined || deps.discord === null) throw new Unavailable("no_credential");
   const host = found.account?.host ?? null;
-  return deps.discord.read(req, {
-    orgId,
-    account: host === null ? null : { guildId: host },
-    tokenIssuedAt: found.token.issuedAt.toISOString(),
-    reported: found.reported,
-  });
+  return withReadAccount(
+    await deps.discord.read(req, {
+      orgId,
+      account: host === null ? null : { guildId: host },
+      tokenIssuedAt: found.token.issuedAt.toISOString(),
+      reported: found.reported,
+    }),
+    found.account?.id ?? null,
+  );
 }
 
 /**
@@ -319,13 +323,16 @@ async function readTeams(
   if (found.token === undefined) throw new Unavailable("read_failed");
   checkPin(found, found.boundAccount);
   if (deps.teams === undefined || deps.teams === null) throw new Unavailable("no_credential");
-  return deps.teams.read(req, {
-    orgId,
-    account:
-      found.tenant === null ? null : { tenantId: found.tenant, teamIds: [req.params.team_id] },
-    tokenIssuedAt: found.token.issuedAt.toISOString(),
-    reported: found.reported,
-  });
+  return withReadAccount(
+    await deps.teams.read(req, {
+      orgId,
+      account:
+        found.tenant === null ? null : { tenantId: found.tenant, teamIds: [req.params.team_id] },
+      tokenIssuedAt: found.token.issuedAt.toISOString(),
+      reported: found.reported,
+    }),
+    found.boundAccount,
+  );
 }
 
 async function read(
@@ -454,12 +461,8 @@ async function read(
     token_issued_at: found.token.issuedAt.toISOString(),
     reported_object_id: found.reported,
   };
-  const ok = (objects: unknown[], truncated: boolean): ConnectorRead<unknown> => ({
-    result: "ok",
-    context,
-    objects,
-    truncated,
-  });
+  const ok = (objects: unknown[], truncated: boolean): ConnectorRead<unknown> =>
+    withReadAccount({ result: "ok", context, objects, truncated }, account.accountId);
   const bodyOf = (r: Awaited<ReturnType<typeof get>>): Obj => {
     if (r.status !== "ok" || !isObj(r.body)) throw new Unavailable("read_failed");
     return r.body;
