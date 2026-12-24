@@ -13,6 +13,34 @@ export class ConfigError extends Error {
 export interface Config {
   readonly apiKey: string;
   readonly client: LevyrailClient;
+  /** `LEVYRAIL_MCP_VERIFY` (see `verifyModeOf`); absent means `auto`. */
+  readonly verify?: VerifyMode;
+}
+
+/**
+ * Whether `verify` and `get_verification` are offered (ADR-032; docs/integrations/mcp-server.md):
+ * `auto` asks `GET /v1/usage` whether the API serves verifications (the default); `on` offers them
+ * without asking, for an API that serves `POST /v1/verifications` before its usage answer says so;
+ * `off` never offers them. The tools call the API either way; the API still decides.
+ */
+export type VerifyMode = "auto" | "on" | "off";
+
+/** `LEVYRAIL_MCP_VERIFY`: unset or empty is `auto`; any other value than the three stops the start. */
+export function verifyModeOf(env: Readonly<Record<string, string | undefined>>): VerifyMode {
+  const v = env.LEVYRAIL_MCP_VERIFY ?? "";
+  if (v === "") return "auto";
+  if (v === "auto" || v === "on" || v === "off") return v;
+  throw new ConfigError("LEVYRAIL_MCP_VERIFY must be auto, on or off");
+}
+
+/** Whether to offer the two tools now: `auto` asks the API through `offered`, once per call. */
+export async function verifyOffered(
+  mode: VerifyMode | undefined,
+  offered: () => Promise<boolean>,
+): Promise<boolean> {
+  if (mode === "on") return true;
+  if (mode === "off") return false;
+  return offered();
 }
 
 /**
@@ -41,8 +69,11 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     throw new ConfigError(
       "LEVYRAIL_API_KEY must be a Levyrail API key of the documented shape (its test or live prefix, then letters, digits, _ and -)",
     );
+  const verify = verifyModeOf(env);
   try {
-    return { apiKey, client: createClient({ apiKey, baseUrl, ...CALL_LIMITS }) };
+    const client = createClient({ apiKey, baseUrl, ...CALL_LIMITS });
+    // only when the variable is set: an absent mode is `auto`, and the object stays as it was
+    return verify === "auto" ? { apiKey, client } : { apiKey, client, verify };
   } catch {
     // the key and the limits are valid: only the address can be refused here
     throw new ConfigError(

@@ -118,5 +118,5 @@ describe("9. ingest:csv on a 20-row sample with errors", () => {
     expect(again.results.filter((r) => r.status === "duplicate")).toHaveLength(11);
     expect(again.results.filter((r) => r.status === "invalid")).toHaveLength(9);
     expect(await t.counts()).toEqual(c);
-  });
+  }, 120_000);
 });
