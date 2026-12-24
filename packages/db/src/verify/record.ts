@@ -16,6 +16,8 @@ export interface CheckOutcome {
   /** No secret, no page body: hashes, statuses, URL, markers, error code. */
   readonly evidence: Record<string, unknown>;
   readonly checkedAt: Date;
+  /** connector_read only: the connector account the read was made with (ADR-037 §2). */
+  readonly connectorAccountId?: string;
 }
 
 export type Verification = "VERIFIED" | "FAILED" | "UNKNOWN";
@@ -68,6 +70,7 @@ export async function recordVerification(
     address_class: c.addressClass ?? null,
     evidence: c.evidence,
     checked_at: c.checkedAt.toISOString(),
+    connector_account_id: c.connectorAccountId ?? null,
   }));
   try {
     return await db.transaction(async (tx) => {
