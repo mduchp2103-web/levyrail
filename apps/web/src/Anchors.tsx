@@ -163,7 +163,7 @@ function ChainLine({ chain }: { chain: ChainEntry }) {
       {url !== null && (
         <>
           {" "}
-          <a href={url} rel="noreferrer noopener" target="_blank">
+          <a className="anchors-scan" href={url} rel="noreferrer noopener" target="_blank">
             View on Basescan
           </a>
         </>

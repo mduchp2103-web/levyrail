@@ -27,9 +27,18 @@ describe("the /anchors layout", () => {
     );
   });
 
+  it("each file link is at least 44px wide, and Basescan is 44px tall (C12 S4)", () => {
+    expect(css).toMatch(
+      /\.anchors-files a\s*\{[^}]*justify-content:\s*center;[^}]*min-inline-size:\s*44px;/,
+    );
+    expect(css).toMatch(
+      /\.anchors-files a,\s*\.anchors-page \.anchors-scan\s*\{[^}]*min-block-size:\s*44px;/,
+    );
+  });
+
   it("each file link is a 44px target", () => {
     expect(css).toMatch(
-      /\.anchors-files a\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*min-block-size:\s*44px;/,
+      /\.anchors-files a,[^{]*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*min-block-size:\s*44px;/,
     );
   });
 });

@@ -29,8 +29,13 @@
   display: inline-flex;
   gap: var(--lr-space-3);
 }
-.anchors-page .anchors-files a {
+.anchors-page .anchors-files a,
+.anchors-page .anchors-scan {
   display: inline-flex;
   align-items: center;
   min-block-size: 44px;
+}
+.anchors-page .anchors-files a {
+  justify-content: center;
+  min-inline-size: 44px;
 }

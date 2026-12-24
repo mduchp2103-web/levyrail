@@ -79,6 +79,7 @@ describe("/anchors, the public roots", () => {
     expect(row.textContent).toContain("Anchored on Base on 2026-12-23 (UTC)");
     const scan = within(row).getByRole("link", { name: "View on Basescan" });
     expect(scan.getAttribute("href")).toBe(`https://basescan.org/tx/${TX}`);
+    expect(scan.className).toBe("anchors-scan");
     expect(within(row).getByText(`${ROOT.slice(0, 12)}…`).title).toBe(ROOT);
     expect(row.textContent).toContain("Up to 64");
     expect(row.textContent).toContain(
