@@ -204,4 +204,5 @@ All errors are `application/problem+json` with a stable `code`; see
   ([`integrations/n8n`](../../integrations/n8n/README.md)) cover every call on this page with its
   retry rule; the MCP server ([mcp-server](mcp-server.md)) offers seven tools (propose, budget,
   receipt, status, list, report, undo). They live in this repository: none is published
-  to npm or PyPI yet, and the n8n node is not yet tested inside n8n.
+  to npm or PyPI yet. The n8n node was run in n8n 2.x from the packed package on 24/12/2026; it
+  is not published yet.
