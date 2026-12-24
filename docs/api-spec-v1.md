@@ -560,13 +560,13 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     `downloaded`, the times and the counts of errors and warnings are Google's, `item_not_found`
     is a sitemap Google does not list and `malformed` a count that is not a whole number; the
     receipt contract also already carries the values of the F1c types
-    (docs/debut/f1c-notion-shopify-content-spec.md), which `POST /v1/actions` does **not** accept
-    yet: the check `title` (the created page, product or article does not have the approved title)
+    (docs/debut/f1c-notion-shopify-content-spec.md), which `POST /v1/actions` accepts
+    (`apps/api/src/routes/delegated.ts`, `DEFAULT_REGISTRY`): the check `title` (the created page, product or article does not have the approved title)
     is added to the `failed` list, and the errors `reported_missing` (the agent reported no id of
     the page it created) and `scope_missing` (the account's read-only key lacks the scope the type
     needs, F1c §5) are added to the closed list; ADR-029 adds the provider `discord` and the error
     `credential_can_write`, a read that was not made because the verifier bot holds a write
-    permission in the channel, which `POST /v1/actions` does **not** accept yet either; the
+    permission in the channel (`discord.post_message` is accepted the same way); the
     provider `bluesky` is added the same way (docs/connectors/bluesky.md), with no new error or
     `failed` value; ADR-030 adds the provider `teams` and the check `author` (the sender is not the
     one the approval named); the provider `mailchimp` is added for `mailchimp.create_campaign`
@@ -2510,6 +2510,12 @@ whatever its verdict; a replay or a re-check Levyrail made itself does not. The 
 number is 20, a configuration value (`LEVYRAIL_FREE_VERIFICATIONS_PER_DAY`, ADR-032 §9). Over it,
 `POST /v1/verifications` answers `429 quota_exceeded`; actions and verifications are counted
 apart.
+
+For a session or a person's key, the answer also has `api_keys: { "limit", "live" }` (ADR-032
+§3.8, `planned`; absent before, and always absent for an agent key): `limit` is
+`LEVYRAIL_FREE_MAX_KEYS` and `live` the org's keys that count toward it, unrevoked and not expired
+(§6.4), live OAuth grants included (ADR-011a §2.6): the same count the `409` check uses. Plain non-negative integers; `live` may exceed `limit` after the limit is lowered, and then
+`POST /v1/api-keys` answers `409 key_limit_reached` until enough keys are revoked.
 
 Every limited route answers `429 rate_limited` with `Retry-After` (seconds) and, on every limited
 route, `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds) for the narrowest

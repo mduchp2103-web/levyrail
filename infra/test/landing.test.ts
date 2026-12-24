@@ -96,8 +96,12 @@ describe("landing pages: structure", () => {
           '<form class="form" method="post" action="/api/early-access">',
         ]);
       } else if (page === "index.html") {
-        // structured data only (founder, #278 7516092610): a data block, never run
-        expect(scripts, page).toEqual(['<script type="application/ld+json">']);
+        // structured data, and our own deferred splash (maintainer 8007459443 amends #278 7516092610)
+        expect(scripts, page).toEqual([
+          '<script src="/splash.js" defer>',
+          '<script src="/menu.js" defer>',
+          '<script type="application/ld+json">',
+        ]);
         expect(forms, page).toEqual([]);
       } else {
         // at most one structured data block (C4, #278 7544694144); any other script stays forbidden
@@ -291,7 +295,7 @@ describe("landing pages: what the page may and may not say", () => {
     expect(en).toContain("Approve before. Verify after.");
     expect(en).toContain("Launching January 2027");
     for (const page of pages) {
-      expect(text(read(page)), page).toContain("Duc — Warsaw, Poland");
+      expect(part(read(page), "footer"), page).not.toMatch(/run by|Warsaw|Poland/);
       const addresses = [
         ...text(read(page)).matchAll(/[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g),
       ].map((m) => m[0]);
