@@ -37,6 +37,11 @@ export interface VerifyAfterOptions {
   readonly unmapped?: "allow" | "block";
   readonly readOnly?: readonly string[];
   readonly gate?: GateMode;
+  /**
+   * The `VERIFIED` writes a run needs to pass the gate: a whole number from 0 to 1000, default 1.
+   * 0 means "no write needed": a run with no mapped call then passes with nothing verified, so show
+   * that as "no write", never as a verified run.
+   */
   readonly minVerified?: number;
   readonly onNoVerdict?: OnNoVerdict;
   readonly maxGateRounds?: number;
