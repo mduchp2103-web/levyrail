@@ -30,6 +30,18 @@ export const CONNECTORS_PATH = "/connections";
 export interface ConnectorsApi {
   listConnectorAccounts: () => Promise<ConnectorAccountPage>;
   revokeConnectorAccount: (id: string) => Promise<ConnectorAccount>;
+  /**
+   * How many of the org's public links rest on the account now (`GET …/public-links`, ADR-037
+   * §2), asked before a revoke. Absent: the page does not ask.
+   */
+  countPublicLinks?: (id: string) => Promise<number>;
+  /**
+   * Revokes the account and withdraws, in the same transaction, the public links that rest on it
+   * (`DELETE …?withdraw_public_links=true`): the revoked row and the number withdrawn.
+   */
+  revokeAndWithdrawLinks?: (
+    id: string,
+  ) => Promise<{ readonly account: ConnectorAccount; readonly withdrawn: number }>;
   /** The provider's consent page, an https URL. */
   startNotionConnect: () => Promise<string>;
   /** The store's authorize page, an https URL. */
@@ -127,6 +139,44 @@ export async function revokeConnectorAccount(
   return answer;
 }
 
+const count = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 0;
+
+/** `GET /v1/connectors/accounts/{id}/public-links`: `{ account_id, count }` of this account. */
+export async function countPublicLinks(client: ApiClient, id: string): Promise<number> {
+  const path = fillPath(route("/v1/connectors/accounts/{id}/public-links"), { id });
+  const answer = await client.request<unknown>("GET", path);
+  if (
+    !isObject(answer) ||
+    !hasExactly(answer, ["account_id", "count"]) ||
+    answer["account_id"] !== id ||
+    !count(answer["count"])
+  )
+    throw unreadable();
+  return answer["count"];
+}
+
+/**
+ * `DELETE /v1/connectors/accounts/{id}?withdraw_public_links=true`: the account, revoked, and
+ * `withdrawn_public_links`, the number of links withdrawn with it (spec §6.6a, ADR-037 §2).
+ */
+export async function revokeAndWithdrawLinks(
+  client: ApiClient,
+  id: string,
+): Promise<{ account: ConnectorAccount; withdrawn: number }> {
+  const path = fillPath(route("/v1/connectors/accounts/{id}"), { id });
+  const answer = await client.request<unknown>("DELETE", `${path}?withdraw_public_links=true`);
+  if (!isObject(answer)) throw unreadable();
+  const { withdrawn_public_links: withdrawn, ...account } = answer;
+  if (
+    !count(withdrawn) ||
+    !isConnectorAccount(account) ||
+    account.id !== id ||
+    account.revoked_at === null
+  )
+    throw unreadable();
+  return { account, withdrawn };
+}
+
 export async function startNotionConnect(client: ApiClient): Promise<string> {
   const path = fillPath(route("/v1/connectors/oauth/{provider}/start"), { provider: "notion" });
   return readStart(await client.request<unknown>("POST", path, {}));
@@ -142,6 +192,8 @@ export function createConnectorsApi(client: ApiClient): ConnectorsApi {
   return {
     listConnectorAccounts: () => listConnectorAccounts(client),
     revokeConnectorAccount: (id) => revokeConnectorAccount(client, id),
+    countPublicLinks: (id) => countPublicLinks(client, id),
+    revokeAndWithdrawLinks: (id) => revokeAndWithdrawLinks(client, id),
     startNotionConnect: () => startNotionConnect(client),
     startWooCommerceConnect: (store) => startWooCommerceConnect(client, store),
   };
