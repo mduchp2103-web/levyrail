@@ -30,12 +30,12 @@ export async function personFor(pg: { admin: Db }, name: string): Promise<string
   return row?.id;
 }
 
-async function setup() {
+async function setup(persons: boolean) {
   const pg = await freshPostgres();
   try {
     // Each approver has a person: a user without one reads as `viewer` (0109, ADR-017 §2.2), and the
     // kill-switch, policy and resolution routes need `admin`.
-    const personOf = (name: string) => personFor(pg, name);
+    const personOf = (name: string) => (persons ? personFor(pg, name) : Promise.resolve(undefined));
     const parent = await tenant(pg.admin, "Parent", 2, undefined, await personOf("parent"));
     const child = await createOrg(pg.admin, "Client A", "seller", parent.org);
     const A = await tenant(pg.admin, "A", 4, child, await personOf("a"));
@@ -145,10 +145,14 @@ async function setup() {
   }
 }
 
-export function useApiFixture() {
+/**
+ * `persons: false` leaves the approvers without a person, as before: a test that erases an org
+ * through `erase_account` refuses an org whose user belongs to another person (`refused_shared_account`).
+ */
+export function useApiFixture(options: { persons?: boolean } = {}) {
   let fixture: Awaited<ReturnType<typeof setup>> | undefined;
   beforeEach(async () => {
-    fixture = await setup();
+    fixture = await setup(options.persons ?? true);
   });
   afterEach(async () => {
     await fixture?.pg.close();
