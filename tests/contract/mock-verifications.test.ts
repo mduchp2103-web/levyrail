@@ -44,7 +44,7 @@ const call = async (
 };
 const page = (id: string, extra: Record<string, unknown> = {}) => ({
   type: "notion.create_page",
-  expected: { parent: { kind: "page", id: "p1" }, title: "Launch notes" },
+  expected: { parent: { page_id: "01900000-0000-7000-8000-0000000000c1" }, title: "Launch notes" },
   object: { id },
   since: SINCE,
   ...extra,
