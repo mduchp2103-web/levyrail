@@ -44,7 +44,13 @@ describe("main() and LEVYRAIL_VERIFY_HASH_KEY", () => {
 
   it.each([
     ["unset", {}],
-    ["usable", { LEVYRAIL_VERIFY_HASH_KEY: "cd".repeat(32) }],
+    [
+      "usable",
+      {
+        LEVYRAIL_VERIFY_HASH_KEY:
+          "0011223344556677889900112233445566778899aabbccddeeff001122334455",
+      },
+    ],
   ])("%s: the process starts", async (_name, extra) => {
     const { main } = await import("../src/main.js");
     const api = await main({ ...base, ...extra });

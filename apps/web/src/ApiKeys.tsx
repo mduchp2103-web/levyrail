@@ -5,6 +5,7 @@ import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-acc
 import { refocus } from "./focus.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
+import { SecretKey } from "./SecretKey.js";
 
 type Api = Pick<AccountApi, "listApiKeys" | "createApiKey" | "revokeApiKey">;
 type Load = "loading" | "ready" | "failed";
@@ -128,7 +129,7 @@ export function ApiKeys({ api }: { api: Api }) {
             and create another.
           </p>
           {created.sandbox === true && <p>This is a sandbox key.</p>}
-          <code data-testid="new-key">{created.key}</code>
+          <SecretKey secret={created.key} />
           <button
             type="button"
             onClick={() => {
