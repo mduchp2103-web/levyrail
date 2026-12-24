@@ -248,7 +248,7 @@ export function ReceiptPage({
             </p>
             {authorization.approval !== null && (
               <p>
-                {authorization.approval.decision} by{" "}
+                {authorization.approval.decision === "approve" ? "Approved" : "Rejected"} by{" "}
                 {approverLabel(authorization.approval.approver.display_name)} at{" "}
                 <AbsoluteTime at={authorization.approval.decided_at} />, on snapshot{" "}
                 {authorization.approval.snapshot_hash}

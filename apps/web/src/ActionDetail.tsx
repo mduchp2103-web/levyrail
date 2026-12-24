@@ -358,8 +358,8 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           <>
             <dt>Decision</dt>
             <dd>
-              {approval.decision} by {approverLabel(approval.approver.display_name)} at{" "}
-              <Time at={approval.decided_at} />
+              {approval.decision === "approve" ? "Approved" : "Rejected"} by{" "}
+              {approverLabel(approval.approver.display_name)}, <Time at={approval.decided_at} />
             </dd>
           </>
         )}

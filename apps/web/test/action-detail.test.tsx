@@ -67,7 +67,7 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     await screen.findByText("Approved.");
     expect(sent).toEqual([{ decision: "approve", snapshot_hash: HASH_A }]);
     expect(term("Authorization")).toBe("AUTHORIZED");
-    expect(term("Decision")).toMatch(/^approve by Anna at /);
+    expect(term("Decision")).toMatch(/^Approved by Anna, /);
     expect(button("Approve this version")).toBeNull();
     expect(button("Reject")).toBeNull();
   });
