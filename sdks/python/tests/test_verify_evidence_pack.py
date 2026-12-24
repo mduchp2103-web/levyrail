@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import zipfile
 from io import BytesIO
@@ -540,19 +541,15 @@ def test_an_anchor_period_must_be_a_date_that_exists() -> None:
         assert (v.result == "valid") is ok, day
 
 
-def test_there_is_no_public_pack_for_a_verification() -> None:
+def test_a_public_list_is_allowed_for_either_kind_in_v1() -> None:
     listing = file_list(FILES)
     over = {"receipt_kind": "verification", "audience": "public"}
     data = pack(manifest_over=over, payload=payload_for(listing, **over))
-    assert check(data, expected_kind="verification").result == "malformed"
-    # the list alone is refused, without a signature to help
-    data = pack(manifest_over=over, jws=None)
-    assert check(data, expected_kind="verification").result == "malformed"
-    # and a signed payload that says so is not the form either
-    over = {"receipt_kind": "verification"}
-    bad = payload_for(listing, receipt_kind="verification", audience="public")
-    data = pack(manifest_over=over, payload=bad)
-    assert check(data, expected_kind="verification").result == "malformed"
+    v = check(data, expected_kind="verification")
+    assert (v.result, v.audience) == ("valid", "public")
+    assert check(pack(manifest_over=over, jws=None), expected_kind="verification").result == (
+        "unsigned"
+    )
 
 
 def test_a_listed_file_over_the_pack_limit_is_malformed_not_a_mismatch() -> None:
@@ -561,3 +558,131 @@ def test_a_listed_file_over_the_pack_limit_is_malformed_not_a_mismatch() -> None
     assert check(pack(listing=listing)).result == "malformed"
     listing[0] = {**listing[0], "size": str(25 * 1024 * 1024)}
     assert check(pack(listing=listing)).result == "file_mismatch"
+
+
+# The ZIP refusals of ADR-034 §4.2 (amended 24/12/2026): each is `malformed`, never "not listed"
+
+
+class Unseekable(io.RawIOBase):
+    """A write-only stream: `zipfile` then writes data descriptors (flag bit 3)."""
+
+    def __init__(self) -> None:
+        self.parts: list[bytes] = []
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, b: Any) -> int:
+        self.parts.append(bytes(b))
+        return len(b)
+
+
+def streamed(entries: dict[str, bytes]) -> bytes:
+    sink = Unseekable()
+    with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in entries.items():
+            z.writestr(zipfile.ZipInfo(name, (2026, 12, 24, 0, 0, 0)), data)
+    return b"".join(sink.parts)
+
+
+def full_entries(**more: bytes) -> dict[str, bytes]:
+    listing = file_list(FILES)
+    return {
+        "manifest.json": manifest_of(listing),
+        "manifest.jws": sign(payload_for(listing), SIGNER).encode(),
+        **FILES,
+        **more,
+    }
+
+
+def test_data_descriptors_are_read_when_their_sizes_are_the_directorys() -> None:
+    data = streamed(full_entries())
+    assert check(data).result == "valid"
+
+
+def test_a_data_descriptor_whose_sizes_differ_from_the_directorys_is_malformed() -> None:
+    data = bytearray(streamed(full_entries()))
+    at = data.index(b"PK\x07\x08")  # the first entry's descriptor: sig, crc, csize, usize
+    data[at + 8] ^= 0x01  # the compressed size
+    assert check(bytes(data)).result == "malformed"
+    data = bytearray(streamed(full_entries()))
+    data[at + 12] ^= 0x01  # the size
+    assert check(bytes(data)).result == "malformed"
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_only_stored_and_deflate_are_read(method: int) -> None:
+    out = BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for name, body in full_entries().items():
+            info = zipfile.ZipInfo(name, (2026, 12, 24, 0, 0, 0))
+            info.compress_type = method
+            z.writestr(info, body)
+    assert check(out.getvalue()).result == "malformed"
+
+
+def test_an_archive_comment_and_bytes_after_the_end_record_are_malformed() -> None:
+    good = pack()
+    assert check(good).result == "valid"
+    assert check(good + b"x").result == "malformed"
+    out = BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for name, body in full_entries().items():
+            z.writestr(name, body)
+        z.comment = b"hello"
+    assert check(out.getvalue()).result == "malformed"
+
+
+def test_a_zip64_record_is_malformed() -> None:
+    out = BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for name, body in full_entries().items():
+            info = zipfile.ZipInfo(name, (2026, 12, 24, 0, 0, 0))
+            info.extra = b"\x01\x00\x00\x00"  # a ZIP64 extra field, empty
+            z.writestr(info, body)
+    assert check(out.getvalue()).result == "malformed"
+    out = BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for name, body in full_entries().items():
+            z.writestr(name, body)
+    raw = bytearray(out.getvalue())
+    eocd = len(raw) - 22
+    raw[eocd:eocd] = b"PK\x06\x07" + bytes(16)  # a ZIP64 locator before the end record
+    assert check(bytes(raw)).result == "malformed"
+
+
+def test_an_unlisted_entry_over_the_limit_is_a_file_mismatch_and_is_not_inflated() -> None:
+    huge = b"0" * (26 * 1024 * 1024)  # compresses to ~26 KiB
+    v = check(pack(extra={"evidence/huge.json": huge}))
+    assert v.result == "file_mismatch"
+
+
+def test_a_listed_entry_that_inflates_past_its_size_is_a_file_mismatch() -> None:
+    listing = file_list(FILES)
+    huge = {**FILES, "receipt.json": b"0" * (26 * 1024 * 1024)}
+    assert check(pack(listing=listing, files=huge)).result == "file_mismatch"
+
+
+def test_a_manifest_or_signature_entry_over_the_limit_is_malformed() -> None:
+    assert check(pack(manifest=b" " * (26 * 1024 * 1024))).result == "malformed"
+    assert check(pack(jws="a" * (26 * 1024 * 1024))).result == "malformed"
+
+
+def test_an_encrypted_entry_is_malformed_not_merely_a_bad_file() -> None:
+    raw = bytearray(pack())
+    with zipfile.ZipFile(BytesIO(bytes(raw))) as z:
+        infos = z.infolist()
+    central = [m for m in range(len(raw) - 3) if raw[m : m + 4] == b"PK\x01\x02"]
+    assert len(central) == len(infos)
+    # only a listed file: its bytes cannot be read, but the refusal is the pack's, not the file's
+    at = next(n for n, i in enumerate(infos) if i.filename == "receipt.json")
+    raw[infos[at].header_offset + 6] |= 0x01  # general purpose flag, bit 0: encrypted
+    raw[central[at] + 8] |= 0x01
+    assert check(bytes(raw)).result == "malformed"
+
+
+def test_a_listed_file_with_one_more_byte_is_a_file_mismatch() -> None:
+    # a prefix of the file is the listed file: reading to the size alone would pass it
+    listing = file_list(FILES)
+    longer = {**FILES, "receipt.json": FILES["receipt.json"] + b"x"}
+    assert check(pack(listing=listing, files=longer)).result == "file_mismatch"
