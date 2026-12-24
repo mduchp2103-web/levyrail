@@ -378,3 +378,26 @@ describe("first pass of #1964 (C11, 8006804051)", () => {
     expect(r.start("create_page", { title: "x" })).toMatchObject({ kind: "repeat" });
   });
 });
+
+describe("C4's gate on #1964 (8025058458)", () => {
+  class Props {
+    a = 1;
+    get title(): string {
+      return "t";
+    }
+  }
+  it.each([
+    ["a class instance (its getter would be dropped by a clone)", () => ({ props: new Props() })],
+    ["a Map", () => ({ props: new Map([["title", "t"]]) })],
+    ["a Date", () => ({ when: new Date(0) })],
+    ["a class instance at the top", () => new Props() as unknown as Record<string, unknown>],
+  ])("B1: %s in expected is a map error, nothing sent (rule 6)", async (_n, make) => {
+    const { p, sent } = port(verified);
+    const tool: MappedTool = { ...page, expected: make };
+    const r = run(p, { tools: { create_page: tool } });
+    const call = r.before("create_page", { title: "x" });
+    if (call === null) throw new Error("mapped");
+    expect(await r.after(call, { id: "a" })).toEqual({ state: "NOT_CHECKED", reason: "map_error" });
+    expect(sent).toHaveLength(0);
+  });
+});

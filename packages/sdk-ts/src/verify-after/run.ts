@@ -345,10 +345,14 @@ export class Run {
     // a deep copy, as Python's: a later change to the caller's arguments never reaches the body
     let copy: unknown;
     try {
+      // what the map returned, checked whole before any copy: an `undefined` (which JSON would
+      // drop, so VERIFIED would cover less than the map declared, rule 6), a non-finite number, a
+      // class instance, a Map, a Date or a cycle is a map error, never a narrower check (C11 on
+      // #1964, B1). Checked before the clone, since `structuredClone` turns a class instance into a
+      // plain object of its own fields and drops its getters (C4 on #1964, B1).
+      canonicalize(expected);
       copy = structuredClone(expected);
-      // what the body will carry, checked whole: an `undefined` (which JSON would drop, so VERIFIED
-      // would cover less than the map declared, rule 6), a non-finite number, a class instance or a
-      // cycle is a map error, never a narrower check (C11 on #1964, B1)
+      // and the copy the body will carry, checked again
       canonicalize(copy);
     } catch {
       throw new MapError();
