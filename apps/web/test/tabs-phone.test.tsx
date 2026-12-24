@@ -43,6 +43,8 @@ describe("tabs on a phone", () => {
 
   it("every tab is at least one tap target wide", () => {
     expect(rule(phone, ".lr-tabs .lr-tab")).toMatch(/min-inline-size:\s*var\(--lr-tap-target\)/);
+    // Not squeezed below its label: the row scrolls instead (C12 S1 on #2062).
+    expect(rule(phone, ".lr-tabs .lr-tab")).toMatch(/flex:\s*none/);
   });
 });
 

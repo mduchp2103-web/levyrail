@@ -81,8 +81,10 @@
     scrollbar-width: none;
     overscroll-behavior-x: contain;
   }
-  /* Every tab is at least one tap target wide ("All" is padded to it). */
+  /* Every tab is at least one tap target wide ("All" is padded to it), and never narrower than its
+     label: the row scrolls instead of squeezing the tabs (C12 S1 on #2062). */
   .lr-tabs .lr-tab {
+    flex: none;
     min-inline-size: var(--lr-tap-target);
     justify-content: center;
     padding: 0 var(--lr-space-2);
