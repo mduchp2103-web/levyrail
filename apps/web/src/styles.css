@@ -1333,6 +1333,15 @@ html.no-splash #splash {
     box-shadow: var(--lr-shadow-lg);
     animation: drawer-in 0.18s ease-out;
   }
+  /* One scroll: the panel above. The sidebar grows to its content and the sections have no
+     scroll of their own, so the last links are reached like the rest (third first-user walk). */
+  .lr-app-side:has(nav[data-open]) .lr-sidebar {
+    height: auto;
+  }
+  .lr-app-side:has(nav[data-open]) .lr-sidebar-nav {
+    flex: none;
+    overflow-y: visible;
+  }
   .menu-scrim {
     position: fixed;
     inset: 0;
