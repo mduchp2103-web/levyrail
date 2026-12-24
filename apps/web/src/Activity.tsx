@@ -295,7 +295,7 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             <p className="lr-stat-hint activity-mode-help">
               Mode: <strong>delegated</strong> means your own agent ran the action and reported the
               result; <strong>managed</strong> means Levyrail ran it; <strong>sandbox</strong> is a
-              test action, never signed.
+              test action, not signed.
             </p>
           )}
         </Card>

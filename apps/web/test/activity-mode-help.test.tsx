@@ -19,7 +19,9 @@ describe.each([ORG_A, ORG_B])("Activity in org %s", (org) => {
     const help = screen.getByText(/^Mode:/);
     expect(help.textContent).toMatch(/delegated means your own agent ran the action/);
     expect(help.textContent).toMatch(/managed means Levyrail ran it/);
-    expect(help.textContent).toMatch(/sandbox is a test action/);
+    expect(help.textContent).toMatch(/sandbox is a test action, not signed\.$/);
+    // ADR-018: sandbox actions are "not signed in v1"; "never" would promise more (C9 8025390279).
+    expect(help.textContent).not.toMatch(/never/);
     expect(help.closest("table")).toBeNull();
   });
 
