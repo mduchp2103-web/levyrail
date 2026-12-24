@@ -11,7 +11,8 @@ expected to work through the same protocol, but have not been tested here.
 
 ## Configuration
 
-Environment variables only. Two are required:
+For the stdio entry, environment variables only. Two are required (the HTTP entry reads no key:
+it takes the caller's `Authorization: Bearer` key; see docs/integrations/mcp-server.md):
 
 - `LEVYRAIL_API_URL`: an https address (or http to `localhost` / `127.0.0.1` / `[::1]`), with no
   user name, query or fragment.
@@ -59,8 +60,7 @@ units). When the outcome of a proposal is unknown, repeat the same call with the
 ## What it does not do
 
 No approving or denying (a person does that), no kill switch, no policy and no usage: they are in
-the SDK and the API. No resources or prompts. It executes nothing: `report_result` takes the
-execution token and uses it inside the same call, so the agent never holds one, and only reports
+the SDK and the API. No resources or prompts. It executes nothing: `report_result` asks the API for the execution token and uses it inside the same call, so the agent never holds one, and only reports
 what the agent did with its own tools. The HTTP entry (`src/http-main.ts`) is described in
 [`docs/integrations/mcp-server.md`](../../docs/integrations/mcp-server.md).
 
