@@ -48,8 +48,10 @@ org (§3.2). Anyone else sees the states and lines with no button.
 - **Words never** say that a person signed, "approved", or anything legal (rule 10). "Confirmed"
   only. "Signed by Levyrail" is about Levyrail's own signature and stays.
 - **No layout shift:** while the confirmations load, the card shows a `Skeleton` of two rows.
-- **Footer:** the evidence pack link (`download` icon, 44px row, text colour, underlined), shown to
-  `viewer` and above. The settings link in state E uses the same style.
+- **The evidence pack** is not in this card. Its button ("Download the evidence pack", secondary,
+  `download` icon) sits in the receipt page's top actions row, next to the title, the same on `/v`,
+  `/r` and the owner's action receipt (ops 8049865776). The settings link in state E is a 44px row in
+  the text colour, underlined.
 - **Open question for the ADR owner (C3):** §3.3 says a client withdraws only "through a new client
   link", but no screen or route sends a withdrawal link or shows a withdraw view. Until that is
   defined, a confirmed client row has no action.
