@@ -4,7 +4,7 @@ import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { RECEIPT_KEYS_PATH } from "./receipt-verdict.js";
 import { absoluteUtc } from "./ui/Time.js";
-import { Badge, type Tone } from "./ui/Badge.js";
+import { Badge } from "./ui/Badge.js";
 import { Button } from "./ui/Button.js";
 import "./public-receipt.css";
 
@@ -79,33 +79,12 @@ export const namedVerificationId = (jws: string): string | null => {
   }
 };
 
-/** The verdict in words (C9, levyrail-ops #4 8048951436). Not "verified" for anything but VERIFIED. */
-const VERDICT_WORDS: Record<
-  VerificationReceiptPayload["verdict"],
-  { readonly word: string; readonly line: string; readonly tone: Tone }
-> = {
-  VERIFIED: {
-    word: "Verified",
-    line: "The object is there as expected, read at the source.",
-    tone: "success",
-  },
-  MISMATCH: {
-    word: "Mismatch",
-    line: "The object is there but differs from what was expected.",
-    tone: "danger",
-  },
-  NOT_FOUND: {
-    word: "Not found",
-    line: "Levyrail could not find the object at the source. It may not exist, or it may not be visible to Levyrail.",
-    tone: "danger",
-  },
-  PENDING: { word: "Pending", line: "Not decided yet at the source.", tone: "warning" },
-  UNVERIFIABLE: {
-    word: "Cannot be verified",
-    line: "Levyrail cannot say whether this happened. This is not a pass.",
-    tone: "neutral",
-  },
-};
+/**
+ * Only `VERIFIED` is published (coordinator 8049566919, as for actions: "succeeded and verified").
+ * Its words are C9's (8048951436). A signed payload with any other verdict is not shown: the page
+ * reads it as not found, which says nothing about the record.
+ */
+const VERIFIED_LINE = "The object is there as expected, read at the source.";
 const CHECK_WORDS: Record<"pass" | "fail" | "unknown", string> = {
   pass: "passed",
   fail: "failed",
@@ -163,13 +142,15 @@ async function read(
       expectedIssuer: check.expectedIssuer,
       expectedVerificationId: id,
     });
-    if ((v.result === "valid" || v.result === "valid_key_retired") && v.payload)
+    if ((v.result === "valid" || v.result === "valid_key_retired") && v.payload) {
+      if (v.payload.verdict !== "VERIFIED") return { kind: "missing" };
       return {
         kind: "signed",
         payload: v.payload,
         retired: v.result === "valid_key_retired",
         jws: answer.jws,
       };
+    }
     return { kind: BAD.has(v.result) ? "bad" : "unchecked" };
   } catch {
     // No keys, or a verifier that threw: nothing is claimed either way.
@@ -253,7 +234,6 @@ export function PublicVerificationPage({
       </PublicVerificationFrame>
     );
   const { payload: p, retired, jws } = state;
-  const verdict = VERDICT_WORDS[p.verdict];
   return (
     <main>
       <h1>Levyrail verification</h1>
@@ -263,8 +243,8 @@ export function PublicVerificationPage({
       <p className="public-receipt-lead">Checked by Levyrail. Not run or approved by Levyrail.</p>
       {/* The answer first (C12 S1): the word in a badge, never the colour alone, then one line. */}
       <div className="public-verification-verdict">
-        <Badge tone={verdict.tone}>{verdict.word}</Badge>
-        <p>{verdict.line}</p>
+        <Badge tone="success">Verified</Badge>
+        <p>{VERIFIED_LINE}</p>
       </div>
       <dl>
         <dt>Type</dt>

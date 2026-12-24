@@ -118,16 +118,23 @@ describe("public verification: a signed receipt", () => {
     expect(text).not.toMatch(/anchor/i);
   });
 
-  it("a second receipt (MISMATCH) shows its own verdict", async () => {
-    open(at(vector("valid: MISMATCH with its code and failed")));
-    await screen.findByRole("heading", { level: 1, name: "Levyrail verification" });
-    expect(screen.getByText("Mismatch").className).toContain("lr-badge--danger");
-    // Rule 6, C9: "verified" is said for VERIFIED only.
-    expect(document.body.textContent).not.toMatch(/verified/i);
-    expect(
-      screen.getByText("The object is there but differs from what was expected."),
-    ).toBeTruthy();
-  });
+  it.each([
+    "valid: MISMATCH with its code and failed",
+    "valid: UNVERIFIABLE no_credential, no checks, matched_by null",
+    "valid: NOT_FOUND page_not_found",
+    "valid: PENDING pending",
+  ])(
+    "%s: signed, but only VERIFIED is published; the generic not found, no field",
+    async (name) => {
+      open(at(vector(name)));
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "There is no public verification at this address.",
+      );
+      expect(screen.queryByText("notion.create_page")).toBeNull();
+      // Rule 6, C9: "verified" is said for VERIFIED only.
+      expect(document.body.textContent).not.toMatch(/verified/i);
+    },
+  );
 
   it("a retired key says so", async () => {
     open(at(vector("a retired key")));
