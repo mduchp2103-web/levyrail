@@ -1,6 +1,6 @@
 // verifyVerificationReceipt (ADR-032 §3.6) against the shared vectors of
 // tests/contract/fixtures/verification-receipts/ (TEST KEYS only, made by generate.py), which the
-// Python SDK also passes. The two kinds never cross: each entry point refuses the other's JWS.
+// Python verifier (C11, in progress) is checked against too. The two kinds never cross: each entry point refuses the other's JWS.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { verifyReceipt, verifyVerificationReceipt } from "../src/index.js";
@@ -72,7 +72,7 @@ describe("verifyVerificationReceipt (ADR-032 §3.6)", () => {
   it("refuses what is not a JWKS or not a JWS, without throwing", async () => {
     for (const jwks of [null, {}, { keys: "x" }])
       expect((await verifyVerificationReceipt(good.jws, jwks, id)).result).toBe("unknown_kid");
-    for (const jws of ["", "a.b", "a.b.c", "x".repeat(22030), 1 as unknown as string])
+    for (const jws of ["", "a.b", "a.b.c", "x".repeat(22037), 1 as unknown as string])
       expect((await verifyVerificationReceipt(jws, main, id)).result).toBe("malformed");
   });
 });

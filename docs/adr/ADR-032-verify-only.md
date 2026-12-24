@@ -388,7 +388,7 @@ amendment of ADR-018 §2, which so far has one schema per receipt kind. An actio
 The payload follows every rule of ADR-018 §2:
 
 - it is ASCII;
-- every value is a string, `null` or the one integer;
+- every value is a string or `null` (it has no integer);
 - it is at most 16 KiB;
 - it never holds a tenant, client, user, agent, key, site or wallet id, and never free text.
 
@@ -447,12 +447,31 @@ and compare `verification_id` where they now compare `action_id`. A verifier tha
 v2 answers **`malformed`** (ADR-018 §6: the schema is unknown), never `valid`. The shared vectors
 gain the new schema (C3; C13 gates them).
 
+**Amended 24/12 (the verifier's steps).** The steps and results are ADR-018 §6's, with these
+points fixed for this kind, and the shared vectors
+(`tests/contract/fixtures/verification-receipts/`) pin each:
+
+- A JWS longer than 22036 characters (a 16 KiB payload with this header and the signature) is
+  `malformed` with no `kid`, before the header is read.
+- After the signature, a payload byte above 0x7F is `malformed`.
+- The caller names the verification it asked about (required). A receipt of another verification
+  is `malformed`, checked after the payload's form and before the issuer.
+- `provider` is the contract's form `[a-z][a-z0-9_]{0,31}`; `code` and `failed` are
+  `[a-z][a-z0-9_]{0,63}`.
+- The verifier relates two fields only: `code` is `null` exactly for `VERIFIED`, and `matched_by`
+  is never `null` for `VERIFIED`. Other relations (`failed` against the verdict, a `fail` check
+  under `VERIFIED`, the prefix of `type` against `provider`) are the builder's: it is the only
+  source of this schema, and a signature covers the payload as built, as ADR-018 §2 does for an
+  action's.
+
 **Anchoring (ADR-023 §2.1, amended).** A leaf is either a `receipt_signatures` row or a
 `verification_signatures` row. A verification's leaf is exactly the ADR-023 §2.1 form,
 `SHA-256(0x00 ‖ salt ‖ jws_ascii)`, with no extra byte, and receipt leaves and their proofs are
 unchanged. Its salt is a fresh 32-byte CSPRNG value per signature, kept in the verification's own
 leaf row and never in the batch row. The two kinds cannot collide: the JWS signs `schema` and its
-header's `typ` differs. C3 writes this into the ADR-023 amendment; C13 gates it.
+header's `typ` differs. C3 writes this into the ADR-023 amendment; C13 gates it. **Amended 24/12:**
+verification leaves enter the daily batch from January 2027; until then a verification receipt is
+signed and not anchored, and nothing public says it is anchored.
 
 **The page.** A verification is private to its org, and the owner sees it at `<app>/v/<id>`. A
 public page needs the same act of publishing as an action's (spec §6.6). It is out of scope here and

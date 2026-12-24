@@ -114,6 +114,31 @@ def flip_verdict(j):
     return f"{h}.{b64u(bytes(raw))}.{s}"
 
 
+def padded(size):
+    """A VERIFIED payload of exactly `size` bytes: more checks at the same instant, named so that the
+    byte-wise order holds (c00000… before page_found and title)."""
+    at = CHECK_PASS["checked_at"]
+    items, i = [], 0
+    while len(with_payload(checks=items + PAYLOAD["checks"])) < size - 200:
+        items.append({"check": f"c{i:05d}", "result": "pass", "checked_at": at})
+        i += 1
+    short = size - len(with_payload(checks=items + PAYLOAD["checks"]))
+    for item in reversed(items):  # grow names (at most 64 characters) to the exact size
+        grow = min(short, 64 - len(item["check"]))
+        item["check"] += "x" * grow
+        short -= grow
+    out = with_payload(checks=items + PAYLOAD["checks"])
+    assert len(out) == size, (len(out), size)
+    return out
+
+
+def flip_signature(j):
+    h, p, sig = j.split(".")
+    raw = bytearray(jws.base64.urlsafe_b64decode(sig + "=="))
+    raw[0] ^= 1
+    return f"{h}.{p}.{b64u(bytes(raw))}"
+
+
 ACTION_JWS = jws.GOOD  # an action receipt (levyrail-receipt+jws, signed_receipt.v1)
 ACTION_PAYLOAD_VERIFICATION_HEADER = sign(ACTIVE, jws.BYTES)
 VERIFICATION_PAYLOAD_ACTION_HEADER = ACTIVE.sign(BYTES)  # typ levyrail-receipt+jws
@@ -165,6 +190,19 @@ CASES = [
     ("a non-ASCII value", sign(ACTIVE, json.dumps({**PAYLOAD, "provider": "notión"}, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()), "main", ISSUER, VID, "malformed", ACTIVE.kid),
     ("a payload over 16 KiB", sign(ACTIVE, with_payload(checks=[{"check": f"c{i:05d}", "result": "pass", "checked_at": "2026-12-24T12:00:03.120Z"} for i in range(300)])), "main", ISSUER, VID, "malformed", None),
     ("two parts", ".".join(GOOD.split(".")[:2]), "main", ISSUER, VID, "malformed", None),
+    # The length cap (ADR-032 §3.6): a 16 KiB payload is the longest JWS; one byte more is refused
+    # before the header is read
+    ("valid: a payload of exactly 16 KiB", sign(ACTIVE, padded(16384)), "main", ISSUER, VID, "valid", ACTIVE.kid),
+    ("a payload of 16 KiB and one byte", sign(ACTIVE, padded(16385)), "main", ISSUER, VID, "malformed", None),
+    # Review at 50bc1311: more forms and the order of the id check
+    ("an iss with a path", sign(ACTIVE, with_payload(iss=ISSUER + "/v1")), "main", ISSUER, VID, "malformed", ACTIVE.kid),
+    ("a provider that is not the form", sign(ACTIVE, with_payload(provider="Notion")), "main", ISSUER, VID, "malformed", ACTIVE.kid),
+    ("a rechecks_of that is not a UUID", sign(ACTIVE, with_payload(rechecks_of="r-1")), "main", ISSUER, VID, "malformed", ACTIVE.kid),
+    ("a payload that is not UTF-8", sign(ACTIVE, BYTES.replace(b'"lite"', b'"lit\xff"')), "main", ISSUER, VID, "malformed", ACTIVE.kid),
+    ("non-ASCII digits in since", sign(ACTIVE, BYTES.replace(b"2026-12-24T12:00:00.000Z", "2026-12-24T12:00:00.00\u0660Z".encode())), "main", ISSUER, VID, "malformed", ACTIVE.kid),
+    ("one signature bit changed", flip_signature(GOOD), "main", ISSUER, VID, "invalid_signature", ACTIVE.kid),
+    ("another verification's receipt, from another issuer", sign(ACTIVE, with_payload(verification_id=OTHER_VID, iss=OTHER)), "main", ISSUER, VID, "malformed", ACTIVE.kid),
+    ("another verification's receipt, signed by a revoked key", sign(REVOKED, with_payload(verification_id=OTHER_VID)), "main", ISSUER, VID, "malformed", REVOKED.kid),
     # C13 on 481f562e: the two other verdicts, matched_by null, and more forms
     ("valid: NOT_FOUND page_not_found", sign(ACTIVE, with_payload(verdict="NOT_FOUND", code="page_not_found", failed=None, checks=[{**CHECK_EARLY, "result": "fail"}])), "main", ISSUER, VID, "valid", ACTIVE.kid),
     ("valid: PENDING pending", sign(ACTIVE, with_payload(verdict="PENDING", code="pending", checks=[{**CHECK_EARLY, "result": "unknown"}])), "main", ISSUER, VID, "valid", ACTIVE.kid),
