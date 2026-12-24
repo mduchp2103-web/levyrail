@@ -7,6 +7,12 @@ import { createApiClient } from "./api.js";
 import { PlanReservationPage } from "./PlanReservation.js";
 import { PublicMetricsPage } from "./PublicMetrics.js";
 import { PublicReceiptFrame, PublicReceiptPage } from "./PublicReceipt.js";
+import {
+  PUBLIC_VERIFICATION_TITLE,
+  PublicVerificationFrame,
+  PublicVerificationPage,
+  verificationCheck,
+} from "./PublicVerification.js";
 import { receiptSignatureCheck } from "./receipt-check.js";
 import { usePath } from "./router.js";
 import { turnstileCheck } from "./turnstile.js";
@@ -20,11 +26,14 @@ export interface PublicPages {
   readonly publicMetrics: boolean;
   readonly planReservations: boolean;
   readonly publicAnchors?: boolean;
+  /** `/rv/<public id>` (ADR-032 §9 point 5): planned, off until its route is in the contract. */
+  readonly publicVerifications?: boolean;
 }
 const PUBLIC_PAGES: PublicPages = {
   publicMetrics: import.meta.env.VITE_PUBLIC_METRICS === "1",
   planReservations: import.meta.env.VITE_PLAN_RESERVATIONS === "1",
   publicAnchors: rootsPageOn(),
+  publicVerifications: import.meta.env.VITE_PUBLIC_VERIFICATIONS === "1",
 };
 
 /**
@@ -74,19 +83,23 @@ function Screens({
     [client],
   );
   const isPublic = path === "/r" || path.startsWith("/r/");
+  const isVerification =
+    publicPages.publicVerifications === true && (path === "/rv" || path.startsWith("/rv/"));
   const numbers = path === "/numbers" && publicPages.publicMetrics;
   const reserve = path === "/reserve" && publicPages.planReservations;
   const anchors = path === "/anchors" && publicPages.publicAnchors === true;
   // The tab of every public page names the page (WCAG 2.4.2); the signed-in app sets its own.
   const title = isPublic
     ? PUBLIC_TITLE
-    : numbers
-      ? NUMBERS_TITLE
-      : reserve
-        ? RESERVE_TITLE
-        : anchors
-          ? ANCHORS_TITLE
-          : null;
+    : isVerification
+      ? PUBLIC_VERIFICATION_TITLE
+      : numbers
+        ? NUMBERS_TITLE
+        : reserve
+          ? RESERVE_TITLE
+          : anchors
+            ? ANCHORS_TITLE
+            : null;
   useEffect(() => {
     if (title !== null) document.title = title;
   }, [title]);
@@ -109,6 +122,27 @@ function Screens({
       <PublicReceiptFrame>
         <p role="alert">{NOT_PUBLIC}</p>
       </PublicReceiptFrame>
+    );
+  }
+  if (isVerification) {
+    // As /r/: exactly one segment is a public id; anything else is the same 404.
+    const encoded = /^\/rv\/([^/]+)$/.exec(path)?.[1];
+    try {
+      if (encoded !== undefined)
+        return (
+          <PublicVerificationPage
+            client={anonymous}
+            publicId={decodeURIComponent(encoded)}
+            check={verificationCheck()}
+          />
+        );
+    } catch {
+      // A malformed escape is not an id.
+    }
+    return (
+      <PublicVerificationFrame>
+        <p role="alert">Not found. This verification does not exist or is not public.</p>
+      </PublicVerificationFrame>
     );
   }
   if (numbers) return <PublicMetricsPage client={anonymous} />;
