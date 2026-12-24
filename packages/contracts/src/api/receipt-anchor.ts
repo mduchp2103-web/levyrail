@@ -80,6 +80,52 @@ export const AnchorChainEntry = z
   });
 export type AnchorChainEntry = z.infer<typeof AnchorChainEntry>;
 
+/**
+ * The day's RFC 3161 timestamp (ADR-035 §3.4), on each `anchors[]` entry and on each public day
+ * (§6.1). Like the rest of `anchors[]` it is outside the receipt's signature: Levyrail's statement
+ * of what its worker checked, never a signed claim. `gen_time`, `tsa` and `token_sha256` are set
+ * exactly when `status` is `stamped`; `pending` covers attempts in progress and ones held for
+ * review, `failed` five attempts without a stored token. Absent while the authority is off.
+ */
+export const AnchorTimestamp = z
+  .object({
+    status: z.enum(["pending", "stamped", "failed"]),
+    /** `TSTInfo.genTime`, in the one spelling of a receipt time (ADR-018 §2). */
+    gen_time: ReceiptTime.nullable(),
+    /**
+     * The signer certificate's subject as an RFC 4514 string, every character outside printable
+     * ASCII already escaped by the worker (`\XX`), at most 256 characters. A page escapes it again.
+     */
+    tsa: z
+      .string()
+      .regex(/^[\x20-\x7e]{1,256}$/)
+      .nullable(),
+    /** SHA-256 of the stored token's DER, to match the `.tst` file of §6.1 or of a pack. */
+    token_sha256: Hex32.nullable(),
+  })
+  .strict()
+  .superRefine((t, ctx) => {
+    const stamped = t.status === "stamped";
+    for (const f of ["gen_time", "tsa", "token_sha256"] as const)
+      if ((t[f] !== null) !== stamped)
+        ctx.addIssue({
+          code: "custom",
+          message: `${f} is set exactly when the day is stamped`,
+          path: [f],
+        });
+  });
+export type AnchorTimestamp = z.infer<typeof AnchorTimestamp>;
+
+/** `YYYY-MM-DD`, the batch's UTC date label. */
+const Period = z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/);
+/** A `YYYY-MM-DD` that names a date that exists. */
+const realDate = (period: string): boolean => {
+  const d = new Date(`${period}T00:00:00.000Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === period;
+};
+const sortedChains = (chains: readonly { chain: string }[]): boolean =>
+  chains.every((c, i) => i === 0 || (chains[i - 1]?.chain ?? "") < c.chain);
+
 /** The length of an RFC 9162 inclusion path in a tree whose size is a power of two. */
 const pathLength = (treeSize: number): number => Math.log2(treeSize);
 
@@ -94,7 +140,7 @@ export const ReceiptAnchor = z
     schema: z.literal("levyrail.receipt_anchor.v1"),
     receipt_version: z.number().int().min(1),
     kid: ReceiptKid,
-    period: z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/),
+    period: Period,
     tree_size: z.number().int().min(MIN_ANCHOR_TREE_SIZE).max(MAX_ANCHOR_TREE_SIZE),
     leaf_index: z
       .number()
@@ -107,6 +153,8 @@ export const ReceiptAnchor = z
     root: Hex32,
     /** Sorted by `chain`, byte by byte; one entry per chain. */
     chains: z.array(AnchorChainEntry).min(1).max(ANCHOR_CHAINS.length),
+    /** The day's timestamp (ADR-035 §3.4); absent while the authority is off. */
+    timestamp: AnchorTimestamp.optional(),
   })
   .strict()
   .superRefine((a, ctx) => {
@@ -118,14 +166,10 @@ export const ReceiptAnchor = z
     else if (a.path.length !== pathLength(a.tree_size))
       fail("path", "the path has the RFC 9162 length for this tree size");
     if (a.leaf_index >= a.tree_size) fail("leaf_index", "leaf_index is below tree_size");
-    if (!a.chains.every((c, i) => i === 0 || (a.chains[i - 1]?.chain ?? "") < c.chain))
-      fail("chains", "chains are sorted by chain, one entry each");
+    if (!sortedChains(a.chains)) fail("chains", "chains are sorted by chain, one entry each");
     if (!oneKind(a.chains.map((c) => c.chain)))
       fail("chains", "test networks only or mainnets only, never both");
-    // `YYYY-MM-DD` of a date that exists
-    const d = new Date(`${a.period}T00:00:00.000Z`);
-    if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== a.period)
-      fail("period", "a date that exists");
+    if (!realDate(a.period)) fail("period", "a date that exists");
   });
 export type ReceiptAnchor = z.infer<typeof ReceiptAnchor>;
 
@@ -292,3 +336,57 @@ export function parseAnchorAddressList(
   const list = AnchorAddressesResponse.shape.addresses.safeParse(entries);
   return list.success ? { ok: true, addresses: list.data } : bad("list_invalid");
 }
+
+/**
+ * One day of `GET /public/anchors` and `GET /public/anchors/{period}` (ADR-035 §6.1): what is
+ * already public on chain or in a receipt, and nothing else (no leaf, salt, path or tenant data).
+ */
+export const PublicAnchorPeriod = z
+  .object({
+    period: Period,
+    tree_size: z.number().int().min(MIN_ANCHOR_TREE_SIZE).max(MAX_ANCHOR_TREE_SIZE),
+    root: Hex32,
+    /** Sorted by `chain`, byte by byte; one entry per chain (ADR-023 §4.1). */
+    chains: z.array(AnchorChainEntry).min(1).max(ANCHOR_CHAINS.length),
+    /** Absent while the authority is off (ADR-035 §6.2: "No timestamp for this day"). */
+    timestamp: AnchorTimestamp.optional(),
+  })
+  .strict()
+  .superRefine((a, ctx) => {
+    const fail = (path: string, message: string) => {
+      ctx.addIssue({ code: "custom", message, path: [path] });
+    };
+    if ((a.tree_size & (a.tree_size - 1)) !== 0)
+      fail("tree_size", "tree_size is a power of two (ADR-023 §2.2)");
+    if (!sortedChains(a.chains)) fail("chains", "chains are sorted by chain, one entry each");
+    if (!oneKind(a.chains.map((c) => c.chain)))
+      fail("chains", "test networks only or mainnets only, never both");
+    if (!realDate(a.period)) fail("period", "a date that exists");
+  });
+export type PublicAnchorPeriod = z.infer<typeof PublicAnchorPeriod>;
+
+/** `GET /public/anchors` (ADR-035 §6.1): days newest first, each once, at most `limit`. */
+export const PublicAnchorsResponse = z
+  .object({
+    periods: z
+      .array(PublicAnchorPeriod)
+      .max(100)
+      .refine((s) => s.every((p, i) => i === 0 || (s[i - 1]?.period ?? "") > p.period), {
+        message: "newest first, each day once",
+      }),
+  })
+  .strict();
+export type PublicAnchorsResponse = z.infer<typeof PublicAnchorsResponse>;
+
+/** The query of `GET /public/anchors`: days strictly before `before` (UTC date), newest first. */
+export const PublicAnchorsQuery = z
+  .object({
+    before: Period.refine(realDate, { message: "a date that exists" }).optional(),
+    /** 1 to 100; 25 when absent, as every list (spec §1.9). */
+    limit: z
+      .string()
+      .regex(/^([1-9][0-9]?|100)$/)
+      .optional(),
+  })
+  .strict();
+export type PublicAnchorsQuery = z.infer<typeof PublicAnchorsQuery>;

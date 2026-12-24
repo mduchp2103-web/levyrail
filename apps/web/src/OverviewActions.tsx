@@ -86,7 +86,7 @@ export function OverviewActions({
       },
     },
     waiting
-      ? { key: "when", header: "Expires", cell: (a) => <Time at={a.expires_at} /> }
+      ? { key: "when", header: "Offer ends", cell: (a) => <Time at={a.expires_at} /> }
       : {
           key: "when",
           header: "Closed",

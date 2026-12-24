@@ -19,7 +19,7 @@ export { ACTIVITY_PATH } from "./activity-path.js";
 const PAGE = 25;
 
 /**
- * The four views of spec v1, each one query the list route takes (api-spec §4.8). "Failed" is a
+ * The views of spec v1, plus Needs review (second first-user walk), each one query the list route takes (api-spec §4.8). "Failed" is a
  * run that failed (execution FAILED); a failed verification shows in All with its own pill, since
  * the route takes one value per filter.
  */
@@ -28,6 +28,10 @@ const VIEWS: readonly (Tab & {
   empty: string;
   /** Names the view in the empty message of a type filter ("No waiting http.request actions."). */
   word?: string;
+  /** The empty message of a type filter where a word in front does not read ("…that need review"). */
+  ofType?: (type: string) => string;
+  /** The table's name where "<label> actions" does not read; otherwise "<label> actions". */
+  caption?: string;
 })[] = [
   { id: "all", label: "All", query: {}, empty: "No actions yet." },
   {
@@ -36,6 +40,15 @@ const VIEWS: readonly (Tab & {
     label: "Waiting",
     query: { authorization_status: "PENDING" },
     empty: "Nothing is waiting for a decision.",
+  },
+  {
+    // An outcome nobody knows needs a person (hard rule 5): never resent, settled from the action.
+    id: "review",
+    label: "Needs review",
+    caption: "Actions that need review",
+    query: { execution_status: "UNKNOWN" },
+    empty: "No action needs review.",
+    ofType: (type) => `No ${type} actions that need review.`,
   },
   {
     id: "verified",
@@ -103,6 +116,16 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   const [typeDraft, setTypeDraft] = useState(start.type);
   const [rows, setRows] = useState<Rows>("loading");
   const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
+  // The types seen in reads made without a type filter (any tab), offered by the filter: they stay
+  // while a filter is on, so a wrong guess still shows the choices (C12 S1 on #2055). Kept per
+  // api, so another workspace's types are never offered.
+  const [seen, setSeen] = useState<{ api: unknown; types: readonly string[] }>({ api, types: [] });
+  const remember = (list: readonly ActionStatus[]) => {
+    setSeen((s) => ({
+      api,
+      types: [...new Set([...(s.api === api ? s.types : []), ...list.map((a) => a.type)])],
+    }));
+  };
   const current = VIEWS.find((v) => v.id === view) ?? VIEWS[0];
   const query = current?.query;
 
@@ -116,7 +139,9 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
     setMore("idle");
     api.listActions({ ...query, ...(type === "" ? {} : { type }), limit: PAGE }).then(
       (page) => {
-        if (g === generation.current) setRows({ list: page.data, next: page.next_cursor });
+        if (g !== generation.current) return;
+        setRows({ list: page.data, next: page.next_cursor });
+        if (type === "") remember(page.data);
       },
       (err: unknown) => {
         if (g === generation.current) setRows(noAccessState(err));
@@ -140,6 +165,7 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           setRows((r) =>
             typeof r === "string" ? r : { list: [...r.list, ...page.data], next: page.next_cursor },
           );
+          if (type === "") remember(page.data);
           setMore("idle");
         },
         (err: unknown) => {
@@ -159,6 +185,15 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
     e.preventDefault();
     setType(typeDraft.trim());
   };
+
+  // The types of the actions on the page, offered by the filter (fourth first-user walk): only
+  // what this workspace's list returned, never a fixed example it may not have.
+  const types = [
+    ...new Set([
+      ...(seen.api === api ? seen.types : []),
+      ...(typeof rows === "string" ? [] : rows.list.map((a) => a.type)),
+    ]),
+  ].sort();
 
   const columns: readonly Column<ActionStatus>[] = [
     {
@@ -197,10 +232,16 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             onChange={(e) => {
               setTypeDraft(e.target.value);
             }}
-            placeholder="wordpress.update_post"
+            list="activity-types"
+            placeholder={types[0]}
             spellCheck={false}
             autoComplete="off"
           />
+          <datalist id="activity-types">
+            {types.map((t) => (
+              <option key={t} value={t} />
+            ))}
+          </datalist>
         </label>
         <Button type="submit" variant="secondary">
           Filter
@@ -226,7 +267,7 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             <LoadFailed onRetry={read}>Could not load the actions.</LoadFailed>
           ) : (
             <Table
-              caption={`${current?.label ?? "All"} actions`}
+              caption={current?.caption ?? `${current?.label ?? "All"} actions`}
               captionHidden
               stack
               columns={columns}
@@ -238,9 +279,11 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
                   message={
                     type === ""
                       ? (current?.empty ?? "")
-                      : current?.word === undefined
-                        ? `No ${type} actions here.`
-                        : `No ${current.word} ${type} actions.`
+                      : current?.ofType !== undefined
+                        ? current.ofType(type)
+                        : current?.word === undefined
+                          ? `No ${type} actions here.`
+                          : `No ${current.word} ${type} actions.`
                   }
                 />
               }

@@ -1379,6 +1379,16 @@ pre code {
   }
 }
 
+/* The footer's first column on a phone: slogan and address close under the logo. */
+@media (max-width: 640px) {
+  footer .about p {
+    margin: 8px 0 0;
+  }
+  footer .about p + p {
+    margin-top: 0;
+  }
+}
+
 /* "Verify only" (#connect): four ways in, n8n first and widest. */
 .connect-grid {
   list-style: none;
@@ -1538,6 +1548,73 @@ pre code {
   }
 }
 
+/* The home page's opening logo (splash.js makes it; the dashboard's drawing, its timing halved so all
+   of it, fade included, fits 0.8 s). A fixed layer over a page already drawn, so nothing under it
+   moves; opacity and stroke only. With reduced motion splash.js never makes it; if it does exist,
+   it is hidden. */
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none; /* the first tap reaches the page; window's pointerdown ends the splash */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+}
+.splash.splash-out {
+  opacity: 0;
+  transition: opacity 0.15s linear;
+}
+.splash .splash-rails path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: splash-rail 0.4s ease-out 0.05s forwards;
+}
+.splash .splash-rails path:nth-child(2) {
+  animation-delay: 0.125s;
+}
+.splash .splash-sleepers path {
+  opacity: 0;
+  animation: splash-sleeper 0.1s ease-out forwards;
+}
+.splash .splash-sleepers path:nth-child(1) {
+  animation-delay: 0.3s;
+}
+.splash .splash-sleepers path:nth-child(2) {
+  animation-delay: 0.35s;
+}
+.splash .splash-sleepers path:nth-child(3) {
+  animation-delay: 0.4s;
+}
+.splash .splash-sleepers path:nth-child(4) {
+  animation-delay: 0.45s;
+}
+.splash .splash-sleepers path:nth-child(5) {
+  animation-delay: 0.5s;
+}
+.splash .splash-sleepers path:nth-child(6) {
+  animation-delay: 0.55s;
+}
+.splash .splash-sleepers path:nth-child(7) {
+  animation-delay: 0.6s;
+}
+@keyframes splash-rail {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes splash-sleeper {
+  to {
+    opacity: 0.7;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash {
+    display: none;
+  }
+}
+
 /* Hero: the section links under the buttons, and the anchoring line. */
 .hero-links {
   list-style: none;
@@ -1564,6 +1641,83 @@ pre code {
   color: var(--muted);
 }
 
+/* Phone menu: /menu.js shows the button and opens the five section links as a panel under the
+   header. Without the script the button stays hidden and the footer carries every link. */
+.menu-btn {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  min-inline-size: 44px; /* a 44px target even when only the icon shows */
+  justify-content: center;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font: 600 14px/1 var(--sans);
+  cursor: pointer;
+}
+.menu-icon,
+.menu-icon::before,
+.menu-icon::after {
+  display: block;
+  width: 16px;
+  height: 2px;
+  background: currentColor;
+  border-radius: 1px;
+}
+.menu-icon {
+  position: relative;
+}
+.menu-icon::before,
+.menu-icon::after {
+  content: "";
+  position: absolute;
+  left: 0;
+}
+.menu-icon::before {
+  top: -5px;
+}
+.menu-icon::after {
+  top: 5px;
+}
+.menu-btn[aria-expanded="true"] .menu-icon {
+  background: transparent;
+}
+.menu-btn[aria-expanded="true"] .menu-icon::before {
+  top: 0;
+  transform: rotate(45deg);
+}
+.menu-btn[aria-expanded="true"] .menu-icon::after {
+  top: 0;
+  transform: rotate(-45deg);
+}
+@media (max-width: 1000px) {
+  .menu-btn:not([hidden]) {
+    display: inline-flex;
+  }
+  .top.menu-open .nav {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    margin: 0;
+    padding: 8px 24px 20px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 24px 48px -28px rgba(17, 17, 17, 0.35); /* a sheet over the page */
+    font-size: 18px;
+  }
+  .top.menu-open .nav a {
+    display: block;
+    padding: 12px 0;
+    color: var(--ink);
+  }
+}
 @media (max-width: 640px) {
   .hero {
     padding: 28px 0 56px;
@@ -1578,8 +1732,275 @@ pre code {
     font-size: 20px;
   }
 }
-/* Below 360px the logo and its name and the call to action share 320px: the gaps and the
-   button shrink so nothing overlaps. */
+/* The proof layer under the flow figure (#how): joined to the Receipt box by a short line, four
+   cards in the figure's style. Each card's "At launch" label is its one switch point. */
+.proof {
+  position: relative;
+  margin: 0 0 40px;
+  padding-top: 8px;
+}
+/* On a wide screen a line runs from the Receipt box down to the fourth proof card, beside the
+   caption and the heading (both end well left of it). The caption and heading heights are fixed so
+   the line meets the card. */
+@media (min-width: 901px) {
+  .flow-demo:has(+ .proof) figcaption {
+    line-height: 20px;
+  }
+  .proof h3 {
+    line-height: 28px;
+  }
+  .flow-demo:has(+ .proof) .fn4::after {
+    content: "";
+    position: absolute;
+    left: calc(50% - 1px);
+    top: 100%;
+    width: 2px;
+    /* caption 12 + 20, figure margin 28, proof padding 8, heading 28 + 16, borders 1 + 1 */
+    height: 114px;
+    background: var(--dark-accent);
+  }
+}
+.proof h3 {
+  margin: 0 0 16px;
+  font-size: 20px;
+  color: var(--dark-ink);
+}
+.proof-track {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.proof-node + .proof-node::before {
+  content: none;
+}
+.proof-when {
+  display: block;
+  margin-bottom: 8px;
+}
+.proof-when .tag {
+  margin-bottom: 0;
+  color: var(--dark-muted);
+}
+.proof-small {
+  display: block;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--dark-muted);
+}
+@media (max-width: 900px) {
+  .proof-track {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Home page pass 2: show instead of tell. */
+/* #connect: n8n (wide) draws its flow; MCP, SDK and API are tabs. The tabs are radio buttons and
+   labels, so they work without a script and with the keyboard (arrow keys move between them). */
+.connect-grid:has(.ctabs) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+}
+.n8n-flow {
+  margin: 18px 0 0;
+}
+.nf-track {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 22px;
+}
+.nf-node {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.nf-lr {
+  border-color: var(--accent);
+}
+.nf-end {
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.nf-node + .nf-node::before {
+  content: "";
+  position: absolute;
+  left: -22px;
+  top: 50%;
+  width: 22px;
+  height: 2px;
+  background: var(--accent);
+}
+.nf-k {
+  font-weight: 600;
+  font-size: 15px;
+}
+.nf-v {
+  font-size: 13px;
+  color: var(--muted);
+}
+.n8n-flow figcaption {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ctabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ctabs h3 {
+  flex: 1 0 100%;
+  margin-bottom: 6px;
+}
+.ctab-in {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.ctab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font: 600 14px/1 var(--mono);
+  cursor: pointer;
+}
+.ctab-in:checked + .ctab {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+.ctab-in:focus-visible + .ctab {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ctab-panels {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.ctab-panel {
+  display: none;
+}
+.ctab-panel > p {
+  margin: 10px 0 0;
+}
+#ctab-mcp:checked ~ .ctab-panels .ctab-p-mcp,
+#ctab-sdk:checked ~ .ctab-panels .ctab-p-sdk,
+#ctab-api:checked ~ .ctab-panels .ctab-p-api {
+  display: block;
+}
+.ctab-panel .code {
+  margin-top: 12px;
+}
+.ctab-panel pre {
+  font-size: 12.5px;
+}
+.connect-start {
+  margin-top: 48px;
+  padding-top: 40px;
+  border-top: 1px solid var(--line);
+}
+.connect-start h3 {
+  font-size: clamp(22px, 2.6vw, 28px);
+}
+/* #how: the five steps live in the flow figure, one card each, with the sample under the fact. */
+.flow-track:has(> :nth-child(5)) {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.flow-s {
+  display: block;
+  color: var(--dark-ink);
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+.flow-track:has(> :nth-child(5)) .flow-v {
+  color: var(--dark-muted);
+  font-size: 14px;
+}
+/* The guardrails end with what a receipt says: verified only when it was. */
+.honest {
+  margin-top: 56px;
+  align-items: start;
+}
+/* The FAQ ends with the call to action. */
+.cta-end {
+  margin-top: 64px;
+  text-align: center;
+}
+.cta-end .actions {
+  justify-content: center;
+}
+@media (max-width: 1000px) {
+  .connect-grid:has(.ctabs) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 900px) {
+  .flow-track:has(> :nth-child(5)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The n8n flow stays on one line while its three steps fit (about 410px); in a narrower card, on a
+   phone or beside the tabs, it runs top to bottom, so VERIFIED never wraps alone under a loose line. */
+.n8n-flow {
+  container-type: inline-size;
+}
+.nf-track {
+  flex-wrap: nowrap;
+}
+@container (max-width: 419px) {
+  .nf-track {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .nf-node + .nf-node::before {
+    left: 24px;
+    top: -14px;
+    width: 2px;
+    height: 14px;
+  }
+}
+
+/* The MCP, SDK and API snippets wrap inside their card instead of scrolling: no line is cut at
+   the right edge and no scroll bar shows. */
+.ctab-panel .code {
+  overflow-x: visible;
+}
+.ctab-panel .code pre {
+  width: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 440px) {
+  .menu-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* Below 360px the logo and its name, the call to action and the menu button share 320px: the
+   gaps and the button shrink so nothing overlaps. */
 @media (max-width: 359px) {
   .top .wrap {
     gap: 8px;
@@ -1594,5 +2015,8 @@ pre code {
   .top-end .btn {
     padding: 0 10px;
     font-size: 13px;
+  }
+  .menu-btn {
+    padding: 0 10px;
   }
 }
