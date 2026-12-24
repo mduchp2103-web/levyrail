@@ -34,7 +34,7 @@ const clean = (s: string) =>
 
 describe("integrations data", () => {
   it("every label is one of the five, and every Live has evidence of a real run", () => {
-    expect(data.labels).toEqual(["Live", "Beta", "Guide", "Coming soon", "Later"]);
+    expect(data.labels).toEqual(["Live", "Beta", "At launch", "Guide", "Coming soon", "Later"]);
     for (const i of items) {
       expect(data.labels, i.name).toContain(i.label);
       if (i.label === "Live") expect(i.evidence?.trim() ?? "", i.name).not.toBe("");
@@ -43,8 +43,8 @@ describe("integrations data", () => {
 
   it("anchoring stays Coming soon until it has evidence; Solana is Later", () => {
     const by = (n: string) => items.find((i) => i.name === n);
-    for (const n of ["Base", "eIDAS qualified timestamp"])
-      if (by(n)?.evidence == null) expect(by(n)?.label, n).toBe("Coming soon");
+    for (const n of ["Base", "EU time stamp (eIDAS)"])
+      if (by(n)?.evidence == null) expect(by(n)?.label, n).toMatch(/^(At launch|Coming soon)$/);
     expect(by("Solana")?.label).toBe("Later");
   });
 
@@ -56,7 +56,7 @@ describe("integrations data", () => {
       expect(i.logo.retrieved, i.name).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(i.logo.file, i.name).not.toMatch(/eu|trust|flag/i);
     }
-    expect(items.find((i) => i.name.startsWith("eIDAS"))?.logo).toBeNull();
+    expect(items.find((i) => i.name.startsWith("EU time stamp"))?.logo).toBeNull();
   });
 
   it("the home page shows one row: the names in home, in order, each in the file, without labels", () => {

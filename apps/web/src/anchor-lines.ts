@@ -20,13 +20,15 @@ export const CHAIN_NAMES: Readonly<Record<string, string>> = {
 };
 
 const STATUSES = ["anchored", "pending", "unknown"] as const;
-type Status = (typeof STATUSES)[number];
+export type Status = (typeof STATUSES)[number];
 
-interface ChainEntry {
+export interface ChainEntry {
   readonly chain: string;
   readonly status: Status;
   /** Set exactly when `anchored`. */
   readonly blockTime: string | null;
+  /** The transaction, set exactly when `anchored`. */
+  readonly tx: string | null;
 }
 
 export type AnchorLines =
@@ -45,7 +47,7 @@ const BLOCK = /^(0|[1-9][0-9]{0,19})$/;
 // ADR-018 §2: RFC 3339 in UTC with milliseconds.
 const INSTANT = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
-function readChain(x: unknown): ChainEntry | null {
+export function readChain(x: unknown): ChainEntry | null {
   if (!isObject(x)) return null;
   const { chain, status, tx, block, block_time: blockTime } = x;
   if (typeof chain !== "string" || !Object.hasOwn(CHAIN_NAMES, chain)) return null;
@@ -65,6 +67,7 @@ function readChain(x: unknown): ChainEntry | null {
     chain,
     status: status as Status,
     blockTime: anchored ? (blockTime as string) : null,
+    tx: anchored ? (tx as string) : null,
   };
 }
 
@@ -107,7 +110,7 @@ function better(a: ChainEntry, b: ChainEntry): ChainEntry {
   return a;
 }
 
-function line(e: ChainEntry): string {
+export function line(e: ChainEntry): string {
   const name = CHAIN_NAMES[e.chain] ?? e.chain;
   if (e.status === "anchored") {
     const date = INSTANT.exec(e.blockTime ?? "")?.[1] ?? "";
