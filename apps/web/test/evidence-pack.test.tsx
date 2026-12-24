@@ -4,6 +4,7 @@ import { createApiClient } from "../src/api.js";
 import { EvidencePackButton } from "../src/EvidencePackButton.js";
 import {
   createPackApi,
+  packWords,
   fetchPack,
   packDownloadOn,
   packFilename,
@@ -154,7 +155,7 @@ describe("EvidencePackButton", () => {
   it.each<[PackAnswer, string]>([
     [
       { kind: "too_large" },
-      "This evidence pack is over 25 MiB, so it is not built. Nothing was downloaded.",
+      "This evidence pack is over 25 MiB, too large to build. Nothing was downloaded.",
     ],
     [{ kind: "missing" }, "There is no evidence pack for this receipt. Nothing was downloaded."],
     [
@@ -176,6 +177,66 @@ describe("EvidencePackButton", () => {
       expect(screen.getByRole("status").textContent).toBe(line);
     });
     expect(saved).toEqual([]);
+  });
+});
+
+describe("review fixes (C9 8049820171, C12 8049865531, C7 8049936009)", () => {
+  const verification = { kind: "verification", id: ORGS[0].verification } as const;
+  const pub = { kind: "public", publicId: ORGS[1].publicId } as const;
+
+  it("C9: the role refusal, other refusals, and the public 404 as the page's own line", () => {
+    expect(packWords({ kind: "refused", code: "insufficient_role" }, verification)).toBe(
+      "Your role cannot download this pack. Nothing was downloaded.",
+    );
+    expect(packWords({ kind: "refused", code: "x_y" }, verification)).toBe(
+      "The evidence pack was refused (x_y). Nothing was downloaded.",
+    );
+    expect(packWords({ kind: "missing" }, pub)).toBe(
+      "Not found. This receipt does not exist or is not public. Nothing was downloaded.",
+    );
+    expect(packWords({ kind: "missing" }, verification)).toBe(
+      "There is no evidence pack for this receipt. Nothing was downloaded.",
+    );
+  });
+
+  it("C7: a save the browser blocks reads as failed, and the line is a failure", async () => {
+    render(
+      <EvidencePackButton
+        pack={{
+          downloadPack: () =>
+            Promise.resolve({ kind: "file", blob: new Blob(["x"]), filename: "a.zip" }),
+        }}
+        target={verification}
+        save={() => {
+          throw new Error("blocked");
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Download evidence pack/ }));
+    await waitFor(() => {
+      expect(screen.getByRole("status").textContent).toBe(
+        "The evidence pack could not be downloaded. Nothing was downloaded.",
+      );
+    });
+    expect(screen.getByRole("status").hasAttribute("data-failed")).toBe(true);
+  });
+
+  it("C12: the icon, and only failures in the danger tone", async () => {
+    render(
+      <EvidencePackButton
+        pack={{
+          downloadPack: () =>
+            Promise.resolve({ kind: "file", blob: new Blob(["x"]), filename: "a.zip" }),
+        }}
+        target={verification}
+        save={() => undefined}
+      />,
+    );
+    const button = screen.getByRole("button", { name: /Download evidence pack/ });
+    expect(button.querySelector("svg")).not.toBeNull();
+    fireEvent.click(button);
+    await screen.findByText("Evidence pack downloaded.");
+    expect(screen.getByRole("status").hasAttribute("data-failed")).toBe(false);
   });
 });
 
@@ -213,17 +274,21 @@ describe("where the button is", () => {
   });
   const pack: PackApi = { downloadPack: () => new Promise(() => undefined) };
 
-  it.each(ORGS)("/v/$verification with a verdict and the pack: the button", async (o) => {
-    render(
-      <VerificationPage
-        api={verification(o.verification, "VERIFIED")}
-        id={o.verification}
-        pack={pack}
-        signWaits={[]}
-      />,
-    );
-    await screen.findByRole("button", { name: /Download evidence pack/ });
-  });
+  it.each(ORGS)(
+    "/v/$verification with a verdict and the pack: the button, in the top actions row",
+    async (o) => {
+      render(
+        <VerificationPage
+          api={verification(o.verification, "VERIFIED")}
+          id={o.verification}
+          pack={pack}
+          signWaits={[]}
+        />,
+      );
+      const button = await screen.findByRole("button", { name: /Download evidence pack/ });
+      expect(button.closest(".lr-page-header-actions")).not.toBeNull();
+    },
+  );
 
   it("/v/<id> without the pack (flag off): no button", async () => {
     const id = ORGS[0].verification;

@@ -186,6 +186,13 @@ export function VerificationPage({
             ? [state.value.type, state.value.object_id].filter((x) => x !== null).join(" · ")
             : undefined
         }
+        actions={
+          // The receipt's own export, in the top actions row on every receipt page (C12 S2),
+          // offered once there is a verdict to prove.
+          pack !== undefined && state.kind === "ready" && state.value.verdict !== null ? (
+            <EvidencePackButton pack={pack} target={{ kind: "verification", id }} />
+          ) : undefined
+        }
       />
       {state.kind === "loading" && <Loading>Loading the verification…</Loading>}
       {state.kind === "not-found" && (
@@ -196,10 +203,6 @@ export function VerificationPage({
       )}
       {state.kind === "ready" && (
         <Shown v={state.value} now={now} onAgain={again} signing={wait !== undefined} />
-      )}
-      {/* A pack holds the record's proofs: offered once there is a verdict to prove. */}
-      {pack !== undefined && state.kind === "ready" && state.value.verdict !== null && (
-        <EvidencePackButton pack={pack} target={{ kind: "verification", id }} />
       )}
     </>
   );

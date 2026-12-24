@@ -269,10 +269,12 @@ export function PublicReceiptPage({
         Anyone can check this receipt&apos;s signature with Levyrail&apos;s{" "}
         <a href={PUBLIC_KEYS_URL}>public keys</a>. <a href={STANDARD_URL}>How to check it</a>
       </p>
-      <VerifiedBadge publicId={publicId} checks={passed} copy={copy} />
+      {/* Under the lines that say what this is (the lead stays right after the title). */}
       {pack !== undefined && (
         <EvidencePackButton pack={pack} target={{ kind: "public", publicId }} />
       )}
+      <VerifiedBadge publicId={publicId} checks={passed} copy={copy} />
+
       <dl>
         <dt>Action</dt>
         <dd>{receipt.action_id}</dd>

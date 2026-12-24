@@ -87,22 +87,31 @@ export const createPackApi = (client: ApiClient): PackApi => ({
 
 const NOTHING = "Nothing was downloaded.";
 
-/** The line for an outcome other than a file. Placeholders until C9 gives the words. */
-export function packWords(a: Exclude<PackAnswer, { kind: "file" }>): string {
+/** The public receipt page's own not-found line: a missing public pack says no more than it. */
+export const PUBLIC_NOT_FOUND = "Not found. This receipt does not exist or is not public.";
+
+/**
+ * The line for an outcome other than a file (C9, levyrail-ops #4 8049820171). On the public page a
+ * `404` reads as the page's own not-found line, so it does not say whether a pack ever existed.
+ */
+export function packWords(a: Exclude<PackAnswer, { kind: "file" }>, target?: PackTarget): string {
   switch (a.kind) {
     case "too_large":
-      return `This evidence pack is over 25 MiB, so it is not built. ${NOTHING}`;
+      return `This evidence pack is over 25 MiB, too large to build. ${NOTHING}`;
     case "rate_limited":
       return a.retryAfterSeconds === null
         ? `Too many downloads for now. Try again later. ${NOTHING}`
         : `Too many downloads for now. Try again in ${String(Math.max(1, Math.ceil(a.retryAfterSeconds / 60)))} min. ${NOTHING}`;
     case "missing":
-      return `There is no evidence pack for this receipt. ${NOTHING}`;
+      return target?.kind === "public"
+        ? `${PUBLIC_NOT_FOUND} ${NOTHING}`
+        : `There is no evidence pack for this receipt. ${NOTHING}`;
     case "refused":
       if (a.code === "csrf_failed")
         return `This page is out of date. Reload it, then try again. ${NOTHING}`;
       if (a.code === "session_required") return `Sign in again to download it. ${NOTHING}`;
-      return `Refused (${a.code}). ${NOTHING}`;
+      if (a.code === "insufficient_role") return `Your role cannot download this pack. ${NOTHING}`;
+      return `The evidence pack was refused (${a.code}). ${NOTHING}`;
     case "failed":
       return `The evidence pack could not be downloaded. ${NOTHING}`;
   }

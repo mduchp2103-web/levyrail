@@ -2,6 +2,7 @@ import { useState } from "react";
 import { packWords, type PackApi, type PackTarget } from "./evidence-pack.js";
 import { saveFile } from "./report-export.js";
 import { Button } from "./ui/Button.js";
+import { Icon } from "./ui/Icon.js";
 import "./evidence-pack.css";
 
 /**
@@ -20,26 +21,34 @@ export function EvidencePackButton({
   save?: (blob: Blob, filename: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [line, setLine] = useState("");
+  const [line, setLine] = useState<{ text: string; failed: boolean }>({ text: "", failed: false });
   const press = () => {
     if (busy) return;
     setBusy(true);
-    setLine("Preparing the evidence pack…");
+    setLine({ text: "Preparing the evidence pack…", failed: false });
     void pack.downloadPack(target).then((a) => {
       setBusy(false);
-      if (a.kind === "file") {
+      if (a.kind !== "file") {
+        setLine({ text: packWords(a, target), failed: true });
+        return;
+      }
+      try {
         save(a.blob, a.filename);
-        setLine("Evidence pack downloaded.");
-      } else setLine(packWords(a));
+        setLine({ text: "Evidence pack downloaded.", failed: false });
+      } catch {
+        // A browser that blocks the save (C7 nit): nothing was downloaded, and the line says so.
+        setLine({ text: packWords({ kind: "failed" }, target), failed: true });
+      }
     });
   };
   return (
     <div className="evidence-pack">
-      <Button loading={busy} onClick={press}>
+      <Button loading={busy} onClick={press} icon={<Icon name="download" />}>
         Download evidence pack
       </Button>
-      <p role="status" className="evidence-pack-status">
-        {line}
+      {/* A failure in the danger colour, so it does not read like a hint (C12 nit). */}
+      <p role="status" className="evidence-pack-status" data-failed={line.failed || undefined}>
+        {line.text}
       </p>
     </div>
   );
