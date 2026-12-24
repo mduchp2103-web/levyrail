@@ -10,12 +10,15 @@ expected to work through the same protocol, but have not been tested here.
 
 ## Configuration
 
-Environment variables only, both required:
+Environment variables only. Two are required:
 
 - `LEVYRAIL_API_URL`: an https address (or http to `localhost` / `127.0.0.1` / `[::1]`), with no
   user name, query or fragment.
 - `LEVYRAIL_API_KEY`: an **agent** key, of the documented shape (`lr_test_…` or `lr_live_…`). It
   decides the tenant; no tool takes an org, client, agent or key.
+- `LEVYRAIL_MCP_VERIFY` (optional): `auto` (the default) offers `verify` and `get_verification`
+  only when the API's usage answer says it serves them; `on` offers them without asking; `off`
+  never does. Any other value stops the start. See docs/integrations/mcp-server.md.
 
 One tool call takes at most 35 s (two attempts of 15 s, one wait of at most 5 s), under the 60 s an
 MCP client waits by default, so an unknown outcome always reaches the agent with its key. These
