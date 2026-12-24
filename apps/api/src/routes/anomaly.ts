@@ -19,6 +19,8 @@ import {
 } from "@levyrail/db";
 import type { Context, Hono } from "hono";
 import { type Env, requireScope, requireScopeFor } from "../auth.js";
+import { credentialRole } from "../auth/credential-role.js";
+import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { notFound, parseBody } from "./actions.js";
@@ -118,6 +120,9 @@ export function registerAnomalyRoutes(app: Hono<Env>, deps: ApiDeps): void {
       const key = c.get("auth");
       const userId = key.userId;
       if (userId === undefined) throw new Error("unreachable: a person was required above");
+      // ADR-017 §2.2: needs `admin`, read before the body (spec §6.3b).
+      const roleRefused = requireRole(c, await credentialRole(deps, key), "admin");
+      if (roleRefused !== null) return roleRefused;
       const body = await parseBody(c, SetAnomalySettingsRequest);
       if (body instanceof Response) return body;
       const values = {
