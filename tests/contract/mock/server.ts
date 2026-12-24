@@ -69,6 +69,11 @@ export interface MockOptions {
   readonly dailyActions?: number;
   /** Verifications the org may create per UTC day (spec §6.5, ADR-032 §3.8). Default 20. */
   readonly dailyVerifications?: number;
+  /**
+   * `api_keys.limit` of `GET /v1/usage` (`LEVYRAIL_FREE_MAX_KEYS`, ADR-032 §3.8): 1 to 1000, default
+   * 10. `api_keys.live` is the keys that have called this mock so far, so it grows during a test.
+   */
+  readonly maxLiveKeys?: number;
   readonly now?: () => Date;
 }
 /** A Stripe refund the mock holds: the minor unit as text, Unix seconds, as Stripe writes them. */
@@ -282,6 +287,13 @@ export class MockLevyrail {
   private readonly budget: { readonly currency: string; readonly limitMicros: bigint };
   private readonly dailyActions: number;
   private readonly dailyVerifications: number;
+  private readonly maxLiveKeys: number;
+  /**
+   * The keys that have called this mock so far, each once: a well-formed key is a live key of the
+   * one org (the route counts the org's unrevoked, unexpired rows). A first call sees 1, and the
+   * count grows as other keys call: never a stable org count. Never echoed.
+   */
+  private readonly seenKeys = new Set<string>();
   private readonly now: () => Date;
   private spent = 0n;
   private blocked = false;
@@ -291,6 +303,10 @@ export class MockLevyrail {
     this.budget = options.budget ?? { currency: "USD", limitMicros: 10_000_000n };
     this.dailyActions = options.dailyActions ?? 100;
     this.dailyVerifications = options.dailyVerifications ?? 20;
+    this.maxLiveKeys = options.maxLiveKeys ?? 10;
+    // as the route at start-up: a limit the contract refuses fails here, not inside a handler
+    if (!Number.isInteger(this.maxLiveKeys) || this.maxLiveKeys < 1 || this.maxLiveKeys > 1000)
+      throw new RangeError("maxLiveKeys must be an integer from 1 to 1000");
     this.now = options.now ?? (() => new Date());
   }
 
@@ -395,6 +411,7 @@ export class MockLevyrail {
       const kind = KEY.exec(key)?.[1] as Kind | undefined;
       if (kind === undefined)
         throw new Refusal("unauthorized", {}, { "WWW-Authenticate": "Bearer" });
+      this.seenKeys.add(key);
       if (badJson) throw invalid([{ path: [], message: "the body is not JSON" }]);
       const idem = req.headers["idempotency-key"];
       const [status, answer] = this.route(method, url, key, kind, idem, body);
@@ -532,7 +549,7 @@ export class MockLevyrail {
       ],
       "GET /v1/verifications/{id}": [["actions:read"], () => ok(this.verifyGet(url, key, kind))],
       "GET /v1/budget": [["actions:read"], () => ok(this.getBudget(url))],
-      "GET /v1/usage": [["actions:read"], () => ok(this.usage())],
+      "GET /v1/usage": [["actions:read"], () => ok(this.usage(kind))],
       "GET /v1/kill-switch": [
         ["actions:read"],
         () => ok(api.KillSwitchStatus.parse({ org: OFF_SINCE, api_keys: [], global: OFF })),
@@ -1268,7 +1285,11 @@ export class MockLevyrail {
     return this.verificationRead(id);
   }
 
-  private usage(): api.UsageResponse {
+  /**
+   * Spec §6.5. `api_keys` is a person's view, as the route serves it (#2073): present for a
+   * person's key, never for an agent key (least disclosure, ADR-032 §3.8).
+   */
+  private usage(kind: Kind): api.UsageResponse {
     const day = this.iso().slice(0, 10);
     const used = this.createdOn(day);
     const limit = this.dailyActions;
@@ -1284,6 +1305,8 @@ export class MockLevyrail {
       remaining: Math.max(0, vLimit - vUsed),
       resets_at,
     };
-    return api.UsageResponse.parse({ plan: "free", day, actions, verifications });
+    const api_keys =
+      kind === "human" ? { api_keys: { limit: this.maxLiveKeys, live: this.seenKeys.size } } : {};
+    return api.UsageResponse.parse({ plan: "free", day, actions, verifications, ...api_keys });
   }
 }
