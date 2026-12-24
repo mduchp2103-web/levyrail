@@ -40,7 +40,14 @@ export interface AnswerExpectation {
 export interface ParsedAnswer {
   /** The `TimeStampToken` DER (the CMS `ContentInfo`), exactly the bytes the authority sent. */
   token: Uint8Array;
-  signedData: pkijs.SignedData;
+  /** The one SignerInfo, read member by member (never through a library's schema, so each check has its own reason). */
+  signerInfo: SignerInfoParts;
+  /** The encapsulated `TSTInfo` DER exactly as signed (check 7.4 hashes these bytes, never a re-encoding). */
+  tstInfoDer: Uint8Array;
+  /** The certificates of the token, each as the DER the authority sent (a hash of it must match). */
+  certificates: Uint8Array[];
+  /** The `signedAttrs` `[0]` of the one SignerInfo as sent, or `undefined` when it has none. */
+  signedAttributes: Uint8Array | undefined;
   tstInfo: pkijs.TSTInfo;
   genTime: Date;
 }
@@ -119,7 +126,102 @@ function statusOf(info: asn1js.BaseBlock | undefined): bigint | undefined {
 }
 
 /** The structure of a `SignedData` (RFC 5652 §5.1) down to its encapsulated TSTInfo bytes. */
-function signedDataContent(inner: asn1js.BaseBlock | undefined): Uint8Array | undefined {
+/** `SignerInfo` (RFC 5652 §5.3) down to what checks 7.1–7.6 read. */
+export interface SignerInfoParts {
+  /** `IssuerAndSerialNumber` (the issuer as DER, the serial as hex), or a `SubjectKeyIdentifier`. */
+  sid:
+    | { kind: "issuerSerial"; issuer: Uint8Array; serialHex: string }
+    | { kind: "keyId"; keyId: Uint8Array };
+  digestAlgorithm: string;
+  /** The signed attributes (`type`, and its values), or `undefined` when the SignerInfo has none. */
+  attributes: Array<{ type: string; values: asn1js.BaseBlock[] }> | undefined;
+  signatureAlgorithm: string;
+  signature: Uint8Array;
+}
+
+interface SignedDataParts {
+  signerInfo: SignerInfoParts;
+  content: Uint8Array;
+  certificates: Uint8Array[];
+  signedAttributes: Uint8Array | undefined;
+}
+
+const oidOf = (block: asn1js.BaseBlock | undefined): string | undefined =>
+  block instanceof asn1js.ObjectIdentifier ? block.valueBlock.toString() : undefined;
+
+/** An `AlgorithmIdentifier` SEQUENCE's OID. */
+const algorithmOf = (block: asn1js.BaseBlock | undefined): string | undefined =>
+  block instanceof asn1js.Sequence ? oidOf(block.valueBlock.value[0]) : undefined;
+
+function parseSignerInfo(block: asn1js.BaseBlock | undefined): SignerInfoParts | undefined {
+  const [version, sid, digest, ...rest] = membersOf(block);
+  const attributesBlock = isContext(rest[0], 0) ? rest.shift() : undefined;
+  const [signatureAlgorithm, signature, unsigned, ...extra] = rest;
+  const digestAlgorithm = algorithmOf(digest);
+  const signatureOid = algorithmOf(signatureAlgorithm);
+  if (
+    !(block instanceof asn1js.Sequence) ||
+    !(version instanceof asn1js.Integer) ||
+    digestAlgorithm === undefined ||
+    signatureOid === undefined ||
+    !(signature instanceof asn1js.OctetString) ||
+    signature.idBlock.isConstructed ||
+    !(unsigned === undefined || isContext(unsigned, 1)) ||
+    extra.length > 0
+  ) {
+    return undefined;
+  }
+  let identifier: SignerInfoParts["sid"] | undefined;
+  if (sid instanceof asn1js.Sequence) {
+    const [issuer, serial, ...more] = sid.valueBlock.value;
+    if (
+      issuer instanceof asn1js.Sequence &&
+      serial instanceof asn1js.Integer &&
+      more.length === 0
+    ) {
+      const hex = Buffer.from(serial.valueBlock.valueHexView).toString("hex");
+      identifier = {
+        kind: "issuerSerial",
+        issuer: new Uint8Array(issuer.valueBeforeDecodeView),
+        serialHex: hex.replace(/^(00)+(?=.)/, ""),
+      };
+    }
+  } else if (
+    sid instanceof asn1js.Primitive &&
+    sid.idBlock.tagClass === 3 &&
+    sid.idBlock.tagNumber === 0
+  ) {
+    identifier = { kind: "keyId", keyId: new Uint8Array(sid.valueBlock.valueHexView) };
+  }
+  let attributes: SignerInfoParts["attributes"];
+  if (attributesBlock !== undefined) {
+    attributes = [];
+    for (const entry of membersOf(attributesBlock)) {
+      const [type, values, ...more] = membersOf(entry);
+      const oid = oidOf(type);
+      if (
+        !(entry instanceof asn1js.Sequence) ||
+        oid === undefined ||
+        !(values instanceof asn1js.Set) ||
+        more.length > 0
+      ) {
+        return undefined;
+      }
+      attributes.push({ type: oid, values: values.valueBlock.value });
+    }
+  }
+  return identifier === undefined
+    ? undefined
+    : {
+        sid: identifier,
+        digestAlgorithm,
+        attributes,
+        signatureAlgorithm: signatureOid,
+        signature: new Uint8Array(signature.valueBlock.valueHexView),
+      };
+}
+
+function signedDataContent(inner: asn1js.BaseBlock | undefined): SignedDataParts | undefined {
   if (!(inner instanceof asn1js.Sequence)) return undefined;
   const members = inner.valueBlock.value;
   const [version, digests, encap, ...rest] = members;
@@ -145,7 +247,18 @@ function signedDataContent(inner: asn1js.BaseBlock | undefined): Uint8Array | un
   ) {
     return undefined;
   }
-  return Uint8Array.from(content.valueBlock.valueHexView);
+  const raw = (block: asn1js.BaseBlock): Uint8Array => new Uint8Array(block.valueBeforeDecodeView);
+  const certificates = isContext(rest[0], 0) ? rest[0].valueBlock.value.map(raw) : [];
+  const signerMembers = membersOf(signers.valueBlock.value[0]);
+  const attributes = signerMembers.find((block) => isContext(block, 0));
+  const signerInfo = parseSignerInfo(signers.valueBlock.value[0]);
+  if (signerInfo === undefined) return undefined;
+  return {
+    signerInfo,
+    content: Uint8Array.from(content.valueBlock.valueHexView),
+    certificates,
+    signedAttributes: attributes === undefined ? undefined : raw(attributes),
+  };
 }
 
 /** A `TSTInfo` (RFC 3161 §2.4.2) read member by member, in order, with nothing unknown or critical. */
@@ -244,13 +357,13 @@ export function checkAnswerStructure(response: Uint8Array, expect: AnswerExpecta
       return fail("malformed_token");
     }
     const token = new Uint8Array(tokenBlock.valueBeforeDecodeView);
-    const content = signedDataContent(inner);
-    if (token.length > MAX_TOKEN_BYTES || content === undefined) return fail("malformed_token");
+    const parts = signedDataContent(inner);
+    if (token.length > MAX_TOKEN_BYTES || parts === undefined) return fail("malformed_token");
+    const { content } = parts;
     // the TSTInfo is the whole content: nothing before, nothing after
     const tst = asn1js.fromDER(content.buffer, PARSE_LIMITS);
     const shape = tst.offset === content.length ? tstInfoShape(tst.result) : undefined;
     if (shape === undefined) return fail("malformed_token");
-    const signedData = new pkijs.SignedData({ schema: inner });
     const tstInfo = new pkijs.TSTInfo({ schema: tst.result });
     const genTime = shape.time;
 
@@ -283,7 +396,18 @@ export function checkAnswerStructure(response: Uint8Array, expect: AnswerExpecta
       return fail("time_out_of_range");
     }
 
-    return { ok: true, answer: { token, signedData, tstInfo, genTime } };
+    return {
+      ok: true,
+      answer: {
+        token,
+        signerInfo: parts.signerInfo,
+        tstInfoDer: content,
+        certificates: parts.certificates,
+        signedAttributes: parts.signedAttributes,
+        tstInfo,
+        genTime,
+      },
+    };
   } catch {
     return fail("malformed_token");
   }
