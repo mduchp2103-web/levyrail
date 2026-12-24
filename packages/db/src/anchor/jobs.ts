@@ -645,7 +645,7 @@ export async function settleAnchorTimestamp(
 }
 
 /**
- * `enqueue_anchor_timestamp` (0161, ADR-035 §4 Jobs): under the claimed build job, queues the
+ * `enqueue_anchor_timestamp` (0165, ADR-035 §4 Jobs): under the claimed build job, queues the
  * `anchor_timestamp` job of a batch that job built. Called with the id `recordAnchorBatch`
  * returned, in one transaction with it (pass the transaction as `db`), so both commit or neither.
  * The database accepts any batch this job row ever built (the build job is one row, claimed again
@@ -668,7 +668,7 @@ export async function enqueueAnchorTimestamp(
   return text(fn, rowsOf(r)[0]?.id ?? null);
 }
 
-/** What the claimed `anchor_timestamp` job asks the authority for (`anchor_timestamp_input`, 0161). */
+/** What the claimed `anchor_timestamp` job asks the authority for (`anchor_timestamp_input`, 0165). */
 export interface AnchorTimestampInput {
   /** The batch's root, 32 bytes: the message of the request is its SHA-256 (§3.1). */
   readonly root: Uint8Array;
@@ -681,7 +681,7 @@ export interface AnchorTimestampInput {
 }
 
 /**
- * `anchor_timestamp_input` (0161): the claimed `anchor_timestamp` job's batch root and `built_at`,
+ * `anchor_timestamp_input` (0165): the claimed `anchor_timestamp` job's batch root and `built_at`,
  * and its open attempt, which the job settles before it asks again. A job of another kind is
  * `AnchorDbError` 23514; a claim that is gone is `AnchorDbError` 55P03.
  */

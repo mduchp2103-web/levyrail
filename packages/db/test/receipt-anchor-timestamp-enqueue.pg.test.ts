@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0161 (ADR-035 §4, PR 2 of §10, second part): the build job queues the
+// REAL POSTGRES: migration 0165 (ADR-035 §4, PR 2 of §10, second part): the build job queues the
 // timestamp of the batch it built (enqueue_anchor_timestamp, in one transaction with
 // record_anchor_batch), and the timestamp job reads what it asks for (anchor_timestamp_input).
 // Batches and jobs are written here as the tables' owner, except in the case that builds two real
@@ -78,7 +78,7 @@ const refusal = async (p: Promise<unknown>): Promise<[string, string | null]> =>
 type Claim = { job: string; token: string };
 type Input = { root: Buffer; built_at: string; open_attempt: number | null; open_nonce: Buffer | null }; // prettier-ignore
 
-describePg("anchor timestamp enqueue and input (0161, real Postgres)", () => {
+describePg("anchor timestamp enqueue and input (0165, real Postgres)", () => {
   let pgx: FreshPostgres;
   const ten = {} as Record<"A" | "B", Tenant & { action: string }>;
   let kid = "";
