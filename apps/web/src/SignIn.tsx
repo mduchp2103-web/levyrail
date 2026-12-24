@@ -1,4 +1,4 @@
-import { type SyntheticEvent, useState } from "react";
+import { type SyntheticEvent, useEffect, useRef, useState } from "react";
 import { ApiProblem, RequestTimeout, type ApiClient } from "./api.js";
 import type { HumanCheck } from "./turnstile.js";
 
@@ -21,6 +21,12 @@ export function SignIn({
   const [email, setEmail] = useState("");
   const [state, setState] = useState<State>("idle");
   const [message, setMessage] = useState("");
+  // The pressed button goes away (sent) or stays disabled (error): the answer takes the focus, so
+  // a keyboard or screen reader user hears it (WCAG 2.4.3, 4.1.3) instead of landing on <body>.
+  const answer = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (state === "sent" || state === "error") answer.current?.focus();
+  }, [state]);
 
   async function submit(e: SyntheticEvent) {
     e.preventDefault();
@@ -41,14 +47,17 @@ export function SignIn({
             ? "Too many attempts. Please wait a few minutes."
             : code === "validation_failed"
               ? "Please enter a valid e-mail address."
-              : "Could not send the link. Please try again.",
+              : code === "turnstile_failed"
+                ? // Only this failure: a retry of the same form cannot help, a new page can (C9 8028023784).
+                  "The human check did not pass. Reload the page and try once more."
+                : "Could not send the link. Please try again.",
       );
     }
   }
 
   if (state === "sent")
     return (
-      <p role="status">
+      <p role="status" ref={answer} tabIndex={-1}>
         Check your e-mail: if the address is valid, a sign-in link is on its way. It works once, for
         15 minutes.
       </p>
@@ -70,7 +79,11 @@ export function SignIn({
       <button type="submit" disabled={state === "sending"}>
         Send sign-in link
       </button>
-      {state === "error" && <p role="alert">{message}</p>}
+      {state === "error" && (
+        <p role="alert" ref={answer} tabIndex={-1}>
+          {message}
+        </p>
+      )}
     </form>
   );
 }

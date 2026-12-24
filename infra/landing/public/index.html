@@ -159,6 +159,48 @@
               back at the source and gives you a signed receipt. No plan needed.
             </p>
           </div>
+          <figure class="proof-demo" tabindex="0" aria-labelledby="pd-cap">
+            <div class="pd-rounds">
+              <ol class="pd-round pd-r1" aria-label="First run: the work is there">
+                <li class="pd-step pd-s1">
+                  <span class="pd-k">Agent</span
+                  ><span class="pd-v">Done: Notion page updated.</span>
+                </li>
+                <li class="pd-step pd-s2">
+                  <span class="pd-k">Levyrail</span
+                  ><span class="pd-v">Reads the page back in Notion.</span>
+                </li>
+                <li class="pd-step pd-s3">
+                  <span class="badge b-ok">VERIFIED</span
+                  ><span class="pd-v">Status = Published, as the agent said.</span>
+                </li>
+                <li class="pd-step pd-s4">
+                  <span class="pd-k">Receipt</span><span class="pd-v">Receipt signed.</span>
+                </li>
+              </ol>
+              <ol class="pd-round pd-r2" aria-label="Second run: the work is not there">
+                <li class="pd-step pd-s1">
+                  <span class="pd-k">Agent</span
+                  ><span class="pd-v">Done: Notion page updated.</span>
+                </li>
+                <li class="pd-step pd-s2">
+                  <span class="pd-k">Levyrail</span
+                  ><span class="pd-v">Reads the page back in Notion: no change found.</span>
+                </li>
+                <li class="pd-step pd-s3">
+                  <span class="badge b-mis">MISMATCH</span
+                  ><span class="pd-v">The receipt shows where it differs.</span>
+                </li>
+                <li class="pd-step pd-s4">
+                  <span class="pd-k">Where</span
+                  ><span class="pd-v">Expected: Status = Published · Found: Status = Draft</span>
+                </li>
+              </ol>
+            </div>
+            <figcaption id="pd-cap" class="illus">
+              Illustration with sample data, not a real receipt.
+            </figcaption>
+          </figure>
           <div class="connect-grid">
             <div class="card connect-card connect-wide">
               <h3>n8n <span class="connect-kind">At launch</span></h3>
@@ -900,23 +942,19 @@ verify = create_verify_after(
         <div>
           <h2>Product</h2>
           <ul>
-            <li><a href="#how">How it works</a></li>
-            <li><a href="#demo">Demo</a></li>
-            <li><a href="#pricing">Pricing</a></li>
-            <li><a href="/about">About</a></li>
-            <li><a href="/faq">FAQ</a></li>
-            <li><a href="/docs">Docs</a></li>
+            <li><a href="/#how">How it works</a></li>
+            <li><a href="/#demo">Demo</a></li>
+            <li><a href="/#pricing">Pricing</a></li>
             <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/faq">FAQ</a></li>
             <li><a href="/early-access">Get early access</a></li>
           </ul>
         </div>
         <div>
           <h2>Company</h2>
           <ul>
-            <li><a href="/security">Security</a></li>
-            <li><a href="/privacy">Privacy</a></li>
-            <li><a href="/terms">Terms</a></li>
-            <li><a href="/status">Status</a></li>
+            <li><a href="/about">About</a></li>
             <li><a href="/contact">Contact</a></li>
           </ul>
         </div>
@@ -924,16 +962,25 @@ verify = create_verify_after(
           <h2>Learn</h2>
           <ul>
             <li><a href="/how-it-works">How Levyrail works</a></li>
-            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
-            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
-            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
-            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
-            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+            <li><a href="/levyrail-vs-approval-tools">vs approval tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify results</a></li>
+            <li><a href="/ai-agents-wordpress">WordPress agents</a></li>
+            <li><a href="/mcp-agent-approval">MCP approval</a></li>
           </ul>
         </div>
-        <p class="fine">
-          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
-        </p>
+        <div class="f-base">
+          <ul class="f-legal">
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/status">Status</a></li>
+          </ul>
+          <p class="fine">
+            Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+          </p>
+          <p class="fine">© 2026 Levyrail</p>
+        </div>
       </div>
     </footer>
   </body>
