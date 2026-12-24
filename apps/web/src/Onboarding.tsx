@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { refocus } from "./focus.js";
+import { SecretKey } from "./SecretKey.js";
 import type { AccountApi, CreatedApiKey } from "./planned-account.js";
 import type { PlannedApi } from "./planned.js";
 import { QuickstartTs } from "./QuickstartTs.js";
@@ -240,7 +241,7 @@ export function Onboarding({
               <pre role="region" tabIndex={0} aria-label="Command that reads the key">
                 read -rs LEVYRAIL_API_KEY &amp;&amp; export LEVYRAIL_API_KEY
               </pre>
-              <code data-testid="new-key">{key.key}</code>
+              <SecretKey secret={key.key} />
               <button
                 type="button"
                 onClick={() => {

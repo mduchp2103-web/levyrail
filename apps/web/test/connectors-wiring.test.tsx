@@ -84,12 +84,12 @@ function open(path: string, account: "a" | "b") {
 describe("the connectors page in the app", () => {
   it("is routed without a flag, titled, and lists the workspace's accounts", async () => {
     const asked = open("/connections", "a");
-    await screen.findByRole("heading", { name: "Connectors", level: 1 });
+    await screen.findByRole("heading", { name: "Connections", level: 1 });
     await screen.findByText("Notion of A");
     expect(screen.queryByText("Page not found")).toBeNull();
     expect(asked.map((a) => a.key)).toContain("GET /v1/connectors/accounts");
     await waitFor(() => {
-      expect(document.title).toBe("Connectors · Levyrail");
+      expect(document.title).toBe("Connections · Levyrail");
     });
   });
 

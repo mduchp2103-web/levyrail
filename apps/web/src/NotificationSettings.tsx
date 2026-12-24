@@ -337,7 +337,7 @@ export function NotificationSettings({
   return (
     <section aria-labelledby="notifications-title">
       <h1 id="notifications-title" ref={title} tabIndex={-1}>
-        Notifications
+        Approval channels
       </h1>
       {load === "loading" && <Loading />}
       {load === "failed" && (
@@ -389,7 +389,6 @@ export function NotificationSettings({
                   Currency{" "}
                   <input
                     size={4}
-                    maxLength={3}
                     value={draft.ceilingCurrency}
                     onChange={(e) => {
                       const v = e.target.value;

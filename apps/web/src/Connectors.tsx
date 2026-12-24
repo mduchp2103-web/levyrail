@@ -261,7 +261,7 @@ export function Connectors({
   return (
     <section className="connectors-page">
       <h1 ref={title} tabIndex={-1} id="connectors-title">
-        Connectors
+        Connections
       </h1>
       <p className="connectors-lede">
         A connector lets Levyrail read what an agent did in another service, so it can check the
@@ -330,6 +330,10 @@ export function Connectors({
           />
         )}
       </div>
+      <p className="connectors-note">
+        WordPress needs no connection here: Levyrail checks the public page your agent names, such
+        as the published post.
+      </p>
       <h2>Connected accounts</h2>
       {toConfirm !== undefined && (
         // Away from the Revoke button, so the second click of a double click cannot confirm.

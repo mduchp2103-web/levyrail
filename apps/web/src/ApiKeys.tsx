@@ -3,11 +3,17 @@ import { isDefiniteRefusal } from "./api.js";
 import { AGENT_NAME_PATTERN, listAllApiKeys } from "./planned-account.js";
 import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
 import { refocus } from "./focus.js";
+import { setLeaveCheck } from "./router.js";
+import { utcText } from "./ui/Time.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
+import { SecretKey } from "./SecretKey.js";
 
 type Api = Pick<AccountApi, "listApiKeys" | "createApiKey" | "revokeApiKey">;
 type Load = "loading" | "ready" | "failed";
+
+export const KEY_LEAVE_QUESTION =
+  "This key is shown only once. If you leave now, it cannot be shown again. Leave anyway?";
 
 /**
  * API keys of the signed-in org (ADR-005 §2.9). A new key's secret is in the create answer only:
@@ -15,7 +21,13 @@ type Load = "loading" | "ready" | "failed";
  * and it cannot be shown again. Creating is not idempotent, so a create whose answer was lost is
  * not sent again: the list is reloaded and the user decides.
  */
-export function ApiKeys({ api }: { api: Api }) {
+export function ApiKeys({
+  api,
+  confirmLeave = (question: string) => window.confirm(question),
+}: {
+  api: Api;
+  confirmLeave?: (question: string) => boolean;
+}) {
   const [keys, setKeys] = useState<readonly ApiKey[]>([]);
   const [load, setLoad] = useState<Load>("loading");
   const [kind, setKind] = useState<"agent" | "human">("agent");
@@ -31,6 +43,22 @@ export function ApiKeys({ api }: { api: Api }) {
   const title = useRef<HTMLHeadingElement>(null);
   const dialog = useRef<HTMLParagraphElement>(null);
   const notice = useRef<HTMLParagraphElement>(null);
+
+  // While a new key's secret is on the page: a link asks first, and so does closing the tab (the
+  // webhook page does the same, walk 13, W13-1).
+  const holding = created !== null;
+  useEffect(() => {
+    if (!holding) return;
+    setLeaveCheck(() => confirmLeave(KEY_LEAVE_QUESTION));
+    const onUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onUnload);
+    return () => {
+      setLeaveCheck(null);
+      window.removeEventListener("beforeunload", onUnload);
+    };
+  }, [holding, confirmLeave]);
 
   const reload = useCallback(() => {
     const mine = ++latest.current;
@@ -128,7 +156,7 @@ export function ApiKeys({ api }: { api: Api }) {
             and create another.
           </p>
           {created.sandbox === true && <p>This is a sandbox key.</p>}
-          <code data-testid="new-key">{created.key}</code>
+          <SecretKey secret={created.key} />
           <button
             type="button"
             onClick={() => {
@@ -268,10 +296,10 @@ export function ApiKeys({ api }: { api: Api }) {
                 </td>
                 <td>{k.kind === "agent" ? k.agent_name : k.user?.display_name}</td>
                 <td>{k.scopes.join(", ")}</td>
-                <td>{k.created_at}</td>
+                <td>{utcText(k.created_at)}</td>
                 <td>
                   {k.revoked_at !== null ? (
-                    `revoked ${k.revoked_at}`
+                    `revoked ${utcText(k.revoked_at)}`
                   ) : (
                     <button
                       type="button"

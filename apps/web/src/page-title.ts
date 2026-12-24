@@ -23,7 +23,7 @@ import {
 } from "./routes.js";
 import { VERIFIED_RATE_PAGE, verifiedRateOn } from "./verified-rate.js";
 import { WALLETS_PATH } from "./WalletLimits.js";
-import { verificationIdOf, verificationsOn } from "./verification.js";
+import { verificationIdOf } from "./verification.js";
 import { WEBHOOKS_PATH, webhooksOn } from "./webhooks.js";
 
 const PAGES: Readonly<Record<string, string>> = {
@@ -41,8 +41,8 @@ const PAGES: Readonly<Record<string, string>> = {
   [EMAIL_CHECK_PATH]: "Confirm an address for alerts",
   [REPORT_PATH]: "Monthly report",
   [WALLETS_PATH]: "Wallet limits",
-  [NOTIFICATIONS_PATH]: "Notifications",
-  [CONNECTORS_PATH]: "Connectors",
+  [NOTIFICATIONS_PATH]: "Approval channels",
+  [CONNECTORS_PATH]: "Connections",
 };
 
 /** The Settings hub's sections: their tabs read "<section> · Settings" (C12 7996047988 S1). */
@@ -77,7 +77,7 @@ export function titleOf(path: string): string {
                 ? "Policy templates · Policies"
                 : path === ACTIVITY_PATH && activityOn()
                   ? "Activity"
-                  : verificationsOn() && verificationIdOf(path) !== undefined
+                  : verificationIdOf(path) !== undefined
                     ? "Verification"
                     : undefined;
   if (page === undefined) return "Page not found · Levyrail";

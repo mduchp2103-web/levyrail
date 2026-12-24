@@ -13,8 +13,11 @@ import type { MonthlyReport, ReportApi } from "./report.js";
 import {
   CLIENT_REPORT_PATH,
   COUNTS,
+  keepMonth,
   lastMonths,
   money,
+  monthOf,
+  monthPath,
   REPORT_PATH,
   rowCostParts,
   verifiedShare,
@@ -133,7 +136,7 @@ const ACTION_COLUMNS: readonly Column<Row>[] = [
     header: "Outcome",
     cell: (r) => (
       <>
-        {r.outcome === null ? "not ended" : <StatusBadge status={r.outcome} label={r.outcome} />}
+        {r.outcome === null ? "not ended" : <StatusBadge status={r.outcome} />}
         {r.settled_by_customer && (
           <span className="client-sub"> (settled by the customer, self-reported)</span>
         )}
@@ -175,7 +178,10 @@ export function ClientReport({
   origin?: string;
 }) {
   const months = lastMonths(now());
-  const [month, setMonth] = useState(months[0] ?? "");
+  // The month comes with the link from Reports and goes back with "Back to the report" (C5 W8-1):
+  // an agency must never print another month than the one it chose.
+  const [month, setMonth] = useState(() => monthOf(months, CLIENT_REPORT_PATH) ?? months[0] ?? "");
+  const reportPath = monthPath(REPORT_PATH, month, months[0] ?? "");
   const [brand, setBrand] = useState<Read<ReportBranding | null>>({ kind: "loading" });
   const [report, setReport] = useState<
     | { readonly kind: "loading" | "failed" }
@@ -252,7 +258,7 @@ export function ClientReport({
 
   const back = (
     <p className="screen-only">
-      <Link className="go" to={REPORT_PATH}>
+      <Link className="go" to={reportPath}>
         Back to the report
       </Link>
     </p>
@@ -261,7 +267,7 @@ export function ClientReport({
   // Back sits apart on the left; neither is printed.
   const controls = (
     <div className="screen-only client-controls">
-      <Link className="go" to={REPORT_PATH}>
+      <Link className="go" to={reportPath}>
         Back to the report
       </Link>
       <div className="client-controls-end">
@@ -271,6 +277,7 @@ export function ClientReport({
             value={month}
             onChange={(e) => {
               setMonth(e.target.value);
+              keepMonth(e.target.value, months[0] ?? "", CLIENT_REPORT_PATH);
             }}
           >
             {(months.includes(month) ? months : [...months, month]).map((m) => (
@@ -417,7 +424,7 @@ function ClientBody({
           <p className="client-tile-note">{verifiedShare(evidence.verified, totals.succeeded)}</p>
         </div>
         <div className="client-tile">
-          <p className="client-tile-label">Cost</p>
+          <p className="client-tile-label">Measured</p>
           {cost.length === 0 ? (
             <p className="client-tile-value">none</p>
           ) : (
@@ -427,7 +434,9 @@ function ClientBody({
               </p>
             ))
           )}
-          <p className="client-tile-note">measured; checked and self-reported below</p>
+          <p className="client-tile-note">
+            as in the cost table below; checked and self-reported costs are listed there separately
+          </p>
         </div>
         {budget !== null && current && (
           <div className="client-tile">

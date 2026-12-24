@@ -1,4 +1,5 @@
 import { type SyntheticEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { networkName } from "./network-name.js";
 import { isDefiniteRefusal } from "./api.js";
 import {
   ADDRESS,
@@ -30,8 +31,18 @@ const keyOf = (w: { network: string; asset: string; wallet: string }) =>
   `${w.network} ${w.asset.toLowerCase()} ${w.wallet.toLowerCase()}`;
 const tokenOf = (a: { network: string; asset: string }) => `${a.network} ${a.asset.toLowerCase()}`;
 
-function formOf(w: WalletLimit | undefined, assets: readonly WalletAsset[]): WalletForm {
-  const asset = w === undefined ? assets[0] : findAsset(assets, w.network, w.asset);
+function formOf(
+  w: WalletLimit | undefined,
+  assets: readonly WalletAsset[],
+  wallets: readonly WalletLimit[] = [],
+): WalletForm {
+  // A new wallet starts on the token the workspace's wallets already use, not on the first of
+  // the list, which is a real-money network (walk 5, finding 7); with no wallet yet, the first.
+  const asset =
+    w === undefined
+      ? (wallets.map((x) => findAsset(assets, x.network, x.asset)).find((a) => a !== undefined) ??
+        assets[0])
+      : findAsset(assets, w.network, w.asset);
   const shown = (atomic: string | null) =>
     atomic === null || asset === undefined ? "" : (atomicToDecimal(atomic, asset.decimals) ?? "");
   return {
@@ -191,7 +202,7 @@ export function WalletEditor({
     (w) => findAsset(assets, w.network, w.asset) !== undefined && !editable.includes(w),
   ).length;
   const [choice, setChoice] = useState(NEW);
-  const [form, setForm] = useState<WalletForm>(() => formOf(undefined, assets));
+  const [form, setForm] = useState<WalletForm>(() => formOf(undefined, assets, wallets));
   const [error, setError] = useState<{ text: string; field: WalletField } | null>(null);
   const errorId = useId();
   const fields = useRef<Partial<Record<WalletField, HTMLElement | null>>>({});
@@ -286,6 +297,7 @@ export function WalletEditor({
                 formOf(
                   editable.find((w) => keyOf(w) === key),
                   assets,
+                  wallets,
                 ),
               );
               setError(null);
@@ -297,7 +309,7 @@ export function WalletEditor({
               const a = findAsset(assets, w.network, w.asset);
               return (
                 <option key={keyOf(w)} value={keyOf(w)}>
-                  {`${w.wallet} (${a?.symbol ?? w.asset} on ${w.network})`}
+                  {`${w.wallet} (${a?.symbol ?? w.asset} on ${networkName(w.network)})`}
                 </option>
               );
             })}
@@ -316,7 +328,7 @@ export function WalletEditor({
           >
             {assets.map((a) => (
               <option key={tokenOf(a)} value={tokenOf(a)}>
-                {`${a.symbol} on ${a.network}${a.testnet ? " (test network: not real money)" : ""}`}
+                {`${a.symbol} on ${networkName(a.network)}${a.testnet ? " (test network: not real money)" : ""}`}
               </option>
             ))}
           </select>

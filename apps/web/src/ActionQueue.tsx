@@ -9,6 +9,7 @@ import { noAccessState, LoadFailed, Loading, NoAccess } from "./PageState.js";
 import { StatusBadge, statusLabel } from "./ui/Badge.js";
 import { Time } from "./ui/Time.js";
 import { Button } from "./ui/Button.js";
+import { APPROVALS_PATH } from "./routes.js";
 
 /** `sandbox` on the action status (ADR-014 §2.6); only `true` is a sandbox action. */
 const isSandbox = (a: ActionStatus): boolean => isSandboxFlag(a.sandbox);
@@ -24,6 +25,28 @@ const STATES = [
 ] as const;
 const PAGE = 25;
 
+/**
+ * The State filter lives in the address (`/approvals?state=AUTHORIZED`, "All" is `state=all`), so
+ * Back from an action's page comes back to the same list (walk 6, W6-2). Only at the Approvals
+ * path: the page rendered anywhere else neither reads nor writes it. No `state` is the default,
+ * "Pending"; an unknown one is too. The site filter stays local: it lists only the actions loaded.
+ */
+function stateOf(): string {
+  if (window.location.pathname !== APPROVALS_PATH) return "PENDING";
+  const asked = new URLSearchParams(window.location.search).get("state");
+  if (asked === "all") return "";
+  return STATES.find((s) => s === asked) ?? "PENDING";
+}
+
+/** A filter change is no new history step: the address is replaced, so Back leaves Approvals. */
+function keepState(state: string): void {
+  const { pathname, search, hash } = window.location;
+  if (pathname !== APPROVALS_PATH) return;
+  const next = state === "PENDING" ? "" : `?state=${state === "" ? "all" : state}`;
+  if (next !== search)
+    window.history.replaceState(window.history.state, "", pathname + next + hash);
+}
+
 type Load = "loading" | "ready" | "failed" | "no-role" | "no-scope";
 
 /**
@@ -33,7 +56,7 @@ type Load = "loading" | "ready" | "failed" | "no-role" | "no-scope";
  */
 
 export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
-  const [state, setState] = useState<string>("PENDING");
+  const [state, setState] = useState<string>(stateOf);
   const [site, setSite] = useState("");
   const [items, setItems] = useState<readonly ActionStatus[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -123,6 +146,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             value={state}
             onChange={(e) => {
               setState(e.target.value);
+              keepState(e.target.value);
             }}
           >
             <option value="">All</option>
@@ -156,7 +180,13 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
       )}
       {!empty && load !== "no-role" && load !== "no-scope" && (
         // `cards`: on a phone each row is a card, each value under its column's name (data-label).
-        <table role="table" className="cards" tabIndex={0} aria-labelledby="approvals-title">
+        // `lr-scroll-cue`: wider than its card (a 768px tablet), an edge shadow says it scrolls.
+        <table
+          role="table"
+          className="cards lr-scroll-cue"
+          tabIndex={0}
+          aria-labelledby="approvals-title"
+        >
           <thead role="rowgroup">
             <tr role="row">
               <th role="columnheader">Action</th>

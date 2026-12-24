@@ -10,7 +10,7 @@ One more Render service, `levyrail-mcp`, from the same commit as the others. It 
 Code, Cursor, and the like) use the three tools `propose_action`, `check_budget` and `get_receipt`
 over a URL with the agent key in a header, with no install on the person's machine. It holds **no
 key, no database login and no secret**: it forwards the key to the API, which checks it. The only
-setting is the API's public address.
+required setting is the API's public address (one more, `LEVYRAIL_MCP_VERIFY`, is optional: see below).
 
 ## Steps (FOUNDER, about 10 minutes)
 
@@ -45,6 +45,36 @@ setting is the API's public address.
    others). Check: the dashboard header shows _Install_, and `/install` shows the button. If the
    address changes later (for example the custom domain arrives), repeat this step with the new value.
 6. Report on #278: "[Đức] levyrail-mcp /healthz ok, address …, VITE_MCP_URL set".
+
+## The two verify tools (`LEVYRAIL_MCP_VERIFY`, optional)
+
+From the release that carries C3's MCP change, the service can offer two more tools, `verify` and
+`get_verification` (ADR-032). The variable decides, on `levyrail-mcp` only, and is **not needed**:
+
+| Value (exact, lower case)               | The two tools are                                                                                              |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `auto` (the default; unset is the same) | offered only when `GET /v1/usage` of the API carries `verifications`; if that read fails, they are not offered |
+| `on`                                    | always offered                                                                                                 |
+| `off`                                   | never offered                                                                                                  |
+
+Any other value (`ON`, `true`, `yes`, or `on` with a space before or after it) stops the service at
+start with exit code 2 and a message in _Logs_ that names the variable and not its value. To go back
+to the default, **delete** the variable; do not leave it saved with an empty value.
+
+**With `auto` or `on`, the API also needs `LEVYRAIL_VERIFY_HASH_KEY`** (`staging-to-production.md` §4
+step 1): without it `POST /v1/verifications` answers 503 and the `verify` tool would show the person
+an error.
+
+**The 26/12 fallback.** `auto` needs the API to answer `verifications` in `GET /v1/usage`, which is
+the quota change (R3, with the daily counter of C1). If R3 is **not on main by 26/12 20:00 Warsaw**,
+the 28/12 deploy list adds this step for the MCP service: Render → `levyrail-mcp` → _Environment_ →
+add `LEVYRAIL_MCP_VERIFY` with the value `on` → **Save only** (not a save that also deploys), then
+_Manual Deploy_ → _Deploy specific commit_ with the release's commit, as in step 2, and check
+`/healthz` as in step 3. If R3 is on main by then, the deploy list has no such step.
+
+**The way back.** Once the release with R3 is deployed on `levyrail-api`, set the variable back to
+`auto` (or delete it) → **Save only**, then deploy the commit that is currently live on
+`levyrail-mcp` (the variable is read at start, so nothing changes until the service restarts).
 
 ## What C2 checks after that (not the founder)
 

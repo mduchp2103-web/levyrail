@@ -1,0 +1,14 @@
+/* The Budget page (walk 5 finding 4, C12 on #2077). The note under the figures is a hint: muted,
+   small, and not longer than a line a person reads comfortably. The figures are exact micro-unit
+   amounts (they keep their own number of decimals); they sit in figures of one width, end-aligned,
+   so the digits of one amount line up under another's. */
+.budget-note {
+  max-inline-size: 70ch;
+  color: var(--lr-color-text-muted);
+  font-size: 0.875rem;
+}
+.budget-figures dd {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  max-inline-size: 24ch;
+}

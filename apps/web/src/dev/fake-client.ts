@@ -169,6 +169,26 @@ export function createFakeClient(orgId: (typeof FAKE_ORGS)[number] = ORG): ApiCl
     // The providers the real API switches on by configuration (ADR-011 §2.6): both, in the fake.
     ["GET", /^\/v1\/auth\/providers$/, () => Promise.resolve({ providers: ["google", "github"] })],
     ["GET", /^\/v1\/actions$/, (query) => actions.listActions(listQuery(query))],
+    // §4.18: the Overview's two rate cards read this; without it the demo opens on two "could
+    // not be read" cards (walk 7, finding 1). One agent per workspace, counts that add up.
+    [
+      "GET",
+      /^\/v1\/agents\/verified-rate$/,
+      (query) =>
+        signedIn === null
+          ? Promise.reject(new ApiProblem({ status: 401, code: "unauthorized" }))
+          : Promise.resolve(fakeRates(signedIn, query)),
+    ],
+    // §6.6: the Connections page lists the workspace's linked accounts; without this the demo shows
+    // "Could not load the connectors" (walk 9, finding 10). One Notion account per workspace.
+    [
+      "GET",
+      /^\/v1\/connectors\/accounts$/,
+      () =>
+        signedIn === null
+          ? Promise.reject(new ApiProblem({ status: 401, code: "unauthorized" }))
+          : Promise.resolve({ data: [fakeAccount(signedIn)], more: false }),
+    ],
     ["GET", /^\/v1\/actions\/([^/]+)$/, (id) => actions.getAction(id)],
     ["GET", /^\/v1\/actions\/([^/]+)\/receipt$/, (id) => actions.getActionReceipt(id)],
     [
@@ -260,5 +280,49 @@ function listQuery(query: string) {
   return {
     ...Object.fromEntries(q),
     ...(limit === null ? {} : { limit: Number(limit) }),
+  };
+}
+
+/** A linked account of the workspace: its own id and label, so two workspaces never share one. */
+function fakeAccount(org: string) {
+  const b = org === ORG_B;
+  return {
+    id: b ? "00000000-0000-4000-8000-00000000c0b1" : "00000000-0000-4000-8000-00000000c0a1",
+    provider: "notion",
+    label: b ? "Globex notes" : "Acme notes",
+    host: null,
+    created_at: "2026-12-01T10:00:00Z",
+    revoked_at: null,
+  };
+}
+
+/** A verified-rate answer (§4.18) for the window asked: 10 proposed, 8 finished, 6 verified. */
+function fakeRates(org: string, query: string) {
+  const q = new URLSearchParams(query);
+  const counts = {
+    denied_by_policy: 0,
+    rejected: 0,
+    invalidated: 0,
+    lapsed: 0,
+    pending: 2,
+    execution_failed: 0,
+    unknown: 1,
+    verification_failed: 1,
+    verified: 6,
+    not_checked: 0,
+  };
+  return {
+    window: { since: q.get("since") ?? "", until: q.get("until") ?? "" },
+    agents: [
+      {
+        agent_id: `${org}-agent`,
+        agent_name: "Publishing agent",
+        proposed: 10,
+        sandbox: 0,
+        finished: 8,
+        verified_rate_bp: 7500,
+        ...counts,
+      },
+    ],
   };
 }

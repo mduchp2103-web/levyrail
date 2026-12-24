@@ -23,6 +23,10 @@ import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
 import { KILL_SWITCH_CHANGED, killSwitchChanged } from "./PauseAll.js";
+import { utcText } from "./ui/Time.js";
+
+/** "free" reads as "Free plan": the API sends an open set of lower-case plan names. */
+const planName = (plan: string): string => `${plan.charAt(0).toUpperCase()}${plan.slice(1)} plan`;
 
 type Api = Pick<AccountApi, "getUsage" | "getKillSwitch" | "setKillSwitch" | "listApiKeys">;
 export type Loaded<T> =
@@ -194,12 +198,14 @@ export function UsageAndSwitch({
         {usage.kind === "ready" && actions !== null && (
           <>
             <p>
-              {actions.used} of {actions.limit} actions used on {usage.value.day} (UTC), plan{" "}
-              {usage.value.plan}. {actions.remaining} left; the count resets at {actions.resets_at}.
+              {actions.used} of {actions.limit} actions used on {usage.value.day} (UTC),{" "}
+              {planName(usage.value.plan)}. {actions.remaining} left; the count resets at{" "}
+              {utcText(actions.resets_at)}.
             </p>
             {actions.remaining <= 0 && (
               <p role="alert">
-                The daily quota is used: new proposals are refused until {actions.resets_at}.
+                The daily quota is used: new proposals are refused until{" "}
+                {utcText(actions.resets_at)}.
               </p>
             )}
           </>
@@ -234,14 +240,16 @@ export function UsageAndSwitch({
                   : "Workspace switch OFF."}
             </p>
             {org.state === "on" && setBy(org) !== "" && <p>{setBy(org).trim()}</p>}
-            <ul>
-              {status.value.api_keys.map((k) => (
-                <li key={k.api_key_id} data-key-switch={k.api_key_id} tabIndex={-1}>
-                  Key {k.api_key_id}: switch {k.state} since {k.since}
-                  {k.state === "on" && setBy(k) !== "" && `.${setBy(k)}`}
-                </li>
-              ))}
-            </ul>
+            {status.value.api_keys.length > 0 && (
+              <ul>
+                {status.value.api_keys.map((k) => (
+                  <li key={k.api_key_id} data-key-switch={k.api_key_id} tabIndex={-1}>
+                    Key {k.api_key_id}: switch {k.state} since {k.since}
+                    {k.state === "on" && setBy(k) !== "" && `.${setBy(k)}`}
+                  </li>
+                ))}
+              </ul>
+            )}
             <p>
               {org.state === "on"
                 ? "Switching off restores nothing by itself: revoked tokens stay revoked, and actions that became UNKNOWN stay UNKNOWN until someone settles them."

@@ -54,6 +54,7 @@ a.go {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+  min-inline-size: var(--lr-tap-target); /* a short word ("Start") is a full target too (walk 5) */
 }
 /* In a card's head ("See all"), the 44px are taken back by the margin: the head keeps the height
    of its title line, so the target grows and the card does not. */
@@ -69,6 +70,13 @@ a.go {
 .wallet-address::before {
   content: attr(data-short); /* the fallback for a browser without alternative text: keep it */
   content: attr(data-short) / "";
+}
+/* The /wallets amounts: end-aligned and whole, like lr-table's end columns, plus figures of one
+   width (third first-user walk; C7 nits on #2049). */
+.wallets-table [data-align="end"] {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .wallet-address-full {
   position: absolute;
@@ -217,6 +225,27 @@ header .account {
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
+}
+/* On a wider screen the open picker is a popover under the Clients button, over the page: laid in
+   the top bar's row it grew the bar to two rows and squeezed Sign out (second first-user walk). */
+@media (min-width: 641px) {
+  header .client-picker {
+    position: relative;
+  }
+  header .client-sheet {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    z-index: var(--lr-z-popover);
+    width: max-content;
+    max-width: min(480px, calc(100vw - 32px));
+    margin-top: var(--lr-space-2);
+    padding: var(--lr-space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--lr-radius-lg);
+    background: var(--card);
+    box-shadow: var(--lr-shadow-lg);
+  }
 }
 @media (max-width: 640px) {
   header .client-picker > :first-child {
@@ -524,6 +553,39 @@ thead th {
 }
 tbody tr:last-child > * {
   border-bottom: 0;
+}
+/* A table wider than its card says so: an edge shadow shows on the side that has more to scroll
+   to. The card-coloured covers move with the content (local) and hide each shadow (fixed to the
+   edge, scroll) once that end is reached. Cells have no background of their own, so the shadows
+   show through them (the /wallets table at 1440, second first-user walk). */
+table.lr-scroll-cue {
+  background:
+    linear-gradient(to right, var(--lr-color-surface) 30%, transparent) left center / 40px 100%
+      no-repeat local,
+    linear-gradient(to left, var(--lr-color-surface) 30%, transparent) right center / 40px 100%
+      no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(17 17 17 / 0.16), transparent) left center / 14px
+      100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(17 17 17 / 0.16), transparent) right center /
+      14px 100% no-repeat scroll,
+    var(--lr-color-surface);
+}
+/* A table of cards on a phone has no sideways scroll and no card behind it: no cue there. */
+@media (max-width: 640px) {
+  table.cards.lr-scroll-cue {
+    background: none;
+  }
+}
+/* Overview, "Waiting for you": the actions whose outcome is unknown, in the warning tone. */
+.lr-stat-review {
+  color: var(--lr-color-warning);
+  font-weight: 600;
+}
+/* With Activity on, the line leads to its Needs review view: a 44px target whose height the margin
+   takes back, so the card keeps the height of its hint line (as a card head's "See all"). */
+.lr-stat-review > a.go {
+  margin-block: -12px;
+  color: inherit;
 }
 dl {
   display: grid;
@@ -849,6 +911,12 @@ main.auth-card {
 .setup-checklist li {
   padding: 0.25rem 0;
 }
+/* A step's link is a 44px tap target (walk 7, finding 6): it was the line's own height, 20px. */
+.setup-checklist li a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--lr-tap-target);
+}
 .setup-mark {
   display: inline-block;
   width: 1.25rem;
@@ -1166,12 +1234,48 @@ html.no-splash #splash {
 .activity-filters > button {
   margin: 0;
 }
+/* The filter's hint, a line of its own under the field and its buttons (walk 11, finding 3). */
+.activity-filters > .activity-type-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
 .activity-more {
   margin-top: var(--lr-space-4);
+}
+/* The Mode words, once under the table, inset like the cells (walk 4, finding 8). */
+.activity-mode-help {
+  max-inline-size: 70ch; /* a line that reads in one sweep at 1440 (C12 S1 on #2068) */
+  margin: 0;
+  padding: var(--lr-space-3) var(--lr-space-4);
+}
+/* Five tabs are wider than a phone's column (C12 S1 on #2030). The tabs are a grid item, whose
+   `min-width: auto` let the tab row widen the page: at 0 the row scrolls inside itself. Edge
+   shadows, as on the wallets table, say more tabs are off to the side; their covers are the page
+   colour behind the tabs, so the row still looks transparent. */
+.activity > .lr-tabs {
+  min-width: 0;
+}
+.activity .lr-tabs-list {
+  background:
+    linear-gradient(to right, var(--lr-color-bg) 30%, transparent) left center / 40px 100% no-repeat
+      local,
+    linear-gradient(to left, var(--lr-color-bg) 30%, transparent) right center / 40px 100% no-repeat
+      local,
+    radial-gradient(farthest-side at 0 50%, rgb(17 17 17 / 0.16), transparent) left center / 14px
+      100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(17 17 17 / 0.16), transparent) right center /
+      14px 100% no-repeat scroll,
+    var(--lr-color-bg);
 }
 .overview {
   display: grid;
   gap: var(--lr-space-6);
+}
+/* What the product does, under the h1: one measure that reads in a sweep (C12 S1 on #2082); the
+   grid's gap spaces it like every other block of the page. */
+.overview-what {
+  max-inline-size: 70ch;
+  margin: 0;
 }
 .overview-lists {
   display: grid;
@@ -1307,10 +1411,25 @@ html.no-splash #splash {
     padding-top: var(--lr-topbar-height);
     overflow-y: auto;
     overscroll-behavior: contain;
+    /* The kill switch row is pinned to the drawer's foot (.lr-nav-pinned): a link scrolled or
+       tabbed into view stops above it, never under it (walk 5, finding 8). Its height: a tap
+       target, its padding and its top border. */
+    scroll-padding-block-end: calc(
+      var(--lr-tap-target) + var(--lr-space-3) + var(--lr-space-1) + 1px
+    );
     background: var(--lr-color-surface);
     border-right: 1px solid var(--lr-color-border);
     box-shadow: var(--lr-shadow-lg);
     animation: drawer-in 0.18s ease-out;
+  }
+  /* One scroll: the panel above. The sidebar grows to its content and the sections have no
+     scroll of their own, so the last links are reached like the rest (third first-user walk). */
+  .lr-app-side:has(nav[data-open]) .lr-sidebar {
+    height: auto;
+  }
+  .lr-app-side:has(nav[data-open]) .lr-sidebar-nav {
+    flex: none;
+    overflow-y: visible;
   }
   .menu-scrim {
     position: fixed;
@@ -1568,6 +1687,11 @@ html.no-splash #splash {
   }
   .lr-app-page {
     padding-bottom: calc(56px + env(safe-area-inset-bottom) + var(--lr-space-4));
+  }
+  /* A control scrolled or tabbed into view stops above the fixed bar, never under it (walk 10,
+     finding 3): the bar's height, its top border and a little air. */
+  html {
+    scroll-padding-block-end: calc(56px + 1px + env(safe-area-inset-bottom) + var(--lr-space-2));
   }
 }
 
@@ -1845,4 +1969,26 @@ tr:has(a[data-row-link]) > td:has(> a[data-row-link]) {
   max-width: 60ch;
   margin: 0;
   color: var(--lr-color-text);
+}
+
+/* A secret shown once: alone in its block, so a triple-click selects the key and nothing else. */
+.lr-secret-box {
+  margin: var(--lr-space-3) 0;
+}
+code.lr-secret {
+  display: block;
+  user-select: all;
+  -webkit-user-select: all;
+  overflow-wrap: anywhere;
+  padding: var(--lr-space-2) var(--lr-space-3);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-sm);
+  background: var(--lr-color-surface-sunken);
+}
+.lr-secret-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2);
+  margin-top: var(--lr-space-2);
 }

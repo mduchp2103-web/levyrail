@@ -1,4 +1,12 @@
-import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import "./tabs.css";
 
 export interface Tab {
@@ -13,6 +21,9 @@ export interface Tab {
  * one in the Tab order; arrows move and select, wrapping; Home and End go to the ends. The caller
  * owns `selected` and renders the panel's content as children.
  */
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function Tabs({
   label,
   tabs,
@@ -28,6 +39,23 @@ export function Tabs({
 }) {
   const base = useId();
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  // The ARIA tabs pattern: the panel is a Tab stop only while nothing in it can take the focus, so
+  // a list of links does not get an empty stop before its first row (walk 11, finding 2).
+  const panel = useRef<HTMLDivElement>(null);
+  const [panelStop, setPanelStop] = useState(true);
+  useLayoutEffect(() => {
+    const el = panel.current;
+    if (el === null) return;
+    const check = () => {
+      setPanelStop(el.querySelector(FOCUSABLE) === null);
+    };
+    check();
+    const watch = new MutationObserver(check);
+    watch.observe(el, { childList: true, subtree: true, attributes: true });
+    return () => {
+      watch.disconnect();
+    };
+  }, []);
   // DOM ids from the index, not the caller's id: any string is safe as a tab id.
   const tabId = (index: number) => `${base}-tab-${String(index)}`;
   const panelId = `${base}-panel`;
@@ -35,6 +63,15 @@ export function Tabs({
   // order and the panel is always labelled.
   const found = tabs.findIndex((t) => t.id === selected);
   const current = found === -1 ? 0 : found;
+
+  // A row wider than its box (five tabs on a phone) shows the selected tab, not a half-cut one at
+  // the edge: scrolled to the nearest edge only, so a row that fits never moves (C12 8019460012).
+  useEffect(() => {
+    const tab = buttons.current[current];
+    const list = tab?.parentElement;
+    if (tab && list && list.scrollWidth > list.clientWidth)
+      tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [current]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const last = tabs.length - 1;
@@ -100,8 +137,9 @@ export function Tabs({
       <div
         id={panelId}
         role="tabpanel"
+        ref={panel}
         aria-labelledby={tabId(current)}
-        tabIndex={0}
+        tabIndex={panelStop ? 0 : undefined}
         className="lr-tabs-panel"
       >
         {children}

@@ -300,7 +300,7 @@ describe("notification settings (api-spec §4.15, F2 §5)", () => {
         name: "Approval channels",
       }),
     );
-    await screen.findByRole("heading", { level: 1, name: "Notifications" });
+    await screen.findByRole("heading", { level: 1, name: "Approval channels" });
     await waitFor(() => {
       expect(screen.getByText("E-mail ops@a.example")).toBeTruthy();
     });

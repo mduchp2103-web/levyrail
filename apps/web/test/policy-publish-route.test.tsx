@@ -31,7 +31,7 @@ describe("publishing through the whole app over the fake", () => {
       }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Review before publishing" }));
-    expect(document.body.textContent).toContain("1 rule, 0 of them ALLOW");
+    expect(document.body.textContent).toContain("1 rule, 0 of them allow without asking (ALLOW)");
     fireEvent.click(screen.getByRole("button", { name: "Publish this version" }));
     await screen.findByText(/^Version 2/);
     expect(document.querySelector('[data-rule="later"]')).not.toBeNull();

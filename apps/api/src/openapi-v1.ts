@@ -223,6 +223,8 @@ const RESPONSES = {
   CreateApiKeyResponse: api.CreateApiKeyResponse,
   ConnectorAccount: api.ConnectorAccount,
   ConnectorAccountList: api.ConnectorAccountList,
+  RevokedConnectorAccount: api.RevokedConnectorAccount,
+  ConnectorAccountPublicLinks: api.ConnectorAccountPublicLinks,
   UsageResponse: api.UsageResponse,
   PublicationResponse: api.PublicationResponse,
   PublicReceiptV1: api.PublicReceiptV1,
@@ -266,6 +268,8 @@ const RESPONSES = {
   ReceiptSignature: api.ReceiptSignature,
   ReceiptKeysResponse: api.ReceiptKeysResponse,
   AnchorAddressesResponse: api.AnchorAddressesResponse,
+  PublicAnchorsResponse: api.PublicAnchorsResponse,
+  PublicAnchorPeriod: api.PublicAnchorPeriod,
   // the public projection of this very document (spec §6.6h): its parts are the document's own
   PublicOpenApiDocument: z
     .object({
@@ -284,6 +288,8 @@ const QUERIES = {
   OAuthCallbackQuery: api.OAuthCallbackQuery,
   WoocommerceConnectReturnQuery: api.WoocommerceConnectReturnQuery,
   VerifiedRateQuery: api.VerifiedRateQuery,
+  RevokeConnectorAccountQuery: api.RevokeConnectorAccountQuery,
+  PublicAnchorsQuery: api.PublicAnchorsQuery,
 };
 
 /**
@@ -491,7 +497,7 @@ const idempotencyKey = {
   in: "header",
   required: true,
   description:
-    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters.',
+    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. On `POST /v1/verifications`, the unquoted key is printable ASCII from `!` to `~`, no space: a space is 400 validation_failed.',
   schema: { type: "string", pattern: IDEMPOTENCY_KEY_PATTERN, maxLength: 512 },
 };
 const csrfToken = (required: boolean) => ({
@@ -1409,7 +1415,8 @@ const DEFS: readonly Def[] = [
     path: "/v1/usage",
     id: "getUsage",
     status: "implemented",
-    summary: "Actions counted today against the daily quota (spec §6.5)",
+    summary:
+      "Actions and verifications counted today against the daily quota, and, for a person, the org's API keys against their limit (spec §6.5)",
     credential: "any",
     scope: "actions:read",
     forbiddenCodes: "forbidden_scope or account_locked",
@@ -1798,11 +1805,24 @@ const DEFS: readonly Def[] = [
     id: "revokeConnectorAccount",
     status: "implemented",
     summary:
-      "Revoke an account and delete its ciphertext; a revoked account answers the same row again (spec §6.6a; F1 §5b)",
+      "Revoke an account and delete its ciphertext; a revoked account answers the same row again. With withdraw_public_links=true (ADR-037 §2, planned: no client sends it before the route ships), also withdraw the org's public links that rest on it, in the same transaction; the revoke already needs admin, so the query adds no role (spec §6.6a; F1 §5b)",
     credential: "session",
     audience: "dashboard",
     params: [CONNECTOR_ACCOUNT_ID],
-    ok: [["200", "The account, revoked", "ConnectorAccount"]],
+    query: "RevokeConnectorAccountQuery",
+    ok: [["200", "The account, revoked", "RevokedConnectorAccount"]],
+  },
+  {
+    method: "get",
+    path: "/v1/connectors/accounts/{id}/public-links",
+    id: "countConnectorAccountPublicLinks",
+    status: "planned",
+    summary:
+      "How many of the org's public links rest on this account now, shown before a revoke (session, admin; spec §6.6a; ADR-037 §2)",
+    credential: "session",
+    audience: "dashboard",
+    params: [CONNECTOR_ACCOUNT_ID],
+    ok: [["200", "The number", "ConnectorAccountPublicLinks"]],
   },
   {
     method: "post",
@@ -2105,6 +2125,123 @@ const DEFS: readonly Def[] = [
     errors: {
       "503":
         "service_unavailable (retryable), with `Cache-Control: no-store` and a constant `Retry-After` (this deployment has no list of anchor addresses, or its list was refused at start: no list is guessed or trimmed)",
+    },
+  },
+  // ADR-035 §6.1: the public roots, no credential; C2 serves them (PR 6). `{period}` is exactly
+  // `YYYY-MM-DD`; the suffix (none, `.tst` or `.root`) is picked explicitly, so anything else,
+  // `2026-12-24.tst.root` included, is the generic 404.
+  {
+    method: "get",
+    path: "/public/anchors",
+    id: "listPublicAnchors",
+    status: "planned",
+    summary:
+      "The days' Merkle roots, newest first, each with its chain records and timestamp; no tenant data (spec §6.6e; ADR-035 §6.1)",
+    credential: "none",
+    query: "PublicAnchorsQuery",
+    ok: [
+      [
+        "200",
+        "Up to `limit` days before `before`, newest first",
+        "PublicAnchorsResponse",
+        {
+          "Cache-Control": {
+            description: "`public, max-age=300` (ADR-035 §6.1).",
+            schema: { type: "string", const: "public, max-age=300" },
+          },
+        },
+      ],
+    ],
+    errors: { "400": "validation_failed", "429": "rate_limited" },
+  },
+  {
+    method: "get",
+    path: "/public/anchors/{period}",
+    id: "getPublicAnchor",
+    status: "planned",
+    summary: "One day's root, chain records and timestamp (spec §6.6e; ADR-035 §6.1)",
+    credential: "none",
+    params: [pathParam("period", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" })],
+    ok: [
+      [
+        "200",
+        "The day",
+        "PublicAnchorPeriod",
+        {
+          "Cache-Control": {
+            description: "`public, max-age=300` (ADR-035 §6.1).",
+            schema: { type: "string", const: "public, max-age=300" },
+          },
+        },
+      ],
+    ],
+    errors: {
+      "404": "not_found (a day with no batch, or a path that is not exactly a date)",
+      "429": "rate_limited",
+    },
+  },
+  {
+    method: "get",
+    path: "/public/anchors/{period}.tst",
+    id: "getPublicAnchorTimestampToken",
+    status: "planned",
+    summary: "The day's stored RFC 3161 token, DER (spec §6.6e; ADR-035 §6.1)",
+    credential: "none",
+    params: [pathParam("period", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" })],
+    ok: [
+      [
+        "200",
+        "The token's DER bytes; its SHA-256 is the day's `timestamp.token_sha256`",
+        undefined,
+        {
+          "Content-Type": { schema: { type: "string", const: "application/octet-stream" } },
+          "Content-Disposition": {
+            schema: {
+              type: "string",
+              pattern: '^attachment; filename="[0-9]{4}-[0-9]{2}-[0-9]{2}\\.tst"$',
+            },
+          },
+          "Cache-Control": { schema: { type: "string", const: "public, max-age=300" } },
+          "X-Content-Type-Options": { schema: { type: "string", const: "nosniff" } },
+        },
+      ],
+    ],
+    errors: {
+      "404":
+        "not_found (until the day is stamped, a day with no batch, or a path that is not exactly a date)",
+      "429": "rate_limited",
+    },
+  },
+  {
+    method: "get",
+    path: "/public/anchors/{period}.root",
+    id: "getPublicAnchorRoot",
+    status: "planned",
+    summary:
+      "The day's Merkle root as 32 raw bytes, the file DSS takes beside the token (spec §6.6e; ADR-035 §6.1)",
+    credential: "none",
+    params: [pathParam("period", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" })],
+    ok: [
+      [
+        "200",
+        "The 32 bytes of the day's `root`",
+        undefined,
+        {
+          "Content-Type": { schema: { type: "string", const: "application/octet-stream" } },
+          "Content-Disposition": {
+            schema: {
+              type: "string",
+              pattern: '^attachment; filename="[0-9]{4}-[0-9]{2}-[0-9]{2}\\.root"$',
+            },
+          },
+          "Cache-Control": { schema: { type: "string", const: "public, max-age=300" } },
+          "X-Content-Type-Options": { schema: { type: "string", const: "nosniff" } },
+        },
+      ],
+    ],
+    errors: {
+      "404": "not_found (a day with no batch, or a path that is not exactly a date)",
+      "429": "rate_limited",
     },
   },
   {

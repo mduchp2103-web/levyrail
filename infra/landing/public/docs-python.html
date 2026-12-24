@@ -42,7 +42,7 @@
     <main id="main" class="page docs">
       <div class="wrap">
         <nav class="docs-nav" aria-label="Documentation">
-          <ul>
+          <ul class="docs-nav-list">
             <li><a href="/docs">Overview</a></li>
             <li><a href="/docs-quickstart">Quickstart, no code</a></li>
             <li><a href="/docs-mcp">MCP server</a></li>
@@ -51,9 +51,23 @@
             <li><a href="/docs-receipts">Receipts and verification</a></li>
             <li><a href="/receipt-standard">Receipt standard</a></li>
           </ul>
+          <details class="docs-menu">
+            <summary>Docs: Python SDK</summary>
+            <ul>
+              <li><a href="/docs">Overview</a></li>
+              <li><a href="/docs-quickstart">Quickstart, no code</a></li>
+              <li><a href="/docs-mcp">MCP server</a></li>
+              <li><a href="/docs-python" aria-current="page">Python SDK</a></li>
+              <li><a href="/docs-api">REST API</a></li>
+              <li><a href="/docs-receipts">Receipts and verification</a></li>
+              <li><a href="/receipt-standard">Receipt standard</a></li>
+            </ul>
+          </details>
         </nav>
         <article>
-          <p class="draft">PRE-LAUNCH · final at launch in January 2027</p>
+          <p class="draft">
+            PRE-LAUNCH · <span class="draft-long">final at launch in </span>January 2027
+          </p>
           <h1>Python SDK</h1>
           <p class="lead">
             Typed calls of the Levyrail API for Python 3.10 or later, standard library only, with
@@ -77,7 +91,7 @@ try:
                 &quot;url&quot;: &quot;https://api.example.com/v1/orders&quot;,
                 &quot;summary&quot;: &quot;Create order 1234&quot;,
             },
-            &quot;estimate&quot;: {&quot;amount_micros&quot;: &quot;250000&quot;, &quot;currency&quot;: &quot;EUR&quot;},  # a string, never a float
+            &quot;estimate&quot;: {&quot;amount_micros&quot;: &quot;250000&quot;, &quot;currency&quot;: &quot;USD&quot;},  # a string, never a float
             &quot;expires_at&quot;: (datetime.now(timezone.utc) + timedelta(days=1)).strftime(
                 &quot;%Y-%m-%dT%H:%M:%S.000Z&quot;
             ),
@@ -131,7 +145,7 @@ except LevyrailNetworkError as e:  # no answer: the outcome is unknown
             ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
           >
           <p>Trust your agents. Verify their work.</p>
-          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+          <p><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
         </div>
         <div>
           <h2>Product</h2>
@@ -139,20 +153,16 @@ except LevyrailNetworkError as e:  # no answer: the outcome is unknown
             <li><a href="/#how">How it works</a></li>
             <li><a href="/#demo">Demo</a></li>
             <li><a href="/#pricing">Pricing</a></li>
-            <li><a href="/about">About</a></li>
-            <li><a href="/faq">FAQ</a></li>
-            <li><a href="/docs">Docs</a></li>
             <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/faq">FAQ</a></li>
             <li><a href="/early-access">Get early access</a></li>
           </ul>
         </div>
         <div>
           <h2>Company</h2>
           <ul>
-            <li><a href="/security">Security</a></li>
-            <li><a href="/privacy">Privacy</a></li>
-            <li><a href="/terms">Terms</a></li>
-            <li><a href="/status">Status</a></li>
+            <li><a href="/about">About</a></li>
             <li><a href="/contact">Contact</a></li>
           </ul>
         </div>
@@ -160,16 +170,25 @@ except LevyrailNetworkError as e:  # no answer: the outcome is unknown
           <h2>Learn</h2>
           <ul>
             <li><a href="/how-it-works">How Levyrail works</a></li>
-            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
-            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
-            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
-            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
-            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+            <li><a href="/levyrail-vs-approval-tools">vs approval tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify results</a></li>
+            <li><a href="/ai-agents-wordpress">WordPress agents</a></li>
+            <li><a href="/mcp-agent-approval">MCP approval</a></li>
           </ul>
         </div>
-        <p class="fine">
-          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
-        </p>
+        <div class="f-base">
+          <ul class="f-legal">
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/status">Status</a></li>
+          </ul>
+          <p class="fine">
+            Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+          </p>
+          <p class="fine">© 2026 Levyrail</p>
+        </div>
       </div>
     </footer>
   </body>
