@@ -118,7 +118,7 @@ describePg("create_verification and claim_verification_job (0153, real Postgres)
         q,
         sql`select * from create_verification(gen_random_uuid(), ${a.org}::uuid, ${a.agent}::uuid,
               ${a.keys[0]}::uuid, null, 'notion.create_page', 'notion', ${a.notion}::uuid, 'obj-1',
-              now() - interval '1 minute', 'lite', 'sync', null, ${`k-${randomUUID()}`}, ${H}, ${H}, '{}'::jsonb)`,
+              now() - interval '1 minute', 'lite', 'sync', null, ${`k-${randomUUID()}`}, ${H}, ${H}, '{}'::jsonb, 1000000)`,
       );
     await expectDbError(call(pgx.app), /not found/);
     await pgx.app.transaction(async (tx) => {

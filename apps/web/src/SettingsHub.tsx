@@ -49,10 +49,14 @@ export function isSettingsPath(path: string): boolean {
  */
 export function SettingsFrame({ children }: { children: ReactNode }) {
   const { account, organization } = settingsSections();
+  // The group titles are not headings: the page's h1 comes first for a screen reader, and the
+  // title of the group is the name of its list (walk 12, W12-1).
   const group = (title: string, items: Section[]) => (
     <div className="lr-settings-group">
-      <h2 className="lr-settings-group-title">{title}</h2>
-      <ul>
+      <p className="lr-settings-group-title" id={`lr-settings-group-${title.toLowerCase()}`}>
+        {title}
+      </p>
+      <ul aria-labelledby={`lr-settings-group-${title.toLowerCase()}`}>
         {items.map((s) => (
           <li key={s.href}>
             <Link to={s.href} className="go">
