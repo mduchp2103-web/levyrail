@@ -218,6 +218,27 @@ header .account {
   align-items: flex-end;
   gap: 8px;
 }
+/* On a wider screen the open picker is a popover under the Clients button, over the page: laid in
+   the top bar's row it grew the bar to two rows and squeezed Sign out (second first-user walk). */
+@media (min-width: 641px) {
+  header .client-picker {
+    position: relative;
+  }
+  header .client-sheet {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    z-index: var(--lr-z-popover);
+    width: max-content;
+    max-width: min(480px, calc(100vw - 32px));
+    margin-top: var(--lr-space-2);
+    padding: var(--lr-space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--lr-radius-lg);
+    background: var(--card);
+    box-shadow: var(--lr-shadow-lg);
+  }
+}
 @media (max-width: 640px) {
   header .client-picker > :first-child {
     margin-left: auto;
@@ -1845,4 +1866,26 @@ tr:has(a[data-row-link]) > td:has(> a[data-row-link]) {
   max-width: 60ch;
   margin: 0;
   color: var(--lr-color-text);
+}
+
+/* A secret shown once: alone in its block, so a triple-click selects the key and nothing else. */
+.lr-secret-box {
+  margin: var(--lr-space-3) 0;
+}
+code.lr-secret {
+  display: block;
+  user-select: all;
+  -webkit-user-select: all;
+  overflow-wrap: anywhere;
+  padding: var(--lr-space-2) var(--lr-space-3);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-sm);
+  background: var(--lr-color-surface-sunken);
+}
+.lr-secret-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2);
+  margin-top: var(--lr-space-2);
 }

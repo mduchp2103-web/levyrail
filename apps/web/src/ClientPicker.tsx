@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
@@ -33,6 +33,7 @@ export function ClientPicker({
 }) {
   const [open, setOpen] = useState(false);
   const toggleButton = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const [clients, setClients] = useState<readonly Client[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -192,6 +193,22 @@ export function ClientPicker({
     toggleButton.current?.focus();
   };
 
+  // Laid over the page, the open panel closes on a press outside it, as a popover does (C12 S1 on
+  // #2008), without moving focus; never while a request is out.
+  useEffect(() => {
+    if (!open || busy) return;
+    const outside = (e: PointerEvent) => {
+      if (e.target instanceof Node && root.current?.contains(e.target) !== true) {
+        setOpen(false);
+        setMessage(null);
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+    };
+  }, [open, busy]);
+
   const closeSheet = () => {
     setOpen(false);
     setMessage(null);
@@ -216,7 +233,7 @@ export function ClientPicker({
   if (!open) return <div className="client-picker">{toggle}</div>;
   if (clients === null)
     return (
-      <div className="client-picker" onKeyDown={closeOnEscape}>
+      <div className="client-picker" ref={root} onKeyDown={closeOnEscape}>
         {toggle}
         <div className="client-sheet">
           {/* On a phone the sheet may outlive the Clients button's place on screen: it closes here too
@@ -234,7 +251,7 @@ export function ClientPicker({
       </div>
     );
   return (
-    <div className="client-picker" onKeyDown={closeOnEscape}>
+    <div className="client-picker" ref={root} onKeyDown={closeOnEscape}>
       {toggle}
       {/* On a phone, a sheet from the bottom of the screen (styles.css). */}
       <div className="client-sheet">

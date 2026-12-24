@@ -52,25 +52,56 @@ export function verifyHashKeyFromEnv(
     if (other !== "" && sameMaterial(other, raw, key))
       throw new VerifyHashKeyError(`LEVYRAIL_VERIFY_HASH_KEY must differ from ${name}`);
   }
+  // An all-zero key, or any one byte repeated, is the placeholder left in an environment: anyone
+  // who has read the ADR could compute every org's `expected_sha256` (C13, 8010170148).
+  if (key.every((b) => b === key[0]))
+    throw new VerifyHashKeyError(
+      "LEVYRAIL_VERIFY_HASH_KEY must not repeat one byte (a placeholder)",
+    );
   return new Uint8Array(key);
 }
 
-const LABEL = Buffer.from("levyrail/verification-expected/v1\0", "utf8");
+const EXPECTED_LABEL = "levyrail/verification-expected/v1";
+const REQUEST_LABEL = "levyrail/verification-request/v1";
 
 /**
- * HMAC-SHA256 hex of the JCS (RFC 8785) of `expected` under a key derived for this org:
- * `HKDF-SHA256(ikm = key, salt = empty, info = label (which ends in its one 0x00) ‖ the org id's 16 bytes, L = 32)`. A
- * short title cannot be guessed from its hash, and two orgs' hashes of the same `expected` differ
- * (ADR-032 §3.5, as C13 specified on 7999910314).
+ * HMAC-SHA256 hex of the JCS (RFC 8785) of `value` under a key derived for this org and this
+ * purpose: `HKDF-SHA256(ikm = key, salt = empty, info = label ‖ 0x00 ‖ the org id's 16 bytes, L = 32)`.
+ * The label keeps the purposes apart, so one key never stands for two meanings.
+ */
+function keyedHash(
+  hashKey: Uint8Array,
+  label: string,
+  orgId: string,
+  value: { readonly [key: string]: unknown },
+): string {
+  const hex = orgId.replaceAll("-", "");
+  if (!/^[0-9a-f]{32}$/.test(hex)) throw new RangeError("orgId is not a UUID");
+  const info = Buffer.concat([Buffer.from(`${label}\0`, "utf8"), Buffer.from(hex, "hex")]);
+  const key = Buffer.from(hkdfSync("sha256", hashKey, Buffer.alloc(0), info, 32));
+  return createHmac("sha256", key).update(jcs(value), "utf8").digest("hex");
+}
+
+/**
+ * `expected_sha256` (ADR-032 §3.5, as C13 specified on 7999910314): a short title cannot be guessed
+ * from its hash, and two orgs' hashes of the same `expected` differ.
  */
 export function expectedSha256(
   hashKey: Uint8Array,
   orgId: string,
   expected: { readonly [key: string]: unknown },
 ): string {
-  const hex = orgId.replaceAll("-", "");
-  if (!/^[0-9a-f]{32}$/.test(hex)) throw new RangeError("orgId is not a UUID");
-  const info = Buffer.concat([LABEL, Buffer.from(hex, "hex")]);
-  const key = Buffer.from(hkdfSync("sha256", hashKey, Buffer.alloc(0), info, 32));
-  return createHmac("sha256", key).update(jcs(expected), "utf8").digest("hex");
+  return keyedHash(hashKey, EXPECTED_LABEL, orgId, expected);
+}
+
+/**
+ * `request_sha256`, the replay check of the idempotency key (ADR-032 §3.5): the body holds
+ * `expected`, so it is keyed too, under its own derivation (C13's S3 on #1928, 8001645052).
+ */
+export function requestSha256(
+  hashKey: Uint8Array,
+  orgId: string,
+  body: { readonly [key: string]: unknown },
+): string {
+  return keyedHash(hashKey, REQUEST_LABEL, orgId, body);
 }
