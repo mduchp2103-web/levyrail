@@ -83,8 +83,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   // it too.
   if (deps.session !== undefined) app.use("/v1/*", sessionTagOnAnswers());
 
-  // Time budget per request. The kill switch setter alone has a longer one (#542 item 2): it
-  // may wait for its locks beyond an ordinary request's life and says so itself.
+  // Time budget per request. Two calls have a longer one: the kill switch setter (#542 item 2),
+  // which may wait for its locks beyond an ordinary request's life and says so itself, and the
+  // verification call (T14), which waits up to its sync wait before it answers 202.
   const setterBudgetMs = killSwitchBudgetMs(deps);
   app.use("*", async (c: Context<Env>, next) => {
     // The verification call waits up to its own sync wait before it answers 202 (ADR-032 §3.2), so its

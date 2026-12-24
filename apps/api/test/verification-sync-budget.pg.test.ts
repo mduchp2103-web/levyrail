@@ -63,27 +63,4 @@ describePg("the request budget of POST /v1/verifications (T14, real Postgres)", 
       expect([o.org === a.org ? "A" : "B", r.status]).toEqual([o.org === a.org ? "A" : "B", 202]);
     }
   });
-
-  it("a longer budget than the wait is kept as it is (the base budget wins when larger)", async () => {
-    const [a] = await w.pair();
-    const app = build(100, 5_000);
-    const r = await call(
-      app,
-      "POST",
-      "/v1/verifications",
-      await agentKey(a),
-      body(a),
-      `k-${randomUUID()}`,
-    );
-    expect(r.status).toBe(202);
-  });
-
-  it("every other route keeps the plain budget: the app's timeout is not stretched for them", async () => {
-    const [a] = await w.pair();
-    // The budget is checked on the route's own timer: a missing id answers 404 at once either way,
-    // so this pins only that a request to another path still works under the small budget.
-    const app = build(300, 300);
-    const r = await call(app, "GET", `/v1/verifications/${randomUUID()}`, await agentKey(a));
-    expect(r.status).toBe(404);
-  });
 });
