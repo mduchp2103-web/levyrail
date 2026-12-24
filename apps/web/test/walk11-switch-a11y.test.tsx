@@ -1,0 +1,77 @@
+// Walk 11, W11-5: the kill switch can be found and heard by keyboard and screen reader.
+// 1. An empty reason does not take the button out of the Tab order (aria-disabled, not disabled),
+//    and pressing it sends nothing. 2. A key's own time is a written UTC time, not an ISO string.
+// 3. A stored change is said in a role=status region.
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { createFakeAccountApi, type FakeAccountApi } from "../src/fake-account.js";
+import type { KillSwitchRequest } from "../src/planned-account.js";
+import { UsageAndSwitch } from "../src/UsageAndSwitch.js";
+import { KEY_B, twoAccounts } from "./fixtures-account.js";
+import { ORG_A, ORG_B } from "./fixtures.js";
+
+afterEach(cleanup);
+
+function setup(org = ORG_A) {
+  const fake = createFakeAccountApi(twoAccounts());
+  fake.signInAs(org);
+  const sent: KillSwitchRequest[] = [];
+  const api: FakeAccountApi = {
+    ...fake,
+    setKillSwitch: (body) => {
+      sent.push(body);
+      return fake.setKillSwitch(body);
+    },
+  };
+  return { fake, sent, api };
+}
+const STOP = "Switch on: refuse new proposals and tokens";
+const reason = () => screen.getByLabelText<HTMLInputElement>(/^Reason/);
+
+describe("the workspace switch button without a reason (W11-5)", () => {
+  it("stays focusable and says it is unavailable, and pressing it sends nothing", async () => {
+    const { api, sent } = setup();
+    render(<UsageAndSwitch api={api} />);
+    const stop = await screen.findByRole<HTMLButtonElement>("button", { name: STOP });
+    expect(stop.disabled).toBe(false);
+    expect(stop.getAttribute("aria-disabled")).toBe("true");
+    stop.focus();
+    expect(document.activeElement).toBe(stop);
+    fireEvent.click(stop);
+    fireEvent.change(reason(), { target: { value: "   " } });
+    fireEvent.click(stop);
+    expect(sent).toEqual([]);
+    fireEvent.change(reason(), { target: { value: "key leaked" } });
+    expect(stop.getAttribute("aria-disabled")).toBeNull();
+  });
+});
+
+describe("a stored change is announced (W11-5)", () => {
+  it("switching on and off is said in a status region, and the key line shows a written time", async () => {
+    const { api, sent, fake } = setup(ORG_B);
+    await fake.setKillSwitch({
+      scope: "api_key",
+      api_key_id: KEY_B,
+      state: "on",
+      reason: "earlier",
+    });
+    sent.length = 0;
+    render(<UsageAndSwitch api={api} />);
+    const line = await screen.findByText(new RegExp(`^Key ${KEY_B}: switch on since`));
+    expect(line.textContent).not.toMatch(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z/);
+    const live = () => screen.getAllByRole("status").map((n) => n.textContent);
+    expect(live()).not.toContain("Workspace switch is now ON.");
+    fireEvent.change(reason(), { target: { value: "stop" } });
+    fireEvent.click(screen.getByRole("button", { name: STOP }));
+    await screen.findByText(/^Workspace switch ON since/);
+    expect(live()).toContain("Workspace switch is now ON.");
+    fireEvent.change(reason(), { target: { value: "rotated" } });
+    fireEvent.click(screen.getByRole("button", { name: "Switch off" }));
+    await screen.findByText(
+      "Workspace switch OFF, but another switch above or below still applies.",
+    );
+    expect(live()).toContain("Workspace switch is now OFF.");
+    expect(within(document.body).queryByText("Workspace switch is now ON.")).toBeNull();
+    expect(sent.map((s) => s.state)).toEqual(["on", "off"]);
+  });
+});

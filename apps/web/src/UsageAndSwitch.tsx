@@ -61,6 +61,8 @@ export function UsageAndSwitch({
   const [keyReason, setKeyReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // Said in a status region once a change has been stored, so a screen reader hears it (W11-5).
+  const [done, setDone] = useState("");
   // The alerts below are shown once the first reads above have an answer (or failed): what those
   // bring would push the alerts down (layout shift). They are mounted at once, so their own reads
   // run alongside; later reads keep the page as it is.
@@ -147,12 +149,20 @@ export function UsageAndSwitch({
 
   async function change(e: SyntheticEvent, request: KillSwitchRequest) {
     e.preventDefault();
+    // The button stays in the Tab order while the reason is empty (aria-disabled), so it must not act.
+    if (request.reason === "") return;
     changed.current = request;
     setBusy(true);
     setMessage(null);
+    setDone("");
     setStatus({ kind: "loading" }); // no stale state on the screen while the change is in flight
     try {
       await api.setKillSwitch(request);
+      setDone(
+        request.scope === "org"
+          ? `Workspace switch is now ${request.state.toUpperCase()}.`
+          : `Switch of key ${request.api_key_id} is now ${request.state}.`,
+      );
       if (request.scope === "org") setReason("");
       else setKeyReason("");
     } catch (err) {
@@ -219,6 +229,7 @@ export function UsageAndSwitch({
             Could not read the switch, so its state is unknown.
           </LoadFailed>
         )}
+        <p role="status">{done}</p>
         {message !== null && (
           <p role="alert" tabIndex={-1} ref={notice}>
             {message}
@@ -244,7 +255,7 @@ export function UsageAndSwitch({
               <ul>
                 {status.value.api_keys.map((k) => (
                   <li key={k.api_key_id} data-key-switch={k.api_key_id} tabIndex={-1}>
-                    Key {k.api_key_id}: switch {k.state} since {k.since}
+                    Key {k.api_key_id}: switch {k.state} since {utcText(k.since)}
                     {k.state === "on" && setBy(k) !== "" && `.${setBy(k)}`}
                   </li>
                 ))}
@@ -271,7 +282,11 @@ export function UsageAndSwitch({
                   }}
                 />
               </label>
-              <button type="submit" disabled={busy || reason.trim() === ""}>
+              <button
+                type="submit"
+                disabled={busy}
+                aria-disabled={reason.trim() === "" ? true : undefined}
+              >
                 {turnTo === "on" ? "Switch on: refuse new proposals and tokens" : "Switch off"}
               </button>
             </form>
@@ -330,7 +345,11 @@ export function UsageAndSwitch({
                     }}
                   />
                 </label>
-                <button type="submit" disabled={busy || keyReason.trim() === ""}>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  aria-disabled={keyReason.trim() === "" ? true : undefined}
+                >
                   {keyTurnTo === "on"
                     ? "Switch this key on: refuse its proposals and tokens"
                     : "Switch this key off"}
