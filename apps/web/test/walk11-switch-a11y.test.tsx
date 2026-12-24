@@ -2,6 +2,8 @@
 // 1. An empty reason does not take the button out of the Tab order (aria-disabled, not disabled),
 //    and pressing it sends nothing. 2. A key's own time is a written UTC time, not an ISO string.
 // 3. A stored change is said in a role=status region.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFakeAccountApi, type FakeAccountApi } from "../src/fake-account.js";
@@ -93,4 +95,31 @@ describe("pressing an unavailable switch button, in two workspaces (C9, switch-a
     expect(sent).toEqual([]);
     expect(screen.getByText(/^Workspace switch OFF/)).toBeTruthy();
   });
+});
+
+describe("an unavailable switch button looks unavailable and says why when pressed (C12 S1, S2)", () => {
+  it("the stylesheet dims aria-disabled buttons like disabled ones, and they get no hover look", () => {
+    const css = readFileSync(join(import.meta.dirname, "..", "src", "styles.css"), "utf8");
+    expect(css).toMatch(
+      /button:disabled,\s*button\[aria-disabled="true"\]\s*\{[^}]*opacity: 0\.45/,
+    );
+    expect(css).not.toMatch(/button[^{]*:hover:not\(:disabled\)\s*\{/);
+  });
+
+  it.each([ORG_A, ORG_B])(
+    "workspace %s: pressing with no reason focuses the field and says why",
+    async (org) => {
+      const { api, sent } = setup(org);
+      render(<UsageAndSwitch api={api} />);
+      const stop = await screen.findByRole("button", { name: STOP });
+      fireEvent.click(stop);
+      expect(document.activeElement).toBe(reason());
+      const hint = screen.getByText("Write a reason first. It is kept in the audit trail.");
+      expect(reason().getAttribute("aria-describedby")).toBe(hint.id);
+      fireEvent.change(reason(), { target: { value: "x" } });
+      expect(screen.queryByText(/Write a reason first/)).toBeNull();
+      expect(reason().getAttribute("aria-describedby")).toBeNull();
+      expect(sent).toEqual([]);
+    },
+  );
 });

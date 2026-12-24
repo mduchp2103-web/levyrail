@@ -84,6 +84,10 @@ export function UsageAndSwitch({
   // Keyboard focus (WCAG 2.4.3): the forms are hidden while a change is in flight, so the button
   // that was pressed is gone. Once the state is read again, the line it changed takes the focus.
   const switchSection = useRef<HTMLElement>(null);
+  const reasonField = useRef<HTMLInputElement>(null);
+  const keyReasonField = useRef<HTMLInputElement>(null);
+  // Which reason a press found empty: the field says why and takes the focus (review S2).
+  const [needReason, setNeedReason] = useState<"org" | "key" | null>(null);
   const changed = useRef<KillSwitchRequest | null>(null);
   const notice = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
@@ -156,7 +160,12 @@ export function UsageAndSwitch({
   async function change(e: SyntheticEvent, request: KillSwitchRequest) {
     e.preventDefault();
     // The button stays in the Tab order while the reason is empty (aria-disabled), so it must not act.
-    if (request.reason === "") return;
+    if (request.reason === "") {
+      setNeedReason(request.scope === "org" ? "org" : "key");
+      (request.scope === "org" ? reasonField : keyReasonField).current?.focus();
+      return;
+    }
+    setNeedReason(null);
     changed.current = request;
     setBusy(true);
     setMessage(null);
@@ -274,6 +283,7 @@ export function UsageAndSwitch({
             </p>
             <form
               className="lr-switch-form"
+              noValidate
               onSubmit={(e) =>
                 void change(e, { scope: "org", state: turnTo, reason: reason.trim() })
               }
@@ -281,13 +291,19 @@ export function UsageAndSwitch({
               <label>
                 Reason (kept in the audit trail)
                 <input
+                  ref={reasonField}
                   value={reason}
                   required
+                  aria-describedby={needReason === "org" ? "switch-reason-hint" : undefined}
                   onChange={(e) => {
                     setReason(e.target.value);
+                    setNeedReason(null);
                   }}
                 />
               </label>
+              {needReason === "org" && (
+                <p id="switch-reason-hint">Write a reason first. It is kept in the audit trail.</p>
+              )}
               <button
                 type="submit"
                 disabled={busy}
@@ -315,6 +331,7 @@ export function UsageAndSwitch({
             {chosen !== undefined && (
               <form
                 className="lr-switch-form"
+                noValidate
                 onSubmit={(e) =>
                   void change(e, {
                     scope: "api_key",
@@ -344,13 +361,21 @@ export function UsageAndSwitch({
                 <label>
                   Why this key (kept in the audit trail)
                   <input
+                    ref={keyReasonField}
                     value={keyReason}
                     required
+                    aria-describedby={needReason === "key" ? "switch-key-reason-hint" : undefined}
                     onChange={(e) => {
                       setKeyReason(e.target.value);
+                      setNeedReason(null);
                     }}
                   />
                 </label>
+                {needReason === "key" && (
+                  <p id="switch-key-reason-hint">
+                    Write a reason first. It is kept in the audit trail.
+                  </p>
+                )}
                 <button
                   type="submit"
                   disabled={busy}
