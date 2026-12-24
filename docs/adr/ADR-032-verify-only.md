@@ -465,14 +465,16 @@ within seconds of `done`, and `GET` then carries the JWS. Lite does not wait for
 
 ### 3.8 The counter and the quota
 
-- **`GET /v1/usage`** (spec §6.5, amended) gains `verifications: { limit, used, remaining,
-resets_at }` next to `actions`, the same four fields (corrected 24/12: three were listed here; the
+- **`GET /v1/usage`** (spec §6.5, amended) gains
+  `verifications: { limit, used, remaining, resets_at }` next to `actions`, the same four fields (corrected 24/12: three were listed here; the
   contract and §6.5 have four, and they win).
 - **The same answer gains `api_keys: { limit, live }`** (coordinator, levyrail-ops #4 8006248922
   point 3, additive under the v1 freeze): `limit` is `LEVYRAIL_FREE_MAX_KEYS` (default 10) and
   `live` the org's keys that count toward it, unrevoked and not expired (ADR-005 §2.9 and the trial
-  rule 5). Counts, not money. It is the person's view: present for a session or a person's key,
-  absent for an agent key, which has no use for the org's keys. It lets the dashboard say how many
+  rule 5), live OAuth grants included (ADR-011a §2.6): the same count the `409` check uses, so the
+  dashboard never shows a key left that the create refuses. Counts, not money. It is the person's
+  view: present for a session or a person's key, and never served to an agent key, so an agent
+  credential does not learn the org's key inventory (least disclosure). It lets the dashboard say how many
   keys are left before `409 key_limit_reached`.
 - **What counts:** a verification counts when it is created (`201` or `202`), whatever its verdict.
   A replay does not count, and neither does a re-check Levyrail made itself.

@@ -220,7 +220,11 @@ export const UsageResponse = z
      * unexpired keys, and may exceed `limit` after it is lowered. A person's view only: absent for
      * an agent key, and absent until the route fills it.
      */
-    api_keys: z.object({ limit: Count, live: Count }).strict().optional(),
+    /** ADR-032 §3.8: a person's view only. `limit` is LEVYRAIL_FREE_MAX_KEYS, 1 to 1000 by config. */
+    api_keys: z
+      .object({ limit: Count.min(1), live: Count })
+      .strict()
+      .optional(),
   })
   .strict()
   .refine((u) => u.actions.remaining === Math.max(0, u.actions.limit - u.actions.used), {

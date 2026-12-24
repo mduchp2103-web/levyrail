@@ -10,7 +10,9 @@ const base = {
   actions: { limit: 100, used: 3, remaining: 97, resets_at: "2026-12-25T00:00:00.000Z" },
 };
 const spec = readFileSync(new URL("../../docs/api-spec-v1.md", import.meta.url), "utf8");
-const usage = spec.slice(spec.indexOf("### 6.5 "), spec.indexOf("Every limited route answers"));
+const from = spec.indexOf("### 6.5 ");
+const to = spec.indexOf("Every limited route answers");
+const usage = spec.slice(from, to);
 
 describe("GET /v1/usage: api_keys (ADR-032 §3.8)", () => {
   it("is optional, so an answer without it still parses (additive under the v1 freeze)", () => {
@@ -26,6 +28,7 @@ describe("GET /v1/usage: api_keys (ADR-032 §3.8)", () => {
       expect(api.UsageResponse.parse({ ...base, api_keys: k }).api_keys).toEqual(k);
     for (const k of [
       { limit: 10 },
+      { limit: 0, live: 0 },
       { limit: 10, live: -1 },
       { limit: 10, live: 1.5 },
       { limit: "10", live: 1 },
@@ -35,9 +38,15 @@ describe("GET /v1/usage: api_keys (ADR-032 §3.8)", () => {
   });
 
   it("is written in spec §6.5: a person's view, LEVYRAIL_FREE_MAX_KEYS, unrevoked and not expired", () => {
+    expect(from).toBeGreaterThanOrEqual(0);
+    expect(to).toBeGreaterThan(from);
     const flat = usage.replace(/\s+/g, " ");
     expect(flat).toContain('`api_keys: { "limit", "live" }`');
     expect(flat).toContain("always absent for an agent key");
     expect(flat).toContain("unrevoked and not expired");
+    expect(flat).toContain("`limit` is `LEVYRAIL_FREE_MAX_KEYS`");
+    expect(flat).toContain(
+      "live OAuth grants included (ADR-011a §2.6): the same count the `409` check uses",
+    );
   });
 });

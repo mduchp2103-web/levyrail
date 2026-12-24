@@ -1410,7 +1410,7 @@ const DEFS: readonly Def[] = [
     id: "getUsage",
     status: "implemented",
     summary:
-      "Actions and verifications counted today against the daily quota, and, for a person, the org's API keys against their limit (spec §6.5)",
+      "Actions and verifications counted today against the daily quota, and, for a person, the org's API keys against their limit (planned; spec §6.5)",
     credential: "any",
     scope: "actions:read",
     forbiddenCodes: "forbidden_scope or account_locked",

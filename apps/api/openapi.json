@@ -8698,7 +8698,7 @@
     "/v1/usage": {
       "get": {
         "operationId": "getUsage",
-        "summary": "Actions and verifications counted today against the daily quota, and, for a person, the org's API keys against their limit (spec §6.5)",
+        "summary": "Actions and verifications counted today against the daily quota, and, for a person, the org's API keys against their limit (planned; spec §6.5)",
         "x-levyrail-status": "implemented",
         "x-levyrail-kind": "any",
         "security": [
@@ -22449,7 +22449,7 @@
             "properties": {
               "limit": {
                 "type": "integer",
-                "minimum": 0,
+                "minimum": 1,
                 "maximum": 9007199254740991
               },
               "live": {

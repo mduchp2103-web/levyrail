@@ -2514,7 +2514,7 @@ apart.
 For a session or a person's key, the answer also has `api_keys: { "limit", "live" }` (ADR-032
 §3.8, `planned`; absent before, and always absent for an agent key): `limit` is
 `LEVYRAIL_FREE_MAX_KEYS` and `live` the org's keys that count toward it, unrevoked and not expired
-(§6.4). Plain non-negative integers; `live` may exceed `limit` after the limit is lowered, and then
+(§6.4), live OAuth grants included (ADR-011a §2.6): the same count the `409` check uses. Plain non-negative integers; `live` may exceed `limit` after the limit is lowered, and then
 `POST /v1/api-keys` answers `409 key_limit_reached` until enough keys are revoked.
 
 Every limited route answers `429 rate_limited` with `Retry-After` (seconds) and, on every limited
