@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
 import type { BudgetApi } from "./budget.js";
 import {
   formatBp,
@@ -9,6 +10,7 @@ import {
   type WeekSummary,
 } from "./overview-stats.js";
 import type { PlannedApi } from "./planned.js";
+import { Link } from "./router.js";
 import { Sparkline } from "./ui/Sparkline.js";
 import { StatCard } from "./ui/StatCard.js";
 import type { VerifiedRateApi } from "./verified-rate.js";
@@ -30,6 +32,10 @@ const dash = (
     {WHY}
   </>
 );
+
+/** "3 need review", "1 needs review": the count of actions whose outcome is unknown. */
+const reviewLine = (r: { count: string; one: boolean }) =>
+  `${r.count} ${r.one ? "needs" : "need"} review`;
 
 /**
  * The Overview's four KPI cards (redesign spec v1, data plan 7828338696). Each card has its own
@@ -134,7 +140,13 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
           // a failed review read never looks like "none need review" (C9 S1, S2 on #2027).
           review !== undefined && review !== "failed" && review.count !== "0" ? (
             <span className="lr-stat-review">
-              {review.count} {review.one ? "needs" : "need"} review
+              {activityOn() ? (
+                <Link className="go" to={`${ACTIVITY_PATH}?view=review`}>
+                  {reviewLine(review)}
+                </Link>
+              ) : (
+                reviewLine(review)
+              )}
             </span>
           ) : waiting === "failed" ? (
             dash
