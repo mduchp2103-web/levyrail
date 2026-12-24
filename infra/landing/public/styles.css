@@ -2375,3 +2375,7 @@ pre code {
     transform: none;
   }
 }
+/* The line under the proof cards (verify-only receipts): close under the cards, before the link. */
+.proof-small.proof-after {
+  margin: -24px 0 40px;
+}
