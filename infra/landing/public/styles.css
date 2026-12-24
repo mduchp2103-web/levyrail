@@ -2154,3 +2154,152 @@ pre code {
     padding: 0 10px;
   }
 }
+
+/* The proof demo in #connect: two runs of one check, 12 seconds in all. First the agent's
+   "Done" is found at the source (VERIFIED, receipt signed); then it is not (MISMATCH, and where).
+   Without motion, or before it starts, both runs stand one under the other, complete. With motion
+   they share one grid cell, so the box holds the size of the larger from the first paint; only
+   opacity and transform change. One run fades out completely before the other fades in, so two
+   texts never overlap, and each run holds its full four steps still for over 2 seconds. It pauses
+   on hover, focus or a tap. */
+.proof-demo {
+  margin: 0 0 32px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+}
+.proof-demo:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.pd-rounds {
+  display: grid;
+  gap: 14px;
+}
+.pd-round {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.pd-step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.pd-k {
+  font: 600 12px/1 var(--mono);
+  color: var(--accent);
+}
+.pd-v {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.b-mis {
+  color: var(--accent);
+}
+.pd-r2 .pd-s4 {
+  border-color: var(--accent);
+}
+.proof-demo figcaption {
+  margin-top: 12px;
+}
+@media (max-width: 760px) {
+  .pd-round {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pd-round {
+    grid-area: 1 / 1;
+  }
+  .pd-r1 {
+    animation: pd-r1 12s linear infinite both;
+  }
+  .pd-r2 {
+    animation: pd-r2 12s linear infinite both;
+  }
+  .pd-s2 {
+    animation: pd-s2 6s ease-out infinite both;
+  }
+  .pd-s3 {
+    animation: pd-s3 6s ease-out infinite both;
+  }
+  .pd-s4 {
+    animation: pd-s4 6s ease-out infinite both;
+  }
+  .proof-demo:is(:hover, :focus, :focus-within, :active) :is(.pd-round, .pd-step) {
+    animation-play-state: paused;
+  }
+}
+@keyframes pd-r1 {
+  0% {
+    opacity: 0;
+  }
+  3%,
+  45% {
+    opacity: 1;
+  }
+  48%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes pd-r2 {
+  0%,
+  50% {
+    opacity: 0;
+  }
+  53%,
+  92% {
+    opacity: 1;
+  }
+  95%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes pd-s2 {
+  0%,
+  12% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  18%,
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pd-s3 {
+  0%,
+  30% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  36%,
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pd-s4 {
+  0%,
+  48% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  54%,
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
