@@ -358,8 +358,8 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           <>
             <dt>Decision</dt>
             <dd>
-              {approval.decision} by {approverLabel(approval.approver.display_name)} at{" "}
-              <Time at={approval.decided_at} />
+              {approval.decision === "approve" ? "Approved" : "Rejected"} by{" "}
+              {approverLabel(approval.approver.display_name)}, <Time at={approval.decided_at} />
             </dd>
           </>
         )}
@@ -428,7 +428,18 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       )}
       {reviewable && targetKnown(target) && confirmingReject && (
         // Away from the first button, so the second click of a double click cannot confirm.
-        <p role="alertdialog" aria-label="Confirm reject" aria-describedby="reject-question">
+        <p
+          role="alertdialog"
+          aria-label="Confirm reject"
+          aria-describedby="reject-question"
+          // Escape is "Keep reviewing", as in any alert dialog (C12 on #2132).
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            backToReject.current = true;
+            setConfirmingReject(false);
+          }}
+        >
           <span id="reject-question">
             Reject this version? The action will not run. This cannot be undone.
           </span>{" "}
@@ -476,7 +487,18 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       )}
       {cancellable && confirmingCancel && (
         // Away from the first button, so the second click of a double click cannot confirm.
-        <p role="alertdialog" aria-label="Confirm cancel" aria-describedby="cancel-question">
+        <p
+          role="alertdialog"
+          aria-label="Confirm cancel"
+          aria-describedby="cancel-question"
+          // Escape is "Keep the action", as in any alert dialog (C12 on #2132).
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            backToCancel.current = true;
+            setConfirmingCancel(false);
+          }}
+        >
           <span id="cancel-question">
             Cancel this action? It will not run. This cannot be undone.
           </span>{" "}
