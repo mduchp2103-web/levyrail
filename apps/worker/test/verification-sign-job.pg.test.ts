@@ -184,6 +184,29 @@ describePg("verification signing job (real Postgres)", () => {
     expect((await storedRows(jb.verificationId)).length).toBe(1);
   });
 
+  it("an unsignable verification (VERIFIED with no object, LRV01): the job ends and is logged, signing stays on, the other tenant still signs", async () => {
+    const [a, b] = await w.pair();
+    const ja = await signable(a);
+    const jb = await signable(b);
+    // No object behind the verdict (triggers off: no function writes such a row in this test).
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update verifications set object_id = null, object_key = null where id = ${ja.verificationId}::uuid`,
+      );
+    });
+    const s = await signer();
+    expect(await run(s, ja)).toBe("ended_unsignable");
+    expect(s.gate.on).toBe(true);
+    expect(await jobStatus(ja.jobId)).toBe("cancelled");
+    expect(await storedRows(ja.verificationId)).toEqual([]);
+    expect(lines.at(-1)).toBe(
+      `verification_held_for_review verification=${ja.verificationId} reason=unsignable`,
+    );
+    expect(await run(s, jb)).toBe("signed");
+    expect((await storedRows(jb.verificationId)).length).toBe(1);
+  });
+
   it("a garbage signature fails the self-check: nothing stored, signing off, the job released", async () => {
     const [a] = await w.pair();
     const j = await signable(a);

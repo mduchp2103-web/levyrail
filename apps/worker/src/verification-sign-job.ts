@@ -5,6 +5,7 @@ import {
   ReceiptSignerDbError,
   type VerificationSignClaim,
   type VerificationSignJob,
+  VerificationUnsignable,
   endVerificationSignJob,
   listReceiptSigningKeys,
   listVerificationSignatures,
@@ -58,14 +59,17 @@ export const VERIFICATION_RECEIPT_KEYS: readonly string[] = [
 
 /** While signing is off a job waits this long, as an action's (never cancelled). */
 const RETRY_SECONDS = SIGNING_OFF_DEFER_MS / 1000;
+/** A content that moved between the read and the record is signed anew after this long. */
+const CONTENT_CHANGED_RETRY_SECONDS = 60;
 
 export type VerificationSignOutcome =
   | "signed"
   | "released"
   | "ended_already_signed"
   | "ended_org_erased"
-  | "ended_content_changed"
-  | "ended_too_large"
+  | "ended_unsignable"
+  | "released_content_changed"
+  | "held_too_large"
   | "self_check_failed"
   | "reconciled_signed"
   | "unknown_left";
@@ -137,9 +141,16 @@ export async function runVerificationSign(
     await releaseVerificationSignJob(db, claim, RETRY_SECONDS);
     return "released";
   };
+  // Only after LRR01, LRR02 or LRV01: the database refuses to end a job that is still signable.
   const end = async (o: VerificationSignOutcome): Promise<VerificationSignOutcome> => {
     await endVerificationSignJob(db, claim);
     return o;
+  };
+  const unsignable = (): Promise<VerificationSignOutcome> => {
+    signing.log(
+      `verification_held_for_review verification=${job.verificationId} reason=unsignable`,
+    );
+    return end("ended_unsignable");
   };
   // Signing off or no key: the job waits; it is never ended for that.
   if (!signing.gate.on || key === null) return release();
@@ -151,16 +162,22 @@ export async function runVerificationSign(
   } catch (err) {
     if (err instanceof ReceiptSignRefused && err.refusal === "receipt_org_erased")
       return end("ended_org_erased");
+    // One verification's data, not a signer fault: the gate stays on.
+    if (err instanceof VerificationUnsignable) return unsignable();
     throw err;
   }
 
   // 2. The bytes and the signature, checked with the published key before anything is stored.
   const payload = canonicalBytes({ ...input, iss: key.issuer });
   if (payload.length > MAX_PAYLOAD_BYTES) {
+    // The builder refuses a payload over 15872 bytes before iss (LRV01), so only an issuer too long
+    // for the rest gets here: a signer setting, not this verification's. The database would refuse
+    // to end a job that is still signable, so it waits (released, never cancelled) and is logged.
     signing.log(
       `verification_held_for_review verification=${job.verificationId} reason=payload_too_large`,
     );
-    return end("ended_too_large");
+    await releaseVerificationSignJob(db, claim, RETRY_SECONDS);
+    return "held_too_large";
   }
   const signingInput = `${b64u(new TextEncoder().encode(HEADER(key.kid)))}.${b64u(payload)}`;
   const signature = (signing.sign ?? edSigner)(key, new TextEncoder().encode(signingInput));
@@ -218,10 +235,13 @@ export async function runVerificationSign(
           case "receipt_org_erased":
             return end("ended_org_erased");
           case "receipt_content_changed":
+            // A decided verification's content moved under the claim (its read rows): still
+            // signable, so it is not ended; signed anew from a fresh read after a short wait.
             signing.log(
               `verification_content_changed verification=${job.verificationId} kid=${key.kid}`,
             );
-            return end("ended_content_changed");
+            await releaseVerificationSignJob(db, claim, CONTENT_CHANGED_RETRY_SECONDS);
+            return "released_content_changed";
           case "receipt_key_unusable":
             signing.gate.turnOff(now(), "key_unusable");
             return release();
@@ -230,6 +250,7 @@ export async function runVerificationSign(
             throw err;
         }
       }
+      if (err instanceof VerificationUnsignable) return unsignable();
       const gone = err instanceof ReceiptSignerDbError && err.code === "55P03";
       // The database answered: nothing was stored; the claim lapses and the job runs again.
       if (err instanceof ReceiptSignerDbError && err.code !== undefined && !gone) throw err;
@@ -247,6 +268,7 @@ export async function runVerificationSign(
       } catch (probe) {
         if (probe instanceof ReceiptSignRefused && probe.refusal === "receipt_org_erased")
           return end("ended_org_erased");
+        if (probe instanceof VerificationUnsignable) return unsignable();
         if (!(probe instanceof ReceiptSignerDbError && probe.code === "55P03")) throw probe;
         live = false;
       }

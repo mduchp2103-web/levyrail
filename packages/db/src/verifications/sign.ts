@@ -17,6 +17,9 @@ import {
  * Errors are those of the action receipt signer (receipt-signer.ts), with the same outcomes:
  * - `ReceiptSignRefused`: LRR01 already signed, LRR02 org erased, LRR03 content changed, LRR04 key
  *   unusable; nothing stored.
+ * - `VerificationUnsignable` (LRV01): the decided verification can never be signed (no object behind
+ *   a VERIFIED or MISMATCH, an external of another form, a payload over its size); nothing stored.
+ *   The worker ends its job (`end_verification_sign_job` accepts it) and logs it.
  * - `ReceiptSignerDbError` with a `code`: the database answered; nothing stored. 55P03: the claim is
  *   gone (a doubled call, or the job already ended).
  * - `ReceiptSignerDbError` without a `code`: no answer; the outcome is unknown. Reconcile by a read,
@@ -31,6 +34,15 @@ const REFUSALS: Readonly<Record<string, ReceiptSignRefusal>> = {
   LRR04: "receipt_key_unusable",
 };
 
+/** LRV01 of 0160: this verification can never be signed; nothing was stored. */
+export class VerificationUnsignable extends Error {
+  override readonly name = "VerificationUnsignable";
+  readonly refusal = "verification_unsignable" as const;
+  constructor() {
+    super("verification_unsignable");
+  }
+}
+
 async function call<T>(fn: string, run: () => Promise<T>): Promise<T> {
   try {
     return await run();
@@ -39,6 +51,7 @@ async function call<T>(fn: string, run: () => Promise<T>): Promise<T> {
     if (code !== undefined && Object.hasOwn(REFUSALS, code)) {
       throw new ReceiptSignRefused(REFUSALS[code] as ReceiptSignRefusal);
     }
+    if (code === "LRV01") throw new VerificationUnsignable();
     // The driver's error under drizzle's wrapper carries no parameters.
     const inner = err instanceof DrizzleQueryError ? err.cause : err;
     throw new ReceiptSignerDbError(fn, code, inner);
@@ -96,7 +109,8 @@ export const claimVerificationSignJobs = async (
 
 /**
  * `verification_sign_input(job, claim)` (0160): the 17 keys of §3.6 without `iss`, for the holder
- * of a live claim. An erased org raises `ReceiptSignRefused("receipt_org_erased")`. It changes
+ * of a live claim. An erased org raises `ReceiptSignRefused("receipt_org_erased")`; a verification
+ * that can never be signed raises `VerificationUnsignable`. It changes
  * nothing, so it is also how the worker asks whether its claim is still live (55P03 when not).
  */
 export async function verificationSignInput(
@@ -162,8 +176,10 @@ export async function releaseVerificationSignJob(
 }
 
 /**
- * `end_verification_sign_job` (0160): ends the job without a signature (cancelled). False when the
- * claim was no longer live (nothing changed).
+ * `end_verification_sign_job` (0160): ends the job without a signature (cancelled), only for a
+ * reason that holds now: the org is erased (LRR02), a signature is stored (LRR01), or the
+ * verification is unsignable (LRV01). Otherwise the database refuses (`ReceiptSignerDbError`,
+ * check_violation). False when the claim was no longer live (nothing changed).
  */
 export async function endVerificationSignJob(
   db: Db,
