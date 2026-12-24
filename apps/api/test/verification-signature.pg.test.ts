@@ -136,7 +136,7 @@ describePg("a verification's signature on GET (ADR-032 §3.6, real Postgres)", (
     };
     const post = async (key: string, idem: string) => {
       const r = await call(app, "POST", "/v1/verifications", key, sent, idem);
-      const j = await r.json();
+      const j: unknown = await r.json();
       if (r.status >= 400) throw new Error(JSON.stringify(j));
       return { status: r.status, body: VerificationV1.parse(j) };
     };
