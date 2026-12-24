@@ -33,7 +33,7 @@
         },
         {
           "name": "Shopify",
-          "label": "Beta",
+          "label": "Coming soon",
           "evidence": null,
           "logo": null,
           "checks": "Levyrail checks that the product or page shows the change the agent made."
@@ -47,21 +47,21 @@
         },
         {
           "name": "Stripe",
-          "label": "Beta",
+          "label": "Coming soon",
           "evidence": null,
           "logo": null,
           "checks": "Levyrail checks that the refund exists in Stripe."
         },
         {
           "name": "Slack",
-          "label": "Beta",
+          "label": "Coming soon",
           "evidence": null,
           "logo": null,
           "checks": "Levyrail checks that the message was posted in the channel."
         },
         {
           "name": "Gmail",
-          "label": "Beta",
+          "label": "Coming soon",
           "evidence": null,
           "logo": null,
           "checks": "Levyrail checks that the email is in the sent folder."
