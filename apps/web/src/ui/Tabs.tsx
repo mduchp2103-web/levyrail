@@ -1,4 +1,4 @@
-import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 import "./tabs.css";
 
 export interface Tab {
@@ -35,6 +35,15 @@ export function Tabs({
   // order and the panel is always labelled.
   const found = tabs.findIndex((t) => t.id === selected);
   const current = found === -1 ? 0 : found;
+
+  // A row wider than its box (five tabs on a phone) shows the selected tab, not a half-cut one at
+  // the edge: scrolled to the nearest edge only, so a row that fits never moves (C12 8019460012).
+  useEffect(() => {
+    const tab = buttons.current[current];
+    const list = tab?.parentElement;
+    if (tab && list && list.scrollWidth > list.clientWidth)
+      tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [current]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const last = tabs.length - 1;

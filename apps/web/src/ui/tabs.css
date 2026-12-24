@@ -74,10 +74,17 @@
 }
 /* On a phone four tabs fit the width; past that the row scrolls. */
 @media (max-width: 479px) {
+  /* The row scrolls inside itself by touch, with no bar, and a swipe at its end does not move the
+     page (fourth first-user walk; C12 8019460012). */
   .lr-tabs-list {
     gap: 0;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
   }
+  /* Every tab is at least one tap target wide ("All" is padded to it). */
   .lr-tabs .lr-tab {
+    min-inline-size: var(--lr-tap-target);
+    justify-content: center;
     padding: 0 var(--lr-space-2);
   }
   .lr-tabs .lr-tab::after {
