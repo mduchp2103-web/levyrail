@@ -168,9 +168,9 @@ canonicalizer and the payload check need no crypto library; checking the signatu
   `execution` or `cost`, because Levyrail ran and approved nothing. It runs the shared cases of
   `tests/contract/fixtures/verification-receipts/jws.json`, the same file the TypeScript SDK runs.
 
-- `levyrail.verify_evidence_pack(pack, jwks, expected_kind=..., expected_receipt_id=...,
-  expected_issuer=...)` checks an evidence pack off-line (ADR-034 §4.2), from the bytes you
-  downloaded and for the receipt you expect. The ZIP is bounded (25 MiB, no path that leaves it,
+- `levyrail.verify_evidence_pack(pack, jwks, ...)` checks an evidence pack off-line (ADR-034 §4.2),
+  from the bytes you downloaded and for the receipt you expect (`expected_kind`,
+  `expected_receipt_id`; `expected_issuer` as for `verify_receipt`). The ZIP is bounded (25 MiB, no path that leaves it,
   no link); `manifest.json` must be in its exact form; `manifest.jws` must verify with a key of
   `jwks`, a key set from outside the pack (never the pack's own `jwks.json`) and sign this very
   list; every listed file must be present and exact, and no other. `result` is the first failing
