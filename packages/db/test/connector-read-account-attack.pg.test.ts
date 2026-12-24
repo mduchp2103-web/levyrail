@@ -125,10 +125,13 @@ describePg("0156 under attack: the reading account of a connector read (ADR-037 
     expect(await can("public")).toBe(false);
   });
 
-  it("an account of the org but of another provider is recorded as given: the worker names it, the database does not guess (pinned, see the receipt)", async () => {
+  it("an account of the org but of another provider is refused when the evidence names the read's provider; nothing is recorded", async () => {
     const job = await ready("A");
-    await recordRaw("A", job, [check({ connector_account_id: slackA })]);
-    expect(await rowsOf(job.actionId)).toEqual([{ account: slackA }]);
+    await expectDbError(
+      recordRaw("A", job, [check({ connector_account_id: slackA })]),
+      /^cross-tenant reference: connector_account_id/,
+    );
+    expect(await rowsOf(job.actionId)).toEqual([]);
   });
 
   it("hostile shapes of connector_account_id never reach the table: refused, or null, and the run leaves nothing", async () => {

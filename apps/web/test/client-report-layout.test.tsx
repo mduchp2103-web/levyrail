@@ -120,7 +120,7 @@ describe("the client report's summary, print button and pills", () => {
     // 199 of 200 is not rounded up to 100 %.
     expect(tile("Verified")).toContain("199 of 200");
     expect(tile("Verified")).toContain("99 %");
-    expect(tile("Cost")).toContain("2.50 EUR + 2 pending");
+    expect(tile("Measured")).toContain("2.50 EUR + 2 pending");
     expect(tile("Budget this month")).toContain("97.00 EUR available");
     unmount();
 
@@ -128,7 +128,7 @@ describe("the client report's summary, print button and pills", () => {
     await ready();
     expect(tile("Actions")).toContain("9");
     expect(tile("Verified")).toContain("0 of 3");
-    expect(tile("Cost")).toContain("4.00 PLN");
+    expect(tile("Measured")).toContain("4.00 PLN");
     expect(screen.getByTestId("client-summary").textContent).not.toMatch(/EUR|210|Budget/);
   });
 
