@@ -17,7 +17,8 @@
   (the pack's public route); ADR-017 §2.2 (the new routes' rows).
 - Amended: 24/12/2026, §4.2: the exact form of `manifest.json` (four meaning codes added for the
   files §4.2 lists without one) and of the `levyrail.evidence_pack.v1` payload, a third signed
-  list, `private_withheld`, and the verifier's steps and results. No route or table changes.
+  list, `private_withheld`, and the verifier's steps and results. No route changes; the manifest
+  store (C1, §7 item 3) holds three audience values.
 - Owners:
   - **C3:** this spec, the contracts, the OpenAPI, the pack's manifest format, the verifiers' checks
     of the new schemas, and the SDK, MCP and n8n methods;
@@ -426,20 +427,33 @@ No name, address, user id or org id is in it (ADR-018 §2).
       (`rechecks/<id>/receipt.json` and `receipt.jws`), `confirmation` (`confirmations/<id>.jws`)
       and `summary` (`summary.pdf`). `<period>` is ADR-023's, `<check>` a check label
       (`^[a-z][a-z0-9_]{0,63}$`) and `<id>` a lower-case UUID. v1 is closed: any other code, or a
-      path its code does not allow, is refused;
-    - `size`: the file's length in bytes, `^(0|[1-9][0-9]{0,7})$`; `sha256`: 64 lower-case hex of
-      its bytes;
+      path its code does not allow, is refused. `recheck_receipt` is in the list so that re-checks,
+      after the debut, need no new schema; it promises nothing for the debut;
+    - `size`: the file's length in bytes, `^(0|[1-9][0-9]{0,7})$`, at most 25 MiB (26214400);
+      `sha256`: 64 lower-case hex of its bytes;
     - **a withheld file** (§4.1: a `snapshot/` file for a caller below `approver`) has `meaning`
       `snapshot`, a `snapshot/` path, and `size` and `sha256` both `null`; it is not in the ZIP.
       Nothing else may be withheld, and `size` and `sha256` are both `null` or both strings.
   - **Order:** `files` is sorted by `path`, byte-wise, with no path twice.
   - **By audience:** a `public` list has no `evidence`, `snapshot` or `recheck_receipt` entry
     (§2.6, the table above). A `private_withheld` list has every `snapshot` entry withheld; a
-    `private` list has none withheld.
+    `private` list has none withheld. v1 allows a `public` list for either kind; the job signs one
+    for a verification only once its public page ships (ADR-032 §9 point 5, a separate amendment).
 - **The ZIP:** `manifest.json` first, then `manifest.jws` when there is one, then the listed files
-  in the list's order, with fixed entry times. Entry names are unique; there are no directory,
-  encrypted or link entries. A verifier refuses a duplicate name, any such entry, or a name that
-  differs between the central directory and its local header. It does not require the order.
+  in the list's order, with fixed entry times. A verifier refuses, as `malformed`:
+  - a duplicate name, a directory, encrypted or link entry, or a name that differs between the
+    central directory and its local header;
+  - a name that is not byte for byte a `path` of the grammar above, or `manifest.json` or
+    `manifest.jws` (no `./`, no backslash, no trailing `/`); such a name is never merely "not
+    listed";
+  - a compression method other than stored (0) or deflate (8), any ZIP64 record, a data descriptor
+    whose sizes differ from the central directory's, and an archive comment or any byte after the
+    end-of-central-directory record.
+
+  It does not require the order. It never inflates an entry past its listed `size` plus one byte,
+  nor past 25 MiB: an entry that would is `file_mismatch` (a listed file) or `malformed`
+  (`manifest.json`, `manifest.jws`).
+
 - **`manifest.jws`** signs a small payload, schema `levyrail.evidence_pack.v1`, header `typ`
   `levyrail-pack+jws`, which follows ADR-018 §2 (ASCII, strings only, no tenant, no free text, no
   signing time, at most 16 KiB, the same `alg`, `kid` and issuer). Its keys are exactly:
@@ -465,8 +479,7 @@ No name, address, user id or org id is in it (ADR-018 §2).
      its `files` gives `files_sha256` and `file_count`, else `manifest_mismatch`;
   4. each file against its entry, and no file beyond the list: a different size or hash, an entry
      not in the ZIP and not withheld, a withheld entry that is in the ZIP, or a ZIP entry not
-     listed, is `file_mismatch`. A verifier may refuse, as `malformed`, an entry whose size or
-     decompressed size is over the pack's 25 MiB;
+     listed, is `file_mismatch`. Reading stops at the listed `size` plus one byte (above);
   5. otherwise `unsigned` (no `manifest.jws`: the files match an unauthenticated list, never a
      pass), `valid` or `valid_key_retired` (ADR-018 §6).
 
@@ -477,8 +490,8 @@ No name, address, user id or org id is in it (ADR-018 §2).
 **It is signed by the worker,** not by a request; ADR-018a §2.5 says the API never signs.
 
 - **When:** whenever the rows the list covers change (a new signature, anchor, re-check or
-  confirmation), a job builds the list and signs it. Each list (`private`, `private_withheld` and, for an
-  action receipt, `public`) is signed separately.
+  confirmation), a job builds the list and signs it. Each list (`private`, `private_withheld` and `public`)
+  is signed separately; a verification has no `public` list until its public page ships.
 - **What a pack serves:** the latest stored list and JWS. If the rows changed after the last
   signature, the pack carries the new list unsigned, with no `manifest.jws`, and `README.txt` says
   the signature is pending. The next job run signs it; no list is too large to sign.
@@ -486,7 +499,10 @@ No name, address, user id or org id is in it (ADR-018 §2).
 audience)`.
 - **What the manifest proves:** only that Levyrail's key signed this list of files. It is re-signed
   when rows change and is not a leaf, so it does not date the list. Each item's proof stays its own
-  JWS and its own leaf. §4.4 and the README say so.
+  JWS and its own leaf. §4.4 and the README say so. **A valid manifest does not show that the list
+  is the latest:** the payload has no time and no sequence, so an older pack, without a later
+  confirmation or withdrawal (§3.3) or a later re-signature, still verifies. A reader who needs the
+  current state reads the live receipt. `README.txt` says this in those words.
 - **What the codes mean** is written in `README.txt`, never more than the file shows. For example:
   "`timestamp_token`: a timestamp authority dated this root; DSS reports whether that authority is
   qualified."
@@ -635,6 +651,12 @@ audience)`.
     - a key's pack and a `viewer`'s pack have no `snapshot/`.
     - a key's or a `viewer`'s pack verifies with `audience` `private_withheld`, its `snapshot`
       entries with `null` size and hash; a `private` signature over a withheld list is refused;
+    - a pack signed before a confirmation's withdrawal still verifies `valid`, and its README says
+      that a valid manifest does not show that the list is the latest;
+    - a `private_withheld` signature over a list with a `snapshot` hash is refused, as is the
+      reverse;
+    - shared vectors pin each ZIP refusal of §4.2 (method, ZIP64, data descriptor, trailing bytes,
+      a name outside the grammar, an entry inflating past its `size`);
     - shared vectors give each result of §4.2's verifier, `unsigned`, `manifest_mismatch` and
       `file_mismatch` included, and an unsigned pack with a changed file gives `file_mismatch`.
 15. **The public pack:**
