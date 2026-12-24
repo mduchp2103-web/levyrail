@@ -78,7 +78,7 @@ describe.each<[string, Tested]>([
   it("a key the API refuses is an Error that says 401 and never repeats the key", async () => {
     const result = await check({ baseUrl, apiKey: UNKNOWN }, node);
     expect(result.status).toBe("Error");
-    expect(result.message).toMatch(/401|refus/i);
+    expect(result.message).toMatch(/refused the key \(401\)/);
     expect(JSON.stringify(result)).not.toContain(UNKNOWN);
     expect(mock.requests).toHaveLength(1);
   });
@@ -100,6 +100,22 @@ describe.each<[string, Tested]>([
         expect(JSON.stringify(result)).not.toContain(secret);
     },
   );
+
+  it("an API that fails is an Error naming the status and code, not the key", async () => {
+    // its own mock: the faults it spoils must not reach the other cases
+    const failing = new MockLevyrail();
+    const url = await failing.start();
+    try {
+      failing.inject({ match: /GET \/v1\/usage/, fault: "503", times: 10 });
+      const result = await check({ baseUrl: url, apiKey: AGENT }, node);
+      expect(result.status).toBe("Error");
+      expect(result.message).toMatch(/503/);
+      expect(JSON.stringify(result)).not.toContain(AGENT);
+      expect(JSON.stringify(result)).not.toContain(url);
+    } finally {
+      await failing.stop();
+    }
+  });
 
   it("an address nobody answers is an Error without the address", async () => {
     const result = await check({ baseUrl: "http://127.0.0.1:1", apiKey: AGENT }, node);
