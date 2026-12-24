@@ -905,6 +905,12 @@ main.auth-card {
 .setup-checklist li {
   padding: 0.25rem 0;
 }
+/* A step's link is a 44px tap target (walk 7, finding 6): it was the line's own height, 20px. */
+.setup-checklist li a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--lr-tap-target);
+}
 .setup-mark {
   display: inline-block;
   width: 1.25rem;
@@ -1253,6 +1259,12 @@ html.no-splash #splash {
 .overview {
   display: grid;
   gap: var(--lr-space-6);
+}
+/* What the product does, under the h1: one measure that reads in a sweep (C12 S1 on #2082); the
+   grid's gap spaces it like every other block of the page. */
+.overview-what {
+  max-inline-size: 70ch;
+  margin: 0;
 }
 .overview-lists {
   display: grid;

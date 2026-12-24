@@ -1654,8 +1654,9 @@ export const planReservations = pgTable(
 );
 
 /**
- * Actions created per org and UTC day (ADR-005 §2.10). A tenant reads its own rows; the count
- * moves only through `take_action_quota()`, inside the propose transaction.
+ * Actions and verifications created per org and UTC day (ADR-005 §2.10, ADR-032 §3.8). A tenant
+ * reads its own rows; `actions` moves only through `take_action_quota()`, inside the propose
+ * transaction, and `verifications` only through `create_verification()` (0158), for a new row.
  */
 export const orgDailyUsage = pgTable(
   "org_daily_usage",
@@ -1665,10 +1666,12 @@ export const orgDailyUsage = pgTable(
       .references(() => organizations.id),
     day: date("day").notNull(),
     actions: integer("actions").notNull().default(0),
+    verifications: integer("verifications").notNull().default(0),
   },
   (t) => [
     primaryKey({ columns: [t.orgId, t.day] }),
     check("org_daily_usage_actions_nonnegative", sql`${t.actions} >= 0`),
+    check("org_daily_usage_verifications_nonnegative", sql`${t.verifications} >= 0`),
   ],
 );
 
