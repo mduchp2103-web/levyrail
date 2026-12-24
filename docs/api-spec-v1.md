@@ -2187,7 +2187,8 @@ A sandbox key is `422 sandbox_not_verifiable`.
 **A type found by key** is read by a key its adapter takes from `expected`: for
 `shopify.publish_product` the `handle`; for `shopify.publish_article` `<blog_id>/<handle>`, since a
 handle is unique only within its blog. `expected` is checked as the type's payload first, so a
-missing `handle` or `blog_id` is `422 invalid_payload` (detail `missing_field`). The key finds the
+missing `shop`, `handle` or `title` (and, for an article, `blog_id`) is `422 invalid_payload`
+(detail `missing_field`). The key finds the
 object; it is not the duplicate key, which is the `object_id` the read records (ADR-032 §3.4), so
 the same handle in two blogs is two objects. `shopify.refund_order` is not found by key: the caller
 reports the refund's id, Shopify's REST digits with no leading zero; any other spelling, a GraphQL
@@ -2525,7 +2526,7 @@ number is 20, a configuration value (`LEVYRAIL_FREE_VERIFICATIONS_PER_DAY`, ADR-
 apart.
 
 For a session or a person's key, the answer also has `api_keys: { "limit", "live" }` (ADR-032
-§3.8, `planned`; absent before, and always absent for an agent key): `limit` is
+§3.8; always absent for an agent key): `limit` is
 `LEVYRAIL_FREE_MAX_KEYS` and `live` the org's keys that count toward it, unrevoked and not expired
 (§6.4), live OAuth grants included (ADR-011a §2.6): the same count the `409` check uses. Plain non-negative integers; `live` may exceed `limit` after the limit is lowered, and then
 `POST /v1/api-keys` answers `409 key_limit_reached` until enough keys are revoked.

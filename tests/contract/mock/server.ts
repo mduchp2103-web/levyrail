@@ -122,11 +122,20 @@ const VERIFIABLE: Readonly<Record<string, { provider: string; object: "caller" |
   "shopify.publish_article": { provider: "shopify", object: "key" },
   "shopify.refund_order": { provider: "shopify", object: "caller" },
 };
+/** The fields the adapter's `prepare` requires for a type found by key (packages/connectors-verified). */
+const KEY_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  "shopify.publish_product": ["shop", "handle", "title"],
+  "shopify.publish_article": ["shop", "blog_id", "handle", "title"],
+};
 /**
  * The key a type found by key is read by (spec §4.20): the payload's `handle`, and for an article
  * `<blog_id>/<handle>`, since a handle is unique only within its blog. Null when it is missing.
  */
 function objectKeyOf(type: string, expected: Readonly<Record<string, unknown>>): string | null {
+  // the type's own payload check runs first, as the adapter's `prepare` does: every field it
+  // requires is present, or `missing_field` (C4 on #2081: `shop` and `title` too)
+  const required = KEY_FIELDS[type];
+  if (required !== undefined && required.some((k) => expected[k] === undefined)) return null;
   const handle = expected["handle"];
   if (typeof handle !== "string" || handle === "") return null;
   if (type !== "shopify.publish_article") return handle;
