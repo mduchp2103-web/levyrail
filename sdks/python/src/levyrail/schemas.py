@@ -801,7 +801,13 @@ class ActionReceiptV1AnchorsChains(TypedDict):
     block: str | None
     block_time: str | None
 
-class ActionReceiptV1Anchors(TypedDict):
+class ActionReceiptV1AnchorsTimestamp(TypedDict):
+    status: Literal["pending", "stamped", "failed"]
+    gen_time: str | None
+    tsa: str | None
+    token_sha256: str | None
+
+class _ActionReceiptV1AnchorsRequired(TypedDict):
     schema: Literal["levyrail.receipt_anchor.v1"]
     receipt_version: int
     kid: str
@@ -812,6 +818,12 @@ class ActionReceiptV1Anchors(TypedDict):
     path: list[str]
     root: str
     chains: list[ActionReceiptV1AnchorsChains]
+
+class _ActionReceiptV1AnchorsOptional(TypedDict, total=False):
+    timestamp: ActionReceiptV1AnchorsTimestamp
+
+class ActionReceiptV1Anchors(_ActionReceiptV1AnchorsRequired, _ActionReceiptV1AnchorsOptional):
+    pass
 
 class _ActionReceiptV1Required(TypedDict):
     schema: Literal["levyrail.receipt.v1"]
@@ -963,7 +975,13 @@ class PublicReceiptV1AnchorsChains(TypedDict):
     block: str | None
     block_time: str | None
 
-class PublicReceiptV1Anchors(TypedDict):
+class PublicReceiptV1AnchorsTimestamp(TypedDict):
+    status: Literal["pending", "stamped", "failed"]
+    gen_time: str | None
+    tsa: str | None
+    token_sha256: str | None
+
+class _PublicReceiptV1AnchorsRequired(TypedDict):
     schema: Literal["levyrail.receipt_anchor.v1"]
     receipt_version: int
     kid: str
@@ -974,6 +992,12 @@ class PublicReceiptV1Anchors(TypedDict):
     path: list[str]
     root: str
     chains: list[PublicReceiptV1AnchorsChains]
+
+class _PublicReceiptV1AnchorsOptional(TypedDict, total=False):
+    timestamp: PublicReceiptV1AnchorsTimestamp
+
+class PublicReceiptV1Anchors(_PublicReceiptV1AnchorsRequired, _PublicReceiptV1AnchorsOptional):
+    pass
 
 class _PublicReceiptV1Required(TypedDict):
     schema: Literal["levyrail.public_receipt.v1"]
@@ -1216,6 +1240,59 @@ class AnchorAddressesResponse(TypedDict):
     issuer: str
     addresses: list[AnchorAddressesResponseAddresses]
 
+class PublicAnchorsResponsePeriodsChains(TypedDict):
+    chain: Literal["eip155:8453", "eip155:84532", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"]
+    tx: str | None
+    status: Literal["pending", "anchored", "unknown"]
+    block: str | None
+    block_time: str | None
+
+class PublicAnchorsResponsePeriodsTimestamp(TypedDict):
+    status: Literal["pending", "stamped", "failed"]
+    gen_time: str | None
+    tsa: str | None
+    token_sha256: str | None
+
+class _PublicAnchorsResponsePeriodsRequired(TypedDict):
+    period: str
+    tree_size: int
+    root: str
+    chains: list[PublicAnchorsResponsePeriodsChains]
+
+class _PublicAnchorsResponsePeriodsOptional(TypedDict, total=False):
+    timestamp: PublicAnchorsResponsePeriodsTimestamp
+
+class PublicAnchorsResponsePeriods(_PublicAnchorsResponsePeriodsRequired, _PublicAnchorsResponsePeriodsOptional):
+    pass
+
+class PublicAnchorsResponse(TypedDict):
+    periods: list[PublicAnchorsResponsePeriods]
+
+class PublicAnchorPeriodChains(TypedDict):
+    chain: Literal["eip155:8453", "eip155:84532", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"]
+    tx: str | None
+    status: Literal["pending", "anchored", "unknown"]
+    block: str | None
+    block_time: str | None
+
+class PublicAnchorPeriodTimestamp(TypedDict):
+    status: Literal["pending", "stamped", "failed"]
+    gen_time: str | None
+    tsa: str | None
+    token_sha256: str | None
+
+class _PublicAnchorPeriodRequired(TypedDict):
+    period: str
+    tree_size: int
+    root: str
+    chains: list[PublicAnchorPeriodChains]
+
+class _PublicAnchorPeriodOptional(TypedDict, total=False):
+    timestamp: PublicAnchorPeriodTimestamp
+
+class PublicAnchorPeriod(_PublicAnchorPeriodRequired, _PublicAnchorPeriodOptional):
+    pass
+
 class PublicOpenApiDocumentInfo(TypedDict):
     title: str
     version: str
@@ -1280,3 +1357,7 @@ class ListActionsQuery(TypedDict, total=False):
 
 class GetBudgetQuery(TypedDict, total=False):
     currency: str
+
+class ListPublicAnchorsQuery(TypedDict, total=False):
+    before: str
+    limit: int
