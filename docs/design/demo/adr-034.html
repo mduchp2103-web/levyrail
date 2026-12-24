@@ -304,9 +304,7 @@
       <section class="lr-card" aria-labelledby="c0">
         <div class="lr-card-head"><h2 id="c0" class="lr-card-title">Confirmations</h2></div>
         <div class="lr-card-body">
-          <p class="cf-note">
-            Only a verified, signed receipt can be confirmed. This one is UNKNOWN.
-          </p>
+          <p class="cf-note">Only a verified, signed receipt can be confirmed.</p>
         </div>
       </section>
 
@@ -315,9 +313,6 @@
         <div class="lr-card-head">
           <div>
             <h2 id="c1" class="lr-card-title">Confirmations</h2>
-            <p class="lr-card-desc">
-              A confirmation records that a person saw this receipt. It adds no verification.
-            </p>
           </div>
         </div>
         <div class="lr-card-body">
@@ -328,6 +323,9 @@
                 <span class="lr-badge lr-badge--neutral"
                   ><span class="lr-badge-dot"></span>Not confirmed</span
                 >
+                <p class="cf-meta">
+                  Confirming says you have seen this receipt. It checks nothing new.
+                </p>
               </div>
               <div class="cf-act">
                 <button class="lr-btn lr-btn--secondary" type="button">
@@ -341,7 +339,9 @@
                 <span class="lr-badge lr-badge--neutral"
                   ><span class="lr-badge-dot"></span>Not requested</span
                 >
-                <p class="cf-meta">The link goes to the address you registered for this client.</p>
+                <p class="cf-meta">
+                  The link goes to the address the agency registered for the client.
+                </p>
               </div>
               <div class="cf-act">
                 <button class="lr-btn lr-btn--secondary" type="button">
@@ -358,9 +358,6 @@
         <div class="lr-card-head">
           <div>
             <h2 id="c2" class="lr-card-title">Confirmations</h2>
-            <p class="lr-card-desc">
-              A confirmation records that a person saw this receipt. It adds no verification.
-            </p>
           </div>
         </div>
         <div class="lr-card-body">
@@ -371,7 +368,7 @@
                 <span class="lr-badge lr-badge--success"
                   ><span class="lr-badge-dot"></span>Confirmed by the agency</span
                 >
-                <p class="cf-meta"><time>24 Dec 2026, 21:42 UTC</time></p>
+                <p class="cf-meta">at <time>24 Dec 2026, 21:42 UTC</time></p>
               </div>
               <div class="cf-act">
                 <button class="lr-btn lr-btn--ghost" type="button">
@@ -401,9 +398,6 @@
         <div class="lr-card-head">
           <div>
             <h2 id="c3" class="lr-card-title">Confirmations</h2>
-            <p class="lr-card-desc">
-              A confirmation records that a person saw this receipt. It adds no verification.
-            </p>
           </div>
         </div>
         <div class="lr-card-body">
@@ -414,7 +408,7 @@
                 <span class="lr-badge lr-badge--success"
                   ><span class="lr-badge-dot"></span>Confirmed by the agency</span
                 >
-                <p class="cf-meta"><time>24 Dec 2026, 22:05 UTC</time></p>
+                <p class="cf-meta">at <time>24 Dec 2026, 22:05 UTC</time></p>
                 <ul class="cf-hist">
                   <li>
                     Confirmed <time>24 Dec 2026, 21:42 UTC</time> · withdrawn
@@ -435,7 +429,7 @@
                   ><span class="lr-badge-dot"></span>Confirmed</span
                 >
                 <p class="cf-meta">
-                  Confirmed through a link sent to the address the agency registered for the client.
+                  Confirmed through a link sent to the address the agency registered for the client,
                   <time>25 Dec 2026, 08:10 UTC</time>
                 </p>
               </div>
@@ -444,7 +438,7 @@
           </ul>
         </div>
         <div class="lr-card-foot">
-          Evidence pack: <a href="#">download (.zip)</a> · each confirmation is signed by Levyrail.
+          <a href="#">Download the evidence pack</a>
         </div>
       </section>
 
@@ -462,8 +456,7 @@
                   ><span class="lr-badge-dot"></span>No address</span
                 >
                 <p class="cf-meta">
-                  A link can be sent once this client has a checked confirmation address.
-                  <a href="#">Set it in client settings</a>
+                  Add and check the client's address in <a href="#">client settings</a>.
                 </p>
               </div>
               <div class="cf-act"></div>
@@ -485,13 +478,13 @@
           />Levyrail
         </div>
         <h1>Confirm a receipt</h1>
-        <p class="lk-lead">Northwind Studio asks you to confirm that you have seen this receipt.</p>
+        <p class="lk-lead">Northwind Studio asks you to confirm this receipt.</p>
         <section class="lr-card">
           <div class="lr-card-body">
             <dl>
               <dt>Type</dt>
               <dd>WordPress post published</dd>
-              <dt>Verdict</dt>
+              <dt>Result</dt>
               <dd>
                 <span class="lr-badge lr-badge--success"
                   ><span class="lr-badge-dot"></span>Verified</span
@@ -537,8 +530,8 @@
           </button>
         </div>
         <p class="lk-fine">
-          Confirming records that you saw this receipt, through a link sent to the address the
-          agency registered for you. It is not a signature and adds no verification.
+          Confirming records that you have seen this receipt. It is not your signature, and it
+          checks nothing new.
         </p>
 
         <p class="label">After the click (same slot, the button is replaced)</p>
@@ -548,7 +541,7 @@
               ><span class="lr-badge-dot"></span>Confirmed</span
             >
             <p style="margin: 0">
-              Thank you. Northwind Studio can see your confirmation. You can close this page.
+              Confirmed. The agency sees it on the receipt. You can close this page.
             </p>
           </div>
         </div>
@@ -556,10 +549,7 @@
         <p class="label">Link not usable (expired, used, replaced or wrong: one message)</p>
         <div class="lr-card">
           <div class="lr-card-body">
-            <p style="margin: 0">
-              This link cannot be used. It may have expired or already been used. Ask the sender for
-              a new one.
-            </p>
+            <p style="margin: 0">This link cannot be used. Ask the agency for a new one.</p>
           </div>
         </div>
       </div>
@@ -644,7 +634,7 @@
             </td>
           </tr>
         </table>
-        <p class="pdf-foot">Levyrail · page 1 of 1 · generated 25 Dec 2026, 08:12 UTC</p>
+        <p class="pdf-foot">Page 1 of 1 · Generated 25 Dec 2026, 08:12 UTC</p>
       </div>
     </div>
     <script>
