@@ -523,3 +523,41 @@ def test_it_never_raises_on_untrusted_bytes() -> None:
                 assert {n: z.read(n) for n in z.namelist() if not n.startswith("manifest")} == FILES
         flipped[i] ^= 0x55
     assert check(None).result == "malformed"  # type: ignore[arg-type]
+
+
+# What C3's contract (packages/contracts/src/api/evidence-pack.ts) adds to the form
+
+
+def test_an_anchor_period_must_be_a_date_that_exists() -> None:
+    for day, ok in (("2026-02-28", True), ("2026-02-31", False), ("2026-04-31", False)):
+        path = f"anchors/{day}.root"
+        files = {**FILES, path: b"x"}
+        listing = sorted(
+            [entry(p, c, "merkle_root" if p == path else None) for p, c in files.items()],
+            key=lambda e: e["path"],
+        )
+        v = check(pack(files=files, listing=listing, payload=payload_for(listing)))
+        assert (v.result == "valid") is ok, day
+
+
+def test_there_is_no_public_pack_for_a_verification() -> None:
+    listing = file_list(FILES)
+    over = {"receipt_kind": "verification", "audience": "public"}
+    data = pack(manifest_over=over, payload=payload_for(listing, **over))
+    assert check(data, expected_kind="verification").result == "malformed"
+    # the list alone is refused, without a signature to help
+    data = pack(manifest_over=over, jws=None)
+    assert check(data, expected_kind="verification").result == "malformed"
+    # and a signed payload that says so is not the form either
+    over = {"receipt_kind": "verification"}
+    bad = payload_for(listing, receipt_kind="verification", audience="public")
+    data = pack(manifest_over=over, payload=bad)
+    assert check(data, expected_kind="verification").result == "malformed"
+
+
+def test_a_listed_file_over_the_pack_limit_is_malformed_not_a_mismatch() -> None:
+    listing = file_list(FILES)
+    listing[0] = {**listing[0], "size": str(25 * 1024 * 1024 + 1)}
+    assert check(pack(listing=listing)).result == "malformed"
+    listing[0] = {**listing[0], "size": str(25 * 1024 * 1024)}
+    assert check(pack(listing=listing)).result == "file_mismatch"

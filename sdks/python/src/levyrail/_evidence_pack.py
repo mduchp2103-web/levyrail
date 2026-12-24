@@ -11,6 +11,7 @@ stays its own JWS and its own anchor. Each JWS in the pack keeps its own verifie
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import re
@@ -122,6 +123,8 @@ def check_pack_payload(value: Any) -> PayloadCheck:
         _one_of(p["receipt_kind"], "$.receipt_kind", ("action", "verification"))
         _text(p["receipt_id"], "$.receipt_id", _UUID)
         _one_of(p["audience"], "$.audience", _AUDIENCES)
+        if p["receipt_kind"] == "verification" and p["audience"] == "public":
+            raise _Bad("$.audience", "no public pack for a verification")
         _text(p["files_sha256"], "$.files_sha256", _HASH)
         _text(p["file_count"], "$.file_count", _SIZE)
         return PayloadCheck(ok=True, payload=p)
@@ -144,6 +147,21 @@ def _pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
 
 def _constant(name: str) -> Any:
     raise ValueError(name)
+
+
+_PERIOD_IN_PATH = re.compile(r"anchors/([0-9]{4}-[0-9]{2}-[0-9]{2})\.[a-z]+")
+
+
+def _real_period(path: str) -> bool:
+    """An `anchors/` path names a date that exists (ADR-023's period)."""
+    m = _PERIOD_IN_PATH.fullmatch(path)
+    if m is None:
+        return True
+    try:
+        datetime.date.fromisoformat(m.group(1))
+    except ValueError:
+        return False
+    return True
 
 
 def _named(name: str) -> bool:
@@ -207,11 +225,14 @@ def _entry_ok(e: Any) -> bool:
     rule = _MEANINGS.get(meaning) if isinstance(meaning, str) else None
     if not isinstance(path, str) or rule is None or not rule.fullmatch(path) or not _named(path):
         return False
+    if not _real_period(path):
+        return False
     if size is None and sha is None:
         return bool(meaning == "snapshot")
     return (
         isinstance(size, str)
         and _SIZE.fullmatch(size) is not None
+        and int(size) <= MAX_PACK_BYTES
         and isinstance(sha, str)
         and _HASH.fullmatch(sha) is not None
     )
@@ -240,6 +261,7 @@ def _manifest_of(raw: bytes, kind: str, receipt_id: str) -> dict[str, Any] | Non
         or doc["receipt_kind"] != kind
         or doc["receipt_id"] != receipt_id
         or doc["audience"] not in _AUDIENCES
+        or (kind == "verification" and doc["audience"] == "public")
         or not isinstance(files, list)
         or not all(_entry_ok(e) for e in files)
     ):
