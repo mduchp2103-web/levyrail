@@ -38,7 +38,7 @@ describe("home page motion illustrations", () => {
       "The agent never approves for you.",
     ])
       expect(f).toContain(s);
-    const section = text(/<section id="start"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "");
+    const section = text(/<div id="start"[\s\S]*?<\/figure>/.exec(html)?.[0] ?? "");
     expect(section).toContain("At launch, you connect the agent you already use");
     expect(section).not.toMatch(/\bminutes?\b|\bseconds?\b/i);
   });

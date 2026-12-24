@@ -53,6 +53,7 @@ describe("home page hero, the short version", () => {
     expect(text(proof)).toBe(
       "At launch: receipts anchored on Base. Next: an EU time stamp (eIDAS).",
     );
+    expect(text(proof)).not.toContain("RFC 3161"); // the standard is named in the proof layer only
     expect(proof).not.toContain("<a ");
     expect(text(copy)).not.toMatch(/Solana|qualified|certified|compliant|legally binding|token/i);
   });
