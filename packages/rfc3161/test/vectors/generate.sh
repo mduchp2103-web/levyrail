@@ -74,10 +74,10 @@ CNF
 : > index.txt; echo 1000 > cserial
 # make_unit NAME EXTRA_EXT_LINES START END KEYSPEC: a TSA certificate under ca.crt with those extensions and dates
 make_unit() {
-  local name="$1" ext="$2" start="$3" end="$4" key="${5:-ec}"
+  local name="$1" ext="$2" start="$3" end="$4" key="${5:-ec}" ku="${6:-critical, digitalSignature}"
   if [ "$key" = rsa ]; then openssl genrsa -out "$name.key" 2048 2>/dev/null; else cp tsa.key "$name.key"; fi
   openssl req -new -key "$name.key" -subj "/O=Levyrail test/CN=Test unit $name (no legal value)" -out "$name.csr"
-  { printf '[ v3_unit ]\nbasicConstraints = CA:FALSE\nkeyUsage = critical, digitalSignature\nsubjectKeyIdentifier = hash\n'; printf '%s\n' "$ext"; } > "$name.ext"
+  { printf '[ v3_unit ]\nbasicConstraints = CA:FALSE\nkeyUsage = %s\nsubjectKeyIdentifier = hash\n' "$ku"; printf '%s\n' "$ext"; } > "$name.ext"
   openssl ca -batch -config ca-db.cnf -cert ca.crt -keyfile ca.key -in "$name.csr" -out "$name.crt" \
     -extfile "$name.ext" -extensions v3_unit -startdate "$start" -enddate "$end" -notext 2>/dev/null
 }
@@ -117,13 +117,65 @@ cp tsa.key tsa-int.key
 sed "s#^signer_cert = .*#signer_cert = ./tsa-int.crt#; s#^signer_key = .*#signer_key = ./tsa-int.key#" ts.cnf > ts-int.cnf
 cat int.crt > chain-int.pem
 openssl ts -reply -config ts-int.cnf -section tsa_config -queryfile q.tsq -chain chain-int.pem -out via-intermediate.tsr 2>/dev/null
+# a unit with an unknown critical extension, and one whose key usage is not for signing
+make_unit crit-unknown $'extendedKeyUsage = critical, timeStamping\n1.3.6.1.4.1.99999.9 = critical,ASN1:NULL' $good_start $good_end
+make_unit ku-wrong "extendedKeyUsage = critical, timeStamping" $good_start $good_end ec "critical, keyEncipherment"
+reply_with crit-unknown
+# an attacker's own unit: a self-signed certificate with a critical timeStamping EKU, answering with its own key
+openssl ecparam -name prime256v1 -genkey -noout -out attacker.key
+openssl req -new -x509 -key attacker.key -sha256 -days 36500 -subj "/O=Levyrail test/CN=Attacker unit (no legal value)" \
+  -addext "basicConstraints=critical,CA:FALSE" -addext "keyUsage=critical,digitalSignature" \
+  -addext "extendedKeyUsage=critical,timeStamping" -out attacker.crt
+cp attacker.crt tsa-attacker.crt; cp attacker.key tsa-attacker.key
+reply_with tsa-attacker certs=./attacker.crt
+# two CAs that certify each other (a loop), and a unit under one of them
+openssl ecparam -name prime256v1 -genkey -noout -out xa.key
+openssl ecparam -name prime256v1 -genkey -noout -out xb.key
+printf 'basicConstraints = critical,CA:TRUE\nkeyUsage = critical,keyCertSign,cRLSign\nsubjectKeyIdentifier = hash\n' > xca.ext
+for side in a b; do
+  openssl req -new -x509 -key x$side.key -sha256 -days 36500 -subj "/O=Levyrail test/CN=Crossed CA $side (no legal value)" \
+    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" -out x$side-stub.crt
+  openssl req -new -key x$side.key -subj "/O=Levyrail test/CN=Crossed CA $side (no legal value)" -out x$side.csr
+done
+openssl x509 -req -in xa.csr -CA xb-stub.crt -CAkey xb.key -CAcreateserial -days 36500 -sha256 -extfile xca.ext -out xa-by-b.crt 2>/dev/null
+openssl x509 -req -in xb.csr -CA xa-stub.crt -CAkey xa.key -CAcreateserial -days 36500 -sha256 -extfile xca.ext -out xb-by-a.crt 2>/dev/null
+openssl x509 -req -in tsa.csr -CA xa-stub.crt -CAkey xa.key -CAcreateserial -days 36500 -sha256 -extfile unit.ext -out tsa-cross.crt 2>/dev/null
+cp tsa.key tsa-cross.key
+cat xa-by-b.crt xb-by-a.crt > chain-cross.pem
+sed "s#^signer_cert = .*#signer_cert = ./tsa-cross.crt#; s#^signer_key = .*#signer_key = ./tsa-cross.key#" ts.cnf > ts-cross.cnf
+openssl ts -reply -config ts-cross.cnf -section tsa_config -queryfile q.tsq -chain chain-cross.pem -out crossed.tsr 2>/dev/null
+# root -> a CA with pathlen 0 -> another CA -> unit: one CA too many below the first
+printf 'basicConstraints = critical,CA:TRUE,pathlen:0\nkeyUsage = critical,keyCertSign\nsubjectKeyIdentifier = hash\n' > p0.ext
+printf 'basicConstraints = critical,CA:TRUE\nkeyUsage = critical,keyCertSign\nsubjectKeyIdentifier = hash\n' > sub.ext
+for name in p0 sub; do
+  openssl ecparam -name prime256v1 -genkey -noout -out $name.key
+  openssl req -new -key $name.key -subj "/O=Levyrail test/CN=Path CA $name (no legal value)" -out $name.csr
+done
+openssl x509 -req -in p0.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 36500 -sha256 -extfile p0.ext -out p0.crt 2>/dev/null
+openssl x509 -req -in sub.csr -CA p0.crt -CAkey p0.key -CAcreateserial -days 36500 -sha256 -extfile sub.ext -out sub.crt 2>/dev/null
+openssl x509 -req -in tsa.csr -CA sub.crt -CAkey sub.key -CAcreateserial -days 36500 -sha256 -extfile unit.ext -out tsa-path.crt 2>/dev/null
+cp tsa.key tsa-path.key
+cat sub.crt p0.crt > chain-path.pem
+sed "s#^signer_cert = .*#signer_cert = ./tsa-path.crt#; s#^signer_key = .*#signer_key = ./tsa-path.key#" ts.cnf > ts-path.cnf
+openssl ts -reply -config ts-path.cnf -section tsa_config -queryfile q.tsq -chain chain-path.pem -out too-long-path.tsr 2>/dev/null
+# tokens signed with `openssl cms -cades` over the TSTInfo of granted.tsr, by units OpenSSL's own `ts -reply`
+# refuses to sign with (their extended key usage is wrong); the answer's status is added by the tests
+openssl ts -reply -in granted.tsr -token_out -out granted.token 2>/dev/null
+openssl cms -verify -noverify -inform DER -in granted.token -binary -out granted.tstinfo 2>/dev/null
+cms_with() {
+  local name="$1" cert="$2" key="$3"
+  openssl cms -sign -cades -binary -in granted.tstinfo -signer "$cert" -inkey "$key" -md sha256 \
+    -econtent_type 1.2.840.113549.1.9.16.1.4 -certfile ca.crt -nosmimecap -nodetach -outform DER -out "$name.cms"
+}
+cms_with cades-good tsa.crt tsa.key
+for unit in eku-noncritical eku-extra eku-missing eku-wrong; do cms_with "cades-$unit" "$unit.crt" "$unit.key"; done
 # an unrelated CA, to be used as the only trust anchor
 openssl ecparam -name prime256v1 -genkey -noout -out other.key
 openssl req -new -x509 -key other.key -sha256 -days 36500 -subj "/O=Levyrail test/CN=Another root CA (no legal value)" \
   -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" -out other-ca.crt
 gen_time="$(openssl ts -reply -in granted.tsr -text 2>/dev/null | sed -n 's/^Time stamp: //p')"
 iso="$(date -u -d "$gen_time" +%Y-%m-%dT%H:%M:%SZ)"
-cp ca.crt tsa.crt int.crt other-ca.crt granted.tsr granted-ess-chain.tsr eku-noncritical.crt eku-extra.crt eku-missing.crt eku-wrong.crt expired.tsr notyet.tsr rsa.tsr tsa-sha1.tsr tsa-sha384.tsr tsa-ess1.tsr via-intermediate.tsr "$here/"
+cp ca.crt tsa.crt int.crt other-ca.crt granted.tsr granted-ess-chain.tsr eku-noncritical.crt eku-extra.crt eku-missing.crt eku-wrong.crt expired.tsr notyet.tsr rsa.tsr tsa-sha1.tsr tsa-sha384.tsr tsa-ess1.tsr via-intermediate.tsr crit-unknown.tsr ku-wrong.crt tsa-attacker.tsr crossed.tsr too-long-path.tsr attacker.crt xa-by-b.crt xb-by-a.crt p0.crt sub.crt cades-good.cms cades-eku-noncritical.cms cades-eku-extra.cms cades-eku-missing.cms cades-eku-wrong.cms "$here/"
 printf '{\n  "root_hex": "%s",\n  "nonce_hex": "1122334455667788",\n  "policy_oid": "1.3.6.1.4.1.99999.1",\n  "other_policy_oid": "1.3.6.1.4.1.99999.2",\n  "gen_time": "%s"\n}\n' \
   "$(for i in $(seq 0 31); do printf '%02x' "$i"; done)" "$iso" > "$here/vectors.json"
 echo "wrote ca.crt tsa.crt granted.tsr granted-ess-chain.tsr vectors.json (gen_time $iso)"

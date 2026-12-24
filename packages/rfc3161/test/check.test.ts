@@ -4,7 +4,9 @@ import { join } from "node:path";
 import * as asn1js from "asn1js";
 import * as pkijs from "pkijs";
 import { describe, expect, it } from "vitest";
-import { checkTimestampResponse, nameText, type CheckTimestampExpectation } from "../src/check.js";
+import { loadCertificate, usableSigner } from "../src/chain.js";
+import { checkTimestampResponse, type CheckTimestampExpectation } from "../src/check.js";
+import { subjectText } from "../src/name.js";
 import { hasTimeStampingUsage } from "../src/signature.js";
 
 // The vectors come from `test/vectors/generate.sh`: answers of throw-away OpenSSL time stamping units
@@ -124,7 +126,8 @@ describe("checkTimestampResponse: answers of throw-away OpenSSL authorities (ADR
       const result = await checkTimestampResponse(answer, GOOD);
       expect(result.ok).toBe(true);
       if (!result.ok) return;
-      expect(result.genTime.toISOString().slice(0, 19)).toBe(GEN.toISOString().slice(0, 19));
+      // each unit answered a moment after the first one that fixed `gen_time`
+      expect(Math.abs(result.genTime.getTime() - GEN.getTime())).toBeLessThan(10_000);
       expect(
         Buffer.from(result.token).equals(
           Buffer.from(answer.subarray(answer.length - result.token.length)),
@@ -386,11 +389,24 @@ describe("the TSA name and the limits of the result", () => {
       ),
     });
 
-  it("is printable ASCII: anything else becomes ?, and it is cut at 256 characters", () => {
-    expect(nameText(name(["2.5.4.10", "Acme"], ["2.5.4.3", "TSA 1"]))).toBe("O=Acme, CN=TSA 1");
-    expect(nameText(name(["2.5.4.3", "Tên\u0000\u202e đẹp\n"]))).toBe("CN=T?n?? ??p?");
-    expect(nameText(name(["1.2.3.4", "x"]))).toBe("1.2.3.4=x");
-    expect(nameText(name(["2.5.4.3", "a".repeat(400)]))).toHaveLength(256);
+  it("is the subject as RFC 4514 writes it, most specific name first, with \\XX for anything but printable ASCII", () => {
+    expect(subjectText(name(["2.5.4.6", "EU"], ["2.5.4.10", "Acme"], ["2.5.4.3", "TSA 1"]))).toBe(
+      "CN=TSA 1, O=Acme, C=EU",
+    );
+    expect(subjectText(name(["2.5.4.3", "Tên\u0000\u202e đẹp\n"]))).toBe(
+      "CN=T\\C3\\AAn\\00\\E2\\80\\AE \\C4\\91\\E1\\BA\\B9p\\0A",
+    );
+    expect(subjectText(name(["2.5.4.3", ' a,b+c"d\\e<f>g;h# ']))).toBe(
+      'CN=\\ a\\,b\\+c\\"d\\\\e\\<f\\>g\\;h#\\ ',
+    );
+    expect(subjectText(name(["2.5.4.3", "#hash"]))).toBe("CN=\\#hash");
+    expect(subjectText(name(["1.2.3.4", "x"]))).toBe("1.2.3.4=x");
+  });
+
+  it("is refused (undefined) when empty or longer than 256 characters", () => {
+    expect(subjectText(name())).toBeUndefined();
+    expect(subjectText(name(["2.5.4.3", "a".repeat(253)]))).toHaveLength(256);
+    expect(subjectText(name(["2.5.4.3", "a".repeat(254)]))).toBeUndefined();
   });
 
   it("never throws, whatever byte of the answer is changed", async () => {
@@ -403,17 +419,17 @@ describe("the TSA name and the limits of the result", () => {
     }
   }, 120_000);
 
-  it("a changed byte inside the certificate or the signature is never ok", async () => {
-    // the whole token is signed or hashed: every byte from the first signed attribute to the end that
-    // changes a value is refused (offsets are scanned in steps, covering the TSTInfo, the attributes,
-    // the certificates and the signature)
-    for (let offset = 40; offset < GRANTED.length; offset += 13) {
+  it("a changed byte anywhere in the signer certificate as carried is never ok", async () => {
+    const der = Buffer.from(
+      readFileSync(join(dir, "tsa.crt"), "utf8").replace(/-----[A-Z ]+-----|\s/g, ""),
+      "base64",
+    );
+    const at = Buffer.from(GRANTED).indexOf(der);
+    expect(at).toBeGreaterThan(0);
+    for (let offset = at; offset < at + der.length; offset += 3) {
       const copy = GRANTED.slice();
       copy[offset] = (copy[offset] ?? 0) ^ 0x01;
-      const result = await outcome(copy);
-      // a bit of the TSTInfo `tsa` name or of a certificate field that OpenSSL does not need can survive;
-      // none of the fields of checks 1–6 may
-      if (result === "ok") expect([offset].every((at) => at > 150)).toBe(true);
+      expect(await outcome(copy), `offset ${offset - at} of the certificate`).not.toBe("ok");
     }
   }, 120_000);
 });
@@ -539,5 +555,120 @@ describe("the SignerInfo is read member by member, and the signer is found as th
       );
     });
     expect(await outcome(answer)).toBe("ok");
+  });
+});
+
+// ---- the findings of the independent review of 7dfe06ed ----
+const certificateDer = (file: string): Uint8Array =>
+  new Uint8Array(
+    Buffer.from(
+      readFileSync(join(dir, file), "utf8").replace(/-----[A-Z ]+-----|\s/g, ""),
+      "base64",
+    ),
+  );
+const pemOf = (...files: string[]): string => files.map((file) => pem(file)).join("\n");
+/** A token (a CMS ContentInfo) as the answer of an authority that granted it. */
+const grantedWith = (token: Uint8Array): Uint8Array => {
+  const content = asn1js.fromDER(token.slice().buffer).result;
+  const status = new asn1js.Sequence({ value: [new asn1js.Integer({ value: 0 })] });
+  return new Uint8Array(new asn1js.Sequence({ value: [status, content] }).toBER(false));
+};
+
+describe("a token that is signed by one key and carries the certificates of another (review of 7dfe06ed, blocking 1)", () => {
+  const ATTACKER = read("tsa-attacker.tsr");
+
+  it("an unrelated self-signed unit is not trusted, with or without the CA's certificates in the token", async () => {
+    expect(await outcome(ATTACKER)).toBe("untrusted_tsa");
+    expect(await outcome(ATTACKER, { trustAnchorsPem: pemOf("attacker.crt") })).toBe(
+      "untrusted_tsa",
+    );
+  });
+
+  it("the attack of the review: the attacker's certificate, a copy with one signature bit changed, then the genuine unit's", async () => {
+    const copy = certificateDer("attacker.crt").slice();
+    copy[copy.length - 1] = (copy[copy.length - 1] ?? 0) ^ 0x01;
+    const forged = tamper(ATTACKER, ({ signedData }) => {
+      const certificates = constructed(member(signedData, 3));
+      certificates.valueBlock.value = [
+        ...certificates.valueBlock.value,
+        asn1js.fromDER(copy.slice().buffer).result,
+        asn1js.fromDER(certificateDer("tsa.crt").slice().buffer).result,
+      ];
+    });
+    expect(await outcome(forged)).toBe("untrusted_tsa");
+  });
+});
+
+describe("the path is built by this module, with limits (review of 7dfe06ed, blocking 2 and 3)", () => {
+  it("two CAs that certify each other end the search: untrusted_tsa, in a moment", async () => {
+    const started = Date.now();
+    expect(await outcome(read("crossed.tsr"), { trustAnchorsPem: OTHER_ROOT })).toBe(
+      "untrusted_tsa",
+    );
+    expect(await outcome(read("crossed.tsr"))).toBe("untrusted_tsa");
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it("a CA with pathlen 0 may not have another CA below it, and may have the unit", async () => {
+    expect(await outcome(read("too-long-path.tsr"))).toBe("untrusted_tsa");
+    expect(await outcome(read("via-intermediate.tsr"))).toBe("ok"); // root -> CA pathlen 0 -> unit
+  });
+
+  it("a signature that is not the issuer's, anywhere in the path, is untrusted_tsa", async () => {
+    const intermediate = Buffer.from(certificateDer("int.crt"));
+    const answer = read("via-intermediate.tsr");
+    const at = Buffer.from(answer).indexOf(intermediate);
+    expect(at).toBeGreaterThan(0);
+    const copy = answer.slice();
+    copy[at + intermediate.length - 3] = (copy[at + intermediate.length - 3] ?? 0) ^ 0x01;
+    expect(await outcome(copy)).toBe("untrusted_tsa");
+    expect(await outcome(copy, { trustAnchorsPem: pem("int.crt") })).toBe("ok"); // anchored at the CA itself
+  });
+
+  it("a critical extension this module does not know makes the unit unusable (RFC 5280 §4.2)", async () => {
+    expect(await outcome(read("crit-unknown.tsr"))).toBe("untrusted_tsa");
+  });
+
+  it("a unit whose key usage is not for signing is not a signer; one that is, is", () => {
+    const at = new Date(GEN);
+    const unit = (file: string) => loadCertificate(certificateDer(file));
+    expect(usableSigner(unit("ku-wrong.crt") ?? failure(), at)).toBe(false);
+    expect(usableSigner(unit("tsa.crt") ?? failure(), at)).toBe(true);
+  });
+
+  it("the digest the SignerInfo names is one the SignedData declares (RFC 5652 §5.1)", async () => {
+    const answer = tamper(GRANTED, ({ signedData }) => {
+      constructed(member(member(signedData, 1), 0)).valueBlock.value[0] =
+        new asn1js.ObjectIdentifier({
+          value: "2.16.840.1.101.3.4.2.2",
+        });
+    });
+    expect(await outcome(answer)).toBe("malformed_token");
+  });
+});
+
+function failure(): never {
+  throw new Error("the vector does not load");
+}
+
+describe("7.7 through the whole check: tokens signed by units whose key usage is wrong (openssl cms -cades)", () => {
+  it("a token of a good unit is accepted, the same token by a unit with a wrong EKU is bad_eku", async () => {
+    expect(await outcome(grantedWith(read("cades-good.cms")))).toBe("ok");
+    for (const unit of ["eku-noncritical", "eku-extra", "eku-missing", "eku-wrong"]) {
+      expect(await outcome(grantedWith(read(`cades-${unit}.cms`))), unit).toBe("bad_eku");
+    }
+  });
+});
+
+describe("the signer is found by BOTH parts of the IssuerAndSerialNumber (review of 7dfe06ed)", () => {
+  it("another serial number, or another issuer, finds no certificate: signer_cert_mismatch", async () => {
+    const serial = tamper(GRANTED, ({ signerInfo }) => {
+      constructed(member(signerInfo, 1)).valueBlock.value[1] = new asn1js.Integer({ value: 5 });
+    });
+    expect(await outcome(serial)).toBe("signer_cert_mismatch");
+    const issuer = tamper(GRANTED, ({ signerInfo }) => {
+      constructed(member(signerInfo, 1)).valueBlock.value[0] = new asn1js.Sequence({ value: [] });
+    });
+    expect(await outcome(issuer)).toBe("signer_cert_mismatch");
   });
 });

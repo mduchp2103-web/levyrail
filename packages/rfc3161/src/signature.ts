@@ -167,7 +167,7 @@ export function hasTimeStampingUsage(certificate: pkijs.Certificate): boolean {
   );
 }
 
-/** Checks 7.1–7.7 of ADR-035 §3.3, each with its own reason. Check 8 (the chain) is in `./chain.ts`. */
+/** Checks 7.1–7.7 of ADR-035 §3.3, each with its own reason. Check 8 (the chain) is in `./chain.ts`, called by `./check.ts`. */
 export function checkSignature(answer: ParsedAnswer): SignatureCheck {
   const { signerInfo } = answer;
   const attributes = signerInfo.attributes;
@@ -185,6 +185,8 @@ export function checkSignature(answer: ParsedAnswer): SignatureCheck {
   // 7.3: the digest of the signature, from a closed list (SHA-1, MD5 and anything unknown are refused)
   const digest = STRONG_DIGESTS[signerInfo.digestAlgorithm];
   if (digest === undefined) return fail("weak_digest");
+  // RFC 5652 §5.1: the digest algorithm of the SignerInfo is one the SignedData declares
+  if (!answer.digestAlgorithms.includes(signerInfo.digestAlgorithm)) return fail("malformed_token");
   // 7.4: over the TSTInfo bytes as sent
   const messageDigest = attributeValue(attributes, ID_MESSAGE_DIGEST);
   if (

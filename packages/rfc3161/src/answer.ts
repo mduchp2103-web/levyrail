@@ -42,6 +42,8 @@ export interface ParsedAnswer {
   token: Uint8Array;
   /** The one SignerInfo, read member by member (never through a library's schema, so each check has its own reason). */
   signerInfo: SignerInfoParts;
+  /** The digest algorithm OIDs the SignedData declares (RFC 5652 §5.1); the signer's must be among them. */
+  digestAlgorithms: string[];
   /** The encapsulated `TSTInfo` DER exactly as signed (check 7.4 hashes these bytes, never a re-encoding). */
   tstInfoDer: Uint8Array;
   /** The certificates of the token, each as the DER the authority sent (a hash of it must match). */
@@ -141,6 +143,7 @@ export interface SignerInfoParts {
 
 interface SignedDataParts {
   signerInfo: SignerInfoParts;
+  digestAlgorithms: string[];
   content: Uint8Array;
   certificates: Uint8Array[];
   signedAttributes: Uint8Array | undefined;
@@ -255,6 +258,7 @@ function signedDataContent(inner: asn1js.BaseBlock | undefined): SignedDataParts
   if (signerInfo === undefined) return undefined;
   return {
     signerInfo,
+    digestAlgorithms: digests.valueBlock.value.map((entry) => algorithmOf(entry) ?? ""),
     content: Uint8Array.from(content.valueBlock.valueHexView),
     certificates,
     signedAttributes: attributes === undefined ? undefined : raw(attributes),
@@ -401,6 +405,7 @@ export function checkAnswerStructure(response: Uint8Array, expect: AnswerExpecta
       answer: {
         token,
         signerInfo: parts.signerInfo,
+        digestAlgorithms: parts.digestAlgorithms,
         tstInfoDer: content,
         certificates: parts.certificates,
         signedAttributes: parts.signedAttributes,

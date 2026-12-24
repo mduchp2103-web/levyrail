@@ -627,8 +627,8 @@ describe("never throws, and an answer is strict DER (second review)", () => {
   }, 30_000);
 
   it.each([
-    ["a token length that understates its content", 12, 0x6a, 0x00],
-    ["the [0] length that understates its content", 27, 0x5b, 0x00],
+    ["a token length that understates its content", 12, GRANTED[12] ?? 0, 0x00],
+    ["the [0] length that understates its content", 27, GRANTED[27] ?? 0, 0x00],
     ["an eContent that is a UTF8String", 71, 0x04, 0x0c],
     ["an eContent that is an INTEGER", 71, 0x04, 0x02],
     ["an eContent that is an IA5String", 71, 0x04, 0x16],
