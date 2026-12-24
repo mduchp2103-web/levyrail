@@ -215,6 +215,12 @@ export const UsageResponse = z
       .object({ limit: Count, used: Count, remaining: Count, resets_at: OutRfc3339 })
       .strict()
       .optional(),
+    /**
+     * The org's API keys against `LEVYRAIL_FREE_MAX_KEYS` (ADR-032 §3.8): `live` counts unrevoked,
+     * unexpired keys, and may exceed `limit` after it is lowered. A person's view only: absent for
+     * an agent key, and absent until the route fills it.
+     */
+    api_keys: z.object({ limit: Count, live: Count }).strict().optional(),
   })
   .strict()
   .refine((u) => u.actions.remaining === Math.max(0, u.actions.limit - u.actions.used), {
