@@ -255,6 +255,15 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           </tbody>
         </table>
       )}
+      {/* What a filter change did, said to a screen reader as Activity does (walk 21): the list
+      changes in place, so without this nothing is heard. */}
+      <p role="status" className="lr-visually-hidden">
+        {load !== "ready"
+          ? ""
+          : shown.length === 0
+            ? "No actions in this view."
+            : `${String(shown.length)} ${shown.length === 1 ? "action" : "actions"} shown${cursor === null ? "" : ", more can be loaded"}.`}
+      </p>
       {load === "loading" && <Loading />}
       {(load === "no-role" || load === "no-scope") && (
         <NoAccess what="the actions" reason={load === "no-role" ? "role" : "scope"} />
