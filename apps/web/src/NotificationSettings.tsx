@@ -351,7 +351,7 @@ export function NotificationSettings({
             {/* Nothing is edited while a save is on its way: its answer replaces the page. */}
             <fieldset disabled={busy} aria-label="Notification settings">
               <h2>Approval requests in chat</h2>
-              <label>
+              <label className="tap-row">
                 <input
                   type="checkbox"
                   checked={draft.chatEnabled}
@@ -448,50 +448,56 @@ export function NotificationSettings({
                         </td>
                         {ALERT_EVENTS.map(([e, label]) => (
                           <td role="cell" data-label={label} key={e}>
-                            <input
-                              type="checkbox"
-                              aria-label={`${label} to ${labelOf(d)}`}
-                              checked={d.events.includes(e)}
-                              onChange={(ev) => {
-                                const on = ev.target.checked;
-                                editDestination(i, (x) => ({
-                                  ...x,
-                                  events: toggle(x.events, e, on),
-                                }));
-                              }}
-                            />
+                            <label className="tap-row">
+                              <input
+                                type="checkbox"
+                                aria-label={`${label} to ${labelOf(d)}`}
+                                checked={d.events.includes(e)}
+                                onChange={(ev) => {
+                                  const on = ev.target.checked;
+                                  editDestination(i, (x) => ({
+                                    ...x,
+                                    events: toggle(x.events, e, on),
+                                  }));
+                                }}
+                              />
+                            </label>
                           </td>
                         ))}
                         {weekly && (
                           <td role="cell" data-label="Weekly report">
                             {d.channel === "email" ? (
-                              <input
-                                type="checkbox"
-                                aria-label={`Weekly report to ${labelOf(d)}`}
-                                checked={d.events.includes(WEEKLY_REPORT)}
-                                onChange={(ev) => {
-                                  const on = ev.target.checked;
-                                  editDestination(i, (x) => ({
-                                    ...x,
-                                    events: toggle(x.events, WEEKLY_REPORT, on),
-                                  }));
-                                }}
-                              />
+                              <label className="tap-row">
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Weekly report to ${labelOf(d)}`}
+                                  checked={d.events.includes(WEEKLY_REPORT)}
+                                  onChange={(ev) => {
+                                    const on = ev.target.checked;
+                                    editDestination(i, (x) => ({
+                                      ...x,
+                                      events: toggle(x.events, WEEKLY_REPORT, on),
+                                    }));
+                                  }}
+                                />
+                              </label>
                             ) : (
                               "Not offered on chat"
                             )}
                           </td>
                         )}
                         <td role="cell" data-label="On">
-                          <input
-                            type="checkbox"
-                            aria-label={`Alerts on for ${labelOf(d)}`}
-                            checked={d.enabled}
-                            onChange={(ev) => {
-                              const on = ev.target.checked;
-                              editDestination(i, (x) => ({ ...x, enabled: on }));
-                            }}
-                          />
+                          <label className="tap-row">
+                            <input
+                              type="checkbox"
+                              aria-label={`Alerts on for ${labelOf(d)}`}
+                              checked={d.enabled}
+                              onChange={(ev) => {
+                                const on = ev.target.checked;
+                                editDestination(i, (x) => ({ ...x, enabled: on }));
+                              }}
+                            />
+                          </label>
                         </td>
                         <td role="cell" data-label="Remove">
                           <button

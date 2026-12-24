@@ -1,0 +1,77 @@
+// The home page pass (maintainer, ops #4, 23/12): a short hero (the headline, one grey line, two
+// buttons, a row of section links and one "at launch" line), a receipt complete from the first
+// paint, and the same five items in the desktop nav. Two-tenant data: N/A (static page).
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const dir = resolve(import.meta.dirname, "../landing/public");
+const html = readFileSync(resolve(dir, "index.html"), "utf8");
+const css = readFileSync(resolve(dir, "styles.css"), "utf8");
+const text = (s: string) =>
+  s
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+const hero = /<section class="hero">[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+const copy = hero.replace(/<figure[\s\S]*?<\/figure>/g, "");
+
+describe("home page hero, the short version", () => {
+  it("says one line under the headline, in grey, and no long paragraph", () => {
+    expect(text(/<h1>[\s\S]*?<\/h1>/.exec(hero)?.[0] ?? "")).toBe(
+      "Prove your AI agents did the work.",
+    );
+    expect(text(/<p class="sub">[\s\S]*?<\/p>/.exec(hero)?.[0] ?? "")).toBe(
+      "Approve what matters before it runs. Verify the result at the source. Show your client a signed receipt.",
+    );
+    expect(copy).not.toContain('class="lead"');
+    expect(css).toMatch(/\.sub \{[^}]*color: var\(--muted\);/);
+  });
+
+  it("has the two buttons, then four section links that exist on the page", () => {
+    const buttons = [...copy.matchAll(/<a class="btn[^"]*" href="([^"]+)">([^<]+)</g)];
+    expect(buttons.map((m) => [m[1], m[2]])).toEqual([
+      ["/early-access", "Get early access"],
+      ["#connect", "Add it to your agents"],
+    ]);
+    const row = /<ul class="hero-links"[\s\S]*?<\/ul>/.exec(copy)?.[0] ?? "";
+    const links = [...row.matchAll(/href="[#/]([^"]+)">([^<]+)</g)];
+    expect(links.map((m) => m[2])).toEqual([
+      "Approvals",
+      "Budget limits",
+      "Kill switch",
+      "Signed receipts",
+    ]);
+    for (const m of links.slice(0, 3)) expect(html, m[1]).toContain(`id="${m[1]}"`);
+    expect(row).toContain('<a href="/docs-receipts">Signed receipts</a>');
+  });
+
+  it("names Base and the eIDAS timestamp as at launch, with no link, no Solana and no claim", () => {
+    const proof = /<p class="hero-proof">[\s\S]*?<\/p>/.exec(copy)?.[0] ?? "";
+    expect(text(proof)).toBe(
+      "At launch: receipts anchored on Base. Next: an EU time stamp (eIDAS).",
+    );
+    expect(proof).not.toContain("<a ");
+    expect(text(copy)).not.toMatch(/Solana|qualified|certified|compliant|legally binding|token/i);
+  });
+
+  it("shows the receipt complete from the first paint: only the stamp moves", () => {
+    expect(css).not.toMatch(/\.hero \.receipt :is\(dt, dd\)[^{]*\{[^}]*animation/);
+    expect(css).not.toMatch(/@keyframes hero-row/);
+    expect(css).toMatch(/\.hero-stamp > \.b-ok \{[^}]*animation: hero-verified/);
+  });
+});
+
+describe("home page navigation", () => {
+  const nav = /<nav class="nav" id="site-nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+
+  it("has the five items: Connect, How it works, Integrations, Pricing, Docs", () => {
+    expect([...nav.matchAll(/<a href="([^"]+)">([^<]+)</g)].map((m) => [m[1], m[2]])).toEqual([
+      ["#connect", "Connect"],
+      ["#how", "How it works"],
+      ["/integrations", "Integrations"],
+      ["#pricing", "Pricing"],
+      ["/docs", "Docs"],
+    ]);
+  });
+});

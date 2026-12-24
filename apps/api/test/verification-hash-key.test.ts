@@ -6,6 +6,7 @@ import {
   OTHER_KEY_VARIABLES,
   VerifyHashKeyError,
   expectedSha256,
+  requestSha256,
   verifyHashKeyFromEnv,
 } from "../src/verification-ports.js";
 
@@ -93,5 +94,31 @@ describe("LEVYRAIL_VERIFY_HASH_KEY", () => {
     } catch (e) {
       expect(String(e)).not.toContain("ABAB");
     }
+  });
+});
+
+describe("request_sha256 (ADR-032 §3.5, C13's S3)", () => {
+  const BODY = {
+    type: "notion.create_page",
+    expected: { title: "Launch notes" },
+    since: "2026-12-23T09:00:00.000Z",
+    tier: "lite",
+    wait: "sync",
+  };
+
+  it("matches the vector computed apart, in Python, under its own label", () => {
+    expect(requestSha256(KEY, ORG_A, BODY)).toBe(
+      "bef36534868059dfd730d351735f75ad7eb55d4bc50b7052c2050e3574b411bf",
+    );
+  });
+
+  it("is not the expected hash of the same value, differs across orgs, and ignores key order", () => {
+    expect(requestSha256(KEY, ORG_A, BODY)).not.toBe(expectedSha256(KEY, ORG_A, BODY));
+    expect(requestSha256(KEY, ORG_A, BODY)).not.toBe(requestSha256(KEY, ORG_B, BODY));
+    const reordered = { wait: "sync", tier: "lite", since: BODY.since, expected: BODY.expected, type: BODY.type }; // prettier-ignore
+    expect(requestSha256(KEY, ORG_A, reordered)).toBe(requestSha256(KEY, ORG_A, BODY));
+    expect(requestSha256(KEY, ORG_A, { ...BODY, tier: "full" })).not.toBe(
+      requestSha256(KEY, ORG_A, BODY),
+    );
   });
 });

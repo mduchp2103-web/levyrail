@@ -40,9 +40,11 @@ What CDP's own documentation says, read through a web search on 23/12. This sess
   rules can test the destination address (`evmAddress`) and the value (`ethValue`). A request that
   matches no `accept` rule is rejected (`no_rule_matched`).
 
-**Not confirmed, and assumed against:** whether an account's private key can be **exported** with
-the same two credentials. Until §7 shows that export is impossible for this account, or denied by
-its policy, a leak of both credentials is treated as a leak of the key itself (§5).
+**Export: assumed possible.** CDP's v2 API has an export call for an EVM account's private key
+(`POST /v2/evm/accounts/{address}/export`), and no policy operation that denies it was found
+(levyrail-ops #4 8004575067 point 2 (g)). So whoever holds both credentials is assumed able to
+export the key, and a leak of both is treated as a leak of the key itself (§5). If the portal can
+turn export off for this project or account, §7 item 3 turns it off and this paragraph is amended.
 
 ## 2. Decision in one paragraph
 
@@ -229,20 +231,31 @@ The harm of any leak is bounded as in ADR-023 §5.4:
      SDK if one is used (§3);
    - **default deny**: an operation with no `accept` rule is refused, and whether an account
      policy or a project policy is evaluated first;
-   - **export**: that this account's key cannot be exported, or that its policy denies export.
+   - **export**: whether this account's key can be exported, and whether a policy or a portal
+     setting can deny it (assumed possible, §1).
 
-   If one does not hold, this ADR is reopened before the first transaction.
+   The answers from CDP's documentation are on #4 (8004575067); the maintainer confirms in the
+   portal what only the portal shows. If custody, sign-only or default deny does not hold, this ADR
+   is reopened before the first transaction. Export being possible does not reopen it: §5 already
+   treats a leak of both credentials as a leak of the key.
 
 2. Create a **new CDP project** for anchoring only, with 2FA by a security key (not SMS). Create one
    EVM account, the policy of §6, the API key and the wallet secret. Copy each secret into the
    password manager and Render without showing it on screen. Never paste one into a session, an
    issue or a chat.
-3. Confirm whether that API key can manage policies.
+3. Confirm whether that API key can manage policies, and whether export can be turned off.
    - If the portal can make an API key without that right, use such a key for the worker.
-   - If not, say so on #4. §5's "both" row then reads "assume the key is out", and the float stays
+   - If the portal can turn export off for the project or the account, turn it off and say so on
+     #4.
+   - Otherwise say so on #4. §5's "both" row then reads "assume the key is out", and the float stays
      at runbook §3's floor plus a few days.
-4. Staging first: a Base Sepolia account in a separate CDP project (or the local key), a week of
-   anchors with no `signer_mismatch` or refusal, then production.
+4. **No staging rehearsal** (the maintainer, levyrail-ops #4 8005573978): there is one live
+   environment, and a refusal or a bad parse sends nothing (§3, §4), so the risk of going straight
+   to mainnet is a missing anchor, not a wrong one. The **first mainnet transaction is the test**:
+   the float at runbook §3's floor, and C13 checks it on chain and with both verifier libraries
+   within the hour. Any `anchor_signer_*` line in the worker log means: unset
+   `LEVYRAIL_ANCHOR_CHAINS` on the worker and deploy (runbook §4). The wallet is made on 4–5
+   January, not with the 28/12 deploy.
 5. Fund the production account on **Base mainnet** with a small float only. Post on #4 only its
    address and "deploy done". C13 then checks the published list and the first anchor transaction.
 

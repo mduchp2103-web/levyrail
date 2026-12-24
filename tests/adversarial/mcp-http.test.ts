@@ -40,10 +40,12 @@ it("keeps concurrent MCP requests isolated by agent and exports only agent tools
       "check_budget",
       "get_action",
       "get_receipt",
+      "get_verification",
       "list_actions",
       "propose_action",
       "report_result",
       "undo_action",
+      "verify",
     ]);
     expect((await call("check_budget", {}, "lr_test_unknown_fixture")).isError).toBe(true);
     const proposed = await call(
