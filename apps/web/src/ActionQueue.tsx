@@ -195,7 +195,12 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
               <th role="columnheader">Authorization</th>
               <th role="columnheader">Execution</th>
               <th role="columnheader">Verification</th>
-              <th role="columnheader">Offer ends</th>
+              <th
+                role="columnheader"
+                title="After this time the approval request expires and the action will not run."
+              >
+                Offer ends
+              </th>
             </tr>
           </thead>
           <tbody role="rowgroup">
