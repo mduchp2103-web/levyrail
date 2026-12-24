@@ -411,6 +411,8 @@ export class MockLevyrail {
       const kind = KEY.exec(key)?.[1] as Kind | undefined;
       if (kind === undefined)
         throw new Refusal("unauthorized", {}, { "WWW-Authenticate": "Bearer" });
+      // counted before the scope check: a well-formed key refused 403 forbidden_scope is still a live
+      // key, as its row is in production (C4 on #2104)
       this.seenKeys.add(key);
       if (badJson) throw invalid([{ path: [], message: "the body is not JSON" }]);
       const idem = req.headers["idempotency-key"];
