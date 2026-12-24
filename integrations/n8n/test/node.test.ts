@@ -419,6 +419,8 @@ describe("(c) what is resent and what is not", () => {
         outcome_unknown: false,
         attempts: 1,
         idempotency_key: null,
+        title: "Not found",
+        detail: "The resource does not exist or is not visible to this key.",
       },
     });
     const err = await fails([{ operation: "getReceipt", actionId: MISSING }]);
