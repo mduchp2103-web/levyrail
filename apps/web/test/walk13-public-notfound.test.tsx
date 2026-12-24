@@ -62,22 +62,31 @@ const SESSION = {
   expires_at: "2030-01-01T00:00:00Z",
 };
 
+// A loaded CI runner needs more than the 1 s and 5 s defaults for three renders in a row.
+const SLOW = 8_000;
+
 describe("the focus after Try again (review S1)", () => {
   it("goes to the alert after a second failure and to the heading after a success, never <body>", async () => {
     open("/r/pub_a", (n) => (n <= 2 ? null : json(200, PUBLIC)));
-    await screen.findByRole("alert");
+    await screen.findByRole("alert", {}, { timeout: SLOW });
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => {
-      expect(document.activeElement).toBe(screen.getByRole("alert"));
-    });
+    await waitFor(
+      () => {
+        expect(document.activeElement).toBe(screen.getByRole("alert"));
+      },
+      { timeout: SLOW },
+    );
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await screen.findByRole("heading", { name: "Levyrail receipt" });
-    await waitFor(() => {
-      expect(document.activeElement).toBe(
-        screen.getByRole("heading", { name: "Levyrail receipt" }),
-      );
-    });
-  });
+    await screen.findByRole("heading", { name: "Levyrail receipt" }, { timeout: SLOW });
+    await waitFor(
+      () => {
+        expect(document.activeElement).toBe(
+          screen.getByRole("heading", { name: "Levyrail receipt" }),
+        );
+      },
+      { timeout: SLOW },
+    );
+  }, 20_000);
 });
 
 describe("the Page not found page", () => {

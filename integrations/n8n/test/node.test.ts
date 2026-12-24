@@ -168,7 +168,9 @@ describe("(e) the description", () => {
   it("has no field named like a tenant, and the credential holds the key as a password", () => {
     const all = [...names(node.description.properties), ...names(new LevyrailApi().properties)];
     expect(all.filter((n) => /org|client|agent|tenant/i.test(n))).toEqual([]);
-    expect(node.description.credentials).toEqual([{ name: "levyrailApi", required: true }]);
+    expect(node.description.credentials).toEqual([
+      { name: "levyrailApi", required: true, testedBy: "levyrailApiTest" },
+    ]);
     const key = new LevyrailApi().properties.find((p) => p.name === "apiKey");
     expect(key?.typeOptions?.password).toBe(true);
   });

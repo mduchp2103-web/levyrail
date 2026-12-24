@@ -92,4 +92,15 @@ describe("/integrations: cards from the shared data file", () => {
     expect(rule).toMatch(/min-block-size: 44px;/);
     expect(cards).toMatch(/<a\s+class="ints-mark"\s+href="https:\/\/modelcontextprotocol\.io"/);
   });
+
+  it("no card shows the placeholder mark, and no two cards in a section share one (ops #4 8038754008)", () => {
+    const sections = cards.split(/<h2\b/).slice(1);
+    expect(sections.length).toBeGreaterThanOrEqual(3);
+    for (const section of sections) {
+      const marks = [...section.matchAll(/<img\s+src="(\/[^"]+)"/g)].map((m) => m[1]);
+      expect(marks.length).toBeGreaterThan(0);
+      expect(new Set(marks).size, marks.join(" ")).toBe(marks.length);
+    }
+    expect(cards).not.toContain("/icon-integration.svg");
+  });
 });
