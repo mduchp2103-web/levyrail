@@ -2,6 +2,8 @@
 // placed after any node that writes") against the strict mock of the public API, through the
 // stand-in for n8n's execute context. Two keys of one org (the mock has one), so one principal's
 // verification is never another's; the key is in no output and no error.
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { NodeApiError } from "n8n-workflow";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MockLevyrail, mockKey } from "../../../tests/contract/mock/server.js";
@@ -216,5 +218,83 @@ describe("Verify: the user's own key, the caller's id and the optional fields", 
       cof: true,
     });
     expect(out?.error).toMatchObject({ status: 422, outcome_unknown: false });
+  });
+});
+
+// the quickstart walk of 24/12: a refusal's `detail` (which field) did not reach the message, so a
+// 422 read only "invalid_payload". Red before the fix.
+describe("an API refusal keeps the API's own words", () => {
+  const product = { verifyType: "shopify.publish_product", objectId: "" };
+  it("the error message ends with the detail", async () => {
+    const missing = JSON.stringify({ shop: "demo.myshopify.com", handle: "tee" });
+    try {
+      await run([verify("unused", { ...product, expected: missing })]);
+      throw new Error("the node did not fail");
+    } catch (e) {
+      const err = e as NodeApiError;
+      seen.push(`${err.message} ${String(err.description)}`);
+      expect(err.message).toBe(
+        "Levyrail invalid_payload (422), outcome_unknown: false: missing_field",
+      );
+    }
+  });
+});
+
+// C4 B1 on #2137: the key is redacted before the text is cut, so a key that straddles the cut is
+// never half kept. A server (the base URL is the user's) echoes the key in `detail`.
+describe("a detail that echoes the key", () => {
+  let echo: Server;
+  let echoUrl: string;
+  let detail = "";
+  beforeAll(async () => {
+    echo = createServer((_req, res) => {
+      res.writeHead(422, { "Content-Type": "application/problem+json" });
+      res.end(
+        JSON.stringify({
+          type: "about:blank",
+          title: "t",
+          status: 422,
+          code: "invalid_payload",
+          detail,
+        }),
+      );
+    });
+    await new Promise<void>((r) => echo.listen(0, "127.0.0.1", r));
+    echoUrl = `http://127.0.0.1:${String((echo.address() as AddressInfo).port)}`;
+  });
+  afterAll(
+    () =>
+      new Promise<void>((r) => {
+        echo.close(() => {
+          r();
+        });
+      }),
+  );
+
+  const messageFor = async (d: string): Promise<string> => {
+    detail = d;
+    try {
+      await runNode({
+        baseUrl: echoUrl,
+        apiKey: AGENT,
+        items: [verify("page-1")],
+        continueOnFail: false,
+      });
+    } catch (e) {
+      const err = e as NodeApiError;
+      return `${err.message} ${String(err.description)}`;
+    }
+    throw new Error("the node did not fail");
+  };
+  const pieces = (k: string) => Array.from({ length: k.length - 7 }, (_, i) => k.slice(i, i + 8));
+
+  it("a key across character 200 leaves no 8-character piece of it", async () => {
+    const text = await messageFor(`${"x".repeat(190)}${AGENT} tail`);
+    for (const p of pieces(AGENT)) expect(text).not.toContain(p);
+  });
+  it("a key next to a line break is redacted too", async () => {
+    const text = await messageFor(`bad\n${AGENT}\nend`);
+    for (const p of pieces(AGENT)) expect(text).not.toContain(p);
+    expect(text).toContain("bad [redacted] end");
   });
 });
