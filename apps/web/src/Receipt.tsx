@@ -263,12 +263,34 @@ export function ReceiptPage({
             </p>
             {execution.closed_at !== null && (
               <p>
-                Closed at <AbsoluteTime at={execution.closed_at} />
+                {/* An action rejected, cancelled or expired before it ran also has a closing
+                time; "Closed at" alone read as if a run had closed (walk 20). */}
+                {execution.status === "NOT_STARTED" ? "Closed without running at " : "Closed at "}
+                <AbsoluteTime at={execution.closed_at} />
               </p>
             )}
             {execution.manual_check_required && (
               <p>The outcome is unknown: a manual check is required.</p>
             )}
+            {/* What the owner does next (walk 20): a delegated action is settled on its page; a
+            managed one is never sent again on its own (hard rule 5), so the site is checked. */}
+            {execution.status === "UNKNOWN" &&
+              (receipt.execution_mode === "delegated" ? (
+                <p>
+                  Your agent ran it, so you say what happened:{" "}
+                  <Link to={`/actions/${encodeURIComponent(receipt.action_id)}`}>
+                    settle the unknown outcome on the action page
+                  </Link>
+                  .
+                </p>
+              ) : (
+                execution.manual_check_required && (
+                  <p>
+                    Levyrail will not send it again on its own. Check on the site whether the change
+                    was made.
+                  </p>
+                )
+              ))}
             {execution.reconciliation_pending && (
               <p>The outcome is unknown: a read-only check is pending.</p>
             )}

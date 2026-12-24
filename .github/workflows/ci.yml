@@ -160,7 +160,7 @@ jobs:
             # compare lists at most 300 files: a longer list may be cut, so it is not trusted
             if [ "$(wc -l < "$list")" -ge 300 ]; then full "300 files or more in one push"; fi
           else
-            if ! gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files" --jq '.[].filename' > "$list"; then
+            if ! gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' > "$list"; then
               full "the PR's file list could not be read"
             fi
           fi

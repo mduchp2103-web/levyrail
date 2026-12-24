@@ -16,7 +16,7 @@ if [ "${EVENT:-}" = "push" ]; then
     || no "the push's file list could not be read"
   if [ "$(wc -l < "$list")" -ge 300 ]; then no "300 files or more in one push"; fi
 elif [ "${CORE:-}" = "true" ]; then
-  gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename' > "$list" \
+  gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' > "$list" \
     || no "the PR's file list could not be read"
 else
   no "a PR without the core label"
