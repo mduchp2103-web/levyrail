@@ -293,7 +293,8 @@ runs §5. An anchor never turns an invalid signature into a valid one.
 with a required `expectedAnchorAddress` and its window: the transaction exists and is final (Base
 `finalized`, Solana `finalized` commitment); it succeeded; it was sent by the expected address
 inside its window (the block's time at or after `from` and, when `until` is given, before
-`until`); its data is exactly the record of §6.3. Results: `anchored` (with the block
+`until`); its data is exactly the record of §6.3, which on Base may be followed by exactly one ERC-8021
+suffix that ends the data (ADR-035 §5); anything else after the record is `wrong_data`. Results: `anchored` (with the block
 time), `not_found`, `not_final`, `wrong_sender`, `wrong_data`, `failed_tx`, `source_error`.
 
 **A revoked key.** A JWS whose key is revoked normally gives `key_revoked`. It gives
