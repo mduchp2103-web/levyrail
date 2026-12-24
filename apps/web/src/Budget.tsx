@@ -4,6 +4,7 @@ import type { BudgetApi, BudgetStatus } from "./budget.js";
 import { formatMicros } from "./money.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
+import "./budget.css";
 
 type State =
   | { readonly kind: "loading" | "failed" | "missing" | "needs_currency" }
@@ -116,7 +117,7 @@ function Figures({ budget }: { budget: BudgetStatus }) {
       <p>
         Period {budget.period.start} to {budget.period.end} (UTC), currency {budget.currency}.
       </p>
-      <dl data-testid="budget">
+      <dl data-testid="budget" className="budget-figures">
         {amounts.map(([label, micros]) => (
           <div key={label}>
             <dt>{label}</dt>
@@ -132,7 +133,7 @@ function Figures({ budget }: { budget: BudgetStatus }) {
           until the period ends or the limit is raised.
         </p>
       )}
-      <p>
+      <p className="budget-note">
         A cost that is still pending is not zero: it stays in the held line until it is reported.
         Amounts are exact, to the millionth.
       </p>
