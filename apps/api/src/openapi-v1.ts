@@ -1814,7 +1814,7 @@ const DEFS: readonly Def[] = [
     id: "countConnectorAccountPublicLinks",
     status: "planned",
     summary:
-      "How many of the org's public links rest on this account now, shown before a revoke (spec §6.6a; ADR-037 §2)",
+      "How many of the org's public links rest on this account now, shown before a revoke (session, admin; spec §6.6a; ADR-037 §2)",
     credential: "session",
     audience: "dashboard",
     params: [CONNECTOR_ACCOUNT_ID],

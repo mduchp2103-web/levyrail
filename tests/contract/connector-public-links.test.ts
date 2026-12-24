@@ -63,3 +63,18 @@ describe("withdraw on revoke (ADR-037 §2)", () => {
     expect(params.some((p) => p.name === "withdraw_public_links" && p.in === "query")).toBe(true);
   });
 });
+
+describe("who reads the count (ADR-017 §2.2; maintainer approval 8014733057 point 3)", () => {
+  const text = (p: string) =>
+    readFileSync(new URL(p, import.meta.url), "utf8").replace(/\s+/g, " ");
+  it("lists it under admin in ADR-017, beside the revoke, and the spec says admin, not owner", () => {
+    const adr = text("../../docs/adr/ADR-017-teams-and-roles.md");
+    const admin = adr.slice(adr.indexOf("| `admin` |"), adr.indexOf("| `owner` |"));
+    expect(admin).toContain("`DELETE /v1/connectors/accounts/:id`");
+    expect(admin).toContain("`GET /v1/connectors/accounts/:id/public-links`");
+    const spec = text("../../docs/api-spec-v1.md");
+    const s66a = spec.slice(spec.indexOf("### 6.6a "), spec.indexOf("### 6.6b "));
+    expect(s66a).toContain("**`GET …/public-links`** needs `admin` (ADR-017 §2.2)");
+    expect(s66a).not.toContain("needs maintainer approval");
+  });
+});

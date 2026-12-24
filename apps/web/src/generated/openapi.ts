@@ -889,7 +889,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** How many of the org's public links rest on this account now, shown before a revoke (spec §6.6a; ADR-037 §2) */
+        /** How many of the org's public links rest on this account now, shown before a revoke (session, admin; spec §6.6a; ADR-037 §2) */
         get: operations["countConnectorAccountPublicLinks"];
         put?: never;
         post?: never;

@@ -12944,7 +12944,7 @@
     "/v1/connectors/accounts/{id}/public-links": {
       "get": {
         "operationId": "countConnectorAccountPublicLinks",
-        "summary": "How many of the org's public links rest on this account now, shown before a revoke (spec §6.6a; ADR-037 §2)",
+        "summary": "How many of the org's public links rest on this account now, shown before a revoke (session, admin; spec §6.6a; ADR-037 §2)",
         "x-levyrail-status": "planned",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",

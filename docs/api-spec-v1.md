@@ -2650,8 +2650,9 @@ end such a page. Revoking can end them too, if the person asks:
   revoke without withdrawing. No client sends it before then, and the route that ships it answers
   `400` to an unknown query. The dashboard's reader of this answer accepts `withdrawn_public_links`
   before the route sends it.
-- **`GET …/public-links`** needs the role ADR-017 §2.2 gives a route it does not list, `owner`,
-  until that table lists it (proposal: `admin`, beside the revoke; needs maintainer approval).
+- **`GET …/public-links`** needs `admin` (ADR-017 §2.2), the role of the revoke it comes before: an
+  admin sees the count, and may then be offered the withdrawal. Below `admin` is
+  `403 insufficient_role`.
 
 `ConnectorAccount`: `id`, `provider` (an open string: `stripe`, `shopify` and `notion` among others), `label`,
 `host` (the account's host or site as its provider defines it, such as the Shopify shop host or
