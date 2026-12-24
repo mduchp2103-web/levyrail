@@ -2,11 +2,14 @@
  * `@levyrail/openai-agents`: the verify-after core (ADR-033) for the OpenAI Agents SDK. It holds no
  * verification logic of its own: every rule is the core's, in `@levyrail/sdk`.
  *
- * The SDK has no hook that can add to a tool's result or refuse a call, so each function tool is
- * wrapped (§2.1): its `invoke` records the call (the core's guard; a refusal is the tool's output
- * and the tool does not run), runs the tool once, verifies the write, and adds the core's line of
- * §2.5 to the result. A run cannot be continued from its end, so `runWithGate` is the outer loop
- * (§2.4): while a `required` gate does not pass, it runs again with the gate's message.
+ * The SDK has no hook that can add to a tool's result or refuse a call, so the tool is wrapped
+ * (§2.1). A mapped tool is wrapped at its `execute`, inside the SDK's `tool()`
+ * (`levyrail.execute`): only there does the wrapper see the tool's own throw, which `tool()` turns
+ * into text for the model before a wrapper of `invoke` could see it. It records the call (the
+ * core's guard; a refusal is the tool's output, and the tool does not run), runs the tool once,
+ * verifies the write, and adds the core's line of §2.5 to the result. `wrap` refuses unmapped
+ * tools under `unmapped: "block"` and leaves every other tool as the SDK made it. A run cannot be
+ * continued from its end, so `runWithGate` is the outer loop (§2.4).
  *
  * The key comes from your configuration, never from the model; the tenant is the key's on the
  * server (rule 2). Each handle is one run: one ledger, never shared with another handle.
@@ -31,7 +34,6 @@ export interface FunctionToolLike {
   readonly name: string;
   /** `details` is the SDK's `ToolCallDetails`; only `details.toolCall.callId` is read. */
   readonly invoke: (runContext: never, input: string, details?: never) => Promise<unknown>;
-  readonly outputSchema?: unknown;
 }
 
 /** The part of a run's result the outer loop reads: its history, to continue it. */
@@ -49,25 +51,47 @@ export interface RunOptions {
   readonly context?: unknown;
 }
 
+/** Thrown by a `structured` tool's `execute` when the core refuses the call before it runs. */
+export class LevyrailRefusal extends Error {
+  override readonly name = "LevyrailRefusal";
+}
+
+/** The SDK's `execute(input, context, details)`. */
+export type Execute<A, R> = (input: A, context?: unknown, details?: unknown) => R | Promise<R>;
+
 export interface LevyrailAgents {
   readonly run: Run;
-  /** The tools with every function tool wrapped; any other tool (a hosted one) as it is. */
+  /**
+   * The `execute` of a mapped tool, for the SDK's `tool()`:
+   * `tool({ name, ..., execute: levyrail.execute(name, fn) })`, `name` as in your map.
+   * With `{ structured: true }` (a tool with an `outputSchema`) the result goes to the SDK as it
+   * is, so the model does not see the line, and a refusal is thrown as `LevyrailRefusal`.
+   */
+  execute<A, R>(name: string, fn: Execute<A, R>): Execute<A, unknown>;
+  execute<A, R>(name: string, fn: Execute<A, R>, options: { structured: true }): Execute<A, R>;
+  /**
+   * The agent's tools. Under `unmapped: "block"`, each unmapped function tool that is not
+   * `readOnly` is replaced by one that refuses; every other tool is returned as it is. A mapped
+   * tool not built with `execute` is a TypeError: its failures could not be seen.
+   */
   wrap<T>(tools: readonly T[]): T[];
   /**
    * Run, then the gate. While a `required` gate does not pass, run again from the result's
    * history with the gate's message as a user turn, until it passes or `maxGateRounds` is spent
    * (`LevyrailGateError`). A run that stops at an interruption (a tool needing approval) is
-   * returned with `gate: null`: resume it, then call this again with the resumed state.
+   * returned with `gate: null`: approve or reject on `result.state`, then call this again with
+   * that state as the input.
    */
-  runWithGate<R extends RunResultLike>(
-    runner: (input: string | unknown[]) => Promise<R>,
-    input: string | unknown[],
+  runWithGate<R extends RunResultLike, I>(
+    runner: (input: I | unknown[]) => Promise<R>,
+    input: I,
   ): Promise<{ result: R; gate: GateResult | null }>;
   /** The end of a streamed run: one gate, `LevyrailGateError` if `required` did not pass. */
   finish(): Promise<GateResult>;
 }
 
 const RUN_OPTION_NAMES: ReadonlySet<string> = new Set(["runId", "apiKey", "context"]);
+const OUTPUT_ITEM_TYPES: ReadonlySet<unknown> = new Set(["text", "image", "file"]);
 
 const isFunctionTool = (t: unknown): t is FunctionToolLike =>
   typeof t === "object" &&
@@ -76,11 +100,17 @@ const isFunctionTool = (t: unknown): t is FunctionToolLike =>
   typeof (t as { name?: unknown }).name === "string" &&
   typeof (t as { invoke?: unknown }).invoke === "function";
 
-/** The model sees the tool's own result and then the line. A structured output stays as it is. */
-function withLine(result: unknown, line: string, structured: boolean): unknown {
-  if (structured) return result;
+const isOutputItem = (x: unknown): boolean =>
+  typeof x === "object" && x !== null && OUTPUT_ITEM_TYPES.has((x as { type?: unknown }).type);
+
+/** The model sees the tool's own result and then the line. */
+function withLine(result: unknown, line: string): unknown {
   if (typeof result === "string") return `${result}\n\n${line}`;
   if (result === undefined) return line;
+  // the SDK's structured output (text, image, file): the line is one more text item
+  if (isOutputItem(result)) return [result, { type: "text", text: line }];
+  if (Array.isArray(result) && result.length > 0 && result.every(isOutputItem))
+    return [...(result as unknown[]), { type: "text", text: line }];
   let text: string;
   try {
     text = JSON.stringify(result);
@@ -90,6 +120,9 @@ function withLine(result: unknown, line: string, structured: boolean): unknown {
   }
   return `${text}\n\n${line}`;
 }
+
+const callIdOf = (details: unknown): unknown =>
+  (details as { toolCall?: { callId?: unknown } } | undefined)?.toolCall?.callId;
 
 /**
  * One run of the OpenAI Agents SDK under Levyrail. `options` are the core's (`createVerifyAfter`),
@@ -104,45 +137,75 @@ export function levyrailAgents(
   for (const k of Object.keys(runOptions))
     if (!RUN_OPTION_NAMES.has(k)) throw new TypeError(`unknown run option: ${k.slice(0, 40)}`);
   const run = createVerifyAfter({ ...options, source: SOURCE }).run(runOptions);
+  const mapped = new Set(Object.keys(options.tools));
+  const readOnly = new Set(options.readOnly ?? []);
+  const viaExecute = new Set<string>();
 
-  const wrapOne = <T extends FunctionToolLike>(tool: T): T => {
-    const original = tool.invoke;
-    const invoke: FunctionToolLike["invoke"] = async (ctx, input, details) => {
+  function execute<A, R>(name: string, fn: Execute<A, R>, eo?: { structured?: boolean }) {
+    if (!mapped.has(name)) throw new TypeError(`execute: "${name.slice(0, 80)}" is not mapped`);
+    const structured = eo?.structured === true;
+    viaExecute.add(name);
+    return async (input: A, context?: unknown, details?: unknown): Promise<unknown> => {
+      const started = run.start(name, input, { callId: callIdOf(details) });
+      if (started === null) return fn(input, context, details);
+      // refused before it runs: the model gets the core's message, and the tool does not run
+      if ("kind" in started) {
+        if (structured) throw new LevyrailRefusal(started.message);
+        return started.message;
+      }
+      let result: R;
+      try {
+        result = await fn(input, context, details);
+      } catch (e) {
+        run.toolFailed(started);
+        throw e;
+      }
+      await run.after(started, result);
+      return structured ? result : withLine(result, run.line(started));
+    };
+  }
+
+  const refusing = <T extends FunctionToolLike>(tool: T): T => {
+    const invoke: FunctionToolLike["invoke"] = (ctx, input, details) => {
       let args: unknown;
       try {
         args = JSON.parse(input);
       } catch {
         args = input;
       }
-      const callId = (details as { toolCall?: { callId?: unknown } } | undefined)?.toolCall?.callId;
-      const started = run.start(tool.name, args, { callId });
-      if (started === null) return original.call(tool, ctx, input, details);
-      // refused before it runs: the model gets the core's message as the tool's output
-      if ("kind" in started) return started.message;
-      let result: unknown;
-      try {
-        result = await original.call(tool, ctx, input, details);
-      } catch (e) {
-        run.toolFailed(started);
-        throw e;
-      }
-      await run.after(started, result);
-      return withLine(result, run.line(started), tool.outputSchema !== undefined);
+      // an unmapped tool under "block" that is not readOnly: the core refuses it, it never runs
+      const started = run.start(tool.name, args, { callId: callIdOf(details) });
+      if (started !== null && "kind" in started) return Promise.resolve(started.message);
+      return tool.invoke(ctx, input, details);
     };
     return { ...tool, invoke };
   };
 
   return {
     run,
+    execute: execute,
     wrap: <T>(tools: readonly T[]): T[] =>
-      tools.map((t) => (isFunctionTool(t) ? (wrapOne(t) as T) : t)),
+      tools.map((t) => {
+        if (!isFunctionTool(t)) return t;
+        if (mapped.has(t.name)) {
+          if (!viaExecute.has(t.name))
+            throw new TypeError(
+              `wrap: "${t.name.slice(0, 80)}" is mapped: build it with levyrail.execute`,
+            );
+          return t;
+        }
+        if (options.unmapped !== "block" || readOnly.has(t.name)) return t;
+        return refusing(t);
+      }),
     async runWithGate(runner, input) {
-      let result;
+      let next: Parameters<typeof runner>[0] = input;
       for (;;) {
+        let result;
         try {
-          result = await runner(input);
+          result = await runner(next);
         } catch (e) {
-          // the SDK's own limit (max turns) ended the run first: one error, the gate's
+          // only the SDK's own turn limit is the gate's to answer; any other error is the SDK's
+          if ((e as { name?: unknown } | null)?.name !== "MaxTurnsExceededError") throw e;
           const g = await run.gate({ canContinue: false });
           if (g.exhausted) throw Object.assign(new LevyrailGateError(g), { cause: e });
           throw e;
@@ -151,7 +214,7 @@ export function levyrailAgents(
         const gate = await run.gate();
         if (gate.exhausted) throw new LevyrailGateError(gate);
         if (gate.passed || !gate.mustContinue) return { result, gate };
-        input = [...result.history, { role: "user", content: gate.message }];
+        next = [...result.history, { role: "user", content: gate.message }];
       }
     },
     finish: () => run.finish(),

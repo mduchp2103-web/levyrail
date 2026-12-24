@@ -1,10 +1,17 @@
-// ADR-033 §4 through the OpenAI Agents SDK's wrapping: each wrapped tool's `invoke` is called as the
-// SDK calls it (`@openai/agents-core` 0.25.0: run context, the arguments as JSON text, the call's
-// details), and `runWithGate` drives a fake runner. The logic is the core's; these cases pin the
-// wrapping: what the model gets, what is refused, and when the run goes on.
+// ADR-033 §4 through the OpenAI Agents SDK's wrapping. `sdkTool` stands in for the SDK's `tool()`
+// (`@openai/agents-core` 0.25.0) where it matters: its `invoke` parses the arguments, calls
+// `execute(input, context, details)`, and turns a throw into text for the model, so a wrapper of
+// `invoke` would never see it. `runWithGate` drives a fake runner. The logic is the core's; these
+// cases pin the wrapping: what the model gets, what is refused, and when the run goes on.
 import { LevyrailGateError, type VerificationsPort } from "@levyrail/sdk";
 import { describe, expect, it } from "vitest";
-import { SOURCE, levyrailAgents, type FunctionToolLike } from "../src/index.js";
+import {
+  LevyrailRefusal,
+  SOURCE,
+  levyrailAgents,
+  type Execute,
+  type FunctionToolLike,
+} from "../src/index.js";
 
 const NOW = Date.parse("2026-12-24T12:00:00.000Z");
 const id = (n: number) => `3f2c9d1e-5b7a-4c80-9a21-0d4e6f8a1b${String(n).padStart(2, "0")}`;
@@ -15,18 +22,24 @@ const v = (verdict: string, n: number, code: string | null = null) => ({
   code,
   failed: verdict === "MISMATCH" ? code : null,
 });
+const reading = (n: number) => ({ verification_id: id(n), state: "reading", verdict: null });
+const SDK_ERROR_TEXT = "An error occurred while running the tool.";
 
 function port(creates: unknown[], gets: unknown[] = []) {
   const sent: { body: Record<string, unknown>; key: string }[] = [];
+  const read: string[] = [];
   const p: VerificationsPort = {
     create: (body, { idempotencyKey }) => {
       sent.push({ body: structuredClone(body), key: idempotencyKey });
       const x = creates.shift();
       return x instanceof Error ? Promise.reject(x) : Promise.resolve(x);
     },
-    get: () => Promise.resolve(gets.shift()),
+    get: (vid) => {
+      read.push(vid);
+      return Promise.resolve(gets.shift());
+    },
   };
-  return { p, sent };
+  return { p, sent, read };
 }
 const tools = {
   create_page: {
@@ -38,39 +51,46 @@ const tools = {
 const make = (p: VerificationsPort, o: Record<string, unknown> = {}) =>
   levyrailAgents({ tools, verifications: p, now: () => NOW, ...o });
 
-/** A function tool of the SDK's shape, counting its runs. */
-function fnTool(name: string, result: unknown = { id: "p1" }, extra: Record<string, unknown> = {}) {
-  const ran: unknown[] = [];
-  const tool = {
-    type: "function" as const,
+/** The SDK's `tool()` as far as this package depends on it. */
+function sdkTool(name: string, execute: Execute<unknown, unknown>): FunctionToolLike {
+  return {
+    type: "function",
     name,
-    description: "d",
-    parameters: { type: "object", properties: {} },
-    strict: true,
-    needsApproval: () => Promise.resolve(false),
-    invoke: (_ctx: never, input: string) => {
-      ran.push(JSON.parse(input));
-      return result instanceof Error ? Promise.reject(result) : Promise.resolve(result);
+    invoke: async (ctx, input, details) => {
+      try {
+        return await execute(JSON.parse(input) as unknown, ctx, details);
+      } catch {
+        return SDK_ERROR_TEXT; // the SDK's default errorFunction
+      }
     },
-    ...extra,
   };
-  return { tool, ran };
 }
-const invoke = (t: FunctionToolLike, args: unknown, callId?: string) =>
+/** A tool body counting its runs. */
+function body(...given: [unknown?]) {
+  const result = given.length > 0 ? given[0] : { id: "p1" };
+  const ran: unknown[] = [];
+  const fn = (input: unknown) => {
+    ran.push(input);
+    return result instanceof Error ? Promise.reject(result) : Promise.resolve(result);
+  };
+  return { fn, ran };
+}
+const call = (t: FunctionToolLike, args: unknown, callId?: string) =>
   t.invoke(
     {} as never,
-    JSON.stringify(args),
-    (callId === undefined ? {} : { toolCall: { callId } }) as never,
+    typeof args === "string" ? args : JSON.stringify(args),
+    (callId === undefined ? undefined : { toolCall: { callId } }) as never,
   );
+const page = (lr: ReturnType<typeof make>, fn: Execute<unknown, unknown> = body().fn) =>
+  sdkTool("create_page", lr.execute("create_page", fn));
 
-describe("a wrapped function tool (§4 cases 1, 9, 15, 16)", () => {
+describe("a mapped tool through execute (§4 cases 1, 9, 15, 16)", () => {
   it("runs once, sends one POST with the call id, and adds the line to the result", async () => {
     const { p, sent } = port([v("VERIFIED", 1)]);
     const lr = make(p);
-    const { tool, ran } = fnTool("create_page");
-    const [wrapped] = lr.wrap([tool]);
-    const out = await invoke(wrapped as FunctionToolLike, { title: "Canary 7781" }, "call_01");
-    expect(ran).toHaveLength(1);
+    const b = body();
+    const out = await call(page(lr, b.fn), { title: "Canary 7781" }, "call_01");
+    expect(b.ran).toEqual([{ title: "Canary 7781" }]);
     expect(out).toBe(
       `{"id":"p1"}\n\n[levyrail] VERIFIED notion.create_page (verification ${id(1)}).`,
     );
@@ -80,33 +100,48 @@ describe("a wrapped function tool (§4 cases 1, 9, 15, 16)", () => {
     expect(String(out).split("\n\n")[1]).not.toContain("Canary");
   });
 
-  it("keeps the tool's other fields, and a hosted tool as it is", () => {
-    const lr = make(port([]).p);
-    const { tool } = fnTool("create_page");
-    const hosted = { type: "hosted_tool", name: "web_search" };
-    const [w, h] = lr.wrap<unknown>([tool, hosted]);
-    expect(w).toMatchObject({ name: "create_page", strict: true, description: "d" });
-    expect(w).not.toBe(tool);
-    expect(h).toBe(hosted);
+  it("with no call id the action_id is a fresh UUID", async () => {
+    const { p, sent } = port([v("VERIFIED", 1)]);
+    await call(page(make(p)), { title: "A" });
+    const actionId = (sent[0]?.body.external as { action_id: string }).action_id;
+    expect(actionId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+  });
+
+  it("a tool that throws, caught by tool(): no POST, tool_failed, the SDK's own text", async () => {
+    const { p, sent } = port([v("NOT_FOUND", 1, "page_not_found")]);
+    const lr = make(p);
+    expect(await call(page(lr, body(new Error("notion down")).fn), { title: "A" }, "c1")).toBe(
+      SDK_ERROR_TEXT,
+    );
+    expect(sent).toHaveLength(0);
+    expect(lr.run.calls[0]?.outcome).toMatchObject({ state: "NOT_CHECKED", reason: "tool_failed" });
   });
 
   it("a string result gets the line after it; undefined gets the line alone", async () => {
-    const lr = make(port([v("VERIFIED", 1), v("VERIFIED", 2)]).p);
-    const [a] = lr.wrap([
-      fnTool("create_page", "made p1", { invoke: () => Promise.resolve("made") }).tool,
-    ]);
-    expect(await invoke(a as FunctionToolLike, { title: "A" }, "c1")).toMatch(
-      /^made\n\n\[levyrail\] /,
-    );
-    const lr2 = make(port([v("VERIFIED", 1)]).p, {
+    const lr = make(port([v("VERIFIED", 1), v("VERIFIED", 2)]).p, {
       tools: { create_page: { ...tools.create_page, objectId: () => "p1" } },
     });
-    const [b] = lr2.wrap([
-      { ...fnTool("create_page").tool, invoke: () => Promise.resolve(undefined) },
-    ]);
-    expect(await invoke(b as FunctionToolLike, { title: "A" }, "c1")).toMatch(
+    expect(await call(page(lr, body("made").fn), { title: "A" }, "c1")).toMatch(
+      /^made\n\n\[levyrail\] VERIFIED/,
+    );
+    expect(await call(page(lr, body(undefined).fn), { title: "B" }, "c2")).toMatch(
       /^\[levyrail\] VERIFIED/,
     );
+  });
+
+  it("the SDK's output items stay items, and the line is one more text item", async () => {
+    const lr = make(port([v("VERIFIED", 1), v("VERIFIED", 2)]).p, {
+      tools: { create_page: { ...tools.create_page, objectId: () => "p1" } },
+    });
+    const img = { type: "image", image: "data:image/png;base64,AAAA" };
+    const one = (await call(page(lr, body(img).fn), { title: "A" }, "c1")) as unknown[];
+    expect(one[0]).toEqual(img);
+    expect(one[1]).toMatchObject({ type: "text" });
+    expect((one[1] as { text: string }).text).toMatch(/^\[levyrail\] /);
+    const two = (await call(page(lr, body([img, img]).fn), { title: "B" }, "c2")) as unknown[];
+    expect(two).toHaveLength(3);
   });
 
   it("a result with no JSON form still gets the line", async () => {
@@ -115,55 +150,33 @@ describe("a wrapped function tool (§4 cases 1, 9, 15, 16)", () => {
     });
     const circular: Record<string, unknown> = {};
     circular.self = circular;
-    const [w] = lr.wrap([
-      { ...fnTool("create_page").tool, invoke: () => Promise.resolve(circular) },
-    ]);
-    expect(await invoke(w as FunctionToolLike, { title: "A" }, "c1")).toMatch(
+    expect(await call(page(lr, body(circular).fn), { title: "A" }, "c1")).toMatch(
       /^\(the tool's result has no JSON form\)\n\n\[levyrail\] VERIFIED/,
     );
   });
 
-  it("a tool with an output schema keeps its structured result; the verdict is on the handle", async () => {
+  it("structured: the result goes as it is; the verdict is on the handle", async () => {
     const lr = make(port([v("VERIFIED", 1)]).p);
-    const [w] = lr.wrap([
-      fnTool("create_page", { id: "p1" }, { outputSchema: { type: "object" } }).tool,
-    ]);
-    expect(await invoke(w as FunctionToolLike, { title: "A" }, "c1")).toEqual({ id: "p1" });
+    const t = sdkTool("create_page", lr.execute("create_page", body().fn, { structured: true }));
+    expect(await call(t, { title: "A" }, "c1")).toEqual({ id: "p1" });
     expect(lr.run.calls[0]?.outcome).toMatchObject({ state: "VERIFIED" });
-  });
-
-  it("a tool that throws: no POST, tool_failed, and the error goes on to the SDK", async () => {
-    const { p, sent } = port([]);
-    const lr = make(p);
-    const [w] = lr.wrap([fnTool("create_page", new Error("notion down")).tool]);
-    await expect(invoke(w as FunctionToolLike, { title: "A" }, "c1")).rejects.toThrow(
-      "notion down",
-    );
-    expect(sent).toHaveLength(0);
-    expect(lr.run.calls[0]?.outcome).toMatchObject({ state: "NOT_CHECKED", reason: "tool_failed" });
   });
 
   it("a port that throws: the tool's result still comes back, marked not confirmed", async () => {
     const lr = make(port([new Error("socket hang up")]).p);
-    const [w] = lr.wrap([fnTool("create_page").tool]);
-    expect(await invoke(w as FunctionToolLike, { title: "A" }, "c1")).toMatch(/NOT CONFIRMED/);
+    expect(await call(page(lr), { title: "A" }, "c1")).toMatch(/NOT CONFIRMED/);
   });
 
-  it("an unmapped function tool runs unverified and its result is untouched", async () => {
-    const { p, sent } = port([]);
+  it("a 202 leaves READING; the gate reads the verdict and passes (case 6)", async () => {
+    const { p, read } = port([reading(1)], [v("VERIFIED", 1)]);
     const lr = make(p);
-    const { tool, ran } = fnTool("read_page", "text");
-    const [w] = lr.wrap([tool]);
-    expect(await invoke(w as FunctionToolLike, { id: "p1" })).toBe("text");
-    expect([ran.length, sent.length]).toEqual([1, 0]);
+    expect(await call(page(lr), { title: "A" }, "c1")).toMatch(/NOT CONFIRMED/);
+    expect((await lr.finish()).passed).toBe(true);
+    expect(read).toEqual([id(1)]);
   });
 
-  it("arguments that are not JSON reach the tool as they are, and the map sees the text", async () => {
-    const lr = make(port([]).p);
-    const { tool } = fnTool("create_page");
-    const [w] = lr.wrap([{ ...tool, invoke: () => Promise.resolve({ id: "p1" }) }]);
-    const out = await (w as FunctionToolLike).invoke({} as never, "not json", {} as never);
-    expect(out).toMatch(/NOT CONFIRMED/); // the map read `.title` of a string: map_error, no POST
+  it("execute for a name not in the map is a TypeError", () => {
+    expect(() => make(port([]).p).execute("send_email", body().fn)).toThrow(TypeError);
   });
 });
 
@@ -171,37 +184,73 @@ describe("refusals before the tool runs (§4 cases 4, 10)", () => {
   it("the same write again after NOT_FOUND is refused, and the tool runs once", async () => {
     const { p, sent } = port([v("NOT_FOUND", 1, "page_not_found")]);
     const lr = make(p);
-    const { tool, ran } = fnTool("create_page");
-    const [w] = lr.wrap([tool]);
-    await invoke(w as FunctionToolLike, { title: "A" }, "c1");
-    const again = await invoke(w as FunctionToolLike, { title: "A" }, "c2");
-    expect(typeof again).toBe("string");
-    expect([ran.length, sent.length]).toEqual([1, 1]);
+    const b = body();
+    const t = page(lr, b.fn);
+    await call(t, { title: "A" }, "c1");
+    const again = await call(t, { title: "A" }, "c2");
+    expect(again).toMatch(/\S/);
+    expect(again).not.toBe(SDK_ERROR_TEXT);
+    expect([b.ran.length, sent.length]).toEqual([1, 1]);
   });
 
-  it("unmapped block: an unmapped function tool is refused; a readOnly one runs", async () => {
+  it("structured: a refusal is thrown as LevyrailRefusal, and the tool does not run", async () => {
+    const lr = make(port([v("NOT_FOUND", 1, "page_not_found")]).p);
+    const b = body();
+    const ex = lr.execute("create_page", b.fn, { structured: true });
+    await ex({ title: "A" });
+    await expect(ex({ title: "A" })).rejects.toBeInstanceOf(LevyrailRefusal);
+    expect(b.ran).toHaveLength(1);
+  });
+
+  it("unmapped block: an unmapped tool is refused; a readOnly one and a hosted one are as they were", async () => {
     const lr = make(port([]).p, { unmapped: "block", readOnly: ["read_page"] });
-    const blocked = fnTool("send_email");
-    const reader = fnTool("read_page", "text");
-    const [b, r] = lr.wrap([blocked.tool, reader.tool]);
-    await invoke(b as FunctionToolLike, { to: "x" }, "c1");
-    expect(await invoke(r as FunctionToolLike, { id: "p1" }, "c2")).toBe("text");
-    expect([blocked.ran.length, reader.ran.length]).toEqual([0, 1]);
+    const send = body("sent");
+    const reader = sdkTool("read_page", () => "text");
+    const hosted = { type: "hosted_tool", name: "web_search" };
+    const [s, r, h] = lr.wrap<unknown>([sdkTool("send_email", send.fn), reader, hosted]);
+    expect(await call(s as FunctionToolLike, { to: "x" }, "c1")).toMatch(/\S/);
+    expect(send.ran).toHaveLength(0);
+    expect(r).toBe(reader);
+    expect(h).toBe(hosted);
+    expect(await call(s as FunctionToolLike, "not json", "c2")).toMatch(/\S/);
+  });
+
+  it("unmapped allow: wrap returns every tool as it is", () => {
+    const lr = make(port([]).p);
+    const t = sdkTool("send_email", body().fn);
+    expect(lr.wrap([t])[0]).toBe(t);
+  });
+
+  it("wrap: a mapped tool built with execute is as it is; one built without is a TypeError", () => {
+    const lr = make(port([]).p);
+    const raw = sdkTool("create_page", body().fn);
+    expect(() => lr.wrap([raw])).toThrow(TypeError);
+    const t = page(lr);
+    expect(lr.wrap([t])[0]).toBe(t);
+  });
+
+  it("minVerified 1: a write only through an unmapped tool does not pass (case 11)", async () => {
+    const lr = make(port([]).p);
+    const [s] = lr.wrap([sdkTool("send_email", body("sent").fn)]);
+    expect(await call(s as FunctionToolLike, { to: "x" }, "c1")).toBe("sent");
+    await expect(lr.finish()).rejects.toBeInstanceOf(LevyrailGateError);
   });
 });
 
 describe("runWithGate, the outer loop (§2.4; §4 cases 2, 3, 5)", () => {
-  /** A runner whose each run calls the wrapped tool once with the next title. */
+  /** A runner whose each run calls the mapped tool once with the next title. */
   function runner(lr: ReturnType<typeof make>, titles: string[]) {
-    const [w] = lr.wrap([fnTool("create_page").tool]);
+    const t = page(lr);
     const inputs: unknown[] = [];
     let n = 0;
-    const run = async (input: string | unknown[]) => {
+    const run = async (input: unknown) => {
       inputs.push(input);
       const title = titles[n] ?? "same";
       n += 1;
-      await invoke(w as FunctionToolLike, { title }, `call_${String(n)}`);
-      return { history: [...(Array.isArray(input) ? input : [input]), `ran ${title}`] };
+      await call(t, { title }, `call_${String(n)}`);
+      return {
+        history: [...(Array.isArray(input) ? (input as unknown[]) : [input]), `ran ${title}`],
+      };
     };
     return { run, inputs };
   }
@@ -239,21 +288,32 @@ describe("runWithGate, the outer loop (§2.4; §4 cases 2, 3, 5)", () => {
     expect((await off.runWithGate(runner(off, ["A"]).run, "go")).gate?.passed).toBe(true);
   });
 
-  it("an interruption returns with no gate, to be resumed", async () => {
-    const lr = make(port([]).p);
+  it("an interruption returns with no gate; the resumed state is the next input", async () => {
+    const lr = make(port([v("VERIFIED", 1)]).p);
     const r = await lr.runWithGate(
       () => Promise.resolve({ history: [], interruptions: [{}] }),
       "go",
     );
     expect(r.gate).toBeNull();
+    const state = { resumed: true };
+    const seen: unknown[] = [];
+    const t = page(lr);
+    const resumed = await lr.runWithGate(async (input) => {
+      seen.push(input);
+      await call(t, { title: "A" }, "c1");
+      return { history: [] };
+    }, state);
+    expect([resumed.gate?.passed, seen[0]]).toEqual([true, state]);
   });
 
-  it("the SDK's own limit ends the run: one LevyrailGateError with the SDK's error as cause", async () => {
+  it("the SDK's turn limit ends the run: one LevyrailGateError with the SDK's error as cause", async () => {
     const lr = make(port([v("NOT_FOUND", 1, "page_not_found")]).p);
-    const [w] = lr.wrap([fnTool("create_page").tool]);
-    const limit = new Error("Max turns (10) exceeded");
+    const t = page(lr);
+    const limit = Object.assign(new Error("Max turns (10) exceeded"), {
+      name: "MaxTurnsExceededError",
+    });
     const failing = async () => {
-      await invoke(w as FunctionToolLike, { title: "A" }, "c1");
+      await call(t, { title: "A" }, "c1");
       throw limit;
     };
     const e = await lr.runWithGate(failing, "go").catch((x: unknown) => x);
@@ -261,16 +321,28 @@ describe("runWithGate, the outer loop (§2.4; §4 cases 2, 3, 5)", () => {
     expect((e as { cause: unknown }).cause).toBe(limit);
   });
 
-  it("an SDK error while the gate would pass is that error, not a gate error", async () => {
+  it("any other SDK error is that error, even while the gate is failing, and nothing is sent", async () => {
+    const { p, sent } = port([v("NOT_FOUND", 1, "page_not_found")]);
+    const lr = make(p);
+    const t = page(lr);
+    const boom = new Error("model 500");
+    const failing = async () => {
+      await call(t, { title: "A" }, "c1");
+      throw boom;
+    };
+    await expect(lr.runWithGate(failing, "go")).rejects.toBe(boom);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("a turn limit while the gate would pass is the SDK's error", async () => {
     const lr = make(port([]).p, { minVerified: 0 });
-    const boom = new Error("network");
-    await expect(lr.runWithGate(() => Promise.reject(boom), "go")).rejects.toBe(boom);
+    const limit = Object.assign(new Error("Max turns"), { name: "MaxTurnsExceededError" });
+    await expect(lr.runWithGate(() => Promise.reject(limit), "go")).rejects.toBe(limit);
   });
 
   it("finish(): the end of a streamed run", async () => {
     const lr = make(port([v("PENDING", 1, "not_published")]).p);
-    const [w] = lr.wrap([fnTool("create_page").tool]);
-    await invoke(w as FunctionToolLike, { title: "A" }, "c1");
+    await call(page(lr), { title: "A" }, "c1");
     await expect(lr.finish()).rejects.toBeInstanceOf(LevyrailGateError);
   });
 });
@@ -279,10 +351,8 @@ describe("parallel calls and two tenants (§4 cases 12, 13)", () => {
   it("three parallel calls: three entries, three keys", async () => {
     const { p, sent } = port([v("VERIFIED", 1), v("VERIFIED", 2), v("VERIFIED", 3)]);
     const lr = make(p);
-    const [w] = lr.wrap([fnTool("create_page").tool]);
-    await Promise.all(
-      ["a", "b", "c"].map((t) => invoke(w as FunctionToolLike, { title: t }, `c_${t}`)),
-    );
+    const t = page(lr);
+    await Promise.all(["a", "b", "c"].map((x) => call(t, { title: x }, `c_${x}`)));
     expect(new Set(sent.map((s) => s.key)).size).toBe(3);
     expect(lr.run.calls).toHaveLength(3);
   });
@@ -295,19 +365,12 @@ describe("parallel calls and two tenants (§4 cases 12, 13)", () => {
       seen.push(key);
       return key === "lr_test_org_a" ? a.p : b.p;
     };
-    const lrA = levyrailAgents(
-      { tools, verifications: factory, now: () => NOW },
-      { apiKey: "lr_test_org_a" },
-    );
-    const lrB = levyrailAgents(
-      { tools, verifications: factory, now: () => NOW },
-      { apiKey: "lr_test_org_b" },
-    );
-    const [wa] = lrA.wrap([fnTool("create_page").tool]);
-    const [wb] = lrB.wrap([fnTool("create_page").tool]);
+    const opts = { tools, verifications: factory, now: () => NOW };
+    const lrA = levyrailAgents(opts, { apiKey: "lr_test_org_a" });
+    const lrB = levyrailAgents(opts, { apiKey: "lr_test_org_b" });
     await Promise.all([
-      invoke(wa as FunctionToolLike, { title: "A" }, "c1"),
-      invoke(wb as FunctionToolLike, { title: "B" }, "c1"),
+      call(page(lrA), { title: "A" }, "c1"),
+      call(page(lrB), { title: "B" }, "c1"),
     ]);
     expect(seen.sort()).toEqual(["lr_test_org_a", "lr_test_org_b"]);
     expect((await lrA.finish()).passed).toBe(true);
