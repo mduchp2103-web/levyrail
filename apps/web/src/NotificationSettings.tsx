@@ -389,7 +389,6 @@ export function NotificationSettings({
                   Currency{" "}
                   <input
                     size={4}
-                    maxLength={3}
                     value={draft.ceilingCurrency}
                     onChange={(e) => {
                       const v = e.target.value;
