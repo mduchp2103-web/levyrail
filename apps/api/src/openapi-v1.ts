@@ -266,6 +266,8 @@ const RESPONSES = {
   ReceiptSignature: api.ReceiptSignature,
   ReceiptKeysResponse: api.ReceiptKeysResponse,
   AnchorAddressesResponse: api.AnchorAddressesResponse,
+  PublicAnchorsResponse: api.PublicAnchorsResponse,
+  PublicAnchorPeriod: api.PublicAnchorPeriod,
   // the public projection of this very document (spec §6.6h): its parts are the document's own
   PublicOpenApiDocument: z
     .object({
@@ -284,6 +286,7 @@ const QUERIES = {
   OAuthCallbackQuery: api.OAuthCallbackQuery,
   WoocommerceConnectReturnQuery: api.WoocommerceConnectReturnQuery,
   VerifiedRateQuery: api.VerifiedRateQuery,
+  PublicAnchorsQuery: api.PublicAnchorsQuery,
 };
 
 /**
@@ -859,7 +862,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/verifications",
     id: "createVerification",
-    status: "planned",
+    status: "implemented",
     summary:
       "Verify an action Levyrail did not run (ADR-032, spec §4.20): Levyrail reads the source and answers a verdict, signed within seconds. An agent key (actions:write), or a person of role approver or above by human key (approvals:decide) or session, the role read at each call (ADR-032 §3.2: no new scope)",
     credential: "any",
@@ -885,7 +888,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/verifications/{id}",
     id: "getVerification",
-    status: "planned",
+    status: "implemented",
     summary:
       "A verification's current state, verdict and signature (agent key: its own agent's; a person: the org's)",
     credential: "any",
@@ -1409,7 +1412,8 @@ const DEFS: readonly Def[] = [
     path: "/v1/usage",
     id: "getUsage",
     status: "implemented",
-    summary: "Actions counted today against the daily quota (spec §6.5)",
+    summary:
+      "Actions and verifications counted today against the daily quota, and, for a person, the org's API keys against their limit (planned; spec §6.5)",
     credential: "any",
     scope: "actions:read",
     forbiddenCodes: "forbidden_scope or account_locked",
@@ -2105,6 +2109,123 @@ const DEFS: readonly Def[] = [
     errors: {
       "503":
         "service_unavailable (retryable), with `Cache-Control: no-store` and a constant `Retry-After` (this deployment has no list of anchor addresses, or its list was refused at start: no list is guessed or trimmed)",
+    },
+  },
+  // ADR-035 §6.1: the public roots, no credential; C2 serves them (PR 6). `{period}` is exactly
+  // `YYYY-MM-DD`; the suffix (none, `.tst` or `.root`) is picked explicitly, so anything else,
+  // `2026-12-24.tst.root` included, is the generic 404.
+  {
+    method: "get",
+    path: "/public/anchors",
+    id: "listPublicAnchors",
+    status: "planned",
+    summary:
+      "The days' Merkle roots, newest first, each with its chain records and timestamp; no tenant data (spec §6.6e; ADR-035 §6.1)",
+    credential: "none",
+    query: "PublicAnchorsQuery",
+    ok: [
+      [
+        "200",
+        "Up to `limit` days before `before`, newest first",
+        "PublicAnchorsResponse",
+        {
+          "Cache-Control": {
+            description: "`public, max-age=300` (ADR-035 §6.1).",
+            schema: { type: "string", const: "public, max-age=300" },
+          },
+        },
+      ],
+    ],
+    errors: { "400": "validation_failed", "429": "rate_limited" },
+  },
+  {
+    method: "get",
+    path: "/public/anchors/{period}",
+    id: "getPublicAnchor",
+    status: "planned",
+    summary: "One day's root, chain records and timestamp (spec §6.6e; ADR-035 §6.1)",
+    credential: "none",
+    params: [pathParam("period", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" })],
+    ok: [
+      [
+        "200",
+        "The day",
+        "PublicAnchorPeriod",
+        {
+          "Cache-Control": {
+            description: "`public, max-age=300` (ADR-035 §6.1).",
+            schema: { type: "string", const: "public, max-age=300" },
+          },
+        },
+      ],
+    ],
+    errors: {
+      "404": "not_found (a day with no batch, or a path that is not exactly a date)",
+      "429": "rate_limited",
+    },
+  },
+  {
+    method: "get",
+    path: "/public/anchors/{period}.tst",
+    id: "getPublicAnchorTimestampToken",
+    status: "planned",
+    summary: "The day's stored RFC 3161 token, DER (spec §6.6e; ADR-035 §6.1)",
+    credential: "none",
+    params: [pathParam("period", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" })],
+    ok: [
+      [
+        "200",
+        "The token's DER bytes; its SHA-256 is the day's `timestamp.token_sha256`",
+        undefined,
+        {
+          "Content-Type": { schema: { type: "string", const: "application/octet-stream" } },
+          "Content-Disposition": {
+            schema: {
+              type: "string",
+              pattern: '^attachment; filename="[0-9]{4}-[0-9]{2}-[0-9]{2}\\.tst"$',
+            },
+          },
+          "Cache-Control": { schema: { type: "string", const: "public, max-age=300" } },
+          "X-Content-Type-Options": { schema: { type: "string", const: "nosniff" } },
+        },
+      ],
+    ],
+    errors: {
+      "404":
+        "not_found (until the day is stamped, a day with no batch, or a path that is not exactly a date)",
+      "429": "rate_limited",
+    },
+  },
+  {
+    method: "get",
+    path: "/public/anchors/{period}.root",
+    id: "getPublicAnchorRoot",
+    status: "planned",
+    summary:
+      "The day's Merkle root as 32 raw bytes, the file DSS takes beside the token (spec §6.6e; ADR-035 §6.1)",
+    credential: "none",
+    params: [pathParam("period", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" })],
+    ok: [
+      [
+        "200",
+        "The 32 bytes of the day's `root`",
+        undefined,
+        {
+          "Content-Type": { schema: { type: "string", const: "application/octet-stream" } },
+          "Content-Disposition": {
+            schema: {
+              type: "string",
+              pattern: '^attachment; filename="[0-9]{4}-[0-9]{2}-[0-9]{2}\\.root"$',
+            },
+          },
+          "Cache-Control": { schema: { type: "string", const: "public, max-age=300" } },
+          "X-Content-Type-Options": { schema: { type: "string", const: "nosniff" } },
+        },
+      ],
+    ],
+    errors: {
+      "404": "not_found (a day with no batch, or a path that is not exactly a date)",
+      "429": "rate_limited",
     },
   },
   {

@@ -1,4 +1,6 @@
 import { useEffect, useMemo } from "react";
+import { AnchorsPage } from "./Anchors.js";
+import { rootsPageOn } from "./public-anchors.js";
 import { App, type AppProps } from "./App.js";
 import { BusyMark } from "./busy.js";
 import { createApiClient } from "./api.js";
@@ -10,16 +12,19 @@ import { usePath } from "./router.js";
 import { turnstileCheck } from "./turnstile.js";
 
 /**
- * The ADR-022 pages (`/numbers`, `/reserve`) call routes that are `planned` (api-spec §6.6c): each
- * is mounted only when its build flag is "1", so no planned route is asked while it is off.
+ * The ADR-022 pages (`/numbers`, `/reserve`) and ADR-035's `/anchors` call routes that are
+ * `planned` (api-spec §6.6c, ADR-035 §6.1): each is mounted only when its build flag is "1", so no
+ * planned route is asked while it is off.
  */
 export interface PublicPages {
   readonly publicMetrics: boolean;
   readonly planReservations: boolean;
+  readonly publicAnchors?: boolean;
 }
 const PUBLIC_PAGES: PublicPages = {
   publicMetrics: import.meta.env.VITE_PUBLIC_METRICS === "1",
   planReservations: import.meta.env.VITE_PLAN_RESERVATIONS === "1",
+  publicAnchors: rootsPageOn(),
 };
 
 /**
@@ -30,6 +35,7 @@ const NOT_PUBLIC = "Not found. This receipt does not exist or is not public.";
 export const PUBLIC_TITLE = "Public receipt · Levyrail";
 const NUMBERS_TITLE = "Levyrail in numbers · Levyrail";
 const RESERVE_TITLE = "Reserve a place · Levyrail";
+const ANCHORS_TITLE = "Public roots · Levyrail";
 
 /** `notice` is shown above every screen: the development fake passes "FAKE DATA…" through it. */
 export function Root({
@@ -70,8 +76,17 @@ function Screens({
   const isPublic = path === "/r" || path.startsWith("/r/");
   const numbers = path === "/numbers" && publicPages.publicMetrics;
   const reserve = path === "/reserve" && publicPages.planReservations;
+  const anchors = path === "/anchors" && publicPages.publicAnchors === true;
   // The tab of every public page names the page (WCAG 2.4.2); the signed-in app sets its own.
-  const title = isPublic ? PUBLIC_TITLE : numbers ? NUMBERS_TITLE : reserve ? RESERVE_TITLE : null;
+  const title = isPublic
+    ? PUBLIC_TITLE
+    : numbers
+      ? NUMBERS_TITLE
+      : reserve
+        ? RESERVE_TITLE
+        : anchors
+          ? ANCHORS_TITLE
+          : null;
   useEffect(() => {
     if (title !== null) document.title = title;
   }, [title]);
@@ -97,6 +112,7 @@ function Screens({
     );
   }
   if (numbers) return <PublicMetricsPage client={anonymous} />;
+  if (anchors) return <AnchorsPage client={anonymous} />;
   if (reserve)
     return (
       <PlanReservationPage

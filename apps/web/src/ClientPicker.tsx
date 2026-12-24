@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
@@ -33,6 +33,17 @@ export function ClientPicker({
 }) {
   const [open, setOpen] = useState(false);
   const toggleButton = useRef<HTMLButtonElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  /** A first-load retry is out: its answer takes the focus (the list, or "Try again"). */
+  const firstRetry = useRef(false);
+  /** The focus waits on the Clients button for that retry's answer. */
+  const parked = useRef(false);
+  /** Closed, the picker leaves the focus where closing put it: a late answer moves nothing. */
+  const forgetRetry = () => {
+    firstRetry.current = false;
+    parked.current = false;
+  };
+  const root = useRef<HTMLDivElement>(null);
   const [clients, setClients] = useState<readonly Client[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -47,7 +58,7 @@ export function ClientPicker({
   const reads = useRef(0);
   // Where the focus goes after the next render if the control that had it went away or was
   // disabled while a request was on its way (`refocus`: a person who moved on keeps their place).
-  const focusNext = useRef<"input" | "add" | "select" | null>(null);
+  const focusNext = useRef<"input" | "add" | "select" | "retry" | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const select = useRef<HTMLSelectElement>(null);
@@ -63,17 +74,23 @@ export function ClientPicker({
   // (a screen reader, a quick key press) sees the page with the focus still on <body>.
   const [focusAsked, setFocusAsked] = useState(0);
   const asks = useRef(0);
-  const focusOn = (where: "input" | "add" | "select") => {
+  const focusOn = (where: "input" | "add" | "select" | "retry") => {
     focusNext.current = where;
     asks.current += 1;
     setFocusAsked(asks.current);
   };
   useLayoutEffect(() => {
     if (focusAsked !== asks.current) return;
+    // A first-load retry parked the focus on the Clients button: it moves on from there, unless
+    // the person has already moved it elsewhere.
+    if (parked.current && document.activeElement === toggleButton.current)
+      toggleButton.current?.blur();
+    parked.current = false;
     if (focusNext.current === "input") refocus(input.current);
     else if (focusNext.current === "add") refocus(addButton.current);
     else if (focusNext.current === "select")
       refocus(select.current ?? addButton.current ?? input.current);
+    else if (focusNext.current === "retry") refocus(retryButton.current);
     focusNext.current = null;
   }, [focusAsked]);
 
@@ -86,10 +103,14 @@ export function ClientPicker({
         // A list that loses the select (one client left) must not drop the focus it had.
         const hadFocus = select.current !== null && document.activeElement === select.current;
         setClients(list);
-        if (hadFocus) focusOn("select");
+        if (hadFocus || firstRetry.current) focusOn("select");
+        firstRetry.current = false;
       },
       () => {
-        if (mine === reads.current) setFailed(true);
+        if (mine !== reads.current) return;
+        setFailed(true);
+        if (firstRetry.current) focusOn("retry");
+        firstRetry.current = false;
       },
     );
   };
@@ -188,12 +209,31 @@ export function ClientPicker({
     if (e.key !== "Escape" || busy) return;
     e.preventDefault();
     setOpen(false);
+    forgetRetry();
     setMessage(null);
     toggleButton.current?.focus();
   };
 
+  // Laid over the page, the open panel closes on a press outside it, as a popover does (C12 S1 on
+  // #2008), without moving focus; never while a request is out.
+  useEffect(() => {
+    if (!open || busy) return;
+    const outside = (e: PointerEvent) => {
+      if (e.target instanceof Node && root.current?.contains(e.target) !== true) {
+        setOpen(false);
+        forgetRetry();
+        setMessage(null);
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+    };
+  }, [open, busy]);
+
   const closeSheet = () => {
     setOpen(false);
+    forgetRetry();
     setMessage(null);
     toggleButton.current?.focus();
   };
@@ -205,6 +245,7 @@ export function ClientPicker({
       aria-expanded={open}
       disabled={busy}
       onClick={() => {
+        if (open) forgetRetry();
         setOpen(!open);
         setMessage(null);
         if (!open && clients === null) read(); // read once, when first opened
@@ -216,7 +257,7 @@ export function ClientPicker({
   if (!open) return <div className="client-picker">{toggle}</div>;
   if (clients === null)
     return (
-      <div className="client-picker" onKeyDown={closeOnEscape}>
+      <div className="client-picker" ref={root} onKeyDown={closeOnEscape}>
         {toggle}
         <div className="client-sheet">
           {/* On a phone the sheet may outlive the Clients button's place on screen: it closes here too
@@ -226,7 +267,24 @@ export function ClientPicker({
           </button>
 
           {failed ? (
-            <LoadFailed onRetry={read}>Could not load the clients.</LoadFailed>
+            <>
+              <LoadFailed>Could not load the clients.</LoadFailed>
+              {/* Not LoadFailed's retry: that one sends the focus to the page's heading, out of the
+                open picker, where Escape no longer closes it (fourth first-user walk). While it reads,
+                the focus waits on the Clients button; then the list, or this button again, takes it. */}
+              <button
+                ref={retryButton}
+                type="button"
+                onClick={() => {
+                  firstRetry.current = true;
+                  parked.current = true;
+                  toggleButton.current?.focus();
+                  read();
+                }}
+              >
+                Try again
+              </button>
+            </>
           ) : (
             <Loading>Loading the clients…</Loading>
           )}
@@ -234,7 +292,7 @@ export function ClientPicker({
       </div>
     );
   return (
-    <div className="client-picker" onKeyDown={closeOnEscape}>
+    <div className="client-picker" ref={root} onKeyDown={closeOnEscape}>
       {toggle}
       {/* On a phone, a sheet from the bottom of the screen (styles.css). */}
       <div className="client-sheet">
