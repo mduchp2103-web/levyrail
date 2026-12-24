@@ -1379,6 +1379,16 @@ pre code {
   }
 }
 
+/* The footer's first column on a phone: slogan and address close under the logo. */
+@media (max-width: 640px) {
+  footer .about p {
+    margin: 8px 0 0;
+  }
+  footer .about p + p {
+    margin-top: 0;
+  }
+}
+
 /* "Verify only" (#connect): four ways in, n8n first and widest. */
 .connect-grid {
   list-style: none;
@@ -1538,6 +1548,73 @@ pre code {
   }
 }
 
+/* The home page's opening logo (splash.js makes it; the dashboard's drawing, its timing halved so all
+   of it, fade included, fits 0.8 s). A fixed layer over a page already drawn, so nothing under it
+   moves; opacity and stroke only. With reduced motion splash.js never makes it; if it does exist,
+   it is hidden. */
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none; /* the first tap reaches the page; window's pointerdown ends the splash */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+}
+.splash.splash-out {
+  opacity: 0;
+  transition: opacity 0.15s linear;
+}
+.splash .splash-rails path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: splash-rail 0.4s ease-out 0.05s forwards;
+}
+.splash .splash-rails path:nth-child(2) {
+  animation-delay: 0.125s;
+}
+.splash .splash-sleepers path {
+  opacity: 0;
+  animation: splash-sleeper 0.1s ease-out forwards;
+}
+.splash .splash-sleepers path:nth-child(1) {
+  animation-delay: 0.3s;
+}
+.splash .splash-sleepers path:nth-child(2) {
+  animation-delay: 0.35s;
+}
+.splash .splash-sleepers path:nth-child(3) {
+  animation-delay: 0.4s;
+}
+.splash .splash-sleepers path:nth-child(4) {
+  animation-delay: 0.45s;
+}
+.splash .splash-sleepers path:nth-child(5) {
+  animation-delay: 0.5s;
+}
+.splash .splash-sleepers path:nth-child(6) {
+  animation-delay: 0.55s;
+}
+.splash .splash-sleepers path:nth-child(7) {
+  animation-delay: 0.6s;
+}
+@keyframes splash-rail {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes splash-sleeper {
+  to {
+    opacity: 0.7;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash {
+    display: none;
+  }
+}
+
 /* Hero: the section links under the buttons, and the anchoring line. */
 .hero-links {
   list-style: none;
@@ -1564,6 +1641,83 @@ pre code {
   color: var(--muted);
 }
 
+/* Phone menu: /menu.js shows the button and opens the five section links as a panel under the
+   header. Without the script the button stays hidden and the footer carries every link. */
+.menu-btn {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  min-inline-size: 44px; /* a 44px target even when only the icon shows */
+  justify-content: center;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font: 600 14px/1 var(--sans);
+  cursor: pointer;
+}
+.menu-icon,
+.menu-icon::before,
+.menu-icon::after {
+  display: block;
+  width: 16px;
+  height: 2px;
+  background: currentColor;
+  border-radius: 1px;
+}
+.menu-icon {
+  position: relative;
+}
+.menu-icon::before,
+.menu-icon::after {
+  content: "";
+  position: absolute;
+  left: 0;
+}
+.menu-icon::before {
+  top: -5px;
+}
+.menu-icon::after {
+  top: 5px;
+}
+.menu-btn[aria-expanded="true"] .menu-icon {
+  background: transparent;
+}
+.menu-btn[aria-expanded="true"] .menu-icon::before {
+  top: 0;
+  transform: rotate(45deg);
+}
+.menu-btn[aria-expanded="true"] .menu-icon::after {
+  top: 0;
+  transform: rotate(-45deg);
+}
+@media (max-width: 1000px) {
+  .menu-btn:not([hidden]) {
+    display: inline-flex;
+  }
+  .top.menu-open .nav {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    margin: 0;
+    padding: 8px 24px 20px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 24px 48px -28px rgba(17, 17, 17, 0.35); /* a sheet over the page */
+    font-size: 18px;
+  }
+  .top.menu-open .nav a {
+    display: block;
+    padding: 12px 0;
+    color: var(--ink);
+  }
+}
 @media (max-width: 640px) {
   .hero {
     padding: 28px 0 56px;
@@ -1578,8 +1732,18 @@ pre code {
     font-size: 20px;
   }
 }
-/* Below 360px the logo and its name and the call to action share 320px: the gaps and the
-   button shrink so nothing overlaps. */
+@media (max-width: 440px) {
+  .menu-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* Below 360px the logo and its name, the call to action and the menu button share 320px: the
+   gaps and the button shrink so nothing overlaps. */
 @media (max-width: 359px) {
   .top .wrap {
     gap: 8px;
@@ -1594,5 +1758,8 @@ pre code {
   .top-end .btn {
     padding: 0 10px;
     font-size: 13px;
+  }
+  .menu-btn {
+    padding: 0 10px;
   }
 }

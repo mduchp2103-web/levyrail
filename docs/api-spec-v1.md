@@ -560,13 +560,13 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     `downloaded`, the times and the counts of errors and warnings are Google's, `item_not_found`
     is a sitemap Google does not list and `malformed` a count that is not a whole number; the
     receipt contract also already carries the values of the F1c types
-    (docs/debut/f1c-notion-shopify-content-spec.md), which `POST /v1/actions` does **not** accept
-    yet: the check `title` (the created page, product or article does not have the approved title)
+    (docs/debut/f1c-notion-shopify-content-spec.md), which `POST /v1/actions` accepts
+    (`apps/api/src/routes/delegated.ts`, `DEFAULT_REGISTRY`): the check `title` (the created page, product or article does not have the approved title)
     is added to the `failed` list, and the errors `reported_missing` (the agent reported no id of
     the page it created) and `scope_missing` (the account's read-only key lacks the scope the type
     needs, F1c §5) are added to the closed list; ADR-029 adds the provider `discord` and the error
     `credential_can_write`, a read that was not made because the verifier bot holds a write
-    permission in the channel, which `POST /v1/actions` does **not** accept yet either; the
+    permission in the channel (`discord.post_message` is accepted the same way); the
     provider `bluesky` is added the same way (docs/connectors/bluesky.md), with no new error or
     `failed` value; ADR-030 adds the provider `teams` and the check `author` (the sender is not the
     one the approval named); the provider `mailchimp` is added for `mailchimp.create_campaign`
