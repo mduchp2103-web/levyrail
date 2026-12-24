@@ -121,6 +121,26 @@ describePg("connecting needs owner or admin (C2-F-ROLE-01, real Postgres)", () =
     }
   });
 
+  it("a Search Console (google) begin follows the same rule; a viewer promoted to admin may begin at once (the role is read live)", async () => {
+    const [a, b] = await pair();
+    for (const t of [a, b]) {
+      const google = (m: Member) =>
+        oauthBeginConnect(pgx.app, t.org, {
+          userId: m.user,
+          sessionId: m.session,
+          provider: "google",
+          stateHash: fresh(),
+          host: "sc-domain:example.com",
+          ttlSeconds: 600,
+        });
+      expect(await google(t.by.viewer)).toBe("not_allowed");
+      expect(await google(t.by.approver)).toBe("not_allowed");
+      expect(await google(t.by.admin)).toBe("begun");
+      await admin(sql`update users set role = 'admin' where id = ${t.by.viewer.user}::uuid`);
+      expect(await beginNotion(t, t.by.viewer)).toBe("begun");
+    }
+  });
+
   it("an admin of the other org is not an admin here: begin in A with B's admin and session is not_allowed", async () => {
     const [a, b] = await pair();
     expect(await beginNotion(a, b.by.admin)).toBe("not_allowed");
