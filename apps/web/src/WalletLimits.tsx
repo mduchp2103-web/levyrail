@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { networkName } from "./network-name.js";
 import { ApiProblem } from "./api.js";
 import { refocus } from "./focus.js";
 import { type SaveOutcome, WalletEditor } from "./WalletEditor.js";
@@ -298,10 +299,10 @@ function WalletTable({ list }: { list: WalletLimitList }) {
                     <td>
                       {asset === undefined ? (
                         <>
-                          <code>{w.asset}</code> on {w.network}
+                          <code>{w.asset}</code> on {networkName(w.network)}
                         </>
                       ) : (
-                        `${asset.symbol} on ${w.network}`
+                        `${asset.symbol} on ${networkName(w.network)}`
                       )}
                       {asset?.testnet === true && " (test network: not real money)"}
                     </td>

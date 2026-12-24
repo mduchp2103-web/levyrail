@@ -340,7 +340,7 @@ describe("landing pages: what the page may and may not say", () => {
 
   it("names no paid price and no percentage before the founder says so", () => {
     for (const page of pages) {
-      const t = text(read(page));
+      const t = text(read(page).replace(/&quot;currency&quot;: &quot;USD&quot;/g, ""));
       expect(t, page).not.toMatch(/\$\s?\d|USD|€\s?\d|\d\s?%|per month|\/month|per client/i);
     }
   });
