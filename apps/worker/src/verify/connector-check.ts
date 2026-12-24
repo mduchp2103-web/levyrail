@@ -1,6 +1,7 @@
 // The `connector_read` check of a verify or reconcile job (F1 spec §4a): the plan's params name
 // the provider and what to read; the port reads; the provider's own judge decides. The stored
 // evidence is the judge's closed set of keys plus the time of the read.
+import { readAccountOf } from "./read-account.js";
 import {
   type ConnectorCheckRead,
   type ConnectorPort,
@@ -166,11 +167,17 @@ export function judgeConnectorRead(
   }
 }
 
-export const connectorOutcome = (judged: ConnectorCheckRead, now: () => Date): CheckOutcome => ({
+export const connectorOutcome = (
+  judged: ConnectorCheckRead,
+  now: () => Date,
+  accountId: string | null = null,
+): CheckOutcome => ({
   check: CONNECTOR_CHECK,
   result: judged.result,
   evidence: { fetched_at: now().toISOString(), ...judged.evidence },
   checkedAt: now(),
+  // ADR-037 §2: the account the read was made with, from the port's own records.
+  ...(accountId === null ? {} : { connectorAccountId: accountId }),
 });
 
 /** One `connector_read` check: read through the port, judge, shape for storing. */
@@ -183,5 +190,6 @@ export async function checkConnector(
   const req = connectorRequest(params, actionId);
   if (req === null) return connectorOutcome(judgeConnectorRead(params, { result: "unavailable", code: "read_failed" }), now); // prettier-ignore
   const read = await (port as (r: ConnectorReadRequest) => Promise<ConnectorRead<unknown>>)(req);
-  return connectorOutcome(judgeConnectorRead(params, read), now);
+  const accountId = readAccountOf(read);
+  return connectorOutcome(judgeConnectorRead(params, read), now, accountId);
 }
