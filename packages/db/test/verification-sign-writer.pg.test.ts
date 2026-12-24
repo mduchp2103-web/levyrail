@@ -31,12 +31,13 @@ describePg("verification signing builder and writer (0163, real Postgres)", () =
       ["live", "11"],
       ["revoked", "12"],
       ["other", "13"],
+      ["future", "14"],
     ] as const) {
       const [k] = await queryRows<{ kid: string }>(
         pgx.admin,
         sql`select (add_receipt_signing_key('lr-202612-' || left(encode(sha256(decode(repeat(${byte}, 32), 'hex')), 'hex'), 8),
                     decode(repeat(${byte}, 32), 'hex'), ${name === "other" ? "https://other.test" : ISS},
-                    ${name === "revoked" ? new Date(Date.now() + 25 * 3600_000).toISOString() : null}::timestamptz)).kid`,
+                    ${name === "revoked" || name === "future" ? new Date(Date.now() + 25 * 3600_000).toISOString() : null}::timestamptz)).kid`,
       );
       kids[name] = k?.kid ?? "";
     }
@@ -60,7 +61,8 @@ describePg("verification signing builder and writer (0163, real Postgres)", () =
   ) => {
     const { id } = await w.create(t);
     const job = (await w.claim()).find((r) => r.verification_id === id);
-    const code = verdict === "VERIFIED" ? null : "title";
+    const code =
+      verdict === "VERIFIED" ? null : verdict === "NOT_FOUND" ? "page_not_found" : "title";
     await queryRows(
       pgx.worker,
       sql`select * from record_verification_read(${job?.job_id}::uuid, ${job?.claim_token}::uuid,
@@ -90,6 +92,11 @@ describePg("verification signing builder and writer (0163, real Postgres)", () =
       sql`select record_verification_signature(${job}::uuid, ${token}::uuid, convert_to(${payload}, 'UTF8'),
             sha256(convert_to(${payload}, 'UTF8')), ${kid}, decode(repeat('22', 64), 'hex'))`,
     );
+  const end = (job: string, token: string) =>
+    queryRows<{ ok: boolean }>(
+      pgx.worker,
+      sql`select end_verification_sign_job(${job}::uuid, ${token}::uuid) as ok`,
+    ).then((r) => r[0]?.ok);
   const jobStatus = async (job: string) =>
     (
       await queryRows<{ status: string }>(
@@ -302,7 +309,118 @@ describePg("verification signing builder and writer (0163, real Postgres)", () =
     const mm = await decide("MISMATCH");
     await expectDbError(
       input(mm.job, mm.token),
-      /MISMATCH verification without an object is not signed/,
+      /verification_unsignable: a MISMATCH verification without an object/,
     );
+    expect(await end(mm.job, mm.token)).toBe(true); // unsignable: the holder ends it
+    expect(await jobStatus(mm.job)).toBe("cancelled");
+  });
+
+  it("a signable job is not ended; a stored signature (LRR01) ends it; a stale claim's call is a no-op", async () => {
+    const [a, b] = await w.pair();
+    const s = await signable(a);
+    const sb = await signable(b);
+    await expectDbError(end(s.job, s.token), /still signable, not ended/);
+    expect(await jobStatus(s.job)).toBe("claimed");
+    expect(await end(s.job, randomUUID())).toBe(false);
+    const good = await bytesOf((await input(s.job, s.token)) ?? {});
+    // a signature stored under this key (by the owner, as an earlier commit lost on the way would be)
+    await queryRows(
+      pgx.admin,
+      sql`insert into verification_signatures (id, org_id, verification_id, kid, payload, payload_sha256, signature)
+          values (gen_random_uuid(), ${a.org}::uuid, ${s.id}::uuid, ${kids["live"]}, convert_to(${good}, 'UTF8'),
+                  sha256(convert_to(${good}, 'UTF8')), decode(repeat('22', 64), 'hex'))`,
+    );
+    await expectDbError(record(s.job, s.token, good), /receipt_already_signed/);
+    expect(await end(s.job, s.token)).toBe(true);
+    expect(await jobStatus(s.job)).toBe("cancelled");
+    expect(await jobStatus(sb.job)).toBe("claimed"); // B untouched
+  });
+
+  it("refuses a key not yet active, a signature not of 64 bytes, no kid, and a lapsed claim", async () => {
+    const [a] = await w.pair();
+    const s = await signable(a);
+    const good = await bytesOf((await input(s.job, s.token)) ?? {});
+    await expectDbError(record(s.job, s.token, good, kids["future"]), /receipt_key_unusable/);
+    const raw = (sig: string, kid: string | null) =>
+      queryRows(
+        pgx.worker,
+        sql`select record_verification_signature(${s.job}::uuid, ${s.token}::uuid, convert_to(${good}, 'UTF8'),
+              sha256(convert_to(${good}, 'UTF8')), ${kid}, decode(${sig}, 'hex'))`,
+      );
+    await expectDbError(raw("22".repeat(63), kids["live"] ?? ""), /malformed input/);
+    await expectDbError(raw("22".repeat(65), kids["live"] ?? ""), /malformed input/);
+    await expectDbError(raw("22".repeat(64), null), /malformed input/);
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update verification_sign_jobs set lease_until = now() - interval '1 second' where id = ${s.job}::uuid`,
+      );
+    });
+    await expectDbError(record(s.job, s.token, good), /not a live signing claim/);
+    expect(await end(s.job, s.token)).toBe(false);
+    expect(await queryRows(pgx.admin, sql`select 1 from verification_signatures where verification_id = ${s.id}::uuid`)).toEqual([]); // prettier-ignore
+  });
+
+  it("a given-up verification signs with no checks and no match; VERIFIED without an object is unsignable", async () => {
+    const [a] = await w.pair();
+    const { id } = await w.create(a);
+    for (let i = 0; i < 5; i++) {
+      await w.claim();
+      await w.expire(id);
+    }
+    await w.claim(); // the sixth claim gives up
+    const [g] = await queryRows<{ job_id: string; claim_token: string }>(
+      pgx.worker,
+      sql`select job_id, claim_token from claim_verification_sign_job(100, 60) where verification_id = ${id}::uuid`,
+    );
+    const p = await input(g?.job_id ?? "", g?.claim_token ?? "");
+    expect(p).toMatchObject({ checks: [], matched_by: null, object_sha256: sha("notion:obj-1") });
+    expect(p?.["verdict"]).not.toBe("VERIFIED");
+    await record(g?.job_id ?? "", g?.claim_token ?? "", await bytesOf(p ?? {}));
+
+    const { id: v2 } = await w.create(a);
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(sql`update verifications set object_id = null where id = ${v2}::uuid`);
+    });
+    const job = (await w.claim()).find((r) => r.verification_id === v2);
+    await queryRows(
+      pgx.worker,
+      sql`select * from record_verification_read(${job?.job_id}::uuid, ${job?.claim_token}::uuid,
+            ${JSON.stringify([read("title", "pass", "2026-12-24T12:00:03.120Z")])}::jsonb, 'VERIFIED', null, null,
+            'search', null)`,
+    );
+    const [j2] = await queryRows<{ job_id: string; claim_token: string }>(
+      pgx.worker,
+      sql`select job_id, claim_token from claim_verification_sign_job(100, 60) where verification_id = ${v2}::uuid`,
+    );
+    await expectDbError(
+      input(j2?.job_id ?? "", j2?.claim_token ?? ""),
+      /verification_unsignable: a VERIFIED/,
+    );
+    expect(await end(j2?.job_id ?? "", j2?.claim_token ?? "")).toBe(true);
+  });
+
+  it("a payload over its size is unsignable and ends", async () => {
+    const [a] = await w.pair();
+    const s = await signable(a, "NOT_FOUND", [
+      read("page_found", "fail", "2026-12-24T12:00:03.120Z"),
+    ]);
+    // more reads written straight to the table (the read function takes at most 32 checks a job; four jobs reach this size)
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`insert into verification_checks (id, org_id, verification_id, job_id, "check", result, code, evidence, checked_at, recorded_at)
+            select gen_random_uuid(), c.org_id, c.verification_id, c.job_id,
+                   'check_' || lpad(i::text, 3, '0') || '_' || repeat('x', 54), 'pass', null, '{}'::jsonb, now(), now()
+              from verification_checks c, generate_series(1, 128) i
+             where c.verification_id = ${s.id}::uuid`,
+      );
+    });
+    await expectDbError(
+      input(s.job, s.token),
+      /verification_unsignable: the payload is over its size/,
+    );
+    expect(await end(s.job, s.token)).toBe(true);
   });
 });
