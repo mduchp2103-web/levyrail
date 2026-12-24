@@ -1661,6 +1661,32 @@ pre code {
     display: none;
   }
 }
+/* "Works with": the owners' logos are shown as they are, in their own colours (no grey, no fading). A
+   logo is 18px high; a wide one (n8n) is at most 28px wide, set by its width and height attributes. The
+   one link (MCP, to its project's home page) keeps the text colour, underlines on hover and shows the
+   focus ring. */
+.strip-item img {
+  filter: none;
+  opacity: 1;
+  width: auto;
+  height: auto;
+  max-width: 28px;
+  max-height: 18px;
+  object-fit: contain;
+}
+.strip-link {
+  color: inherit;
+  text-decoration: none;
+}
+.strip-link:hover {
+  text-decoration: underline;
+}
+.strip-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
 @keyframes strip-drift {
   to {
     transform: translateX(-100%);
