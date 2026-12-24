@@ -49,7 +49,8 @@ const target = (path: string): string | undefined => {
 // The only links that may leave the site: our own canonical address (canonical, Open Graph; the
 // path must exist here too), the one mailbox, and the Turnstile script on the form page.
 const OWN_SITE = /^https:\/\/levyrail\.com(\/[a-z0-9/._-]*)$/;
-const EXTERNAL_OK = /^(https:\/\/levyrail\.com\/[a-z0-9/._-]*|mailto:dev@levyrail\.com)$/;
+const EXTERNAL_OK =
+  /^(https:\/\/levyrail\.com\/[a-z0-9/._-]*|mailto:dev@levyrail\.com|https:\/\/modelcontextprotocol\.io)$/;
 const TURNSTILE = "https://challenges.cloudflare.com/turnstile/v0/api.js";
 
 describe("landing pages: structure", () => {

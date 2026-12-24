@@ -1,4 +1,6 @@
 # Prints the cards of /integrations from integrations.json, the file the home page strip also reads.
+# An owner's logo is shown as it is (its rule is in the data file); a "link" makes the logo a link to
+# the owner's home page, the one use that owner's rule allows.
 # The page holds the printed HTML between <!-- cards:start --> and <!-- cards:end --> (no script at
 # run time); infra/test/landing-integrations-page.test.ts checks that it still matches.
 import html, json, pathlib, re
@@ -12,6 +14,14 @@ for row in d["rows"]:
         name = html.escape(it["name"])
         logo = it.get("logo")
         mark = f'<img src="/{logo["file"]}" alt="" width="28" height="28" />' if logo else ""
+        link = it.get("link")
+        if mark and link:
+            # The owner's rule allows its mark only as a link to its project's home page (MCP).
+            mark = (
+                f'<a class="ints-mark" href="{html.escape(link)}" target="_blank" rel="noopener" '
+                f'aria-label="{name} home page (opens {html.escape(link.split("//")[1])} in a new tab)">'
+                f"{mark}</a>"
+            )
         guide = (
             f'<p class="ints-guide"><a href="{it["guide"]}">{name} guide</a></p>'
             if it.get("guide")
@@ -28,6 +38,8 @@ for row in d["rows"]:
         f'<h2 id="int-{row["id"]}-h">{html.escape(row["title"])}</h2>'
         f'<ul class="ints-grid" role="list">{"".join(cards)}</ul></section>'
     )
-if any(it.get("logo") for r in d["rows"] for it in r["items"]):
-    out.append('<p class="ints-note">Logos belong to their owners. No endorsement implied.</p>')
+shown = [it["name"] for r in d["rows"] for it in r["items"] if it.get("logo")]
+if shown:
+    names = shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + " and " + shown[-1]
+    out.append(f'<p class="ints-note">{html.escape(names)} are marks of their owners. No endorsement implied.</p>')
 print("\n".join(out))

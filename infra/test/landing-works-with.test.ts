@@ -48,16 +48,35 @@ describe("the Works with strip on the home page", () => {
     }
   });
 
-  it("REST API has no owner and gets the drawn { }; no other name gets it; none uses a brand file yet", () => {
+  it("REST API has no owner and gets the drawn { }; no other name gets it", () => {
     const by = (name: string) =>
       items(strip.split("strip-copy")[0] ?? "").find((l) => text(l) === name) ?? "";
     expect(by("REST API")).toContain("/icon-rest-api.svg");
-    for (const n of data.home.filter((n) => n !== "REST API"))
-      expect(by(n), n).toContain("/icon-integration.svg");
-    const svgs = ["integration", "rest-api"].map((f) =>
-      readFileSync(resolve(root, `public/icon-${f}.svg`), "utf8"),
+    const logoOf = new Map(
+      (
+        JSON.parse(readFileSync(resolve(root, "data/integrations.json"), "utf8")) as {
+          rows: { items: { name: string; logo: { file: string } | null }[] }[];
+        }
+      ).rows
+        .flatMap((r) => r.items)
+        .map((i) => [i.name, i.logo?.file] as const),
     );
-    for (const svg of svgs) expect(svg).not.toMatch(/<(image|text|script)\b|href=|font/);
+    const drawn: string[] = [];
+    for (const n of data.home) {
+      const src = /<img src="([^"]+)"/.exec(by(n))?.[1] ?? "";
+      const logo = logoOf.get(n);
+      if (logo) expect(src, n).toBe(`/${logo}`);
+      else {
+        expect(src, n).toMatch(/^\/icon-[a-z-]+\.svg$/);
+        drawn.push(src);
+      }
+    }
+    expect(new Set(drawn).size, "no two drawings are the same").toBe(drawn.length);
+    expect(drawn).not.toContain("/icon-integration.svg");
+    for (const src of drawn)
+      expect(readFileSync(resolve(root, `public${src}`), "utf8")).not.toMatch(
+        /<(image|text|script)\b|href=|font/,
+      );
   });
 
   it("'See all' is a <details> on the same title row, with the same names once more, and no script", () => {
@@ -98,8 +117,10 @@ describe("the Works with strip on the home page", () => {
     ).rows
       .flatMap((r) => r.items)
       .filter((i) => data.home.includes(i.name) && i.logo !== null);
-    expect(text(strip).includes("Logos belong to their owners. No endorsement implied.")).toBe(
-      logos.length > 0,
-    );
+    expect(
+      text(strip).includes(
+        "Notion, n8n, MCP, Python and LangChain are marks of their owners. No endorsement implied.",
+      ),
+    ).toBe(logos.length > 0);
   });
 });

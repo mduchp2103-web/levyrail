@@ -1677,6 +1677,11 @@ html.no-splash #splash {
   .lr-app-page {
     padding-bottom: calc(56px + env(safe-area-inset-bottom) + var(--lr-space-4));
   }
+  /* A control scrolled or tabbed into view stops above the fixed bar, never under it (walk 10,
+     finding 3): the bar's height, its top border and a little air. */
+  html {
+    scroll-padding-block-end: calc(56px + 1px + env(safe-area-inset-bottom) + var(--lr-space-2));
+  }
 }
 
 /* IA v2: while the org's kill switch is on, a red banner above every page (PauseAll.tsx). It
