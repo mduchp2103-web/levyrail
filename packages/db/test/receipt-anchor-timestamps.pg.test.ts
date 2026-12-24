@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0160 (ADR-035 §4, PR 2 of §10, first part): the timestamp of a batch's
+// REAL POSTGRES: migration 0164 (ADR-035 §4, PR 2 of §10, first part): the timestamp of a batch's
 // root. The attempts table, its state events, the anchor_timestamp job kind, and the worker's two
 // owner functions: record_anchor_timestamp_attempt (before the call) and settle_anchor_timestamp
 // (after the worker's checks of §3.3). The tables are global and hold no tenant data; the tenant
@@ -45,7 +45,7 @@ type Settle = {
   tsa?: string | null;
 };
 
-describePg("receipt anchor timestamps (0160, real Postgres)", () => {
+describePg("receipt anchor timestamps (0164, real Postgres)", () => {
   let pgx: FreshPostgres;
   const orgs = {} as Record<"A" | "B", string>;
   let day = 0;
