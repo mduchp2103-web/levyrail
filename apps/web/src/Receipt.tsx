@@ -242,9 +242,9 @@ export function ReceiptPage({
           </section>
           <section aria-label="Authorization" className="lr-card receipt-card">
             <h2>Authorization</h2>
-            {/* The API's word as given; the tone never carries the meaning alone. */}
+            {/* The list's word for the state (walk 4, finding 1); the tone never carries the meaning alone. */}
             <p>
-              <StatusBadge status={authorization.status} label={authorization.status} />
+              <StatusBadge status={authorization.status} />
             </p>
             {authorization.approval !== null && (
               <p>
@@ -259,7 +259,7 @@ export function ReceiptPage({
           <section aria-label="Execution" className="lr-card receipt-card">
             <h2>Execution</h2>
             <p>
-              <StatusBadge status={execution.status} label={execution.status} />
+              <StatusBadge status={execution.status} />
             </p>
             {execution.closed_at !== null && (
               <p>
