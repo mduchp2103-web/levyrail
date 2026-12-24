@@ -187,9 +187,9 @@ describe("/anchors, the public roots", () => {
 
   it("Copy is the shared button with its icon; the file links have their own class", async () => {
     open({ periods: [day()] });
-    const copyButton = (await screen.findByRole("button", {
+    const copyButton = await screen.findByRole("button", {
       name: "Copy the root of 2026-12-23",
-    })) as HTMLButtonElement;
+    });
     expect(copyButton.classList.contains("lr-btn")).toBe(true);
     expect(copyButton.querySelector("svg")).not.toBeNull();
     const files = screen.getByRole("link", { name: ".root" }).parentElement;
