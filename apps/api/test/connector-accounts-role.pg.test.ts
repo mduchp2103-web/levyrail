@@ -170,4 +170,30 @@ describePg("connector account routes need admin (ADR-017 §2.2, real Postgres)",
       expect((await send(p, "DELETE", `${PATH}/${own}`)).status).toBe(200);
     },
   );
+  it("a refused role is not counted: eleven posts of a viewer leave the org's bucket for an admin", async () => {
+    const { a } = await tenants();
+    const viewer = await signIn(a, "viewer");
+    for (let i = 0; i < 11; i++)
+      expect((await send(viewer, "POST", PATH, STRIPE)).status).toBe(403);
+    expect(asked).toBe(0);
+    expect((await send(await signIn(a, "admin"), "POST", PATH, STRIPE)).status).toBe(201);
+  });
+
+  it("DELETE as viewer is the role refusal whatever the id: malformed, unknown, or another org's", async () => {
+    const { a, b } = await tenants();
+    const foreign = await account(b);
+    const viewer = await signIn(a, "viewer");
+    for (const id of ["not-a-uuid", randomUUID(), foreign]) {
+      const r = await send(viewer, "DELETE", `${PATH}/${id}`);
+      expect([r.status, ((await r.json()) as { code: string }).code]).toEqual([
+        403,
+        "insufficient_role",
+      ]);
+    }
+    const left = await queryRows<{ revoked: boolean }>(
+      pgx.admin,
+      sql`select (revoked_at is not null) as revoked from connector_accounts where id = ${foreign}::uuid`,
+    );
+    expect(left[0]?.revoked).toBe(false);
+  });
 });

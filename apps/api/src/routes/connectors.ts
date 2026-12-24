@@ -136,8 +136,9 @@ export function registerConnectorRoutes(app: Hono<Env>, deps: ApiDeps): void {
   app.post("/v1/connectors/accounts", async (c) => {
     const state = await signedIn(c);
     if (state instanceof Response) return state;
-    // ADR-017 §2.2: connecting an account needs `admin`; the role is read before the body, the
-    // limit and the provider are touched (§6.3b).
+    // ADR-017 §2.2: connecting an account needs `admin`. The role comes first, as in the Mailchimp
+    // connect (§6.6g): a refused role is not counted, so a viewer cannot use up the org's ten
+    // posts an hour, and no body, key or provider is touched.
     const refused = requireRole(c, state.session.role, "admin");
     if (refused !== null) return refused;
     const { orgId, userId } = state.session;
@@ -218,7 +219,7 @@ export function registerConnectorRoutes(app: Hono<Env>, deps: ApiDeps): void {
   app.delete("/v1/connectors/accounts/:id", async (c) => {
     const state = await signedIn(c);
     if (state instanceof Response) return state;
-    // ADR-017 §2.2: revoking an account needs `admin`, before the id is looked at (§6.3b).
+    // ADR-017 §2.2: revoking an account needs `admin`, before the id is looked at.
     const refused = requireRole(c, state.session.role, "admin");
     if (refused !== null) return refused;
     const accountId = c.req.param("id");
