@@ -234,7 +234,13 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
                   <StatusBadge status={a.status.verification} />
                 </td>
                 <td role="cell" data-label="Offer ends">
-                  <Time at={a.expires_at} />
+                  {/* Only a pending request has an offer left to end, as on the action page
+                  (walk 20); a decided row shows a dash, read as "none". */}
+                  {a.status.authorization === "PENDING" ? (
+                    <Time at={a.expires_at} />
+                  ) : (
+                    <span aria-label="None: already decided">—</span>
+                  )}
                 </td>
               </tr>
             ))}
