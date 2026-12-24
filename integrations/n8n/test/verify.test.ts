@@ -256,7 +256,14 @@ describe("a detail that echoes the key", () => {
     await new Promise<void>((r) => echo.listen(0, "127.0.0.1", r));
     echoUrl = `http://127.0.0.1:${String((echo.address() as AddressInfo).port)}`;
   });
-  afterAll(() => new Promise<void>((r) => echo.close(() => r())));
+  afterAll(
+    () =>
+      new Promise<void>((r) => {
+        echo.close(() => {
+          r();
+        });
+      }),
+  );
 
   const messageFor = async (d: string): Promise<string> => {
     detail = d;
