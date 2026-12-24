@@ -148,6 +148,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "connector_secret_for(text)",
   "connector_secret_for(text, text)",
   "create_verification(uuid, uuid, uuid, uuid, uuid, text, text, uuid, text, timestamp with time zone, text, text, jsonb, text, text, text, jsonb)",
+  "create_verification(uuid, uuid, uuid, uuid, uuid, text, text, uuid, text, timestamp with time zone, text, text, jsonb, text, text, text, jsonb, integer)",
   "create_webhook_endpoint(uuid, uuid, uuid, text, text[], uuid)",
   "ensure_sandbox_budget(text, numeric)",
   "expire_action(uuid)",
