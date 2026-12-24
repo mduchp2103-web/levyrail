@@ -12,13 +12,16 @@ import {
 } from "node:crypto";
 import {
   type Db,
+  type ReceiptSigningKeyRow,
   type VerificationSignClaim,
   type VerificationSignJob,
   claimVerificationSignJobs,
+  listReceiptSigningKeys,
   verificationSignInput,
   verificationSignature,
   withOrg,
 } from "@levyrail/db";
+import { verifyReceipt, verifyVerificationReceipt } from "@levyrail/sdk";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -506,5 +509,77 @@ describePg("verification signing job (real Postgres)", () => {
     off.gate.turnOff(new Date(), "key_unusable");
     expect(await run(off, jb)).toBe("unknown_left");
     expect(await jobStatus(jb.jobId)).toBe("claimed");
+  });
+
+  it("a verdict other than valid from the injected verifier (wrong_issuer, valid_key_retired) is never stored: signing off, released", async () => {
+    const [a, b] = await w.pair();
+    const jb = await signable(b);
+    for (const result of ["wrong_issuer", "valid_key_retired"] as const) {
+      const j = await signable(a);
+      const s = await signer({
+        verifyVerification: () => Promise.resolve({ result, kid: key.kid }),
+      });
+      expect(await run(s, j)).toBe("self_check_failed");
+      expect(s.gate.on).toBe(false);
+      expect(await jobStatus(j.jobId)).toBe("queued");
+      expect(await storedRows(j.verificationId)).toEqual([]);
+      expect(lines.at(-2)).toBe(
+        `verification_self_check_failed verification=${j.verificationId} kid=${key.kid} reason=${result}`,
+      );
+    }
+    await untouchedThenSigned(jb);
+  });
+
+  it("end to end, two orgs: each stored JWS is valid for its own verification with the published key set, malformed for the other org's, and malformed to the action-receipt verifier", async () => {
+    const [a, b] = await w.pair();
+    const s = await signer();
+    const ja = await signable(a);
+    const jb = await signable(b);
+    expect(await run(s, ja)).toBe("signed");
+    expect(await run(s, jb)).toBe("signed");
+    const jwsOf = async (org: string, v: string) => {
+      const got = await withOrg(pgx.app, org, (tx) => verificationSignature(tx, v));
+      if (got === null) throw new Error("no signature stored");
+      return got.jws;
+    };
+    const jwsA = await jwsOf(a.org, ja.verificationId);
+    const jwsB = await jwsOf(b.org, jb.verificationId);
+    // The key set as GET /.well-known/levyrail-receipt-keys.json serves it (receipt-keys.ts).
+    const jwk = (k: ReceiptSigningKeyRow) => ({
+      kty: "OKP",
+      crv: k.crv,
+      alg: k.alg,
+      use: "sig",
+      kid: k.kid,
+      x: Buffer.from(k.publicKey).toString("base64url"),
+      status: k.status,
+      created_at: k.createdAt.toISOString(),
+      activated_at: k.activatedAt.toISOString(),
+      retired_at: k.retiredAt?.toISOString() ?? null,
+      revoked_at: k.revokedAt?.toISOString() ?? null,
+      untrusted_from: null,
+    });
+    const jwks = { issuer: ISS, keys: (await listReceiptSigningKeys(pgx.app, ISS)).map(jwk) };
+    expect(jwks.keys.map((k) => k.kid)).toEqual([key.kid]);
+    const check = (jws: string, id: string) =>
+      verifyVerificationReceipt(jws, jwks, { expectedIssuer: ISS, expectedVerificationId: id });
+    for (const [jws, own, other] of [
+      [jwsA, ja.verificationId, jb.verificationId],
+      [jwsB, jb.verificationId, ja.verificationId],
+    ] as const) {
+      const mine = await check(jws, own);
+      expect(mine.result).toBe("valid");
+      expect(mine.kid).toBe(key.kid);
+      expect(mine.payload?.verification_id).toBe(own);
+      expect(mine.payload?.iss).toBe(ISS);
+      // Shown in place of the other org's verification: refused.
+      const theirs = await check(jws, other);
+      expect(theirs.result).toBe("malformed");
+      expect(theirs.payload).toBeUndefined();
+      // Never an action's receipt.
+      expect((await verifyReceipt(jws, jwks, { expectedIssuer: ISS })).result).toBe("malformed");
+    }
+    // Under another issuer the same JWS is not trusted.
+    expect((await verifyVerificationReceipt(jwsA, jwks, { expectedVerificationId: ja.verificationId })).result).toBe("wrong_issuer"); // prettier-ignore
   });
 });
