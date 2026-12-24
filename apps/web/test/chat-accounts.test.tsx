@@ -64,7 +64,7 @@ describe("chat accounts (F2 §2, api-spec §4.15)", () => {
   it("shows the caller's own accounts only, the label as text", async () => {
     render(<ChatAccounts api={fake("anna").api} />);
     await screen.findByText("Telegram @anna_tg");
-    expect(screen.getByText(/revoked 2026-12-08T11:00:00Z/)).toBeTruthy();
+    expect(screen.getByText(/revoked 8 Dec 2026, 11:00 UTC/)).toBeTruthy();
     expect(document.body.textContent).not.toContain("@ben_tg");
     cleanup();
     render(<ChatAccounts api={fake("ben").api} />);
@@ -174,7 +174,7 @@ describe("chat accounts (F2 §2, api-spec §4.15)", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
     click("Revoke @ben_tg");
     click("Confirm: revoke @ben_tg");
-    await screen.findByText(/revoked 2026-12-08T12:00:00Z/);
+    await screen.findByText(/revoked 8 Dec 2026, 12:00 UTC/);
     expect(calls).toEqual([`revoke ${ID(3)}`]);
   });
 
@@ -195,7 +195,7 @@ describe("chat accounts (F2 §2, api-spec §4.15)", () => {
     click("Revoke @ben_tg");
     click("Confirm: revoke @ben_tg");
     expect((await screen.findByRole("alert")).textContent).toContain("may or may not be revoked");
-    await screen.findByText(/revoked 2026-12-08T12:00:00Z/);
+    await screen.findByText(/revoked 8 Dec 2026, 12:00 UTC/);
     expect(real.calls).toEqual([`revoke ${ID(3)}`]);
   });
 

@@ -494,7 +494,7 @@ const idempotencyKey = {
   in: "header",
   required: true,
   description:
-    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters.',
+    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. On `POST /v1/verifications`, the unquoted key is printable ASCII from `!` to `~`, no space: a space is 400 validation_failed.',
   schema: { type: "string", pattern: IDEMPOTENCY_KEY_PATTERN, maxLength: 512 },
 };
 const csrfToken = (required: boolean) => ({
@@ -1413,7 +1413,7 @@ const DEFS: readonly Def[] = [
     id: "getUsage",
     status: "implemented",
     summary:
-      "Actions and verifications counted today against the daily quota, and, for a person, the org's API keys against their limit (planned; spec §6.5)",
+      "Actions and verifications counted today against the daily quota, and, for a person, the org's API keys against their limit (spec §6.5)",
     credential: "any",
     scope: "actions:read",
     forbiddenCodes: "forbidden_scope or account_locked",
