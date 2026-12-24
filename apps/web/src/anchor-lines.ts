@@ -47,8 +47,11 @@ const BLOCK = /^(0|[1-9][0-9]{0,19})$/;
 // ADR-018 §2: RFC 3339 in UTC with milliseconds.
 const INSTANT = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
+const CHAIN_KEYS = ["chain", "status", "tx", "block", "block_time"];
+
 export function readChain(x: unknown): ChainEntry | null {
-  if (!isObject(x)) return null;
+  // Exactly the contract's keys (`AnchorChainEntry` is strict; C10 T12): one more is no entry.
+  if (!isObject(x) || !Object.keys(x).every((k) => CHAIN_KEYS.includes(k))) return null;
   const { chain, status, tx, block, block_time: blockTime } = x;
   if (typeof chain !== "string" || !Object.hasOwn(CHAIN_NAMES, chain)) return null;
   if (typeof status !== "string" || !(STATUSES as readonly string[]).includes(status)) return null;
@@ -123,3 +126,16 @@ export function line(e: ChainEntry): string {
 
 /** A receipt's `anchors` field, whatever the receipt's type says (the field is `planned`). */
 export const anchorsOf = (receipt: object): unknown => (receipt as { anchors?: unknown }).anchors;
+const PERIOD = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+
+/**
+ * The UTC days whose roots hold this receipt's signatures (ADR-035 §6.2: "A receipt's page links
+ * its period to `/anchors#<period>`"), oldest first, each once. Only when the anchoring lines are
+ * shown at all: an entry that does not fit gives no line and no link.
+ */
+export function anchorPeriods(anchors: unknown): readonly string[] {
+  if (anchorLines(anchors).kind !== "lines") return [];
+  const periods = (anchors as Record<string, unknown>[]).map((a) => a["period"]);
+  if (!periods.every((p): p is string => typeof p === "string" && PERIOD.test(p))) return [];
+  return [...new Set(periods)].sort();
+}

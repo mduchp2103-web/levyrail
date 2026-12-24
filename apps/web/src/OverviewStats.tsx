@@ -22,9 +22,16 @@ type Read<T> = T | undefined | "failed";
 
 const PAGE = 50;
 const NOT_READ = "This figure could not be read just now.";
+/** The reason as visible text too: a title cannot be read by touch (C12 8018237785, option b). */
+const WHY = ": could not be read just now";
 
 /** "—" with the reason as its tooltip, for a figure that could not be read (coordinator 7829085833). */
-const dash = <abbr title={NOT_READ}>Not available</abbr>;
+const dash = (
+  <>
+    <abbr title={NOT_READ}>Not available</abbr>
+    {WHY}
+  </>
+);
 
 /** "3 need review", "1 needs review": the count of actions whose outcome is unknown. */
 const reviewLine = (r: { count: string; one: boolean }) =>
@@ -144,7 +151,10 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
           ) : waiting === "failed" ? (
             dash
           ) : review === "failed" ? (
-            <abbr title={NOT_READ}>Review count not available</abbr>
+            <>
+              <abbr title={NOT_READ}>Review count not available</abbr>
+              {WHY}
+            </>
           ) : (
             "now"
           )
