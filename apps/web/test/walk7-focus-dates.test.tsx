@@ -37,9 +37,9 @@ describe("sign-in: the focus follows the answer", () => {
     });
   });
 
-  it("a refused request: the alert has the focus, and it says what happened", async () => {
+  it("a failed human check: the alert has the focus, and says to reload the page", async () => {
     const refuse = () => {
-      throw new ApiProblem({ status: 403, code: "human_check_failed" });
+      throw new ApiProblem({ status: 403, code: "turnstile_failed" });
     };
     render(<SignIn api={api(refuse)} humanCheck={() => Promise.resolve("t")} />);
     fireEvent.change(screen.getByLabelText("E-mail"), { target: { value: "a@example.com" } });
@@ -48,7 +48,9 @@ describe("sign-in: the focus follows the answer", () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(alert);
     });
-    expect(alert.textContent).toMatch(/try again/i);
+    expect(alert.textContent).toBe(
+      "The human check did not pass. Reload the page and try once more.",
+    );
   });
 });
 

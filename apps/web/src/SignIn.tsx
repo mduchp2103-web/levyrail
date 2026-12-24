@@ -47,7 +47,10 @@ export function SignIn({
             ? "Too many attempts. Please wait a few minutes."
             : code === "validation_failed"
               ? "Please enter a valid e-mail address."
-              : "Could not send the link. Please try again.",
+              : code === "turnstile_failed"
+                ? // Only this failure: a retry of the same form cannot help, a new page can (C9 8028023784).
+                  "The human check did not pass. Reload the page and try once more."
+                : "Could not send the link. Please try again.",
       );
     }
   }
