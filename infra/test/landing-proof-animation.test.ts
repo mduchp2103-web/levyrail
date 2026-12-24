@@ -105,4 +105,11 @@ describe("home page: proof demo", () => {
       for (const [a2, b2] of r2)
         expect(b1 <= a2 || b2 <= a1, `${a1}-${b1} vs ${a2}-${b2}`).toBe(true);
   });
+
+  it("the first run fades in at the start of the loop, not at the end, so it never flashes complete (C12 S2)", () => {
+    const start = css.indexOf("@keyframes pd-r1 {");
+    const block = css.slice(start, css.indexOf("\n}", start));
+    expect(block).toMatch(/0% \{\s*opacity: 0;/);
+    expect(block).toMatch(/48%,\s*100% \{\s*opacity: 0;/);
+  });
 });
