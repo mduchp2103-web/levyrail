@@ -12,6 +12,20 @@ ICONS = {
     "TypeScript": "icon-code.svg",
     "OpenAI Agents": "icon-nodes.svg",
     "Claude Agent SDK": "icon-prompt.svg",
+    # Our own drawings, one idea each, none like the owner's mark (no two alike in a section)
+    "WordPress": "icon-page.svg",
+    "Shopify": "icon-store.svg",
+    "WooCommerce": "icon-cart.svg",
+    "Stripe": "icon-card.svg",
+    "Slack": "icon-chat.svg",
+    "Gmail": "icon-envelope.svg",
+    "Webflow": "icon-layout.svg",
+    "Mailchimp": "icon-send.svg",
+    "Make": "icon-loop.svg",
+    "Zapier": "icon-bolt.svg",
+    "Base": "icon-link.svg",
+    "EU time stamp (eIDAS)": "icon-clock.svg",
+    "Solana": "icon-cube.svg",
 }
 NEUTRAL = "icon-integration.svg"  # every other name without a logo, so every card has a mark
 slug = lambda s: re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
