@@ -12,7 +12,7 @@ import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows
 import { type Org, verificationWorld } from "./verification-fixtures.js";
 
 const MIGRATIONS = join(import.meta.dirname, "..", "drizzle");
-const MIGRATION = "0159_verification_signatures.sql";
+const MIGRATION = "0162_verification_signatures.sql";
 
 const read = () => [
   {
