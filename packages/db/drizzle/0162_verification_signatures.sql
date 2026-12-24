@@ -83,10 +83,10 @@ CREATE TRIGGER verification_signatures_0_writer BEFORE INSERT ON "verification_s
   FOR EACH ROW EXECUTE FUNCTION verification_signatures_guard();
 --> statement-breakpoint
 CREATE TRIGGER verification_signatures_append_only BEFORE UPDATE OR DELETE ON "verification_signatures"
-  FOR EACH ROW EXECUTE FUNCTION verification_signatures_guard();
+  FOR EACH ROW EXECUTE FUNCTION reject_append_only_change();
 --> statement-breakpoint
 CREATE TRIGGER verification_signatures_no_truncate BEFORE TRUNCATE ON "verification_signatures"
-  FOR EACH STATEMENT EXECUTE FUNCTION verification_signatures_guard();
+  FOR EACH STATEMENT EXECUTE FUNCTION reject_append_only_change();
 --> statement-breakpoint
 CREATE TRIGGER verification_signatures_same_org BEFORE INSERT ON "verification_signatures"
   FOR EACH ROW EXECUTE FUNCTION check_refs_same_org('verification_id:verifications');
