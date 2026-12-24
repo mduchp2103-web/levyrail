@@ -242,7 +242,12 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
                   {a.status.authorization === "PENDING" ? (
                     <Time at={a.expires_at} />
                   ) : (
-                    <span aria-label="None: already decided">—</span>
+                    <>
+                      <span aria-hidden="true" className="lr-offer-none">
+                        —
+                      </span>
+                      <span className="lr-visually-hidden">None: already decided</span>
+                    </>
                   )}
                 </td>
               </tr>

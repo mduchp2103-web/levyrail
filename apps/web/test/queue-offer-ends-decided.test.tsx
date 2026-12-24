@@ -46,7 +46,9 @@ describe.each([
       queue(org, authorization);
       const td = await offerCell(site);
       expect(td?.querySelector("time")).toBeNull();
-      expect(td?.textContent).toBe("—");
+      // The dash is seen, not heard; the words are heard, not seen (review S1).
+      expect(td?.querySelector('[aria-hidden="true"]')?.textContent).toBe("—");
+      expect(td?.querySelector(".lr-visually-hidden")?.textContent).toBe("None: already decided");
     },
   );
 });
