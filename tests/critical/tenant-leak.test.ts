@@ -74,6 +74,7 @@ const sweptBySession = new Set([
   "POST /v1/actions/{id}/publication",
   "POST /v1/api-keys/{id}/revoke",
   "DELETE /v1/connectors/accounts/{id}",
+  "GET /v1/connectors/accounts/{id}/public-links",
   "POST /v1/chat/identities/{id}/confirm",
   "DELETE /v1/chat/identities/{id}",
 ]);
@@ -125,9 +126,6 @@ const notServed = [
   "POST /v1/webhooks/endpoints/{id}/state",
   "POST /v1/webhooks/endpoints/{id}/test",
   "POST /v1/webhooks/deliveries/{event_id}/resend",
-  // ADR-037 §2 (spec §6.6a): planned by C3 in #2015; C2's route PR moves it to `sweptBySession`
-  // (another org's account and an unknown id give the same generic 404).
-  "GET /v1/connectors/accounts/{id}/public-links",
   // ADR-035 §6.1 (spec §6.6e): planned by C3 in ADR-035 PR 1; public, no credential and no
   // tenant data. C2's route PR (ADR-035 PR 6) moves them to a public sweep like `publicById`.
   "GET /public/anchors/{period}",

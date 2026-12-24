@@ -84,6 +84,14 @@ export function isConnectorAccount(x: unknown): x is ConnectorAccount {
   );
 }
 
+/** `RevokedConnectorAccount` (ADR-037 §2): the account plus how many public links the revoke withdrew. */
+export type RevokedAccount = ConnectorAccount & { readonly withdrawn_public_links: number };
+export function isRevokedConnectorAccount(x: unknown): x is RevokedAccount {
+  if (!isObject(x) || !Object.hasOwn(x, "withdrawn_public_links")) return false;
+  const { withdrawn_public_links: n, ...account } = x;
+  return typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && isConnectorAccount(account);
+}
+
 /** `ConnectorAccountList`: at most 100 rows, no id twice. */
 export function readAccountList(x: unknown): ConnectorAccountPage {
   if (!isObject(x) || !hasExactly(x, ["data", "more"]) || !Array.isArray(x["data"]))
@@ -120,11 +128,13 @@ export async function listConnectorAccounts(client: ApiClient): Promise<Connecto
 export async function revokeConnectorAccount(
   client: ApiClient,
   id: string,
-): Promise<ConnectorAccount> {
+): Promise<RevokedAccount> {
   // `fillPath` keeps the id in its segment, and refuses an empty id or a dot segment.
   const path = fillPath(route("/v1/connectors/accounts/{id}"), { id });
   const answer = await client.request<unknown>("DELETE", path);
-  if (!isConnectorAccount(answer) || answer.id !== id || answer.revoked_at === null)
+  // The answer of the route is always `RevokedConnectorAccount` (ADR-037 §2): the six fields of the
+  // account and `withdrawn_public_links` (0 without the query). The list keeps the six.
+  if (!isRevokedConnectorAccount(answer) || answer.id !== id || answer.revoked_at === null)
     throw unreadable();
   return answer;
 }
