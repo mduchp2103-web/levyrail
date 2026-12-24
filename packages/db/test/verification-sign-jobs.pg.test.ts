@@ -1,0 +1,267 @@
+// REAL POSTGRES: verification_signatures and verification_sign_jobs, migration 0162 (ADR-032 §3.6,
+// §3.9). Two tenants (A, B). The database queues one signing job in the transaction that decides a
+// verification, never before and never for an erased org; only the worker claims or releases one;
+// no runtime role writes a signature; a tenant reads only its own org's signatures.
+import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { verificationSignature, withOrg } from "../src/index.js";
+import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
+import { type Org, verificationWorld } from "./verification-fixtures.js";
+
+const read = () => [
+  {
+    check: "connector_read",
+    result: "pass",
+    code: null,
+    evidence: { title_sha256: "x" },
+    checked_at: new Date().toISOString(),
+  },
+];
+
+describePg("verification signing queue and store (0162, real Postgres)", () => {
+  let pgx: FreshPostgres;
+  let w: ReturnType<typeof verificationWorld>;
+  let kid = "";
+
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    w = verificationWorld(pgx, "Vs");
+    const [k] = await queryRows<{ kid: string }>(
+      pgx.admin,
+      sql`select (add_receipt_signing_key('lr-202612-' || left(encode(sha256(decode(repeat('11', 32), 'hex')), 'hex'), 8),
+                  decode(repeat('11', 32), 'hex'), 'https://levyrail.test')).kid`,
+    );
+    kid = k?.kid ?? "";
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+
+  /** A verification of `t`, claimed for reading by the worker. */
+  const reading = async (t: Org) => {
+    const { id } = await w.create(t);
+    const job = (await w.claim()).find((r) => r.verification_id === id);
+    return { id, job: job?.job_id ?? "", token: job?.claim_token ?? "" };
+  };
+  /** A verification of `t`, decided VERIFIED by the worker. */
+  const decided = async (t: Org) => {
+    const v = await reading(t);
+    await queryRows(
+      pgx.worker,
+      sql`select * from record_verification_read(${v.job}::uuid, ${v.token}::uuid,
+            ${JSON.stringify(read())}::jsonb, 'VERIFIED', null, null, 'reported', 'obj-1')`,
+    );
+    return v.id;
+  };
+  const signJobs = (v: string) =>
+    queryRows<{ id: string; status: string; claims: number; org_id: string }>(
+      pgx.admin,
+      sql`select id, status, claims, org_id from verification_sign_jobs where verification_id = ${v}::uuid`,
+    );
+  const claimSign = () =>
+    queryRows<{ job_id: string; claim_token: string; verification_id: string; org_id: string }>(
+      pgx.worker,
+      sql`select * from claim_verification_sign_job(100, 60)`,
+    );
+  /** The owner's insert, as the writer of the next migration will do it. */
+  const ownerInsert = (org: string, v: string) =>
+    queryRows(
+      pgx.admin,
+      sql`insert into verification_signatures (id, org_id, verification_id, kid, payload, payload_sha256, signature)
+          values (gen_random_uuid(), ${org}::uuid, ${v}::uuid, ${kid}, '{}'::bytea,
+                  sha256('{}'::bytea), decode(repeat('22', 64), 'hex'))`,
+    );
+
+  it("queues one signing job when a verification is decided, in that transaction, for each org", async () => {
+    const [a, b] = await w.pair();
+    const ra = await reading(a);
+    expect(await signJobs(ra.id)).toEqual([]); // nothing while reading
+    await queryRows(
+      pgx.worker,
+      sql`select * from record_verification_read(${ra.job}::uuid, ${ra.token}::uuid,
+            ${JSON.stringify(read())}::jsonb, 'VERIFIED', null, null, 'reported', 'obj-1')`,
+    );
+    const vb = await decided(b);
+    const ja = await signJobs(ra.id);
+    const jb = await signJobs(vb);
+    expect(ja).toMatchObject([{ status: "queued", claims: 0, org_id: a.org }]);
+    expect(jb).toMatchObject([{ status: "queued", claims: 0, org_id: b.org }]);
+  });
+
+  it("a decision that is rolled back leaves no signing job", async () => {
+    const [a] = await w.pair();
+    const r = await reading(a);
+    await expectDbError(
+      pgx.worker.transaction(async (tx) => {
+        await tx.execute(
+          sql`select * from record_verification_read(${r.job}::uuid, ${r.token}::uuid,
+                ${JSON.stringify(read())}::jsonb, 'VERIFIED', null, null, 'reported', 'obj-1')`,
+        );
+        expect(await signJobs(r.id)).toEqual([]); // not visible outside before commit
+        throw new Error("rolled back on purpose");
+      }),
+      /rolled back on purpose/,
+    );
+    expect(await signJobs(r.id)).toEqual([]);
+    expect(await w.verification(r.id)).toMatchObject({ state: "reading" });
+  });
+
+  it("only the worker claims and releases; a released job waits for its retry time", async () => {
+    const [a, b] = await w.pair();
+    const va = await decided(a);
+    const vb = await decided(b);
+    for (const role of [pgx.app]) {
+      await expectDbError(
+        queryRows(role, sql`select * from claim_verification_sign_job(100, 60)`),
+        /permission denied/,
+      );
+      await expectDbError(
+        queryRows(role, sql`select release_verification_sign_job(${randomUUID()}::uuid, ${randomUUID()}::uuid, 60)`),
+        /permission denied/,
+      );
+    }
+    const claimed = (await claimSign()).filter((c) => [va, vb].includes(c.verification_id));
+    expect(claimed.map((c) => c.verification_id).sort()).toEqual([va, vb].sort());
+    expect(claimed.find((c) => c.verification_id === va)?.org_id).toBe(a.org);
+    expect((await claimSign()).filter((c) => [va, vb].includes(c.verification_id))).toEqual([]);
+
+    const ca = claimed.find((c) => c.verification_id === va);
+    const [stale] = await queryRows<{ ok: boolean }>(
+      pgx.worker,
+      sql`select release_verification_sign_job(${ca?.job_id}::uuid, ${randomUUID()}::uuid, 1) as ok`,
+    );
+    expect(stale?.ok).toBe(false);
+    const [ok] = await queryRows<{ ok: boolean }>(
+      pgx.worker,
+      sql`select release_verification_sign_job(${ca?.job_id}::uuid, ${ca?.claim_token}::uuid, 3600) as ok`,
+    );
+    expect(ok?.ok).toBe(true);
+    expect(await signJobs(va)).toMatchObject([{ status: "queued", claims: 1 }]);
+    expect((await claimSign()).filter((c) => c.verification_id === va)).toEqual([]); // an hour away
+  });
+
+  it("no tenant role reads or writes the queue", async () => {
+    const [a] = await w.pair();
+    const v = await decided(a);
+    await expectDbError(
+      withOrg(pgx.app, a.org, (tx) => queryRows(tx, sql`select * from verification_sign_jobs`)),
+      /permission denied/,
+    );
+    await expectDbError(
+      withOrg(pgx.app, a.org, (tx) =>
+        queryRows(
+          tx,
+          sql`insert into verification_sign_jobs (id, org_id, verification_id, run_after, created_at)
+              values (gen_random_uuid(), ${a.org}::uuid, ${v}::uuid, now(), now())`,
+        ),
+      ),
+      /permission denied/,
+    );
+    await expectDbError(
+      queryRows(pgx.worker, sql`update verification_sign_jobs set status = 'done' where verification_id = ${v}::uuid`),
+      /permission denied/,
+    );
+  });
+
+  it("an erased org's decision queues nothing, and its queued job is cancelled at the claim", async () => {
+    const [a, b] = await w.pair();
+    const queued = await decided(a);
+    const rb = await reading(b);
+    const later = await reading(a);
+    await queryRows(
+      pgx.admin,
+      sql`with p as (insert into people (id, email) values (gen_random_uuid(), ${`gone-${randomUUID()}@example.test`})
+                     returning id),
+               r as (insert into erasure_requests (id, person_id, org_ids, email_sha256, requested_by, reason, counts)
+                     select gen_random_uuid(), p.id, array[${a.org}::uuid], ${"ef".repeat(32)}, 'op', 'asked', '{}'::jsonb
+                       from p returning id)
+          insert into org_content_erasures (org_id, erased_at, erasure_request_id)
+          select ${a.org}::uuid, now(), r.id from r`,
+    );
+    await queryRows(
+      pgx.worker,
+      sql`select * from record_verification_read(${later.job}::uuid, ${later.token}::uuid,
+            ${JSON.stringify(read())}::jsonb, 'VERIFIED', null, null, 'reported', 'obj-1')`,
+    );
+    await queryRows(
+      pgx.worker,
+      sql`select * from record_verification_read(${rb.job}::uuid, ${rb.token}::uuid,
+            ${JSON.stringify(read())}::jsonb, 'VERIFIED', null, null, 'reported', 'obj-1')`,
+    );
+    expect(await signJobs(later.id)).toEqual([]);
+    expect(await signJobs(rb.id)).toMatchObject([{ status: "queued" }]); // B is untouched
+    const claimed = await claimSign();
+    expect(claimed.map((c) => c.verification_id)).not.toContain(queued);
+    expect(claimed.map((c) => c.verification_id)).toContain(rb.id);
+    expect(await signJobs(queued)).toMatchObject([{ status: "cancelled" }]);
+  });
+
+  it("no runtime role writes a signature; the owner writes one of a decided verification only", async () => {
+    const [a] = await w.pair();
+    const v = await decided(a);
+    const r = await reading(a);
+    for (const role of [pgx.app, pgx.worker]) {
+      await expectDbError(
+        withOrg(role, a.org, (tx) =>
+          queryRows(
+            tx,
+            sql`insert into verification_signatures (id, org_id, verification_id, kid, payload, payload_sha256, signature)
+                values (gen_random_uuid(), ${a.org}::uuid, ${v}::uuid, ${kid}, '{}'::bytea,
+                        sha256('{}'::bytea), decode(repeat('22', 64), 'hex'))`,
+          ),
+        ),
+        /permission denied/,
+      );
+    }
+    await expectDbError(ownerInsert(a.org, r.id), /only a decided verification is signed/);
+    await ownerInsert(a.org, v);
+    await expectDbError(
+      queryRows(pgx.admin, sql`update verification_signatures set kid = kid where verification_id = ${v}::uuid`),
+      /append-only/,
+    );
+    await expectDbError(
+      queryRows(pgx.admin, sql`delete from verification_signatures where verification_id = ${v}::uuid`),
+      /append-only/,
+    );
+  });
+
+  it("a signature names a verification of its own org; each org reads only its own", async () => {
+    const [a, b] = await w.pair();
+    const va = await decided(a);
+    const vb = await decided(b);
+    await expectDbError(ownerInsert(a.org, vb), /cross-tenant reference: verification_id/);
+    await ownerInsert(a.org, va);
+    await ownerInsert(b.org, vb);
+    const seen = (org: string) =>
+      withOrg(pgx.app, org, (tx) =>
+        queryRows<{ verification_id: string }>(tx, sql`select verification_id from verification_signatures`),
+      );
+    expect((await seen(a.org)).map((s) => s.verification_id)).toEqual([va]);
+    expect((await seen(b.org)).map((s) => s.verification_id)).toEqual([vb]);
+  });
+
+  it("verificationSignature serves the compact JWS of the session org's row only", async () => {
+    const [a, b] = await w.pair();
+    const va = await decided(a);
+    const vb = await decided(b);
+    const asOrg = (org: string, v: string) => withOrg(pgx.app, org, (tx) => verificationSignature(tx, v));
+    expect(await asOrg(a.org, va)).toBeNull(); // pending
+    await ownerInsert(a.org, va);
+    const s = await asOrg(a.org, va);
+    expect(s?.kid).toBe(kid);
+    const [h, p, sig] = (s?.jws ?? "").split(".");
+    expect(JSON.parse(Buffer.from(h ?? "", "base64url").toString("utf8"))).toEqual({
+      alg: "EdDSA",
+      kid,
+      typ: "levyrail-verification+jws",
+    });
+    expect(Buffer.from(h ?? "", "base64url").toString("utf8")).toBe(
+      `{"alg":"EdDSA","kid":"${kid}","typ":"levyrail-verification+jws"}`,
+    );
+    expect(Buffer.from(p ?? "", "base64url").toString("utf8")).toBe("{}");
+    expect(Buffer.from(sig ?? "", "base64url")).toEqual(Buffer.alloc(64, 0x22));
+    expect(await asOrg(b.org, va)).toBeNull(); // another org's verification
+    expect(await asOrg(b.org, vb)).toBeNull();
+  });
+});
