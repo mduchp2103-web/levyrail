@@ -272,3 +272,20 @@ describe("the quota (§3.8, spec §6.5)", () => {
     }
   });
 });
+
+// The quickstart walk of 24/12: the mock accepted a Notion parent the API refuses. It now runs the
+// adapter's `prepare` as the route does (packages/connectors-verified/src/notion-create-page.ts).
+describe("notion.create_page: the parent the API takes", () => {
+  it("refuses {kind, id} with 422 invalid_payload, detail invalid_parent", async () => {
+    const r = await verify(
+      page("page-1", { expected: { parent: { kind: "page", id: "p1" }, title: "Launch notes" } }),
+    );
+    expect(r.status).toBe(422);
+    expect(r.body).toMatchObject({ code: "invalid_payload", detail: "invalid_parent" });
+  });
+  it("accepts a database_id parent", async () => {
+    const parent = { database_id: "01900000-0000-7000-8000-0000000000c2" };
+    const r = await verify(page("page-1", { expected: { parent, title: "Launch notes" } }));
+    expect(r.status).toBe(201);
+  });
+});
