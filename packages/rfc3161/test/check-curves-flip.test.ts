@@ -1,13 +1,15 @@
+import { X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkTimestampResponse, type CheckTimestampExpectation } from "../src/check.js";
 
 // The chains of `check-curves.test.ts`, with one byte of an embedded certificate's own signature
-// changed (the last byte of a certificate's DER is the last byte of its signature). An answer whose
-// issuing CA no longer verifies under its root is `untrusted_tsa`, never `ok`; a unit certificate
-// that no longer matches the one the signer named is `signer_cert_mismatch`. (A review nit of
-// ADR-035 §3.3 7-8: the curves are accepted, and a broken signature on each curve is refused.)
+// changed (the last byte of a certificate's DER is the last byte of its signature). A broken
+// root-to-CA signature is `untrusted_tsa` (P-384 with SHA-384, P-521 with SHA-512); a changed unit
+// certificate is `signer_cert_mismatch`, refused by its ESS hash before any certificate signature is
+// read, so those cases say nothing about a curve. The unchanged answer stays `ok`. (Nit 1 of the
+// independent review of #2096, ADR-035 §3.3 7-8.)
 const dir = join(import.meta.dirname, "vectors");
 const json = (name: string): Record<string, string> =>
   JSON.parse(readFileSync(join(dir, name), "utf8")) as Record<string, string>;
@@ -25,13 +27,13 @@ const expectation = (root: string): CheckTimestampExpectation => ({
   trustAnchorsPem: readFileSync(join(dir, root), "utf8"),
 });
 
-/** The end of each embedded certificate (`30 82 LL LL 30 82 ...`: a SEQUENCE of a SEQUENCE). */
-const certificateEnds = (tsr: Uint8Array): number[] => {
-  const ends: number[] = [];
+/** Each embedded certificate (`30 82 LL LL 30 82 ...`: a SEQUENCE of a SEQUENCE) as [start, end). */
+const certificates = (tsr: Uint8Array): [number, number][] => {
+  const found: [number, number][] = [];
   for (let i = 0; i + 6 < tsr.length; i++)
     if (tsr[i] === 0x30 && tsr[i + 1] === 0x82 && tsr[i + 4] === 0x30 && tsr[i + 5] === 0x82)
-      ends.push(i + 4 + (((tsr[i + 2] ?? 0) << 8) | (tsr[i + 3] ?? 0)));
-  return ends;
+      found.push([i, i + 4 + (((tsr[i + 2] ?? 0) << 8) | (tsr[i + 3] ?? 0))]);
+  return found;
 };
 
 const outcome = async (tsr: Uint8Array, label: string): Promise<string> => {
@@ -39,27 +41,32 @@ const outcome = async (tsr: Uint8Array, label: string): Promise<string> => {
   return result.ok ? "ok" : result.reason;
 };
 
+const flipLastByte = (tsr: Uint8Array, which: number): Uint8Array => {
+  const end = (certificates(tsr)[which] ?? [0, 0])[1];
+  const changed = tsr.slice();
+  changed[end - 1] = (changed[end - 1] ?? 0) ^ 0x01;
+  return changed;
+};
+
 describe.each(["sk-like", "p384", "p521"])("a changed signature byte in the %s answer", (label) => {
   const original = new Uint8Array(readFileSync(join(dir, `curves-${label}.tsr`)));
 
   it("is found in a unit certificate and an issuing CA certificate (the control is accepted)", async () => {
     expect(await outcome(original, label)).toBe("ok");
-    const ends = certificateEnds(original);
-    expect(ends).toHaveLength(2);
-    expect(ends.every((end) => end <= original.length)).toBe(true);
+    const [unit, ca, ...rest] = certificates(original);
+    expect(rest).toHaveLength(0);
+    // the slices are the two certificates: the unit's is no CA, the issuing CA's is one
+    expect(new X509Certificate(original.slice(...(unit ?? [0, 0]))).ca).toBe(false);
+    expect(new X509Certificate(original.slice(...(ca ?? [0, 0]))).ca).toBe(true);
   });
 
   it("in the issuing CA's certificate is untrusted_tsa", async () => {
-    const [, caEnd] = certificateEnds(original);
-    const changed = original.slice();
-    changed[(caEnd ?? 0) - 1] = (changed[(caEnd ?? 0) - 1] ?? 0) ^ 0x01;
+    const changed = flipLastByte(original, 1);
     expect(await outcome(changed, label)).toBe("untrusted_tsa");
   });
 
   it("in the unit's certificate is signer_cert_mismatch", async () => {
-    const [unitEnd] = certificateEnds(original);
-    const changed = original.slice();
-    changed[(unitEnd ?? 0) - 1] = (changed[(unitEnd ?? 0) - 1] ?? 0) ^ 0x01;
+    const changed = flipLastByte(original, 0);
     expect(await outcome(changed, label)).toBe("signer_cert_mismatch");
   });
 });
