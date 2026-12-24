@@ -237,13 +237,33 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
                   <StatusBadge status={shownVerification(a)} />
                 </td>
                 <td role="cell" data-label="Offer ends">
-                  <Time at={a.expires_at} />
+                  {/* Only a pending request has an offer left to end, as on the action page
+                  (walk 20); a decided row shows a dash, read as "none". */}
+                  {a.status.authorization === "PENDING" ? (
+                    <Time at={a.expires_at} />
+                  ) : (
+                    <>
+                      <span aria-hidden="true" className="lr-offer-none">
+                        —
+                      </span>
+                      <span className="lr-visually-hidden">None: already decided</span>
+                    </>
+                  )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
+      {/* What a filter change did, said to a screen reader as Activity does (walk 21): the list
+      changes in place, so without this nothing is heard. */}
+      <p role="status" className="lr-visually-hidden">
+        {load !== "ready"
+          ? ""
+          : shown.length === 0
+            ? "No actions in this view."
+            : `${String(shown.length)} ${shown.length === 1 ? "action" : "actions"} shown${cursor === null ? "" : ", more can be loaded"}.`}
+      </p>
       {load === "loading" && <Loading />}
       {(load === "no-role" || load === "no-scope") && (
         <NoAccess what="the actions" reason={load === "no-role" ? "role" : "scope"} />
