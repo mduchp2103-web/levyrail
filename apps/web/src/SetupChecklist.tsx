@@ -64,13 +64,19 @@ export function SetupChecklist({
   api,
   actionSeen,
   keyMade,
+  onKey,
 }: {
   api: SetupApi;
   /** null while the page's first look is out; "unknown" when it failed and is being retried. */
   actionSeen: boolean | null | "unknown";
   keyMade: boolean;
+  /** Told what the key step reads, so /start does not offer a key the workspace already has. */
+  onKey?: (check: Check) => void;
 }) {
   const [reads, setReads] = useState<Reads>(CHECKING);
+  useEffect(() => {
+    onKey?.(reads.key);
+  }, [onKey, reads.key]);
   // "Try again" under the list: a read changes nothing, so reading again is always safe.
   const [attempt, setAttempt] = useState(0);
 
