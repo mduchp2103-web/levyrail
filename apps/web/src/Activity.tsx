@@ -1,4 +1,4 @@
-import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
 import { resultOf } from "./OverviewActions.js";
 import { ACTIVITY_PATH } from "./activity-path.js";
@@ -197,6 +197,20 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
     ]),
   ].sort();
 
+  // A filter's result, said to a screen reader (walk 11, finding 3; C9's words, 8035440440 and
+  // 8036056705). A count is "so far" while Load more is offered; an empty result has the same
+  // words in every view, true in each, and not a copy of the view's own empty message.
+  const hintId = useId();
+  const shownCount = typeof rows === "string" ? null : rows.list.length;
+  const filterStatus =
+    type === "" || typeof rows === "string" || shownCount === null
+      ? ""
+      : shownCount === 0
+        ? `No actions named ${type} in this view.`
+        : `${String(shownCount)} ${shownCount === 1 ? "action" : "actions"}${
+            rows.next === null ? "" : " so far. Load more shows the rest."
+          }`;
+
   const columns: readonly Column<ActionStatus>[] = [
     {
       key: "action",
@@ -236,6 +250,7 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
               setTypeDraft(e.target.value);
             }}
             list="activity-types"
+            aria-describedby={hintId}
             placeholder={types[0]}
             spellCheck={false}
             autoComplete="off"
@@ -262,7 +277,16 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             Clear
           </Button>
         )}
+        {/* Outside the label, so it describes the field without becoming part of its name. */}
+        <p id={hintId} className="lr-stat-hint activity-type-hint">
+          {types[0] === undefined
+            ? "Type the full action name."
+            : `Type the full action name, such as ${types[0]}.`}
+        </p>
       </form>
+      <p role="status" className="lr-visually-hidden">
+        {filterStatus}
+      </p>
       <Tabs label="Actions" tabs={VIEWS} selected={view} onSelect={setView}>
         <Card padding="flush">
           {rows === "no-role" || rows === "no-scope" ? (
