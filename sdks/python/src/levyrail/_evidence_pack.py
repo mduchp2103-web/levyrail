@@ -8,7 +8,7 @@ for the signature (`pip install levyrail[verify]`).
 What a pass says: Levyrail's key signed exactly this list of files and every file is the one listed.
 It says nothing about the receipt inside, it does not date the list, and it does not show that the
 list is the latest: the payload has no time and no sequence, so an older pack still verifies (§4.2).
-Each item's proof stays its own JWS and its own anchor. Each JWS in the pack keeps its own verifier."""
+Each item's proof stays its own JWS and its own anchor, and each JWS keeps its own verifier."""
 
 from __future__ import annotations
 
