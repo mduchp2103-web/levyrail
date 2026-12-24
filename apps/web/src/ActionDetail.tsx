@@ -348,7 +348,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         {/* Only while the offer is open: once decided or lapsed, nothing is left to end (walk 4). */}
         {authorization.status === "PENDING" && (
           <>
-            <dt>Offer ends</dt>
+            <dt title="After this time the approval request expires and the action will not run.">
+              Offer ends
+            </dt>
             <dd>
               <Time at={authorization.expires_at} />
             </dd>
