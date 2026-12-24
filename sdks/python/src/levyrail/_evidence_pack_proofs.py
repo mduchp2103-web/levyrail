@@ -1,0 +1,173 @@
+"""What an evidence pack's own proofs say, each with its own verifier and its own result, whatever
+the pack's (ADR-034 §4.2): the signatures of `receipt.jws` (one per line) and the anchor entries of
+`anchors/<period>.json` against `anchors/<period>.root`. It runs only on a pack whose list and
+files hold (`verify_evidence_pack`: `valid`, `valid_key_retired` or `unsigned`), with the same
+trusted keys. No network, and the timestamp token is not read (DSS's work, §4.4). Anchors are read
+for an action receipt only: a verification's and a confirmation's anchor entries have their own
+schemas, which the ADR-023 amendment has yet to publish."""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from levyrail._anchor import verify_anchor_proof
+from levyrail._evidence_pack import EvidencePackVerdict, _pairs, _read_zip, verify_evidence_pack
+from levyrail._verify_receipt import (
+    LEVYRAIL_ISSUER,
+    SignatureVerdict,
+    verify_receipt,
+    verify_verification_receipt,
+)
+
+_MAX_LINES = 64
+_MAX_ENTRIES = 64
+_ANCHORS = re.compile(r"anchors/([0-9]{4}-[0-9]{2}-[0-9]{2})\.json")
+_PASSES = ("valid", "valid_key_retired", "unsigned")
+
+PackAnchorResult = Literal[
+    "included",
+    "not_included",
+    "label_mismatch",
+    "malformed",
+    "period_mismatch",
+    "root_mismatch",
+    "no_root",
+    "no_signature",
+]
+
+
+@dataclass(frozen=True)
+class PackAnchorCheck:
+    """One entry of `anchors/<period>.json` (`index`): its proof against the pack's own signatures
+    and the period's root file. `signature_index` is the line of `receipt.jws` it includes."""
+
+    period: str
+    index: int
+    result: PackAnchorResult
+    signature_index: int | None = None
+
+
+@dataclass(frozen=True)
+class EvidencePackProofs:
+    """`pack` is the list's verdict. `signatures` has one result per line of `receipt.jws`, and
+    `anchors` one per entry; both are None when the pack's list did not hold, and `anchors` is None
+    for a verification pack."""
+
+    pack: EvidencePackVerdict
+    signatures: list[SignatureVerdict] | None = None
+    anchors: list[PackAnchorCheck] | None = None
+
+
+def _lines(raw: bytes | None) -> list[str | None]:
+    """The lines of `receipt.jws`; a line that is not plain ASCII text is None."""
+    if not raw:
+        return []
+    try:
+        text = raw.decode("ascii")
+    except UnicodeDecodeError:
+        return [None]
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    if len(lines) > _MAX_LINES:
+        return [None]
+    return [line or None for line in lines]
+
+
+def _signature(
+    line: str | None, jwks: Any, kind: str, receipt_id: str, issuer: str | None
+) -> SignatureVerdict:
+    if line is None:
+        return SignatureVerdict("malformed", None)
+    if kind == "verification":
+        return verify_verification_receipt(
+            line, jwks, expected_verification_id=receipt_id, expected_issuer=issuer
+        )
+    v = verify_receipt(line, jwks, expected_issuer=issuer)
+    said = v.payload if v.payload is not None else v.untrusted_payload
+    if said is not None and said.get("action_id") != receipt_id:
+        return SignatureVerdict("malformed", v.kid)
+    return v
+
+
+def _entries_of(raw: bytes) -> list[Any] | None:
+    try:
+        doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs)
+    except (ValueError, RecursionError):
+        return None
+    return doc if isinstance(doc, list) and len(doc) <= _MAX_ENTRIES else None
+
+
+def _anchor(
+    period: str, index: int, entry: Any, lines: list[str | None], root: bytes | None
+) -> PackAnchorCheck:
+    usable = [(i, line) for i, line in enumerate(lines) if line is not None]
+    if not usable:
+        return PackAnchorCheck(period, index, "no_signature")
+    seen: set[str] = set()
+    for i, line in usable:
+        proof = verify_anchor_proof(line, entry)
+        seen.add(proof.result)
+        if proof.result != "included":
+            continue
+        if proof.period != period:
+            return PackAnchorCheck(period, index, "period_mismatch")
+        if root is None:
+            return PackAnchorCheck(period, index, "no_root")
+        if root.hex() != proof.root:
+            return PackAnchorCheck(period, index, "root_mismatch")
+        return PackAnchorCheck(period, index, "included", i)
+    for result in ("label_mismatch", "not_included"):
+        if result in seen:
+            return PackAnchorCheck(period, index, result)
+    return PackAnchorCheck(period, index, "malformed")
+
+
+def verify_evidence_pack_proofs(
+    pack: bytes,
+    jwks: Any,
+    *,
+    expected_kind: Literal["action", "verification"],
+    expected_receipt_id: str,
+    expected_issuer: str | None = LEVYRAIL_ISSUER,
+) -> EvidencePackProofs:
+    """Runs `verify_evidence_pack` first, then, only for a pack whose list holds, checks each line
+    of `receipt.jws` (`verify_receipt`, or `verify_verification_receipt` for a verification; a
+    signature for another receipt is `malformed`) and, for an action receipt, each anchor entry of
+    each `anchors/<period>.json`: the leaf-to-root proof (ADR-023 §4.2) for one of the pack's
+    signatures, the entry's period the file's, and its root the bytes of `anchors/<period>.root`.
+    An anchor never turns an invalid signature into a valid one. Untrusted input never raises;
+    ImportError without `levyrail[verify]`, as `verify_receipt`."""
+    verdict = verify_evidence_pack(
+        pack,
+        jwks,
+        expected_kind=expected_kind,
+        expected_receipt_id=expected_receipt_id,
+        expected_issuer=expected_issuer,
+    )
+    entries = _read_zip(pack) if verdict.result in _PASSES else None
+    if not isinstance(entries, dict):
+        return EvidencePackProofs(verdict)
+    lines = _lines(entries.get("receipt.jws"))
+    signatures = [
+        _signature(line, jwks, expected_kind, expected_receipt_id, expected_issuer)
+        for line in lines
+    ]
+    if expected_kind != "action":
+        return EvidencePackProofs(verdict, signatures)
+    anchors: list[PackAnchorCheck] = []
+    for name in sorted(entries):
+        m = _ANCHORS.fullmatch(name)
+        if m is None:
+            continue
+        period, found = m.group(1), _entries_of(entries[name])
+        root = entries.get(f"anchors/{period}.root")
+        if found is None:
+            anchors.append(PackAnchorCheck(period, 0, "malformed"))
+            continue
+        for i, entry in enumerate(found):
+            anchors.append(_anchor(period, i, entry, lines, root))
+    return EvidencePackProofs(verdict, signatures, anchors)

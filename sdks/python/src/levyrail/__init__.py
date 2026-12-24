@@ -25,6 +25,12 @@ from levyrail._anchor_onchain import (
 from levyrail._canonical import CanonicalizeError, canonical_bytes, canonicalize
 from levyrail._client import Client
 from levyrail._evidence_pack import EvidencePackResult, EvidencePackVerdict, verify_evidence_pack
+from levyrail._evidence_pack_proofs import (
+    EvidencePackProofs,
+    PackAnchorCheck,
+    PackAnchorResult,
+    verify_evidence_pack_proofs,
+)
 from levyrail._public import get_public_receipt
 from levyrail._receipt_anchors import (
     AnchorChainCheck,
@@ -97,6 +103,7 @@ __all__ = [
     "Client",
     "ComparedField",
     "Comparison",
+    "EvidencePackProofs",
     "EvidencePackResult",
     "EvidencePackVerdict",
     "Failure",
@@ -105,6 +112,8 @@ __all__ = [
     "LevyrailError",
     "LevyrailNetworkError",
     "NetworkFailure",
+    "PackAnchorCheck",
+    "PackAnchorResult",
     "PayloadCheck",
     "ProblemFailure",
     "ReceiptAnchorsVerdict",
@@ -140,6 +149,7 @@ __all__ = [
     "tree_hash",
     "verify_anchor_proof",
     "verify_evidence_pack",
+    "verify_evidence_pack_proofs",
     "verify_receipt",
     "verify_receipt_anchors",
     "verify_receipt_signatures",
