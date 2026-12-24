@@ -218,7 +218,7 @@ describe("tab titles (WCAG 2.4.2; C12 7996047988 S1): the section, then Settings
       "Profile · Settings · Levyrail",
       "General · Settings · Levyrail",
       "Members · Settings · Levyrail",
-      "Notifications · Settings · Levyrail",
+      "Approval channels · Settings · Levyrail",
       "API keys · Settings · Levyrail",
       "Webhooks · Settings · Levyrail",
     ]);
