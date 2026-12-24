@@ -1,0 +1,9 @@
+/* The public roots (ADR-035 §6.2): a wide table scrolls inside itself, never the page. */
+.anchors-page table {
+  display: block;
+  overflow-x: auto;
+}
+.anchors-page td ul {
+  margin: 0;
+  padding-inline-start: var(--lr-space-4);
+}
