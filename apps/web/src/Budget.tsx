@@ -134,8 +134,7 @@ function Figures({ budget }: { budget: BudgetStatus }) {
       )}
       <p>
         A cost that is still pending is not zero: it stays in the held line until it is reported.
-        Held and spent are rounded up and available is rounded down, so this page never shows more
-        than is left.
+        Amounts are exact, to the millionth.
       </p>
     </>
   );
