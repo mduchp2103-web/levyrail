@@ -22,6 +22,7 @@ import {
 } from "@levyrail/oauth-core";
 import type { Context, Hono } from "hono";
 import type { Env } from "../auth.js";
+import { requireRole } from "../auth/member-role.js";
 import { OAUTH_COOKIE, OAUTH_COOKIE_CLEAR, oauthCookie } from "../auth/oauth-login.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
@@ -127,6 +128,9 @@ export function registerConnectOAuthRoutes(app: Hono<Env>, connect: ConnectOAuth
     const gate = connect.signedIn;
     const state = typeof gate === "function" ? await gate(c) : await signedInGate(gate.deps)(c);
     if (state instanceof Response) return state;
+    // ADR-017 §2.2: connecting an account needs `admin`, read before the body, a flow or a provider.
+    const refused = requireRole(c, state.session.role, "admin");
+    if (refused !== null) return refused;
     // The tenant is the session's only (hard rule 2).
     const { orgId, userId } = state.session;
 
