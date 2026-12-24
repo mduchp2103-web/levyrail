@@ -68,14 +68,16 @@ const text = (v: unknown, name: string): string => {
   if (typeof v !== "string") throw new ParameterError(`${name} must be text, not a ${typeof v}`);
   return v;
 };
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
 const object = (v: unknown, name: string): Record<string, unknown> => {
-  let parsed: unknown = v;
-  if (typeof v === "string")
-    try {
-      parsed = JSON.parse(v);
-    } catch {
-      throw new ParameterError(`${name} must be a JSON object`);
-    }
+  // a text that is not JSON is no object either: the one refusal below, not a throw inside `catch`
+  const parsed: unknown = typeof v === "string" ? parseJson(v) : v;
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
     throw new ParameterError(`${name} must be a JSON object`);
   return parsed as Record<string, unknown>;
