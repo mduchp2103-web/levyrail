@@ -263,7 +263,10 @@ export function ReceiptPage({
             </p>
             {execution.closed_at !== null && (
               <p>
-                Closed at <AbsoluteTime at={execution.closed_at} />
+                {/* An action rejected, cancelled or expired before it ran also has a closing
+                time; "Closed at" alone read as if a run had closed (walk 20). */}
+                {execution.status === "NOT_STARTED" ? "Closed without running at " : "Closed at "}
+                <AbsoluteTime at={execution.closed_at} />
               </p>
             )}
             {execution.manual_check_required && (

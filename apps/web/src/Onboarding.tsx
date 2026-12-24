@@ -7,6 +7,7 @@ import type { AccountApi, CreatedApiKey } from "./planned-account.js";
 import type { PlannedApi } from "./planned.js";
 import { QuickstartTs } from "./QuickstartTs.js";
 import { Link } from "./router.js";
+import type { Check } from "./setup-fallback.js";
 import { type SetupApi, SetupChecklist } from "./SetupChecklist.js";
 import { APPROVALS_PATH } from "./routes.js";
 
@@ -112,6 +113,9 @@ export function Onboarding({
   const [lookFailed, setLookFailed] = useState(false);
   const [key, setKey] = useState<CreatedApiKey | null>(null);
   const [keyState, setKeyState] = useState<"none" | "creating" | "shown" | "copied">("none");
+  // What the checklist read for the key step: "done" when the workspace already has an agent key,
+  // made on the API keys page or before a reload (walk 18).
+  const [keyCheck, setKeyCheck] = useState<Check>("checking");
   const [message, setMessage] = useState<string | null>(null);
   const watching = phase.kind === "checking" || phase.kind === "waiting";
 
@@ -214,6 +218,7 @@ export function Onboarding({
             phase.kind === "checking" ? (lookFailed ? "unknown" : null) : phase.kind !== "waiting"
           }
           keyMade={keyState === "shown" || keyState === "copied"}
+          onKey={setKeyCheck}
         />
       )}
       <ol>
@@ -228,7 +233,17 @@ export function Onboarding({
           <h2 ref={keyTitle} tabIndex={-1}>
             Create an agent key
           </h2>
-          {keyState === "none" || keyState === "creating" ? (
+          {keyState === "none" && keyCheck === "done" ? (
+            <>
+              <p>
+                Your workspace already has an agent key. If it is not in this terminal yet, step 3
+                shows how to put it there.
+              </p>
+              <button type="button" onClick={() => void createKey()}>
+                Create another key
+              </button>
+            </>
+          ) : keyState === "none" || keyState === "creating" ? (
             <button
               type="button"
               disabled={keyState === "creating"}
