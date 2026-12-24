@@ -107,9 +107,9 @@ a closed reason and no token is stored:
 4. `TSTInfo.nonce` equals the request's: else `nonce_mismatch`.
 5. `TSTInfo.policy` equals `LEVYRAIL_TSA_POLICY_OID` when that is set: else `policy_mismatch`.
 6. `genTime` is within 10 minutes of the worker's clock at receipt, and not before the batch's
-   `built_at` truncated to the whole second: else `time_out_of_range`. An authority gives
-   `genTime` in whole seconds, so a batch stamped in the second it was built passes (levyrail
-   #2029).
+   `built_at`: else `time_out_of_range`. A `genTime` in whole seconds (no fraction) is compared
+   with `built_at` truncated to the whole second, so a batch stamped in the second it was built
+   passes; a `genTime` with a fraction is compared exactly (levyrail #2029, #2038).
 7. **What is signed** (C13 B2). Each with its own reason, never left to one library call's
    defaults:
    1. the `SignerInfo` has signed attributes: else `no_signed_attributes`;
@@ -205,8 +205,8 @@ through the receipt function and `public_anchor_periods` (§6.1).
   - `settle_anchor_timestamp(job, claim, attempt, outcome, reason, token, gen_time, tsa)`: checks
     in SQL what it can without parsing CMS: the outcome and reason are of the closed sets; a
     `stamped` row has a token of at most 16 KiB and its `token_sha256` is computed here;
-    `gen_time` is not before the batch's `built_at` truncated to the second
-    (`date_trunc('second', built_at)`, as §3.3 6). It writes the state event and, for
+    `gen_time` is not before the batch's `built_at`, by the rule of §3.3 6
+    (`date_trunc('second', built_at)` for a `gen_time` without a fraction, exact otherwise). It writes the state event and, for
     `unknown` or `rejected` under 5 attempts, the next job, in the same transaction (rule 3);
   - `record_anchor_timestamp_manual(batch, person)`: starts a new series of 5 after `failed`, with
     its event. Its `EXECUTE` goes to `levyrail_ops` only (0046), never to `levyrail_app` or
@@ -334,7 +334,8 @@ limit)`, granted to `levyrail_app`, because `receipt_anchor_events` has no app g
 
 - **DB (C1, real PostgreSQL):** an attempt is recorded before the call and its number is returned;
   a second `stamped` row for a batch is refused; a settled row cannot be changed; `gen_time` before
-  the second of `built_at` is refused, and one in the same second passes; a token over 16 KiB is refused; the 6th attempt of a series is refused and
+  the second of `built_at` is refused, and one without a fraction in the same second passes, while
+  one with a fraction before `built_at` is refused; a token over 16 KiB is refused; the 6th attempt of a series is refused and
   the 5th failure writes `failed` with no next job; the manual series starts again; state, event
   and next job commit together; `levyrail_app` has no `SELECT` on `receipt_anchor_timestamps` and reads it only through the two
   functions; `levyrail_app` and `levyrail_worker` get `permission denied` on
