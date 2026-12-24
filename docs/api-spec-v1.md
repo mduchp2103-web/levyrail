@@ -2160,7 +2160,7 @@ The **body** is at most 4 KiB, with these fields and no others:
   second of two concurrent resends.
 - `409 endpoint_inactive`: a test of a switched-off endpoint.
 
-### 4.20 Verify only (ADR-032, `planned`)
+### 4.20 Verify only (ADR-032, `implemented`)
 
 The caller acted with its own tools; Levyrail reads the source with the org's read-only connector
 account and answers a **verdict**, signed within seconds. A verification is its own record, never
@@ -2524,8 +2524,7 @@ These are counts, not money: plain non-negative integers, with `remaining` equal
 body costs nothing, and a `DENY` decision counts. Over the limit, propose answers
 `429 quota_exceeded` with `Retry-After` (seconds to UTC midnight); nothing is written.
 
-Once `POST /v1/verifications` (§4.20) ships, the answer also has `verifications` with the same
-four fields (`planned`; absent before). A verification counts when it is created (`201` or `202`),
+The answer also has `verifications` with the same four fields (§4.20). A verification counts when it is created (`201` or `202`),
 whatever its verdict; a replay or a re-check Levyrail made itself does not. The free plan's daily
 number is 20, a configuration value (`LEVYRAIL_FREE_VERIFICATIONS_PER_DAY`, ADR-032 §9). Over it,
 `POST /v1/verifications` answers `429 quota_exceeded`; actions and verifications are counted
