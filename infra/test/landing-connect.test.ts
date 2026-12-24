@@ -48,14 +48,20 @@ describe("home page: verify only (#connect)", () => {
     );
   });
 
-  it("four cards, n8n first and widest; At launch is said once, in the eyebrow", () => {
-    const cards = [...connect.matchAll(/<li class="card connect-card[^"]*">[\s\S]*?<\/li>/g)].map(
+  it("n8n first and widest, then MCP, SDK and API as tabs; both say At launch the same way", () => {
+    const cards = [...connect.matchAll(/<div class="card connect-card[^"]*"[^>]*>/g)].map(
       (m) => m[0],
     );
-    expect(cards.map((c) => /<h3>(\w+)/.exec(c)?.[1])).toEqual(["n8n", "MCP", "SDK", "API"]);
+    expect(cards).toHaveLength(2);
     expect(cards[0]).toContain("connect-wide");
-    for (const c of cards) expect(c).not.toMatch(/At launch/i);
-    expect(text(connect).match(/at launch/gi)).toHaveLength(2); // the eyebrow and the sources line
+    expect(cards[1]).toContain("ctabs");
+    const tabs = [...connect.matchAll(/<label class="ctab"[^>]*>([^<]+)</g)].map((m) => m[1]);
+    expect(tabs).toEqual(["MCP", "SDK", "API"]);
+    const n8n =
+      /<div class="card connect-card connect-wide">[\s\S]*?<\/figure>/.exec(connect)?.[0] ?? "";
+    expect(n8n).toContain('<span class="connect-kind">At launch</span>'); // maintainer, 8007459443
+    // the eyebrow, the two cards' labels, the three-steps lead and the sources line
+    expect(text(connect).match(/at launch/gi)).toHaveLength(5);
   });
 
   it("needs a free account, names no price, and keeps the two daily numbers apart", () => {
