@@ -63,9 +63,9 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     render(<UsageAndSwitch api={api} />);
     expect(await orgSwitch()).toBe(OFF);
     const stop = screen.getByRole<HTMLButtonElement>("button", { name: STOP });
-    expect(stop.disabled).toBe(true);
+    expect(stop.getAttribute("aria-disabled")).toBe("true");
     giveReason("   ");
-    expect(stop.disabled).toBe(true);
+    expect(stop.getAttribute("aria-disabled")).toBe("true");
     giveReason(" key leaked ");
     fireEvent.click(stop);
     await screen.findByText(/^Workspace switch ON since 2026-12-01T10:00:00/);
