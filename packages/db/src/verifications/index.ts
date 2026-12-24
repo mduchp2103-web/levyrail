@@ -11,6 +11,7 @@ import { sqlStateOf } from "../receipt-signer.js";
  * Errors carry a fixed message: drizzle's own error embeds the query's parameters (the payload, the
  * idempotency key, a claim token), which must not reach a log.
  * - `VerificationRefused`: one of the refusals the route maps; nothing was stored.
+ * - `VerificationQuotaExceeded`: the day's limit of new verifications (0158); nothing was stored.
  * - `VerificationDbError` with a `code`: the database answered; nothing stored by this statement.
  *   For the worker, 55P03 (`lock_not_available`) means the claim is gone.
  * - `VerificationDbError` without a `code`: no answer came back; the outcome is unknown. A create is
@@ -39,6 +40,19 @@ export class VerificationRefused extends Error {
   override readonly name = "VerificationRefused";
   constructor(readonly refusal: VerificationRefusal) {
     super(refusal);
+  }
+}
+
+/**
+ * The org's verifications of today are at the limit (0158, SQLSTATE LRV05, ADR-032 §3.8 → `429
+ * quota_exceeded`); nothing was stored. A class of its own, not a `VerificationRefusal`, so the
+ * route's exhaustive map of those still compiles until it maps this one too.
+ */
+export class VerificationQuotaExceeded extends Error {
+  override readonly name = "VerificationQuotaExceeded";
+  readonly refusal = "quota_exceeded" as const;
+  constructor() {
+    super("quota_exceeded");
   }
 }
 
@@ -75,7 +89,9 @@ async function call<T>(fn: string, run: () => Promise<T>, refusals = false): Pro
     return await run();
   } catch (err) {
     const code = sqlStateOf(err);
-    // the refusals are create_verification's own (0153); elsewhere these codes are errors
+    // the refusals are create_verification's own (0153, and LRV05 of 0158); elsewhere these
+    // codes are errors
+    if (refusals && code === "LRV05") throw new VerificationQuotaExceeded();
     if (refusals && code !== undefined && Object.hasOwn(REFUSALS, code))
       throw new VerificationRefused(REFUSALS[code] as VerificationRefusal);
     throw new VerificationDbError(fn, code, causeOf(err));
@@ -122,12 +138,21 @@ export interface CreateVerificationInput {
   readonly expectedSha256: string;
   /** What the judge compares against; cleared when the verdict is written. */
   readonly payload: Readonly<Record<string, unknown>>;
+  /**
+   * The org's verifications per UTC day (ADR-032 §3.8), an integer from 0 to 1 000 000. A new
+   * verification over it is refused `quota_exceeded` and nothing is stored; a replay is never
+   * counted or refused. Absent, the create of 0153 runs and counts nothing: the route passes it.
+   */
+  readonly maxPerDay?: number;
 }
 
 /**
  * Creates one verification in `reading`, its event and its first read job, in one transaction
  * (rule 3); or answers a replay of the same idempotency key with the first id. `tx` is the
  * transaction of `withOrg(db, input.orgId, …)`.
+ *
+ * With `maxPerDay`, the count locks the org's row of today in `org_daily_usage` until commit, the
+ * same row `take_action_quota` uses: call it last, in a short transaction.
  */
 export const createVerification = async (
   tx: Db,
@@ -136,17 +161,38 @@ export const createVerification = async (
   call(
     "create_verification",
     async () => {
+      // the limit is the last argument of 0158's signature; without it, 0153's (no count)
+      const max = i.maxPerDay === undefined ? sql`` : sql`, ${i.maxPerDay}::integer`;
       const r = await tx.execute(sql`select verification_id, replay from create_verification(
       ${i.id}::uuid, ${i.orgId}::uuid, ${i.agentId}::uuid, ${i.apiKeyId}::uuid, ${i.userId}::uuid,
       ${i.type}, ${i.provider}, ${i.accountId}::uuid, ${i.objectId}, ${i.since.toISOString()}::timestamptz,
       ${i.tier}, ${i.wait}, ${i.external === null ? null : JSON.stringify(i.external)}::jsonb,
-      ${i.idempotencyKey}, ${i.requestSha256}, ${i.expectedSha256}, ${JSON.stringify(i.payload)}::jsonb)`);
+      ${i.idempotencyKey}, ${i.requestSha256}, ${i.expectedSha256}, ${JSON.stringify(i.payload)}::jsonb${max})`);
       const [row] = rowsOf(r);
       if (row === undefined) throw new Error("create_verification: no row");
       return { verificationId: str("create_verification", row.verification_id), replayed: row.replay === true }; // prettier-ignore
     },
     true,
   );
+
+/**
+ * The verifications of today for the org of this transaction (ADR-032 §3.8, for `GET /v1/usage`):
+ * its own row only (row-level security also shows an agency its clients' rows), on the UTC day of
+ * the database clock, the clock that decides the quota. `resetsAt` is the next UTC midnight.
+ */
+export const verificationsUsedToday = async (tx: Db): Promise<{ used: number; resetsAt: Date }> =>
+  call("verifications_used_today", async () => {
+    const r = await tx.execute(sql`
+      select to_char(d.day, 'YYYY-MM-DD') as day,
+             coalesce((select u.verifications from org_daily_usage u
+                        where u.org_id = app_current_org_id() and u.day = d.day), 0)::int as used
+        from (select (clock_timestamp() at time zone 'UTC')::date as day) d`);
+    const [row] = rowsOf(r);
+    const used = row?.used;
+    if (typeof used !== "number") throw new Error("verifications_used_today: no row");
+    const day = str("verifications_used_today", row?.day);
+    return { used, resetsAt: new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000) };
+  });
 
 /** One stored read of a verification (§3.9), as the API shows it. */
 export interface VerificationCheckRow {
