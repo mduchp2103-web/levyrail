@@ -262,7 +262,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           ? ""
           : shown.length === 0
             ? "No actions in this view."
-            : `${String(shown.length)} ${shown.length === 1 ? "action" : "actions"} shown${cursor === null ? "" : ", more can be loaded"}.`}
+            : `${String(shown.length)} ${shown.length === 1 ? "action" : "actions"}${cursor === null ? " shown." : " so far. Load more shows the rest."}`}
       </p>
       {load === "loading" && <Loading />}
       {(load === "no-role" || load === "no-scope") && (
