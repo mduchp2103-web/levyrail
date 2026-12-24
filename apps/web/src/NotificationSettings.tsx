@@ -114,6 +114,8 @@ export function NotificationSettings({
   // Keyboard focus (WCAG 2.4.3): the form is disabled while a request is in flight, which drops
   // the focus of the button that was pressed. Once it is back, the answer takes the focus.
   const saveButton = useRef<HTMLButtonElement>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const currencyRef = useRef<HTMLInputElement>(null);
   const checkButton = useRef<HTMLButtonElement>(null);
   const messageRef = useRef<HTMLParagraphElement>(null);
   const emailNoteRef = useRef<HTMLParagraphElement>(null);
@@ -163,8 +165,11 @@ export function NotificationSettings({
     if (amount !== "" && (micros === null || !/^[A-Z]{3}$/.test(currency))) {
       setMessage({
         alert: true,
-        text: "The chat limit needs an amount (at most six decimals) and a three-letter currency code, such as 50 and EUR. Leave the amount empty for no limit.",
+        text: `${amount.includes(",") ? "Use a point for decimals, such as 1.5. " : ""}The chat limit needs an amount (at most six decimals) and a three-letter currency code, such as 50 and EUR. Leave the amount empty for no limit.`,
       });
+      // The field to fix, as the wallet limits do: the person need not look for it.
+      if (micros === null) amountRef.current?.focus();
+      else currencyRef.current?.focus();
       return;
     }
     if (draft.destinations.some((d) => d.events.length === 0)) {
@@ -377,6 +382,7 @@ export function NotificationSettings({
                 <label>
                   Amount{" "}
                   <input
+                    ref={amountRef}
                     inputMode="decimal"
                     value={draft.ceilingAmount}
                     onChange={(e) => {
@@ -388,6 +394,7 @@ export function NotificationSettings({
                 <label>
                   Currency{" "}
                   <input
+                    ref={currencyRef}
                     size={4}
                     maxLength={3}
                     value={draft.ceilingCurrency}
