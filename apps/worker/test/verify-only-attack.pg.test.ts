@@ -111,6 +111,7 @@ describePg(
           requestSha256: H,
           expectedSha256: H,
           payload: stored(over.payload ?? notionPrepared(PAGE.a)),
+          maxPerDay: 1_000_000,
         }),
       );
       return id;
