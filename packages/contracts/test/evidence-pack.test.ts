@@ -156,6 +156,16 @@ describe("levyrail.evidence_pack.v1 (ADR-034 §4.2)", () => {
       expect(EvidencePackPayload.safeParse({ ...payload, files_sha256 }).success).toBe(false);
   });
 
+  it("caps the JWS at the longest one: this header, a 16 KiB payload and a signature", () => {
+    const b64 = (n: number) => Buffer.alloc(n).toString("base64url").length;
+    const header = JSON.stringify({
+      alg: "EdDSA",
+      kid: "lr-202612-0123abcd",
+      typ: EVIDENCE_PACK_JWS_TYP,
+    });
+    expect(MAX_EVIDENCE_PACK_JWS).toBe(b64(header.length) + 1 + b64(16384) + 1 + b64(64));
+  });
+
   it("names the header, the cap and the ten results of §4.2", () => {
     expect(EVIDENCE_PACK_JWS_TYP).toBe("levyrail-pack+jws");
     expect(MAX_EVIDENCE_PACK_JWS).toBe(22025);
