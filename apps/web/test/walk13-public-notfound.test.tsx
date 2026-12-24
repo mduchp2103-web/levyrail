@@ -1,7 +1,7 @@
 // Walk 13, W13-8 (C5, levyrail-ops #4 8036766186): a public receipt that failed to load (not a
 // 404) has a "Try again" button that reads it again, and the "Page not found" page says in a
 // sentence what happened. Two public ids stand for two organizations' receipts.
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApiClient } from "../src/api.js";
 import { App } from "../src/App.js";
@@ -61,6 +61,24 @@ const SESSION = {
   org: { id: "00000000-0000-4000-8000-0000000000a1", name: "Workspace A" },
   expires_at: "2030-01-01T00:00:00Z",
 };
+
+describe("the focus after Try again (review S1)", () => {
+  it("goes to the alert after a second failure and to the heading after a success, never <body>", async () => {
+    open("/r/pub_a", (n) => (n <= 2 ? null : json(200, PUBLIC)));
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole("alert"));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByRole("heading", { name: "Levyrail receipt" });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "Levyrail receipt" }),
+      );
+    });
+  });
+});
 
 describe("the Page not found page", () => {
   it("says what happened, beside its link", async () => {

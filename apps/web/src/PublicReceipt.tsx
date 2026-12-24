@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
 import { LoadFailed, Loading } from "./PageState.js";
@@ -196,6 +196,17 @@ export function PublicReceiptPage({
       current = false;
     };
   }, [client, publicId, attempt]);
+  // The button that was pressed is gone while the read is repeated, so when it settles the focus
+  // goes to the answer: the receipt's heading, or the alert (WCAG 2.4.3, review S1).
+  const retried = useRef(false);
+  useEffect(() => {
+    if (!retried.current || state.kind === "loading") return;
+    retried.current = false;
+    const target = document.querySelector(state.kind === "ready" ? "main h1" : '[role="alert"]');
+    if (!(target instanceof HTMLElement)) return;
+    if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+    target.focus();
+  }, [state.kind]);
 
   // Until a receipt is shown the page still has its landmark and its one heading (axe).
   if (state.kind === "loading")
@@ -218,6 +229,7 @@ export function PublicReceiptPage({
           <button
             type="button"
             onClick={() => {
+              retried.current = true;
               setAttempt((n) => n + 1);
             }}
           >
