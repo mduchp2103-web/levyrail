@@ -212,3 +212,22 @@ describe("Verify: the user's own key, the caller's id and the optional fields", 
     expect(out?.error).toMatchObject({ status: 422, outcome_unknown: false });
   });
 });
+
+// the quickstart walk of 24/12: a refusal's `detail` (which field) did not reach the message, so a
+// 422 read only "invalid_payload". Red before the fix.
+describe("an API refusal keeps the API's own words", () => {
+  const product = { verifyType: "shopify.publish_product", objectId: "" };
+  it("the error message ends with the detail", async () => {
+    const missing = JSON.stringify({ shop: "demo.myshopify.com", handle: "tee" });
+    try {
+      await run([verify("unused", { ...product, expected: missing })]);
+      throw new Error("the node did not fail");
+    } catch (e) {
+      const err = e as NodeApiError;
+      seen.push(`${err.message} ${String(err.description)}`);
+      expect(err.message).toBe(
+        "Levyrail invalid_payload (422), outcome_unknown: false: missing_field",
+      );
+    }
+  });
+});

@@ -51,6 +51,15 @@ message that does not repeat the value.
 | Get Receipt           | `GET /v1/actions/{id}/receipt`                                    |
 | Issue Execution Token | `POST /v1/actions/{id}/execution-token` with an `Idempotency-Key` |
 | Report Result         | `POST /v1/actions/{id}/result` with an `Idempotency-Key`          |
+| Verify                | `POST /v1/verifications` with an `Idempotency-Key`                |
+| Get Verification      | `GET /v1/verifications/{id}`                                      |
+
+**Verify** goes after the node that did the work: Levyrail reads the source with your org's
+connected read-only account and answers a verdict. A verdict other than `VERIFIED` is an output
+item, never an error, so the workflow decides (an IF node on `verdict`). With no connected account
+for that source the verdict is `UNVERIFIABLE` with `code: no_credential`. **Async** answers at once
+with `state: reading`; read it again with **Get Verification**. See
+[docs/integrations/templates.md](../../docs/integrations/templates.md).
 
 It does not approve, deny or touch the kill switch. **The approval step is a person's**: they
 decide in the dashboard with their own key, never with the agent's key, and never from a workflow.

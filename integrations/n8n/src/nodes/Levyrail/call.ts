@@ -346,7 +346,9 @@ export async function runItem(
     const f = clean(failure(e, key)) as Record<string, unknown>;
     if (ctx.continueOnFail()) return { json: { error: f }, pairedItem: { item: i } };
     const status = typeof f.status === "number" ? ` (${String(f.status)})` : "";
-    const detail = typeof f.message === "string" ? `: ${f.message}` : "";
+    // the API's own words (which field, what is wrong), else the local error's message; redacted
+    const said = e instanceof LevyrailError ? redact(e.detail ?? "", conn.apiKey) : f.message;
+    const detail = typeof said === "string" && said !== "" ? `: ${said}` : "";
     const message = `Levyrail ${String(f.code)}${status}, outcome_unknown: ${String(f.outcome_unknown)}${detail}`;
     const description =
       f.outcome_unknown === true && key !== null
