@@ -11,6 +11,14 @@ PRODUCTION = "https://api.levyrail.com"
 APPROVAL_WAIT_SECONDS = 180
 
 
+class Interrupted(Exception):
+    """Ctrl+C, with what is known about the action at that moment."""
+
+    def __init__(self, authorized):
+        super().__init__("interrupted")
+        self.authorized = authorized
+
+
 def client_from_env():
     return Client(
         api_key=os.environ["LEVYRAIL_API_KEY"],
@@ -43,28 +51,35 @@ def complete(client, proposal, *, interval=1.5):
     if proposal["policy"]["decision"] == "DENY":
         raise RuntimeError("The action was denied")
     deadline = time.monotonic() + APPROVAL_WAIT_SECONDS
-    while True:
-        action = client.actions.get(action_id)
-        if action["snapshot_hash"] != proposal["snapshot_hash"]:
-            raise RuntimeError("The snapshot changed")
-        state = action["status"]["authorization"]
-        if state == "AUTHORIZED":
-            break
-        if state != "PENDING" or time.monotonic() >= deadline:
-            raise RuntimeError(f"The action did not become authorized ({state})")
-        time.sleep(interval)
-    token = client.actions.issue_execution_token(action_id)
-    if token["snapshot_hash"] != proposal["snapshot_hash"]:
-        raise RuntimeError("The token does not match the proposal")
-    # This demo's work is a local no-op. The model never handles the token.
-    client.actions.report_result(
-        action_id,
-        {
-            "execution_token": token["execution_token"],
-            "outcome": "succeeded",
-            "cost": {"state": "unknown"},
-        },
-    )
+    try:
+        while True:
+            action = client.actions.get(action_id)
+            if action["snapshot_hash"] != proposal["snapshot_hash"]:
+                raise RuntimeError("The snapshot changed")
+            state = action["status"]["authorization"]
+            if state == "AUTHORIZED":
+                break
+            if state != "PENDING" or time.monotonic() >= deadline:
+                raise RuntimeError(f"The action did not become authorized ({state})")
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        raise Interrupted(authorized=False) from None
+    try:
+        token = client.actions.issue_execution_token(action_id)
+        if token["snapshot_hash"] != proposal["snapshot_hash"]:
+            raise RuntimeError("The token does not match the proposal")
+        # This demo's work is a local no-op. The model never handles the token.
+        client.actions.report_result(
+            action_id,
+            {
+                "execution_token": token["execution_token"],
+                "outcome": "succeeded",
+                "cost": {"state": "unknown"},
+            },
+        )
+    except KeyboardInterrupt:
+        # the token may be issued and the result may or may not have reached the API
+        raise Interrupted(authorized=True) from None
     return client.actions.receipt(action_id)
 
 
@@ -96,18 +111,26 @@ def finish(client, proposals):
         raise RuntimeError("The model did not propose the demo action")
     proposal = proposals[0]
     base_url = os.getenv("LEVYRAIL_BASE_URL", PRODUCTION)
-    # a policy that allows the action asks nobody: the hint is for an action that waits for a person
-    if proposal["policy"]["decision"] != "ALLOW":
+    # only a policy that asks for approval makes a person wait: ALLOW asks nobody, DENY stops below
+    if proposal["policy"]["decision"] == "REQUIRE_APPROVAL":
         print(wait_hint(base_url, proposal["action_id"], proposal["snapshot_hash"]), flush=True)
     try:
         receipt = complete(client, proposal)
-    except KeyboardInterrupt:
-        # Ctrl+C is a person's answer, not a crash: say what state the action is left in
-        print(
-            f"\nStopped. The action {proposal['action_id']} stays pending: "
-            "nothing was executed, and it can still be approved or denied.",
-            flush=True,
-        )
+    except Interrupted as stopped:
+        # Ctrl+C is a person's answer, not a crash: say only what is known about the action
+        action_id = proposal["action_id"]
+        if stopped.authorized:
+            print(
+                f"\nStopped after action {action_id} was authorized. Whether its result reached "
+                "the API is not known: check the action's state before running this again.",
+                flush=True,
+            )
+        else:
+            print(
+                f"\nStopped. The action {action_id} stays pending: nothing was executed, "
+                "and it can still be approved or denied.",
+                flush=True,
+            )
         raise SystemExit(130) from None
     where = (
         f"https://app.levyrail.com/actions/{proposal['action_id']}"

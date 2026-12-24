@@ -15,8 +15,9 @@ HASH = "ab" * 32  # a snapshot hash as the API gives it: 64 lower-case hex chara
 
 
 class _Actions:
-    def __init__(self, interrupt=False):
+    def __init__(self, interrupt=False, interrupt_report=False):
         self.interrupt = interrupt
+        self.interrupt_report = interrupt_report
 
     def get(self, action_id):
         if self.interrupt:
@@ -27,6 +28,8 @@ class _Actions:
         return {"snapshot_hash": HASH, "execution_token": "token-for-the-test"}
 
     def report_result(self, action_id, body):
+        if self.interrupt_report:
+            raise KeyboardInterrupt
         return {}
 
     def receipt(self, action_id):
@@ -34,8 +37,8 @@ class _Actions:
 
 
 class _Client:
-    def __init__(self, interrupt=False):
-        self.actions = _Actions(interrupt)
+    def __init__(self, interrupt=False, interrupt_report=False):
+        self.actions = _Actions(interrupt, interrupt_report)
 
 
 def _proposal(decision):
@@ -61,6 +64,13 @@ def test_no_approval_hint_when_the_policy_allows_the_action(monkeypatch, capsys)
     assert out.strip() == f"SUCCEEDED · action {ID}"
 
 
+def test_no_approval_hint_when_the_policy_denies_the_action(monkeypatch, capsys):
+    monkeypatch.setenv("LEVYRAIL_BASE_URL", "http://127.0.0.1:4010")
+    with pytest.raises(RuntimeError, match="denied"):
+        finish(_Client(), [_proposal("DENY")])
+    assert capsys.readouterr().out == ""
+
+
 def test_the_approval_hint_is_printed_when_the_policy_asks_for_approval(monkeypatch, capsys):
     monkeypatch.setenv("LEVYRAIL_BASE_URL", "http://127.0.0.1:4010")
     finish(_Client(), [_proposal("REQUIRE_APPROVAL")])
@@ -76,3 +86,13 @@ def test_ctrl_c_while_waiting_stops_quietly_and_says_the_action_stays_pending(mo
     out = capsys.readouterr().out
     assert f"Stopped. The action {ID} stays pending" in out
     assert "Traceback" not in out
+
+
+def test_ctrl_c_after_authorization_does_not_claim_the_action_is_pending(monkeypatch, capsys):
+    monkeypatch.setenv("LEVYRAIL_BASE_URL", "http://127.0.0.1:4010")
+    with pytest.raises(SystemExit) as stopped:
+        finish(_Client(interrupt_report=True), [_proposal("ALLOW")])
+    assert stopped.value.code == 130
+    out = capsys.readouterr().out
+    assert "stays pending" not in out and "nothing was executed" not in out
+    assert f"Stopped after action {ID} was authorized" in out and "not known" in out
