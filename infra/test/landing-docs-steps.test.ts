@@ -41,4 +41,20 @@ describe("the docs pages walk from proposal to receipt", () => {
       expect(c.slice(c.indexOf("report_result("))).toContain(field);
     expect(c).toMatch(/\.receipt\(/);
   });
+
+  it("every curl body on the REST API page is JSON once its shell variables are filled in (C9)", () => {
+    const html = readFileSync(resolve(dir, "docs-api.html"), "utf8")
+      .replace(/&quot;/g, '"')
+      .replace(/&#x27;/g, "'")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&");
+    const bodies = [...html.matchAll(/-d '([\s\S]*?)'\s*<\/code>/g)].map((m) => m[1] ?? "");
+    expect(bodies.length).toBeGreaterThanOrEqual(3);
+    for (const body of bodies) {
+      // '"$VAR"' and '"$(command …)"' close the shell quote to put a value in: give each a string
+      const json = body.replace(/'"\$(\([^']*'[^']*'[^)]*\)|\w+)"'/g, "VALUE");
+      expect(() => JSON.parse(json) as unknown, body).not.toThrow();
+    }
+  });
 });

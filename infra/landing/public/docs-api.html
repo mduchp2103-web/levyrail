@@ -134,7 +134,7 @@
           <div class="code" tabindex="0" role="group" aria-labelledby="approve">
             <pre><code>curl -sS -X POST &quot;https://api.levyrail.com/v1/approvals/$ACTION_ID/decision&quot; \
   -H &quot;Authorization: Bearer YOUR_HUMAN_KEY&quot; -H &quot;Content-Type: application/json&quot; \
-  -d &#x27;{{ &quot;decision&quot;: &quot;approve&quot;, &quot;snapshot_hash&quot;: &quot;&#x27;&quot;$SNAPSHOT_HASH&quot;&#x27;&quot; }}&#x27;</code></pre>
+  -d &#x27;{ &quot;decision&quot;: &quot;approve&quot;, &quot;snapshot_hash&quot;: &quot;&#x27;&quot;$SNAPSHOT_HASH&quot;&#x27;&quot; }&#x27;</code></pre>
           </div>
           <h2 id="token">Get the execution token</h2>
           <p>
@@ -154,13 +154,13 @@
             <pre><code>curl -sS &quot;https://api.levyrail.com/v1/actions/$ACTION_ID/result&quot; \
   -H &quot;Authorization: Bearer YOUR_AGENT_KEY&quot; -H &quot;Idempotency-Key: \&quot;$(uuidgen)\&quot;&quot; \
   -H &quot;Content-Type: application/json&quot; \
-  -d &#x27;{{
+  -d &#x27;{
     &quot;execution_token&quot;: &quot;&#x27;&quot;$TOKEN&quot;&#x27;&quot;,
     &quot;outcome&quot;: &quot;succeeded&quot;,
-    &quot;cost&quot;: {{ &quot;state&quot;: &quot;reported&quot;, &quot;items&quot;: [
-      {{ &quot;provider_id&quot;: &quot;stripe&quot;, &quot;provider_request_id&quot;: &quot;req_8Zk2&quot;, &quot;amount_micros&quot;: &quot;8341&quot; }}
-    ] }}
-  }}&#x27;</code></pre>
+    &quot;cost&quot;: { &quot;state&quot;: &quot;reported&quot;, &quot;items&quot;: [
+      { &quot;provider_id&quot;: &quot;stripe&quot;, &quot;provider_request_id&quot;: &quot;req_8Zk2&quot;, &quot;amount_micros&quot;: &quot;8341&quot; }
+    ] }
+  }&#x27;</code></pre>
           </div>
           <p>
             <code>outcome</code> is <code>succeeded</code>, <code>failed</code> (not applied) or
