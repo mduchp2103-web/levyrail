@@ -14,7 +14,14 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from levyrail._anchor import verify_anchor_proof
-from levyrail._evidence_pack import EvidencePackVerdict, _pairs, _read_zip, verify_evidence_pack
+from levyrail._evidence_pack import (
+    EvidencePackVerdict,
+    _open_pack,
+    _Pack,
+    _pairs,
+    _Unreadable,
+    verify_evidence_pack,
+)
 from levyrail._verify_receipt import (
     LEVYRAIL_ISSUER,
     SignatureVerdict,
@@ -148,10 +155,26 @@ def verify_evidence_pack_proofs(
         expected_receipt_id=expected_receipt_id,
         expected_issuer=expected_issuer,
     )
-    entries = _read_zip(pack) if verdict.result in _PASSES else None
-    if not isinstance(entries, dict):
+    opened = _open_pack(pack) if verdict.result in _PASSES else None
+    if not isinstance(opened, _Pack):
         return EvidencePackProofs(verdict)
-    lines = _lines(entries.get("receipt.jws"))
+    try:
+        return _read_proofs(
+            verdict, opened, jwks, expected_kind, expected_receipt_id, expected_issuer
+        )
+    except _Unreadable:  # unreachable for a pack whose files were just read, but never raise
+        return EvidencePackProofs(verdict)
+
+
+def _read_proofs(
+    verdict: EvidencePackVerdict,
+    opened: _Pack,
+    jwks: Any,
+    expected_kind: str,
+    expected_receipt_id: str,
+    expected_issuer: str | None,
+) -> EvidencePackProofs:
+    lines = _lines(opened.get("receipt.jws"))
     signatures = [
         _signature(line, jwks, expected_kind, expected_receipt_id, expected_issuer)
         for line in lines
@@ -159,12 +182,13 @@ def verify_evidence_pack_proofs(
     if expected_kind != "action":
         return EvidencePackProofs(verdict, signatures)
     anchors: list[PackAnchorCheck] = []
-    for name in sorted(entries):
+    for name in sorted(opened.names):
         m = _ANCHORS.fullmatch(name)
         if m is None:
             continue
-        period, found = m.group(1), _entries_of(entries[name])
-        root = entries.get(f"anchors/{period}.root")
+        period = m.group(1)
+        found = _entries_of(opened.get(name) or b"")
+        root = opened.get(f"anchors/{period}.root")
         if found is None:
             anchors.append(PackAnchorCheck(period, 0, "malformed"))
             continue
