@@ -7,6 +7,8 @@ import { RECEIPT_KEYS_PATH, type SignatureCheck } from "./receipt-verdict.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { absoluteUtc } from "./ui/Time.js";
 import { VerifiedBadge } from "./VerifiedBadge.js";
+import { EvidencePackButton } from "./EvidencePackButton.js";
+import { createPackApi, packDownloadOn, type PackApi } from "./evidence-pack.js";
 import "./public-receipt.css";
 
 /**
@@ -168,9 +170,12 @@ export function PublicReceiptPage({
   publicId,
   copy,
   signatureCheck,
+  pack = packDownloadOn() ? createPackApi(client) : undefined,
 }: {
   client: ApiClient;
   publicId: string;
+  /** The public evidence pack (ADR-034 §4.1, planned): by default only when its flag is on. */
+  pack?: PackApi | undefined;
   /**
    * The verifier of ADR-018 §6 (`verifyReceiptSignatures`, C3's PR 2c) and the issuer it must
    * accept. Without it, present signatures show no line: this page never says "signed" on its own.
@@ -265,6 +270,9 @@ export function PublicReceiptPage({
         <a href={PUBLIC_KEYS_URL}>public keys</a>. <a href={STANDARD_URL}>How to check it</a>
       </p>
       <VerifiedBadge publicId={publicId} checks={passed} copy={copy} />
+      {pack !== undefined && (
+        <EvidencePackButton pack={pack} target={{ kind: "public", publicId }} />
+      )}
       <dl>
         <dt>Action</dt>
         <dd>{receipt.action_id}</dd>

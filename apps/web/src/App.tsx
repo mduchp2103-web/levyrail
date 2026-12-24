@@ -33,6 +33,7 @@ import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { ClientPicker } from "./ClientPicker.js";
 import { createClientsApi } from "./clients.js";
+import { createPackApi, packDownloadOn, type PackApi } from "./evidence-pack.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
 import {
   EMAIL_CHECK_PATH,
@@ -297,6 +298,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createVerifiedRateApi(api),
       ...createVerificationApi(api),
       ...createReportExportApi(api),
+      ...createPackApi(api),
     }),
     [api, planned],
   );
@@ -755,6 +757,7 @@ function route(
     VerifiedRateApi &
     VerificationApi &
     ReportExportApi &
+    PackApi &
     OnboardingApi,
   session: SignedIn,
 ): ReactNode {
@@ -814,7 +817,14 @@ function route(
   if (path === VERIFIED_RATE_PAGE && verifiedRateOn()) return <VerifiedRate api={api} />;
   const verification = verificationIdOf(path);
   if (verification !== undefined)
-    return <VerificationPage key={verification} api={api} id={verification} />;
+    return (
+      <VerificationPage
+        key={verification}
+        api={api}
+        id={verification}
+        pack={packDownloadOn() ? api : undefined}
+      />
+    );
   if (path === NOTIFICATIONS_PATH)
     return (
       <NotificationSettings

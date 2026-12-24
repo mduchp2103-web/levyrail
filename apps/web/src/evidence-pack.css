@@ -1,0 +1,10 @@
+/* The evidence pack download (ADR-034 §4.1): the status line keeps one line of height while
+   empty, so "Preparing…" and the result move nothing below them. */
+.evidence-pack {
+  margin-block: var(--lr-space-4);
+}
+.evidence-pack-status {
+  min-block-size: 1.5em;
+  margin-block: var(--lr-space-2) 0;
+  color: var(--lr-color-text-muted);
+}

@@ -6,6 +6,8 @@ import { Icon, type IconName } from "./ui/Icon.js";
 import { PageHeader } from "./ui/PageHeader.js";
 import { Time } from "./ui/Time.js";
 import type { Verdict, Verification, VerificationApi } from "./verification.js";
+import { EvidencePackButton } from "./EvidencePackButton.js";
+import type { PackApi } from "./evidence-pack.js";
 import "./verification-page.css";
 
 /** Each verdict in words (ADR-032 §3.3). Only `VERIFIED` is a pass; nothing else reads as one. */
@@ -110,8 +112,11 @@ export function VerificationPage({
   id,
   now = Date.now(),
   signWaits = SIGN_WAITS,
+  pack,
 }: {
   api: VerificationApi;
+  /** The evidence pack download (ADR-034 §4.1, planned): only when its build flag is on. */
+  pack?: PackApi | undefined;
   id: string;
   now?: number;
   signWaits?: readonly number[];
@@ -191,6 +196,10 @@ export function VerificationPage({
       )}
       {state.kind === "ready" && (
         <Shown v={state.value} now={now} onAgain={again} signing={wait !== undefined} />
+      )}
+      {/* A pack holds the record's proofs: offered once there is a verdict to prove. */}
+      {pack !== undefined && state.kind === "ready" && state.value.verdict !== null && (
+        <EvidencePackButton pack={pack} target={{ kind: "verification", id }} />
       )}
     </>
   );
