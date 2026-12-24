@@ -14,6 +14,12 @@ import { APPROVALS_PATH } from "./routes.js";
 /** `sandbox` on the action status (ADR-014 §2.6); only `true` is a sandbox action. */
 const isSandbox = (a: ActionStatus): boolean => isSandboxFlag(a.sandbox);
 
+/** The verification a row shows: VERIFIED without `evidence_level` "verified" reads UNKNOWN. */
+export const shownVerification = (a: ActionStatus): string =>
+  a.status.verification === "VERIFIED" && a.evidence_level !== "verified"
+    ? "UNKNOWN"
+    : a.status.verification;
+
 const STATES = [
   "PENDING",
   "AUTHORIZED",
@@ -231,7 +237,9 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
                 <td role="cell" data-label="Verification" data-status={a.status.verification}>
                   {/* The state's word; the enum stays in data-status. The tone never carries the
                   meaning alone. */}
-                  <StatusBadge status={a.status.verification} />
+                  {/* VERIFIED only with stored evidence behind it (hard rule 6), the rule of
+                  Activity and Overview: anything else claimed as VERIFIED reads UNKNOWN. */}
+                  <StatusBadge status={shownVerification(a)} />
                 </td>
                 <td role="cell" data-label="Offer ends">
                   <Time at={a.expires_at} />
