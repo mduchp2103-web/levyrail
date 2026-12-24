@@ -5,7 +5,7 @@ rule of §1.8, the same as the TypeScript SDK ([`packages/sdk-ts`](../../package
 3.10 or later, standard library only (`verify_receipt` needs the `verify` extra); the types
 (`levyrail.schemas`, `TypedDict`s) are generated from
 [`apps/api/openapi.json`](../../apps/api/openapi.json) by `python tools/generate_schemas.py`.
-MIT. Published to PyPI as `levyrail` once the founder approves the first release
+Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to PyPI as `levyrail` once the founder approves the first release
 (`.github/workflows/publish.yml`); until then install it from this repository.
 
 ## Quickstart (against the local mock)
