@@ -33,20 +33,24 @@ export async function delegatedTenant(
   pgx: FreshPostgres,
   name: string,
   limitMicros: bigint,
+  // `personOwner`: the returned `user` is a second user of the org that has a person (a user without
+  // one reads as `viewer`, 0109). Off by default: the org keeps exactly the one user it always had.
+  options: { personOwner?: boolean } = {},
 ): Promise<DelegatedTenant> {
   const org = await createOrg(pgx.admin, name);
   const made = await withOrg(pgx.app, org, (tx) => tenant(tx, name, 1, org));
-  // The tenant's user has no person, which reads as `viewer` (0109); a person-bearing owner is the
-  // user a signed-in person or a person key stands for.
-  const [person] = await pgx.admin
-    .insert(people)
-    .values({ email: `approver-${hex(`${name}:${org}`).slice(0, 12)}@example.com` })
-    .returning({ id: people.id });
-  const [owner] = await pgx.admin
-    .insert(users)
-    .values({ orgId: org, displayName: "Approver", personId: person?.id ?? "" })
-    .returning({ id: users.id });
-  const t = { ...made, user: owner?.id ?? made.user };
+  let t = made;
+  if (options.personOwner === true) {
+    const [person] = await pgx.admin
+      .insert(people)
+      .values({ email: `approver-${hex(`${name}:${org}`).slice(0, 12)}@example.com` })
+      .returning({ id: people.id });
+    const [owner] = await pgx.admin
+      .insert(users)
+      .values({ orgId: org, displayName: "Approver", personId: person?.id ?? "" })
+      .returning({ id: users.id });
+    t = { ...made, user: owner?.id ?? made.user };
+  }
   const [b] = await pgx.admin
     .insert(budgets)
     .values({ orgId: org, currency: "USD", limitMicros })
