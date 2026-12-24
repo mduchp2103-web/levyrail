@@ -9,16 +9,17 @@ The F1c spec marks four facts "to check" because they were read from Shopify's d
 on a store. This runbook turns each into one small answer you paste on the tracker (§5), and shows the
 receipt for each case the code decides (§4).
 
-Rules for every step: **never paste a token, a key, the host name of your shop, or a product or article
-handle or title.** Tokens go into files on your own computer (`chmod 600`) that you read with `curl -K`, so
-none lands in your shell history; they are deleted in §6. A screen the author has not seen is marked
+Rules for every step: **never paste a token (the execution token included), a key, the host name of your shop, or
+a product or article handle or title.** Tokens go into files on your own computer (`chmod 600`) that you read with `curl -K`, so
+none lands in your shell history; they are deleted in §6. A request body that holds the execution token goes in a `chmod 600` file too
+(`curl --data @result.json`), never inline. A screen the author has not seen is marked
 _(not seen)_: if it differs, say so on the tracker. Use **staging only**, a **development store** with test
 products, never a store that sells.
 
 Needs: staging with the same `LEVYRAIL_CONNECTOR_SECRET_KEY` on `levyrail-api` and `levyrail-worker`; an org
 with a budget in one currency (the estimate is `0`, but a proposal with no budget in that currency is
 `422 budget_unavailable`); a **human** key with `approvals:decide` and an **agent** key with `actions:write`
-(dashboard, API keys; sandbox keys are not enough: the worker does not read for them _(to check)_).
+(dashboard, API keys). A sandbox key does not work: these types are `422 sandbox_type_unsupported` with one.
 
 ## 1. Prepare the store and the two Shopify tokens
 
@@ -43,9 +44,14 @@ with a budget in one currency (the estimate is `0`, but a proposal with no budge
 
 **Do not use the Connect button for this run.** The button asks Shopify for `read_orders` only
 (`apps/api/src/routes/connect-providers.ts`, `SHOPIFY_SCOPE`), so an account made with it holds no content scope
-and every content read ends `unknown` / `scope_missing`. Use the dashboard's key form, which calls
-`POST /v1/connectors/accounts` with `provider: shopify`, the shop host, the reader token and the
-"this key cannot write" confirmation.
+and every content read ends `unknown` / `scope_missing`. The route that takes a pasted token is
+`POST /v1/connectors/accounts` (F1 §5b, §5c), with the body `provider: "shopify"`, `label`, `host` (the shop),
+`secret` (the reader token) and `read_only_confirmed: true`.
+
+**This step is blocked today:** the route needs a signed-in session and a CSRF header (a human API key is
+`403 session_required`), and the dashboard has no Shopify form (only Notion and WooCommerce; the Mailchimp form
+is the model). Start this run when a form exists, or when C2 writes down a safe session procedure. Do not
+improvise with a cookie copied into a shell.
 
 1. Expect `201`. Refused cases worth seeing once: the writer token is `422 credential_can_write`; a token
    with `read_customers` is `422 credential_refused`; a second live Shopify account is `409 connector_exists`.
@@ -53,7 +59,9 @@ and every content read ends `unknown` / `scope_missing`. Use the dashboard's key
 
 ## 3. The flow of one run
 
-For each case of §4, with a fresh `Idempotency-Key` (`$(uuidgen)`) on every POST:
+For each case of §4. Every POST except the approval takes `Idempotency-Key: "<uuid>"` **with the quotes** (an
+unquoted value is `400 validation_failed`). A new key for a new request; after a lost answer send the **same**
+request with the **same** key (a new key on the token or the result is `409`).
 
 1. **Propose** (agent): `POST /v1/actions` with `type`, `payload` (`shop`, `handle`, `title`, and for an article
    `blog_id`), `estimate` `{ "amount_micros": "0", "currency": "<budget currency>" }` and `expires_at` within one
@@ -66,29 +74,31 @@ For each case of §4, with a fresh `Idempotency-Key` (`$(uuidgen)`) on every POS
 4. **Write as the agent**, with `writer.curl`, directly to Shopify (the part Levyrail never does). Publish a
    product: `PUT https://<shop>/admin/api/2025-01/products/<id>.json` with
    `{"product":{"id":<id>,"status":"active","published":true}}` _(to check: the body that sets `published_at`)_.
-5. **Report** (agent): `POST /v1/actions/<action_id>/result` with `{ "execution_token": "...", "outcome":
-"succeeded", "cost": { "state": "reported", "items": [] } }`.
+5. **Report** (agent): `POST /v1/actions/<action_id>/result` within 10 minutes of the token (later is `UNKNOWN` / `token_expired`),
+   with `--data @result.json` holding `{ "execution_token": "...", "outcome": "succeeded", "cost": { "state":
+"reported", "items": [] } }`.
 6. **Read the receipt** after up to a minute: `GET /v1/actions/<action_id>/receipt`. A pending verification is
    shown as pending, never as passed. Note only: the verdict, the code, the evidence level.
 
 ## 4. The cases (one action each)
 
-| #   | Do                                                                                             | Receipt must say                                                                                |
-| --- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| A   | Product `lr-check-a`: steps 1 to 6 as written.                                                 | **VERIFIED**, check `connector_read`                                                            |
-| B   | Product `lr-check-b`: report `succeeded` but do **not** publish (or schedule it for tomorrow). | `unknown` / `not_published`, never VERIFIED                                                     |
-| C   | Product `lr-check-c`: publish it, then change its title in Shopify before the report.          | `mismatch` / `title`                                                                            |
-| D   | Product `lr-check-old` (already live): propose, token, report without touching it.             | `mismatch` / `object_older_than_token`                                                          |
-| E   | Repeat A on the same product with a new proposal.                                              | `mismatch` / `object_reused`, or `object_older_than_token`                                      |
-| F   | Article: as A with `shopify.publish_article`, `blog_id` and `lr-check-article`.                | **VERIFIED**                                                                                    |
-| G   | A proposal whose `shop` is not the account's shop.                                             | refused at the proposal, or `unknown` / `account_mismatch`; Shopify receives no call either way |
-| H   | In Shopify, delete the reader app's token, then repeat A.                                      | `unknown`, the credential-refused code; never a pass                                            |
-| I   | Revoke the account in the dashboard, then repeat A.                                            | refused at the proposal, or `unknown` / `no_credential`                                         |
-| J   | Reconnect with a reader token holding only `read_orders`, then repeat A.                       | `unknown` / `scope_missing`                                                                     |
+| #   | Do                                                                                                                                                                                                              | Receipt must say                                                                            |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| A   | Product `lr-check-a`: steps 1 to 6 as written.                                                                                                                                                                  | **VERIFIED**, check `connector_read`                                                        |
+| B   | Product `lr-check-b`: report `succeeded` but do **not** publish (or schedule it for tomorrow).                                                                                                                  | `unknown` / `not_published`, never VERIFIED                                                 |
+| C   | Product `lr-check-c`: publish it, then change its title in Shopify before the report.                                                                                                                           | `mismatch` / `title`                                                                        |
+| D   | Product `lr-check-old` (already live): propose, token, report without touching it.                                                                                                                              | `mismatch` / `object_older_than_token`                                                      |
+| E   | Repeat A on the same product with a new proposal (no new publish).                                                                                                                                              | `mismatch` / `object_older_than_token`                                                      |
+| E2  | Two proposals, approvals and tokens on one Draft product; wait 3 s; publish once; report both.                                                                                                                  | the first recorded is VERIFIED, the second `mismatch` / `object_reused`                     |
+| F   | Article: as A with `shopify.publish_article`, `blog_id` and `lr-check-article`; publish with `PUT /admin/api/2025-01/blogs/<blog>/articles/<id>.json`, `{"article":{"id":<id>,"published":true}}` _(to check)_. | **VERIFIED**                                                                                |
+| G   | A proposal whose `shop` is not the account's shop.                                                                                                                                                              | `422 invalid_payload` (detail `account_mismatch`) at the proposal; Shopify receives no call |
+| H   | In Shopify, delete the reader app's token, then repeat A.                                                                                                                                                       | `unknown` / `no_credential`; never a pass                                                   |
+| I   | Revoke the account (the call of §6), then repeat A.                                                                                                                                                             | `unknown` / `no_credential` (the proposal is accepted)                                      |
+| J   | Reconnect with a reader token holding only `read_orders`, then repeat A.                                                                                                                                        | `unknown` / `scope_missing`                                                                 |
 
-Every "repeat A" needs its own **new Draft product** (a published one is `object_older_than_token`), so
-make six spare ones in §1. Case E depends on the order in which the checks run; write down which of the two codes you saw. Repeat
-nothing after a case that ended `unknown` for a reason you cannot explain: write it down and stop.
+Every "repeat A" other than E needs its own **new Draft product** (a published one is
+`object_older_than_token`), so make six spare ones in §1. After a case that ended `unknown` for a reason you
+cannot explain, write it down and stop.
 
 ## 5. Answers for the tracker
 
@@ -98,7 +108,7 @@ One line each, no host, handle, title or token.
    `read_content` for the reader token? Does `read_content` cover reading articles of a blog (case F)?
 2. **Title (F1c §4.4).** Make three products and publish them: a title with a **leading or trailing space**, one with
    **two spaces in a row**, one with `&`, `<`, `"` and an emoji. After approval of exactly that text, which of the
-   three does Shopify change, and is each case VERIFIED, `mismatch` / `title`, or `malformed`?
+   three does Shopify change, and is each case VERIFIED, or `mismatch` / `title`?
 3. **Publication (F1c §4.5).** Publish a product to **no sales channel** (status Active, not in Online Store):
    what is `published_at`, and does case A end VERIFIED? Say it plainly: "live" in the receipt means the field,
    not a channel.
@@ -108,9 +118,9 @@ One line each, no host, handle, title or token.
 
 ## 6. Clean up
 
-Revoke the Levyrail account (dashboard, or `DELETE /v1/connectors/accounts/<id>`); revoke both Shopify tokens
-and delete both apps; delete the `*.curl` files; revoke the two API keys; delete the test products and the blog.
-Nothing of this run stays on staging except the receipts of the actions, which are the evidence.
+Revoke the Levyrail account (a signed-in session, as in §2: `DELETE /v1/connectors/accounts/<id>`; the revoked row stays listed); revoke both Shopify tokens
+and delete both apps; delete the `*.curl` files and `result.json`; revoke the two API keys; delete the test products and the blog.
+On staging stay the receipts of the actions (the evidence) and the revoked account's row.
 
 ## 7. What this run does not show
 
