@@ -141,7 +141,7 @@ function Screens({
     }
     return (
       <PublicVerificationFrame>
-        <p role="alert">Not found. This verification does not exist or is not public.</p>
+        <p role="alert">There is no public verification at this address.</p>
       </PublicVerificationFrame>
     );
   }

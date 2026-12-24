@@ -20,7 +20,7 @@ import "./public-receipt.css";
  * did not accept: an unchecked or failed signature shows one line and no field.
  */
 export const PUBLIC_VERIFICATION_SCHEMA = "levyrail.public_verification.v1";
-export const PUBLIC_VERIFICATION_TITLE = "Public verification · Levyrail";
+export const PUBLIC_VERIFICATION_TITLE = "Verification · Levyrail";
 
 /** What the page needs to check the JWS: the verifier and the issuer it must accept. */
 export interface VerificationCheck {
@@ -33,6 +33,8 @@ export interface VerificationCheck {
 }
 
 /** A bare https origin, as `receipt-check.ts` asks of the issuer; anything else turns the check off. */
+const STANDARD_URL = "https://levyrail.com/receipt-standard";
+
 const ORIGIN = /^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/;
 
 /** The check of this build, or none when `VITE_RECEIPT_ISSUER` is not a bare https origin. */
@@ -77,20 +79,32 @@ export const namedVerificationId = (jws: string): string | null => {
   }
 };
 
-/** The verdict in words. Placeholders until C9 gives them. */
+/** The verdict in words (C9, levyrail-ops #4 8048951436). Not "verified" for anything but VERIFIED. */
 const VERDICT_WORDS: Record<
   VerificationReceiptPayload["verdict"],
   { readonly word: string; readonly line: string; readonly tone: Tone }
 > = {
-  VERIFIED: { word: "Verified", line: "The object was found as expected.", tone: "success" },
+  VERIFIED: {
+    word: "Verified",
+    line: "The object is there as expected, read at the source.",
+    tone: "success",
+  },
   MISMATCH: {
     word: "Mismatch",
-    line: "The object was found, and it differs from what was expected.",
+    line: "The object is there but differs from what was expected.",
     tone: "danger",
   },
-  NOT_FOUND: { word: "Not found", line: "The object was not found.", tone: "danger" },
-  PENDING: { word: "Pending", line: "The object could not be confirmed yet.", tone: "warning" },
-  UNVERIFIABLE: { word: "Unverifiable", line: "The object could not be checked.", tone: "neutral" },
+  NOT_FOUND: {
+    word: "Not found",
+    line: "Levyrail could not find the object at the source. It may not exist, or it may not be visible to Levyrail.",
+    tone: "danger",
+  },
+  PENDING: { word: "Pending", line: "Not decided yet at the source.", tone: "warning" },
+  UNVERIFIABLE: {
+    word: "Cannot be verified",
+    line: "Levyrail cannot say whether this happened. This is not a pass.",
+    tone: "neutral",
+  },
 };
 const CHECK_WORDS: Record<"pass" | "fail" | "unknown", string> = {
   pass: "passed",
@@ -210,13 +224,13 @@ export function PublicVerificationPage({
   if (state.kind === "missing")
     return (
       <PublicVerificationFrame>
-        <p role="alert">Not found. This verification does not exist or is not public.</p>
+        <p role="alert">There is no public verification at this address.</p>
       </PublicVerificationFrame>
     );
   if (state.kind === "failed")
     return (
       <PublicVerificationFrame>
-        <LoadFailed>Could not load the verification.</LoadFailed>
+        <LoadFailed>Could not load this verification.</LoadFailed>
         {again}
       </PublicVerificationFrame>
     );
@@ -234,7 +248,7 @@ export function PublicVerificationPage({
       <PublicVerificationFrame>
         {/* The one result that means "do not trust this": the receipt page's bad-signature tone. */}
         <p role="alert" className="signature-note" data-tone="warning">
-          This verification's signature does not check out.
+          This verification's signature does not check out, so nothing of it is shown.
         </p>
       </PublicVerificationFrame>
     );
@@ -243,6 +257,9 @@ export function PublicVerificationPage({
   return (
     <main>
       <h1>Levyrail verification</h1>
+      <p className="public-receipt-lead">
+        A record of one check Levyrail made at the source: what was looked for and what was found.
+      </p>
       <p className="public-receipt-lead">Checked by Levyrail. Not run or approved by Levyrail.</p>
       {/* The answer first (C12 S1): the word in a badge, never the colour alone, then one line. */}
       <div className="public-verification-verdict">
@@ -256,7 +273,7 @@ export function PublicVerificationPage({
         </dd>
         <dt>Provider</dt>
         <dd>{p.provider}</dd>
-        <dt>Changed since</dt>
+        <dt>Checked since</dt>
         <dd>{absoluteUtc(p.since)}</dd>
         <dt>Tier</dt>
         <dd>{p.tier === "full" ? "Full" : "Lite"}</dd>
@@ -295,7 +312,8 @@ export function PublicVerificationPage({
           : "Signed by Levyrail."}
       </p>
       <p className="public-receipt-how">
-        Anyone can check this signature with Levyrail's <a href={RECEIPT_KEYS_PATH}>public keys</a>.{" "}
+        Anyone can check this record's signature with Levyrail's{" "}
+        <a href={RECEIPT_KEYS_PATH}>public keys</a>. <a href={STANDARD_URL}>How to check it</a>{" "}
         <Button
           onClick={() => {
             copy(jws).then(

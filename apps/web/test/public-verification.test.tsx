@@ -92,7 +92,7 @@ describe("public verification: a signed receipt", () => {
     open(at(vector("valid: an active key")));
     await screen.findByRole("heading", { level: 1, name: "Levyrail verification" });
     expect(screen.getByText("Verified").className).toContain("lr-badge--success");
-    expect(screen.getByText("The object was found as expected.")).toBeTruthy();
+    expect(screen.getByText("The object is there as expected, read at the source.")).toBeTruthy();
     const rows = screen.getAllByRole("row").map((r) => r.textContent);
     expect(rows[0]).toBe("CheckResultChecked at");
     expect(rows.slice(1)).toEqual([
@@ -100,6 +100,14 @@ describe("public verification: a signed receipt", () => {
       "titlepassed24 Dec 2026, 12:00 UTC",
     ]);
     expect(screen.getByText("Checked by Levyrail. Not run or approved by Levyrail.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "A record of one check Levyrail made at the source: what was looked for and what was found.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "How to check it" }).getAttribute("href")).toBe(
+      "https://levyrail.com/receipt-standard",
+    );
     expect(screen.getByText("notion.create_page").tagName).toBe("CODE");
     expect(screen.getByRole("group", { name: "Signature" }).textContent).toBe(
       "Signed by Levyrail.",
@@ -114,8 +122,10 @@ describe("public verification: a signed receipt", () => {
     open(at(vector("valid: MISMATCH with its code and failed")));
     await screen.findByRole("heading", { level: 1, name: "Levyrail verification" });
     expect(screen.getByText("Mismatch").className).toContain("lr-badge--danger");
+    // Rule 6, C9: "verified" is said for VERIFIED only.
+    expect(document.body.textContent).not.toMatch(/verified/i);
     expect(
-      screen.getByText("The object was found, and it differs from what was expected."),
+      screen.getByText("The object is there but differs from what was expected."),
     ).toBeTruthy();
   });
 
@@ -151,7 +161,9 @@ describe("public verification: nothing shown unless the signature checks out", (
   ])("%s: one line, no field", async (name) => {
     open(at(vector(name)));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe("This verification's signature does not check out.");
+    expect(alert.textContent).toBe(
+      "This verification's signature does not check out, so nothing of it is shown.",
+    );
     expect(alert.getAttribute("data-tone")).toBe("warning");
     expect(screen.queryByText("notion.create_page")).toBeNull();
     expect(screen.queryByText("Verified")).toBeNull();
@@ -187,7 +199,7 @@ describe("public verification: nothing shown unless the signature checks out", (
     ["no jws", { schema: PUBLIC_VERIFICATION_SCHEMA, kid: "k", jwt: "a.b.c" }],
   ])("an answer with %s is not shown", async (_c, body) => {
     open({ "/public/verifications/pub_a": () => json(200, body) });
-    await screen.findByText("Could not load the verification.");
+    await screen.findByText("Could not load this verification.");
   });
 
   it("404: the generic not found", async () => {
@@ -196,7 +208,7 @@ describe("public verification: nothing shown unless the signature checks out", (
         json(404, { type: "about:blank", title: "Not Found", status: 404, code: "not_found" }),
     });
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "Not found. This verification does not exist or is not public.",
+      "There is no public verification at this address.",
     );
   });
 
@@ -231,7 +243,9 @@ describe("public verification: /rv/ in Root, behind its build flag", () => {
   it("on: /rv/a/b is the same 404, with no request", async () => {
     const calls: string[] = [];
     mount("/rv/a/b", true, calls);
-    expect((await screen.findByRole("alert")).textContent).toMatch(/not public/);
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "There is no public verification at this address.",
+    );
     expect(calls.filter((c) => c.startsWith("/public/"))).toEqual([]);
   });
 
