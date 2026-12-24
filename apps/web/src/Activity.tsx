@@ -30,6 +30,8 @@ const VIEWS: readonly (Tab & {
   word?: string;
   /** The empty message of a type filter where a word in front does not read ("…that need review"). */
   ofType?: (type: string) => string;
+  /** The table's name where "<label> actions" does not read; otherwise "<label> actions". */
+  caption?: string;
 })[] = [
   { id: "all", label: "All", query: {}, empty: "No actions yet." },
   {
@@ -43,6 +45,7 @@ const VIEWS: readonly (Tab & {
     // An outcome nobody knows needs a person (hard rule 5): never resent, settled from the action.
     id: "review",
     label: "Needs review",
+    caption: "Actions that need review",
     query: { execution_status: "UNKNOWN" },
     empty: "No action needs review.",
     ofType: (type) => `No ${type} actions that need review.`,
@@ -236,7 +239,7 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             <LoadFailed onRetry={read}>Could not load the actions.</LoadFailed>
           ) : (
             <Table
-              caption={`${current?.label ?? "All"} actions`}
+              caption={current?.caption ?? `${current?.label ?? "All"} actions`}
               captionHidden
               stack
               columns={columns}
