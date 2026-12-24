@@ -36,7 +36,7 @@ describe("usage (ADR-005 §2.10)", () => {
   it("shows the signed-in org's count for the day", async () => {
     render(<UsageAndSwitch api={setup(ORG_A).api} />);
     const usage = within(screen.getByRole("region", { name: "Usage" }));
-    await usage.findByText(/^3 of 100 actions used on 2026-12-01 \(UTC\), plan free\. 97 left/);
+    await usage.findByText(/^3 of 100 actions used on 2026-12-01 \(UTC\), Free plan\. 97 left/);
     expect(usage.queryByRole("alert")).toBeNull();
   });
 
@@ -44,7 +44,7 @@ describe("usage (ADR-005 §2.10)", () => {
     render(<UsageAndSwitch api={setup(ORG_B).api} />);
     const usage = within(screen.getByRole("region", { name: "Usage" }));
     expect((await usage.findByRole("alert")).textContent).toBe(
-      "The daily quota is used: new proposals are refused until 2026-12-02T00:00:00.000Z.",
+      "The daily quota is used: new proposals are refused until 2 Dec 2026, 00:00 UTC.",
     );
   });
 

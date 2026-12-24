@@ -562,7 +562,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Actions and verifications counted today against the daily quota, and, for a person, the org's API keys against their limit (planned; spec §6.5) */
+        /** Actions and verifications counted today against the daily quota, and, for a person, the org's API keys against their limit (spec §6.5) */
         get: operations["getUsage"];
         put?: never;
         post?: never;
