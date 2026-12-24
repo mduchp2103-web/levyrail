@@ -36,9 +36,10 @@ Each entry below gets its own row above, with its `LICENSE` and `NOTICE`, in the
 
 ## Open source: MIT
 
-| Directory                | What it is                                            |
-| ------------------------ | ----------------------------------------------------- |
-| [`examples/`](examples/) | Sample code, meant to be copied into your own project |
+| Directory                                | What it is                                                                                                                                                                                          |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`examples/`](examples/)                 | Sample code, meant to be copied into your own project                                                                                                                                               |
+| [`integrations/n8n/`](integrations/n8n/) | The n8n nodes `@levyrail/n8n-nodes-levyrail` (MIT, as n8n's rules for a verified community node ask). Its built files contain a copy of the SDK, which stays Apache-2.0: see the package's `NOTICE` |
 
 ## Before this change
 

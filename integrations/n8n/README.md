@@ -1,21 +1,30 @@
-# Levyrail node for n8n
+# Levyrail nodes for n8n
 
-Not tested inside n8n. These operations are replayed against a mock of the API; check them in your own n8n.
+> Status: not published yet. The built package was installed into a local n8n 2.50.19 (Node 24): both
+> nodes and the credential load, and a workflow with the Levyrail node (propose, get, getBudget) ran
+> against the contract mock of this repository (`tests/contract/mock`). It was not run against a
+> live Levyrail account, the Connector node was not run, and the importable workflow below was not
+> imported. Publishing needs the maintainer's separate go.
 
-A node for the public v1 API of Levyrail (`docs/api-spec-v1.md`, `apps/api/openapi.json`; where
-this page differs, they win). It calls the API through the TypeScript SDK (`packages/sdk-ts`), so
-the SDK's retry rule applies unchanged.
+Two nodes for the public v1 API of Levyrail ([`docs/api-spec-v1.md`](https://github.com/mduchp2103-web/levyrail/blob/main/docs/api-spec-v1.md),
+[`apps/api/openapi.json`](https://github.com/mduchp2103-web/levyrail/blob/main/apps/api/openapi.json);
+where this page differs, they win). They call the API through the TypeScript SDK
+([`packages/sdk-ts`](https://github.com/mduchp2103-web/levyrail/tree/main/packages/sdk-ts)), so the
+SDK's retry rule applies unchanged. Levyrail is the control layer between an agent's action and its
+effect: you propose the action, a person approves it, your workflow does the work, and Levyrail
+checks the result and keeps one receipt.
 
-## Status
+## Install
 
-- Not published to npm, and `private` in this repository.
-- `pnpm --filter @levyrail/n8n-nodes-levyrail build` writes the files n8n loads: CommonJS, at the
-  paths the `n8n` field of `package.json` names. The SDK is bundled inside them, and `n8n-workflow`
-  is left for n8n to provide.
-- The test loads each built file with `require`, as n8n does. Loading it inside a running n8n has
-  not been checked; that waits for the package to be published.
-- Its tests run the node's code with a stand-in for n8n's execute context against the mock API of
-  `tests/contract/mock`. They do not run n8n.
+In a self-hosted n8n: **Settings → Community nodes → Install**, and enter
+`@levyrail/n8n-nodes-levyrail`. The package has no run-time dependency: the SDK is bundled inside it,
+and `n8n-workflow` is n8n's own. It needs Node 20.19 or later, as n8n does.
+
+## Licence
+
+MIT (`LICENSE`). The built files contain a copy of the Levyrail TypeScript SDK, which is under the
+Apache License 2.0 (`LICENSE-APACHE-2.0`, `NOTICE`). The rest of the Levyrail repository keeps its
+own licence: see [`LICENSING.md`](https://github.com/mduchp2103-web/levyrail/blob/main/LICENSING.md).
 
 ## Credentials: "Levyrail API"
 
@@ -107,7 +116,7 @@ and the same errors. It does not approve, holds no key of any provider, and uses
 ## A connector action
 
 To refund a Stripe payment, Propose Action takes Type `stripe.refund` and the payload of
-[`docs/integrations/connectors.md`](../../docs/integrations/connectors.md) (Estimate `0`); the rest
+[`docs/integrations/connectors.md`](https://github.com/mduchp2103-web/levyrail/blob/main/docs/integrations/connectors.md) (Estimate `0`); the rest
 is the sample workflow below. Your workflow makes the Stripe call itself (an HTTP Request node with
 your key), reports the refund id as the External Action ID, and the receipt shows what Levyrail read.
 
@@ -116,8 +125,9 @@ your key), reports the refund id as the External Action ID, and the receipt show
 `templates/n8n/verified-action.json` is an n8n workflow file (Workflows → Import from file). It
 proposes a Slack message through the Connector node, waits for a person to approve it in the
 dashboard, posts it with **your own** Slack credential, reports the result and reads the receipt.
-Not tested inside n8n: the repository checks the file's graph and parameter names
-(`test/template.test.ts`), not a run.
+Not imported into n8n: the repository checks the file's graph and parameter names
+(`test/template.test.ts`), not a run. (The local run of the package above used a smaller workflow of
+the Levyrail node only.)
 
 - Set the **Levyrail API** credential on its Levyrail nodes (an agent key) and a **Slack API**
   credential on the HTTP Request node. The file holds no key; change the channel, the text and the
