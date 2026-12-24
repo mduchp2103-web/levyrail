@@ -90,14 +90,16 @@ describe("the monthly report on the design system", () => {
     expect(within(stat("Actions")).getByText("7")).toBeTruthy();
     expect(within(stat("Verified")).getByText("2 of 3")).toBeTruthy();
     expect(within(stat("Verified")).getByText("66 % of the successful actions")).toBeTruthy();
-    expect(within(stat("Measured cost")).getByText("2.50 EUR + 2 pending")).toBeTruthy();
+    expect(
+      within(stat("Metered, not self-reported")).getByText("2.50 EUR + 2 pending"),
+    ).toBeTruthy();
     expect(within(stat("Budget")).getByText("97.50 EUR available")).toBeTruthy();
     expect(screen.queryByText("agent-b")).toBeNull();
   });
 
   it("org B: no cost reads as none, and no budget card", async () => {
     await shown("b");
-    expect(within(stat("Measured cost")).getByText("none")).toBeTruthy();
+    expect(within(stat("Metered, not self-reported")).getByText("none")).toBeTruthy();
     expect(within(stat("Verified")).getByText("0 of 1")).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Budget" })).toBeNull();
     expect(screen.queryByText("agent-a")).toBeNull();
