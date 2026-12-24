@@ -280,6 +280,12 @@ importers:
 
   packages/bounded-http: {}
 
+  packages/claude-agent-sdk:
+    dependencies:
+      '@levyrail/sdk':
+        specifier: workspace:*
+        version: link:../sdk-ts
+
   packages/cms-wordpress:
     dependencies:
       '@levyrail/contracts':
