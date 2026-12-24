@@ -23,7 +23,8 @@ export interface ServerOptions {
   /**
    * Offer `verify` and `get_verification` (ADR-032). Off by default: the entry points turn it on
    * only when `verificationsOffered` finds the API serving verifications, so the server never
-   * offers a tool whose route does not answer yet (rule 10; coordinator decision 8006248922).
+   * offers a tool whose route does not answer yet (rule 10; coordinator decision 8006248922), or
+   * when `LEVYRAIL_MCP_VERIFY=on` says the route answers already.
    */
   readonly verify?: boolean;
 }
