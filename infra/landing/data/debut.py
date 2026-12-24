@@ -74,6 +74,31 @@ PAGES = {
             1,
         ),
     ],
+    "faq.html": [
+        ("At launch, you can ask for your account and its data to be deleted.", "You can ask for your account and its data to be deleted.", 2),
+    ],
+    "security.html": [
+        ('<p class="lead">What we can say today, before launch.</p>', '<p class="lead">What we can say today.</p>', 1),
+        ("At launch: on request by email, we delete your account and its data.", "On request by email, we delete your account and its data.", 1),
+    ],
+    "docs.html": [
+        (
+            "Levyrail opens in January 2027. These pages describe the service as it will be at\n"
+            "            launch; names and fields follow version 1 of the API, which only grows and never changes\n"
+            "            meaning.",
+            "These pages describe the service as it is; names and fields follow version 1 of the API,\n"
+            "            which only grows and never changes meaning.",
+            1,
+        ),
+    ],
+    "docs-quickstart.html": [
+        (
+            "A Levyrail account. Accounts open at launch;\n"
+            '              <a href="/early-access">get early access</a> and we will write when yours is ready.',
+            f'A Levyrail account: <a href="{APP}">sign up</a> with your email address.',
+            1,
+        ),
+    ],
 }
 
 
