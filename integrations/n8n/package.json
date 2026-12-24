@@ -1,7 +1,7 @@
 {
   "name": "@levyrail/n8n-nodes-levyrail",
   "version": "0.1.0",
-  "description": "Levyrail n8n nodes: propose, read and report actions over the public v1 API, and propose verified connector actions (Stripe, Shopify, Slack, Discord, Teams) with typed fields.",
+  "description": "Levyrail n8n nodes: propose, read and report actions over the public v1 API, and propose connector actions (Stripe, Shopify, Slack, Discord, Teams) with typed fields.",
   "license": "MIT",
   "homepage": "https://github.com/mduchp2103-web/levyrail/tree/main/integrations/n8n#readme",
   "repository": {
