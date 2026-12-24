@@ -183,7 +183,14 @@ export function SetupChecklist({
             </span>{" "}
             {step.to === null ? step.label : <Link to={step.to}>{step.label}</Link>}
             {": "}
-            <span className="setup-state">{STATE[step.check]}</span>
+            <span
+              className="setup-state"
+              title={
+                step.check === "manual" ? "Levyrail cannot see this step from here yet." : undefined
+              }
+            >
+              {STATE[step.check]}
+            </span>
           </li>
         ))}
       </ul>

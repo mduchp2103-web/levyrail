@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
 import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
+import { shownVerification } from "./OverviewActions.js";
 import { isSandboxFlag, SANDBOX } from "./SandboxNote.js";
 import { EmptyState } from "./EmptyState.js";
 import { FirstRunCases } from "./FirstRunCases.js";
@@ -195,7 +196,12 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
               <th role="columnheader">Authorization</th>
               <th role="columnheader">Execution</th>
               <th role="columnheader">Verification</th>
-              <th role="columnheader">Offer ends</th>
+              <th
+                role="columnheader"
+                title="After this time the approval request expires and the action will not run."
+              >
+                Offer ends
+              </th>
             </tr>
           </thead>
           <tbody role="rowgroup">
@@ -223,10 +229,12 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
                   meaning alone. */}
                   <StatusBadge status={a.status.execution} />
                 </td>
-                <td role="cell" data-label="Verification" data-status={a.status.verification}>
+                <td role="cell" data-label="Verification" data-status={shownVerification(a)}>
                   {/* The state's word; the enum stays in data-status. The tone never carries the
                   meaning alone. */}
-                  <StatusBadge status={a.status.verification} />
+                  {/* VERIFIED only with stored evidence behind it (hard rule 6), the rule of
+                  Activity and Overview: anything else claimed as VERIFIED reads UNKNOWN. */}
+                  <StatusBadge status={shownVerification(a)} />
                 </td>
                 <td role="cell" data-label="Offer ends">
                   <Time at={a.expires_at} />

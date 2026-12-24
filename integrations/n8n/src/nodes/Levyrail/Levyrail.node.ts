@@ -13,6 +13,7 @@ import {
   type INodeTypeDescription,
 } from "n8n-workflow";
 import { connect, runItem } from "./call.js";
+import { levyrailApiTest } from "./credentialTest.js";
 
 const on = (...operation: string[]) => ({ show: { operation } });
 const KEYED = ["propose", "issueExecutionToken", "reportResult", "verify"];
@@ -312,6 +313,7 @@ export class Levyrail implements INodeType {
   description: INodeTypeDescription = {
     displayName: "Levyrail",
     name: "levyrail",
+    icon: "file:levyrail.svg",
     group: ["transform"],
     version: 1,
     subtitle: '={{$parameter["operation"]}}',
@@ -320,9 +322,12 @@ export class Levyrail implements INodeType {
     defaults: { name: "Levyrail" },
     inputs: [NodeConnectionTypes.Main],
     outputs: [NodeConnectionTypes.Main],
-    credentials: [{ name: "levyrailApi", required: true }],
+    usableAsTool: true,
+    credentials: [{ name: "levyrailApi", required: true, testedBy: "levyrailApiTest" }],
     properties,
   };
+
+  methods = { credentialTest: { levyrailApiTest } };
 
   async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
     const conn = connect(this.getNode(), await this.getCredentials("levyrailApi"));
