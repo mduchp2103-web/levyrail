@@ -58,4 +58,18 @@ describe("the Outcome column reads in words", () => {
     const badge = within(tr).getAllByRole("cell")[6]?.querySelector(".lr-badge");
     expect(badge?.textContent).toBe(words);
   });
+
+  it("an unknown outcome is Unknown in the warning tone, never Failed (hard rule 5)", async () => {
+    render(
+      <Report
+        api={{ getReport: () => Promise.resolve(report) }}
+        now={() => new Date("2026-12-08T10:00:00Z")}
+      />,
+    );
+    const tr = (await screen.findByRole("link", { name: "http.request.2" })).closest("tr");
+    if (tr === null) throw new Error("no row");
+    const cell = within(tr).getAllByRole("cell")[6];
+    expect(cell?.querySelector(".lr-badge--warning")?.textContent).toBe("Unknown");
+    expect(cell?.textContent).not.toMatch(/fail/i);
+  });
 });
