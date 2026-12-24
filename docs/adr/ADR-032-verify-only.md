@@ -471,7 +471,7 @@ within seconds of `done`, and `GET` then carries the JWS. Lite does not wait for
 - **The same answer gains `api_keys: { limit, live }`** (coordinator, levyrail-ops #4 8006248922
   point 3, additive under the v1 freeze): `limit` is `LEVYRAIL_FREE_MAX_KEYS` (default 10) and
   `live` the org's keys that count toward it, unrevoked and not expired (ADR-005 §2.9 and the trial
-  rule 5), live OAuth grants included (ADR-011a §2.6): the same count the `409` check uses, so the
+  rule 5): the same count the `409` check uses (OAuth grants, ADR-011a §2.7, once they exist, counted by both), so the
   dashboard never shows a key left that the create refuses. Counts, not money. It is the person's
   view: present for a session or a person's key, and never served to an agent key, so an agent
   credential does not learn the org's key inventory (least disclosure). It lets the dashboard say how many
