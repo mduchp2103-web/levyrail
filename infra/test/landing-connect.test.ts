@@ -80,6 +80,6 @@ describe("home page: verify only (#connect)", () => {
     );
     const row = /n8n At launch A Levyrail Verify step[^.]*\.[^.]*\./.exec(page)?.[0] ?? "";
     expect(row).toMatch(/Planned for launch and not released yet/);
-    expect(page).toMatch(/planned for launch and says so in its card/);
+    expect(page).toMatch(/only Live has run in production with a real account/);
   });
 });
