@@ -54,7 +54,8 @@ ALTER TABLE "receipt_anchor_jobs" ADD CONSTRAINT "receipt_anchor_jobs_key" CHECK
 -- Hand-written from here. ADR-035 §3.2, §3.3, §4 (PR 2 of §10, first part): the timestamp of a
 -- batch's root. Its attempts, its state events, the anchor_timestamp job kind, and the worker's two
 -- owner functions. The ops function that starts a new series (record_anchor_timestamp_manual) and
--- the enqueue by record_anchor_batch come in the second part; the receipt function that reads
+-- enqueue_anchor_timestamp(job, claim, batch), which the worker calls with record_anchor_batch in
+-- one transaction, come in the second part; the receipt function that reads
 -- these rows for anchors[] (§3.4) comes once the contract (PR 1) is on main.
 --
 -- Shape (where §4 leaves it to C1):
@@ -97,11 +98,9 @@ ALTER TABLE "receipt_anchor_jobs" ADD CONSTRAINT "receipt_anchor_jobs_key" CHECK
 --   the new kind below.
 --
 -- C1 choices (the ADR is silent or the conservative reading was taken):
--- * Neither table has a grant or a policy yet. §4 names a `USING (true)` read for levyrail_worker,
---   but rls-smoke (infra/checks, C2) accepts a `true` policy only `TO levyrail_app`, and
---   levyrail_app must not read this table (§9). The worker needs no read in this part: the
---   attempt number comes back from record (and in LRA09's DETAIL for an open one). The grant and
---   the policy follow once rls-smoke reviews a worker read.
+-- * Neither table has a grant or a policy (ADR-035 §4 as amended, #2051): the worker reads through
+--   owner functions, as for receipt_anchor_attempts. In this part the attempt number comes back
+--   from record (and in LRA09's DETAIL for an open one); anchor_timestamp_input follows in part 2.
 -- * A nonce is unique per batch (receipt_anchor_timestamps_nonce_key): "fresh per attempt" (§3.2).
 -- * Every attempt of a series counts toward its 5 once recorded, settled or not (§3.2: "at most 5
 --   attempts per batch"): each is a request that may have been answered and paid.
