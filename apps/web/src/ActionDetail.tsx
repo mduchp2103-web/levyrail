@@ -263,6 +263,8 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   // The flag comes from the receipt of the same load (ADR-014 §2.6).
   const sandbox = isSandboxFlag(receipt.sandbox);
   // Only a delegated action can be left UNKNOWN for a person to settle here (ADR-007 §2.4).
+  // Read as unknown: an older answer may carry no mode at all (W6-6's hint then names no one).
+  const approveMode: unknown = more.execution_mode;
   const settleable =
     api.resolveAction !== undefined &&
     consistent &&
@@ -389,6 +391,18 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       {reviewable && !targetKnown(target) && (
         <p role="alert">
           The target of this action cannot be shown by this page, so no decision is offered.
+        </p>
+      )}
+      {reviewable && targetKnown(target) && (
+        // What the two buttons do, right above them (walk 6, W6-6; C12 8025648459). Who runs the
+        // action after Approve depends on its mode; an unknown mode names no one.
+        <p className="lr-stat-hint approve-what">
+          {approveMode === "managed"
+            ? "Approve lets Levyrail run this version."
+            : approveMode === "delegated"
+              ? "Approve lets your agent run this version."
+              : "Approve lets this version run."}{" "}
+          Reject stops it: it will not run.
         </p>
       )}
       {reviewable && targetKnown(target) && (

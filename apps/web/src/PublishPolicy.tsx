@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { refocus } from "./focus.js";
 import "./policy-preview.css";
@@ -64,6 +64,7 @@ export function PublishPolicy({
   const reviewButton = useRef<HTMLButtonElement>(null);
   const before = useRef<Phase["kind"]>("edit");
   const sending = useRef(false);
+  const hintId = useId();
   // A draft that is not JSON stays in the edit step, so no step change moves the focus: the notice
   // takes it once it is drawn (C5 walk 9, W9-9: it was left on the button, below the screen).
   const [badJson, setBadJson] = useState(0);
@@ -189,8 +190,9 @@ export function PublishPolicy({
       <h2>Publish a new version</h2>
       {/* Label above, the field across the width, as the draft of Preview (C5 walk 9, W9-6). */}
       <label className="policy-preview-draft">
-        Policy document (JSON, the `document` of api-spec §4.5)
+        Policy document (JSON)
         <textarea
+          aria-describedby={hintId}
           value={text}
           rows={12}
           disabled={phase.kind !== "edit"}
@@ -199,6 +201,12 @@ export function PublishPolicy({
           }}
         />
       </label>
+      {/* C5 walk 9, W9-3; words: C9 8031723750. */}
+      <p id={hintId}>
+        Start from the current policy: open Preview and choose{" "}
+        <strong>Use the current policy</strong>. A document needs <code>schema</code>,{" "}
+        <code>default</code> and <code>rules</code>.
+      </p>
       {notice !== null && (
         <p role="alert" ref={noticeRef} tabIndex={-1}>
           {notice}
@@ -226,10 +234,10 @@ export function PublishPolicy({
       ) : (
         <>
           <p ref={summary} tabIndex={-1}>
-            {phase.rules} {phase.rules === 1 ? "rule" : "rules"}, {phase.allows} of them ALLOW: no
-            approval is needed for an action an ALLOW rule matches, unless a DENY or
-            REQUIRE_APPROVAL rule also matches. A version is published once and never edited; a
-            resend would make another version.
+            {phase.rules} {phase.rules === 1 ? "rule" : "rules"}, {phase.allows} of them allow
+            without asking (ALLOW): no approval is needed for an action an ALLOW rule matches,
+            unless a DENY or REQUIRE_APPROVAL rule also matches. A version is published once and
+            never edited; a resend would make another version.
           </p>
           <button
             type="button"
