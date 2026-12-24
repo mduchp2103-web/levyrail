@@ -43,7 +43,6 @@ import {
   beginDispatch,
   beginDispatchWithRead,
   claimJobs,
-  claimVerificationSignJobs,
   cmsSites,
   recordDispatchOutcome,
   recordReconcile,
@@ -55,7 +54,6 @@ import { and, eq, sql } from "drizzle-orm";
 import { type CmsFor, cmsOfJob } from "./credentials.js";
 import { runObserve } from "./observe.js";
 import { type SigningDeps, runReceiptSign } from "./receipt-sign-job.js";
-import { runVerificationSign } from "./verification-sign-job.js";
 import { type VatDeps, runVatInfo } from "./vat.js";
 import { type VerifyDeps, runVerify } from "./verify/run.js";
 
@@ -460,38 +458,4 @@ export async function tick(deps: WorkerDeps, leaseSeconds: number, batch: number
       result: enoughLeaseLeft(deps, claimedAt, leaseSeconds) ? await runJob(deps, job) : "deferred",
     });
   return out;
-}
-
-/** The longest lease `claim_verification_sign_job` grants (0159). */
-const VERIFICATION_SIGN_MAX_LEASE_S = 600;
-
-/**
- * One pass of verification signing (ADR-032 §3.6), in the loop's cadence, right after its batch:
- * claims due `verification_sign_jobs` only while the signing gate is on (as `kindsFor` does for
- * `receipt_sign`), and signs each. A job that throws is reported and left to its lease; the rest
- * still run. Returns how many jobs were claimed.
- */
-export async function runVerificationSignPass(
-  deps: WorkerDeps,
-  leaseSeconds: number,
-  batch: number,
-  onError: (e: unknown) => void,
-  stopped: () => boolean = () => false,
-): Promise<number> {
-  const signing = deps.signing;
-  if (signing?.gate.on !== true) return 0;
-  const claimed = await claimVerificationSignJobs(
-    deps.db,
-    Math.min(Math.max(1, batch), 100),
-    Math.min(Math.max(1, leaseSeconds), VERIFICATION_SIGN_MAX_LEASE_S),
-  );
-  for (const job of claimed) {
-    if (stopped()) break;
-    try {
-      await runVerificationSign(deps.db, signing, job, deps.now);
-    } catch (e) {
-      onError(e);
-    }
-  }
-  return claimed.length;
 }

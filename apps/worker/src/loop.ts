@@ -14,14 +14,8 @@ import type { WeeklyQueueReport } from "./weekly-report.js";
 import type { KillSwitchEventsReport } from "./kill-switch-events.js";
 import type { WebhookSendReport } from "./webhook-send.js";
 import { errorFrames, errorLabel } from "./error-label.js";
-import {
-  type WorkerDeps,
-  assertJobBudget,
-  enoughLeaseLeft,
-  kindsFor,
-  runJob,
-  runVerificationSignPass,
-} from "./run.js";
+import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
+import { runVerificationSignPass } from "./verification-sign-job.js";
 
 /** The longest the loop waits for one heartbeat write before going on to its jobs. */
 export const HEARTBEAT_WAIT_MS = 2_000;

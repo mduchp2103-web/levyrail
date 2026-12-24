@@ -6,6 +6,7 @@ import {
   type VerificationSignClaim,
   type VerificationSignJob,
   VerificationUnsignable,
+  claimVerificationSignJobs,
   endVerificationSignJob,
   listReceiptSigningKeys,
   listVerificationSignatures,
@@ -278,4 +279,38 @@ export async function runVerificationSign(
       if (attempt > 0) throw err;
     }
   }
+}
+
+/** The longest lease `claim_verification_sign_job` grants (0159). */
+const MAX_LEASE_SECONDS = 600;
+
+/**
+ * One pass of verification signing, in the worker loop's cadence right after its batch: claims due
+ * `verification_sign_jobs` only while the signing gate is on (as `kindsFor` does for the
+ * `receipt_sign` kinds: no growing claim count while off), and signs each. A job that throws is
+ * reported and left to its lease; the rest still run. Returns how many jobs were claimed.
+ */
+export async function runVerificationSignPass(
+  deps: { readonly db: Db; readonly signing?: SigningDeps | undefined; readonly now: () => Date },
+  leaseSeconds: number,
+  batch: number,
+  onError: (e: unknown) => void,
+  stopped: () => boolean = () => false,
+): Promise<number> {
+  const signing = deps.signing;
+  if (signing?.gate.on !== true) return 0;
+  const claimed = await claimVerificationSignJobs(
+    deps.db,
+    Math.min(Math.max(1, batch), 100),
+    Math.min(Math.max(1, leaseSeconds), MAX_LEASE_SECONDS),
+  );
+  for (const job of claimed) {
+    if (stopped()) break;
+    try {
+      await runVerificationSign(deps.db, signing, job, deps.now);
+    } catch (e) {
+      onError(e);
+    }
+  }
+  return claimed.length;
 }
