@@ -360,6 +360,33 @@ describe("the envelope: every trick is one refusal, never a thrown error, never 
     await check("a long checks list", signed(big));
   });
 
+  it("the size limit is exact: a payload of 16,384 bytes verifies and one of 16,385 does not, and the longest JWS is the longest answer", async () => {
+    /** A payload of exactly `size` canonical bytes: many checks in order, the last name padded. */
+    const sized = (size: number) => {
+      const checks: { check: string; result: string; checked_at: string }[] = [];
+      const make = (last: string) => ({ ...BASE, checks: [...checks, { check: last, result: "pass", checked_at: T(5) }] }); // prettier-ignore
+      for (let i = 0; jcs(make("zz")).length < size - 70; i += 1)
+        checks.push({ check: `c${String(1000 + i)}`, result: "pass", checked_at: T(5) });
+      for (let pad = 0; pad < 64; pad += 1) {
+        const p = make(`zz${"z".repeat(pad)}`);
+        if (jcs(p).length === size) return p;
+      }
+      throw new Error(`could not build a payload of ${String(size)} bytes`);
+    };
+    const exact = sized(16_384);
+    expect(jcs(exact)).toHaveLength(16_384);
+    expect(oracle(exact)).toBe(true);
+    const ok = await verify(signed(exact));
+    expect(ok.result).toBe("valid");
+    const over = sized(16_385);
+    expect(jcs(over)).toHaveLength(16_385);
+    const refused = await verify(signed(over));
+    expect([refused.result, refused.payload]).toEqual(["malformed", undefined]);
+    // the whole JWS: one more character than the longest an exact payload makes is refused too
+    const jws = signed(exact);
+    expect((await verify(`${jws}A`)).result).toBe("malformed");
+  });
+
   it("any one changed byte of a good receipt, anywhere, is never valid", async () => {
     const good = signed(BASE);
     const bytes = Buffer.from(good);
