@@ -130,9 +130,9 @@ describe("the switch of one key (api-spec §4.6)", () => {
     render(<UsageAndSwitch api={setup(ORG_A).api} />);
     await keySelect();
     const button = screen.getByRole("button", { name: KEY_ON });
-    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
     giveReason("   ");
-    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
     giveReason("leak");
     expect((button as HTMLButtonElement).disabled).toBe(false);
   });
