@@ -92,7 +92,7 @@ function counted(a: AnomalyAlert): string {
   }
   // The count of a failure burst is failed actions; what `observed` counts for another rule is
   // not said by the contract, so it stays a bare number.
-  const unit = a.rule === "failure_burst" ? " failures" : "";
+  const unit = a.rule === "failure_burst" ? " failed actions" : "";
   return `Observed ${shown(a.observed)}${unit} ${at}, threshold ${shown(a.threshold)}, ${window}.`;
 }
 
@@ -110,7 +110,7 @@ function outcome(a: AnomalyAlert, keys: Loaded<readonly ApiKey[]>): string {
     return `Levyrail turned a kill switch on for ${scope}. Only a person turns it off, with the switch control above.`;
   }
   if (a.rule === "overage")
-    return "The budget is blocked by the ledger because an operation cost more than its hold. No switch was turned on.";
+    return "When this alert was recorded, the budget was blocked by the ledger because an operation cost more than its hold. See Budget for the budget now. No switch was turned on.";
   return "This alert did not turn a switch on. See the switch status above.";
 }
 
