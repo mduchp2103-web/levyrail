@@ -865,6 +865,10 @@ class UsageResponseVerifications(TypedDict):
     remaining: int
     resets_at: str
 
+class UsageResponseApiKeys(TypedDict):
+    limit: int
+    live: int
+
 class _UsageResponseRequired(TypedDict):
     plan: str
     day: str
@@ -872,6 +876,7 @@ class _UsageResponseRequired(TypedDict):
 
 class _UsageResponseOptional(TypedDict, total=False):
     verifications: UsageResponseVerifications
+    api_keys: UsageResponseApiKeys
 
 class UsageResponse(_UsageResponseRequired, _UsageResponseOptional):
     pass
