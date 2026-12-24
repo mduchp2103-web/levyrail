@@ -36,7 +36,8 @@ ALTER TABLE "verification_signatures" ADD CONSTRAINT "verification_signatures_ki
 CREATE UNIQUE INDEX "verification_sign_jobs_one_open" ON "verification_sign_jobs" USING btree ("verification_id") WHERE "verification_sign_jobs"."status" IN ('queued', 'claimed');--> statement-breakpoint
 CREATE INDEX "verification_sign_jobs_due_idx" ON "verification_sign_jobs" USING btree ("status","run_after");--> statement-breakpoint
 CREATE INDEX "verification_signatures_org_idx" ON "verification_signatures" USING btree ("org_id");--> statement-breakpoint
-CREATE INDEX "verification_signatures_kid_idx" ON "verification_signatures" USING btree ("kid");-- Hand-written from here. ADR-032 §3.6, §3.9 (plan §7 step 6, part 1): where a verification's
+CREATE INDEX "verification_signatures_kid_idx" ON "verification_signatures" USING btree ("kid");--> statement-breakpoint
+-- Hand-written from here. ADR-032 §3.6, §3.9 (plan §7 step 6, part 1): where a verification's
 -- signature is kept, and the queue that has it signed.
 -- * verification_signatures: a tenant table. The app reads its org's rows; no runtime role writes:
 --   the owner writer (next migration) inserts, on the statement clock. Append-only, with no delete
