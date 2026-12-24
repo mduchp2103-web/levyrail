@@ -7,7 +7,6 @@
 > live Levyrail account, the Connector node was not run, and the importable workflow below was not
 > imported. n8n's verification scanner (`@n8n/scan-community-package`) does not pass yet: the package
 > manifest needs a public contact address, and the bundled SDK uses timers the scanner restricts.
-> Publishing needs the maintainer's separate go.
 
 Two nodes for the public v1 API of Levyrail ([`docs/api-spec-v1.md`](https://github.com/mduchp2103-web/levyrail/blob/main/docs/api-spec-v1.md),
 [`apps/api/openapi.json`](https://github.com/mduchp2103-web/levyrail/blob/main/apps/api/openapi.json);

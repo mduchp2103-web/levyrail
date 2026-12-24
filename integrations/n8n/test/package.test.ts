@@ -70,6 +70,14 @@ describe("the package.json of a published community node", () => {
   });
 });
 
+describe("the README status block (it becomes the npm page: the publish PR must rewrite it)", () => {
+  it("says the package is not published yet, so a publish PR cannot leave it stale by accident", async () => {
+    const readme = await text(here("README.md"));
+    expect(readme).toContain("Status: not published yet.");
+    expect(readme).not.toContain("separate go");
+  });
+});
+
 describe("the licence of the package (maintainer approval of 24/12: MIT for this folder only)", () => {
   it("LICENSE is the MIT licence, and LICENSE-APACHE-2.0 is the SDK's licence, byte for byte", async () => {
     const mit = await text(here("LICENSE"));
