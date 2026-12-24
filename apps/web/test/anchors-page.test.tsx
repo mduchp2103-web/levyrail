@@ -37,7 +37,10 @@ function open(body: unknown, copied: string[] = []) {
   const calls: { url: string; headers: unknown }[] = [];
   const client = createApiClient(
     (url, init) => {
-      calls.push({ url: url.toString(), headers: init?.headers });
+      calls.push({
+        url: url instanceof Request ? url.url : url.toString(),
+        headers: init?.headers,
+      });
       return Promise.resolve(
         new Response(JSON.stringify(body), {
           status: 200,
@@ -106,7 +109,8 @@ describe("/anchors, the public roots", () => {
   });
 
   it("no timestamp key: 'No timestamp for this day'", async () => {
-    const { timestamp: _, ...noStamp } = day();
+    const noStamp: Record<string, unknown> = day();
+    delete noStamp["timestamp"];
     open({ periods: [noStamp] });
     expect((await table()).textContent).toContain("No timestamp for this day");
   });
