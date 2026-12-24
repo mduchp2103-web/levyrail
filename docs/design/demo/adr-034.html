@@ -1,7 +1,8 @@
 <!doctype html>
 <!-- ADR-034 step 7 mockups (C12): the confirmation card on the receipt page, the client's link page
      and summary.pdf. Static, built from the real tokens and ui.css. Open with ?view=card,
-     ?view=link or ?view=pdf. Words are placeholders until C9 gives them. -->
+     ?view=link or ?view=pdf. Words: C9 (levyrail-ops #4, 8048539806). The PDF view uses print
+     colours, not the screen tokens. -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -182,6 +183,25 @@
         font-size: var(--lr-text-xs);
         max-width: 60ch;
       }
+      .cf-link {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--lr-space-2);
+        min-height: var(--lr-tap-target);
+        color: var(--lr-color-text);
+        font-weight: var(--lr-weight-semibold);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .cf-err {
+        margin: var(--lr-space-2) 0 0;
+        color: var(--lr-color-danger);
+        max-width: 70ch;
+      }
+      /* The button and its line, then the done card, share one reserved slot. */
+      .lk-slot {
+        min-height: 8.5rem;
+      }
       .lk-done {
         display: flex;
         gap: var(--lr-space-3);
@@ -190,6 +210,11 @@
       @media (min-width: 641px) {
         .lk-go .lr-btn {
           width: auto;
+        }
+      }
+      @media (max-width: 640px) {
+        .lk-checks td:last-child time {
+          display: block;
         }
       }
 
@@ -290,12 +315,6 @@
         <path d="m7 10 5 5 5-5" />
       </symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
-      <symbol id="i-settings" viewBox="0 0 24 24">
-        <path
-          d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
-        />
-        <circle cx="12" cy="12" r="3" />
-      </symbol>
     </svg>
 
     <!-- 1. The receipt page: a Confirmations card after Verification. -->
@@ -308,7 +327,10 @@
         </div>
       </section>
 
-      <p class="label">B. Confirmable, nothing yet (agency person, client address checked)</p>
+      <p class="label">
+        B. Confirmable, nothing yet (an approver with an account-org row; client address checked;
+        shown after a 429)
+      </p>
       <section class="lr-card" aria-labelledby="c1">
         <div class="lr-card-head">
           <div>
@@ -341,6 +363,9 @@
                 >
                 <p class="cf-meta">
                   The link goes to the address the agency registered for the client.
+                </p>
+                <p class="cf-err" role="alert">
+                  Too many links this hour. Try again after 23:45 UTC.
                 </p>
               </div>
               <div class="cf-act">
@@ -438,7 +463,9 @@
           </ul>
         </div>
         <div class="lr-card-foot">
-          <a href="#">Download the evidence pack</a>
+          <a class="cf-link" href="#"
+            ><svg class="ico"><use href="#i-download" /></svg>Download the evidence pack</a
+          >
         </div>
       </section>
 
@@ -456,7 +483,8 @@
                   ><span class="lr-badge-dot"></span>No address</span
                 >
                 <p class="cf-meta">
-                  Add and check the client's address in <a href="#">client settings</a>.
+                  Add and check the client's address in
+                  <a class="cf-link" href="#">client settings</a>.
                 </p>
               </div>
               <div class="cf-act"></div>
@@ -484,7 +512,7 @@
             <dl>
               <dt>Type</dt>
               <dd>WordPress post published</dd>
-              <dt>Result</dt>
+              <dt>Verdict</dt>
               <dd>
                 <span class="lr-badge lr-badge--success"
                   ><span class="lr-badge-dot"></span>Verified</span
@@ -508,33 +536,37 @@
                 <tr>
                   <td>Page is public over HTTPS</td>
                   <td>Passed</td>
-                  <td><time>24 Dec, 21:40 UTC</time></td>
+                  <td><time>24 Dec 2026, 21:40 UTC</time></td>
                 </tr>
                 <tr>
                   <td>Title matches the approved draft</td>
                   <td>Passed</td>
-                  <td><time>24 Dec, 21:40 UTC</time></td>
+                  <td><time>24 Dec 2026, 21:40 UTC</time></td>
                 </tr>
                 <tr>
                   <td>Body matches the approved draft</td>
                   <td>Passed</td>
-                  <td><time>24 Dec, 21:40 UTC</time></td>
+                  <td><time>24 Dec 2026, 21:40 UTC</time></td>
                 </tr>
               </tbody>
             </table>
           </div>
         </section>
-        <div class="lk-go">
-          <button class="lr-btn lr-btn--primary" type="button">
-            <svg class="ico"><use href="#i-check" /></svg>Confirm as the client
-          </button>
+        <div class="lk-slot">
+          <div class="lk-go">
+            <button class="lr-btn lr-btn--primary" type="button">
+              <svg class="ico"><use href="#i-check" /></svg>Confirm as the client
+            </button>
+          </div>
+          <p class="lk-fine">
+            Confirming records that you have seen this receipt. It is not your signature, and it
+            checks nothing new.
+          </p>
         </div>
-        <p class="lk-fine">
-          Confirming records that you have seen this receipt. It is not your signature, and it
-          checks nothing new.
-        </p>
 
-        <p class="label">After the click (same slot, the button is replaced)</p>
+        <p class="label">
+          After the click: this card replaces the button and its line, in the same reserved slot
+        </p>
         <div class="lr-card">
           <div class="lr-card-body lk-done">
             <span class="lr-badge lr-badge--success"
@@ -543,6 +575,18 @@
             <p style="margin: 0">
               Confirmed. The agency sees it on the receipt. You can close this page.
             </p>
+          </div>
+        </div>
+
+        <p class="label">
+          Could not reach Levyrail, or 429 (not the unusable-link message: the link may still work)
+        </p>
+        <div class="lr-card">
+          <div class="lr-card-body">
+            <p style="margin: 0 0 var(--lr-space-3)">
+              Levyrail could not be reached. Your link still works; try again in a moment.
+            </p>
+            <button class="lr-btn lr-btn--secondary" type="button">Try again</button>
           </div>
         </div>
 
@@ -591,7 +635,7 @@
             <td class="num">0.042118 USD</td>
           </tr>
         </table>
-        <h2>Confirmations (latest state of each)</h2>
+        <h2>Confirmations</h2>
         <table>
           <tr>
             <th>Agency</th>
@@ -616,24 +660,22 @@
             </td>
           </tr>
           <tr>
-            <th>confirmations/agency.jws</th>
+            <th>confirmations/5b1e…c2.jws</th>
             <td class="mono">
               sha256 1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809
             </td>
           </tr>
           <tr>
-            <th>confirmations/client.jws</th>
+            <th>confirmations/9d40…7a.jws</th>
             <td class="mono">
               sha256 0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0
             </td>
           </tr>
-          <tr>
-            <th>manifest.jws</th>
-            <td class="mono">
-              sha256 77aa88bb99cc00dd11ee22ff33aa44bb55cc66dd77ee88ff99aa00bb11cc22dd
-            </td>
-          </tr>
         </table>
+        <p class="pdf-foot">
+          The files a reader checks. manifest.json, manifest.jws and this summary are not listed
+          here: the manifest lists this summary, so it cannot list itself or be listed in it.
+        </p>
         <p class="pdf-foot">Page 1 of 1 · Generated 25 Dec 2026, 08:12 UTC</p>
       </div>
     </div>
