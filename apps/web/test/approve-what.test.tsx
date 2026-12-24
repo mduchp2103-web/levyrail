@@ -29,7 +29,7 @@ describe.each([
   }
 
   it.each([
-    ["managed", "Approve lets Levyrail run this version now. Reject stops it: it will not run."],
+    ["managed", "Approve lets Levyrail run this version. Reject stops it: it will not run."],
     ["delegated", "Approve lets your agent run this version. Reject stops it: it will not run."],
     [undefined, "Approve lets this version run. Reject stops it: it will not run."],
   ])("mode %s", async (mode, line) => {

@@ -388,7 +388,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         // action after Approve depends on its mode; an unknown mode names no one.
         <p className="lr-stat-hint approve-what">
           {approveMode === "managed"
-            ? "Approve lets Levyrail run this version now."
+            ? "Approve lets Levyrail run this version."
             : approveMode === "delegated"
               ? "Approve lets your agent run this version."
               : "Approve lets this version run."}{" "}
