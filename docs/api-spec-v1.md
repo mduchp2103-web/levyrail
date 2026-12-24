@@ -3247,8 +3247,9 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   Anything else is `409 not_confirmable`.
 - **As the agency** (`POST …/confirmations`, `{ "as": "agency" }`): a session whose person has a row
   in the account org and a row of `approver` or above in the receipt's client org, both read at
-  each call. `{ "withdraws": <id> }` withdraws the caller's side's own confirmation; it is a new row,
-  never an edit. Below either is `403 insufficient_role`.
+  each call. `{ "withdraws": <id> }` withdraws an agency confirmation; it is a new row,
+  never an edit. A role below `approver` is `403 insufficient_role`; a person with no row in the
+  account org gets a `403` whose code is set with the routes.
 - **As the client:** an agency person asks with `POST …/confirmation-requests` and an empty body.
   The client is the receipt's own org and is never named in a request. Levyrail e-mails the client
   org's checked address a single-use link, valid 7 days, with a 128-bit token in the URL fragment.
@@ -3270,9 +3271,11 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
 - **The words** are "Confirmed by the agency" and "Confirmed through a link sent to the address the
   agency registered for the client", and no more (rule 10). A JWS once handed out cannot be
   recalled: a reader learns of a withdrawal only from the page or a newer pack.
-- **Not here yet:** how a receipt lists its confirmations and their latest state, and how a client
-  withdraws through a new link. Both come with the ADR-034 signing amendment. `not_confirmable` and
-  `code_invalid` are added to the problem codes with the routes.
+- **Not here yet,** and coming with the ADR-034 signing amendment: how a receipt lists its
+  confirmations and their latest state; how a client withdraws through a new link; the token's
+  encoding and what is hashed; and the status and code for nothing to withdraw, no checked address,
+  a request already open, and a wrong, expired or exhausted code. `not_confirmable` is added to the
+  problem codes with the routes.
 
 ### 6.7 Problem codes of ADR-005
 

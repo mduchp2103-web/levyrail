@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { EmailIn } from "./auth.js";
+import { ActionTypeName } from "./delegated.js";
 import { OutRfc3339, Uuid, freeText } from "./common.js";
 import { ReceiptIssuer } from "./signed-receipt.js";
 
@@ -25,7 +26,7 @@ export type ConfirmationAs = z.infer<typeof ConfirmationAs>;
 export const ConfirmationChannel = z.enum(["session", "email_link"]);
 
 export const CONFIRMATION_JWS_TYP = "levyrail-confirmation+jws";
-/** The longest confirmation JWS: a 16 KiB payload with this header and the signature (ADR-018 §6). */
+/** The longest confirmation JWS: a 16 KiB payload with this header and the signature (ADR-018 §2, ADR-018a §2.4). */
 export const MAX_CONFIRMATION_JWS = 22036;
 
 /**
@@ -91,10 +92,14 @@ export const ConfirmationV1 = z
     confirmed_at: OutRfc3339,
     signature_status: ConfirmationSignatureStatus,
   })
-  .strict();
+  .strict()
+  .refine((c) => (c.as === "agency") === (c.channel === "session"), {
+    path: ["channel"],
+    message: "agency is session, client is email_link",
+  });
 export type ConfirmationV1 = z.infer<typeof ConfirmationV1>;
 
-/** `POST …/confirmations`: confirm as the agency, or withdraw one's own agency confirmation. */
+/** `POST …/confirmations`: confirm as the agency, or withdraw an agency confirmation. */
 export const CreateConfirmationRequest = z.union([
   z.object({ as: z.literal("agency") }).strict(),
   z.object({ withdraws: Uuid }).strict(),
@@ -148,7 +153,7 @@ export const ConfirmationConfirmRequest = z.object({ token: ConfirmationToken })
  */
 export const ConfirmationViewV1 = z
   .object({
-    type: z.string().regex(/^[a-z][a-z0-9_.]{0,63}$/),
+    type: ActionTypeName,
     /** Only a `VERIFIED`, signed receipt can be confirmed (ADR-034 §3.2). */
     verdict: z.literal("VERIFIED"),
     checks: z
@@ -161,6 +166,7 @@ export const ConfirmationViewV1 = z
           })
           .strict(),
       )
+      .min(1)
       .max(64),
     signature_status: z.enum(["signed", "unsigned"]),
     agency_display_name: freeText(200),

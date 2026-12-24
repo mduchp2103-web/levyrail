@@ -11,6 +11,9 @@ import {
   MAX_CONFIRMATION_JWS,
   PutConfirmationEmailRequest,
   CheckConfirmationEmailRequest,
+  ConfirmationLinkRequestV1,
+  ConfirmationConfirmedV1,
+  ConfirmationViewRequest,
 } from "../src/api/confirmations.js";
 
 const ID = "0a1b2c3d-0000-4000-8000-000000000001";
@@ -127,5 +130,95 @@ describe("the link routes (ADR-034 §3.2)", () => {
     expect(ConfirmationViewV1.safeParse({ ...view, cost: "1" }).success).toBe(false);
     expect(ConfirmationViewV1.safeParse({ ...view, email: "a@b.example" }).success).toBe(false);
     expect(ConfirmationViewV1.safeParse({ ...view, receipt_id: ID }).success).toBe(false);
+  });
+});
+
+describe("each rule refuses on its own (review at 22e69dff)", () => {
+  it("the signed payload's forms", () => {
+    for (const over of [
+      { confirmed_at: "2026-12-24T23:00:00.000+01:00" },
+      { confirmed_at: "2026-12-24T23:00:00.000000Z" },
+      { receipt_payload_sha256: "b".repeat(63) },
+      { receipt_payload_sha256: "B".repeat(64) },
+      { schema: "levyrail.confirmation.v2" },
+      { iss: "https://api.levyrail.com/x" },
+      { receipt_version: 1.5 },
+      { receipt_version: Number.MAX_SAFE_INTEGER + 1 },
+      { receipt_id: ID2.toUpperCase() },
+      { withdraws: "x" },
+      { receipt_kind: "report" },
+      { as: "owner" },
+    ])
+      expect(pay(over), JSON.stringify(over)).toBe(false);
+  });
+
+  it("every request is strict, with its exact token and code", () => {
+    const token = "A".repeat(22);
+    expect(ConfirmationViewRequest.safeParse({ token }).success).toBe(true);
+    expect(ConfirmationViewRequest.safeParse({ token: "A".repeat(23) }).success).toBe(false);
+    expect(ConfirmationViewRequest.safeParse({ token: "A".repeat(21) + "=" }).success).toBe(false);
+    expect(ConfirmationViewRequest.safeParse({ token, x: 1 }).success).toBe(false);
+    expect(PutConfirmationEmailRequest.safeParse({ email: "a@b.example", x: 1 }).success).toBe(
+      false,
+    );
+    for (const code of ["1234567", "12345a"])
+      expect(CheckConfirmationEmailRequest.safeParse({ code }).success, code).toBe(false);
+    expect(CheckConfirmationEmailRequest.safeParse({ code: "123456", x: 1 }).success).toBe(false);
+    expect(CreateConfirmationRequest.safeParse({ withdraws: "x" }).success).toBe(false);
+  });
+
+  it("every answer's closed values and keys", () => {
+    const row = {
+      id: ID,
+      receipt_kind: "verification",
+      receipt_id: ID2,
+      receipt_version: 1,
+      as: "client",
+      channel: "email_link",
+      withdraws: null,
+      confirmed_at: "2026-12-24T23:00:00.000Z",
+      signature_status: "signed",
+    };
+    expect(ConfirmationV1.safeParse(row).success).toBe(true);
+    expect(ConfirmationV1.safeParse({ ...row, signature_status: "x" }).success).toBe(false);
+    expect(ConfirmationV1.safeParse({ ...row, channel: "session" }).success).toBe(false);
+    const noWithdraws: Record<string, unknown> = { ...row };
+    delete noWithdraws.withdraws;
+    expect(ConfirmationV1.safeParse(noWithdraws).success).toBe(false);
+
+    const req = {
+      id: ID,
+      receipt_kind: "action",
+      receipt_id: ID2,
+      status: "open",
+      created_at: "2026-12-24T23:00:00.000Z",
+      expires_at: "2026-12-31T23:00:00.000Z",
+    };
+    expect(ConfirmationLinkRequestV1.safeParse(req).success).toBe(true);
+    expect(ConfirmationLinkRequestV1.safeParse({ ...req, status: "x" }).success).toBe(false);
+    expect(ConfirmationLinkRequestV1.safeParse({ ...req, email: "a@b.example" }).success).toBe(
+      false,
+    );
+
+    const done = { as: "client", confirmed_at: "2026-12-24T23:00:00.000Z" };
+    expect(ConfirmationConfirmedV1.safeParse(done).success).toBe(true);
+    expect(ConfirmationConfirmedV1.safeParse({ ...done, receipt_id: ID }).success).toBe(false);
+
+    const view = {
+      type: "shopify.product_update",
+      verdict: "VERIFIED",
+      checks: [{ check: "connector_read", result: "pass", checked_at: "2026-12-24T23:00:00.000Z" }],
+      signature_status: "signed",
+      agency_display_name: "Agency",
+    };
+    const v = (over: Record<string, unknown>) =>
+      ConfirmationViewV1.safeParse({ ...view, ...over }).success;
+    expect(v({})).toBe(true);
+    expect(v({ type: "no_dot" })).toBe(false);
+    expect(v({ type: "a..b" })).toBe(false);
+    expect(v({ signature_status: "x" })).toBe(false);
+    expect(v({ checks: [] })).toBe(false);
+    expect(v({ checks: [{ ...view.checks[0], result: "x" }] })).toBe(false);
+    expect(v({ checks: [{ ...view.checks[0], raw: "x" }] })).toBe(false);
   });
 });

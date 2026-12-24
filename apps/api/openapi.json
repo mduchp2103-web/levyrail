@@ -1907,7 +1907,7 @@
     "/v1/actions/{id}/confirmations": {
       "post": {
         "operationId": "createActionConfirmation",
-        "summary": "Confirm the action receipt as the agency, or withdraw one's own agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
+        "summary": "Confirm the action receipt as the agency, or withdraw an agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
         "x-levyrail-status": "planned",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
@@ -2024,7 +2024,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the client org, or no row in the account org; required_role names it) or account_locked",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the receipt's client org; required_role names it), or a 403 for a person with no row in the account org (its code is set with the routes) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2068,7 +2068,7 @@
             }
           },
           "409": {
-            "description": "not_confirmable (not VERIFIED and signed; or nothing to withdraw), or session_changed (Levyrail-Expected-Session is not the session's tag)",
+            "description": "not_confirmable (the receipt is not VERIFIED and signed), or session_changed (Levyrail-Expected-Session is not the session's tag)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2280,7 +2280,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the client org, or no row in the account org; required_role names it) or account_locked",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the receipt's client org; required_role names it), or a 403 for a person with no row in the account org (its code is set with the routes) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2324,7 +2324,7 @@
             }
           },
           "409": {
-            "description": "not_confirmable (not VERIFIED and signed, no checked address, or a request already open), or session_changed (Levyrail-Expected-Session is not the session's tag)",
+            "description": "not_confirmable (the receipt is not VERIFIED and signed), or session_changed (Levyrail-Expected-Session is not the session's tag)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2419,7 +2419,7 @@
     "/v1/verifications/{id}/confirmations": {
       "post": {
         "operationId": "createVerificationConfirmation",
-        "summary": "Confirm the verification receipt as the agency, or withdraw one's own agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
+        "summary": "Confirm the verification receipt as the agency, or withdraw an agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
         "x-levyrail-status": "planned",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
@@ -2536,7 +2536,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the client org, or no row in the account org; required_role names it) or account_locked",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the receipt's client org; required_role names it), or a 403 for a person with no row in the account org (its code is set with the routes) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2580,7 +2580,7 @@
             }
           },
           "409": {
-            "description": "not_confirmable (not VERIFIED and signed; or nothing to withdraw), or session_changed (Levyrail-Expected-Session is not the session's tag)",
+            "description": "not_confirmable (the receipt is not VERIFIED and signed), or session_changed (Levyrail-Expected-Session is not the session's tag)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2792,7 +2792,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the client org, or no row in the account org; required_role names it) or account_locked",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the receipt's client org; required_role names it), or a 403 for a person with no row in the account org (its code is set with the routes) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2836,7 +2836,7 @@
             }
           },
           "409": {
-            "description": "not_confirmable (not VERIFIED and signed, no checked address, or a request already open), or session_changed (Levyrail-Expected-Session is not the session's tag)",
+            "description": "not_confirmable (the receipt is not VERIFIED and signed), or session_changed (Levyrail-Expected-Session is not the session's tag)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3038,7 +3038,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below admin, or no row in the account org; required_role names it) or account_locked",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below admin; required_role names it), or a 403 for a person with no row in the account org (its code is set with the routes) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3240,29 +3240,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below admin, or no row in the account org; required_role names it) or account_locked",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Levyrail-Session": {
-                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
-                "required": false,
-                "schema": {
-                  "type": "string",
-                  "minLength": 43,
-                  "maxLength": 43,
-                  "pattern": "^[A-Za-z0-9_-]{43}$"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "code_invalid (wrong, expired or out of attempts; a new PUT sends a new code), or session_changed (Levyrail-Expected-Session is not the session's tag)",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below admin; required_role names it), or a 403 for a person with no row in the account org (its code is set with the routes) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3330,7 +3308,7 @@
             }
           },
           "default": {
-            "description": "Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do",
+            "description": "Any other problem, for example 500 internal or 503 service_unavailable, or 409 session_changed (Levyrail-Expected-Session is not the session's tag): always application/problem+json, with the `code` and `retryable` that say what to do",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -27848,13 +27826,14 @@
         "properties": {
           "type": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9_.]{0,63}$"
+            "pattern": "^[a-z][a-z0-9_]{0,31}\\.[a-z][a-z0-9_]{0,63}$"
           },
           "verdict": {
             "type": "string",
             "const": "VERIFIED"
           },
           "checks": {
+            "minItems": 1,
             "maxItems": 64,
             "type": "array",
             "items": {

@@ -731,9 +731,9 @@ const operation = (d: Def): Json => {
 
 const ACTION_ID = pathParam("id");
 const CONFIRM_403 =
-  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the client org, or no row in the account org; required_role names it) or account_locked";
+  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the receipt's client org; required_role names it), or a 403 for a person with no row in the account org (its code is set with the routes) or account_locked";
 const CONFIRM_EMAIL_403 =
-  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below admin, or no row in the account org; required_role names it) or account_locked";
+  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below admin; required_role names it), or a 403 for a person with no row in the account org (its code is set with the routes) or account_locked";
 const CONNECTOR_ACCOUNT_ID = pathParam("id", undefined, "The id of a connector account.");
 const PROVIDER = (which: string) =>
   pathParam("provider", { type: "string", pattern: "^[a-z][a-z0-9_]{0,31}$" }, which);
@@ -923,7 +923,7 @@ const DEFS: readonly Def[] = [
     id: "createActionConfirmation",
     status: "planned",
     summary:
-      "Confirm the action receipt as the agency, or withdraw one's own agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
+      "Confirm the action receipt as the agency, or withdraw an agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
     credential: "session",
     audience: "dashboard",
     params: [pathParam("id", undefined, "The action id.")],
@@ -934,7 +934,7 @@ const DEFS: readonly Def[] = [
     ],
     errors: {
       "404": "not_found (generic body: another org's receipt, or no such id)",
-      "409": "not_confirmable (not VERIFIED and signed; or nothing to withdraw)",
+      "409": "not_confirmable (the receipt is not VERIFIED and signed)",
     },
   },
   {
@@ -952,8 +952,7 @@ const DEFS: readonly Def[] = [
     ok: [["201", "The request; the address is not in the answer", "ConfirmationLinkRequestV1"]],
     errors: {
       "404": "not_found (generic body: another org's receipt, or no such id)",
-      "409":
-        "not_confirmable (not VERIFIED and signed, no checked address, or a request already open)",
+      "409": "not_confirmable (the receipt is not VERIFIED and signed)",
       "429": "rate_limited (20 requests per org per hour)",
     },
   },
@@ -963,7 +962,7 @@ const DEFS: readonly Def[] = [
     id: "createVerificationConfirmation",
     status: "planned",
     summary:
-      "Confirm the verification receipt as the agency, or withdraw one's own agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
+      "Confirm the verification receipt as the agency, or withdraw an agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
     credential: "session",
     audience: "dashboard",
     params: [pathParam("id", undefined, "The verification id.")],
@@ -974,7 +973,7 @@ const DEFS: readonly Def[] = [
     ],
     errors: {
       "404": "not_found (generic body: another org's receipt, or no such id)",
-      "409": "not_confirmable (not VERIFIED and signed; or nothing to withdraw)",
+      "409": "not_confirmable (the receipt is not VERIFIED and signed)",
     },
   },
   {
@@ -992,8 +991,7 @@ const DEFS: readonly Def[] = [
     ok: [["201", "The request; the address is not in the answer", "ConfirmationLinkRequestV1"]],
     errors: {
       "404": "not_found (generic body: another org's receipt, or no such id)",
-      "409":
-        "not_confirmable (not VERIFIED and signed, no checked address, or a request already open)",
+      "409": "not_confirmable (the receipt is not VERIFIED and signed)",
       "429": "rate_limited (20 requests per org per hour)",
     },
   },
@@ -1022,9 +1020,6 @@ const DEFS: readonly Def[] = [
     request: "CheckConfirmationEmailRequest",
     forbiddenCodes: CONFIRM_EMAIL_403,
     ok: [["200", "The address, checked", "ConfirmationEmailV1"]],
-    errors: {
-      "409": "code_invalid (wrong, expired or out of attempts; a new PUT sends a new code)",
-    },
   },
   {
     method: "post",
