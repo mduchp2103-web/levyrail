@@ -68,7 +68,7 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     expect(stop.getAttribute("aria-disabled")).toBe("true");
     giveReason(" key leaked ");
     fireEvent.click(stop);
-    await screen.findByText(/^Workspace switch ON since 2026-12-01T10:00:00/);
+    await screen.findByText(/^Workspace switch ON since 1 Dec 2026, 10:00 UTC/);
     expect(sent).toEqual([{ scope: "org", state: "on", reason: "key leaked" }]);
     expect((await fake.getKillSwitch()).org.state).toBe("on");
     expect(screen.getByRole("button", { name: "Switch off" })).toBeTruthy();

@@ -65,6 +65,7 @@ from levyrail._verify_receipt import (
     SignatureResult,
     SignatureVerdict,
     verify_receipt,
+    verify_verification_receipt,
 )
 from levyrail._webhook import (
     WEBHOOK_SCHEMA,
@@ -138,5 +139,6 @@ __all__ = [
     "verify_receipt",
     "verify_receipt_anchors",
     "verify_receipt_signatures",
+    "verify_verification_receipt",
     "verify_webhook",
 ]
