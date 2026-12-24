@@ -173,6 +173,10 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
     setType(typeDraft.trim());
   };
 
+  // The types of the actions on the page, offered by the filter (fourth first-user walk): only
+  // what this workspace's list returned, never a fixed example it may not have.
+  const types = typeof rows === "string" ? [] : [...new Set(rows.list.map((a) => a.type))].sort();
+
   const columns: readonly Column<ActionStatus>[] = [
     {
       key: "action",
@@ -210,10 +214,16 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             onChange={(e) => {
               setTypeDraft(e.target.value);
             }}
-            placeholder="wordpress.update_post"
+            list="activity-types"
+            placeholder={types[0]}
             spellCheck={false}
             autoComplete="off"
           />
+          <datalist id="activity-types">
+            {types.map((t) => (
+              <option key={t} value={t} />
+            ))}
+          </datalist>
         </label>
         <Button type="submit" variant="secondary">
           Filter
