@@ -86,6 +86,10 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   const deciding = useRef(false);
   // The cancel confirmation is open (docs/lev-005/screen-cancel.md); one request per confirmation.
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  // Reject asks first, as Cancel does (walk 6, W6-1): a final decision is never one tap.
+  const [confirmingReject, setConfirmingReject] = useState(false);
+  const rejectButton = useRef<HTMLButtonElement>(null);
+  const backToReject = useRef(false);
   // What the person has typed to settle an UNKNOWN: kept across a refusal or a lost answer.
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   // Keyboard focus (WCAG 2.4.3): a decision reloads the whole page, so the button that was pressed
@@ -104,6 +108,12 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       cancelButton.current?.focus();
     }
   }, [confirmingCancel]);
+  useLayoutEffect(() => {
+    if (!confirmingReject && backToReject.current) {
+      backToReject.current = false;
+      rejectButton.current?.focus();
+    }
+  }, [confirmingReject]);
 
   const load = useCallback(() => {
     const mine = ++latest.current;
@@ -253,6 +263,8 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   // The flag comes from the receipt of the same load (ADR-014 §2.6).
   const sandbox = isSandboxFlag(receipt.sandbox);
   // Only a delegated action can be left UNKNOWN for a person to settle here (ADR-007 §2.4).
+  // Read as unknown: an older answer may carry no mode at all (W6-6's hint then names no one).
+  const approveMode: unknown = more.execution_mode;
   const settleable =
     api.resolveAction !== undefined &&
     consistent &&
@@ -382,20 +394,63 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         </p>
       )}
       {reviewable && targetKnown(target) && (
+        // What the two buttons do, right above them (walk 6, W6-6; C12 8025648459). Who runs the
+        // action after Approve depends on its mode; an unknown mode names no one.
+        <p className="lr-stat-hint approve-what">
+          {approveMode === "managed"
+            ? "Approve lets Levyrail run this version."
+            : approveMode === "delegated"
+              ? "Approve lets your agent run this version."
+              : "Approve lets this version run."}{" "}
+          Reject stops it: it will not run.
+        </p>
+      )}
+      {reviewable && targetKnown(target) && (
         <p>
           <button
             type="button"
-            disabled={confirmingCancel}
+            disabled={confirmingCancel || confirmingReject}
             onClick={() => void decide("approve", snapshot.hash)}
           >
             Approve this version
           </button>
           <button
             type="button"
-            disabled={confirmingCancel}
-            onClick={() => void decide("reject", snapshot.hash)}
+            ref={rejectButton}
+            disabled={confirmingCancel || confirmingReject}
+            onClick={() => {
+              setConfirmingReject(true);
+            }}
           >
             Reject
+          </button>
+        </p>
+      )}
+      {reviewable && targetKnown(target) && confirmingReject && (
+        // Away from the first button, so the second click of a double click cannot confirm.
+        <p role="alertdialog" aria-label="Confirm reject" aria-describedby="reject-question">
+          <span id="reject-question">
+            Reject this version? The action will not run. This cannot be undone.
+          </span>{" "}
+          <button
+            type="button"
+            data-variant="danger"
+            onClick={() => {
+              setConfirmingReject(false);
+              void decide("reject", snapshot.hash);
+            }}
+          >
+            Confirm: reject
+          </button>{" "}
+          <button
+            type="button"
+            autoFocus // the safe default takes the focus the disabled button had
+            onClick={() => {
+              backToReject.current = true;
+              setConfirmingReject(false);
+            }}
+          >
+            Keep reviewing
           </button>
         </p>
       )}
@@ -406,7 +461,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           onConfirm={(resolution, note) => void resolve(resolution, note)}
         />
       )}
-      {cancellable && !confirmingCancel && (
+      {cancellable && !confirmingCancel && !confirmingReject && (
         <p>
           <button
             type="button"

@@ -88,6 +88,7 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     const { api, sent } = setup();
     render(<ActionDetail api={api} id={ACTION_A1} />);
     fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm: reject" }));
     await screen.findByText("Rejected.");
     expect(sent).toEqual([{ decision: "reject", snapshot_hash: HASH_A }]);
     expect(term("Authorization")).toBe("REJECTED");
