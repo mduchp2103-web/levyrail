@@ -25,7 +25,7 @@ interface Section {
  */
 export function settingsSections(): { account: Section[]; organization: Section[] } {
   const org: (Section | false)[] = [
-    { href: GENERAL_PATH, label: "General", icon: "building-2" },
+    { href: GENERAL_PATH, label: "Usage and kill switch", icon: "building-2" },
     membersOn() && { href: MEMBERS_PATH, label: "Members", icon: "users" },
     { href: NOTIFICATIONS_PATH, label: "Approval channels", icon: "notifications" },
     { href: API_KEYS_PATH, label: "API keys", icon: "keys" },

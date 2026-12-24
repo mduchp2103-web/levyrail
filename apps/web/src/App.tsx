@@ -779,7 +779,7 @@ function route(
       <UsageAndSwitch
         api={api}
         alerts={api}
-        title="General"
+        title="Usage and kill switch"
         lead={(usage) => (
           <OrganizationCard
             session={session}
