@@ -149,3 +149,11 @@
 .lr-sheet--start .lr-sheet-body {
   padding: 0;
 }
+/* On a short window (400% zoom, a phone on its side) the body is no scroll box of its own, so the
+   whole sheet scrolls as one and every field and button can be reached (walk 17). */
+@media (max-height: 480px) {
+  .lr-sheet-body {
+    flex: none;
+    overflow: visible;
+  }
+}
