@@ -10,10 +10,12 @@
   api-spec §1.6 (a replay after `202`) and §6.5 (`verifications` in `GET /v1/usage`), and ADR-017
   §2.2 (the route's minimum role). ADR-005 §2.9 (the scopes of each key kind) is **not** amended:
   no new scope (§3.2, amended 23/12/2026).
-- Amended 24/12/2026 (levyrail-ops #4, C1 8036504883, C3 8036622245; the signing of a verification,
-  coordinator 8036305930): §3.6 `checks` items are exactly `check`, `result` and `checked_at`, and
-  `matched_by` may be `null`; the signer has its own queue; §3.9 signatures are deleted on an org's
-  erasure, as an action's are.
+- Amended 24/12/2026 (levyrail-ops #4, C1 8036504883 and 8037445018, C3 8036622245; the signing
+  of a verification, coordinator 8036305930): §3.6 `checks` items are exactly `check`, `result` and
+  `checked_at`, `matched_by` may be `null` only when nothing was matched, the signer has its own
+  queue, and the verifier's steps are fixed. §3.9 is unchanged: a verification's signatures stay
+  after an erasure (its payload holds only hashes, verdicts and fixed labels), and nothing is
+  signed for an erased org.
 - Owner of what follows:
   - **C3:** the spec, the contract, the OpenAPI, the verdict table, and the SDK, MCP and n8n
     methods;
@@ -439,8 +441,8 @@ never one call that takes both kinds. The shared vectors hold both cross-kind ca
 **The store.** Signatures go in `verification_signatures` (`verification_id`, `kid`, the JWS),
 written by the same signer with the same keys, `kid` and issuer (ADR-018a). There is one version,
 since the verdict never changes. **Amended 24/12:** the queue is its own, `verification_sign_jobs`,
-one row per verification, queued in the transaction that moves the verification from `reading` to
-`done`; the `jobs` table, which belongs to actions, is unchanged.
+one row per verification, queued in the transaction that makes the verification `done` (by a read
+or by giving up); a second transition or a replay queues nothing; the `jobs` table, which belongs to actions, is unchanged.
 
 **The verifiers.** Both offline verifiers (TS, Python) accept the new schema with exactly its keys
 and compare `verification_id` where they now compare `action_id`. A verifier that knows only v1 and
@@ -543,9 +545,8 @@ C1's migration, with RLS on each table (rule 2) and a two-tenant test:
 - **`verification_signatures`:** §3.6.
 - **Jobs:** one `verify_only` job per verification, unique by verification. A full re-read or
   re-check is a new job.
-- **Erasure:** an org's erasure removes `payload`, `external` and any snapshot. The hashes and
-  verdicts stay. **Amended 24/12:** its `verification_signatures` are deleted, as an action's
-  `receipt_signatures` are, and nothing is built or signed for an erased org.
+- **Erasure:** an org's erasure removes `payload`, `external` and any snapshot. The hashes, verdicts and
+  signatures stay, as for actions.
 
 ## 4. Hard rules
 
