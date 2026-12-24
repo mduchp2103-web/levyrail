@@ -131,3 +131,28 @@ describe("an unavailable switch button looks unavailable and says why when press
     },
   );
 });
+
+describe("the key switch button follows its reason, in two workspaces (C9, switch-aria-key)", () => {
+  it("workspace B (has a key): aria-disabled without a reason, gone with one", async () => {
+    const { api, sent } = setup(ORG_B);
+    render(<UsageAndSwitch api={api} />);
+    const reasonBox = await screen.findByLabelText<HTMLInputElement>(/^Why this key/);
+    const button = screen.getByRole("button", { name: /^Switch this key (on|off)/ });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(button);
+    expect(sent).toEqual([]);
+    fireEvent.change(reasonBox, { target: { value: "   " } });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.change(reasonBox, { target: { value: "leak" } });
+    expect(button.getAttribute("aria-disabled")).toBeNull();
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("workspace A (no key): there is no key switch to press, and B's key is not offered", async () => {
+    const { api } = setup(ORG_A);
+    render(<UsageAndSwitch api={api} />);
+    await screen.findByText("No key to switch.");
+    expect(screen.queryByRole("button", { name: /^Switch this key/ })).toBeNull();
+    expect(screen.queryByText(new RegExp(KEY_B))).toBeNull();
+  });
+});
