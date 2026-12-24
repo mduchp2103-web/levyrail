@@ -199,14 +199,14 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
 
   // A filter's result, said to a screen reader (walk 11, finding 3; C9's words, 8035440440 and
   // 8036056705). A count is "so far" while Load more is offered; an empty result has the same
-  // words in every view, so it never disagrees with the view's own empty message.
+  // words in every view, true in each, and not a copy of the view's own empty message.
   const hintId = useId();
   const shownCount = typeof rows === "string" ? null : rows.list.length;
   const filterStatus =
     type === "" || typeof rows === "string" || shownCount === null
       ? ""
       : shownCount === 0
-        ? `No ${type} actions here.`
+        ? `No actions named ${type} in this view.`
         : `${String(shownCount)} ${shownCount === 1 ? "action" : "actions"}${
             rows.next === null ? "" : " so far. Load more shows the rest."
           }`;

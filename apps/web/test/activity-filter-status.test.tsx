@@ -1,7 +1,7 @@
 // Walk 11, finding 3: a filter on Activity changed the list without a word to a screen reader, and
 // nothing said that the field wants a full action name. C9's words (8035440440, 8036056705):
 // - status: "1 action", "12 actions"; while Load more is offered, "12 actions so far. Load more
-//   shows the rest."; nothing found, "No <type> actions here." in any view;
+//   shows the rest."; nothing found, "No actions named <type> in this view." in any view;
 // - hint: "Type the full action name, such as <a type on the page>.", or with none on the page,
 //   "Type the full action name."
 // Two workspaces.
@@ -51,7 +51,7 @@ describe.each([ORG_A, ORG_B])("Activity in workspace %s", (org) => {
     });
     filterBy("http");
     await waitFor(() => {
-      expect(status()).toBe("No http actions here.");
+      expect(status()).toBe("No actions named http in this view.");
     });
   });
 
