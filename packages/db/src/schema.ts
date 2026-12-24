@@ -5386,7 +5386,10 @@ export const verificationSignatures = pgTable(
   },
   (t) => [
     unique("verification_signatures_kid_key").on(t.verificationId, t.kid),
-    check("verification_signatures_payload_size", sql`octet_length(${t.payload}) BETWEEN 2 AND 16384`),
+    check(
+      "verification_signatures_payload_size",
+      sql`octet_length(${t.payload}) BETWEEN 2 AND 16384`,
+    ),
     check("verification_signatures_payload_sha256", sql`${t.payloadSha256} = sha256(${t.payload})`),
     check("verification_signatures_signature_length", sql`octet_length(${t.signature}) = 64`),
     index("verification_signatures_org_idx").on(t.orgId),

@@ -321,7 +321,10 @@ export const verificationSignature = async (
     // RFC 8785 sorts the members by name, so this literal is the canonical header; a kid is
     // lr-<yyyymm>-<8 hex> (0114), with no character JSON would escape.
     const header = `{"alg":"EdDSA","kid":"${kid}","typ":"levyrail-verification+jws"}`;
-    return { kid, jws: `${b64u(Buffer.from(header, "utf8"))}.${b64u(r.payload)}.${b64u(r.signature)}` };
+    return {
+      kid,
+      jws: `${b64u(Buffer.from(header, "utf8"))}.${b64u(r.payload)}.${b64u(r.signature)}`,
+    };
   });
 
 /** A read job the worker holds (ADR-001a claim cycle), with what it reads. */

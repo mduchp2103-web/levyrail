@@ -117,7 +117,10 @@ describePg("verification signing queue and store (0162, real Postgres)", () => {
         /permission denied/,
       );
       await expectDbError(
-        queryRows(role, sql`select release_verification_sign_job(${randomUUID()}::uuid, ${randomUUID()}::uuid, 60)`),
+        queryRows(
+          role,
+          sql`select release_verification_sign_job(${randomUUID()}::uuid, ${randomUUID()}::uuid, 60)`,
+        ),
         /permission denied/,
       );
     }
@@ -159,7 +162,10 @@ describePg("verification signing queue and store (0162, real Postgres)", () => {
       /permission denied/,
     );
     await expectDbError(
-      queryRows(pgx.worker, sql`update verification_sign_jobs set status = 'done' where verification_id = ${v}::uuid`),
+      queryRows(
+        pgx.worker,
+        sql`update verification_sign_jobs set status = 'done' where verification_id = ${v}::uuid`,
+      ),
       /permission denied/,
     );
   });
@@ -217,11 +223,17 @@ describePg("verification signing queue and store (0162, real Postgres)", () => {
     await expectDbError(ownerInsert(a.org, r.id), /only a decided verification is signed/);
     await ownerInsert(a.org, v);
     await expectDbError(
-      queryRows(pgx.admin, sql`update verification_signatures set kid = kid where verification_id = ${v}::uuid`),
+      queryRows(
+        pgx.admin,
+        sql`update verification_signatures set kid = kid where verification_id = ${v}::uuid`,
+      ),
       /append-only/,
     );
     await expectDbError(
-      queryRows(pgx.admin, sql`delete from verification_signatures where verification_id = ${v}::uuid`),
+      queryRows(
+        pgx.admin,
+        sql`delete from verification_signatures where verification_id = ${v}::uuid`,
+      ),
       /append-only/,
     );
   });
@@ -235,7 +247,10 @@ describePg("verification signing queue and store (0162, real Postgres)", () => {
     await ownerInsert(b.org, vb);
     const seen = (org: string) =>
       withOrg(pgx.app, org, (tx) =>
-        queryRows<{ verification_id: string }>(tx, sql`select verification_id from verification_signatures`),
+        queryRows<{ verification_id: string }>(
+          tx,
+          sql`select verification_id from verification_signatures`,
+        ),
       );
     expect((await seen(a.org)).map((s) => s.verification_id)).toEqual([va]);
     expect((await seen(b.org)).map((s) => s.verification_id)).toEqual([vb]);
@@ -245,7 +260,8 @@ describePg("verification signing queue and store (0162, real Postgres)", () => {
     const [a, b] = await w.pair();
     const va = await decided(a);
     const vb = await decided(b);
-    const asOrg = (org: string, v: string) => withOrg(pgx.app, org, (tx) => verificationSignature(tx, v));
+    const asOrg = (org: string, v: string) =>
+      withOrg(pgx.app, org, (tx) => verificationSignature(tx, v));
     expect(await asOrg(a.org, va)).toBeNull(); // pending
     await ownerInsert(a.org, va);
     const s = await asOrg(a.org, va);
