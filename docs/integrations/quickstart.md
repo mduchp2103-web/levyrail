@@ -204,5 +204,6 @@ All errors are `application/problem+json` with a stable `code`; see
   ([`integrations/n8n`](../../integrations/n8n/README.md)) cover every call on this page with its
   retry rule; the MCP server ([mcp-server](mcp-server.md)) offers seven tools (propose, budget,
   receipt, status, list, report, undo). They live in this repository: none is published
-  to npm or PyPI yet. The n8n node was run in n8n 2.x from the packed package on 24/12/2026; it
-  is not published yet.
+  to npm or PyPI yet. The n8n package is not published either; in a local n8n 2.x it loads and
+  the Levyrail node's propose, get and budget calls ran against the contract mock, not a live
+  account (status in its [README](../../integrations/n8n/README.md)).
