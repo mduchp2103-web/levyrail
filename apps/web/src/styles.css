@@ -552,15 +552,15 @@ tbody tr:last-child > * {
    show through them (the /wallets table at 1440, second first-user walk). */
 table.lr-scroll-cue {
   background:
-    linear-gradient(to right, var(--card) 30%, rgb(255 255 255 / 0%)) left center / 40px 100%
+    linear-gradient(to right, var(--lr-color-surface) 30%, transparent) left center / 40px 100%
       no-repeat local,
-    linear-gradient(to left, var(--card) 30%, rgb(255 255 255 / 0%)) right center / 40px 100%
+    linear-gradient(to left, var(--lr-color-surface) 30%, transparent) right center / 40px 100%
       no-repeat local,
-    radial-gradient(farthest-side at 0 50%, rgb(0 0 0 / 16%), rgb(0 0 0 / 0%)) left center / 14px
+    radial-gradient(farthest-side at 0 50%, rgb(17 17 17 / 0.16), transparent) left center / 14px
       100% no-repeat scroll,
-    radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 16%), rgb(0 0 0 / 0%)) right center /
+    radial-gradient(farthest-side at 100% 50%, rgb(17 17 17 / 0.16), transparent) right center /
       14px 100% no-repeat scroll,
-    var(--card);
+    var(--lr-color-surface);
 }
 dl {
   display: grid;

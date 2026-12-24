@@ -66,6 +66,7 @@ describe("the scroll cue", () => {
     const cue = rule("table.lr-scroll-cue");
     // Covers move with the content (local); shadows stay at the edges (scroll).
     expect(cue).toMatch(/background:[^;]*local[^;]*local[^;]*scroll[^;]*scroll/);
-    expect(cue).toMatch(/var\(--card\)/);
+    expect(cue).toMatch(/var\(--lr-color-surface\)/);
+    expect(cue).not.toMatch(/var\(--card\)/);
   });
 });
