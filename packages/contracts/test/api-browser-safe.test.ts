@@ -1,7 +1,8 @@
 // W9-1: the dashboard loads `@levyrail/contracts/api` in the browser (the policy templates page).
 // Nothing that entry point reaches may import a `node:` module: Vite externalizes it, and the
 // page fails ("node:crypto has been externalized for browser compatibility"). This test walks
-// the static imports from the entry point, following relative imports only.
+// the static imports from the entry point: relative imports and workspace packages (@levyrail/*).
+// npm packages (zod) are not walked; dynamic import() is not followed (none exists today).
 import { readFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +23,9 @@ const nodeImports = (entry: string): { found: string[]; walked: number } => {
       const spec = m[1] ?? m[2] ?? "";
       if (spec.startsWith("node:")) found.push(`${relative(SRC, file)} -> ${spec}`);
       else if (spec.startsWith(".")) walk(resolve(dirname(file), spec.replace(/\.js$/, ".ts")));
+      // a workspace package (e.g. @levyrail/money through numbers.ts) is bundled too: walk its entry
+      else if (spec.startsWith("@levyrail/"))
+        walk(resolve(SRC, "../..", spec.slice(10), "src/index.ts"));
     }
   };
   walk(resolve(SRC, entry));
