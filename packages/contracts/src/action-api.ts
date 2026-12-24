@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { freeText } from "./api/common.js";
-import { normalizeText } from "./cms-snapshot.js";
+import { normalizeText } from "./text.js";
 
 /**
  * Request and response bodies of the action routes (docs/lev-002/api-spec.md §2). Strict: a
