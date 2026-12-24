@@ -261,7 +261,11 @@ export function ReceiptPage({
             <p>
               <StatusBadge status={execution.status} label={execution.status} />
             </p>
-            {execution.closed_at !== null && <p>Closed at {execution.closed_at}</p>}
+            {execution.closed_at !== null && (
+              <p>
+                Closed at <AbsoluteTime at={execution.closed_at} />
+              </p>
+            )}
             {execution.manual_check_required && (
               <p>The outcome is unknown: a manual check is required.</p>
             )}
