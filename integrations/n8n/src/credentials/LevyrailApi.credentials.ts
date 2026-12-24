@@ -9,6 +9,7 @@ import type { ICredentialType, INodeProperties } from "n8n-workflow";
 export class LevyrailApi implements ICredentialType {
   name = "levyrailApi";
   displayName = "Levyrail API";
+  icon = "file:levyrail.svg" as const;
   properties: INodeProperties[] = [
     {
       displayName: "Base URL",

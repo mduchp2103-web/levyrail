@@ -56,6 +56,7 @@ export class LevyrailConnector implements INodeType {
   description: INodeTypeDescription = {
     displayName: "Levyrail Connector",
     name: "levyrailConnector",
+    icon: "file:levyrail.svg",
     group: ["transform"],
     version: 1,
     subtitle: '={{$parameter["connectorType"]}}',
@@ -63,6 +64,7 @@ export class LevyrailConnector implements INodeType {
     defaults: { name: "Levyrail Connector" },
     inputs: [NodeConnectionTypes.Main],
     outputs: [NodeConnectionTypes.Main],
+    usableAsTool: true,
     credentials: [{ name: "levyrailApi", required: true, testedBy: "levyrailApiTest" }],
     properties,
   };

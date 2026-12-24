@@ -313,6 +313,7 @@ export class Levyrail implements INodeType {
   description: INodeTypeDescription = {
     displayName: "Levyrail",
     name: "levyrail",
+    icon: "file:levyrail.svg",
     group: ["transform"],
     version: 1,
     subtitle: '={{$parameter["operation"]}}',
@@ -321,6 +322,7 @@ export class Levyrail implements INodeType {
     defaults: { name: "Levyrail" },
     inputs: [NodeConnectionTypes.Main],
     outputs: [NodeConnectionTypes.Main],
+    usableAsTool: true,
     credentials: [{ name: "levyrailApi", required: true, testedBy: "levyrailApiTest" }],
     properties,
   };
