@@ -7,9 +7,10 @@ CREATE TABLE "verification_sign_jobs" (
 	"lease_until" timestamp with time zone,
 	"claim_token" uuid,
 	"claims" integer DEFAULT 0 NOT NULL,
+	"lapses" integer DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone NOT NULL,
 	CONSTRAINT "verification_sign_jobs_status_known" CHECK ("verification_sign_jobs"."status" IN ('queued', 'claimed', 'done', 'cancelled')),
-	CONSTRAINT "verification_sign_jobs_lease" CHECK (("verification_sign_jobs"."status" = 'claimed') = ("verification_sign_jobs"."lease_until" IS NOT NULL) AND ("verification_sign_jobs"."status" = 'claimed') = ("verification_sign_jobs"."claim_token" IS NOT NULL) AND "verification_sign_jobs"."claims" >= 0)
+	CONSTRAINT "verification_sign_jobs_lease" CHECK (("verification_sign_jobs"."status" = 'claimed') = ("verification_sign_jobs"."lease_until" IS NOT NULL) AND ("verification_sign_jobs"."status" = 'claimed') = ("verification_sign_jobs"."claim_token" IS NOT NULL) AND "verification_sign_jobs"."claims" >= 0 AND "verification_sign_jobs"."lapses" >= 0 AND "verification_sign_jobs"."lapses" <= "verification_sign_jobs"."claims")
 );
 --> statement-breakpoint
 CREATE TABLE "verification_signatures" (
@@ -35,8 +36,7 @@ ALTER TABLE "verification_signatures" ADD CONSTRAINT "verification_signatures_ki
 CREATE UNIQUE INDEX "verification_sign_jobs_one_open" ON "verification_sign_jobs" USING btree ("verification_id") WHERE "verification_sign_jobs"."status" IN ('queued', 'claimed');--> statement-breakpoint
 CREATE INDEX "verification_sign_jobs_due_idx" ON "verification_sign_jobs" USING btree ("status","run_after");--> statement-breakpoint
 CREATE INDEX "verification_signatures_org_idx" ON "verification_signatures" USING btree ("org_id");--> statement-breakpoint
-CREATE INDEX "verification_signatures_kid_idx" ON "verification_signatures" USING btree ("kid");--> statement-breakpoint
--- Hand-written from here. ADR-032 §3.6, §3.9 (plan §7 step 6, part 1): where a verification's
+CREATE INDEX "verification_signatures_kid_idx" ON "verification_signatures" USING btree ("kid");-- Hand-written from here. ADR-032 §3.6, §3.9 (plan §7 step 6, part 1): where a verification's
 -- signature is kept, and the queue that has it signed.
 -- * verification_signatures: a tenant table. The app reads its org's rows; no runtime role writes:
 --   the owner writer (next migration) inserts, on the statement clock. Append-only, with no delete
@@ -105,7 +105,7 @@ BEGIN
       USING ERRCODE = 'insufficient_privilege';
   END IF;
   IF TG_OP = 'INSERT' THEN
-    IF NEW.status <> 'queued' OR NEW.claims <> 0 THEN
+    IF NEW.status <> 'queued' OR NEW.claims <> 0 OR NEW.lapses <> 0 THEN
       RAISE EXCEPTION 'verification_sign_jobs: a new job is queued and unclaimed' USING ERRCODE = 'check_violation';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM public.verifications v
@@ -125,10 +125,14 @@ BEGIN
   END IF;
   IF NOT (
        (NEW.status = 'claimed' AND NEW.claims = OLD.claims + 1
+          -- a claim of a lapsed lease counts one lapse; a claim of a queued job none
+          AND NEW.lapses = OLD.lapses + CASE WHEN OLD.status = 'claimed' THEN 1 ELSE 0 END
           AND (OLD.status = 'queued' OR (OLD.status = 'claimed' AND OLD.lease_until <= pg_catalog.clock_timestamp()))
           AND NEW.claim_token IS DISTINCT FROM OLD.claim_token AND NEW.lease_until > pg_catalog.clock_timestamp())
-    OR (NEW.status IN ('queued', 'done', 'cancelled') AND OLD.status = 'claimed' AND NEW.claims = OLD.claims)
-    OR (NEW.status = 'cancelled' AND OLD.status = 'queued' AND NEW.claims = OLD.claims)) THEN
+    OR (NEW.status IN ('queued', 'done', 'cancelled') AND OLD.status = 'claimed' AND NEW.claims = OLD.claims
+        AND NEW.lapses = OLD.lapses + CASE WHEN NEW.status = 'cancelled' AND OLD.lease_until <= pg_catalog.clock_timestamp()
+                                           THEN 1 ELSE 0 END)
+    OR (NEW.status = 'cancelled' AND OLD.status = 'queued' AND NEW.claims = OLD.claims AND NEW.lapses = OLD.lapses)) THEN
     RAISE EXCEPTION 'verification_sign_jobs: not a step of the claim cycle' USING ERRCODE = 'check_violation';
   END IF;
   -- done means signed: a job ends without a signature only as cancelled
@@ -169,7 +173,7 @@ CREATE TRIGGER verifications_sign AFTER UPDATE OF state ON "verifications"
 --> statement-breakpoint
 -- The worker's claim, as claim_verification_job (0153). A job of an erased org is cancelled, not
 -- handed out: it ends without a signature. A job is retried (release_verification_sign_job sets its
--- next try) until signed, or until its 25th claim has passed: then it is cancelled, not retried for good.
+-- next try) until signed. A lease that runs out is a lapse; at the 10th lapse the job is cancelled.
 CREATE FUNCTION claim_verification_sign_job(p_limit integer, p_lease_seconds integer)
 RETURNS TABLE (job_id uuid, claim_token uuid, lease_until timestamptz, claims integer,
                verification_id uuid, org_id uuid)
@@ -179,6 +183,7 @@ DECLARE
   now_ timestamptz := pg_catalog.clock_timestamp();
   lease timestamptz;
   token uuid;
+  lapsed integer;
 BEGIN
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100
      OR p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 1 AND 600 THEN
@@ -193,21 +198,27 @@ BEGIN
      LIMIT p_limit
      FOR UPDATE OF x SKIP LOCKED
   LOOP
+    -- a lease that ran out (no record, no release: the worker died on this job) is a lapse
+    lapsed := CASE WHEN j.status = 'claimed' THEN 1 ELSE 0 END;
     IF EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = j.org_id) THEN
       UPDATE public.verification_sign_jobs x
-         SET status = 'cancelled', lease_until = NULL, claim_token = NULL WHERE x.id = j.id;
+         SET status = 'cancelled', lease_until = NULL, claim_token = NULL, lapses = j.lapses + lapsed
+       WHERE x.id = j.id;
       CONTINUE;
     END IF;
-    -- the backstop: a job claimed 25 times without a signature is ended, never retried for good;
-    -- a cancelled job with claims = 25 is what the after-deploy check counts
-    IF j.claims >= 25 THEN
+    -- the backstop: a job whose lease lapsed 10 times is ended, never handed to a dying worker for
+    -- good. A release (the worker's own wait: signing off, a refusal it retries) is not a lapse.
+    -- A cancelled job with lapses = 10 is what the after-deploy check counts.
+    IF j.lapses + lapsed >= 10 THEN
       UPDATE public.verification_sign_jobs x
-         SET status = 'cancelled', lease_until = NULL, claim_token = NULL WHERE x.id = j.id;
+         SET status = 'cancelled', lease_until = NULL, claim_token = NULL, lapses = j.lapses + lapsed
+       WHERE x.id = j.id;
       CONTINUE;
     END IF;
     token := pg_catalog.gen_random_uuid();
     UPDATE public.verification_sign_jobs x
-       SET status = 'claimed', lease_until = lease, claim_token = token, claims = j.claims + 1
+       SET status = 'claimed', lease_until = lease, claim_token = token, claims = j.claims + 1,
+           lapses = j.lapses + lapsed
      WHERE x.id = j.id;
     job_id := j.id; claim_token := token; lease_until := lease; claims := j.claims + 1;
     verification_id := j.verification_id; org_id := j.org_id;

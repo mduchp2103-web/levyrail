@@ -5414,13 +5414,14 @@ export const verificationSignJobs = pgTable(
     leaseUntil: tstz("lease_until"),
     claimToken: uuid("claim_token"),
     claims: integer("claims").notNull().default(0),
+    lapses: integer("lapses").notNull().default(0),
     createdAt: tstz("created_at").notNull(),
   },
   (t) => [
     oneOf("verification_sign_jobs", t.status, "status", JOB_STATUSES),
     check(
       "verification_sign_jobs_lease",
-      sql`(${t.status} = 'claimed') = (${t.leaseUntil} IS NOT NULL) AND (${t.status} = 'claimed') = (${t.claimToken} IS NOT NULL) AND ${t.claims} >= 0`,
+      sql`(${t.status} = 'claimed') = (${t.leaseUntil} IS NOT NULL) AND (${t.status} = 'claimed') = (${t.claimToken} IS NOT NULL) AND ${t.claims} >= 0 AND ${t.lapses} >= 0 AND ${t.lapses} <= ${t.claims}`,
     ),
     uniqueIndex("verification_sign_jobs_one_open")
       .on(t.verificationId)
