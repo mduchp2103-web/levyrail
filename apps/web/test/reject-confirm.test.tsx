@@ -43,13 +43,14 @@ describe.each([
     expect(document.activeElement).toBe(button("Keep reviewing"));
   });
 
-  it("Keep reviewing sends nothing and gives the focus back to Reject", async () => {
+  it("Keep reviewing sends nothing, enables both buttons again and gives the focus back to Reject", async () => {
     const sent = setup();
     fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
     fireEvent.click(button("Keep reviewing"));
     expect(sent).toEqual([]);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(button("Reject").disabled).toBe(false);
+    expect(button("Approve this version").disabled).toBe(false);
     expect(document.activeElement).toBe(button("Reject"));
   });
 
