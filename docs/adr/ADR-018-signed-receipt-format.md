@@ -1,6 +1,6 @@
 # ADR-018 — Signed receipts: the format, the public keys and the verifier
 
-- Status: **Accepted** on 24/12/2026 (maintainer decision, levyrail-ops #4, 8029452665). The v1 signer (the worker) and both SDK verifiers are on main; still open: signing in production (planned for the 28/12 deploy; the contract's `signatures[]` stays `planned` until then, §10 item 4), the v2 signer for undo receipts with `undoes` on the receipt contract (§6, ADR-020 §3.6; the SDKs already verify it), and the keys of ADR-018a (C1), still Proposed
+- Status: **Accepted** on 24/12/2026 (maintainer decision, levyrail-ops #4, 8029452665). The v1 signer (the worker) and both SDK verifiers are on main; still open: `signatures[]` from `planned` to `implemented` (§10 item 4) once a production receipt verifies with both SDKs (the after-deploy check of 28/12; the signing key has been active on production since 18/12), the v2 signer for undo receipts with `undoes` on the receipt contract (§6, ADR-020 §3.6; the SDKs already verify it), and the keys of ADR-018a (C1), still Proposed
 - Date: 2026-12-12
 - Ticket: wave 2, signed receipts (#278 7635331774, 7635449626) · hard rules 2, 5, 6, 10 and 16
 - Agreed before this ADR: interface #278 7646900468 (C3); C4's points 7636314555 and 7648850311
