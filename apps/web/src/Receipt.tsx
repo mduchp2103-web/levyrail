@@ -341,7 +341,7 @@ export function ReceiptPage({
         </section>
       </div>
       <p>
-        <Link className="go" to={`/actions/${encodeURIComponent(receipt.action_id)}`}>
+        <Link className="go" back to={`/actions/${encodeURIComponent(receipt.action_id)}`}>
           Back to the action
         </Link>
       </p>
