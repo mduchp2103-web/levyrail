@@ -131,6 +131,12 @@ BEGIN
     OR (NEW.status = 'cancelled' AND OLD.status = 'queued' AND NEW.claims = OLD.claims)) THEN
     RAISE EXCEPTION 'verification_sign_jobs: not a step of the claim cycle' USING ERRCODE = 'check_violation';
   END IF;
+  -- done means signed: a job ends without a signature only as cancelled
+  IF NEW.status = 'done' AND NOT EXISTS (SELECT 1 FROM public.verification_signatures s
+                                           WHERE s.verification_id = NEW.verification_id) THEN
+    RAISE EXCEPTION 'verification_sign_jobs: a job is done only once its verification is signed'
+      USING ERRCODE = 'check_violation';
+  END IF;
   RETURN NEW;
 END
 $$;
