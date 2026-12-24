@@ -97,6 +97,7 @@ export const APPEND_ONLY_REVIEWED = [
   "verification_events",
   "verification_mismatches",
   "verification_results",
+  "verification_signatures",
   "wallet_limit_events",
   "wallet_spend",
   "wallet_spend_events",
