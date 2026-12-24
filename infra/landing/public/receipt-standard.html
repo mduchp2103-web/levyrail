@@ -42,7 +42,7 @@
     <main id="main" class="page docs">
       <div class="wrap">
         <nav class="docs-nav" aria-label="Documentation">
-          <ul>
+          <ul class="docs-nav-list">
             <li><a href="/docs">Overview</a></li>
             <li><a href="/docs-quickstart">Quickstart, no code</a></li>
             <li><a href="/docs-mcp">MCP server</a></li>
@@ -51,9 +51,23 @@
             <li><a href="/docs-receipts">Receipts and verification</a></li>
             <li><a href="/receipt-standard" aria-current="page">Receipt standard</a></li>
           </ul>
+          <details class="docs-menu">
+            <summary>Docs: Receipt standard</summary>
+            <ul>
+              <li><a href="/docs">Overview</a></li>
+              <li><a href="/docs-quickstart">Quickstart, no code</a></li>
+              <li><a href="/docs-mcp">MCP server</a></li>
+              <li><a href="/docs-python">Python SDK</a></li>
+              <li><a href="/docs-api">REST API</a></li>
+              <li><a href="/docs-receipts">Receipts and verification</a></li>
+              <li><a href="/receipt-standard" aria-current="page">Receipt standard</a></li>
+            </ul>
+          </details>
         </nav>
         <article>
-          <p class="draft">PRE-LAUNCH · final at launch in January 2027</p>
+          <p class="draft">
+            PRE-LAUNCH · <span class="draft-long">final at launch in </span>January 2027
+          </p>
           <h1>The Levyrail receipt standard</h1>
           <p class="lead">
             A signed receipt can be checked without Levyrail: with the receipt, a saved copy of
@@ -188,7 +202,7 @@
             ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
           >
           <p>Trust your agents. Verify their work.</p>
-          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+          <p><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
         </div>
         <div>
           <h2>Product</h2>

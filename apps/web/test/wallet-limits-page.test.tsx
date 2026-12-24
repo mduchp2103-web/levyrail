@@ -157,13 +157,13 @@ describe("wallet limits page (api-spec §4.14)", () => {
       "Wallet",
       "Token",
       "Per payment",
-      "Per day (UTC)",
-      "Per month (UTC)",
+      "Per day",
+      "Per month",
       "Recipients",
-      "Held today (UTC)",
-      "Spent today (UTC)",
-      "Held this month (UTC)",
-      "Spent this month (UTC)",
+      "Held today",
+      "Spent today",
+      "Held (month)",
+      "Spent (month)",
     ]);
     const row = screen.getAllByRole("row")[1] as HTMLElement;
     expect(within(row).getByRole("rowheader").textContent).toBe(addr("a"));
