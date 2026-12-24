@@ -84,13 +84,12 @@ describe("manifest.json (ADR-034 §4.2)", () => {
     ).toBe(false);
   });
 
-  it("refuses a size with a leading zero or nine digits; over 25 MiB is the verifier's call", () => {
+  it("refuses a size with a leading zero or over 25 MiB (ADR-034 §4.2, step 1)", () => {
     const sized = (size: string) =>
       EvidencePackFile.safeParse({ ...file("summary.pdf", "summary"), size }).success;
     expect(sized("012")).toBe(false);
-    expect(sized("100000000")).toBe(false);
-    // ADR-034 §4.2 step 4: a verifier "may refuse" it; the form accepts the pattern
-    expect(sized("26214401")).toBe(true);
+    expect(sized("26214401")).toBe(false);
+    expect(sized("26214400")).toBe(true);
   });
 
   it("refuses another key in an entry and a hash not in lower-case hex", () => {
@@ -119,9 +118,10 @@ describe("manifest.json (ADR-034 §4.2)", () => {
     );
     expect(ok(manifest({ files: withheld }))).toBe(false);
     expect(ok(manifest({ audience: "private_withheld" }))).toBe(false);
-    const pub = privateFiles.filter((f) => !["evidence", "snapshot"].includes(f.meaning));
+    const pub = privateFiles.filter((f) => !NOT_PUBLIC.includes(f.meaning));
+    // v1 allows a public list for a verification; it is signed only once its public page ships
     expect(ok(manifest({ receipt_kind: "verification", audience: "public", files: pub }))).toBe(
-      false,
+      true,
     );
   });
 
@@ -147,11 +147,11 @@ describe("levyrail.evidence_pack.v1 (ADR-034 §4.2)", () => {
     expect(EvidencePackPayload.safeParse(payload).success).toBe(true);
   });
 
-  it("refuses another key, a number count, a leading zero and a public verification", () => {
+  it("refuses another key, a number count and a leading zero; allows a public verification", () => {
     expect(EvidencePackPayload.safeParse({ ...payload, signed_at: "x" }).success).toBe(false);
     expect(EvidencePackPayload.safeParse({ ...payload, file_count: 11 }).success).toBe(false);
     expect(EvidencePackPayload.safeParse({ ...payload, file_count: "011" }).success).toBe(false);
-    expect(EvidencePackPayload.safeParse({ ...payload, audience: "public" }).success).toBe(false);
+    expect(EvidencePackPayload.safeParse({ ...payload, audience: "public" }).success).toBe(true);
     for (const files_sha256 of ["A".repeat(64), "a".repeat(63)])
       expect(EvidencePackPayload.safeParse({ ...payload, files_sha256 }).success).toBe(false);
   });

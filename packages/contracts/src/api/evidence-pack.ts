@@ -29,8 +29,9 @@ export type EvidencePackReceiptKind = z.infer<typeof EvidencePackReceiptKind>;
 
 /**
  * Whose list it is (ADR-034 §4.2): `private` for a session of `approver` or above, `private_withheld`
- * for any other private caller (its `snapshot/` files are withheld), `public` for the public pack of
- * an action receipt. Each is signed on its own.
+ * for any other private caller (its `snapshot/` files are withheld), `public` for a public pack.
+ * Each is signed on its own. v1 allows `public` for either kind; a verification's is signed only once
+ * its public page ships (ADR-032 §9 point 5).
  */
 export const EvidencePackAudience = z.enum(["private", "private_withheld", "public"]);
 export type EvidencePackAudience = z.infer<typeof EvidencePackAudience>;
@@ -97,6 +98,8 @@ export const EvidencePackFile = z
       ctx.addIssue({ code: "custom", message: "size and sha256 are both null or both set" });
     if (f.size === null && f.meaning !== "snapshot")
       ctx.addIssue({ code: "custom", path: ["meaning"], message: "only a snapshot is withheld" });
+    if (f.size !== null && Number(f.size) > MAX_EVIDENCE_PACK_BYTES)
+      ctx.addIssue({ code: "custom", path: ["size"], message: "over the pack's 25 MiB" });
     const period = ANCHOR_PERIOD.exec(f.path)?.[1];
     if (period !== undefined && !realDate(period))
       ctx.addIssue({ code: "custom", path: ["path"], message: "a date that exists" });
@@ -131,12 +134,6 @@ export const EvidencePackManifest = z
           message: "not sorted, or a path twice",
         });
     }
-    if (m.receipt_kind === "verification" && m.audience === "public")
-      ctx.addIssue({
-        code: "custom",
-        path: ["audience"],
-        message: "no public pack for a verification",
-      });
     m.files.forEach((f, i) => {
       if (m.audience === "public" && NOT_PUBLIC.includes(f.meaning))
         ctx.addIssue({ code: "custom", path: ["files", i], message: "not in a public pack" });
@@ -170,11 +167,7 @@ export const EvidencePackPayload = z
     files_sha256: Sha256Hex,
     file_count: Decimal,
   })
-  .strict()
-  .refine((p) => !(p.receipt_kind === "verification" && p.audience === "public"), {
-    path: ["audience"],
-    message: "no public pack for a verification",
-  });
+  .strict();
 export type EvidencePackPayload = z.infer<typeof EvidencePackPayload>;
 
 /** The verifier's results (ADR-034 §4.2): ADR-018 §6's, and three of the pack's own. */
