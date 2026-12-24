@@ -283,6 +283,10 @@ Rules:
    offers a tool whose route does not answer (rule 10).
 2. **Over stdio, the answer is read once.** If `/v1/usage` was down when the process started,
    `verify` stays off until the process restarts. Over HTTP it is read again on each such request.
+   `LEVYRAIL_MCP_VERIFY` changes this, on both entries: `auto` (unset or empty) asks as above; `on`
+   offers the two tools without asking, for an API that serves `POST /v1/verifications` before its
+   usage answer says so; `off` never offers them. Any other value stops the start (exit code 2).
+   Set `on` only once that route answers: the API still decides every call.
 3. **The server sets the rest.** `tier: "lite"`, `wait: "sync"` and `external.source: "mcp"` are
    set by the server; the model cannot set them, and no input names an org, a client or an agent.
    One `Idempotency-Key` per call; an unknown outcome names it, and the line says to retry
