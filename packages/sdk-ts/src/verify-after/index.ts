@@ -7,6 +7,7 @@
  * Each run gets its own port, so two keys or two orgs never share state.
  */
 import { createClient } from "../client.js";
+import { checkBaseUrl } from "../transport.js";
 import { GATES, ON_NO_VERDICT, type GateMode, type OnNoVerdict } from "./gate.js";
 import { Run, newRunId, type MappedTool, type VerificationsPort } from "./run.js";
 
@@ -60,8 +61,64 @@ const whole = (v: unknown, name: string, low: number, high: number): number => {
     throw new RangeError(`${name} must be a whole number from ${String(low)} to ${String(high)}`);
   return v;
 };
+const millis = (v: unknown, name: string, high: number, label: string): number => {
+  if (typeof v !== "number" || !(v >= 0 && v <= high))
+    throw new RangeError(`${name} must be a number of milliseconds from 0 to ${label}`);
+  return v;
+};
 const isPort = (v: unknown): v is VerificationsPort =>
-  typeof v === "object" && v !== null && typeof (v as VerificationsPort).create === "function";
+  typeof v === "object" &&
+  v !== null &&
+  typeof (v as VerificationsPort).create === "function" &&
+  typeof (v as VerificationsPort).get === "function";
+/** A key as Python's `_check_key`: a non-empty string, printable, no space. Never echoed. */
+function checkKey(v: unknown, name: string): string {
+  // eslint-disable-next-line no-control-regex
+  if (typeof v !== "string" || v === "" || /[\s\u0000-\u001f\u007f]/.test(v))
+    throw new RangeError(`${name} must be a non-empty string without spaces`);
+  return v;
+}
+const OPTION_NAMES: ReadonlySet<string> = new Set([
+  "tools",
+  "apiKey",
+  "verifications",
+  "baseUrl",
+  "source",
+  "unmapped",
+  "readOnly",
+  "gate",
+  "minVerified",
+  "onNoVerdict",
+  "maxGateRounds",
+  "sinceMarginMs",
+  "waitMs",
+  "now",
+]);
+const RUN_OPTION_NAMES: ReadonlySet<string> = new Set(["runId", "apiKey", "context"]);
+
+function checkTools(tools: unknown): Readonly<Record<string, MappedTool>> {
+  if (
+    typeof tools !== "object" ||
+    tools === null ||
+    Array.isArray(tools) ||
+    Object.getPrototypeOf(tools) !== Object.prototype ||
+    Object.keys(tools).length === 0
+  )
+    throw new RangeError("tools must map at least one tool name to its map");
+  for (const [name, t] of Object.entries(tools as Record<string, unknown>)) {
+    if (typeof t !== "object" || t === null)
+      throw new RangeError(`tool ${name}: a map is required`);
+    const m = t as Record<string, unknown>;
+    if (typeof m.type !== "string" || m.type.trim() === "" || typeof m.expected !== "function")
+      throw new RangeError(`tool ${name}: type and expected are required`);
+    for (const field of ["objectId", "account"])
+      if (m[field] !== undefined && typeof m[field] !== "function")
+        throw new RangeError(`tool ${name}: ${field} must be a function or absent`);
+    if (m.allowRepeat !== undefined && typeof m.allowRepeat !== "boolean")
+      throw new RangeError(`tool ${name}: allowRepeat must be true or false`);
+  }
+  return { ...(tools as Record<string, MappedTool>) };
+}
 
 function portOf(apiKey: string, baseUrl: string | undefined): VerificationsPort {
   const client = createClient(baseUrl === undefined ? { apiKey } : { apiKey, baseUrl }) as {
@@ -72,97 +129,126 @@ function portOf(apiKey: string, baseUrl: string | undefined): VerificationsPort 
   return client.verifications;
 }
 
-/** The configuration of the core: the map, the options, the port. `run()` opens a run. */
+/**
+ * The configuration of the core: the map, the options, the port. `run()` opens a run. Every option
+ * is checked here, once, so a typo cannot weaken the gate later. The key is held in an ES private
+ * field: `toString`, `JSON.stringify` and `util.inspect` never show it.
+ */
 export class VerifyAfter {
-  private readonly o: Required<
-    Pick<
-      VerifyAfterOptions,
-      | "source"
-      | "unmapped"
-      | "gate"
-      | "minVerified"
-      | "onNoVerdict"
-      | "maxGateRounds"
-      | "sinceMarginMs"
-      | "waitMs"
-      | "now"
-    >
-  >;
-  private readonly tools: Readonly<Record<string, MappedTool>>;
-  private readonly readOnly: readonly string[];
-  private readonly apiKey: string | undefined;
-  private readonly baseUrl: string | undefined;
-  private readonly verifications: VerifyAfterOptions["verifications"];
+  readonly #o: {
+    readonly source: Source;
+    readonly unmapped: "allow" | "block";
+    readonly gate: GateMode;
+    readonly minVerified: number;
+    readonly onNoVerdict: OnNoVerdict;
+    readonly maxGateRounds: number;
+    readonly sinceMarginMs: number;
+    readonly waitMs: number;
+    readonly now: () => number;
+  };
+  readonly #tools: Readonly<Record<string, MappedTool>>;
+  readonly #readOnly: readonly string[];
+  readonly #apiKey: string | undefined;
+  readonly #baseUrl: string | undefined;
+  readonly #verifications: VerifyAfterOptions["verifications"];
 
   constructor(options: VerifyAfterOptions) {
-    const tools: unknown = options.tools;
-    if (typeof tools !== "object" || tools === null || Array.isArray(tools))
-      throw new RangeError("tools must map a tool name to its map");
-    for (const [name, t] of Object.entries(options.tools))
-      if (typeof t.type !== "string" || t.type === "" || typeof t.expected !== "function")
-        throw new RangeError(`tool ${name}: type and expected are required`);
-    const readOnly: unknown = options.readOnly;
-    if (readOnly !== undefined && !Array.isArray(readOnly))
+    const given: unknown = options;
+    if (typeof given !== "object" || given === null)
+      throw new RangeError("createVerifyAfter takes one options object");
+    for (const k of Object.keys(given))
+      if (!OPTION_NAMES.has(k)) throw new TypeError(`unknown option: ${k.slice(0, 40)}`);
+    this.#tools = checkTools(options.tools);
+    const readOnly: unknown = options.readOnly ?? [];
+    if (!Array.isArray(readOnly) || !readOnly.every((n) => typeof n === "string"))
       throw new RangeError("readOnly must be a list of tool names");
-    if (options.apiKey === undefined && options.verifications === undefined)
+    this.#readOnly = [...readOnly];
+    const v: unknown = options.verifications;
+    if (v !== undefined) {
+      if (typeof v === "object" && v !== null) {
+        if (!isPort(v))
+          throw new RangeError("verifications must have create(body, options) and get(id)");
+        if (options.apiKey !== undefined || options.baseUrl !== undefined)
+          throw new RangeError("apiKey and baseUrl are for the client: a port is already built");
+      } else if (typeof v !== "function")
+        throw new RangeError("verifications must be a client port or a function of the key");
+    }
+    if (options.apiKey === undefined && v === undefined)
       throw new RangeError("an apiKey (from your configuration) or a verifications port");
-    if (
-      options.apiKey !== undefined &&
-      (typeof options.apiKey !== "string" || options.apiKey === "")
-    )
-      throw new RangeError("apiKey must be a non-empty string");
-    this.tools = { ...options.tools };
-    this.readOnly = [...(options.readOnly ?? [])];
-    this.apiKey = options.apiKey;
-    this.baseUrl = options.baseUrl;
-    this.verifications = options.verifications;
-    this.o = {
+    this.#apiKey = options.apiKey === undefined ? undefined : checkKey(options.apiKey, "apiKey");
+    if (options.baseUrl !== undefined) {
+      if (typeof options.baseUrl !== "string") throw new TypeError("baseUrl must be a string");
+      checkBaseUrl(options.baseUrl);
+    }
+    this.#baseUrl = options.baseUrl;
+    this.#verifications = options.verifications;
+    const now: unknown = options.now ?? (() => Date.now());
+    if (typeof now !== "function")
+      throw new RangeError("now must be a function returning milliseconds");
+    this.#o = {
       source: oneOf(options.source ?? "sdk_ts", "source", SOURCES),
       unmapped: oneOf(options.unmapped ?? "allow", "unmapped", ["allow", "block"] as const),
       gate: oneOf(options.gate ?? "required", "gate", GATES),
       minVerified: whole(options.minVerified ?? 1, "minVerified", 0, 1_000),
       onNoVerdict: oneOf(options.onNoVerdict ?? "closed", "onNoVerdict", ON_NO_VERDICT),
       maxGateRounds: whole(options.maxGateRounds ?? 2, "maxGateRounds", 0, 10),
-      // checked, with waitMs, when a run is made
-      sinceMarginMs: options.sinceMarginMs ?? 60_000,
-      waitMs: options.waitMs ?? 10_000,
-      now: options.now ?? (() => Date.now()),
+      sinceMarginMs: millis(
+        options.sinceMarginMs ?? 60_000,
+        "sinceMarginMs",
+        86_400_000,
+        "one day",
+      ),
+      waitMs: millis(options.waitMs ?? 10_000, "waitMs", 10_000, "10000"),
+      now: now as () => number,
     };
   }
 
   /** Never the key. */
   toString(): string {
-    return `VerifyAfter(tools=${Object.keys(this.tools).sort().join(",")}, gate=${this.o.gate})`;
+    return `VerifyAfter(tools=${Object.keys(this.#tools).sort().join(",")}, gate=${this.#o.gate})`;
+  }
+
+  /** Never the key: the same text as `toString`. */
+  toJSON(): string {
+    return this.toString();
+  }
+
+  [Symbol.for("nodejs.util.inspect.custom")](): string {
+    return this.toString();
   }
 
   /**
    * One run: its own ledger and its own port. `runId` is the framework's own run or thread id where
    * it has one. `apiKey` replaces the configured key for this run (a multi-tenant host), and needs
-   * `verifications` to be a function of the key or absent.
+   * `verifications` to be a function of the key or absent. Given, it must be a valid key: an
+   * `undefined`, `null` or empty one is refused, never replaced by the configured key (rule 2).
    */
   run(options: { runId?: string; apiKey?: string; context?: unknown } = {}): Run {
-    const key = options.apiKey ?? this.apiKey;
-    let port: VerificationsPort;
-    const given = this.verifications;
+    for (const k of Object.keys(options))
+      if (!RUN_OPTION_NAMES.has(k)) throw new TypeError(`unknown run option: ${k.slice(0, 40)}`);
+    const perRun = Object.prototype.hasOwnProperty.call(options, "apiKey");
+    const key = perRun ? checkKey(options.apiKey, "apiKey") : this.#apiKey;
+    let port: unknown;
+    const given = this.#verifications;
     if (typeof given === "function") {
       if (key === undefined) throw new RangeError("this run has no apiKey");
       port = given(key);
     } else if (given === undefined) {
       if (key === undefined) throw new RangeError("this run has no apiKey");
-      port = portOf(key, this.baseUrl);
+      port = portOf(key, this.#baseUrl);
     } else {
-      if (options.apiKey !== undefined)
+      if (perRun)
         throw new RangeError("apiKey per run needs a verifications function, not one port");
       port = given;
     }
     if (!isPort(port)) throw new TypeError("verifications must have create and get");
     return new Run({
       port,
-      tools: this.tools,
+      tools: this.#tools,
       runId: newRunId(options.runId),
       context: options.context ?? {},
-      readOnly: this.readOnly,
-      ...this.o,
+      readOnly: this.#readOnly,
+      ...this.#o,
     });
   }
 }
