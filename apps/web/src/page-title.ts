@@ -41,7 +41,7 @@ const PAGES: Readonly<Record<string, string>> = {
   [EMAIL_CHECK_PATH]: "Confirm an address for alerts",
   [REPORT_PATH]: "Monthly report",
   [WALLETS_PATH]: "Wallet limits",
-  [NOTIFICATIONS_PATH]: "Notifications",
+  [NOTIFICATIONS_PATH]: "Approval channels",
   [CONNECTORS_PATH]: "Connectors",
 };
 

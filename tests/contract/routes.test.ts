@@ -138,6 +138,7 @@ describe("the routes of the app, every dependency wired", () => {
       [
         "createApiKey",
         "createConnectorAccount",
+        "countConnectorAccountPublicLinks",
         "endSession",
         "exportMonthlyReport",
         "listWebhookEndpoints",

@@ -24,6 +24,22 @@ function Money({ micros, currency, exact }: { micros: string; currency: string; 
   return <span title={`exact: ${exact.num}/${exact.den} micro-units, rounded up`}>{shown}</span>;
 }
 
+/**
+ * The Reserved column. A line that sends no `reserved` of its own while its best-known amount is
+ * pending with a hold shows that hold here, so the row never says "not reported" and "reserved
+ * 0.25" at once (walk 6, W6-5). It is the hold's own figure, never a 0 (hard rule 7).
+ */
+function reservedOf(line: {
+  readonly reserved?: ReceiptAmount;
+  readonly amount?: ReceiptAmount;
+}): ReceiptAmount | undefined {
+  if (line.reserved !== undefined) return line.reserved;
+  const best = line.amount;
+  return best?.state === "pending" && best.reserved_micros !== undefined
+    ? { state: "known", amount_micros: best.reserved_micros }
+    : undefined;
+}
+
 /** One cost value. Pending is the word "pending"; a value the server did not send is "not reported". */
 function Amount({ value, currency }: { value: ReceiptAmount | undefined; currency: string }) {
   if (value === undefined) return <>{NOT_REPORTED}</>;
@@ -96,7 +112,7 @@ export function CostTable({ cost }: { cost: ReceiptCost }) {
                 meaning alone. */}
                 <StatusBadge status={line.cost_status} />
               </td>
-              {[line.estimated, line.reserved, line.metered, line.reconciled, line.amount].map(
+              {[line.estimated, reservedOf(line), line.metered, line.reconciled, line.amount].map(
                 (value, column) => (
                   <td role="cell" data-label={COLUMNS[column + 2]} key={column}>
                     <Amount value={value} currency={cost.currency} />

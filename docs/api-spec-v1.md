@@ -352,6 +352,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/connectors/accounts`                     | session | –                                                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `POST /v1/connectors/accounts`                    | session | –                                                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `DELETE /v1/connectors/accounts/{id}`             | session | –                                                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
+| `GET /v1/connectors/accounts/{id}/public-links`   | session | –                                                   | `planned`     | C3 · ADR-037 §2 (§6.6a, dashboard)   |
 | `POST /v1/connectors/oauth/{provider}/start`      | session | –                                                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `GET /v1/connectors/oauth/{provider}/callback`    | none    | –                                                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `POST /v1/connectors/woocommerce/start`           | session | –                                                   | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
@@ -2169,7 +2170,9 @@ client, agent) comes from the credential (hard rule 2).
 **`POST /v1/verifications`.** An agent key with `actions:write`, a human key (`approvals:decide`) or
 a session, the person's role being `approver` or above, read at each call (§1.3, §6.3b; CSRF as
 every session write).
-`Idempotency-Key` is required (§1.6). The body (`CreateVerificationRequest`, closed):
+`Idempotency-Key` is required (§1.6). On this route, once unquoted, it is printable ASCII from `!`
+to `~`: a space is `400 validation_failed` (the problem's path `header.Idempotency-Key`), before
+the body is read or anything is stored. The body (`CreateVerificationRequest`, closed):
 
 | Field      | Required | Meaning                                                                                                                                                                                                                               |
 | ---------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2187,8 +2190,9 @@ A sandbox key is `422 sandbox_not_verifiable`.
 **A type found by key** is read by a key its adapter takes from `expected`: for
 `shopify.publish_product` the `handle`; for `shopify.publish_article` `<blog_id>/<handle>`, since a
 handle is unique only within its blog. `expected` is checked as the type's payload first, so a
-missing `handle` or `blog_id` is `422 invalid_payload` (detail `missing_field`). The key finds the
-object; it is not the duplicate key, which is the `object_id` the read records (ADR-032 §3.4), so
+missing `shop`, `handle` or `title` (and, for an article, `blog_id`) is `422 invalid_payload`
+(detail `missing_field`), and any other field but `account` is `422 invalid_payload` (detail
+`unknown_field`), before the account and object rules. The key finds the object; it is not the duplicate key, which is the `object_id` the read records (ADR-032 §3.4), so
 the same handle in two blogs is two objects. `shopify.refund_order` is not found by key: the caller
 reports the refund's id, Shopify's REST digits with no leading zero; any other spelling, a GraphQL
 `gid://…` among them, is `422 invalid_payload` (detail `object_id_malformed`), never rewritten.
@@ -2201,9 +2205,12 @@ this is the one exception to §1.6's "same body". `400 idempotency_key_missing` 
 `account`); `409 idempotency_key_mismatch`; the `422` codes above; `429 rate_limited` or
 `quota_exceeded` (§6.5).
 
-**`GET /v1/verifications/{id}`.** `actions:read`, which every key holds, under the rules of
-`GET /v1/actions/{id}` (§1.4):
-an agent key sees its own agent's verifications, a person the org's; anything else is `404`.
+**`GET /v1/verifications/{id}`.** `actions:read`, which every key minted today holds (§6.4), under
+the rules of `GET /v1/actions/{id}` (§1.4):
+an agent key sees its own agent's verifications, a person the org's; anything else is `404`. A key
+with `actions:write` and without `actions:read` can create a verification but cannot read it:
+`GET` is `403 forbidden_scope`. It learns the verdict of a `202` by sending the same `POST` again
+(same key, same body), which answers the record's current state.
 
 **The record** (`VerificationV1`): `verification_id`, `state` (`reading`, then `done` once),
 `type`, `provider`, `account`, `object_id`, `since`, `since_by: "caller"`, `tier`, `verdict` and
@@ -2525,9 +2532,10 @@ number is 20, a configuration value (`LEVYRAIL_FREE_VERIFICATIONS_PER_DAY`, ADR-
 apart.
 
 For a session or a person's key, the answer also has `api_keys: { "limit", "live" }` (ADR-032
-§3.8, `planned`; absent before, and always absent for an agent key): `limit` is
+§3.8; always absent for an agent key): `limit` is
 `LEVYRAIL_FREE_MAX_KEYS` and `live` the org's keys that count toward it, unrevoked and not expired
-(§6.4), live OAuth grants included (ADR-011a §2.6): the same count the `409` check uses. Plain non-negative integers; `live` may exceed `limit` after the limit is lowered, and then
+(§6.4): the same count the `409` check uses (OAuth grants, ADR-011a §2.7, once
+they exist, counted by both). Plain non-negative integers; `live` may exceed `limit` after the limit is lowered, and then
 `POST /v1/api-keys` answers `409 key_limit_reached` until enough keys are revoked.
 
 Every limited route answers `429 rate_limited` with `Retry-After` (seconds) and, on every limited
@@ -2635,11 +2643,42 @@ call needs a session of a person of the org and the CSRF header; an agent key is
 wrong_principal_kind` and a human key `403 session_required`. The org comes from the session, never
 from the body.
 
-| Route                                 | Answer                                                                                                                                               |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/connectors/accounts`         | `{ "data": [ConnectorAccount], "more" }`: the org's accounts, live and revoked, newest first, at most 100 (`more` says rows exist beyond them).      |
-| `POST /v1/connectors/accounts`        | Body below. `201` the `ConnectorAccount`. No `Idempotency-Key`: a second `POST` of a live provider is `409 connector_exists`.                        |
-| `DELETE /v1/connectors/accounts/{id}` | `200` the `ConnectorAccount` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. The ciphertext is deleted. |
+| Route                                           | Answer                                                                                                                                                                                                                                 |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/connectors/accounts`                   | `{ "data": [ConnectorAccount], "more" }`: the org's accounts, live and revoked, newest first, at most 100 (`more` says rows exist beyond them).                                                                                        |
+| `POST /v1/connectors/accounts`                  | Body below. `201` the `ConnectorAccount`. No `Idempotency-Key`: a second `POST` of a live provider is `409 connector_exists`.                                                                                                          |
+| `DELETE /v1/connectors/accounts/{id}`           | `200` the `ConnectorAccount` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. The ciphertext is deleted. With `?withdraw_public_links=true`, see below.                                    |
+| `GET /v1/connectors/accounts/{id}/public-links` | `planned` (ADR-037 §2). `200 { "account_id", "count" }`: the number of the org's public links that rest on the account now, live or revoked account; another org's id → the generic `404`. Role: see below. `Cache-Control: no-store`. |
+
+**Public links that rest on an account (ADR-037 §2, `planned`).** A link **rests on** an account
+when the action is public now (§6.6) and its latest verification cites a passing `connector_read`
+whose reading account is that account: the row's `verification_results.connector_account_id`, or,
+for a row written before that column, the account ADR-037 §2 derives (the one account of the org
+with that provider, and host, live at `checked_at`; none or several, and the row rests on no
+account). Other checks the verification cites do not matter. A later revoke or reconnect does not
+end such a page. Revoking can end them too, if the person asks:
+
+- **Before the revoke,** the dashboard shows `GET …/public-links`'s `count`, and offers "withdraw
+  them as well", **off by default**. With `count` 0 it does not ask.
+- **`DELETE /v1/connectors/accounts/{id}?withdraw_public_links=true`** revokes the account and, in
+  the same transaction, withdraws each link resting on it at that moment, each as the same
+  append-only withdrawal as `POST /v1/actions/{id}/publication` with `"public": false` (its row and
+  its event, by this person; the old `public_id` stays `404` forever). Only this org's publications
+  are touched (rule 2). An account already revoked stays as it is, and the links resting on it now
+  are withdrawn by the same rule.
+- **Who and in what order.** The revoke already needs `admin` (ADR-017 §2.2), the role that may
+  withdraw a publication, so the query adds no role. The order is §6.3b's, then: the query (any
+  value but `true` or `false`, or another query field, is `400 validation_failed`), then the
+  account (another org's id is the generic `404`). Any refusal writes nothing, the revoke included.
+- **The answer** is the `ConnectorAccount` plus `withdrawn_public_links`, the number withdrawn
+  (`0` without the query). Absent or `false`, nothing is withdrawn and the revoke is as today.
+- **Until the withdrawal ships,** the query is `planned`: today's route reads no query, so it would
+  revoke without withdrawing. No client sends it before then, and the route that ships it answers
+  `400` to an unknown query. The dashboard's reader of this answer accepts `withdrawn_public_links`
+  before the route sends it.
+- **`GET …/public-links`** needs `admin` (ADR-017 §2.2), the role of the revoke it comes before: an
+  admin sees the count, and may then be offered the withdrawal. Below `admin` is
+  `403 insufficient_role`.
 
 `ConnectorAccount`: `id`, `provider` (an open string: `stripe`, `shopify` and `notion` among others), `label`,
 `host` (the account's host or site as its provider defines it, such as the Shopify shop host or

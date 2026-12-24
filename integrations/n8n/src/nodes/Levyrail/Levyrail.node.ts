@@ -1,5 +1,5 @@
 /**
- * The Levyrail node (docs/integrations/templates.md, "The n8n node"): seven operations of the
+ * The Levyrail node (docs/integrations/templates.md, "The n8n node"): nine operations of the
  * public v1 API, through @levyrail/sdk, so the retry rule is the SDK's (spec §1.8). It does not
  * approve, deny or touch the kill switch: a person decides, with their own key, in the dashboard.
  * No field sets an org, a client or an agent, and every amount is a decimal string.
@@ -15,7 +15,7 @@ import {
 import { connect, runItem } from "./call.js";
 
 const on = (...operation: string[]) => ({ show: { operation } });
-const KEYED = ["propose", "issueExecutionToken", "reportResult"];
+const KEYED = ["propose", "issueExecutionToken", "reportResult", "verify"];
 const choices = (...values: string[]) => values.map((v) => ({ name: v, value: v }));
 
 const properties: INodeProperties[] = [
@@ -33,6 +33,18 @@ const properties: INodeProperties[] = [
       { name: "Get Receipt", value: "getReceipt", action: "Get an action's receipt" },
       { name: "Issue Execution Token", value: "issueExecutionToken", action: "Issue a token" },
       { name: "Report Result", value: "reportResult", action: "Report what happened" },
+      {
+        name: "Verify",
+        value: "verify",
+        action: "Verify a write another node made",
+        description:
+          "Place it after any node that writes. Levyrail reads the source and answers a verdict; only VERIFIED means it happened as claimed (ADR-032).",
+      },
+      {
+        name: "Get Verification",
+        value: "getVerification",
+        action: "Get a verification's state",
+      },
     ],
   },
   {
@@ -212,6 +224,80 @@ const properties: INodeProperties[] = [
     ],
   },
   {
+    displayName: "Verifiable Type",
+    name: "verifyType",
+    type: "string",
+    default: "",
+    required: true,
+    placeholder: "notion.create_page",
+    description: "The action type of the write to verify, one the API lists as verifiable",
+    displayOptions: on("verify"),
+  },
+  {
+    displayName: "Expected (JSON)",
+    name: "expected",
+    type: "json",
+    default: "{}",
+    required: true,
+    description:
+      "The claimed end state, in the payload the type takes. Never echoed or stored as sent.",
+    displayOptions: on("verify"),
+  },
+  {
+    displayName: "Object ID",
+    name: "objectId",
+    type: "string",
+    default: "",
+    description:
+      "The provider's id of the object, as the writing node reported it. Empty for a type found by key.",
+    displayOptions: on("verify"),
+  },
+  {
+    displayName: "Connector Account",
+    name: "account",
+    type: "string",
+    default: "",
+    description: "Empty: the org's single account for the provider",
+    displayOptions: on("verify"),
+  },
+  {
+    displayName: "Since",
+    name: "since",
+    type: "string",
+    default: "",
+    required: true,
+    placeholder: "2026-12-24T10:00:00.000Z",
+    description:
+      "RFC 3339 UTC with milliseconds, taken BEFORE the writing node ran (the object must not be made or changed before it): set it in a node before the write, e.g. {{ $now.toUTC().toISO() }}, and pass it here. Never compute it in this node: Retry On Fail would then make a new verification.",
+    displayOptions: on("verify"),
+  },
+  {
+    displayName: "Tier",
+    name: "tier",
+    type: "options",
+    default: "lite",
+    options: choices("lite", "full"),
+    displayOptions: on("verify"),
+  },
+  {
+    displayName: "Wait",
+    name: "wait",
+    type: "options",
+    default: "sync",
+    options: choices("sync", "async"),
+    description:
+      "sync waits up to 10 seconds for the verdict; async answers at once. Read it again with Get Verification.",
+    displayOptions: on("verify"),
+  },
+  {
+    displayName: "Verification ID",
+    name: "verificationId",
+    type: "string",
+    default: "",
+    required: true,
+    displayOptions: on("getVerification"),
+  },
+  {
     displayName: "Idempotency Key",
     name: "idempotencyKey",
     type: "string",
@@ -229,7 +315,8 @@ export class Levyrail implements INodeType {
     group: ["transform"],
     version: 1,
     subtitle: '={{$parameter["operation"]}}',
-    description: "Propose, read and report actions through Levyrail's API. Does not approve.",
+    description:
+      "Propose, read and report actions, and verify writes, through Levyrail's API. Does not approve.",
     defaults: { name: "Levyrail" },
     inputs: [NodeConnectionTypes.Main],
     outputs: [NodeConnectionTypes.Main],

@@ -24,6 +24,7 @@ const REDIRECTS: Readonly<Record<string, string>> = {
   "/connectors": "/connections",
   "/report": "/reports",
   "/keys": API_KEYS_PATH,
+  "/settings": GENERAL_PATH,
   "/members": "/settings/members",
   "/settings/notifications": "/settings/approval-channels",
   "/settings/notifications/email": "/settings/approval-channels/email",
