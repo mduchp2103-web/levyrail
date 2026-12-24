@@ -1,7 +1,17 @@
-/* The public roots (ADR-035 §6.2): a wide table scrolls inside itself, never the page. */
+/* The public roots (ADR-035 §6.2): a wide table scrolls inside itself, never the page, and its
+   columns keep their width rather than break words. */
 .anchors-page table {
   display: block;
   overflow-x: auto;
+}
+.anchors-page thead,
+.anchors-page tbody {
+  min-width: 56rem;
+}
+.anchors-page th[scope="row"],
+.anchors-page td:nth-child(3),
+.anchors-page td code {
+  white-space: nowrap;
 }
 .anchors-page td ul {
   margin: 0;
