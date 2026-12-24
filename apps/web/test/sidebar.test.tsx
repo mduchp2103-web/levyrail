@@ -87,7 +87,7 @@ describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
     // The pinned link is the last of the navigation and in no group.
     const links = within(nav).getAllByRole("link");
     const last = links[links.length - 1];
-    expect(last?.textContent).toBe("Usage and kill switch");
+    expect(last?.textContent).toBe("General");
     expect(last?.getAttribute("href")).toBe("/settings/general");
     expect(last?.closest("ul")).toBeNull();
     expect(new Set(links.map((a) => a.getAttribute("href"))).size).toBe(links.length);
@@ -109,10 +109,10 @@ describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
     await screen.findByRole("heading", { level: 1, name: "Budget" });
     expect(current()).toEqual(["Budgets"]);
     act(() => {
-      within(nav).getByRole("link", { name: "Usage and kill switch" }).click();
+      within(nav).getByRole("link", { name: "General" }).click();
     });
     await screen.findByRole("heading", { level: 1, name: "General" });
-    expect(current()).toEqual(["Usage and kill switch"]);
+    expect(current()).toEqual(["General"]);
   });
 
   it("Members joins Settings only behind its flag", async () => {

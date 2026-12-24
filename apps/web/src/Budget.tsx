@@ -4,6 +4,7 @@ import type { BudgetApi, BudgetStatus } from "./budget.js";
 import { formatMicros } from "./money.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
+import { utcText } from "./ui/Time.js";
 
 type State =
   | { readonly kind: "loading" | "failed" | "missing" | "needs_currency" }
@@ -114,7 +115,8 @@ function Figures({ budget }: { budget: BudgetStatus }) {
         </p>
       )}
       <p>
-        Period {budget.period.start} to {budget.period.end} (UTC), currency {budget.currency}.
+        Period {utcText(budget.period.start)} to {utcText(budget.period.end)}, currency{" "}
+        {budget.currency}.
       </p>
       <dl data-testid="budget">
         {amounts.map(([label, micros]) => (
