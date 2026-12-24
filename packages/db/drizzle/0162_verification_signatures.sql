@@ -36,7 +36,8 @@ ALTER TABLE "verification_signatures" ADD CONSTRAINT "verification_signatures_ki
 CREATE UNIQUE INDEX "verification_sign_jobs_one_open" ON "verification_sign_jobs" USING btree ("verification_id") WHERE "verification_sign_jobs"."status" IN ('queued', 'claimed');--> statement-breakpoint
 CREATE INDEX "verification_sign_jobs_due_idx" ON "verification_sign_jobs" USING btree ("status","run_after");--> statement-breakpoint
 CREATE INDEX "verification_signatures_org_idx" ON "verification_signatures" USING btree ("org_id");--> statement-breakpoint
-CREATE INDEX "verification_signatures_kid_idx" ON "verification_signatures" USING btree ("kid");-- Hand-written from here. ADR-032 §3.6, §3.9 (plan §7 step 6, part 1): where a verification's
+CREATE INDEX "verification_signatures_kid_idx" ON "verification_signatures" USING btree ("kid");--> statement-breakpoint
+-- Hand-written from here. ADR-032 §3.6, §3.9 (plan §7 step 6, part 1): where a verification's
 -- signature is kept, and the queue that has it signed.
 -- * verification_signatures: a tenant table. The app reads its org's rows; no runtime role writes:
 --   the owner writer (next migration) inserts, on the statement clock. Append-only, with no delete
@@ -82,10 +83,10 @@ CREATE TRIGGER verification_signatures_0_writer BEFORE INSERT ON "verification_s
   FOR EACH ROW EXECUTE FUNCTION verification_signatures_guard();
 --> statement-breakpoint
 CREATE TRIGGER verification_signatures_append_only BEFORE UPDATE OR DELETE ON "verification_signatures"
-  FOR EACH ROW EXECUTE FUNCTION verification_signatures_guard();
+  FOR EACH ROW EXECUTE FUNCTION reject_append_only_change();
 --> statement-breakpoint
 CREATE TRIGGER verification_signatures_no_truncate BEFORE TRUNCATE ON "verification_signatures"
-  FOR EACH STATEMENT EXECUTE FUNCTION verification_signatures_guard();
+  FOR EACH STATEMENT EXECUTE FUNCTION reject_append_only_change();
 --> statement-breakpoint
 CREATE TRIGGER verification_signatures_same_org BEFORE INSERT ON "verification_signatures"
   FOR EACH ROW EXECUTE FUNCTION check_refs_same_org('verification_id:verifications');
