@@ -529,6 +529,12 @@ importers:
 
   packages/oauth-core: {}
 
+  packages/openai-agents:
+    dependencies:
+      '@levyrail/sdk':
+        specifier: workspace:*
+        version: link:../sdk-ts
+
   packages/quote-service:
     dependencies:
       '@levyrail/assets':
