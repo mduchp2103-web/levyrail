@@ -1121,6 +1121,13 @@
       "when": 1798123185065,
       "tag": "0159_verification_signatures",
       "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1798125262884,
+      "tag": "0160_verification_sign_writer",
+      "breakpoints": true
     }
   ]
 }
