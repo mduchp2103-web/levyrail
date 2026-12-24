@@ -375,7 +375,7 @@ describePg("verification signing job (real Postgres)", () => {
     const jb = await signable(b);
     const s = await signer();
     const hooks: VerificationSignHooks = {
-      input: async (db, claim) => ({ ...(await verificationSignInput(db, claim)), verdict: "MISMATCH" }), // prettier-ignore
+      input: async (db, claim) => ({ ...(await verificationSignInput(db, claim)), tier: "full" }), // prettier-ignore
     };
     expect(await run(s, j, hooks)).toBe("released_content_changed");
     expect(s.gate.on).toBe(true);
