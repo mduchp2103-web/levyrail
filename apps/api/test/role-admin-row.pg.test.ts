@@ -93,7 +93,7 @@ const PROBES: Record<string, Probe> = {
  * Not swept here, with the reason and the test that proves it (the file must exist). A route
  * listed here that is also in PROBES, or whose test file is missing, fails.
  */
-const ELSEWHERE: Record<string, { why: string; test: string }> = {
+const ELSEWHERE: Record<string, { why: string; test: string; noRole?: true }> = {
   "POST /v1/connectors/oauth/:provider/start": {
     why: "needs the provider's client configuration",
     test: "connect-install-roles.pg.test.ts",
@@ -122,15 +122,16 @@ const ELSEWHERE: Record<string, { why: string; test: string }> = {
   "GET /v1/report/export": { why: "needs the report store", test: "report-export.pg.test.ts" },
   "GET /v1/connectors/oauth/:provider/callback": {
     why: "a flow that finishes later: its role is checked by the database function that completes it (C1, issue #2120)",
-    test: "connect-oauth-db.pg.test.ts",
+    test: "../../../packages/db/test/connect-role-admin.pg.test.ts",
   },
   "GET /v1/chat/slack/install/callback": {
     why: "a flow that finishes later: its role is checked by the database function that completes it (C1, issue #2120)",
-    test: "slack-install-db.pg.test.ts",
+    test: "../../../packages/db/test/connect-role-admin.pg.test.ts",
   },
   "POST /v1/workflows": {
     why: "an agent-key route: an agent holds no person role, so this ADR row is stale (a finding for the ADR owner)",
     test: "actions-key.test.ts",
+    noRole: true, // no role applies to an agent key: the row is stale, so no role case exists
   },
 };
 
@@ -145,11 +146,16 @@ describe("the admin row of ADR-017 §2.2", () => {
         swept !== (elsewhere !== undefined),
         `${r}: swept here or named elsewhere, not both`,
       ).toBe(true);
-      if (elsewhere !== undefined)
+      if (elsewhere !== undefined) {
+        const file = new URL(`./${elsewhere.test}`, import.meta.url);
+        expect(existsSync(file), `${r}: ${elsewhere.test} exists`).toBe(true);
+        // A named test that never mentions a role proves nothing about one (review of ROLE-02, 1).
         expect(
-          existsSync(new URL(`./${elsewhere.test}`, import.meta.url)),
-          `${r}: ${elsewhere.test} exists`,
+          elsewhere.noRole === true ||
+            /insufficient_role|\bviewer\b|\bapprover\b/.test(readFileSync(file, "utf8")),
+          `${r}: ${elsewhere.test} has a role case`,
         ).toBe(true);
+      }
     }
     for (const r of [...Object.keys(PROBES), ...Object.keys(ELSEWHERE)])
       expect(routes, `${r} is in the admin row`).toContain(r);
@@ -165,6 +171,7 @@ describePg(
     interface Person {
       cookie: string;
       csrf: string;
+      user: string;
     }
 
     beforeAll(async () => {
@@ -197,6 +204,7 @@ describePg(
       return {
         cookie: `${SESSION_COOKIE}=${sealSession(SECRET, id, secret)}`,
         csrf: csrfToken(SECRET, id),
+        user,
       };
     };
 
@@ -228,10 +236,12 @@ describePg(
             ...(probe.body === undefined ? {} : { body: JSON.stringify(probe.body) }),
           });
           const text = await r.text();
-          expect([role, r.status, (JSON.parse(text) as { code?: string }).code]).toEqual([
+          const refusal = JSON.parse(text) as { code?: string; required_role?: string };
+          expect([role, r.status, refusal.code, refusal.required_role]).toEqual([
             role,
             403,
             "insufficient_role",
+            "admin",
           ]);
         }
         // The same probe by an admin of org B is not a role refusal (another tenant, same route).
@@ -246,6 +256,99 @@ describePg(
           ...(probe.body === undefined ? {} : { body: JSON.stringify(probe.body) }),
         });
         expect(((await rb.json()) as { code?: string }).code).not.toBe("insufficient_role");
+        // ... and it is an answer of the route itself (validation, not found, created), never a
+        // missing credential or a crash.
+        expect([401, 403, 500, 503]).not.toContain(rb.status);
+      },
+    );
+
+    // ADR-017 §2.2, the exceptions inside the admin row (review of ROLE-02, 2): any role makes its
+    // own human key and revokes its own key; another person's key, and every agent key, need admin.
+    const send = (p: Person, method: string, path: string, body?: unknown) =>
+      app.request(path, {
+        method,
+        headers: {
+          Cookie: p.cookie,
+          "X-CSRF-Token": p.csrf,
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+
+    it("a viewer makes a human key and revokes it; another org's key is the generic 404, another person's a 403", async () => {
+      const k = String(++n);
+      const [a, b] = [
+        await delegatedTenant(pgx, `RxA${k}`, 1_000_000n),
+        await delegatedTenant(pgx, `RxB${k}`, 1_000_000n),
+      ];
+      const viewer = await signIn(a, "viewer");
+      const made = await send(viewer, "POST", "/v1/api-keys", { kind: "human" });
+      expect(made.status).toBe(201);
+      const own = (await made.json()) as { id: string };
+      const foreignKey = (await createApiKey(pgx.admin, b.org, ["actions:read"], {
+        pepper: PEPPER,
+        userId: b.user,
+      })) as { id: string };
+      const colleague = (await createApiKey(pgx.admin, a.org, ["actions:read"], {
+        pepper: PEPPER,
+        userId: a.user,
+      })) as { id: string };
+      const foreign = await send(viewer, "POST", `/v1/api-keys/${foreignKey.id}/revoke`, {});
+      const unknown = await send(viewer, "POST", `/v1/api-keys/${randomUUID()}/revoke`, {});
+      expect([foreign.status, await foreign.text()]).toEqual([
+        404,
+        (await unknown.text()).replace(
+          /"instance":"[^"]*"/,
+          `"instance":"/v1/api-keys/${foreignKey.id}/revoke"`,
+        ),
+      ]);
+      const other = await send(viewer, "POST", `/v1/api-keys/${colleague.id}/revoke`, {});
+      expect([other.status, ((await other.json()) as { code: string }).code]).toEqual([
+        403,
+        "insufficient_role",
+      ]);
+      const mine = await send(viewer, "POST", `/v1/api-keys/${own.id}/revoke`, {});
+      expect(mine.status).toBe(200);
+    });
+
+    it.each([
+      ["POST /v1/kill-switch", "POST", "/v1/kill-switch", "kill_switch:write"],
+      ["POST /v1/policy/versions", "POST", "/v1/policy/versions", "policies:write"],
+    ] as const)(
+      "%s with a person key: its user's role decides (viewer 403, admin of another org not refused)",
+      async (_route, method, path, scope) => {
+        const k = String(++n);
+        const [a, b] = [
+          await delegatedTenant(pgx, `RyA${k}`, 1_000_000n),
+          await delegatedTenant(pgx, `RyB${k}`, 1_000_000n),
+        ];
+        const [viewer, adminB] = [await signIn(a, "viewer"), await signIn(b, "admin")];
+        const keyOf = async (t: DelegatedTenant, user: string) =>
+          (
+            (await createApiKey(pgx.admin, t.org, [scope], { pepper: PEPPER, userId: user })) as {
+              key: string;
+            }
+          ).key;
+        const ask = async (key: string) => {
+          const r = await app.request(path, {
+            method,
+            headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+            body: "{}",
+          });
+          return {
+            status: r.status,
+            body: (await r.json()) as { code?: string; required_role?: string },
+          };
+        };
+        const refused = await ask(await keyOf(a, viewer.user));
+        expect([refused.status, refused.body.code, refused.body.required_role]).toEqual([
+          403,
+          "insufficient_role",
+          "admin",
+        ]);
+        const allowed = await ask(await keyOf(b, adminB.user));
+        expect(allowed.body.code).not.toBe("insufficient_role");
+        expect([401, 403, 500]).not.toContain(allowed.status);
       },
     );
   },
