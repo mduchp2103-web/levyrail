@@ -1,7 +1,7 @@
 // An API without `GET /v1/onboarding` (§4.17) answers 404: the Overview then reads the setup the
 // way /start does (its key, chat, policy reads and the action list), so both pages agree. Any other
 // failure still says "Could not check your setup". Two orgs, each read for the org signed in.
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiProblem } from "../src/api.js";
 import { createFakeAccountApi } from "../src/fake-account.js";
@@ -101,5 +101,25 @@ describe.each([
     expect(await screen.findByText(/Could not check your setup/)).toBeTruthy();
     expect(screen.queryByText(/of \d done/)).toBeNull();
     expect(overview.asked).toEqual([]);
+  });
+
+  it("a 404 on an API without the fallback reads shows no card at all (C7 S1 on #2041)", async () => {
+    let asked = false;
+    const api = {
+      getOnboarding: () => {
+        asked = true;
+        return notServed();
+      },
+    };
+    const { container } = render(<OverviewSetup api={api} />);
+    await waitFor(() => {
+      expect(asked).toBe(true);
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.queryByText(/Could not check your setup/)).toBeNull();
+    expect(screen.queryByText(/of \d done/)).toBeNull();
+    expect(container.textContent).toBe("");
   });
 });
