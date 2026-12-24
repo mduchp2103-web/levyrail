@@ -269,6 +269,19 @@ export function Onboarding({
           <p>
             Run this in the same terminal. Your agent proposes; Levyrail decides by your policy.
           </p>
+          {/* A key made on the API keys page, or before a reload, never showed the line above, so
+          "the same terminal" had no key in it (walk 18). Not while that line is on screen. */}
+          {keyState !== "shown" && (
+            <>
+              <p>
+                If the key is not in this terminal yet, run this line first and paste the key you
+                copied at the empty prompt:
+              </p>
+              <pre role="region" tabIndex={0} aria-label="Command that reads the key you copied">
+                read -rs LEVYRAIL_API_KEY &amp;&amp; export LEVYRAIL_API_KEY
+              </pre>
+            </>
+          )}
           <pre
             role="region"
             tabIndex={0}

@@ -148,19 +148,42 @@ const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean =>
   a.length === b.length && a.every((x, i) => x === b[i]);
 
+/** What a schema's checker answers: the payload, or not this schema's form. */
+export type CheckedPayload<T> = { readonly ok: true; readonly payload: T } | { readonly ok: false };
+
+/** One kind of signed payload: its header `typ`, its checker, and a check of the caller's id. */
+export interface SignedKind<T extends { readonly iss: string }> {
+  readonly typ: string;
+  readonly check: (value: unknown) => CheckedPayload<T>;
+  /** False when the payload is another object than the one the caller asked about. */
+  readonly sameObject?: (payload: T) => boolean;
+  /** Every payload byte must be ASCII (ADR-032 §3.6). */
+  readonly asciiOnly?: boolean;
+  /** The longest JWS: a 16 KiB payload with this kind's header and the signature, in base64url. */
+  readonly maxJws: number;
+}
+
+export interface KindVerdict<T> {
+  readonly result: SignatureResult;
+  readonly kid: string | null;
+  readonly payload?: T;
+  readonly untrusted_payload?: T;
+}
+
 /**
- * Verifies one compact JWS of a Levyrail receipt (ADR-018 §6) with a saved JWKS, off-line. The
- * steps: parse the compact form and the exact header, find the `kid`, check the Ed25519 signature,
- * parse the payload and require it to be in RFC 8785 form, check the issuer, apply the key's status.
+ * The steps of ADR-018 §6 for one kind of payload: parse the compact form and the exact header
+ * (whose `typ` names the kind, so the two kinds never cross), find the `kid`, check the Ed25519
+ * signature, parse the payload and require it to be in RFC 8785 form and of the kind's schema,
+ * check the issuer, apply the key's status.
  */
-export const verifyReceipt = async (
+export const verifyCompact = async <T extends { readonly iss: string }>(
   jws: string,
   jwks: unknown,
-  options?: VerifyOptions | null,
-): Promise<SignatureVerdict> => {
-  const expectedIssuer = options?.expectedIssuer ?? LEVYRAIL_ISSUER;
-  const malformed = (kid: string | null = null): SignatureVerdict => ({ result: "malformed", kid });
-  if (typeof jws !== "string" || jws.length > MAX_JWS) return malformed();
+  expectedIssuer: string,
+  kind: SignedKind<T>,
+): Promise<KindVerdict<T>> => {
+  const malformed = (kid: string | null = null): KindVerdict<T> => ({ result: "malformed", kid });
+  if (typeof jws !== "string" || jws.length > kind.maxJws) return malformed();
   const parts = jws.split(".");
   if (parts.length !== 3) return malformed();
   const [h, p, s] = parts as [string, string, string];
@@ -178,7 +201,7 @@ export const verifyReceipt = async (
   }
   const kid = (header as { kid?: unknown } | null)?.kid;
   if (typeof kid !== "string" || !KID.test(kid)) return malformed();
-  if (!sameBytes(headerBytes, canonicalBytes({ alg: "EdDSA", kid, typ: TYP })))
+  if (!sameBytes(headerBytes, canonicalBytes({ alg: "EdDSA", kid, typ: kind.typ })))
     return malformed(kid);
 
   const key = await findKey(jwks, kid);
@@ -187,6 +210,7 @@ export const verifyReceipt = async (
   const signed = new TextEncoder().encode(`${h}.${p}`);
   if (!(await ed25519(key.key, signature, signed))) return { result: "invalid_signature", kid };
 
+  if (kind.asciiOnly === true && payloadBytes.some((b) => b > 0x7f)) return malformed(kid);
   // Equal content in another form is `malformed`: Levyrail never signs bytes that are not RFC 8785
   // (ADR-018 §6, C4 (b)). This also refuses a duplicate key, which JSON.parse would merge.
   let value: unknown;
@@ -195,9 +219,10 @@ export const verifyReceipt = async (
   } catch {
     return malformed(kid);
   }
-  const checked = checkSignedReceiptPayload(value);
+  const checked = kind.check(value);
   if (!checked.ok || !sameBytes(payloadBytes, canonicalBytes(value))) return malformed(kid);
   const payload = checked.payload;
+  if (kind.sameObject !== undefined && !kind.sameObject(payload)) return malformed(kid);
 
   const issuer = (jwks as { issuer?: unknown }).issuer;
   if (payload.iss !== expectedIssuer || issuer !== expectedIssuer)
@@ -207,3 +232,26 @@ export const verifyReceipt = async (
   if (key.status === "retired") return { result: "valid_key_retired", kid, payload };
   return { result: "key_revoked", kid, untrusted_payload: payload };
 };
+
+const ACTION_KIND: SignedKind<SignedReceiptPayload> = {
+  typ: TYP,
+  maxJws: MAX_JWS,
+  check: (value) => {
+    const c = checkSignedReceiptPayload(value);
+    return c.ok ? { ok: true, payload: c.payload } : { ok: false };
+  },
+};
+
+/**
+ * Verifies one compact JWS of a Levyrail receipt (ADR-018 §6) with a saved JWKS, off-line. The
+ * steps: parse the compact form and the exact header, find the `kid`, check the Ed25519 signature,
+ * parse the payload and require it to be in RFC 8785 form, check the issuer, apply the key's status.
+ * A verification receipt (`levyrail-verification+jws`) is `malformed` here: it has its own entry
+ * point, `verifyVerificationReceipt` (ADR-032 §3.6).
+ */
+export const verifyReceipt = async (
+  jws: string,
+  jwks: unknown,
+  options?: VerifyOptions | null,
+): Promise<SignatureVerdict> =>
+  verifyCompact(jws, jwks, options?.expectedIssuer ?? LEVYRAIL_ISSUER, ACTION_KIND);
