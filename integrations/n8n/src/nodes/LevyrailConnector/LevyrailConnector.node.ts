@@ -15,6 +15,7 @@ import {
 } from "n8n-workflow";
 import { connect, ParameterError, runItem } from "../Levyrail/call.js";
 import { CONNECTOR_FIELDS, CONNECTORS } from "./types.js";
+import { levyrailApiTest } from "../Levyrail/credentialTest.js";
 
 const properties: INodeProperties[] = [
   {
@@ -55,6 +56,7 @@ export class LevyrailConnector implements INodeType {
   description: INodeTypeDescription = {
     displayName: "Levyrail Connector",
     name: "levyrailConnector",
+    icon: "file:levyrail.svg",
     group: ["transform"],
     version: 1,
     subtitle: '={{$parameter["connectorType"]}}',
@@ -62,9 +64,12 @@ export class LevyrailConnector implements INodeType {
     defaults: { name: "Levyrail Connector" },
     inputs: [NodeConnectionTypes.Main],
     outputs: [NodeConnectionTypes.Main],
-    credentials: [{ name: "levyrailApi", required: true }],
+    usableAsTool: true,
+    credentials: [{ name: "levyrailApi", required: true, testedBy: "levyrailApiTest" }],
     properties,
   };
+
+  methods = { credentialTest: { levyrailApiTest } };
 
   async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
     const conn = connect(this.getNode(), await this.getCredentials("levyrailApi"));
