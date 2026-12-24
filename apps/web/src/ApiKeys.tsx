@@ -13,7 +13,7 @@ type Api = Pick<AccountApi, "listApiKeys" | "createApiKey" | "revokeApiKey">;
 type Load = "loading" | "ready" | "failed";
 
 export const KEY_LEAVE_QUESTION =
-  "You have not copied this key. It is shown once and cannot be shown again. Leave anyway?";
+  "This key is shown only once. If you leave now, it cannot be shown again. Leave anyway?";
 
 /**
  * API keys of the signed-in org (ADR-005 §2.9). A new key's secret is in the create answer only:
