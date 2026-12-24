@@ -171,7 +171,8 @@ export function createHttpHandler(
     try {
       // built per request, from this request's key, and dropped below: no cache anywhere
       const client = createClient({ apiKey, baseUrl: config.baseUrl, ...CALL_LIMITS });
-      // verify is offered only once the API serves verifications (ADR-032; rule 10)
+      // verify is offered only once the API serves verifications (ADR-032; rule 10), unless
+      // LEVYRAIL_MCP_VERIFY says on or off
       const verify =
         asksAboutVerify(parsed) &&
         (await verifyOffered(config.verify, () => verificationsOffered(client)));

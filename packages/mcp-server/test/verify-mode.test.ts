@@ -62,7 +62,10 @@ describe("LEVYRAIL_MCP_VERIFY", () => {
     const realFetch = globalThis.fetch;
     globalThis.fetch = (input: RequestInfo | URL) => {
       calls.push(String(input instanceof Request ? input.url : input));
-      return Promise.resolve(new Response("{}", { status: 503 }));
+      // an API that does serve verifications: only the mode can hide the tools (review, nit 6)
+      return Promise.resolve(
+        Response.json({ verifications: { limit: 100, used: 0, remaining: 100, resets_at: null } }),
+      );
     };
     try {
       const list = async (verify: "on" | "off") => {
