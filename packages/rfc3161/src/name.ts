@@ -15,7 +15,7 @@ const NAME_TYPES: Readonly<Record<string, string>> = {
 };
 const SPECIAL = new Set([",", "+", '"', "\\", "<", ">", ";"]);
 /** Types whose value RFC 4514 §2.4 writes as a string. */
-const STRING_TAGS = new Set([12, 19, 20, 22, 26, 28, 30]);
+const STRING_TAGS = new Set([12, 18, 19, 20, 22, 26, 28, 30]);
 const hex = (byte: number): string => `\\${byte.toString(16).toUpperCase().padStart(2, "0")}`;
 
 /** One attribute value as RFC 4514 §2.4 writes it, with every character outside printable ASCII as `\XX` per UTF-8 byte. */
@@ -60,7 +60,7 @@ function attributeText(block: asn1js.BaseBlock): string | undefined {
  * such a name is not recorded.
  */
 export function subjectText(certificate: Uint8Array): string | undefined {
-  const parsed = asn1js.fromBER(certificate.slice().buffer);
+  const parsed = asn1js.fromBER(Uint8Array.from(certificate).buffer);
   const tbs =
     parsed.result instanceof asn1js.Sequence ? parsed.result.valueBlock.value[0] : undefined;
   if (parsed.offset === -1 || !(tbs instanceof asn1js.Sequence)) return undefined;

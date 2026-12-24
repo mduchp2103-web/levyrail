@@ -424,6 +424,14 @@ describe("6. genTime is read from its own text (review 2)", () => {
     if (result.ok) expect(result.answer.genTime.getTime()).toBe(GEN.getTime() + 250);
   });
 
+  it("a token that gives a fraction of a second is compared with built_at exactly (third review)", () => {
+    const answer = withGenTime(`${base}.25Z`);
+    const at = (ms: number) => ({ ...GOOD, builtAt: new Date(GEN.getTime() + ms) });
+    expect(checkAnswerStructure(answer, at(250)).ok).toBe(true);
+    const late = checkAnswerStructure(answer, at(251));
+    expect(late.ok === false && late.reason).toBe("time_out_of_range");
+  });
+
   it.each([
     ["an exponent that makes an invalid date", `${base}.1e999Z`],
     ["an exponent that shifts the time", `${base}.2e3Z`],

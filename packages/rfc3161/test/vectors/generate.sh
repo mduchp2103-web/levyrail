@@ -221,6 +221,32 @@ openssl req -new -key ca-sha1.key -subj "/O=Levyrail test/CN=SHA-1 CA (no legal 
 openssl x509 -req -in ca-sha1.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 36500 -sha1 -extfile int.ext -out ca-sha1.crt 2>/dev/null
 openssl x509 -req -in tsa.csr -CA ca-sha1.crt -CAkey ca-sha1.key -CAcreateserial -days 36500 -sha256 -extfile unit.ext -out tsa-ca-sha1.crt 2>/dev/null
 cp tsa.key tsa-ca-sha1.key; reply_with tsa-ca-sha1 certs=./ca-sha1.crt
+# an issuing CA with nameConstraints (not applied by this module, so refused), one whose extended key usage is serverAuth only,
+# and one whose extended key usage allows time stamping (accepted)
+bad_ca ca-nameconstr $'basicConstraints = critical,CA:TRUE\nkeyUsage = critical,keyCertSign\nnameConstraints = permitted;DNS:example.invalid'
+bad_ca ca-eku-server $'basicConstraints = critical,CA:TRUE\nkeyUsage = critical,keyCertSign\nextendedKeyUsage = serverAuth'
+bad_ca ca-eku-ts $'basicConstraints = critical,CA:TRUE\nkeyUsage = critical,keyCertSign\nextendedKeyUsage = timeStamping'
+# anchors that hold the key of ca.crt (dated before the answers): one under another name, one with the
+# same name and an unknown critical extension
+same_key_root() {
+  local name="$1" subj="$2" ext="$3"
+  sed 's/^policy = pol/policy = pol_o/' ca-db.cnf > ca-db-o.cnf
+  printf '[ pol_o ]\norganizationName = optional\ncommonName = supplied\n' >> ca-db-o.cnf
+  openssl req -new -key ca.key -subj "$subj" -out "$name.csr"
+  { printf '[ v3_root ]\nbasicConstraints = critical,CA:TRUE\nkeyUsage = critical,keyCertSign\nsubjectKeyIdentifier = hash\n'; printf '%s\n' "$ext"; } > "$name.ext"
+  openssl ca -batch -selfsign -config ca-db-o.cnf -keyfile ca.key -in "$name.csr" -out "$name.crt" \
+    -extfile "$name.ext" -extensions v3_root -startdate "$good_start" -enddate "$good_end" -notext 2>/dev/null
+}
+same_key_root ca-renamed "/O=Levyrail test/CN=Renamed root (no legal value)" ""
+same_key_root ca-critanchor "/O=Levyrail test/CN=Test TSA root CA (no legal value)" "1.3.6.1.4.1.99999.9 = critical,ASN1:NULL"
+# a renewed unit certificate: the same key and key identifier, another serial number
+openssl x509 -req -in tsa.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 36500 -sha256 -extfile unit.ext -out tsa-renewed.crt 2>/dev/null
+# a brainpool root and a unit under it (a curve outside the accepted ones)
+openssl ecparam -name brainpoolP256r1 -genkey -noout -out bp.key
+openssl req -new -x509 -key bp.key -sha256 -days 36500 -subj "/O=Levyrail test/CN=Brainpool root (no legal value)" \
+  -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" -out bp-root.crt
+openssl x509 -req -in tsa.csr -CA bp-root.crt -CAkey bp.key -CAcreateserial -days 36500 -sha256 -extfile unit.ext -out tsa-bp.crt 2>/dev/null
+cp tsa.key tsa-bp.key; reply_with tsa-bp
 # an expired anchor: a self-signed root that is out of date, with a unit under it
 openssl ecparam -name prime256v1 -genkey -noout -out oldroot.key
 printf 'basicConstraints = critical,CA:TRUE\nkeyUsage = critical,keyCertSign\nsubjectKeyIdentifier = hash\n' > oldroot.ext
@@ -253,7 +279,7 @@ openssl req -new -x509 -key other.key -sha256 -days 36500 -subj "/O=Levyrail tes
   -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" -out other-ca.crt
 gen_time="$(openssl ts -reply -in granted.tsr -text 2>/dev/null | sed -n 's/^Time stamp: //p')"
 iso="$(date -u -d "$gen_time" +%Y-%m-%dT%H:%M:%SZ)"
-cp ca.crt tsa.crt int.crt other-ca.crt granted.tsr granted-ess-chain.tsr eku-noncritical.crt eku-extra.crt eku-missing.crt eku-wrong.crt expired.tsr notyet.tsr rsa.tsr tsa-sha1.tsr tsa-sha384.tsr tsa-ess1.tsr via-intermediate.tsr crit-unknown.tsr ku-wrong.crt tsa-attacker.tsr crossed.tsr too-long-path.tsr attacker.crt xa-by-b.crt xb-by-a.crt p0.crt sub.crt cades-good.cms cades-eku-noncritical.cms cades-eku-extra.cms cades-eku-missing.cms cades-eku-wrong.cms subject-multi.crt subject-orgid.crt subject-unicode.crt subject-long.crt short-lived.crt short-lived.tsr rsa1024.tsr unit-sha1.tsr unit-longsubj.tsr tsa-ca-expired.tsr tsa-ca-notca.tsr tsa-ca-nobasic.tsr tsa-ca-nokcs.tsr tsa-ca-critunk.tsr tsa-ca-future.tsr tsa-ca-rsa1024.tsr tsa-ca-short.tsr tsa-ca-sha1.tsr tsa-oldroot.tsr oldroot.crt mesh.tsr "$here/"
+cp ca.crt tsa.crt int.crt other-ca.crt granted.tsr granted-ess-chain.tsr eku-noncritical.crt eku-extra.crt eku-missing.crt eku-wrong.crt expired.tsr notyet.tsr rsa.tsr tsa-sha1.tsr tsa-sha384.tsr tsa-ess1.tsr via-intermediate.tsr crit-unknown.tsr ku-wrong.crt tsa-attacker.tsr crossed.tsr too-long-path.tsr attacker.crt xa-by-b.crt xb-by-a.crt p0.crt sub.crt cades-good.cms cades-eku-noncritical.cms cades-eku-extra.cms cades-eku-missing.cms cades-eku-wrong.cms subject-multi.crt subject-orgid.crt subject-unicode.crt subject-long.crt short-lived.crt short-lived.tsr rsa1024.tsr unit-sha1.tsr unit-longsubj.tsr tsa-ca-expired.tsr tsa-ca-notca.tsr tsa-ca-nobasic.tsr tsa-ca-nokcs.tsr tsa-ca-critunk.tsr tsa-ca-future.tsr tsa-ca-nameconstr.tsr tsa-ca-eku-server.tsr tsa-ca-eku-ts.tsr ca-renamed.crt ca-critanchor.crt tsa-renewed.crt tsa-bp.tsr bp-root.crt tsa-ca-rsa1024.tsr tsa-ca-short.tsr tsa-ca-sha1.tsr tsa-oldroot.tsr oldroot.crt mesh.tsr "$here/"
 printf '{\n  "root_hex": "%s",\n  "nonce_hex": "1122334455667788",\n  "policy_oid": "1.3.6.1.4.1.99999.1",\n  "other_policy_oid": "1.3.6.1.4.1.99999.2",\n  "gen_time": "%s"\n}\n' \
   "$(for i in $(seq 0 31); do printf '%02x' "$i"; done)" "$iso" > "$here/vectors.json"
 echo "wrote ca.crt tsa.crt granted.tsr granted-ess-chain.tsr vectors.json (gen_time $iso)"

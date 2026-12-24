@@ -830,3 +830,67 @@ describe("the versions and integer types of SignedData and SignerInfo (RFC 5652)
     expect(await outcome(serial)).toBe("malformed_token");
   });
 });
+
+describe("third independent review: what an intermediate may carry, anchors, renewed units, time precision", () => {
+  it("an intermediate with nameConstraints (not applied here) or an EKU without time stamping is untrusted_tsa; one with timeStamping passes", async () => {
+    expect(await outcome(read("tsa-ca-nameconstr.tsr"))).toBe("untrusted_tsa");
+    expect(await outcome(read("tsa-ca-eku-server.tsr"))).toBe("untrusted_tsa");
+    expect(await outcome(read("tsa-ca-eku-ts.tsr"))).toBe("ok");
+  });
+
+  it("an anchor is found by the unit's issuer name: the same key under another name anchors nothing", async () => {
+    expect(await outcome(GRANTED, { trustAnchorsPem: pem("ca-renamed.crt") })).toBe(
+      "untrusted_tsa",
+    );
+  });
+
+  it("an anchor's own extensions are the operator's to judge: an unknown critical one does not stop it", async () => {
+    expect(await outcome(GRANTED, { trustAnchorsPem: pem("ca-critanchor.crt") })).toBe("ok");
+  });
+
+  it("a curve outside P-256, P-384 and P-521 is untrusted_tsa", async () => {
+    expect(await outcome(read("tsa-bp.tsr"), { trustAnchorsPem: pem("bp-root.crt") })).toBe(
+      "untrusted_tsa",
+    );
+  });
+
+  it("with a renewed unit certificate (same key identifier) the one the attributes name is the signer, in any order", async () => {
+    const renewed = certificateDer("tsa-renewed.crt");
+    const signerCertificate = (): pkijs.Certificate =>
+      pkijs.Certificate.fromBER(Uint8Array.from(certificateDer("tsa.crt")).buffer);
+    const keyIdOf = (certificate: pkijs.Certificate): Uint8Array => {
+      const value: unknown = certificate.extensions?.find(
+        (entry) => entry.extnID === "2.5.29.14",
+      )?.parsedValue;
+      if (!(value instanceof asn1js.OctetString)) throw new Error("no subject key identifier");
+      return new Uint8Array(value.valueBlock.valueHexView);
+    };
+    const keyIdentifier = (bytes: Uint8Array): asn1js.Primitive =>
+      new asn1js.Primitive({
+        idBlock: { tagClass: 3, tagNumber: 0 },
+        valueHex: bytes.slice().buffer,
+      });
+    for (const first of [true, false]) {
+      const answer = tamper(GRANTED, ({ signedData, signerInfo }) => {
+        signerInfo.valueBlock.value[0] = new asn1js.Integer({ value: 3 });
+        signerInfo.valueBlock.value[1] = keyIdentifier(keyIdOf(signerCertificate()));
+        const certificates = constructed(member(signedData, 3));
+        const genuine = certificates.valueBlock.value.filter((_, index) => index === 0);
+        const extra = asn1js.fromDER(renewed.slice().buffer).result;
+        certificates.valueBlock.value = first ? [extra, ...genuine] : [...genuine, extra];
+      });
+      expect(await outcome(answer), first ? "renewed first" : "renewed last").toBe("ok");
+    }
+  });
+
+  it("a SignerInfo with a key identifier and version 1 is malformed_token", async () => {
+    const keyId = new Uint8Array(20).fill(7);
+    const answer = tamper(GRANTED, ({ signerInfo }) => {
+      signerInfo.valueBlock.value[1] = new asn1js.Primitive({
+        idBlock: { tagClass: 3, tagNumber: 0 },
+        valueHex: keyId.buffer,
+      });
+    });
+    expect(await outcome(answer)).toBe("malformed_token");
+  });
+});

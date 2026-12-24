@@ -7,12 +7,17 @@ const KNOWN_EXTENSIONS = new Set([
   "2.5.29.15", // keyUsage
   "2.5.29.17", // subjectAltName
   "2.5.29.19", // basicConstraints
+  "2.5.29.32", // certificatePolicies (no policy is required of the path)
   "2.5.29.35", // authorityKeyIdentifier
   "2.5.29.37", // extKeyUsage
   "1.3.6.1.5.5.7.1.1", // authorityInfoAccess
 ]);
 const KEY_USAGE = "2.5.29.15";
 const BASIC_CONSTRAINTS = "2.5.29.19";
+const NAME_CONSTRAINTS = "2.5.29.30";
+const EXT_KEY_USAGE = "2.5.29.37";
+const ID_KP_TIME_STAMPING = "1.3.6.1.5.5.7.3.8";
+const ANY_EXTENDED_KEY_USAGE = "2.5.29.37.0";
 /** A real chain is two or three certificates; this bounds the search, whatever the token carries. */
 const MAX_DEPTH = 8;
 const MAX_STEPS = 500;
@@ -47,7 +52,7 @@ export function loadCertificate(der: Uint8Array): Certificate | undefined {
       der,
       hex: Buffer.from(der).toString("hex"),
       x509: new X509Certificate(Buffer.from(der)),
-      parsed: pkijs.Certificate.fromBER(der.slice()),
+      parsed: pkijs.Certificate.fromBER(Uint8Array.from(der).buffer),
     };
   } catch {
     return undefined;
@@ -94,6 +99,19 @@ function strongKey(certificate: Certificate): boolean {
 /** The certificate's own signature is made with a strong algorithm (not SHA-1, not MD5). */
 function strongSignature(certificate: Certificate): boolean {
   return STRONG_SIGNATURES.has(certificate.parsed.signatureAlgorithm.algorithmId);
+}
+
+/**
+ * What an intermediate may carry: no nameConstraints (this module cannot apply them, so a CA that has
+ * them is not used, critical or not), and an extended key usage, when it has one, that allows time stamping.
+ */
+function intermediateAllowed(certificate: Certificate): boolean {
+  if (extensionOf(certificate, NAME_CONSTRAINTS) !== undefined) return false;
+  const extension = extensionOf(certificate, EXT_KEY_USAGE);
+  if (extension === undefined) return true;
+  const usage: unknown = extension.parsedValue;
+  const purposes = usage instanceof pkijs.ExtKeyUsage ? usage.keyPurposes : [];
+  return purposes.includes(ID_KP_TIME_STAMPING) || purposes.includes(ANY_EXTENDED_KEY_USAGE);
 }
 
 function validAt(certificate: Certificate, at: Date): boolean {
@@ -152,6 +170,7 @@ export function chainsToAnchor(
     path: ReadonlySet<string>,
     intermediates: number,
   ): boolean => {
+    // (the visited set and the depth limit are also backed by the step limit below)
     if (path.size > MAX_DEPTH) return false;
     for (const candidate of issuers) {
       steps += 1;
@@ -165,7 +184,8 @@ export function chainsToAnchor(
         !strongKey(candidate) ||
         !ca ||
         !validAt(candidate, at) ||
-        (!anchor && !understood(candidate)) ||
+        (!anchor && (!understood(candidate) || !intermediateAllowed(candidate))) ||
+        // keyCertSign: also enforced by `checkIssued` below; kept explicit so the rule reads in one place
         (bits !== undefined && (bits & KEY_CERT_SIGN) === 0) ||
         (pathLength !== undefined && intermediates > pathLength) ||
         !subject.x509.checkIssued(candidate.x509) ||

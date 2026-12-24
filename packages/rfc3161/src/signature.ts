@@ -195,36 +195,14 @@ export function checkSignature(answer: ParsedAnswer): SignatureCheck {
   ) {
     return fail("digest_mismatch");
   }
-  // 7.5: the signer certificate is one the token carries, and the attribute names it
-  const signerDer = answer.certificates.find((der) => {
-    try {
-      const certificate = pkijs.Certificate.fromBER(der.slice());
-      const { sid } = signerInfo;
-      if (sid.kind === "issuerSerial") {
-        const serial = hex(
-          new Uint8Array(certificate.serialNumber.valueBlock.valueHexView),
-        ).replace(/^(00)+(?=.)/, "");
-        return (
-          same(new Uint8Array(certificate.issuer.toSchema().toBER()), sid.issuer) &&
-          serial === sid.serialHex
-        );
-      }
-      const keyId: unknown = certificate.extensions?.find(
-        (extension) => extension.extnID === "2.5.29.14",
-      )?.parsedValue;
-      return keyId instanceof asn1js.OctetString && same(view(keyId), sid.keyId);
-    } catch {
-      return false;
-    }
-  });
-  if (signerDer === undefined) return fail("signer_cert_mismatch");
-  const certificate = pkijs.Certificate.fromBER(signerDer.slice());
-  // every signingCertificate(V2) attribute that is there must be single-valued and name this certificate
-  // (a repeated or malformed one is not "absent"); at least one of the two must be there
+  // 7.5: the signer certificate is one the token carries that the SignerInfo names, and that every
+  // signingCertificate / signingCertificateV2 attribute present (single-valued, none repeated) names by
+  // hash (and issuerSerial when given); at least one of the two attributes must be there. With two
+  // certificates on one key (a renewed unit) the one the attributes name is the signer.
   const present = [ID_SIGNING_CERTIFICATE_V2, ID_SIGNING_CERTIFICATE].filter((type) =>
     attributes.some((attribute) => attribute.type === type),
   );
-  const names = (type: string): boolean => {
+  const named = (der: Uint8Array, certificate: pkijs.Certificate, type: string): boolean => {
     const value = attributeValue(attributes, type);
     const ess =
       value === undefined
@@ -232,11 +210,38 @@ export function checkSignature(answer: ParsedAnswer): SignatureCheck {
         : firstCertificateId(value, type === ID_SIGNING_CERTIFICATE_V2);
     return (
       ess !== undefined &&
-      same(ess.hash, sha(ess.digest, signerDer)) &&
+      same(ess.hash, sha(ess.digest, der)) &&
       (ess.issuerSerial === undefined || issuerSerialMatches(ess.issuerSerial, certificate))
     );
   };
-  if (present.length === 0 || !present.every(names)) return fail("signer_cert_mismatch");
+  const signerDer =
+    present.length === 0
+      ? undefined
+      : answer.certificates.find((der) => {
+          try {
+            const certificate = pkijs.Certificate.fromBER(Uint8Array.from(der).buffer);
+            const { sid } = signerInfo;
+            let isSigner: boolean;
+            if (sid.kind === "issuerSerial") {
+              const serial = hex(
+                new Uint8Array(certificate.serialNumber.valueBlock.valueHexView),
+              ).replace(/^(00)+(?=.)/, "");
+              isSigner =
+                same(new Uint8Array(certificate.issuer.toSchema().toBER()), sid.issuer) &&
+                serial === sid.serialHex;
+            } else {
+              const keyId: unknown = certificate.extensions?.find(
+                (extension) => extension.extnID === "2.5.29.14",
+              )?.parsedValue;
+              isSigner = keyId instanceof asn1js.OctetString && same(view(keyId), sid.keyId);
+            }
+            return isSigner && present.every((type) => named(der, certificate, type));
+          } catch {
+            return false;
+          }
+        });
+  if (signerDer === undefined) return fail("signer_cert_mismatch");
+  const certificate = pkijs.Certificate.fromBER(Uint8Array.from(signerDer).buffer);
   const signer = new X509Certificate(Buffer.from(signerDer));
   // 7.6
   if (!signatureVerifies(answer, signerInfo, signer, digest)) return fail("bad_signature");

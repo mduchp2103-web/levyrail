@@ -404,8 +404,12 @@ export function checkAnswerStructure(response: Uint8Array, expect: AnswerExpecta
     // precision of a token (whole seconds: an authority stamps a batch built in the same second); a
     // clock or a built_at that is not a date can never pass
     const skew = Math.abs(genTime.getTime() - expect.now.getTime());
-    const builtSecond = Math.floor(expect.builtAt.getTime() / 1000) * 1000;
-    if (!(skew <= MAX_CLOCK_SKEW_MS) || !(genTime.getTime() >= builtSecond)) {
+    // a token that gives a fraction of a second is compared exactly
+    const wholeSeconds = genTime.getTime() % 1000 === 0;
+    const builtFloor = wholeSeconds
+      ? Math.floor(expect.builtAt.getTime() / 1000) * 1000
+      : expect.builtAt.getTime();
+    if (!(skew <= MAX_CLOCK_SKEW_MS) || !(genTime.getTime() >= builtFloor)) {
       return fail("time_out_of_range");
     }
 
