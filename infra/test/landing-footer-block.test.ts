@@ -54,6 +54,12 @@ describe("footer: one block on every page", () => {
     for (const t of titles) expect(t.length, t).toBeLessThanOrEqual(18);
   });
 
+  it("no two footer links share a name (WCAG 2.4.4, C9 should-fix)", () => {
+    const names = [...block.matchAll(/<a [^>]*>([^<]+)<\/a>/g)].map((m) => (m[1] ?? "").trim());
+    expect(names.length).toBeGreaterThan(15);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
   it("styles: white 600 headings, muted links with no underline at rest, underline on hover and focus", () => {
     expect(rule("footer h2")).toMatch(/font: 600 /);
     expect(rule("footer h2")).toMatch(/color: var\(--dark-ink\);/);

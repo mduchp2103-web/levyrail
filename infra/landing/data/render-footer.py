@@ -17,7 +17,7 @@ PRODUCT = [
 ]
 COMPANY = [("/about", "About"), ("/contact", "Contact")]
 LEARN = [
-    ("/how-it-works", "How it works"),
+    ("/how-it-works", "How Levyrail works"),
     ("/levyrail-vs-approval-tools", "vs approval tools"),
     ("/approve-ai-agent-actions", "Approve actions"),
     ("/verify-ai-agent-actions", "Verify results"),
