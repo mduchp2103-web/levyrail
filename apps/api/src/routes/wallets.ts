@@ -16,6 +16,7 @@ import { x402AssetList, x402AssetOf } from "@levyrail/x402-payment";
 import type { Hono } from "hono";
 import type { Env } from "../auth.js";
 import { signedInPerson } from "./person-session.js";
+import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { checkBody, readBounded } from "./actions.js";
@@ -73,6 +74,9 @@ export function registerWalletRoutes(app: Hono<Env>, deps: ApiDeps): void {
   app.put("/v1/wallets/limits", async (c) => {
     const state = await signedInPerson(c, deps, { csrf: true });
     if (state instanceof Response) return state;
+    // ADR-017 §2.2: setting a wallet limit needs `admin`, read before the body (spec §6.3b).
+    const refused = requireRole(c, state.session.role, "admin");
+    if (refused !== null) return refused;
     const { orgId, userId } = state.session;
 
     const tooLarge = () => problemResponse(c, "validation_failed", { detail: "body too large" });
