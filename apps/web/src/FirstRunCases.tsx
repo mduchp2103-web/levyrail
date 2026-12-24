@@ -11,8 +11,8 @@ const INSTALL = "/install";
 const CASES: readonly { icon: IconName; title: string; line: string; to: string; go: string }[] = [
   {
     icon: "approvals",
-    title: "Approve before it publishes",
-    line: "Your agent proposes a WordPress post; a person approves it; it is published, and Levyrail reads it back.",
+    title: "Approve before it runs",
+    line: "Your agent proposes an action; a person approves that exact version; your agent reports what happened, and the receipt records it.",
     to: "/start",
     go: "Propose a first action",
   },

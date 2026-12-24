@@ -29,9 +29,9 @@ describe("the empty Approvals queue", () => {
     // Under the section's own h2, so the cards are not its siblings.
     within(region).getByRole("heading", { level: 2, name: "What Levyrail does for your agents" });
     expect(within(region).getAllByRole("heading", { level: 2 })).toHaveLength(1);
-    // True whoever publishes (a connector, or the agent with its own access): Levyrail reads back.
+    // What /start does: the agent proposes and reports, a person approves (walk 18, C9 8040924184).
     within(cards[0] as HTMLElement).getByText(
-      "Your agent proposes a WordPress post; a person approves it; it is published, and Levyrail reads it back.",
+      "Your agent proposes an action; a person approves that exact version; your agent reports what happened, and the receipt records it.",
     );
     // Each card's icon is decoration: the heading names the card.
     for (const card of cards)
