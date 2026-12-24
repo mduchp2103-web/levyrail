@@ -14,8 +14,10 @@ import {
   type ApiKeyScope,
   type VerificationRow,
   VerificationDbError,
+  VerificationQuotaExceeded,
   VerificationRefused,
   createVerification,
+  secondsToQuotaReset,
   memberRole,
   users,
   verificationOf,
@@ -92,10 +94,16 @@ export function verificationBody(v: VerificationRow): VerificationV1 {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** The free limit of new verifications a day, one default for the route and for `GET /v1/usage`. */
+export const DEFAULT_DAILY_VERIFICATIONS = 20;
+
 export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void {
   const registry = deps.registry ?? DEFAULT_REGISTRY;
   const syncWaitMs = deps.verifyWait?.syncWaitMs ?? SYNC_WAIT_MS;
   const pollMs = deps.verifyWait?.pollMs ?? POLL_MS;
+  const dailyLimit = deps.dailyVerificationLimit ?? DEFAULT_DAILY_VERIFICATIONS;
+  if (!Number.isInteger(dailyLimit) || dailyLimit < 0 || dailyLimit > 1_000_000)
+    throw new RangeError("dailyVerificationLimit must be an integer from 0 to 1 000 000");
 
   app.post(
     "/v1/verifications",
@@ -272,10 +280,28 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
             requestSha256: requestHash,
             expectedSha256: expectedHash,
             payload: stored,
+            maxPerDay: dailyLimit,
           });
         });
       } catch (e) {
         if (e instanceof VerificationRefused) return refusal(c, e.refusal);
+        if (e instanceof VerificationQuotaExceeded) {
+          // Nothing was stored (the statement rolled back). Retry-After is asked from the database,
+          // whose clock decides the day of the count, as for the daily action quota (actions.ts).
+          let seconds: number;
+          try {
+            seconds = await secondsToQuotaReset(deps.db);
+          } catch (cause) {
+            deps.logger?.error("verifications: quota reset time unreadable", cause);
+            return problemResponse(c, "service_unavailable", { detail: "try again later" });
+          }
+          return problemResponse(
+            c,
+            "quota_exceeded",
+            { detail: "The daily verification limit of this organization is used up." },
+            { "Retry-After": String(seconds) },
+          );
+        }
         if (e instanceof VerificationDbError) {
           deps.logger?.error(`verifications: create failed code=${e.code ?? "none"}`);
           return fail(c, "service_unavailable");

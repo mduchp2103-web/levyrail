@@ -18,6 +18,7 @@ import {
 } from "./anomaly.js";
 import { isDefiniteRefusal } from "./api.js";
 import { formatMicros } from "./money.js";
+import { utcText } from "./ui/Time.js";
 import type { ApiKey } from "./planned-account.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
@@ -70,9 +71,13 @@ function subject(a: AnomalyAlert, keys: Loaded<readonly ApiKey[]>): string {
   return `Budget in ${currencyOf(a)}`;
 }
 
+/** A stored instant as people read it ("1 Dec 2026, 09:40 UTC"); missing is "not reported". */
+const instant = (v: string | null | undefined): string =>
+  v === null || v === undefined || v === "" ? NOT_REPORTED : utcText(v);
+
 function counted(a: AnomalyAlert): string {
-  const at = `at ${shown(a.recorded_at)} UTC`;
-  const window = `window ${shown(a.window_start)} to ${shown(a.window_end)} UTC`;
+  const at = `at ${instant(a.recorded_at)}`;
+  const window = `window ${instant(a.window_start)} to ${instant(a.window_end)}`;
   if (a.rule === "spend_rate") {
     const cur = currencyOf(a);
     const spend = a.spend as
@@ -85,7 +90,10 @@ function counted(a: AnomalyAlert): string {
       spend === null || spend === undefined ? NOT_REPORTED : `${money(spend.limit_micros)} ${cur}`;
     return `Observed ${observed} ${at}, limit ${limit}, threshold ${shown(a.threshold)} %, ${window}.`;
   }
-  return `Observed ${shown(a.observed)} ${at}, threshold ${shown(a.threshold)}, ${window}.`;
+  // The count of a failure burst is failed actions; what `observed` counts for another rule is
+  // not said by the contract, so it stays a bare number.
+  const unit = a.rule === "failure_burst" ? " failed actions" : "";
+  return `Observed ${shown(a.observed)}${unit} ${at}, threshold ${shown(a.threshold)}, ${window}.`;
 }
 
 function outcome(a: AnomalyAlert, keys: Loaded<readonly ApiKey[]>): string {
@@ -102,7 +110,7 @@ function outcome(a: AnomalyAlert, keys: Loaded<readonly ApiKey[]>): string {
     return `Levyrail turned a kill switch on for ${scope}. Only a person turns it off, with the switch control above.`;
   }
   if (a.rule === "overage")
-    return "The budget is blocked by the ledger because an operation cost more than its hold. No switch was turned on.";
+    return "When this alert was recorded, the budget was blocked by the ledger because an operation cost more than its hold. See Budget for the budget now. No switch was turned on.";
   return "This alert did not turn a switch on. See the switch status above.";
 }
 
