@@ -10,6 +10,17 @@
  */
 import { LevyrailError, LevyrailNetworkError } from "../errors.js";
 import { canonicalize } from "../receipt/canonicalize.js";
+import {
+  ON_NO_VERDICT,
+  GATES,
+  LevyrailGateError,
+  OPEN_REASONS,
+  RETRY_REASONS,
+  type CallState,
+  type GateMode,
+  type GateResult,
+  type OnNoVerdict,
+} from "./gate.js";
 import * as text from "./text.js";
 import type { Outcome } from "./text.js";
 
@@ -43,12 +54,14 @@ export interface Refusal {
 export interface Call {
   readonly tool: string;
   readonly callId: string;
-  readonly since: string;
-  readonly attempt: number;
+  since: string;
+  attempt: number;
   readonly traceId: string | null;
   outcome: Outcome | null;
   /** `after` or `toolFailed` has taken this call: a second one changes nothing. */
   started: boolean;
+  /** The outcomes of earlier attempts: they stay on the handle (ADR-033 §2.4, supersession). */
+  readonly history: Outcome[];
 }
 
 class MapError extends Error {}
@@ -58,6 +71,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 /** A real number of milliseconds in `[0, high]`: not NaN, not a string. */
 const ms = (v: unknown, high: number): v is number => typeof v === "number" && v >= 0 && v <= high;
+/** A whole number in `[0, high]`: not NaN, not Infinity, not a fraction. */
+const whole = (v: unknown, high: number): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= high;
 
 /**
  * The exact arguments as one string (the repeat guard compares exact arguments, §2.4). It never
@@ -151,6 +167,10 @@ export interface RunOptions {
   readonly source: string;
   readonly unmapped: "allow" | "block";
   readonly readOnly?: readonly string[];
+  readonly gate?: GateMode;
+  readonly minVerified?: number;
+  readonly onNoVerdict?: OnNoVerdict;
+  readonly maxGateRounds?: number;
   readonly sinceMarginMs: number;
   readonly waitMs: number;
   readonly now: () => number;
@@ -170,6 +190,16 @@ export class Run {
   private readonly wait: "sync" | "async";
   private readonly now: () => number;
   private readonly attempts = new Map<string, number>();
+  private readonly gateMode: GateMode;
+  private readonly minVerified: number;
+  private readonly open: boolean;
+  private readonly maxRounds: number;
+  private failedRounds = 0;
+  private evaluations = 0;
+  /** The gate running now: a second call waits for it rather than running beside it. */
+  private gateRunning: Promise<GateResult> | null = null;
+  /** The latest gate result, for `report` (the developer shows it). */
+  gateResult: GateResult | null = null;
 
   constructor(o: RunOptions) {
     if (!ms(o.sinceMarginMs, 86_400_000))
@@ -187,6 +217,24 @@ export class Run {
     this.margin = o.sinceMarginMs;
     this.wait = o.waitMs <= 0 ? "async" : "sync";
     this.now = o.now;
+    // each gate option checked here, as Python's run does: a typo or a NaN never weakens the gate
+    // (a `"Required"` read as `report`, a `minVerified` of NaN that passes with nothing verified)
+    const gate: unknown = o.gate ?? "required";
+    const onNoVerdict: unknown = o.onNoVerdict ?? "closed";
+    if (!(GATES as readonly unknown[]).includes(gate))
+      throw new RangeError(`gate must be one of ${GATES.join(", ")}`);
+    if (!(ON_NO_VERDICT as readonly unknown[]).includes(onNoVerdict))
+      throw new RangeError(`onNoVerdict must be one of ${ON_NO_VERDICT.join(", ")}`);
+    const minVerified = o.minVerified ?? 1;
+    const maxRounds = o.maxGateRounds ?? 2;
+    if (!whole(minVerified, 1_000))
+      throw new RangeError("minVerified must be a whole number from 0 to 1000");
+    if (!whole(maxRounds, 10))
+      throw new RangeError("maxGateRounds must be a whole number from 0 to 10");
+    this.gateMode = gate as GateMode;
+    this.minVerified = minVerified;
+    this.open = onNoVerdict === "open";
+    this.maxRounds = maxRounds;
   }
 
   /** Never a key, never content. */
@@ -279,6 +327,7 @@ export class Run {
       traceId: text.traceIdFor(ids.traceId),
       outcome: null,
       started: false,
+      history: [],
     };
     callArgs.set(call, args);
     callKeys.set(call, key);
@@ -313,12 +362,168 @@ export class Run {
       return this.set(call, { state: "NOT_CHECKED", reason: "map_error" });
     }
     callBodies.set(call, body);
+    return this.send(call, body);
+  }
+
+  private async send(call: Call, body: Record<string, unknown>): Promise<Outcome> {
     try {
       const key = await text.idempotencyKey(this.runId, call.callId, call.attempt, call.since);
       return this.set(call, outcomeOf(await this.port.create(body, { idempotencyKey: key })));
     } catch (e) {
       return this.set(call, classifyError(e));
     }
+  }
+
+  // --- the completion gate (ADR-033 §2.4) ---
+
+  /**
+   * Run the gate. It first reads each `READING` call once. From the second round on, it verifies
+   * each non-verified call once more (`attempt + 1`, a new key): a corrected `MISMATCH` then passes.
+   * `canContinue: false` is for streamed output, where the model's text is out already: a failing
+   * `required` gate is then exhausted at once.
+   */
+  async gate(options: { canContinue?: boolean } = {}): Promise<GateResult> {
+    // one gate at a time on a run, as the Python core's lock
+    while (this.gateRunning !== null) await this.gateRunning.catch(() => undefined);
+    const running = this.runGate(options.canContinue ?? true);
+    this.gateRunning = running;
+    try {
+      return await running;
+    } finally {
+      this.gateRunning = null;
+    }
+  }
+
+  /** The end of a streamed run: one evaluation, and `LevyrailGateError` if `required` did not pass. */
+  async finish(): Promise<GateResult> {
+    const result = await this.gate({ canContinue: false });
+    if (result.exhausted) throw new LevyrailGateError(result);
+    return result;
+  }
+
+  private async runGate(canContinue: boolean): Promise<GateResult> {
+    if (this.gateMode === "off") {
+      this.gateResult = {
+        passed: true,
+        mode: "off",
+        verified: 0,
+        verificationIds: [],
+        calls: [],
+        messages: [],
+        message: "",
+        notChecked: [],
+        mustContinue: false,
+        exhausted: false,
+        round: 1,
+      };
+      return this.gateResult;
+    }
+    await this.readReading();
+    if (this.failedRounds >= 1) await this.reattempt();
+    this.gateResult = this.evaluate(canContinue);
+    return this.gateResult;
+  }
+
+  private async readReading(): Promise<void> {
+    for (const call of [...this.calls]) {
+      const o = call.outcome;
+      if (o?.state !== "READING" || typeof o.verification_id !== "string") continue;
+      let answer: Outcome | null = null;
+      try {
+        answer = outcomeOf(await this.port.get(o.verification_id));
+      } catch {
+        // still reading: the next round reads again
+      }
+      // an answer counts only if it is about the verification that was asked for
+      if (
+        answer !== null &&
+        (text.VERDICTS as readonly string[]).includes(answer.state) &&
+        answer.verification_id === o.verification_id
+      )
+        this.set(call, answer);
+    }
+  }
+
+  private async reattempt(): Promise<void> {
+    for (const call of [...this.calls]) {
+      const o = call.outcome;
+      const body = callBodies.get(call);
+      if (o === null || body === undefined || !retryable(o)) continue;
+      const last = call.history.at(-1);
+      const failedTry = last?.state === "NOT_CHECKED";
+      // the last extra attempt was refused for good: it is not sent again
+      if (failedTry && !RETRY_REASONS.includes(last.reason ?? "")) continue;
+      if (!call.history.includes(o)) call.history.push(o);
+      call.attempt = this.takeAttempt(call.callId);
+      if (o.code === "same_second_as_token" && !failedTry) {
+        call.since = text.earlierByOneSecond(call.since);
+        body.since = call.since;
+      }
+      const latest = await this.send(call, body);
+      if (latest.state === "NOT_CHECKED" && isVerdict(o.state)) {
+        // the extra attempt got no answer, so it supersedes nothing: the stored verdict stays the
+        // deciding one (rule 6), and the failed attempt stays in the history
+        call.history.push(latest);
+        this.set(call, o);
+      }
+    }
+  }
+
+  private evaluate(canContinue: boolean): GateResult {
+    this.evaluations += 1;
+    const calls: CallState[] = [];
+    const messages: string[] = [];
+    const ids: string[] = [];
+    const notChecked: string[] = [];
+    let failing = false;
+    const counted = new Set<string>();
+    for (const call of [...this.calls]) {
+      const o = call.outcome ?? { state: "READING" };
+      calls.push({
+        tool: call.tool,
+        type: this.tools.get(call.tool)?.type ?? "",
+        state: o.state,
+        verificationId: o.verification_id ?? null,
+        reason: o.reason ?? null,
+      });
+      if (o.state === "VERIFIED") {
+        // one piece of evidence counts once: the same write replayed (same call id, tool and
+        // arguments), or one verification shared by two entries, is not two writes
+        const sameWrite = JSON.stringify([call.callId, call.tool, callKeys.get(call) ?? ""]);
+        const vid = o.verification_id ?? "";
+        if (counted.has(sameWrite) || (vid !== "" && ids.includes(vid))) continue;
+        counted.add(sameWrite);
+        ids.push(vid);
+      } else if (o.state === "NOT_CHECKED" && this.open && OPEN_REASONS.includes(o.reason ?? ""))
+        notChecked.push(call.tool);
+      else {
+        failing = true;
+        messages.push(text.gateMessage(call.tool, o));
+      }
+    }
+    const short = ids.length < this.minVerified;
+    if (short && !failing)
+      messages.push(
+        `[levyrail] The run needs ${String(this.minVerified)} verified write(s) and has ` +
+          `${String(ids.length)}. Report what is not confirmed; do not say it is done.`,
+      );
+    const passed = !failing && !short;
+    const required = this.gateMode === "required" && !passed;
+    const cont = required && canContinue && this.failedRounds < this.maxRounds;
+    if (cont) this.failedRounds += 1;
+    return {
+      passed,
+      mode: this.gateMode,
+      verified: ids.length,
+      verificationIds: ids,
+      calls,
+      messages,
+      message: messages.join(" "),
+      notChecked,
+      mustContinue: cont,
+      exhausted: required && !cont,
+      round: this.evaluations,
+    };
   }
 
   /** The line of ADR-033 §2.5 for the call's latest outcome. */
@@ -384,6 +589,13 @@ export class Run {
     if (call.traceId !== null) external.trace_id = call.traceId;
     return { ...body, since: call.since, tier: "lite", wait: this.wait, external };
   }
+}
+
+const isVerdict = (s: string): boolean => (text.VERDICTS as readonly string[]).includes(s);
+
+function retryable(o: Outcome): boolean {
+  if (o.state === "NOT_CHECKED") return RETRY_REASONS.includes(o.reason ?? "");
+  return o.state !== "VERIFIED" && o.state !== "READING";
 }
 
 /** The framework's own run or thread id where it has one, else a random UUID. */
