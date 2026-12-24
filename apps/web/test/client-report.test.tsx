@@ -245,7 +245,7 @@ describe("the client version of the report (F3 §2, §6)", () => {
     });
     render(<ClientReport api={api} now={DEC_8} />);
     await ready();
-    expect(text()).toContain("SUCCEEDED (settled by the customer, self-reported)");
+    expect(text()).toContain("Succeeded (settled by the customer, self-reported)");
     expect(text()).not.toMatch(/Kowalski|\+48/);
   });
 

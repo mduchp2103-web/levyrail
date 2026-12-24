@@ -138,7 +138,7 @@ const ROW_COLUMNS: readonly Column<ReportRow>[] = [
     header: "Outcome",
     cell: (r) => (
       <>
-        {r.outcome === null ? "not ended" : <StatusBadge status={r.outcome} label={r.outcome} />}
+        {r.outcome === null ? "not ended" : <StatusBadge status={r.outcome} />}
         {r.settled_by_customer && " (settled by the customer, self-reported)"}
       </>
     ),

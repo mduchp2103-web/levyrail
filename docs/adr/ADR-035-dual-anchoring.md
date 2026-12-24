@@ -267,6 +267,11 @@ through the receipt function and `public_anchor_periods` (§6.1).
 filename="<period>.tst"`.
 - **`GET /public/anchors/{period}.root`**: the 32 raw bytes, so a person can give DSS the same two
   files as in a pack.
+- **Details fixed by the contract (PR 1, 24/12):** the list answers `{ "periods": [...] }`, the days
+  strictly before `before` (all days when it is absent), newest first, `limit` 25 when absent as
+  every list (spec §1.9); a malformed or unknown parameter is `400 validation_failed`. The `.root`
+  file is served as the `.tst` one (`application/octet-stream`, `Content-Disposition: attachment;
+filename="<period>.root"`), and both send `X-Content-Type-Options: nosniff`.
 - The API reads these through one `SECURITY DEFINER` function, `public_anchor_periods(before,
 limit)`, granted to `levyrail_app`, because `receipt_anchor_events` has no app grant (ADR-023
   §6). `levyrail_worker` inherits it through `levyrail_app` (0107), which is harmless: its output

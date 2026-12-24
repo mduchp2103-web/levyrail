@@ -125,10 +125,10 @@ describe("the monthly report on the design system", () => {
       return within(tr).getAllByRole("cell");
     };
     const verified = cells("http.request.1");
-    expect(verified[6]?.querySelector(".lr-badge")?.textContent).toBe("SUCCEEDED");
+    expect(verified[6]?.querySelector(".lr-badge")?.textContent).toBe("Succeeded");
     expect(verified[7]?.querySelector(".lr-badge--success")?.textContent).toBe("verified");
     const observed = cells("http.request.2");
-    expect(observed[6]?.querySelector(".lr-badge--danger")?.textContent).toBe("FAILED");
+    expect(observed[6]?.querySelector(".lr-badge--danger")?.textContent).toBe("Failed");
     expect(observed[7]?.querySelector(".lr-badge--info")?.textContent).toBe("observed");
   });
 
