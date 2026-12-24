@@ -162,7 +162,7 @@ CASES = [
     ("a check result outside pass, fail, unknown", sign(ACTIVE, with_payload(checks=[{**CHECK_EARLY, "result": "ok"}])), "main", ISSUER, VID, "malformed", ACTIVE.kid),
     ("checks out of order (check before check)", sign(ACTIVE, with_payload(checks=[CHECK_PASS, CHECK_EARLY])), "main", ISSUER, VID, "malformed", ACTIVE.kid),
     ("a non-ASCII value", sign(ACTIVE, json.dumps({**PAYLOAD, "provider": "notión"}, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()), "main", ISSUER, VID, "malformed", ACTIVE.kid),
-    ("a payload over 16 KiB", sign(ACTIVE, with_payload(checks=[{"check": f"c{i:05d}", "result": "pass", "checked_at": "2026-12-24T12:00:03.120Z"} for i in range(300)])), "main", ISSUER, VID, "malformed", ACTIVE.kid),
+    ("a payload over 16 KiB", sign(ACTIVE, with_payload(checks=[{"check": f"c{i:05d}", "result": "pass", "checked_at": "2026-12-24T12:00:03.120Z"} for i in range(300)])), "main", ISSUER, VID, "malformed", None),
     ("two parts", ".".join(GOOD.split(".")[:2]), "main", ISSUER, VID, "malformed", None),
 ]
 
@@ -170,7 +170,7 @@ doc = {
     "_about": "One verification receipt signature (ADR-032 §3.6, `levyrail.verification_receipt.v1`, "
     "header typ `levyrail-verification+jws`): each case gives a compact JWS, the JWKS to use (from "
     "`jwks`), the issuer and the verification_id the caller expects, and the result and the header's "
-    "kid (null when the JWS is not three parts). The JWKS are those of ../signed-receipts/jws.json. "
+    "kid (null when the JWS is over the length cap or not three parts, or the header is unreadable). The JWKS are those of ../signed-receipts/jws.json. "
     "Every key is a TEST KEY from a fixed public seed, never a Levyrail signing key. Written by "
     "generate.py.",
     "payload": PAYLOAD,

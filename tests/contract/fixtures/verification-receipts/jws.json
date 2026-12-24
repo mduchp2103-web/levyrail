@@ -1,5 +1,5 @@
 {
-  "_about": "One verification receipt signature (ADR-032 \u00a73.6, `levyrail.verification_receipt.v1`, header typ `levyrail-verification+jws`): each case gives a compact JWS, the JWKS to use (from `jwks`), the issuer and the verification_id the caller expects, and the result and the header's kid (null when the JWS is not three parts). The JWKS are those of ../signed-receipts/jws.json. Every key is a TEST KEY from a fixed public seed, never a Levyrail signing key. Written by generate.py.",
+  "_about": "One verification receipt signature (ADR-032 \u00a73.6, `levyrail.verification_receipt.v1`, header typ `levyrail-verification+jws`): each case gives a compact JWS, the JWKS to use (from `jwks`), the issuer and the verification_id the caller expects, and the result and the header's kid (null when the JWS is over the length cap or not three parts, or the header is unreadable). The JWKS are those of ../signed-receipts/jws.json. Every key is a TEST KEY from a fixed public seed, never a Levyrail signing key. Written by generate.py.",
   "payload": {
     "iss": "https://api.levyrail.com",
     "schema": "levyrail.verification_receipt.v1",
@@ -1620,7 +1620,7 @@
       "expected_verification_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1b01",
       "expected": {
         "result": "malformed",
-        "kid": "lr-202612-1a61e8bc"
+        "kid": null
       }
     },
     {
