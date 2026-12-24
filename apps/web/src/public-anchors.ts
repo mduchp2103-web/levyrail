@@ -10,6 +10,9 @@ import { CHAIN_NAMES, type ChainEntry, line, readChain } from "./anchor-lines.js
  */
 export const ANCHORS_PATH = "/anchors";
 
+/** `/anchors` calls a `planned` route (§6.1): mounted only under `VITE_PUBLIC_ANCHORS` (Root.tsx). */
+export const rootsPageOn = (): boolean => import.meta.env.VITE_PUBLIC_ANCHORS === "1";
+
 // As the contract (`PublicAnchorPeriod`, ADR-035 PR 1); a test holds the two readers equal.
 const PERIOD = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
 const TSA = /^[\x20-\x7e]{1,256}$/;

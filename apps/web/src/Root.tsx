@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { AnchorsPage } from "./Anchors.js";
-import { rootsPageOn } from "./AnchorNote.js";
+import { rootsPageOn } from "./public-anchors.js";
 import { App, type AppProps } from "./App.js";
 import { BusyMark } from "./busy.js";
 import { createApiClient } from "./api.js";
