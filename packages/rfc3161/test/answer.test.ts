@@ -429,7 +429,7 @@ describe("6. genTime is read from its own text (review 2)", () => {
     const at = (ms: number) => ({ ...GOOD, builtAt: new Date(GEN.getTime() + ms) });
     expect(checkAnswerStructure(answer, at(250)).ok).toBe(true);
     const late = checkAnswerStructure(answer, at(251));
-    expect(late.ok === false && late.reason).toBe("time_out_of_range");
+    expect(!late.ok && late.reason).toBe("time_out_of_range");
   });
 
   it.each([
