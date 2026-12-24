@@ -31,6 +31,8 @@ const dash = <abbr title={NOT_READ}>Not available</abbr>;
 export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => Date }) {
   const [week, setWeek] = useState<Read<WeekSummary>>(undefined);
   const [waiting, setWaiting] = useState<Read<string>>(undefined);
+  // Actions whose outcome is UNKNOWN need a person too (hard rule 5): counted on their own line.
+  const [review, setReview] = useState<Read<{ count: string; one: boolean }>>(undefined);
   const [spend, setSpend] = useState<Read<{ value: string; hint: string } | null>>(undefined);
 
   useEffect(() => {
@@ -54,6 +56,18 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
       },
       () => {
         set(setWaiting)("failed");
+      },
+    );
+    api.listActions({ execution_status: "UNKNOWN", limit: PAGE }).then(
+      (page) => {
+        const more = page.next_cursor !== null;
+        set(setReview)({
+          count: formatWaiting(page.data.length, more),
+          one: page.data.length === 1 && !more,
+        });
+      },
+      () => {
+        set(setReview)("failed");
       },
     );
     api.getBudget().then(
@@ -108,7 +122,17 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
       <StatCard
         label="Waiting for you"
         value={waiting === "failed" ? "—" : waiting}
-        hint={waiting === "failed" ? dash : "now"}
+        hint={
+          waiting === "failed" ? (
+            dash
+          ) : review !== undefined && review !== "failed" && review.count !== "0" ? (
+            <span className="lr-stat-review">
+              {review.count} {review.one ? "needs" : "need"} review
+            </span>
+          ) : (
+            "now"
+          )
+        }
       />
       <StatCard
         label="Spent"
