@@ -54,6 +54,7 @@ a.go {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+  min-inline-size: var(--lr-tap-target); /* a short word ("Start") is a full target too (walk 5) */
 }
 /* In a card's head ("See all"), the 44px are taken back by the margin: the head keeps the height
    of its title line, so the target grows and the card does not. */
