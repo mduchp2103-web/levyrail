@@ -1,6 +1,9 @@
 -- ADR-032 §3.8 (#1917): the daily verification quota. A verification counts when it is created
 -- (201 or 202); a replay neither counts nor is refused. The count is a new column of org_daily_usage,
 -- on the UTC day of the database clock, as take_action_quota (0029) takes it.
+-- * New column: org_daily_usage.verifications integer not null default 0, CHECK >= 0.
+-- * New SQLSTATE: LRV05 quota_exceeded (beside 0153's LRV01–LRV04), raised by the 18-argument
+--   create_verification below when the org's day is at p_max_per_day; nothing is stored.
 ALTER TABLE "org_daily_usage" ADD COLUMN "verifications" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE "org_daily_usage" ADD CONSTRAINT "org_daily_usage_verifications_nonnegative" CHECK ("org_daily_usage"."verifications" >= 0);--> statement-breakpoint
 -- Hand-written from here.

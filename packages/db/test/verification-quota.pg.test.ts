@@ -221,6 +221,47 @@ describePg("the daily verification quota (0158, real Postgres)", () => {
     expect(await used(a.org)).toBe(1);
   });
 
+  it("a replay raced at the limit: the winner commits, the replay is answered, another key is refused", async () => {
+    const [a] = await w.pair();
+    const k = input(a, 1);
+    // tx1 creates key k and holds its uncommitted row and the org's usage row
+    let release = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    let created = () => {};
+    const isCreated = new Promise<void>((r) => {
+      created = r;
+    });
+    const first = withOrg(pgx.app, a.org, async (tx) => {
+      const r = await createVerification(tx, k);
+      created();
+      await held;
+      return r.replayed ? "replay" : "stored";
+    });
+    await isCreated;
+    // tx2: the same key, waits on tx1's row; tx3: another key, waits on the usage row
+    const second = create(a.org, { ...k, id: uuidv7() });
+    const third = create(a.org, input(a, 1));
+    for (let i = 0; ; i++) {
+      const [q] = await queryRows<{ n: string }>(
+        pgx.admin,
+        sql`select count(*) as n from pg_stat_activity
+             where datname = current_database() and wait_event_type = 'Lock'
+               and query like '%create_verification(%'`,
+      );
+      if (q?.n === "2") break;
+      if (i > 200) throw new Error("the second and third creates never waited");
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    release();
+    expect(await first).toBe("stored");
+    expect(await second).toBe("replay");
+    expect(await third).toBe("quota_exceeded");
+    expect(await used(a.org)).toBe(1);
+    expect(await stored(a.org)).toEqual({ v: 1, e: 1, j: 1 });
+  });
+
   it("no session org: refused, nothing counted; a temporary org_daily_usage is not used", async () => {
     const [a] = await w.pair();
     const none = await pgx.app

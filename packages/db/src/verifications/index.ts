@@ -89,7 +89,8 @@ async function call<T>(fn: string, run: () => Promise<T>, refusals = false): Pro
     return await run();
   } catch (err) {
     const code = sqlStateOf(err);
-    // the refusals are create_verification's own (0153); elsewhere these codes are errors
+    // the refusals are create_verification's own (0153, and LRV05 of 0158); elsewhere these
+    // codes are errors
     if (refusals && code === "LRV05") throw new VerificationQuotaExceeded();
     if (refusals && code !== undefined && Object.hasOwn(REFUSALS, code))
       throw new VerificationRefused(REFUSALS[code] as VerificationRefusal);
@@ -149,6 +150,9 @@ export interface CreateVerificationInput {
  * Creates one verification in `reading`, its event and its first read job, in one transaction
  * (rule 3); or answers a replay of the same idempotency key with the first id. `tx` is the
  * transaction of `withOrg(db, input.orgId, …)`.
+ *
+ * With `maxPerDay`, the count locks the org's row of today in `org_daily_usage` until commit, the
+ * same row `take_action_quota` uses: call it last, in a short transaction.
  */
 export const createVerification = async (
   tx: Db,
