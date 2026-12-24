@@ -53,6 +53,7 @@ export type VerificationSignOutcome =
   | "ended_unsignable"
   | "released_content_changed"
   | "held_too_large"
+  | "held_payload_malformed"
   | "self_check_failed"
   | "reconciled_signed"
   | "lease_lapsed"
@@ -149,10 +150,20 @@ export async function runVerificationSign(
     jwks,
     { expectedIssuer: key.issuer, expectedVerificationId: job.verificationId },
   );
+  if (verdict.result === "malformed") {
+    // The signature verified, but the SDK refuses this JWS's header or payload (its keys, forms or
+    // id): one verification's data, or a builder the SDK does not follow yet, not a signer fault.
+    // As the action signer (C4 S1 on #1463): only this job waits; signing stays on for every other
+    // tenant. Never sent to the database; only the reason code is logged, never the payload.
+    signing.log(
+      `verification_held_for_review verification=${job.verificationId} kid=${key.kid} reason=payload_malformed`,
+    );
+    await releaseVerificationSignJob(db, claim, RETRY_SECONDS);
+    return "held_payload_malformed";
+  }
   if (verdict.result !== "valid") {
-    // `malformed` (the header, the payload's keys or forms, or another verification's id) or a
-    // signature, key or issuer verdict: never sent to the database. Signing stops and the job waits
-    // for a fixed signer. Only the SDK's result is logged, never the payload.
+    // A signature, key or issuer verdict: the signer is at fault. Never sent to the database.
+    // Signing stops and the job waits for a fixed signer. Only the SDK's result is logged.
     signing.log(
       `verification_self_check_failed verification=${job.verificationId} kid=${key.kid} reason=${verdict.result}`,
     );

@@ -286,23 +286,20 @@ describePg("verification signing job (real Postgres)", () => {
     await untouchedThenSigned(jb);
   });
 
-  it("a payload with a key beyond §3.6, or a number, fails the self-check and is never stored; tenant b's job is untouched", async () => {
+  it("a payload with a key beyond §3.6, or a number, is held for review: never stored, only this job waits, signing stays on; tenant b signs", async () => {
     const [a, b] = await w.pair();
     const jb = await signable(b);
-    for (const [extra, reason] of [
-      [{ extra: "x" }, "malformed"],
-      [{ tier: 1 }, "malformed"],
-    ] as const) {
+    for (const extra of [{ extra: "x" }, { tier: 1 }]) {
       const j = await signable(a);
       const s = await signer();
       const hooks: VerificationSignHooks = {
         input: async (db, claim) => ({ ...(await verificationSignInput(db, claim)), ...extra }),
       };
-      expect(await run(s, j, hooks)).toBe("self_check_failed");
-      expect(s.gate.on).toBe(false);
+      expect(await run(s, j, hooks)).toBe("held_payload_malformed");
+      expect(s.gate.on).toBe(true);
       expect(await jobStatus(j.jobId)).toBe("queued");
       expect(await storedRows(j.verificationId)).toEqual([]);
-      expect(lines.some((l) => l.endsWith(`verification=${j.verificationId} kid=${key.kid} reason=${reason}`))).toBe(true); // prettier-ignore
+      expect(lines.some((l) => l.endsWith(`verification=${j.verificationId} kid=${key.kid} reason=payload_malformed`))).toBe(true); // prettier-ignore
     }
     // Reason codes only: no payload value reaches the log.
     expect(lines.join("\n")).not.toContain('"extra"');
@@ -432,7 +429,7 @@ describePg("verification signing job (real Postgres)", () => {
     await untouchedThenSigned(jb);
   });
 
-  it("the self-check refuses a wrong header, schema or verification id: never stored, signing off, released; tenant b's job is untouched", async () => {
+  it("the self-check holds a wrong header, schema or verification id for review: never stored, only this job waits, signing stays on; tenant b signs", async () => {
     const [a, b] = await w.pair();
     const other = randomUUID();
     const withInput =
@@ -440,24 +437,21 @@ describePg("verification signing job (real Postgres)", () => {
         ...(await verificationSignInput(db, c)),
         ...over,
       });
-    const cases: [VerificationSignHooks, string][] = [
-      [
-        { header: (kid) => `{"alg":"EdDSA","kid":"${kid}","typ":"levyrail-receipt+jws"}` },
-        "malformed",
-      ],
-      [{ input: withInput({ schema: "levyrail.receipt.v1" }) }, "malformed"],
-      [{ input: withInput({ verification_id: other }) }, "malformed"],
+    const cases: VerificationSignHooks[] = [
+      { header: (kid) => `{"alg":"EdDSA","kid":"${kid}","typ":"levyrail-receipt+jws"}` },
+      { input: withInput({ schema: "levyrail.receipt.v1" }) },
+      { input: withInput({ verification_id: other }) },
     ];
-    for (const [hooks, reason] of cases) {
+    for (const hooks of cases) {
       const j = await signable(a);
       const jb = await signable(b);
       const s = await signer();
-      expect(await run(s, j, hooks)).toBe("self_check_failed");
-      expect(s.gate.on).toBe(false);
+      expect(await run(s, j, hooks)).toBe("held_payload_malformed");
+      expect(s.gate.on).toBe(true);
       expect(await jobStatus(j.jobId)).toBe("queued");
       expect(await storedRows(j.verificationId)).toEqual([]);
       expect(lines).toContain(
-        `verification_self_check_failed verification=${j.verificationId} kid=${key.kid} reason=${reason}`,
+        `verification_held_for_review verification=${j.verificationId} kid=${key.kid} reason=payload_malformed`,
       );
       await untouchedThenSigned(jb);
     }
@@ -511,10 +505,16 @@ describePg("verification signing job (real Postgres)", () => {
     expect(await jobStatus(jb.jobId)).toBe("claimed");
   });
 
-  it("a verdict other than valid from the injected verifier (wrong_issuer, valid_key_retired) is never stored: signing off, released", async () => {
+  it("a signature, key or issuer verdict from the injected verifier is never stored: signing off, released", async () => {
     const [a, b] = await w.pair();
     const jb = await signable(b);
-    for (const result of ["wrong_issuer", "valid_key_retired"] as const) {
+    for (const result of [
+      "wrong_issuer",
+      "valid_key_retired",
+      "key_revoked",
+      "unknown_kid",
+      "invalid_signature",
+    ] as const) {
       const j = await signable(a);
       const s = await signer({
         verifyVerification: () => Promise.resolve({ result, kid: key.kid }),
