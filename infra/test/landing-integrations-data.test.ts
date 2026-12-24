@@ -78,7 +78,9 @@ describe("integrations data", () => {
   it("says no partner, endorsement or trust claim, and notes ownership when a logo is shown", () => {
     expect(clean(strip)).not.toMatch(/partner|trusted by|official|certified/i);
     if (items.some((i) => i.logo !== null))
-      expect(clean(strip)).toContain("Logos belong to their owners. No endorsement implied.");
+      expect(clean(strip)).toContain(
+        "Notion, n8n, MCP, Python and LangChain are marks of their owners. No endorsement implied.",
+      );
     expect(clean(index)).not.toContain("Already have your own agents?");
   });
 });

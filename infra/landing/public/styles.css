@@ -1688,6 +1688,51 @@ pre code {
     display: none;
   }
 }
+/* "Works with": the owners' logos are shown as they are, in their own colours (no grey, no fading). A
+   logo is 18px high; a wide one (n8n, 240 by 96) is drawn 28px wide, which is 11px high. The one link
+   (MCP, to its project's home page) keeps the text colour, underlines on hover and shows the focus ring. */
+.strip-item img {
+  filter: none;
+  opacity: 1;
+  object-fit: contain;
+}
+.strip-item img[src="/n8n.svg"] {
+  width: 28px;
+  height: auto;
+}
+.strip-link {
+  color: inherit;
+  text-decoration: none;
+}
+.strip-link:hover {
+  text-decoration: underline;
+}
+.strip-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+/* The whole pill is the tap target of the MCP link (a 47px target, not a 37 by 20 word): the link's
+   own box is stretched over the pill, and the focus ring moves to the pill. */
+@supports selector(:has(a)) {
+  .strip-item:has(.strip-link) {
+    position: relative;
+  }
+  .strip-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+  }
+  .strip-link:focus-visible {
+    outline: none;
+  }
+  .strip-item:has(.strip-link:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
 @keyframes strip-drift {
   to {
     transform: translateX(-100%);
