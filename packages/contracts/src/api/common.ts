@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { normalizeText } from "../cms-snapshot.js";
+import { normalizeText } from "../text.js";
 
 /** Primitives shared by the public schemas (docs/api-spec-v1.md §1.5). */
 export const Uuid = z.uuid();

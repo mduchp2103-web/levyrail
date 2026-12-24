@@ -1,10 +1,8 @@
 import { jcsSha256 } from "./jcs.js";
+import { normalizeText } from "./text.js";
 
-/**
- * Text as it is hashed and compared (ADR-001 §7): Unicode NFC, line endings LF. The same function
- * is used for the approval snapshot and for the CMS read-back, so both sides compare equal.
- */
-export const normalizeText = (s: string): string => s.normalize("NFC").replace(/\r\n?/g, "\n");
+/** Kept here too: every existing import of `normalizeText` from this module keeps working. */
+export { normalizeText };
 
 export const CMS_PUBLISH_SCHEMA = "levyrail.cms_publish.v1";
 
