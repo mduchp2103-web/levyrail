@@ -323,3 +323,58 @@ describe("no content where it is not needed", () => {
     expect(() => run(port(verified).p, { waitMs: Number.NaN })).toThrow(RangeError);
   });
 });
+
+describe("first pass of #1964 (C11, 8006804051)", () => {
+  it("B1: an undefined in expected is a map error, never a narrower check (rule 6)", async () => {
+    const { p, sent } = port(verified);
+    const loose: MappedTool = {
+      type: "notion.update_page",
+      expected: (args) => ({ properties: { Title: "t", Status: (args as { s?: string }).s } }),
+      objectId: () => "page-1",
+    };
+    const r = run(p, { tools: { update_page: loose } });
+    const call = r.before("update_page", {});
+    if (call === null) throw new Error("mapped");
+    expect(await r.after(call, {})).toEqual({ state: "NOT_CHECKED", reason: "map_error" });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("B1: a non-finite number in expected is a map error too", async () => {
+    const { p, sent } = port(verified);
+    const nan: MappedTool = { ...page, expected: () => ({ title: "x", n: Number.NaN }) };
+    const r = run(p, { tools: { create_page: nan } });
+    const call = r.before("create_page", { title: "x" });
+    if (call === null) throw new Error("mapped");
+    expect(await r.after(call, { id: "a" })).toEqual({ state: "NOT_CHECKED", reason: "map_error" });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("S2: two bigint arguments that differ are two calls, not a repeat", () => {
+    expect(argsKey({ amount: 1n })).not.toBe(argsKey({ amount: 2n }));
+    expect(argsKey({ amount: 1n })).toBe(argsKey({ amount: 1n }));
+    const { p } = port(verified);
+    const r = run(p);
+    expect(r.start("create_page", { title: "x", n: 1n })).not.toHaveProperty("kind");
+    expect(r.start("create_page", { title: "x", n: 2n })).not.toHaveProperty("kind");
+  });
+
+  it("S3: since is taken in before, from the clock then, not when after runs", async () => {
+    let clock = NOW;
+    const { p, sent } = port(verified);
+    const r = run(p, { now: () => clock, sinceMarginMs: 0 });
+    const call = r.before("create_page", { title: "x" });
+    if (call === null) throw new Error("mapped");
+    clock = NOW + 3_600_000;
+    await r.after(call, { id: "a" });
+    expect(sent[0]?.body.since).toBe("2026-12-23T12:00:00.000Z");
+  });
+
+  it("S3: a repeat of a call whose tool failed is refused (its outcome is unknown, rule 5)", () => {
+    const { p } = port(verified);
+    const r = run(p);
+    const first = r.start("create_page", { title: "x" });
+    if (first === null || "kind" in first) throw new Error("a call");
+    r.toolFailed(first);
+    expect(r.start("create_page", { title: "x" })).toMatchObject({ kind: "repeat" });
+  });
+});

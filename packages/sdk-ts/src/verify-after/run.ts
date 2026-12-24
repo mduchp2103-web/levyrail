@@ -74,14 +74,17 @@ export function argsKey(args: unknown): string {
     // wrapped in an array, so `undefined` and a function are keyed too (as `null`); the keys of
     // each plain object sorted, as Python's `sort_keys`, so the order of the arguments never
     // changes the key (a reordered repeat must still be refused, rule 5)
+    // a bigint is tagged, so `1n` and `2n` stay two calls (Python keeps them apart too)
     return JSON.stringify([args], (_k, v: unknown) =>
-      isRecord(v) && Object.getPrototypeOf(v) === Object.prototype
-        ? Object.fromEntries(
-            Object.keys(v)
-              .sort()
-              .map((k) => [k, v[k]]),
-          )
-        : v,
+      typeof v === "bigint"
+        ? { "<bigint>": v.toString() }
+        : isRecord(v) && Object.getPrototypeOf(v) === Object.prototype
+          ? Object.fromEntries(
+              Object.keys(v)
+                .sort()
+                .map((k) => [k, v[k]]),
+            )
+          : v,
     );
   } catch {
     return "<unkeyable>";
@@ -343,6 +346,10 @@ export class Run {
     let copy: unknown;
     try {
       copy = structuredClone(expected);
+      // what the body will carry, checked whole: an `undefined` (which JSON would drop, so VERIFIED
+      // would cover less than the map declared, rule 6), a non-finite number, a class instance or a
+      // cycle is a map error, never a narrower check (C11 on #1964, B1)
+      canonicalize(copy);
     } catch {
       throw new MapError();
     }
