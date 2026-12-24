@@ -83,7 +83,14 @@ function verifyColumn(origin: string): Column<Row> {
       return (
         <span className="client-verify">
           <ReceiptQr origin={origin} publicId={r.public_id} className="client-qr" />
-          <a href={url}>Verify online</a>
+          {/* The name stays "Verify online"; the row's action and time describe it, so a screen
+              reader's list of links tells them apart (C12's nit on #1855, WCAG 2.4.4). */}
+          <a href={url} aria-describedby={`verify-${r.action_id}`}>
+            Verify online
+          </a>
+          <span id={`verify-${r.action_id}`} className="lr-visually-hidden">
+            {r.type}, {when(r.created_at)}
+          </span>
         </span>
       );
     },
@@ -126,7 +133,7 @@ const ACTION_COLUMNS: readonly Column<Row>[] = [
     header: "Outcome",
     cell: (r) => (
       <>
-        {r.outcome === null ? "not ended" : <StatusBadge status={r.outcome} label={r.outcome} />}
+        {r.outcome === null ? "not ended" : <StatusBadge status={r.outcome} />}
         {r.settled_by_customer && (
           <span className="client-sub"> (settled by the customer, self-reported)</span>
         )}

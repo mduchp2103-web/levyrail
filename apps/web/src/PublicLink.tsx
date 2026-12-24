@@ -15,7 +15,7 @@ function refusal(err: unknown, asked: boolean): string {
   if (isDefiniteRefusal(err)) {
     const { code, status } = err.problem;
     if (code === "not_publishable")
-      return "This receipt cannot be made public: it does not meet the conditions, which include a succeeded execution verified with stored evidence from a public address.";
+      return "This receipt cannot be made public: it does not meet the conditions, which include a succeeded execution verified with stored evidence, read from a public address or at the source with the org's connected read-only account.";
     if (code === "sandbox_receipt_not_public")
       return "This receipt cannot be made public: the action was proposed with a sandbox key.";
     if (status === 404) return "Not found. The action does not exist or is not visible to you.";

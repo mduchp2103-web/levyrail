@@ -171,7 +171,7 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
     expect(await pending(a.t)).toBe(1);
     expect(await pending(b.t)).toBe(0);
 
-    expect(await back(state)).toBe("/connectors?connected=woocommerce");
+    expect(await back(state)).toBe("/connections?connected=woocommerce");
     expect(await pending(a.t)).toBe(0);
     expect(await flows(a.t)).toBe(0);
     const [acct] = await accounts(a.t);
@@ -197,7 +197,7 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
     // The same store, connected again by the same org: refused; B's flow for it still finishes.
     expect((await start(a.p, HOST_A)).status).toBe(409);
     expect((await callback(stateB)).status).toBe(200);
-    expect(await back(stateB)).toBe("/connectors?connected=woocommerce");
+    expect(await back(stateB)).toBe("/connections?connected=woocommerce");
     expect(await accounts(b.t)).toEqual([expect.objectContaining({ host: HOST_A })]);
     expect(await accounts(a.t)).toHaveLength(1);
   });
@@ -207,14 +207,14 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
     const sa = await begun(a.p, HOST_A);
     const sb = await begun(b.p, HOST_B);
     expect((await callback(sa)).status).toBe(200);
-    expect(await back(sa, sb)).toBe("/connectors?error=oauth_failed");
+    expect(await back(sa, sb)).toBe("/connections?error=oauth_failed");
     expect(await pending(a.t)).toBe(0);
     expect(await flows(a.t)).toBe(0);
     expect(await accounts(a.t)).toEqual([]);
     // Org B's own flow is untouched and still finishes.
     expect(await flows(b.t)).toBe(1);
     expect((await callback(sb)).status).toBe(200);
-    expect(await back(sb)).toBe("/connectors?connected=woocommerce");
+    expect(await back(sb)).toBe("/connections?connected=woocommerce");
     expect(await accounts(b.t)).toEqual([expect.objectContaining({ host: HOST_B })]);
   });
 
@@ -222,7 +222,7 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
     const [a] = await pair();
     const state = await begun(a.p, HOST_A);
     // Return before the callback: nothing pending, the flow is burnt.
-    expect(await back(state)).toBe("/connectors?error=oauth_failed");
+    expect(await back(state)).toBe("/connections?error=oauth_failed");
     expect((await callback(state)).status).toBe(400);
     expect(await flows(a.t)).toBe(0);
 
@@ -231,8 +231,8 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
     expect((await callback(s2)).status).toBe(400);
     expect(await pending(a.t)).toBe(1);
     expect((await callback("f".repeat(43))).status).toBe(400);
-    expect(await back(s2)).toBe("/connectors?connected=woocommerce");
-    expect(await back(s2)).toBe("/connectors?error=oauth_failed");
+    expect(await back(s2)).toBe("/connections?connected=woocommerce");
+    expect(await back(s2)).toBe("/connections?error=oauth_failed");
     expect(await accounts(a.t)).toHaveLength(1);
   });
 
@@ -253,7 +253,7 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
       sql`update connector_pending_secrets set created_at = created_at - interval '20 minutes'
           where org_id = ${a.t.org}::uuid`,
     );
-    expect(await back(state)).toBe("/connectors?error=oauth_failed");
+    expect(await back(state)).toBe("/connections?error=oauth_failed");
     expect(await accounts(a.t)).toEqual([]);
     // Nothing the route can do deletes the key at once (find hides an expired flow): the sweep does.
     await pgx.admin.execute(sql`select woocommerce_purge_pending()`);
@@ -261,7 +261,7 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
     expect(await flows(a.t)).toBe(0);
     // The other org's live flow is untouched by the sweep and finishes.
     expect(await pending(b.t)).toBe(1);
-    expect(await back(other)).toBe("/connectors?connected=woocommerce");
+    expect(await back(other)).toBe("/connections?connected=woocommerce");
   });
 
   it("the adapter refuses another org's context for a flow: nothing of the flow's org changes", async () => {
@@ -339,7 +339,7 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
     stores.of(HOST_A).replies.set(PROBE, { status: 404, body: "{}" });
     const state = await begun(a.p, HOST_A);
     expect((await callback(state)).status).toBe(200);
-    expect(await back(state)).toBe("/connectors?error=key_can_write");
+    expect(await back(state)).toBe("/connections?error=key_can_write");
     expect(await pending(a.t)).toBe(0);
     expect(await flows(a.t)).toBe(0);
     expect(await accounts(a.t)).toEqual([]);

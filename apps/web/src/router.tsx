@@ -49,12 +49,15 @@ export function Link({
   children,
   current = true,
   className,
+  rowLink = false,
 }: {
   to: string;
   children: ReactNode;
   current?: boolean;
   /** "go" for a link that stands on its own (styles.css: a 44px touch target). */
   className?: string;
+  /** The one link of a list row, stretched over the row so the whole row opens it (styles.css). */
+  rowLink?: boolean;
 }) {
   const here = usePath() === to && current;
   function onClick(e: MouseEvent) {
@@ -68,6 +71,7 @@ export function Link({
       href={to}
       onClick={onClick}
       {...(className !== undefined ? { className } : {})}
+      {...(rowLink ? { "data-row-link": "" } : {})}
       {...(here ? { "aria-current": "page" as const } : {})}
     >
       {children}

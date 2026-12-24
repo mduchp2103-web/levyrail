@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/App.js";
 import { ApiProblem, createApiClient } from "../src/api.js";
@@ -295,7 +295,11 @@ describe("notification settings (api-spec §4.15, F2 §5)", () => {
       () => "",
     );
     render(<App client={client} humanCheck={() => Promise.reject(new Error("unused"))} />);
-    fireEvent.click(await screen.findByRole("link", { name: "Notifications" }));
+    fireEvent.click(
+      within(await screen.findByRole("navigation", { name: "Sections" })).getByRole("link", {
+        name: "Approval channels",
+      }),
+    );
     await screen.findByRole("heading", { level: 1, name: "Notifications" });
     await waitFor(() => {
       expect(screen.getByText("E-mail ops@a.example")).toBeTruthy();

@@ -7,6 +7,8 @@
 import { ApiProblem, type ApiClient } from "./api.js";
 import type { components, paths } from "./generated/openapi.js";
 
+/** The plain-language preview of a draft policy (IA v2: a tab of Policies). */
+export const PREVIEW_PATH = "/policies/preview";
 export type PolicyPreview = components["schemas"]["PolicyPreviewResponse"];
 export type PreviewRow = PolicyPreview["data"][number];
 export type PreviewPeriod = 7 | 30;

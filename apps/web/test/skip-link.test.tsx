@@ -85,8 +85,8 @@ describe.each(["a", "b"])("skip link and focus on route change (org %s)", (org) 
 
   it("Back (popstate) also moves the focus to main", async () => {
     await signedIn(org);
-    fireEvent.click(screen.getByRole("link", { name: "Budget" }));
-    screen.getByRole("link", { name: "Budget" }).focus();
+    fireEvent.click(screen.getByRole("link", { name: "Budgets" }));
+    screen.getByRole("link", { name: "Budgets" }).focus();
     act(() => {
       window.history.replaceState(null, "", "/approvals");
       window.dispatchEvent(new PopStateEvent("popstate"));

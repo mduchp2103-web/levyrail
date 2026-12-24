@@ -11,6 +11,8 @@ export const AGENTS_PATH = "/agents";
 export const API_KEYS_PATH = "/settings/api-keys";
 /** Usage and plan sit under General; the kill switch moves to the top bar (PR1c). */
 export const GENERAL_PATH = "/settings/general";
+/** Account › Profile in the Settings hub (C12's map §3). */
+export const PROFILE_PATH = "/account/profile";
 
 const REDIRECTS: Readonly<Record<string, string>> = {
   "/": "/overview",

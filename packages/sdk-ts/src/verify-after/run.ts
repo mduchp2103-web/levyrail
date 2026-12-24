@@ -82,8 +82,21 @@ export function argsKey(args: unknown): string {
     // fall to the next form
   }
   try {
-    // wrapped in an array, so `undefined` and a function are keyed too (as `null`)
-    return JSON.stringify([args]);
+    // wrapped in an array, so `undefined` and a function are keyed too (as `null`); the keys of
+    // each plain object sorted, as Python's `sort_keys`, so the order of the arguments never
+    // changes the key (a reordered repeat must still be refused, rule 5)
+    // a bigint is tagged, so `1n` and `2n` stay two calls (Python keeps them apart too)
+    return JSON.stringify([args], (_k, v: unknown) =>
+      typeof v === "bigint"
+        ? { "<bigint>": v.toString() }
+        : isRecord(v) && Object.getPrototypeOf(v) === Object.prototype
+          ? Object.fromEntries(
+              Object.keys(v)
+                .sort()
+                .map((k) => [k, v[k]]),
+            )
+          : v,
+    );
   } catch {
     return "<unkeyable>";
   }
@@ -91,7 +104,8 @@ export function argsKey(args: unknown): string {
 
 /** Why there is no verdict (ADR-033 §2.3). Only the network and spent retries may fail open. */
 export function classifyError(e: unknown): Outcome {
-  if (e instanceof LevyrailNetworkError)
+  // as Python's ConnectionError and TimeoutError: a port's fetch that timed out never reached a verdict
+  if (e instanceof LevyrailNetworkError || (e instanceof Error && e.name === "TimeoutError"))
     return { state: "NOT_CHECKED", reason: "levyrail_unavailable" };
   if (e instanceof LevyrailError && Number.isInteger(e.status)) {
     const code = text.safeCode(e.code);
@@ -514,7 +528,22 @@ export class Run {
       throw new MapError();
     }
     if (!isRecord(expected)) throw new MapError();
-    const body: Record<string, unknown> = { type: m.type, expected: { ...expected } };
+    // a deep copy, as Python's: a later change to the caller's arguments never reaches the body
+    let copy: unknown;
+    try {
+      // what the map returned, checked whole before any copy: an `undefined` (which JSON would
+      // drop, so VERIFIED would cover less than the map declared, rule 6), a non-finite number, a
+      // class instance, a Map, a Date or a cycle is a map error, never a narrower check (C11 on
+      // #1964, B1). Checked before the clone, since `structuredClone` turns a class instance into a
+      // plain object of its own fields and drops its getters (C4 on #1964, B1).
+      canonicalize(expected);
+      copy = structuredClone(expected);
+      // and the copy the body will carry, checked again
+      canonicalize(copy);
+    } catch {
+      throw new MapError();
+    }
+    const body: Record<string, unknown> = { type: m.type, expected: copy };
     if (m.objectId !== undefined) {
       let oid: unknown;
       try {

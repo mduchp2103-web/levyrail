@@ -30,8 +30,18 @@ const keyOf = (w: { network: string; asset: string; wallet: string }) =>
   `${w.network} ${w.asset.toLowerCase()} ${w.wallet.toLowerCase()}`;
 const tokenOf = (a: { network: string; asset: string }) => `${a.network} ${a.asset.toLowerCase()}`;
 
-function formOf(w: WalletLimit | undefined, assets: readonly WalletAsset[]): WalletForm {
-  const asset = w === undefined ? assets[0] : findAsset(assets, w.network, w.asset);
+function formOf(
+  w: WalletLimit | undefined,
+  assets: readonly WalletAsset[],
+  wallets: readonly WalletLimit[] = [],
+): WalletForm {
+  // A new wallet starts on the token the workspace's wallets already use, not on the first of
+  // the list, which is a real-money network (walk 5, finding 7); with no wallet yet, the first.
+  const asset =
+    w === undefined
+      ? (wallets.map((x) => findAsset(assets, x.network, x.asset)).find((a) => a !== undefined) ??
+        assets[0])
+      : findAsset(assets, w.network, w.asset);
   const shown = (atomic: string | null) =>
     atomic === null || asset === undefined ? "" : (atomicToDecimal(atomic, asset.decimals) ?? "");
   return {
@@ -191,7 +201,7 @@ export function WalletEditor({
     (w) => findAsset(assets, w.network, w.asset) !== undefined && !editable.includes(w),
   ).length;
   const [choice, setChoice] = useState(NEW);
-  const [form, setForm] = useState<WalletForm>(() => formOf(undefined, assets));
+  const [form, setForm] = useState<WalletForm>(() => formOf(undefined, assets, wallets));
   const [error, setError] = useState<{ text: string; field: WalletField } | null>(null);
   const errorId = useId();
   const fields = useRef<Partial<Record<WalletField, HTMLElement | null>>>({});
@@ -286,6 +296,7 @@ export function WalletEditor({
                 formOf(
                   editable.find((w) => keyOf(w) === key),
                   assets,
+                  wallets,
                 ),
               );
               setError(null);
@@ -362,7 +373,7 @@ export function WalletEditor({
         </p>
         <fieldset>
           <legend>Who may be paid</legend>
-          <label>
+          <label className="tap-row">
             <input
               type="radio"
               name="recipients"
@@ -373,7 +384,7 @@ export function WalletEditor({
             />{" "}
             Any recipient
           </label>{" "}
-          <label>
+          <label className="tap-row">
             <input
               type="radio"
               name="recipients"
@@ -403,7 +414,7 @@ export function WalletEditor({
           form.perDay.trim() === "" &&
           form.perMonth.trim() === "" &&
           form.recipients === "any" && (
-            <label>
+            <label className="tap-row">
               <input
                 {...fault("confirmOpen")}
                 type="checkbox"

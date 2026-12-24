@@ -25,16 +25,36 @@ const EMAIL = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 const CONFIRM = {
   subject: "You're on the Levyrail early access list",
   text: [
-    "Thank you for your interest in Levyrail.",
+    "Hi,",
     "",
-    "You are on the early access list. We will write again when your account is ready; Levyrail launches in January 2027, free during launch.",
+    "Thanks for signing up. You're on the list, and we'll write when your account is ready. Levyrail launches in January 2027 and is free during launch.",
     "",
-    "If you did not ask for this, or want to be removed, reply to this email.",
+    "One quick question: what do your AI agents do today, and how do you check that the work was really done? Just hit reply. We read every answer.",
     "",
-    "Duc — Levyrail, Warsaw, Poland",
+    "If you didn't sign up, or want to be removed, reply and we'll delete your email.",
+    "",
+    "The Levyrail team",
     "https://levyrail.com",
   ].join("\n"),
 };
+
+/**
+ * Where the request came from, for the team's email only: the utm_source of the page that sent the
+ * form if it has one, else that page's address. Read from the Referer header the browser already
+ * sends; no cookie, no new tracking. One line, at most 200 characters.
+ */
+export function source(request: Request): string {
+  const referer = request.headers.get("Referer") ?? "";
+  if (referer === "") return "(unknown)";
+  let utm: string | null = null;
+  try {
+    utm = new URL(referer).searchParams.get("utm_source");
+  } catch {
+    // not a URL: show it as it came
+  }
+  const value = utm !== null && utm.trim() !== "" ? `utm_source=${utm}` : referer;
+  return value.replace(/[\r\n]+/g, " ").slice(0, 200);
+}
 
 function redirect(request: Request, path: string): Response {
   return new Response(null, {
@@ -115,6 +135,7 @@ export async function handleEarlyAccess(
       text: [
         `Email: ${email}`,
         "Consent: yes",
+        `Source: ${source(request)}`,
         "",
         "What do you use agents for?",
         use === "" ? "(not answered)" : use,

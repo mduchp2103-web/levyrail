@@ -199,13 +199,43 @@ describe("refusals classified (ADR-033 §2.3)", () => {
     [429, "quota_exceeded", "quota_exceeded"],
     [429, "rate_limited", "levyrail_unavailable"],
     [503, "service_unavailable", "levyrail_unavailable"],
+    [408, "request_timeout", "levyrail_unavailable"],
     [422, "invalid_since", "rejected"],
   ])("%i %s → %s", (status, code, reason) => {
     expect(classifyError(err(status, code)).reason).toBe(reason);
   });
+
+  it("reads a port's timeout as Levyrail unavailable, as Python's TimeoutError", () => {
+    const timeout = new Error("timed out");
+    timeout.name = "TimeoutError";
+    expect(classifyError(timeout).reason).toBe("levyrail_unavailable");
+    expect(classifyError(new TypeError("bad")).reason).not.toBe("levyrail_unavailable");
+  });
 });
 
 describe("the guard (ADR-033 §2.4)", () => {
+  it("keys arguments the canonical form refuses by sorted keys, so a reordered repeat is refused", () => {
+    const a = { n: { k: 1, j: 2 }, u: undefined, z: 1 };
+    const b = { z: 1, u: undefined, n: { j: 2, k: 1 } };
+    expect(argsKey(a)).toBe(argsKey(b));
+    const r = run(port(verified).p);
+    const first = r.start("create_page", a);
+    if (first === null || "kind" in first) throw new Error("a call");
+    expect(r.start("create_page", b)).toMatchObject({ kind: "repeat" });
+  });
+
+  it("sends a deep copy of expected: a later change to the arguments never reaches it", async () => {
+    const nested: MappedTool = { type: "notion.update_page", expected: (args) => args as never };
+    const { p, sent } = port(verified);
+    const r = run(p, { tools: { update: nested } });
+    const args = { properties: { title: "x" } };
+    const call = r.start("update", args);
+    if (call === null || "kind" in call) throw new Error("a call");
+    await r.after(call, {});
+    args.properties.title = "changed";
+    expect(sent[0]?.body.expected).toEqual({ properties: { title: "x" } });
+  });
+
   it("refuses an exact repeat of a call that is not VERIFIED, and allows one after VERIFIED", async () => {
     const answers = [
       { verification_id: VID, verdict: "NOT_FOUND", code: "page_not_found" },
@@ -291,5 +321,83 @@ describe("no content where it is not needed", () => {
     expect(() => run(port(verified).p, { sinceMarginMs: -1 })).toThrow(RangeError);
     expect(() => run(port(verified).p, { waitMs: 10_001 })).toThrow(RangeError);
     expect(() => run(port(verified).p, { waitMs: Number.NaN })).toThrow(RangeError);
+  });
+});
+
+describe("first pass of #1964 (C11, 8006804051)", () => {
+  it("B1: an undefined in expected is a map error, never a narrower check (rule 6)", async () => {
+    const { p, sent } = port(verified);
+    const loose: MappedTool = {
+      type: "notion.update_page",
+      expected: (args) => ({ properties: { Title: "t", Status: (args as { s?: string }).s } }),
+      objectId: () => "page-1",
+    };
+    const r = run(p, { tools: { update_page: loose } });
+    const call = r.before("update_page", {});
+    if (call === null) throw new Error("mapped");
+    expect(await r.after(call, {})).toEqual({ state: "NOT_CHECKED", reason: "map_error" });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("B1: a non-finite number in expected is a map error too", async () => {
+    const { p, sent } = port(verified);
+    const nan: MappedTool = { ...page, expected: () => ({ title: "x", n: Number.NaN }) };
+    const r = run(p, { tools: { create_page: nan } });
+    const call = r.before("create_page", { title: "x" });
+    if (call === null) throw new Error("mapped");
+    expect(await r.after(call, { id: "a" })).toEqual({ state: "NOT_CHECKED", reason: "map_error" });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("S2: two bigint arguments that differ are two calls, not a repeat", () => {
+    expect(argsKey({ amount: 1n })).not.toBe(argsKey({ amount: 2n }));
+    expect(argsKey({ amount: 1n })).toBe(argsKey({ amount: 1n }));
+    const { p } = port(verified);
+    const r = run(p);
+    expect(r.start("create_page", { title: "x", n: 1n })).not.toHaveProperty("kind");
+    expect(r.start("create_page", { title: "x", n: 2n })).not.toHaveProperty("kind");
+  });
+
+  it("S3: since is taken in before, from the clock then, not when after runs", async () => {
+    let clock = NOW;
+    const { p, sent } = port(verified);
+    const r = run(p, { now: () => clock, sinceMarginMs: 0 });
+    const call = r.before("create_page", { title: "x" });
+    if (call === null) throw new Error("mapped");
+    clock = NOW + 3_600_000;
+    await r.after(call, { id: "a" });
+    expect(sent[0]?.body.since).toBe("2026-12-23T12:00:00.000Z");
+  });
+
+  it("S3: a repeat of a call whose tool failed is refused (its outcome is unknown, rule 5)", () => {
+    const { p } = port(verified);
+    const r = run(p);
+    const first = r.start("create_page", { title: "x" });
+    if (first === null || "kind" in first) throw new Error("a call");
+    r.toolFailed(first);
+    expect(r.start("create_page", { title: "x" })).toMatchObject({ kind: "repeat" });
+  });
+});
+
+describe("C4's gate on #1964 (8025058458)", () => {
+  class Props {
+    a = 1;
+    get title(): string {
+      return "t";
+    }
+  }
+  it.each([
+    ["a class instance (its getter would be dropped by a clone)", () => ({ props: new Props() })],
+    ["a Map", () => ({ props: new Map([["title", "t"]]) })],
+    ["a Date", () => ({ when: new Date(0) })],
+    ["a class instance at the top", () => new Props() as unknown as Record<string, unknown>],
+  ])("B1: %s in expected is a map error, nothing sent (rule 6)", async (_n, make) => {
+    const { p, sent } = port(verified);
+    const tool: MappedTool = { ...page, expected: make };
+    const r = run(p, { tools: { create_page: tool } });
+    const call = r.before("create_page", { title: "x" });
+    if (call === null) throw new Error("mapped");
+    expect(await r.after(call, { id: "a" })).toEqual({ state: "NOT_CHECKED", reason: "map_error" });
+    expect(sent).toHaveLength(0);
   });
 });

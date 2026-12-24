@@ -151,18 +151,18 @@ def _detail(o: Outcome) -> str:
     return phrase(o.failed if o.state == "MISMATCH" and o.failed else o.code)
 
 
-def _name(value: str) -> str:
+def clean_name(value: str) -> str:
     """A tool name or type as the developer wrote it: printable ASCII, no backtick, one line."""
     return "".join(c if 0x20 <= ord(c) <= 0x7E and c != "`" else "?" for c in str(value))[:128]
 
 
 def _not_confirmed_tail(tool: str) -> str:
-    return f"Do not call `{_name(tool)}` again for this. Report it as not confirmed."
+    return f"Do not call `{clean_name(tool)}` again for this. Report it as not confirmed."
 
 
 def line(tool: str, type_: str, o: Outcome) -> str:
     """The line added to a mapped tool's result (ADR-033 §2.5). It never invites a repeat."""
-    type_ = _name(type_)
+    type_ = clean_name(type_)
     if o.state == "VERIFIED":
         return (
             f"[levyrail] VERIFIED {type_} (verification {safe_id(o.verification_id) or 'unknown'})."
@@ -177,9 +177,9 @@ def gate_message(tool: str, o: Outcome) -> str:
     """The gate's sentence for one call that did not pass (ADR-033 §2.4)."""
     if o.state == "MISMATCH":
         check = safe_code(o.failed) or safe_code(o.code) or "unknown"
-        name = _name(tool)
+        name = clean_name(tool)
         return f"`{name}` wrote something that differs at the source (`{check}`). {_FIX_MISMATCH}"
-    return f"`{_name(tool)}`: the outcome is not confirmed. {_not_confirmed_tail(tool)}"
+    return f"`{clean_name(tool)}`: the outcome is not confirmed. {_not_confirmed_tail(tool)}"
 
 
 def since_string(now_ms: float, margin_ms: float) -> str:

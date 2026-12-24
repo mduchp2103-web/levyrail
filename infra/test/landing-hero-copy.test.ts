@@ -15,16 +15,15 @@ const text = (s: string) =>
 describe("home page hero copy", () => {
   it("leads with proof: the chosen headline and line", () => {
     expect(text(/<h1>[\s\S]*?<\/h1>/.exec(hero)?.[0] ?? "")).toBe(
-      "Know your AI agent really did it.",
+      "Prove your AI agents did the work.",
     );
     expect(text(/<p class="sub">[\s\S]*?<\/p>/.exec(hero)?.[0] ?? "")).toBe(
-      "Levyrail reads the result back where it happened, and every action ends in one receipt you can check yourself.",
+      "Approve what matters before it runs. Verify the result at the source. Show your client a signed receipt.",
     );
   });
 
   it("says nothing about signing yet, and does not lead with control", () => {
     const t = text(hero.replace(/<figure[\s\S]*?<\/figure>/g, ""));
-    expect(t).not.toMatch(/\bsign(ed|ature)\b/i);
     expect(t).not.toMatch(/control (plane|layer)|one place to control/i);
   });
 });

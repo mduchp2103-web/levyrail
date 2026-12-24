@@ -221,6 +221,29 @@ class X402Report(TypedDict):
 class UndoActionRequest(TypedDict, total=False):
     summary: str
 
+class CreateVerificationRequestObject(TypedDict):
+    id: str
+
+class CreateVerificationRequestExternal(TypedDict, total=False):
+    source: Literal["api", "mcp", "n8n", "sdk_ts", "sdk_python", "x402", "langchain", "openai_agents", "vercel_ai", "claude_agent_sdk", "other"]
+    action_id: str
+    trace_id: str
+
+class _CreateVerificationRequestRequired(TypedDict):
+    type: str
+    expected: dict[str, Any]
+    since: str
+    tier: Literal["lite", "full"]
+    wait: Literal["sync", "async"]
+
+class _CreateVerificationRequestOptional(TypedDict, total=False):
+    account: str
+    object: CreateVerificationRequestObject
+    external: CreateVerificationRequestExternal
+
+class CreateVerificationRequest(_CreateVerificationRequestRequired, _CreateVerificationRequestOptional):
+    pass
+
 class ProposeGenericActionResponsePolicy(TypedDict):
     version: int | None
     decision: Literal["ALLOW", "DENY", "REQUIRE_APPROVAL"]
@@ -247,6 +270,48 @@ class UndoActionResponse(TypedDict):
     expires_at: str
     policy: UndoActionResponsePolicy
     undoes: str
+
+class VerificationV1ExternalOption0(TypedDict, total=False):
+    source: Literal["api", "mcp", "n8n", "sdk_ts", "sdk_python", "x402", "langchain", "openai_agents", "vercel_ai", "claude_agent_sdk", "other"]
+    action_id: str
+    trace_id: str
+
+class VerificationV1Cost(TypedDict):
+    state: Literal["known"]
+    amount_micros: str
+
+class VerificationV1SignatureOption0Option1(TypedDict):
+    kid: str
+    jws: str
+
+class _VerificationV1Required(TypedDict):
+    verification_id: str
+    state: Literal["reading", "done"]
+    type: str
+    provider: str
+    account: str | None
+    object_id: str | None
+    since: str
+    since_by: Literal["caller"]
+    tier: Literal["lite", "full"]
+    verdict: Literal["VERIFIED", "MISMATCH", "NOT_FOUND", "PENDING", "UNVERIFIABLE"] | None
+    code: str | None
+    failed: str | None
+    counts: dict[str, int]
+    matched_by: Literal["reported", "search"] | None
+    duplicate_of: str | None
+    rechecks_of: str | None
+    external: VerificationV1ExternalOption0 | None
+    cost: VerificationV1Cost
+    signature: Literal["pending"] | VerificationV1SignatureOption0Option1 | None
+    created_at: str
+    decided_at: str | None
+
+class _VerificationV1Optional(TypedDict, total=False):
+    hint: Literal["send an earlier since"]
+
+class VerificationV1(_VerificationV1Required, _VerificationV1Optional):
+    pass
 
 class ExecutionTokenResponseX402(TypedDict):
     nonce: str
@@ -736,7 +801,13 @@ class ActionReceiptV1AnchorsChains(TypedDict):
     block: str | None
     block_time: str | None
 
-class ActionReceiptV1Anchors(TypedDict):
+class ActionReceiptV1AnchorsTimestamp(TypedDict):
+    status: Literal["pending", "stamped", "failed"]
+    gen_time: str | None
+    tsa: str | None
+    token_sha256: str | None
+
+class _ActionReceiptV1AnchorsRequired(TypedDict):
     schema: Literal["levyrail.receipt_anchor.v1"]
     receipt_version: int
     kid: str
@@ -747,6 +818,12 @@ class ActionReceiptV1Anchors(TypedDict):
     path: list[str]
     root: str
     chains: list[ActionReceiptV1AnchorsChains]
+
+class _ActionReceiptV1AnchorsOptional(TypedDict, total=False):
+    timestamp: ActionReceiptV1AnchorsTimestamp
+
+class ActionReceiptV1Anchors(_ActionReceiptV1AnchorsRequired, _ActionReceiptV1AnchorsOptional):
+    pass
 
 class _ActionReceiptV1Required(TypedDict):
     schema: Literal["levyrail.receipt.v1"]
@@ -782,10 +859,27 @@ class UsageResponseActions(TypedDict):
     remaining: int
     resets_at: str
 
-class UsageResponse(TypedDict):
+class UsageResponseVerifications(TypedDict):
+    limit: int
+    used: int
+    remaining: int
+    resets_at: str
+
+class UsageResponseApiKeys(TypedDict):
+    limit: int
+    live: int
+
+class _UsageResponseRequired(TypedDict):
     plan: str
     day: str
     actions: UsageResponseActions
+
+class _UsageResponseOptional(TypedDict, total=False):
+    verifications: UsageResponseVerifications
+    api_keys: UsageResponseApiKeys
+
+class UsageResponse(_UsageResponseRequired, _UsageResponseOptional):
+    pass
 
 class _PublicReceiptV1SnapshotRequired(TypedDict):
     hash: str
@@ -820,10 +914,15 @@ class PublicReceiptV1ExecutionAttempts(TypedDict):
     started_at: str
     outcome: Literal["succeeded", "failed", "unknown"] | None
 
-class PublicReceiptV1Execution(TypedDict):
-    status: Literal["SUCCEEDED"]
+class _PublicReceiptV1ExecutionRequired(TypedDict):
     closed_at: str
+
+class _PublicReceiptV1ExecutionOptional(TypedDict, total=False):
+    status: Literal["SUCCEEDED"]
     attempts: list[PublicReceiptV1ExecutionAttempts]
+
+class PublicReceiptV1Execution(_PublicReceiptV1ExecutionRequired, _PublicReceiptV1ExecutionOptional):
+    pass
 
 class _PublicReceiptV1VerificationChecksRequired(TypedDict):
     check: str
@@ -842,6 +941,7 @@ class _PublicReceiptV1VerificationRequired(TypedDict):
 
 class _PublicReceiptV1VerificationOptional(TypedDict, total=False):
     status: Literal["VERIFIED"]
+    evidence_level: Literal["verified"]
 
 class PublicReceiptV1Verification(_PublicReceiptV1VerificationRequired, _PublicReceiptV1VerificationOptional):
     pass
@@ -880,7 +980,13 @@ class PublicReceiptV1AnchorsChains(TypedDict):
     block: str | None
     block_time: str | None
 
-class PublicReceiptV1Anchors(TypedDict):
+class PublicReceiptV1AnchorsTimestamp(TypedDict):
+    status: Literal["pending", "stamped", "failed"]
+    gen_time: str | None
+    tsa: str | None
+    token_sha256: str | None
+
+class _PublicReceiptV1AnchorsRequired(TypedDict):
     schema: Literal["levyrail.receipt_anchor.v1"]
     receipt_version: int
     kid: str
@@ -892,6 +998,12 @@ class PublicReceiptV1Anchors(TypedDict):
     root: str
     chains: list[PublicReceiptV1AnchorsChains]
 
+class _PublicReceiptV1AnchorsOptional(TypedDict, total=False):
+    timestamp: PublicReceiptV1AnchorsTimestamp
+
+class PublicReceiptV1Anchors(_PublicReceiptV1AnchorsRequired, _PublicReceiptV1AnchorsOptional):
+    pass
+
 class _PublicReceiptV1Required(TypedDict):
     schema: Literal["levyrail.public_receipt.v1"]
     action_id: str
@@ -900,6 +1012,7 @@ class _PublicReceiptV1Required(TypedDict):
     verification: PublicReceiptV1Verification
 
 class _PublicReceiptV1Optional(TypedDict, total=False):
+    provider: str
     target: PublicReceiptV1Target
     authorization: PublicReceiptV1Authorization
     execution: PublicReceiptV1Execution
@@ -1132,6 +1245,68 @@ class AnchorAddressesResponse(TypedDict):
     issuer: str
     addresses: list[AnchorAddressesResponseAddresses]
 
+class PublicAnchorsResponsePeriodsChains(TypedDict):
+    chain: Literal["eip155:8453", "eip155:84532", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"]
+    tx: str | None
+    status: Literal["pending", "anchored", "unknown"]
+    block: str | None
+    block_time: str | None
+
+class PublicAnchorsResponsePeriodsTimestamp(TypedDict):
+    status: Literal["pending", "stamped", "failed"]
+    gen_time: str | None
+    tsa: str | None
+    token_sha256: str | None
+
+class _PublicAnchorsResponsePeriodsRequired(TypedDict):
+    period: str
+    tree_size: int
+    root: str
+    chains: list[PublicAnchorsResponsePeriodsChains]
+
+class _PublicAnchorsResponsePeriodsOptional(TypedDict, total=False):
+    timestamp: PublicAnchorsResponsePeriodsTimestamp
+
+class PublicAnchorsResponsePeriods(_PublicAnchorsResponsePeriodsRequired, _PublicAnchorsResponsePeriodsOptional):
+    pass
+
+class PublicAnchorsResponse(TypedDict):
+    periods: list[PublicAnchorsResponsePeriods]
+
+class PublicAnchorPeriodChains(TypedDict):
+    chain: Literal["eip155:8453", "eip155:84532", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"]
+    tx: str | None
+    status: Literal["pending", "anchored", "unknown"]
+    block: str | None
+    block_time: str | None
+
+class PublicAnchorPeriodTimestamp(TypedDict):
+    status: Literal["pending", "stamped", "failed"]
+    gen_time: str | None
+    tsa: str | None
+    token_sha256: str | None
+
+class _PublicAnchorPeriodRequired(TypedDict):
+    period: str
+    tree_size: int
+    root: str
+    chains: list[PublicAnchorPeriodChains]
+
+class _PublicAnchorPeriodOptional(TypedDict, total=False):
+    timestamp: PublicAnchorPeriodTimestamp
+
+class PublicAnchorPeriod(_PublicAnchorPeriodRequired, _PublicAnchorPeriodOptional):
+    pass
+
+class PublicOpenApiDocumentInfo(TypedDict):
+    title: str
+    version: str
+
+class PublicOpenApiDocument(TypedDict):
+    openapi: str
+    info: PublicOpenApiDocumentInfo
+    paths: dict[str, Any]
+
 class _PolicyDocumentReadRulesWhenEstimatedCostRequired(TypedDict):
     currency: str
 
@@ -1187,3 +1362,7 @@ class ListActionsQuery(TypedDict, total=False):
 
 class GetBudgetQuery(TypedDict, total=False):
     currency: str
+
+class ListPublicAnchorsQuery(TypedDict, total=False):
+    before: str
+    limit: int

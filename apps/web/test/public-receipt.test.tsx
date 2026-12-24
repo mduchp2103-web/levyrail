@@ -46,7 +46,11 @@ describe("public receipt (spec LEV-005 §3.1, §3.4; api-spec §6.6)", () => {
     expect(calls[0]?.headers).toEqual({ Accept: "application/json" });
     expect(screen.getByText("blog.example")).toBeTruthy();
     expect(screen.getByText("a".repeat(64))).toBeTruthy();
-    expect(screen.getByText("public_url at 2026-12-01T00:00:01Z")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Read the page at its public address and matched it to this post, 1 Dec 2026, 00:00 UTC",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByLabelText("E-mail")).toBeNull();
   });
 

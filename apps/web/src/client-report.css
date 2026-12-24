@@ -312,6 +312,36 @@
     height: 56px;
   }
 }
+/* "Verify online" on one line, so a linked row is a line shorter (C12's nit on #1855); the
+   column's side padding gives it the room. */
+@media screen and (min-width: 641px) {
+  .client-actions--verify .client-verify a {
+    white-space: nowrap;
+    font-size: var(--lr-text-xs);
+  }
+  .client-actions--verify .lr-table.lr-table th:last-child,
+  .client-actions--verify .lr-table.lr-table td:last-child {
+    padding-inline: var(--lr-space-1);
+  }
+}
+/* In print the cost gets the room (C12's nit on #1855): the column header, the time and the
+   agent's name wrap as on screen, so a cost takes three lines at most. */
+@media print {
+  .client-actions--verify .lr-table.lr-table thead th:last-child {
+    white-space: normal;
+  }
+  .client-actions--verify td:first-child .nowrap,
+  .client-actions--verify td:nth-child(4) .nowrap {
+    white-space: normal;
+  }
+  .client-actions--verify td:first-child .nowrap {
+    display: inline-block;
+    min-width: 10.5ch;
+  }
+  .client-actions--verify .lr-table.lr-table td[data-align="end"] {
+    min-width: 18ch;
+  }
+}
 .client-verify-note {
   color: var(--muted);
   font-size: 0.875rem;

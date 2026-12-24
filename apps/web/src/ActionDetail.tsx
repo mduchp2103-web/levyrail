@@ -8,7 +8,8 @@ import {
   verificationLabel,
   verifiedHolds,
 } from "./evidence.js";
-import { describeTarget, targetKnown } from "./levyrail-api.js";
+import { targetRows } from "./approved-target.js";
+import { targetKnown } from "./levyrail-api.js";
 import type { ActionReceipt, ActionStatus, LevyrailApi, ReceiptTarget } from "./levyrail-api.js";
 import type { StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
@@ -18,6 +19,7 @@ import type { Resolution, ResolutionApi } from "./resolution.js";
 import { refocus } from "./focus.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
+import { Time } from "./ui/Time.js";
 import { VerificationBadge } from "./StateBadge.js";
 import { APPROVALS_PATH } from "./routes.js";
 
@@ -256,6 +258,22 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     consistent &&
     status.status.execution === "UNKNOWN" &&
     more.execution_mode === "delegated";
+  // Authorized but not started: two badges alone (NOT_STARTED, NOT_CHECKED) read as a failed
+  // check. Without an approval record the policy allowed it (spec §2, ALLOW). Once its offer
+  // has expired the agent can no longer run it, even before the expiry job marks it EXPIRED.
+  const waiting =
+    consistent &&
+    status.status.authorization === "AUTHORIZED" &&
+    status.status.execution === "NOT_STARTED";
+  const expiresAt: unknown = (authorization as { expires_at?: unknown }).expires_at;
+  const expired = typeof expiresAt === "string" && Date.parse(expiresAt) <= Date.now();
+  const waitingLine = !waiting
+    ? null
+    : expired
+      ? "The time to run this action has passed."
+      : approval !== null
+        ? "Approved. Waiting for the agent to run it."
+        : "Allowed by the policy. Waiting for the agent to run it.";
   return (
     <article>
       <h1>
@@ -268,13 +286,16 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           {notice}
         </p>
       )}
+      {waitingLine !== null && <p>{waitingLine}</p>}
       <dl>
-        {describeTarget(target).map(([label, text]) => (
-          <Fragment key={label}>
-            <dt>{label}</dt>
-            <dd>{text}</dd>
-          </Fragment>
-        ))}
+        {targetRows(target, snapshot.content, status.status.authorization === "AUTHORIZED").map(
+          ([label, text]) => (
+            <Fragment key={label}>
+              <dt>{label}</dt>
+              <dd>{text}</dd>
+            </Fragment>
+          ),
+        )}
         <dt>Snapshot hash</dt>
         <dd data-testid="snapshot-hash">{snapshot.hash}</dd>
         {/* The API's word as given; the tone never carries the meaning alone. */}
@@ -312,14 +333,21 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
             ),
           )}
         </dd>
-        <dt>Offer ends</dt>
-        <dd>{authorization.expires_at}</dd>
+        {/* Only while the offer is open: once decided or lapsed, nothing is left to end (walk 4). */}
+        {authorization.status === "PENDING" && (
+          <>
+            <dt>Offer ends</dt>
+            <dd>
+              <Time at={authorization.expires_at} />
+            </dd>
+          </>
+        )}
         {approval !== null && (
           <>
             <dt>Decision</dt>
             <dd>
               {approval.decision} by {approverLabel(approval.approver.display_name)} at{" "}
-              {approval.decided_at}
+              <Time at={approval.decided_at} />
             </dd>
           </>
         )}

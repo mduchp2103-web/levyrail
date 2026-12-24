@@ -124,6 +124,9 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] For a PR that implements an ADR, is that ADR's status on `main` **Accepted** (open the file;
       matching its text is not enough)? A Proposed ADR holds the merge (escape of 18/12/2026, #1691).
 - [ ] Does the OpenAPI document match the routes?
+- [ ] Does every SQL or PL/pgSQL guard that refuses on a condition that can be NULL use
+      `IS NOT TRUE` (or a `coalesce(…, false)`), never `NOT f(…)`? A definer function that checks the
+      tenant also has a test called with no session org, which is refused (escape of 23/12/2026, `app_org_visible`)?
 - [ ] Does a change to erasure or retention, or to a function that writes personal data
       (sign-up, invite, OAuth), list every row and column derived from the person's address or
       name (parent orgs and generated names included), with an erasure test that none of them
@@ -155,7 +158,7 @@ finding. Items grow from `docs/escapes.md`.
       exact tool lists and the two landing tests `infra/test/landing-content.test.ts` and
       `infra/test/landing.test.ts`), plus a tenth found 10/12: the tool count of `docs.html` in
       `infra/test/landing-scope-audit.test.ts`, and an eleventh found the same day:
-      `examples/examples.test.js`, which no CI job runs, so run it by hand. Test edits go in one
+      `examples/examples.test.js`, which the `check` job runs (#2014; the Python examples are still run by hand). Test edits go in one
       commit of their own under a rule-9 OK, and landing-page edits need the page owner's OK.
       `tools.json`, which `packages/mcp-server/test/tools-json.test.ts` compares with the server,
       changes with it, and `tools.py` dispatches the new tool. This is the second time, after

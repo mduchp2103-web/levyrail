@@ -213,6 +213,35 @@ against OAuth for new platforms and reserve `read_only` for extensions: #812; fo
   expiring token or a refresh token (to check for both), this slice stops and the refresh in the
   worker (#812 item 7) is decided by an amendment first: a refresh token is a stronger secret with
   its own rotation and failure states.
+- **Amendment 23/12/2026 (Notion; found by the first live connect, which failed).** Notion's own
+  reference ("Create a token", developers.notion.com) lists `refresh_token`, a string or null, as a
+  required field of every `authorization_code` answer, together with `access_token`, `token_type`
+  (`bearer`), `bot_id`, `workspace_icon`, `workspace_name`, `workspace_id`, `owner` and
+  `duplicated_template_id`; it documents **no** `expires_in` for that answer. Its authorization
+  guide says the refresh token "generates a new `access_token`" and a new refresh token each time, and
+  it **does not state how long an access token lives**. The rule above therefore read: every Notion
+  answer is refused. It is now:
+  1. **Notion only:** an answer with a `refresh_token` (a string or null) and **no** `expires_in` is
+     accepted. The access token is sealed as before. **The refresh token is read and dropped: it is
+     not stored, not logged, not put in a row or an event.** A refresh token of any other type is
+     refused (`refresh_token_shape`).
+  2. **Any provider:** an `expires_in`, of any value, is still refused (`expiring_grant`): an expiry
+     we do not understand is not kept.
+  3. **Shopify:** a refresh token or an expiry is still refused. Its offline token has neither.
+  4. **A later `401` from Notion on a read** is not a false pass: the worker maps 401 and 403 to
+     `unknown` / `no_credential`, and the receipt says there is no working read-only key for the
+     account. **What does not exist yet:** the account is not marked as needing a reconnect
+     (`needs_reconnect_at` is checked in the database for `search_console` only, and the accounts
+     contract and the web have no such field), so it stays listed as live, and connecting again gives
+     `connector_exists` until the person revokes the account first. The marker is tracked as a
+     separate issue; until it lands, the instruction for Notion is "revoke, then connect again".
+  5. **If the access token turns out to expire in days,** this stops being enough: the pair is then
+     stored and rotated under its own new ADR (a sealed refresh token, a single-use rotation under a
+     lock, the worker's refresh; ADR-011b is Google's). The first live connections show it. A failed
+     **connect** logs a closed reason on every path of the callback that ends in an error
+     (`connect callback failed: provider=… reason=…`, never a value of the provider, the state or
+     the code; a denied consent is not an error and logs nothing). A connection that **later stops
+     reading** is not in that log: it shows as `no_credential` receipts.
 - **Revoke** is the existing route. Where the provider has an endpoint to end the grant, the revoke
   also calls it, best effort; the stored secret is deleted either way.
 
@@ -227,7 +256,9 @@ against OAuth for new platforms and reserve `read_only` for extensions: #812; fo
 - `POST /v1/connectors/oauth/{provider}/start`: `{ shop?: string }` → `200 { authorize_url }`;
   `400 validation_failed`, `404`, `409 connector_exists`, `503 service_unavailable` (no sealing key).
 - `GET /v1/connectors/oauth/{provider}/callback`: `303` always (to `/connectors?connected=<provider>`
-  or `/connectors?error=<code>`).
+  or `/connectors?error=<code>`; **since 23/12/2026, dashboard IA v2, to `/connections?connected=<provider>`
+  or `/connections?error=<code>`**: the dashboard still reads the old path and redirects it, so a
+  link already sent keeps working).
 
 ADR-005 §2.12 gains these rows; no existing route changes.
 
@@ -334,4 +365,5 @@ Apple is after the debut (founder, 7/12): it needs a paid Apple developer accoun
    `render.yaml`; a provider with half its pair of variables set stops start-up (the check sits in
    `loadAuthConfig`, C2's area: C1 writes it in slice 3, C2 confirms).
 4. **To check before the slice that needs it:** PKCE support per provider; whether Notion and Shopify
-   issue expiring or refresh tokens to a new app today (§2.5); the exact Notion capability names.
+   issue expiring or refresh tokens to a new app today (§2.5; answered for Notion by the amendment of
+   23/12/2026: it sends a refresh token, and states no lifetime); the exact Notion capability names.
