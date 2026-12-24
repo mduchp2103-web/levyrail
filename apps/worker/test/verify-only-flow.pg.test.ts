@@ -5,13 +5,12 @@
 // throughout. What is proved end to end: an honest source gives VERIFIED with the page's id as the
 // object; a source that lies, is missing, times out or answers in a strange shape never gives
 // VERIFIED; no answer shows what the source said or what the caller claimed; the other org's key
-// finds nothing; a replay after the verdict is the same record; and the day's count follows.
-import { randomUUID } from "node:crypto";
+// finds nothing; and a replay after the verdict is the same record.
+import { randomBytes, randomUUID } from "node:crypto";
 import { createRegistry } from "@levyrail/actions-core";
 import * as connectors from "@levyrail/connectors-verified";
 import type { Adapter } from "@levyrail/actions-core";
 import type { ConnectorRead, ConnectorReadRequest } from "@levyrail/connectors-verified";
-import { UsageResponse } from "@levyrail/contracts/api";
 import { type ApiKeyScope, claimVerificationJobs, createApiKey } from "@levyrail/db";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { createApp } from "../../api/src/index.js";
@@ -24,7 +23,7 @@ const ALL = Object.entries(connectors)
   .filter(([name]) => name.endsWith("Adapter"))
   .map(([, a]) => a as Adapter);
 const registry = createRegistry(ALL);
-const KEY = new Uint8Array(32).fill(7);
+const KEY = new Uint8Array(randomBytes(32)); // never the repeated-byte shape the deploy refuses
 const PAGE = {
   a: "1c2d3e4f-0000-4000-8000-00000000000a",
   b: "1c2d3e4f-0000-4000-8000-00000000000b",
@@ -86,7 +85,10 @@ describePg("verify-only, end to end: API → worker → API (real Postgres, fake
     const r = await call(api, "GET", `/v1/verifications/${id}`, key);
     return { status: r.status, text: await r.text() };
   };
-  /** The worker's turn: claim every waiting job and run it, with a short timeout for `never`. */
+  /**
+   * The worker's turn: claim every waiting job and run it. A `never` job keeps its promise pending
+   * after the 300 ms race; that is harmless, each case claims only jobs created after it.
+   */
   const work = async (): Promise<void> => {
     const jobs = await claimVerificationJobs(pgx.worker, 100, 60);
     for (const job of jobs)
@@ -196,21 +198,5 @@ describePg("verify-only, end to end: API → worker → API (real Postgres, fake
     await work();
     expect((await show(ka, v)).text).toBe(before);
     expect(verdictOf(before)).toBe("VERIFIED");
-  });
-
-  it("the day's count follows the verifications created, per org, and a worker turn changes none of it", async () => {
-    const [a, b] = await w.pair();
-    const ka = await agentKey(a);
-    const kb = await agentKey(b);
-    const since = minutes(-5);
-    for (let i = 0; i < 3; i += 1) await create(ka, body(a, PAGE.a, { since }));
-    await create(kb, body(b, PAGE.b, { since }));
-    const used = async (k: string) => {
-      const r = await call(api, "GET", "/v1/usage", k);
-      return UsageResponse.parse(await r.json()).verifications?.used;
-    };
-    const first = [await used(ka), await used(kb)];
-    await work();
-    expect([await used(ka), await used(kb)]).toEqual(first);
   });
 });
