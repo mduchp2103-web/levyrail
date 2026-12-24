@@ -125,6 +125,15 @@ describe("the MCP name is the one link, to the project's home page", () => {
     expect(strip).toMatch(/class="strip-track strip-copy" aria-hidden="true"/);
   });
 
+  it("the whole pill is the target of the link (not only the word), and the focus ring is on the pill", () => {
+    const supports = css.slice(css.indexOf("@supports selector(:has(a))"));
+    expect(supports).toMatch(/\.strip-item:has\(\.strip-link\)\s*\{[^}]*position:\s*relative/);
+    expect(supports).toMatch(/\.strip-link::after\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0/);
+    expect(supports).toMatch(
+      /\.strip-item:has\(\.strip-link:focus-visible\)\s*\{[^}]*outline:\s*2px solid/,
+    );
+  });
+
   it("the link shows a focus ring and does not turn the pill's colours", () => {
     expect(css).toMatch(/\.strip-link:focus-visible\s*\{[^}]*outline:\s*2px solid/);
     expect(css).toMatch(/\.strip-link\s*\{[^}]*color:\s*inherit/);
