@@ -90,10 +90,9 @@ function counted(a: AnomalyAlert): string {
       spend === null || spend === undefined ? NOT_REPORTED : `${money(spend.limit_micros)} ${cur}`;
     return `Observed ${observed} ${at}, limit ${limit}, threshold ${shown(a.threshold)} %, ${window}.`;
   }
-  const unit =
-    a.rule === "failure_burst" && a.observed !== null && a.observed !== undefined
-      ? " failures"
-      : "";
+  // The count of a failure burst is failed actions; what `observed` counts for another rule is
+  // not said by the contract, so it stays a bare number.
+  const unit = a.rule === "failure_burst" ? " failures" : "";
   return `Observed ${shown(a.observed)}${unit} ${at}, threshold ${shown(a.threshold)}, ${window}.`;
 }
 
