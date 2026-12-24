@@ -3,11 +3,11 @@
 # infra/test/landing-integrations-data.test.ts checks that it still matches.
 # A name with a logo (its file, the owner's page, the rule read and the date in the data file) shows the
 # owner's file as it is. A name without one shows a drawing of ours that does not resemble the owner's
-# mark (a name with no drawing gets the plain neutral icon). The logo is 18px high; a wide one is
-# at most 28px wide. A name with a "link" (MCP: its project's home page, the owner's rule for its logo)
+# mark (a name with no drawing gets the plain neutral icon). Every image is in an 18px box; the
+# stylesheet draws a wide logo (n8n) 28px wide. A name with a "link" (MCP: its project's home page, the owner's rule for its logo)
 # is a link in the row and in the "See all" list; the copy that scrolls is hidden from everyone and out of
 # the tab order. "See all" opens the same names, still and wrapped, in a <details> (no script).
-import html, json, pathlib, re, struct
+import html, json, pathlib
 d = json.loads((pathlib.Path(__file__).parent / "integrations.json").read_text())
 items = {it["name"]: it for r in d["rows"] for it in r["items"]}
 ICONS = {
@@ -17,21 +17,6 @@ ICONS = {
     "Claude Agent SDK": "icon-prompt.svg",
 }
 NEUTRAL = "icon-integration.svg"
-PUBLIC = pathlib.Path(__file__).parent.parent / "public"
-
-
-def size(file):
-    """The width and height the image is drawn at: 18px high; at most 28px wide."""
-    raw = (PUBLIC / file).read_bytes()
-    if file.endswith(".png"):
-        w, h = struct.unpack(">II", raw[16:24])
-    else:
-        text = raw.decode()
-        box = re.search(r'viewBox="[-\d.]+[ ,]+[-\d.]+[ ,]+([\d.]+)[ ,]+([\d.]+)"', text)
-        w, h = (float(box.group(1)), float(box.group(2))) if box else (1, 1)
-    if w / h > 28 / 18:
-        return 28, max(1, round(28 * h / w))
-    return max(1, round(18 * w / h)), 18
 
 
 def build(copy):
@@ -39,8 +24,7 @@ def build(copy):
     for name in d["home"]:
         logo = items[name].get("logo")
         file = logo["file"] if logo else ICONS.get(name, NEUTRAL)
-        w, h = size(file)
-        mark = f'<img src="/{file}" alt="" width="{w}" height="{h}" />'
+        mark = f'<img src="/{file}" alt="" width="18" height="18" />'
         label = html.escape(name)
         link = items[name].get("link")
         if link and not copy:

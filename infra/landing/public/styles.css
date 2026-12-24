@@ -1662,17 +1662,16 @@ pre code {
   }
 }
 /* "Works with": the owners' logos are shown as they are, in their own colours (no grey, no fading). A
-   logo is 18px high; a wide one (n8n) is at most 28px wide, set by its width and height attributes. The
-   one link (MCP, to its project's home page) keeps the text colour, underlines on hover and shows the
-   focus ring. */
+   logo is 18px high; a wide one (n8n, 240 by 96) is drawn 28px wide, which is 11px high. The one link
+   (MCP, to its project's home page) keeps the text colour, underlines on hover and shows the focus ring. */
 .strip-item img {
   filter: none;
   opacity: 1;
-  width: auto;
-  height: auto;
-  max-width: 28px;
-  max-height: 18px;
   object-fit: contain;
+}
+.strip-item img[src="/n8n.svg"] {
+  width: 28px;
+  height: auto;
 }
 .strip-link {
   color: inherit;
