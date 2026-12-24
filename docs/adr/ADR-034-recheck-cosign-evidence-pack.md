@@ -16,8 +16,8 @@
   schema); ADR-018a §2.5 (two builders); ADR-023 §2.1 and §4.1 (a third leaf source); api-spec §6.6
   (the pack's public route); ADR-017 §2.2 (the new routes' rows).
 - Amended: 24/12/2026, §4.2: the exact form of `manifest.json` (four meaning codes added for the
-  files §4.2 lists without one) and of the `levyrail.evidence_pack.v1` payload, and the verifier's
-  order. No route or table changes.
+  files §4.2 lists without one) and of the `levyrail.evidence_pack.v1` payload, a third signed
+  list, `private_withheld`, and the verifier's steps and results. No route or table changes.
 - Owners:
   - **C3:** this spec, the contracts, the OpenAPI, the pack's manifest format, the verifiers' checks
     of the new schemas, and the SDK, MCP and n8n methods;
@@ -409,51 +409,72 @@ No name, address, user id or org id is in it (ADR-018 §2).
 16 KiB, which holds only about 85 file entries. So the list is not signed itself:
 
 - **`manifest.json`** lists every file: its path, its size (a string), its sha256 and its meaning, a
-  closed code, or marks it `withheld`. It has no size limit of its own; the pack's 25 MiB limit
-  applies. Its exact form (amended 24/12/2026, so that the verifiers have one format):
-  - **The object** has exactly these keys, every value a string except `files`: `schema`
-    (`levyrail.evidence_pack_manifest.v1`), `receipt_kind`, `receipt_id`, `audience` (each as in
-    `manifest.jws` below) and `files`, the list. The whole file is ASCII and is written as the JCS
-    (RFC 8785) of the object, so the same rows give the same bytes.
+  closed code, or marks it `withheld`. Its exact form (amended 24/12/2026, so that the verifiers
+  share one format):
+  - **The object** has exactly these keys: `schema` (`levyrail.evidence_pack_manifest.v1`),
+    `receipt_kind`, `receipt_id`, `audience` (each as in `manifest.jws` below) and `files`, the
+    list. Every value but `files` is a string. The file is ASCII and its bytes are exactly the JCS
+    (RFC 8785) of the object, at most 25 MiB.
   - **Each entry** has exactly `path`, `meaning`, `size` and `sha256`:
-    - `path`: the file's name in the ZIP, 1 to 255 characters of `^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$`;
-      no `..` segment. Every entry of the ZIP except `manifest.json` and `manifest.jws` is listed
-      once, and nothing else is;
-    - `meaning`: `readme` (`README.txt`), `receipt` (`receipt.json`), `receipt_signature`
-      (`receipt.jws`), `public_keys` (`jwks.json`), `merkle_inclusion` (`anchors/<period>.json`),
-      `merkle_root` (`anchors/<period>.root`), `timestamp_token` (`anchors/<period>.tst`),
-      `evidence`, `snapshot`, `recheck_receipt` (both files of a re-check), `confirmation` or
-      `summary`. v1 is closed: a verifier refuses any other code;
-    - `size`: the file's length in bytes, in decimal with no leading zero (`"0"` for an empty file);
-      `sha256`: 64 lower-case hex of its bytes;
-    - **a withheld file** (§4.1: a `snapshot/` file for a caller below `approver`) is listed with
-      `meaning` `snapshot` and `size` and `sha256` both `null`, and is not in the ZIP. Only
-      `snapshot` may be withheld.
-  - **Order:** `files` is sorted by `path`, byte-wise. The ZIP's entries follow that order, after
-    `manifest.json` and then `manifest.jws`.
+    - `path`: `README.txt`, or 1 to 255 characters of
+      `^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$`;
+    - `meaning`, a closed code, each with the only paths it may name: `readme` (`README.txt`),
+      `receipt` (`receipt.json`), `receipt_signature` (`receipt.jws`), `public_keys`
+      (`jwks.json`), `merkle_inclusion` (`anchors/<period>.json`), `merkle_root`
+      (`anchors/<period>.root`), `timestamp_token` (`anchors/<period>.tst`), `evidence`
+      (`evidence/<check>.json`), `snapshot` (`snapshot/<check>.json`), `recheck_receipt`
+      (`rechecks/<id>/receipt.json` and `receipt.jws`), `confirmation` (`confirmations/<id>.jws`)
+      and `summary` (`summary.pdf`). `<period>` is ADR-023's, `<check>` a check label
+      (`^[a-z][a-z0-9_]{0,63}$`) and `<id>` a lower-case UUID. v1 is closed: any other code, or a
+      path its code does not allow, is refused;
+    - `size`: the file's length in bytes, `^(0|[1-9][0-9]{0,7})$`; `sha256`: 64 lower-case hex of
+      its bytes;
+    - **a withheld file** (§4.1: a `snapshot/` file for a caller below `approver`) has `meaning`
+      `snapshot`, a `snapshot/` path, and `size` and `sha256` both `null`; it is not in the ZIP.
+      Nothing else may be withheld, and `size` and `sha256` are both `null` or both strings.
+  - **Order:** `files` is sorted by `path`, byte-wise, with no path twice.
+  - **By audience:** a `public` list has no `evidence`, `snapshot` or `recheck_receipt` entry
+    (§2.6, the table above). A `private_withheld` list has every `snapshot` entry withheld; a
+    `private` list has none withheld.
+- **The ZIP:** `manifest.json` first, then `manifest.jws` when there is one, then the listed files
+  in the list's order, with fixed entry times. Entry names are unique; there are no directory,
+  encrypted or link entries. A verifier refuses a duplicate name, any such entry, or a name that
+  differs between the central directory and its local header. It does not require the order.
 - **`manifest.jws`** signs a small payload, schema `levyrail.evidence_pack.v1`, header `typ`
   `levyrail-pack+jws`, which follows ADR-018 §2 (ASCII, strings only, no tenant, no free text, no
   signing time, at most 16 KiB, the same `alg`, `kid` and issuer). Its keys are exactly:
   - `iss`; `schema`;
   - `receipt_kind`: `action` or `verification`; `receipt_id`: that receipt's id (UUID, lower case);
-  - `audience`: `private` or `public`;
+  - `audience`: `private` (a session of `approver` or above, §4.1), `private_withheld` (any other
+    private caller, whose pack withholds the `snapshot/` files) or `public`. Each is its own
+    signed list, so a withheld file's hash is never shown to a caller who may not read it;
   - `files_sha256`: the sha256, 64 lower-case hex, of the JCS of `manifest.json`'s `files` array;
-  - `file_count`: the number of entries in `files`, withheld ones included, in decimal with no
-    leading zero;
+  - `file_count`: the number of entries in `files`, withheld ones included, as `size`'s pattern;
   - no time of its own: the pack's time is in the ZIP and the README, outside the signature.
+- **The verifier** takes the pack, the trusted keys of §4.4 (never the pack's `jwks.json`), the
+  expected issuer, and the receipt it expects: its kind and id (a mismatch is `malformed`, as in
+  ADR-032 §3.6). It checks, in this order, and stops at the first failure:
+  1. the ZIP (above) and `manifest.json` (its bytes, keys, entries and order), else `malformed`;
+  2. `manifest.jws`: if there is none, the result is `unsigned`, never a pass; the files are still
+     checked against the list (step 4), but the list itself is unauthenticated. Otherwise the JWS
+     as ADR-018 §6, with the results there (`malformed` includes a JWS over 22025 characters, a
+     16 KiB payload with this header and the signature): `unknown_kid`, `invalid_signature`,
+     `wrong_issuer`, `key_revoked`;
+  3. the payload against `manifest.json`: the same `receipt_kind`, `receipt_id` and `audience`,
+     and its `files` gives `files_sha256` and `file_count`, else `manifest_mismatch`;
+  4. each file against its entry, and no file beyond the list: a different size or hash, an entry
+     not in the ZIP and not withheld, a withheld entry that is in the ZIP, or a ZIP entry not
+     listed, is `file_mismatch`;
+  5. otherwise `valid`, or `valid_key_retired` (ADR-018 §6).
 
-  A verifier checks the header as ADR-018 §6 does (a JWS longer than 22025 characters, a 16 KiB
-  payload with this header and the signature, is `malformed`), then that `manifest.json`'s
-  `receipt_kind`, `receipt_id` and `audience` equal the payload's and that its `files` gives
-  `files_sha256` and `file_count`, then each file against its entry. A file that does not match,
-  a ZIP entry not listed, or a listed file missing and not withheld, is a failed pack, never a
-  partial pass. The caller says which receipt it expects, as for the receipts (ADR-032 §3.6).
+  A pass says only what §4.4 says the manifest proves. Each JWS in the pack (the receipt, each
+  confirmation) keeps its own verifier and its own result, `unsigned` pack or not.
 
 **It is signed by the worker,** not by a request; ADR-018a §2.5 says the API never signs.
 
 - **When:** whenever the rows the list covers change (a new signature, anchor, re-check or
-  confirmation), a job builds the list and signs it. The private and public lists are signed
-  separately.
+  confirmation), a job builds the list and signs it. The three lists (`private`, `private_withheld`,
+  `public`) are signed separately.
 - **What a pack serves:** the latest stored list and JWS. If the rows changed after the last
   signature, the pack carries the new list unsigned, with no `manifest.jws`, and `README.txt` says
   the signature is pending. The next job run signs it; no list is too large to sign.
