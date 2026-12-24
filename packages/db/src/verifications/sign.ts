@@ -8,7 +8,7 @@ import {
 } from "../receipt-signer.js";
 
 /**
- * The worker's side of verification signing (ADR-032 §3.6; migrations 0159, 0160). Every function
+ * The worker's side of verification signing (ADR-032 §3.6; migrations 0162, 0163). Every function
  * here is executable by `levyrail_worker` only and checks the claim itself (`55P03` when it is not
  * a live claim), so these calls run on the worker's connection outside any org; only the read of
  * stored signatures (`listVerificationSignatures`) runs inside `withOrg(db, job.orgId, …)`, where
@@ -26,7 +26,7 @@ import {
  *   never by a resend (rule 5).
  */
 
-/** The four refusal classes 0160 raises (ADR-018a §2.4; a verification has no drift). */
+/** The four refusal classes 0163 raises (ADR-018a §2.4; a verification has no drift). */
 const REFUSALS: Readonly<Record<string, ReceiptSignRefusal>> = {
   LRR01: "receipt_already_signed",
   LRR02: "receipt_org_erased",
@@ -34,7 +34,7 @@ const REFUSALS: Readonly<Record<string, ReceiptSignRefusal>> = {
   LRR04: "receipt_key_unusable",
 };
 
-/** LRV01 of 0160: this verification can never be signed; nothing was stored. */
+/** LRV01 of 0163: this verification can never be signed; nothing was stored. */
 export class VerificationUnsignable extends Error {
   override readonly name = "VerificationUnsignable";
   readonly refusal = "verification_unsignable" as const;
@@ -108,7 +108,7 @@ export const claimVerificationSignJobs = async (
   });
 
 /**
- * `verification_sign_input(job, claim)` (0160): the 17 keys of §3.6 without `iss`, for the holder
+ * `verification_sign_input(job, claim)` (0163): the 17 keys of §3.6 without `iss`, for the holder
  * of a live claim. An erased org raises `ReceiptSignRefused("receipt_org_erased")`; a verification
  * that can never be signed raises `VerificationUnsignable`. It changes
  * nothing, so it is also how the worker asks whether its claim is still live (55P03 when not).
@@ -140,7 +140,7 @@ export interface VerificationSignatureInput {
 }
 
 /**
- * `record_verification_signature` (0160): stores the signature and ends the job as done, in one
+ * `record_verification_signature` (0163): stores the signature and ends the job as done, in one
  * statement. A refusal raises `ReceiptSignRefused`; nothing is stored then.
  */
 export async function recordVerificationSignature(
@@ -158,7 +158,7 @@ export async function recordVerificationSignature(
 }
 
 /**
- * `release_verification_sign_job` (0159): gives the job back, claimable again after
+ * `release_verification_sign_job` (0162): gives the job back, claimable again after
  * `retrySeconds` (1–3600). False when the claim was no longer live (nothing changed).
  */
 export async function releaseVerificationSignJob(
@@ -176,7 +176,7 @@ export async function releaseVerificationSignJob(
 }
 
 /**
- * `end_verification_sign_job` (0160): ends the job without a signature (cancelled), only for a
+ * `end_verification_sign_job` (0163): ends the job without a signature (cancelled), only for a
  * reason that holds now: the org is erased (LRR02), a signature is stored (LRR01), or the
  * verification is unsignable (LRV01). Otherwise the database refuses (`ReceiptSignerDbError`,
  * check_violation). False when the claim was no longer live (nothing changed).

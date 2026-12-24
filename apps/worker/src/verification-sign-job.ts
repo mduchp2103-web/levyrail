@@ -32,6 +32,8 @@ import type { SigningKey } from "./receipt-signing.js";
 export interface VerificationSignHooks {
   /** Replaces the builder's read (a payload the self-check must refuse). */
   readonly input?: (db: Db, claim: VerificationSignClaim) => Promise<Record<string, unknown>>;
+  /** Replaces the JWS header that is signed (one the self-check must refuse); never the checked one. */
+  readonly header?: (kid: string) => string;
 }
 
 /** The schema of a verification's payload (§3.6). */
@@ -58,7 +60,11 @@ export const VERIFICATION_RECEIPT_KEYS: readonly string[] = [
   "tier",
 ].sort();
 
-/** While signing is off a job waits this long, as an action's (never cancelled). */
+/**
+ * While signing is off a job waits this long, as an action's. A release never ends a job and never
+ * counts toward the database's backstop: claim_verification_sign_job (0162) cancels a job only at
+ * its 10th lapsed lease, i.e. a worker that died (or stalled) holding it ten times.
+ */
 const RETRY_SECONDS = SIGNING_OFF_DEFER_MS / 1000;
 /** A content that moved between the read and the record is signed anew after this long. */
 const CONTENT_CHANGED_RETRY_SECONDS = 60;
@@ -73,6 +79,7 @@ export type VerificationSignOutcome =
   | "held_too_large"
   | "self_check_failed"
   | "reconciled_signed"
+  | "lease_lapsed"
   | "unknown_left";
 
 const HEADER = (kid: string) =>
@@ -138,22 +145,25 @@ export async function runVerificationSign(
 ): Promise<VerificationSignOutcome> {
   const claim = { jobId: job.jobId, claimToken: job.claimToken };
   const key = signing.gate.key;
-  const release = async (): Promise<VerificationSignOutcome> => {
-    await releaseVerificationSignJob(db, claim, RETRY_SECONDS);
-    return "released";
-  };
+  // False from release or end: the claim was no longer live and nothing changed; the job is left
+  // to whoever holds it now, or to the next claim once its lease ends.
+  const release = async (): Promise<VerificationSignOutcome> =>
+    (await releaseVerificationSignJob(db, claim, RETRY_SECONDS)) ? "released" : "unknown_left";
   // Only after LRR01, LRR02 or LRV01: the database refuses to end a job that is still signable.
-  const end = async (o: VerificationSignOutcome): Promise<VerificationSignOutcome> => {
-    await endVerificationSignJob(db, claim);
-    return o;
-  };
+  const end = async (o: VerificationSignOutcome): Promise<VerificationSignOutcome> =>
+    (await endVerificationSignJob(db, claim)) ? o : "unknown_left";
+  // The lease the claim granted has passed (a long batch, a stalled worker): nothing can be recorded,
+  // released or ended under it. The job is left untouched; the next claim takes it, and that lapse
+  // is what the database's backstop counts.
+  const leaseLapsed = () => now().getTime() >= job.leaseUntil.getTime();
   const unsignable = (): Promise<VerificationSignOutcome> => {
     signing.log(
       `verification_held_for_review verification=${job.verificationId} reason=unsignable`,
     );
     return end("ended_unsignable");
   };
-  // Signing off or no key: the job waits; it is never ended for that.
+  if (leaseLapsed()) return "lease_lapsed";
+  // Signing off or no key: the job waits (released); the worker never ends it for that.
   if (!signing.gate.on || key === null) return release();
 
   // 1. What to sign.
@@ -173,21 +183,22 @@ export async function runVerificationSign(
   if (payload.length > MAX_PAYLOAD_BYTES) {
     // The builder refuses a payload over 15872 bytes before iss (LRV01), so only an issuer too long
     // for the rest gets here: a signer setting, not this verification's. The database would refuse
-    // to end a job that is still signable, so it waits (released, never cancelled) and is logged.
+    // to end a job that is still signable, so it waits (released, which never ends it) and is logged.
     signing.log(
       `verification_held_for_review verification=${job.verificationId} reason=payload_too_large`,
     );
     await releaseVerificationSignJob(db, claim, RETRY_SECONDS);
     return "held_too_large";
   }
-  const signingInput = `${b64u(new TextEncoder().encode(HEADER(key.kid)))}.${b64u(payload)}`;
+  const header = (hooks.header ?? HEADER)(key.kid);
+  const signingInput = `${b64u(new TextEncoder().encode(header))}.${b64u(payload)}`;
   const signature = (signing.sign ?? edSigner)(key, new TextEncoder().encode(signingInput));
   const published = (await listReceiptSigningKeys(db, key.issuer)).find((r) => r.kid === key.kid);
   if (published === undefined) {
     signing.gate.turnOff(now(), "key_not_found");
     return release();
   }
-  // TODO(#issue): switch to verifyVerificationReceipt from @levyrail/sdk once on main; until then
+  // TODO(#2167): switch to verifyVerificationReceipt from @levyrail/sdk once on main; until then
   // this local check takes its place (header, signature, schema, id, exact key set, no number).
   const failed = selfCheck(
     `${signingInput}.${b64u(signature)}`,
@@ -212,6 +223,8 @@ export async function runVerificationSign(
       kid: key.kid,
       signature,
     });
+
+  if (leaseLapsed()) return "lease_lapsed";
 
   // 3. Store it; act on the refusal class; an unknown outcome is reconciled by a read (rule 5).
   //
@@ -241,13 +254,14 @@ export async function runVerificationSign(
             signing.log(
               `verification_content_changed verification=${job.verificationId} kid=${key.kid}`,
             );
-            await releaseVerificationSignJob(db, claim, CONTENT_CHANGED_RETRY_SECONDS);
-            return "released_content_changed";
+            return (await releaseVerificationSignJob(db, claim, CONTENT_CHANGED_RETRY_SECONDS))
+              ? "released_content_changed"
+              : "unknown_left";
           case "receipt_key_unusable":
             signing.gate.turnOff(now(), "key_unusable");
             return release();
           case "receipt_drift":
-            // 0160 never raises it; were it to, nothing was stored: leave the claim to lapse.
+            // 0163 never raises it; were it to, nothing was stored: leave the claim to lapse.
             throw err;
         }
       }
@@ -281,14 +295,16 @@ export async function runVerificationSign(
   }
 }
 
-/** The longest lease `claim_verification_sign_job` grants (0159). */
+/** The longest lease `claim_verification_sign_job` grants (0162). */
 const MAX_LEASE_SECONDS = 600;
 
 /**
  * One pass of verification signing, in the worker loop's cadence right after its batch: claims due
  * `verification_sign_jobs` only while the signing gate is on (as `kindsFor` does for the
  * `receipt_sign` kinds: no growing claim count while off), and signs each. A job that throws is
- * reported and left to its lease; the rest still run. Returns how many jobs were claimed.
+ * reported and left to its lease (a lapse: the database cancels a job at its 10th); the rest still
+ * run. Returns how many jobs were claimed: the loop waits its poll interval only when this and its
+ * own batch are both 0.
  */
 export async function runVerificationSignPass(
   deps: { readonly db: Db; readonly signing?: SigningDeps | undefined; readonly now: () => Date },
