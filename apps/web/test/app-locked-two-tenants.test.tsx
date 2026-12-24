@@ -64,7 +64,7 @@ describe("app shell: a lock while org A's rows are shown", () => {
     await screen.findByText(SITE_A, { selector: "td" });
     expect(document.body.innerHTML).toContain(ACTION_A1);
 
-    fireEvent.click(screen.getByRole("link", { name: "Usage and kill switch" }));
+    fireEvent.click(screen.getByRole("link", { name: "General" }));
     expect((await screen.findByRole("alert")).textContent).toBe(LOCKED_TEXT);
     for (const ofA of [SITE_A, ACTION_A1, "anna@a.example", "Client Anna"])
       expect(document.body.innerHTML).not.toContain(ofA);

@@ -199,6 +199,26 @@ export const COUNTS: readonly (readonly [
  * nothing up. Self-reported figures (what the customer's side said) stay apart from what Levyrail
  * measured or checked against a provider's bill, and x402 payments are never added to a cost.
  */
+/** `?month=` of the address at `path`, when it is one of the months offered; else none. */
+export function monthOf(months: readonly string[], path: string = REPORT_PATH): string | undefined {
+  if (window.location.pathname !== path) return undefined;
+  const m = new URLSearchParams(window.location.search).get("month");
+  return m !== null && months.includes(m) ? m : undefined;
+}
+
+/** `path` for `month`: this month is the bare address, any other carries `?month=`. */
+export const monthPath = (path: string, month: string, current: string): string =>
+  month === current ? path : `${path}?${new URLSearchParams({ month }).toString()}`;
+
+/** A month change is no new history step; only at `path`. */
+export function keepMonth(month: string, current: string, path: string = REPORT_PATH): void {
+  const { pathname, search, hash } = window.location;
+  if (pathname !== path) return;
+  const next = monthPath("", month, current);
+  if (next !== search)
+    window.history.replaceState(window.history.state, "", pathname + next + hash);
+}
+
 /** The current UTC month and the 11 before it, newest first (F3 spec §2: a list of the last 12). */
 export function lastMonths(now: Date): string[] {
   const year = now.getUTCFullYear();
@@ -227,7 +247,9 @@ export function Report({
 }) {
   // Worked out on every render, so a page left open into a new UTC month offers it.
   const months = lastMonths(now());
-  const [month, setMonth] = useState(months[0] ?? "");
+  // The month lives in the address (`/reports?month=2026-11`), so a reload or a shared link keeps
+  // it (C5 walk 5, #12). Only a month the picker offers is read; anything else is this month.
+  const [month, setMonth] = useState(() => monthOf(months) ?? months[0] ?? "");
   const [state, setState] = useState<State>({ kind: "loading" });
   // What sits below the report is shown once the first read has an answer (or failed): the report
   // would push it down (layout shift). The branding section is mounted at once, so its own read
@@ -270,6 +292,7 @@ export function Report({
           value={month}
           onChange={(e) => {
             setMonth(e.target.value);
+            keepMonth(e.target.value, months[0] ?? "");
           }}
         >
           {(months.includes(month) ? months : [...months, month]).map((m) => (
@@ -294,7 +317,7 @@ export function Report({
       {branding !== undefined && settled && (
         <p>
           This month under your name, to print or save as a PDF:{" "}
-          <Link to={CLIENT_REPORT_PATH}>Client version</Link>
+          <Link to={monthPath(CLIENT_REPORT_PATH, month, months[0] ?? "")}>Client version</Link>
         </p>
       )}
       {branding !== undefined && (
@@ -318,7 +341,7 @@ function Summary({ report, current }: { report: MonthlyReport; current: boolean 
         hint={verifiedShare(verified, totals.succeeded)}
       />
       <StatCard
-        label="Measured cost"
+        label="Metered, not self-reported"
         value={
           cost.length === 0
             ? "none"
@@ -326,7 +349,7 @@ function Summary({ report, current }: { report: MonthlyReport; current: boolean 
                 .map((c) => withPending(money(c.measured_micros, c.currency), c.pending_actions))
                 .join(" · ")
         }
-        hint="checked and self-reported below"
+        hint="as in the cost table below; pending actions in its last column"
       />
       {budget !== null && current && (
         <StatCard
