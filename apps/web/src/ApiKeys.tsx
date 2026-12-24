@@ -3,6 +3,7 @@ import { isDefiniteRefusal } from "./api.js";
 import { AGENT_NAME_PATTERN, listAllApiKeys } from "./planned-account.js";
 import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
 import { refocus } from "./focus.js";
+import { utcText } from "./ui/Time.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
 import { SecretKey } from "./SecretKey.js";
@@ -269,10 +270,10 @@ export function ApiKeys({ api }: { api: Api }) {
                 </td>
                 <td>{k.kind === "agent" ? k.agent_name : k.user?.display_name}</td>
                 <td>{k.scopes.join(", ")}</td>
-                <td>{k.created_at}</td>
+                <td>{utcText(k.created_at)}</td>
                 <td>
                   {k.revoked_at !== null ? (
-                    `revoked ${k.revoked_at}`
+                    `revoked ${utcText(k.revoked_at)}`
                   ) : (
                     <button
                       type="button"
