@@ -199,23 +199,27 @@ export const COUNTS: readonly (readonly [
  * nothing up. Self-reported figures (what the customer's side said) stay apart from what Levyrail
  * measured or checked against a provider's bill, and x402 payments are never added to a cost.
  */
-/** The current UTC month and the 11 before it, newest first (F3 spec §2: a list of the last 12). */
-/** `?month=` of the Reports address, when it is one of the months offered; else none. */
-function monthOf(months: readonly string[]): string | undefined {
-  if (window.location.pathname !== REPORT_PATH) return undefined;
+/** `?month=` of the address at `path`, when it is one of the months offered; else none. */
+export function monthOf(months: readonly string[], path: string = REPORT_PATH): string | undefined {
+  if (window.location.pathname !== path) return undefined;
   const m = new URLSearchParams(window.location.search).get("month");
   return m !== null && months.includes(m) ? m : undefined;
 }
 
-/** A month change is no new history step; this month is the bare address. */
-function keepMonth(month: string, current: string): void {
+/** `path` for `month`: this month is the bare address, any other carries `?month=`. */
+export const monthPath = (path: string, month: string, current: string): string =>
+  month === current ? path : `${path}?${new URLSearchParams({ month }).toString()}`;
+
+/** A month change is no new history step; only at `path`. */
+export function keepMonth(month: string, current: string, path: string = REPORT_PATH): void {
   const { pathname, search, hash } = window.location;
-  if (pathname !== REPORT_PATH) return;
-  const next = month === current ? "" : `?${new URLSearchParams({ month }).toString()}`;
+  if (pathname !== path) return;
+  const next = monthPath("", month, current);
   if (next !== search)
     window.history.replaceState(window.history.state, "", pathname + next + hash);
 }
 
+/** The current UTC month and the 11 before it, newest first (F3 spec §2: a list of the last 12). */
 export function lastMonths(now: Date): string[] {
   const year = now.getUTCFullYear();
   const month = now.getUTCMonth();
@@ -313,7 +317,7 @@ export function Report({
       {branding !== undefined && settled && (
         <p>
           This month under your name, to print or save as a PDF:{" "}
-          <Link to={CLIENT_REPORT_PATH}>Client version</Link>
+          <Link to={monthPath(CLIENT_REPORT_PATH, month, months[0] ?? "")}>Client version</Link>
         </p>
       )}
       {branding !== undefined && (
