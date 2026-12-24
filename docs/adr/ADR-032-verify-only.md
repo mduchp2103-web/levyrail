@@ -312,8 +312,10 @@ A match by search within a 7-day `since` can find an object a person made, and t
     which the API refuses); on the API only, `sync: false`, never logged. It is not
     `LEVYRAIL_PII_KEK`: the vault key keeps one purpose, so a leak of one never opens the other and
     rotating one never changes the other's meaning. Start-up refuses any other form, one byte
-    repeated 32 times (a placeholder), and a value whose bytes equal those of any other key the API
-    holds.
+    repeated 32 times (a placeholder), and a value that is the same material as one of the API's six
+    other keys (`LEVYRAIL_PII_KEK`, `LEVYRAIL_API_KEY_PEPPER`, `LEVYRAIL_CONNECTOR_SECRET_KEY`,
+    `LEVYRAIL_CHAT_CODE_KEY`, `LEVYRAIL_IP_HASH_KEY`, `LEVYRAIL_SESSION_SECRET`), written as text in
+    any case, hex, base64, base64url or raw bytes.
   - **The per-org key:** HKDF-SHA256 with the secret as input key material, an empty salt, a
     length of 32 bytes, and as `info` the ASCII label `levyrail/verification-expected/v1`, one
     `0x00` byte, then the org id as its 16 UUID bytes in network byte order. `request_sha256` uses
@@ -335,8 +337,8 @@ A match by search within a 7-day `since` can find an object a person made, and t
     earlier one, which is accepted. A replay of the same key and body across a rotation no longer
     matches `request_sha256` and answers `409 idempotency_key_mismatch`; it is never run twice.
   - **Verifiers:** a verifier holds no key and never recomputes the value; the signature binds it.
-  - **Tests (C2's route):** one fixed vector (secret, org id, `expected`, hex) for each of
-    `expected_sha256` and `request_sha256`; two orgs differ; one org is equal; key order does not
+  - **Tests (C2's route):** one fixed vector for each of `expected_sha256` (secret, org id, `expected`, hex) and
+    `request_sha256` (secret, org id, the whole parsed body with its defaults, hex); two orgs differ; one org is equal; key order does not
     matter; the two values of one body differ; unset gives `503` and stores nothing; a value that
     is not 64 lower-case hex digits, or is a placeholder, is refused at start-up. The variable is new configuration in `render.yaml`, gated by C4.
 - **The payload, while a read still needs it:** `prepare`'s payload is kept in
