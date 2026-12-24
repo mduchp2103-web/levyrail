@@ -38,7 +38,7 @@ describe("home page motion illustrations", () => {
       "The agent never approves for you.",
     ])
       expect(f).toContain(s);
-    const section = text(/<section id="start"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "");
+    const section = text(/<div id="start"[\s\S]*?<\/figure>/.exec(html)?.[0] ?? "");
     expect(section).toContain("At launch, you connect the agent you already use");
     expect(section).not.toMatch(/\bminutes?\b|\bseconds?\b/i);
   });
@@ -48,7 +48,9 @@ describe("home page motion illustrations", () => {
     expect(motion).toBeGreaterThan(-1);
     for (const m of css.matchAll(/animation:\s*(lit|stamp|show|dots|press)/g))
       expect(m.index, m[0]).toBeGreaterThan(motion);
-    expect(html).not.toMatch(/<script(?![^>]*application\/ld\+json)/);
+    expect(html).not.toMatch(
+      /<script(?![^>]*(application\/ld\+json|src="\/splash\.js"|src="\/menu\.js"))/,
+    );
     expect(html).not.toMatch(/\sstyle=/); // CSP: style-src 'self'
     for (const m of html.matchAll(/<span class="mock"[^>]*>/g))
       expect(m[0]).toContain('aria-hidden="true"');

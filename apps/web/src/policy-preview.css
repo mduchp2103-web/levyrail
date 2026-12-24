@@ -1,0 +1,10 @@
+/* The draft's label sits above its field, and the field takes the whole width: at 375 an inline
+   label left a 250px box beside it, and the JSON wrapped every few words. */
+.policy-preview-draft {
+  display: grid;
+  gap: var(--lr-space-2);
+}
+.policy-preview-draft > textarea {
+  width: 100%;
+  box-sizing: border-box;
+}

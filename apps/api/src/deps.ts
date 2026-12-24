@@ -137,6 +137,8 @@ export interface ApiDeps {
    * Unset: nothing hashes `expected`, and the route that needs it answers 503.
    */
   readonly verifyHashKey?: Uint8Array;
+  /** How long `POST /v1/verifications` waits for the read (ADR-032 §3.2: 10 s) and how often it looks. */
+  readonly verifyWait?: { readonly syncWaitMs?: number; readonly pollMs?: number };
   /** Clock of the action routes; default: the system clock. */
   readonly now?: () => Date;
   /**

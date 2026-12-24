@@ -1093,6 +1093,20 @@
       "when": 1798036947092,
       "tag": "0155_org_visible_false",
       "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1798044281292,
+      "tag": "0156_connector_read_account",
+      "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1798044424104,
+      "tag": "0157_receipt_publishable_connector",
+      "breakpoints": true
     }
   ]
 }
