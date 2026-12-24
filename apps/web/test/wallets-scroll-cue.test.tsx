@@ -1,8 +1,10 @@
 // Second first-user walk (23/12): at 1440 the /wallets table (ten columns) is wider than its card
 // and "Spent this month (UTC)" was cut at the edge with nothing to say the table scrolls. The
 // table now shows an edge shadow on the side that has more to scroll to (C12, 8011763923: no
-// column is cut with no cue). The headers stay as they are. jsdom lays nothing out: the class and
-// the rule are checked here, the shadow in Chromium at 1440 (screens in the PR). Two orgs.
+// column is cut with no cue). C12's S1 on #2019 then shortened the headers and says UTC once, as
+// the table's description (rule 9 OK 8014410004 for the merged header list). jsdom lays nothing
+// out: the class and the rule are checked here, the shadow in Chromium at 1440 (screens in the
+// PR). Two orgs.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -57,7 +59,19 @@ describe.each(["a", "b"] as const)("the wallets table (org %s)", (org) => {
     render(<WalletLimits api={api(ORGS[org])} />);
     const table = await screen.findByRole("table");
     expect(table.classList.contains("lr-scroll-cue")).toBe(true);
-    expect(screen.getAllByRole("columnheader").at(-1)?.textContent).toBe("Spent this month (UTC)");
+    expect(screen.getAllByRole("columnheader").at(-1)?.textContent).toBe("Spent (month)");
+  });
+
+  it("says UTC once, as the table's own description, so a screen reader hears it with the columns", async () => {
+    render(<WalletLimits api={api(ORGS[org])} />);
+    const table = await screen.findByRole("table");
+    const id = table.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(id)?.textContent).toBe(
+      "Limits and totals count by UTC day and month.",
+    );
+    expect(screen.getAllByRole("columnheader").filter((h) => /UTC/.test(h.textContent))).toEqual(
+      [],
+    );
   });
 });
 
