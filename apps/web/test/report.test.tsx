@@ -381,7 +381,7 @@ describe("monthly report (api-spec §4.12, F3)", () => {
     const cells = [...(link.closest("tr")?.querySelectorAll("td") ?? [])].map(
       (td) => td.textContent,
     );
-    expect(cells[6]).toBe("SUCCEEDED (settled by the customer, self-reported)");
+    expect(cells[6]).toBe("Succeeded (settled by the customer, self-reported)");
     expect(cells[7]).toBe("self-reported");
     expect(link.closest("tr")?.textContent).not.toContain("verified");
   });
