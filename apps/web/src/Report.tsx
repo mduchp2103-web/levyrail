@@ -318,7 +318,7 @@ function Summary({ report, current }: { report: MonthlyReport; current: boolean 
         hint={verifiedShare(verified, totals.succeeded)}
       />
       <StatCard
-        label="Measured cost"
+        label="Metered, not self-reported"
         value={
           cost.length === 0
             ? "none"
@@ -326,7 +326,7 @@ function Summary({ report, current }: { report: MonthlyReport; current: boolean 
                 .map((c) => withPending(money(c.measured_micros, c.currency), c.pending_actions))
                 .join(" · ")
         }
-        hint="checked and self-reported below"
+        hint="as in the cost table below; pending actions in its last column"
       />
       {budget !== null && current && (
         <StatCard
