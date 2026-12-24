@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { AnchorsPage } from "./Anchors.js";
+import { rootsPageOn } from "./AnchorNote.js";
 import { App, type AppProps } from "./App.js";
 import { BusyMark } from "./busy.js";
 import { createApiClient } from "./api.js";
@@ -23,7 +24,7 @@ export interface PublicPages {
 const PUBLIC_PAGES: PublicPages = {
   publicMetrics: import.meta.env.VITE_PUBLIC_METRICS === "1",
   planReservations: import.meta.env.VITE_PLAN_RESERVATIONS === "1",
-  publicAnchors: import.meta.env.VITE_PUBLIC_ANCHORS === "1",
+  publicAnchors: rootsPageOn(),
 };
 
 /**

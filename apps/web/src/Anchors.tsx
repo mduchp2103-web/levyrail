@@ -50,6 +50,15 @@ export function AnchorsPage({
     };
   }, [client]);
   useEffect(load, [load]);
+  // A receipt links to `/anchors#<period>`: the rows come after the load, so the browser cannot
+  // scroll to the row by itself.
+  useEffect(() => {
+    if (state.kind !== "ready") return;
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    if (id === "") return;
+    const row = document.getElementById(id);
+    if (row instanceof HTMLTableRowElement) row.scrollIntoView({ block: "center" });
+  }, [state]);
 
   return (
     <main className="anchors-page">
