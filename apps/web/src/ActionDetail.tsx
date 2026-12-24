@@ -333,10 +333,15 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
             ),
           )}
         </dd>
-        <dt>Offer ends</dt>
-        <dd>
-          <Time at={authorization.expires_at} />
-        </dd>
+        {/* Only while the offer is open: once decided or lapsed, nothing is left to end (walk 4). */}
+        {authorization.status === "PENDING" && (
+          <>
+            <dt>Offer ends</dt>
+            <dd>
+              <Time at={authorization.expires_at} />
+            </dd>
+          </>
+        )}
         {approval !== null && (
           <>
             <dt>Decision</dt>

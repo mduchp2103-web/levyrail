@@ -237,9 +237,11 @@ function Confirm({
       ? "Counting the active API keys…"
       : keys === "failed"
         ? "Could not count the active API keys. Pausing still stops every one of them."
-        : keys.length === 1
-          ? "1 active API key stops."
-          : `${String(keys.length)} active API keys stop.`;
+        : keys.length === 0
+          ? "No API key is active." // never "0 active API keys stop" (walk 4, finding 5)
+          : keys.length === 1
+            ? "1 active API key stops."
+            : `${String(keys.length)} active API keys stop.`;
   return (
     <Sheet
       open
