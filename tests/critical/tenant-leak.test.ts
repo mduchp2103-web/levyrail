@@ -128,6 +128,11 @@ const notServed = [
   // ADR-037 §2 (spec §6.6a): planned by C3 in #2015; C2's route PR moves it to `sweptBySession`
   // (another org's account and an unknown id give the same generic 404).
   "GET /v1/connectors/accounts/{id}/public-links",
+  // ADR-035 §6.1 (spec §6.6e): planned by C3 in ADR-035 PR 1; public, no credential and no
+  // tenant data. C2's route PR (ADR-035 PR 6) moves them to a public sweep like `publicById`.
+  "GET /public/anchors/{period}",
+  "GET /public/anchors/{period}.tst",
+  "GET /public/anchors/{period}.root",
 ] as const;
 
 const spec = JSON.parse(

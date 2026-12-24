@@ -1,0 +1,6 @@
+/* The receipt's link to its day on /anchors stands alone in its line: a 44px target. */
+.anchor-note .anchor-note-day {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+}

@@ -2536,8 +2536,17 @@ export const verificationResults = pgTable(
     evidence: jsonb("evidence").notNull(),
     checkedAt: tstz("checked_at").notNull(),
     recordedAt: recordedAt(),
+    /**
+     * The connector account a `connector_read` was made with (ADR-037 §2): of the row's org (trigger),
+     * null on every other check and on rows written before it existed. Set once, by record_verification.
+     */
+    connectorAccountId: uuid("connector_account_id").references(() => connectorAccounts.id),
   },
   (t) => [
+    check(
+      "verification_results_account_connector_read",
+      sql`${t.connectorAccountId} IS NULL OR ${t.check} = 'connector_read'`,
+    ),
     check(
       "verification_results_check_format",
       sql`${t.check} ~ ${sql.raw(`'${VERIFICATION_CHECK_PATTERN}'`)}`,

@@ -365,6 +365,10 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /public/plan-reservations`                  | none    | –                                                   | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)   |
 | `GET /.well-known/levyrail-receipt-keys.json`     | none    | –                                                   | `implemented` | C2 · ADR-018 §5 (§6.6d)              |
 | `GET /.well-known/levyrail-anchor-addresses.json` | none    | –                                                   | `implemented` | C2 · ADR-023 §5.4 (§6.6e)            |
+| `GET /public/anchors`                             | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)            |
+| `GET /public/anchors/{period}`                    | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)            |
+| `GET /public/anchors/{period}.tst`                | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)            |
+| `GET /public/anchors/{period}.root`               | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)            |
 | `GET /openapi.json`                               | none    | –                                                   | `implemented` | C2 · agent discovery §4.2 (§6.6h)    |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
@@ -561,13 +565,13 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     `downloaded`, the times and the counts of errors and warnings are Google's, `item_not_found`
     is a sitemap Google does not list and `malformed` a count that is not a whole number; the
     receipt contract also already carries the values of the F1c types
-    (docs/debut/f1c-notion-shopify-content-spec.md), which `POST /v1/actions` does **not** accept
-    yet: the check `title` (the created page, product or article does not have the approved title)
+    (docs/debut/f1c-notion-shopify-content-spec.md), which `POST /v1/actions` accepts
+    (`apps/api/src/routes/delegated.ts`, `DEFAULT_REGISTRY`): the check `title` (the created page, product or article does not have the approved title)
     is added to the `failed` list, and the errors `reported_missing` (the agent reported no id of
     the page it created) and `scope_missing` (the account's read-only key lacks the scope the type
     needs, F1c §5) are added to the closed list; ADR-029 adds the provider `discord` and the error
     `credential_can_write`, a read that was not made because the verifier bot holds a write
-    permission in the channel, which `POST /v1/actions` does **not** accept yet either; the
+    permission in the channel (`discord.post_message` is accepted the same way); the
     provider `bluesky` is added the same way (docs/connectors/bluesky.md), with no new error or
     `failed` value; ADR-030 adds the provider `teams` and the check `author` (the sender is not the
     one the approval named); the provider `mailchimp` is added for `mailchimp.create_campaign`
@@ -2512,6 +2516,12 @@ number is 20, a configuration value (`LEVYRAIL_FREE_VERIFICATIONS_PER_DAY`, ADR-
 `POST /v1/verifications` answers `429 quota_exceeded`; actions and verifications are counted
 apart.
 
+For a session or a person's key, the answer also has `api_keys: { "limit", "live" }` (ADR-032
+§3.8, `planned`; absent before, and always absent for an agent key): `limit` is
+`LEVYRAIL_FREE_MAX_KEYS` and `live` the org's keys that count toward it, unrevoked and not expired
+(§6.4), live OAuth grants included (ADR-011a §2.6): the same count the `409` check uses. Plain non-negative integers; `live` may exceed `limit` after the limit is lowered, and then
+`POST /v1/api-keys` answers `409 key_limit_reached` until enough keys are revoked.
+
 Every limited route answers `429 rate_limited` with `Retry-After` (seconds) and, on every limited
 route, `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds) for the narrowest
 bucket that applied. The order is per IP, authentication, account lock, per key or session, scope,
@@ -2991,6 +3001,53 @@ lists every anchor address this deployment has used:
   listed with its `from` (ADR-023 §5.4).
 - The verifier libraries never fetch this document on their own: `checkAnchorOnChain` takes the
   address and window the caller trusts as required options, as `expectedIssuer` is for keys.
+
+**The day's timestamp (ADR-035 §3.4; `planned`).** Each `anchors[]` entry may carry one more key,
+`timestamp`, for its period; it is absent while the timestamp authority is off:
+
+```json
+{
+  "timestamp": {
+    "status": "stamped",
+    "gen_time": "2026-12-24T00:16:31.000Z",
+    "tsa": "CN=Example TSA 01,O=Example,C=EU",
+    "token_sha256": "<64 lower-case hex>"
+  }
+}
+```
+
+- `status` is `pending` (no stored token yet: attempts in progress, `unknown` and `rejected` ones), `stamped`, or
+  `failed` (five attempts without a stored token). `gen_time`, `tsa` and `token_sha256` are set
+  exactly when it is `stamped`, and `null` otherwise.
+- `gen_time` is the token's `genTime` in the spelling of `block_time`. `tsa` is the signer
+  certificate's subject as an RFC 4514 string, printable ASCII only (anything else is already
+  escaped as `\XX`), at most 256 characters; a page escapes it again before showing it.
+- `token_sha256` is the SHA-256 of the token's DER, so a reader can match it to the `.tst` file
+  below or to the one in an evidence pack.
+- Like the rest of `anchors[]`, it is outside the receipt's signature: Levyrail's statement of what
+  its worker checked, not a signed claim. The verifier libraries, given the token, answer only
+  `matches_receipt`, `mismatch` or `absent` (ADR-035 §3.4); they never check the token's signature.
+  Public text says "dated by <authority>" and uses no other wording for it (ADR-035 §6.2).
+
+**The public roots (ADR-035 §6.1; C2's routes; `planned`).** No credential;
+`Cache-Control: public, max-age=300`; rate-limited (`429 rate_limited`). Nothing in them is tenant
+data: only what is already public on chain or in a receipt (no leaf, salt or path).
+
+- `GET /public/anchors?before=<YYYY-MM-DD>&limit=<1..100>` answers `{ "periods": [...] }`
+  (`PublicAnchorsResponse`): the days strictly before `before` (all days when absent), newest
+  first, each once, at most `limit` (25 when absent). A malformed `before` or `limit`, or an
+  unknown parameter, is `400 validation_failed`. Each day (`PublicAnchorPeriod`) has `period`,
+  `tree_size`, `root`, `chains[]` (as in `anchors[]`) and, unless the authority is off,
+  `timestamp`.
+- `GET /public/anchors/{period}` answers the same object for one day.
+- `GET /public/anchors/{period}.tst` answers the stored token's DER as
+  `application/octet-stream` with `Content-Disposition: attachment; filename="<period>.tst"`,
+  `404` until the day is stamped. `GET /public/anchors/{period}.root` answers the 32 raw bytes of
+  `root` the same way (`<period>.root`), so a person gives a validator the same two files as in a
+  pack. Both send `X-Content-Type-Options: nosniff`.
+- `{period}` is exactly `YYYY-MM-DD` and the suffix is none, `.tst` or `.root`, picked explicitly:
+  a day with no batch and any other path (`2026-12-24.tst.root`, `2026-12-24.json`, a lower or
+  longer date) all give the same `404 not_found`.
 
 ### 6.6f WooCommerce connect (ADR-011c §2; `planned`)
 

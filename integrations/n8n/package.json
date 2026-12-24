@@ -1,31 +1,60 @@
 {
   "name": "@levyrail/n8n-nodes-levyrail",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Levyrail n8n node: propose, read and report actions over the public v1 API, through @levyrail/sdk. Not tested inside n8n.",
+  "version": "0.1.0",
+  "description": "Levyrail n8n nodes: propose, read and report actions over the public v1 API, and propose connector actions (Stripe, Shopify, Slack, Discord, Teams) with typed fields.",
+  "license": "MIT",
+  "homepage": "https://github.com/mduchp2103-web/levyrail/tree/main/integrations/n8n#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mduchp2103-web/levyrail.git",
+    "directory": "integrations/n8n"
+  },
+  "author": {
+    "name": "Levyrail",
+    "email": "dev@levyrail.com"
+  },
+  "keywords": [
+    "n8n-community-node-package",
+    "levyrail",
+    "ai-agents",
+    "approval",
+    "audit"
+  ],
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
     "build": "node scripts/build.ts",
+    "prepack": "pnpm run build",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --coverage"
-  },
-  "dependencies": {
-    "@levyrail/sdk": "workspace:*"
   },
   "devDependencies": {
     "@levyrail/connectors-verified": "workspace:*",
     "@levyrail/contracts": "workspace:*",
+    "@levyrail/sdk": "workspace:*",
     "esbuild": "0.28.2",
     "n8n-workflow": "2.48.2",
     "zod": "3.25.76"
   },
   "peerDependencies": {
-    "n8n-workflow": "2.48.2"
+    "n8n-workflow": "*"
   },
-  "keywords": [
-    "n8n-community-node-package"
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "LICENSE-APACHE-2.0",
+    "NOTICE"
   ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./package.json": "./package.json"
+    }
+  },
   "n8n": {
     "n8nNodesApiVersion": 1,
     "credentials": [
