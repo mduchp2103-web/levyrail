@@ -98,17 +98,27 @@ type State =
  * The owner's page of one verification, `/v/<id>` (ADR-032 §3.6): private to the org, read from the
  * session. A verification Levyrail only read, never ran: the page says so in the ADR's words.
  */
+/**
+ * How long to wait before each quiet re-read while the signature is still pending, in ms. The
+ * signer runs within seconds of the verdict (ADR-032 §3.6); after the last wait the page stops
+ * and offers "Check again".
+ */
+export const SIGN_WAITS: readonly number[] = [2_000, 3_000, 5_000, 10_000, 20_000];
+
 export function VerificationPage({
   api,
   id,
   now = Date.now(),
+  signWaits = SIGN_WAITS,
 }: {
   api: VerificationApi;
   id: string;
   now?: number;
+  signWaits?: readonly number[];
 }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const asked = useRef(0);
+  const [tries, setTries] = useState(0);
   const load = useCallback(() => {
     const n = ++asked.current;
     setState({ kind: "loading" });
@@ -127,10 +137,39 @@ export function VerificationPage({
     );
   }, [api, id]);
   useEffect(() => {
+    setTries(0);
     load();
     return () => {
       asked.current++;
     };
+  }, [load]);
+
+  // While the signature is pending, read again quietly: no loading state, and a failed read
+  // leaves the page as it is. A new read from "Check again" starts the waits over.
+  const pending = state.kind === "ready" && state.value.signature === "pending";
+  const wait = pending ? signWaits[tries] : undefined;
+  useEffect(() => {
+    if (wait === undefined) return;
+    const n = asked.current;
+    const timer = setTimeout(() => {
+      api.getVerification(id).then(
+        (value) => {
+          if (n !== asked.current) return;
+          setState({ kind: "ready", value });
+          setTries((t) => t + 1);
+        },
+        () => {
+          if (n === asked.current) setTries(signWaits.length);
+        },
+      );
+    }, wait);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [wait, tries, api, id, signWaits.length]);
+  const again = useCallback(() => {
+    setTries(0);
+    load();
   }, [load]);
 
   return (
@@ -148,14 +187,27 @@ export function VerificationPage({
         <p>Not found. The verification does not exist or is not visible to you.</p>
       )}
       {state.kind === "failed" && (
-        <LoadFailed onRetry={load}>Could not load the verification.</LoadFailed>
+        <LoadFailed onRetry={again}>Could not load the verification.</LoadFailed>
       )}
-      {state.kind === "ready" && <Shown v={state.value} now={now} onAgain={load} />}
+      {state.kind === "ready" && (
+        <Shown v={state.value} now={now} onAgain={again} signing={wait !== undefined} />
+      )}
     </>
   );
 }
 
-function Shown({ v, now, onAgain }: { v: Verification; now: number; onAgain: () => void }) {
+function Shown({
+  v,
+  now,
+  onAgain,
+  signing,
+}: {
+  v: Verification;
+  now: number;
+  onAgain: () => void;
+  /** The page is still reading again by itself for the signature. */
+  signing: boolean;
+}) {
   const verdict = v.verdict === null ? null : VERDICT[v.verdict];
   const counts = Object.entries(v.counts);
   return (
@@ -243,7 +295,16 @@ function Shown({ v, now, onAgain }: { v: Verification; now: number; onAgain: () 
             <dt>Signature</dt>
             <dd>
               {v.signature === "pending" ? (
-                "Pending: not signed yet."
+                signing ? (
+                  <span role="status">Not signed yet. This page checks again by itself.</span>
+                ) : (
+                  <>
+                    Not signed yet.{" "}
+                    <button type="button" onClick={onAgain}>
+                      Check again
+                    </button>
+                  </>
+                )
               ) : (
                 <>
                   Signed, key <code>{v.signature.kid}</code>
