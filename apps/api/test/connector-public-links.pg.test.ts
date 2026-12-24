@@ -8,6 +8,7 @@ import { RevokedConnectorAccount } from "@levyrail/contracts/api";
 import {
   actionEvents,
   actions,
+  createApiKey,
   findPublicReceiptAction,
   jobs,
   setReceiptPublication,
@@ -278,5 +279,54 @@ describePg("public links of a connector account (ADR-037 §2, real Postgres)", (
     expect(r.status).toBe(404);
     expect(await revokedAt(w.accB)).toBe(false);
     expect(await Promise.all(w.pagesB.map(served))).toEqual([true]);
+  });
+
+  // Review of #2166 (S3): the order of the checks is part of the contract, so each step is pinned.
+  it.each(["GET", "DELETE"] as const)(
+    "%s: a viewer with an unknown query field gets 403, not 400: the role comes before the query",
+    async (method) => {
+      const w = await world();
+      const p = await signIn(w.a, "viewer");
+      const path = method === "GET" ? "public-links" : "";
+      const r = await send(p, method, `${PATH}/${w.accA}${path ? `/${path}` : ""}?x=1`);
+      expect([r.status, ((await r.json()) as { code: string }).code]).toEqual([
+        403,
+        "insufficient_role",
+      ]);
+    },
+  );
+
+  it.each(["GET", "DELETE"] as const)(
+    "%s: an admin with an unknown query field gets 400 for a foreign, an unknown and a malformed id: the query comes before the id",
+    async (method) => {
+      const w = await world();
+      for (const id of [w.accB, randomUUID(), "not-a-uuid"]) {
+        const r = await send(
+          w.adminA,
+          method,
+          `${PATH}/${id}${method === "GET" ? "/public-links" : ""}?x=1`,
+        );
+        expect([r.status, ((await r.json()) as { code: string }).code]).toEqual([
+          400,
+          "validation_failed",
+        ]);
+      }
+    },
+  );
+
+  it("the count needs a session: none is 401, and an agent key is refused", async () => {
+    const w = await world();
+    const none = await app.request(`${PATH}/${w.accA}/public-links`);
+    expect(none.status).toBe(401);
+    const key = await createApiKey(pgx.admin, w.a.org, ["actions:read"], {
+      pepper: PEPPER,
+      agentId: w.a.agent,
+    });
+    const agent = await app.request(`${PATH}/${w.accA}/public-links`, {
+      headers: { Authorization: `Bearer ${key.key}` },
+    });
+    expect(agent.status).toBeGreaterThanOrEqual(401);
+    expect(agent.status).toBeLessThan(404);
+    expect(await agent.text()).not.toContain('"count"');
   });
 });
