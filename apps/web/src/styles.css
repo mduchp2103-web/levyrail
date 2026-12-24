@@ -2025,3 +2025,8 @@ code.lr-secret {
     text-underline-offset: 4px;
   }
 }
+
+/* Approvals: a decided row has no offer left to end; its dash reads as empty (walk 20, C12). */
+.lr-offer-none {
+  color: var(--lr-color-text-muted);
+}
