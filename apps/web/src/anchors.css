@@ -39,3 +39,9 @@
   justify-content: center;
   min-inline-size: 44px;
 }
+
+/* The day a receipt linked to (`/anchors#<day>`): its row, or its card on a phone, is marked. */
+.anchors-page tr:has(> td > [aria-current="true"]) {
+  background: var(--lr-color-surface);
+  box-shadow: inset 3px 0 0 var(--lr-color-focus);
+}

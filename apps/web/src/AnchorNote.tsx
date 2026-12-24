@@ -1,3 +1,4 @@
+import "./anchor-note.css";
 import { anchorLines, anchorPeriods } from "./anchor-lines.js";
 import { ANCHORS_PATH, rootsPageOn } from "./public-anchors.js";
 import type { SignatureLine } from "./receipt-verdict.js";
@@ -41,7 +42,9 @@ export function AnchorNote({
           {periods.map((p, i) => (
             <span key={p}>
               {i > 0 && ", "}
-              <a href={`${ANCHORS_PATH}#${p}`}>{p}</a>
+              <a className="anchor-note-day" href={`${ANCHORS_PATH}#${p}`}>
+                {p}
+              </a>
             </span>
           ))}
         </p>

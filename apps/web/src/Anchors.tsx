@@ -75,12 +75,18 @@ export function AnchorsPage({
     document.getElementById(id)?.scrollIntoView({ block: "center" });
   }, [state]);
 
+  // The day a receipt linked to is marked: `:target` cannot match rows that came after the load.
+  const linked = DAY_HASH.exec(window.location.hash)?.[1];
   const columns: readonly Column<AnchorDay>[] = [
     {
       key: "day",
       header: "Day (UTC)",
       cell: (d) => (
-        <strong id={d.period} className="anchors-nowrap">
+        <strong
+          id={d.period}
+          className="anchors-nowrap"
+          aria-current={d.period === linked ? "true" : undefined}
+        >
           {d.period}
         </strong>
       ),
