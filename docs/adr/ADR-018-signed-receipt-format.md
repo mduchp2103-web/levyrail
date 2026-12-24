@@ -1,6 +1,6 @@
 # ADR-018 — Signed receipts: the format, the public keys and the verifier
 
-- Status: **Proposed** (wave 2, signed receipts; the keys are ADR-018a, C1)
+- Status: **Accepted** (24/12/2026: the worker signs receipts in this format and both SDKs verify them on main; the keys are ADR-018a, C1)
 - Date: 2026-12-12
 - Ticket: wave 2, signed receipts (#278 7635331774, 7635449626) · hard rules 2, 5, 6, 10 and 16
 - Agreed before this ADR: interface #278 7646900468 (C3); C4's points 7636314555 and 7648850311
