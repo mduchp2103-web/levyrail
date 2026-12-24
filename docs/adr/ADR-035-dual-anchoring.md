@@ -252,7 +252,10 @@ The API reads it only through the receipt function and `public_anchor_periods` (
   `record_anchor_batch` returned, in one explicit transaction with it (rule 3: both commit or
   neither), when the URL is set; `record_anchor_batch` keeps its signature. With it
   unset the worker logs `anchor_tsa_off` at start and no job is enqueued (the receipt then shows
-  no `timestamp` key at all, not `pending`).
+  no `timestamp` key at all, not `pending`). A worker that claims an `anchor_timestamp` job while
+  `LEVYRAIL_TSA_URL` is unset (a job queued before the URL was removed, the no-go of §10) records
+  no attempt and makes no call: it defers the job, and the day stays `pending` until the URL is
+  set again.
 - **Erasure:** nothing to do. Neither table holds tenant data, as the batch row (ADR-023 §6).
 - **The receipt function** that builds `anchors[]` reads the batch's `stamped` row, or the latest
   state event, to fill §3.4; with no event, `pending` when the batch has an `anchor_timestamp` job
@@ -393,7 +396,8 @@ limit)`, granted to `levyrail_app`, because `receipt_anchor_events` has no app g
   `signingCertificateV2`, an `ESSCertIDv2` naming another certificate); a `tsa` with control or
   non-ASCII characters is stored escaped; a timeout is
   `unknown` and the next attempt uses a new nonce; a redirect and a body over 64 KiB are refused;
-  `LEVYRAIL_TSA_URL` unset enqueues nothing and logs `anchor_tsa_off`; no URL or credential appears
+  `LEVYRAIL_TSA_URL` unset enqueues nothing and logs `anchor_tsa_off`; a job already queued and
+  claimed while the URL is unset records no attempt, makes no call and is deferred; no URL or credential appears
   in any row, event or log line.
 - **Base send (C1):** the data is the 44-byte record followed by the Schema 2 suffix with the
   configured code; unset, the data is the record alone.
