@@ -1,6 +1,7 @@
-// The package is publishable the way n8n's rules for a verified community node ask: MIT, a README,
-// no run-time dependencies (the SDK is bundled in), a manifest that points at built files, and the
-// notices the bundled Apache-2.0 SDK needs. Publishing itself is a separate decision.
+// What this file checks: the licence (MIT, and the notices the bundled Apache-2.0 SDK needs), no
+// run-time dependencies (the SDK is bundled in), and a manifest that points at built files. It does
+// NOT check n8n's verification scanner (`@n8n/scan-community-package`), which does not pass yet
+// (see the README). Publishing itself is a separate decision.
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -60,6 +61,13 @@ describe("the package.json of a published community node", () => {
       expect(file.startsWith("dist/"), file).toBe(true);
     }
   });
+
+  it("the packed manifest swaps the source entry points for the built ones (publishConfig.exports)", () => {
+    expect(pkg.publishConfig).toEqual({
+      access: "public",
+      exports: { "./package.json": "./package.json" },
+    });
+  });
 });
 
 describe("the licence of the package (maintainer approval of 24/12: MIT for this folder only)", () => {
@@ -67,6 +75,7 @@ describe("the licence of the package (maintainer approval of 24/12: MIT for this
     const mit = await text(here("LICENSE"));
     expect(mit.startsWith("MIT License\n")).toBe(true);
     expect(mit).toContain("Permission is hereby granted, free of charge");
+    expect(mit).toBe(await text(root("examples/LICENSE")));
     expect(await text(here("LICENSE-APACHE-2.0"))).toBe(
       await text(root("packages/sdk-ts/LICENSE")),
     );
@@ -87,7 +96,9 @@ describe("the licence of the package (maintainer approval of 24/12: MIT for this
     const mit = licensing.indexOf("## Open source: MIT");
     const apache = licensing.indexOf("## Open source: Apache License 2.0");
     const row = licensing.indexOf("(integrations/n8n/)");
+    const after = licensing.indexOf("## Before this change");
     expect(row).toBeGreaterThan(mit);
+    expect(row).toBeLessThan(after);
     expect(licensing.slice(apache, mit)).not.toContain("integrations/n8n");
   });
 });

@@ -2,23 +2,27 @@
 
 > Status: not published yet. The built package was installed into a local n8n 2.50.19 (Node 24): both
 > nodes and the credential load, and a workflow with the Levyrail node (propose, get, getBudget) ran
-> against the contract mock of this repository (`tests/contract/mock`). It was not run against a
+> against the contract mock of this repository
+> ([`tests/contract/mock`](https://github.com/mduchp2103-web/levyrail/tree/main/tests/contract/mock)). It was not run against a
 > live Levyrail account, the Connector node was not run, and the importable workflow below was not
-> imported. Publishing needs the maintainer's separate go.
+> imported. n8n's verification scanner (`@n8n/scan-community-package`) does not pass yet: the package
+> manifest needs a public contact address, and the bundled SDK uses timers the scanner restricts.
+> Publishing needs the maintainer's separate go.
 
 Two nodes for the public v1 API of Levyrail ([`docs/api-spec-v1.md`](https://github.com/mduchp2103-web/levyrail/blob/main/docs/api-spec-v1.md),
 [`apps/api/openapi.json`](https://github.com/mduchp2103-web/levyrail/blob/main/apps/api/openapi.json);
 where this page differs, they win). They call the API through the TypeScript SDK
 ([`packages/sdk-ts`](https://github.com/mduchp2103-web/levyrail/tree/main/packages/sdk-ts)), so the
 SDK's retry rule applies unchanged. Levyrail is the control layer between an agent's action and its
-effect: you propose the action, a person approves it, your workflow does the work, and Levyrail
-checks the result and keeps one receipt.
+effect: you propose the action, a person (or your policy) approves it, your workflow does the work, and
+Levyrail checks the result where it can read it and keeps one receipt.
 
 ## Install
 
-In a self-hosted n8n: **Settings → Community nodes → Install**, and enter
+Once the package is published, in a self-hosted n8n: **Settings → Community nodes → Install**, and enter
 `@levyrail/n8n-nodes-levyrail`. The package has no run-time dependency: the SDK is bundled inside it,
-and `n8n-workflow` is n8n's own. It needs Node 20.19 or later, as n8n does.
+and `n8n-workflow` is n8n's own. The package itself needs Node 20.19 or later; your n8n version may need a newer one (n8n 2.50.19
+needs Node 24).
 
 ## Licence
 
@@ -111,7 +115,7 @@ and the same errors. It does not approve, holds no key of any provider, and uses
   - If the Text or the Summary holds a time (`{{ $now }}`), set the **Idempotency Key** from a
     stable ID: the derived key follows the payload, so Retry On Fail would otherwise make a second
     action.
-- Discord, Teams and Bluesky messages join when the API accepts those types.
+- Bluesky messages join when the API accepts that type.
 
 ## A connector action
 
@@ -122,11 +126,11 @@ your key), reports the refund id as the External Action ID, and the receipt show
 
 ## The importable workflow
 
-`templates/n8n/verified-action.json` is an n8n workflow file (Workflows → Import from file). It
+[`templates/n8n/verified-action.json`](https://github.com/mduchp2103-web/levyrail/blob/main/templates/n8n/verified-action.json) is an n8n workflow file (Workflows → Import from file). It
 proposes a Slack message through the Connector node, waits for a person to approve it in the
 dashboard, posts it with **your own** Slack credential, reports the result and reads the receipt.
 Not imported into n8n: the repository checks the file's graph and parameter names
-(`test/template.test.ts`), not a run. (The local run of the package above used a smaller workflow of
+([`test/template.test.ts`](https://github.com/mduchp2103-web/levyrail/blob/main/integrations/n8n/test/template.test.ts)), not a run. (The local run of the package above used a smaller workflow of
 the Levyrail node only.)
 
 - Set the **Levyrail API** credential on its Levyrail nodes (an agent key) and a **Slack API**
@@ -145,7 +149,7 @@ the Levyrail node only.)
 
 ## The sample workflow
 
-The six calls of `templates/sample-workflow.json`, for any action type. A ready file for a Slack message is [above](#the-importable-workflow); for any other work, build the flow from these nodes:
+The six calls of [`templates/sample-workflow.json`](https://github.com/mduchp2103-web/levyrail/blob/main/templates/sample-workflow.json), for any action type. A ready file for a Slack message is [above](#the-importable-workflow); for any other work, build the flow from these nodes:
 
 1. Levyrail, **Propose Action**: Type `http.request`, Payload `{"method", "url", "summary"}`,
    Estimate, Currency, Expires At, Idempotency Key from your stable ID.
@@ -165,4 +169,4 @@ The six calls of `templates/sample-workflow.json`, for any action type. A ready 
 ## Tests
 
 `pnpm --filter @levyrail/n8n-nodes-levyrail test`. To try a workflow by hand against the mock:
-`pnpm exec tsx tests/contract/mock/cli.ts` prints its address and an agent key and a human key.
+`pnpm exec tsx tests/contract/mock/cli.ts` (in the repository) prints its address and an agent key and a human key.

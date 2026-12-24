@@ -45,8 +45,8 @@ Each entry below gets its own row above, with its `LICENSE` and `NOTICE`, in the
 
 No version of the SDKs or the MCP server has been published to a package registry. Until this
 change was merged (PR #1365), the files of `packages/sdk-ts/`, `packages/mcp-server/` and
-`sdks/python/` said MIT, and a copy taken from the repository before then keeps that licence. Every published release is
-under the Apache License 2.0.
+`sdks/python/` said MIT, and a copy taken from the repository before then keeps that licence. Every published release of
+these packages is under the Apache License 2.0.
 
 ## Contributions
 
