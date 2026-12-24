@@ -73,5 +73,24 @@ describe("a stored change is announced (W11-5)", () => {
     expect(live()).toContain("Workspace switch is now OFF.");
     expect(within(document.body).queryByText("Workspace switch is now ON.")).toBeNull();
     expect(sent.map((s) => s.state)).toEqual(["on", "off"]);
+    // A key's change is said with the key's name (C9, 8040398776).
+    fireEvent.change(screen.getByLabelText(/^Why this key/), { target: { value: "rotated" } });
+    fireEvent.click(screen.getByRole("button", { name: "Switch this key off" }));
+    await screen.findByText(new RegExp(`^Key ${KEY_B}: switch off since`));
+    expect(live()).toContain("Key switch for sample-agent is now OFF.");
+  });
+});
+
+describe("pressing an unavailable switch button, in two workspaces (C9, switch-aria)", () => {
+  it.each([ORG_A, ORG_B])("workspace %s: aria-disabled and pressed sends nothing", async (org) => {
+    const { api, sent } = setup(org);
+    render(<UsageAndSwitch api={api} />);
+    const stop = await screen.findByRole("button", { name: STOP });
+    expect(stop.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(stop);
+    fireEvent.submit(stop.closest("form") as HTMLFormElement);
+    await Promise.resolve();
+    expect(sent).toEqual([]);
+    expect(screen.getByText(/^Workspace switch OFF/)).toBeTruthy();
   });
 });

@@ -147,6 +147,12 @@ export function UsageAndSwitch({
     };
   }, [readSwitch]);
 
+  // The key's name where it has one (an agent key), else its prefix, else its id.
+  const keyName = (id: string) => {
+    const k = keys.kind === "ready" ? keys.value.find((x) => x.id === id) : undefined;
+    return k === undefined ? id : k.kind === "agent" ? (k.agent_name ?? k.prefix) : k.prefix;
+  };
+
   async function change(e: SyntheticEvent, request: KillSwitchRequest) {
     e.preventDefault();
     // The button stays in the Tab order while the reason is empty (aria-disabled), so it must not act.
@@ -161,7 +167,7 @@ export function UsageAndSwitch({
       setDone(
         request.scope === "org"
           ? `Workspace switch is now ${request.state.toUpperCase()}.`
-          : `Switch of key ${request.api_key_id} is now ${request.state}.`,
+          : `Key switch for ${keyName(request.api_key_id)} is now ${request.state.toUpperCase()}.`,
       );
       if (request.scope === "org") setReason("");
       else setKeyReason("");
