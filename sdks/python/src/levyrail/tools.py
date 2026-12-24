@@ -1,9 +1,12 @@
-"""Function-calling tools for an agent: the seven tools of the MCP server, for any model that calls
-functions (docs/integrations/function-calling.md).
+"""Function-calling tools for an agent: the tools of the MCP server, for any model that calls
+functions (docs/integrations/function-calling.md). ``verify`` and ``get_verification`` are offered
+only with ``verify=True`` (pass ``verify_available(client)``), as the MCP server offers them only
+once the API serves verifications.
 
 ``propose_action``, ``check_budget``, ``get_receipt``, ``get_action``, ``list_actions``,
-``report_result`` and ``undo_action`` are the same tools, with the same input schemas and the same
-answers, as ``packages/mcp-server`` (docs/integrations/mcp-server.md).
+``report_result``, ``undo_action``, ``verify`` and ``get_verification`` are the same tools, with
+the same input schemas and the same answers, as ``packages/mcp-server``
+(docs/integrations/mcp-server.md).
 ``definitions()`` gives them as JSON Schema; ``anthropic_tools()``, ``openai_tools()`` and
 ``openai_responses_tools()`` wrap them in each API's shape; ``run_tool`` runs one call the model
 made.
@@ -30,6 +33,7 @@ from urllib.parse import quote
 from levyrail._client import Client
 from levyrail._transport import _dumps
 from levyrail.errors import LevyrailError, LevyrailNetworkError
+from levyrail.verify_after._text import phrase as _phrase
 
 __all__ = [
     "ToolResult",
@@ -38,6 +42,7 @@ __all__ = [
     "openai_responses_tools",
     "openai_tools",
     "run_tool",
+    "verify_available",
 ]
 
 #: ``tools.json`` is the one copy of the definitions; a test of ``packages/mcp-server`` fails when
@@ -45,6 +50,14 @@ __all__ = [
 _TOOLS: list[dict[str, Any]] = json.loads(
     resources.files("levyrail").joinpath("tools.json").read_text("utf-8")
 )
+#: ``verify`` and ``get_verification`` (ADR-032), offered only with ``verify=True``: the MCP server
+#: offers them once ``GET /v1/usage`` carries ``verifications``, and ``verify_available`` asks the
+#: same, so neither offers a tool whose route does not answer yet (rule 10).
+_VERIFY_TOOLS: list[dict[str, Any]] = json.loads(
+    resources.files("levyrail").joinpath("tools_verify.json").read_text("utf-8")
+)
+#: the sentence ``report_result`` gains when ``verify`` is offered, as on the MCP server
+REPORT_NOT_VERIFY = " Levyrail checks a reported write itself; do not also call verify for it."
 
 _DECISION_NOTE = {
     "ALLOW": "ALLOW: policy allows this action. Nothing has been executed.",
@@ -64,17 +77,36 @@ _UNKNOWN_OUTCOME = (
 )
 
 
-def definitions() -> list[dict[str, Any]]:
-    """The tools as ``{name, description, input_schema}`` (JSON Schema, draft 7), a fresh copy."""
-    return copy.deepcopy(_TOOLS)
+def definitions(*, verify: bool = False) -> list[dict[str, Any]]:
+    """The tools as ``{name, description, input_schema}`` (JSON Schema, draft 7), a fresh copy.
+
+    ``verify=True`` adds ``verify`` and ``get_verification``; pass ``verify_available(client)``.
+    """
+    if not verify:
+        return copy.deepcopy(_TOOLS)
+    tools = copy.deepcopy(_TOOLS + _VERIFY_TOOLS)
+    for t in tools:
+        if t["name"] == "report_result":
+            t["description"] += REPORT_NOT_VERIFY
+    return tools
 
 
-def anthropic_tools() -> list[dict[str, Any]]:
+def verify_available(client: Client) -> bool:
+    """Whether the API serves verifications: ``GET /v1/usage`` carries ``verifications``
+    (ADR-032 3.8). Any failure reads as no, the safe side."""
+    try:
+        usage: object = client.usage.get()
+    except Exception:
+        return False
+    return isinstance(usage, dict) and isinstance(usage.get("verifications"), dict)
+
+
+def anthropic_tools(*, verify: bool = False) -> list[dict[str, Any]]:
     """For the ``tools`` argument of the Anthropic Messages API (same shape as ``definitions``)."""
-    return definitions()
+    return definitions(verify=verify)
 
 
-def openai_tools() -> list[dict[str, Any]]:
+def openai_tools(*, verify: bool = False) -> list[dict[str, Any]]:
     """For the ``tools`` argument of the OpenAI Chat Completions API."""
     return [
         {
@@ -85,11 +117,11 @@ def openai_tools() -> list[dict[str, Any]]:
                 "parameters": t["input_schema"],
             },
         }
-        for t in definitions()
+        for t in definitions(verify=verify)
     ]
 
 
-def openai_responses_tools() -> list[dict[str, Any]]:
+def openai_responses_tools(*, verify: bool = False) -> list[dict[str, Any]]:
     """For the ``tools`` argument of the OpenAI Responses API (the flat form)."""
     return [
         {
@@ -98,7 +130,7 @@ def openai_responses_tools() -> list[dict[str, Any]]:
             "description": t["description"],
             "parameters": t["input_schema"],
         }
-        for t in definitions()
+        for t in definitions(verify=verify)
     ]
 
 
@@ -169,7 +201,8 @@ def _check(schema: dict[str, Any], value: object, path: str, out: list[dict[str,
             out.append({"path": path, "message": "must be a string"})
         elif "enum" in schema and value not in schema["enum"]:
             out.append({"path": path, "message": "is not one of the allowed values"})
-        elif "pattern" in schema and re.fullmatch(schema["pattern"], value) is None:
+        # ASCII, as JavaScript reads the same patterns: Python's \d would match any Unicode digit
+        elif "pattern" in schema and re.fullmatch(schema["pattern"], value, re.ASCII) is None:
             out.append({"path": path, "message": "does not have the required form"})
     elif kind == "integer":
         # a bool is an int to Python and a float may hold a whole number: neither is a JSON integer
@@ -251,6 +284,92 @@ def _decision_note(reply: object, undo: bool = False) -> str:
     known = isinstance(decision, str) and not (undo and decision == "ALLOW")
     note = _DECISION_NOTE.get(decision) if known and isinstance(decision, str) else None
     return f"A proposal is not permission. {note or _NO_DECISION}"
+
+
+_TYPE = re.compile(r"[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}")
+_VID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+
+
+def _safe(pattern: re.Pattern[str], value: object) -> str | None:
+    return value if isinstance(value, str) and pattern.fullmatch(value) else None
+
+
+def verification_line(reply: object, asked_type: str) -> str:
+    """The fixed line of agent-discovery 3.1, as the MCP server writes it: the type, the verdict,
+    the id and a phrase from ADR-033 2.5's table, never content. Every line but VERIFIED says "not
+    confirmed" and never invites the write again (rule 5)."""
+    r = reply if isinstance(reply, dict) else {}
+    type_ = _safe(_TYPE, r.get("type")) or asked_type
+    vid = _safe(_VID, r.get("verification_id"))
+    verdict = r.get("verdict")
+    if r.get("state") == "reading" and vid is not None:
+        return (
+            f"[levyrail] Still reading {type_} (verification {vid}). Not confirmed yet: call "
+            f"get_verification {vid} later. Do not repeat the write."
+        )
+    if verdict == "VERIFIED" and vid is not None:
+        return (
+            f"[levyrail] VERIFIED {type_} (verification {vid}). The signed receipt follows: "
+            f"get_verification {vid}."
+        )
+    code = _safe(_CODE, r.get("code"))
+    failed = _safe(_CODE, r.get("failed"))
+    if verdict == "MISMATCH":
+        return (
+            f"[levyrail] MISMATCH {type_}: {_phrase(failed or code)}. Not confirmed. Correct it "
+            "with an update, or report it as not done."
+        )
+    if verdict in ("NOT_FOUND", "PENDING", "UNVERIFIABLE"):
+        return (
+            f"[levyrail] {verdict} {type_}: {_phrase(code)}. Not confirmed. Do not repeat the "
+            "write; report it as not confirmed."
+        )
+    return (
+        f"[levyrail] No verdict for {type_}. Not confirmed. Do not repeat the write; report it "
+        "as not confirmed."
+    )
+
+
+def _verify_failure_line(e: Exception, key: str) -> str:
+    if isinstance(e, LevyrailNetworkError) or (isinstance(e, LevyrailError) and e.outcome_unknown):
+        return (
+            f"[levyrail] Could not reach Levyrail (idempotency key {key}). Not confirmed. Retry "
+            "verify with the same idempotency key; do not repeat the write."
+        )
+    if isinstance(e, LevyrailError):
+        code = _safe(_CODE, e.code) or "error"
+        if e.status == 403:
+            return f"[levyrail] This key may not verify: {code}. Not confirmed."
+        if e.status == 422:
+            return f"[levyrail] Levyrail cannot verify this: {code}. Not confirmed."
+        if e.status == 429:
+            return "[levyrail] Verification limit reached. Not confirmed."
+        return f"[levyrail] Levyrail cannot verify this: {e.status} {code}. Not confirmed."
+    return "[levyrail] Levyrail cannot verify this: no answer. Not confirmed."
+
+
+def _verify(client: Client, args: dict[str, Any]) -> ToolResult:
+    # one key per call, made here so an unknown outcome can name it
+    key: str = args.get("idempotency_key") or str(uuid.uuid4())
+    # tier, wait and the source are the server's, never the model's (agent-discovery 3.1)
+    body: dict[str, Any] = {
+        "type": args["type"],
+        "expected": args["expected"],
+        "since": args["since"],
+        "tier": "lite",
+        "wait": "sync",
+        "external": {"source": "mcp"},
+    }
+    if "object_id" in args:
+        body["object"] = {"id": args["object_id"]}
+    if "account" in args:
+        body["account"] = args["account"]
+    try:
+        reply: Any = client.verify(body, idempotency_key=key)  # type: ignore[arg-type]
+    except Exception as e:
+        return ToolResult(_verify_failure_line(e, key) + "\n" + _dumps(_failure(e, key)), True)
+    return ToolResult(verification_line(reply, args["type"]) + "\n" + _dumps(reply), False)
 
 
 def run_tool(
@@ -342,7 +461,7 @@ def _report(client: Client, args: dict[str, Any]) -> ToolResult:
 
 
 def _run(client: Client, name: str, arguments: dict[str, Any] | str | None) -> ToolResult:
-    tool = next((t for t in _TOOLS if t["name"] == name), None)
+    tool = next((t for t in _TOOLS + _VERIFY_TOOLS if t["name"] == name), None)
     if tool is None:
         return _fail("unknown_tool")
     args: object = arguments
@@ -357,9 +476,10 @@ def _run(client: Client, name: str, arguments: dict[str, Any] | str | None) -> T
     _check(tool["input_schema"], args, "$", errors)
     # the one rule `tools.json` cannot say, as the MCP server has it: an own `__proto__` key is no
     # payload field (a JavaScript object would drop it without a word)
-    payload = args.get("payload") if isinstance(args, dict) else None
-    if isinstance(payload, dict) and "__proto__" in payload:
-        errors.append({"path": "$.payload.__proto__", "message": "is not a payload field"})
+    for field in ("payload", "expected"):
+        payload = args.get(field) if isinstance(args, dict) else None
+        if isinstance(payload, dict) and "__proto__" in payload:
+            errors.append({"path": f"$.{field}.__proto__", "message": "is not a payload field"})
     if name == "report_result" and not errors:
         _check_cost(cast("dict[str, Any]", args).get("cost"), errors)
     if errors:
@@ -367,6 +487,14 @@ def _run(client: Client, name: str, arguments: dict[str, Any] | str | None) -> T
     args = cast("dict[str, Any]", args)  # the schema said it is an object
     if name == "report_result":
         return _report(client, args)
+    if name == "verify":
+        return _verify(client, args)
+    if name == "get_verification":
+        try:
+            got: Any = client.get_verification(args["verification_id"])
+        except Exception as e:
+            return ToolResult(_dumps(_failure(e, None)), True)
+        return ToolResult(verification_line(got, "the write") + "\n" + _dumps(got), False)
 
     key: str | None = None
     try:

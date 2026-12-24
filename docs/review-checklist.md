@@ -158,7 +158,7 @@ finding. Items grow from `docs/escapes.md`.
       exact tool lists and the two landing tests `infra/test/landing-content.test.ts` and
       `infra/test/landing.test.ts`), plus a tenth found 10/12: the tool count of `docs.html` in
       `infra/test/landing-scope-audit.test.ts`, and an eleventh found the same day:
-      `examples/examples.test.js`, which no CI job runs, so run it by hand. Test edits go in one
+      `examples/examples.test.js`, which the `check` job runs (#2014; the Python examples are still run by hand). Test edits go in one
       commit of their own under a rule-9 OK, and landing-page edits need the page owner's OK.
       `tools.json`, which `packages/mcp-server/test/tools-json.test.ts` compares with the server,
       changes with it, and `tools.py` dispatches the new tool. This is the second time, after

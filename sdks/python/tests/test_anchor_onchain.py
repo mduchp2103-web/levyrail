@@ -907,3 +907,28 @@ def test_record_refuses_a_size_past_32_bits() -> None:
 
     with pytest.raises(ValueError):
         evm_anchor_data(replace(ENTRY, tree_size=2**32))
+
+
+# ADR-035 §5: the record may be followed by exactly one ERC-8021 suffix that ends the data. The
+# cases are shared with the TypeScript SDK (tests/contract/vectors/anchor-suffix.json).
+_SUFFIX = json.loads(
+    (Path(__file__).resolve().parents[3] / "tests/contract/vectors/anchor-suffix.json").read_text(
+        "utf-8"
+    )
+)["cases"]
+
+
+def test_suffix_vectors_hold_both_results() -> None:
+    assert {c["result"] for c in _SUFFIX} == {"anchored", "wrong_data"}
+
+
+@pytest.mark.parametrize("case", _SUFFIX, ids=[c["name"] for c in _SUFFIX])
+def test_what_may_follow_the_record(case: dict[str, str]) -> None:
+    data = evm_anchor_data(ENTRY) + case["tail"]
+    assert on_base(base(tx={"input": data})) == case["result"]
+
+
+def test_a_suffix_never_stands_in_for_the_record() -> None:
+    valid = next(c for c in _SUFFIX if c["name"] == "one suffix with the app code")
+    for data in ("0x" + valid["tail"], evm_anchor_data(ENTRY)[:-2] + "00" + valid["tail"]):
+        assert on_base(base(tx={"input": data})) == "wrong_data"

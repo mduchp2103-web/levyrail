@@ -44,7 +44,8 @@
         <h1>Integrations</h1>
         <p class="lead">
           What your agents can use to reach Levyrail when accounts open in January 2027, and what
-          comes later. We only list a tool as at launch when it exists today.
+          comes later. We only list a tool as at launch when it exists today, or when it is planned
+          for launch and says so in its row.
         </p>
         <h2 id="at-launch">At launch</h2>
         <div class="table-wrap" tabindex="0" role="group" aria-labelledby="at-launch">
@@ -85,7 +86,16 @@
                 <th scope="row">LangChain</th>
                 <td>
                   Tools for a LangChain agent that asks Levyrail before it acts, built on the Python
-                  SDK. A template to copy, not a package; not tested inside a LangChain agent.
+                  SDK. A template to copy, not a package; not tested inside a LangChain agent. The
+                  Python SDK also has a ready-made hook that asks Levyrail to verify after a
+                  LangChain agent acts.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">n8n Verify step</th>
+                <td>
+                  A Verify step in the Levyrail n8n node, added after the node that did the work.
+                  Planned for launch and not released yet; this page says so when it is.
                 </td>
               </tr>
               <tr>
@@ -93,6 +103,14 @@
                 <td>
                   Step-by-step guides for their HTTP modules. Guides, not apps in their stores, and
                   not tested inside those tools.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Notion check</th>
+                <td>
+                  After an agent updates a Notion page, Levyrail reads the page back with the
+                  read-only Notion connection you set up, and records what it found. Page updates
+                  only, for now.
                 </td>
               </tr>
               <tr>
@@ -108,9 +126,7 @@
         <h2 id="coming-soon">Coming soon</h2>
         <p>Not available at launch. No dates until they are ready.</p>
         <ul>
-          <li>n8n node</li>
           <li>Shopify</li>
-          <li>Notion</li>
           <li>Stripe refunds</li>
           <li>Gmail</li>
           <li>Slack</li>
@@ -134,11 +150,15 @@
           <a class="brand" href="/"
             ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
           >
-          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+          <p>Trust your agents. Verify their work.</p>
+          <p><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
         </div>
         <div>
+          <h2>Product</h2>
           <ul>
-            <li><a href="/">Levyrail</a></li>
+            <li><a href="/#how">How it works</a></li>
+            <li><a href="/#demo">Demo</a></li>
+            <li><a href="/#pricing">Pricing</a></li>
             <li><a href="/about">About</a></li>
             <li><a href="/faq">FAQ</a></li>
             <li><a href="/docs">Docs</a></li>
@@ -147,6 +167,7 @@
           </ul>
         </div>
         <div>
+          <h2>Company</h2>
           <ul>
             <li><a href="/security">Security</a></li>
             <li><a href="/privacy">Privacy</a></li>
@@ -156,6 +177,7 @@
           </ul>
         </div>
         <div>
+          <h2>Learn</h2>
           <ul>
             <li><a href="/how-it-works">How Levyrail works</a></li>
             <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
