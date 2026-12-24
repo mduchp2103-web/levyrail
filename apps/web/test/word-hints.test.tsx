@@ -49,11 +49,11 @@ describe("the receipt's cost columns", () => {
     );
     const title = (name: string) =>
       screen.getByRole("columnheader", { name }).getAttribute("title");
-    expect(title("Estimated")).toBe("What the agent said it would cost");
+    expect(title("Estimated")).toBe("The most this could cost, set before it ran");
     expect(title("Reserved")).toBe("Held from the budget before it ran");
-    expect(title("Metered")).toBe("What the provider reported");
+    expect(title("Metered")).toBe("Computed from the provider's usage");
     expect(title("Reconciled")).toBe("Matched against the provider's bill");
-    expect(title("Best known")).toBe("The most reliable of these so far");
+    expect(title("Best known")).toBe("Reconciled if known, else metered");
     expect(title("Line")).toBeNull();
     expect(title("Status")).toBeNull();
   });

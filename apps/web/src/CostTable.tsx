@@ -80,11 +80,11 @@ const COLUMNS = [
 
 /** One hint per cost column (walk 18, C9 8040924184); shown on hover, the name stays the label. */
 const HINTS: Partial<Record<(typeof COLUMNS)[number], string>> = {
-  Estimated: "What the agent said it would cost",
+  Estimated: "The most this could cost, set before it ran",
   Reserved: "Held from the budget before it ran",
-  Metered: "What the provider reported",
+  Metered: "Computed from the provider's usage",
   Reconciled: "Matched against the provider's bill",
-  "Best known": "The most reliable of these so far",
+  "Best known": "Reconciled if known, else metered",
 };
 
 /**
