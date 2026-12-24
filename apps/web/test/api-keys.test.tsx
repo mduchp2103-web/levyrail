@@ -118,7 +118,7 @@ describe("API keys (ADR-005 §2.9)", () => {
     fireEvent.click(revokeButtons[1] as HTMLElement); // a double click confirms nothing
     expect((await fake.listApiKeys()).data.every((k) => k.revoked_at === null)).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: `Confirm: revoke ${second.prefix}` }));
-    await screen.findByText(/^revoked 2026-12-01T10:00:00/);
+    await screen.findByText(/^revoked 1 Dec 2026, 10:00 UTC/);
     const stored = (await fake.listApiKeys()).data;
     expect(stored.map((k) => [k.id, k.revoked_at !== null])).toEqual([
       [KEY_B, false],
@@ -166,7 +166,7 @@ describe("API keys (ADR-005 §2.9)", () => {
       fireEvent.click(screen.getByRole("button", { name: /^Confirm/ }));
       await screen.findByText(/may or may not be revoked/);
       expect(document.body.textContent).not.toMatch(/was not revoked/);
-      await screen.findByText(/^revoked 2026-12-01/);
+      await screen.findByText(/^revoked 1 Dec 2026/);
     },
   );
 
