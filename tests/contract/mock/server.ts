@@ -69,7 +69,10 @@ export interface MockOptions {
   readonly dailyActions?: number;
   /** Verifications the org may create per UTC day (spec §6.5, ADR-032 §3.8). Default 20. */
   readonly dailyVerifications?: number;
-  /** `api_keys.limit` of `GET /v1/usage` (`LEVYRAIL_FREE_MAX_KEYS`, ADR-032 §3.8). Default 10. */
+  /**
+   * `api_keys.limit` of `GET /v1/usage` (`LEVYRAIL_FREE_MAX_KEYS`, ADR-032 §3.8): 1 to 1000, default
+   * 10. `api_keys.live` is the keys that have called this mock so far, so it grows during a test.
+   */
   readonly maxLiveKeys?: number;
   readonly now?: () => Date;
 }
@@ -286,8 +289,9 @@ export class MockLevyrail {
   private readonly dailyVerifications: number;
   private readonly maxLiveKeys: number;
   /**
-   * The org's keys the mock has seen: a well-formed key is a live key of the one org, so `live`
-   * counts each once (the route counts the org's unrevoked, unexpired rows). Never echoed.
+   * The keys that have called this mock so far, each once: a well-formed key is a live key of the
+   * one org (the route counts the org's unrevoked, unexpired rows). A first call sees 1, and the
+   * count grows as other keys call: never a stable org count. Never echoed.
    */
   private readonly seenKeys = new Set<string>();
   private readonly now: () => Date;
@@ -300,6 +304,9 @@ export class MockLevyrail {
     this.dailyActions = options.dailyActions ?? 100;
     this.dailyVerifications = options.dailyVerifications ?? 20;
     this.maxLiveKeys = options.maxLiveKeys ?? 10;
+    // as the route at start-up: a limit the contract refuses fails here, not inside a handler
+    if (!Number.isInteger(this.maxLiveKeys) || this.maxLiveKeys < 1 || this.maxLiveKeys > 1000)
+      throw new RangeError("maxLiveKeys must be an integer from 1 to 1000");
     this.now = options.now ?? (() => new Date());
   }
 
