@@ -1,5 +1,5 @@
 {
-  "id": "7628bcd6-1aee-4c31-89f0-8eac61ff20f1",
+  "id": "58dd5915-e574-433a-93b0-51fba7e25679",
   "prevId": "c39d4b59-f8c7-4038-a1b6-f1c74249e375",
   "version": "7",
   "dialect": "postgresql",
@@ -16345,6 +16345,13 @@
           "notNull": true,
           "default": 0
         },
+        "lapses": {
+          "name": "lapses",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -16429,7 +16436,7 @@
         },
         "verification_sign_jobs_lease": {
           "name": "verification_sign_jobs_lease",
-          "value": "(\"verification_sign_jobs\".\"status\" = 'claimed') = (\"verification_sign_jobs\".\"lease_until\" IS NOT NULL) AND (\"verification_sign_jobs\".\"status\" = 'claimed') = (\"verification_sign_jobs\".\"claim_token\" IS NOT NULL) AND \"verification_sign_jobs\".\"claims\" >= 0"
+          "value": "(\"verification_sign_jobs\".\"status\" = 'claimed') = (\"verification_sign_jobs\".\"lease_until\" IS NOT NULL) AND (\"verification_sign_jobs\".\"status\" = 'claimed') = (\"verification_sign_jobs\".\"claim_token\" IS NOT NULL) AND \"verification_sign_jobs\".\"claims\" >= 0 AND \"verification_sign_jobs\".\"lapses\" >= 0 AND \"verification_sign_jobs\".\"lapses\" <= \"verification_sign_jobs\".\"claims\""
         }
       },
       "isRLSEnabled": false

@@ -60,9 +60,9 @@ describePg("verification signing queue and store (0162, real Postgres)", () => {
     return v.id;
   };
   const signJobs = (v: string) =>
-    queryRows<{ id: string; status: string; claims: number; org_id: string }>(
+    queryRows<{ id: string; status: string; claims: number; lapses: number; org_id: string }>(
       pgx.admin,
-      sql`select id, status, claims, org_id from verification_sign_jobs where verification_id = ${v}::uuid`,
+      sql`select id, status, claims, lapses, org_id from verification_sign_jobs where verification_id = ${v}::uuid`,
     );
   const claimSign = () =>
     queryRows<{
@@ -445,28 +445,42 @@ describePg("verification signing queue and store (0162, real Postgres)", () => {
     await ownerInsert(b.org, vb); // the other org still signs
   });
 
-  it("a job claimed 25 times without a signature is cancelled at the next claim, not retried for good", async () => {
+  it("releases never end a job; the 10th lapsed lease cancels it at the next claim", async () => {
     const [a, b] = await w.pair();
     const v = await decided(a);
     const vb = await decided(b);
-    await pgx.admin.transaction(async (tx) => {
-      await tx.execute(sql`set local session_replication_role = replica`);
-      await tx.execute(
-        sql`update verification_sign_jobs set claims = 24 where verification_id = ${v}::uuid`,
-      );
-    });
-    const once = (await claimSign()).find((c) => c.verification_id === v);
-    expect(once?.claims).toBe(25); // the 25th claim is still handed out
-    await queryRows(
+    const forge = (set: ReturnType<typeof sql>) =>
+      pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.execute(
+          sql`update verification_sign_jobs set `
+            .append(set)
+            .append(sql` where verification_id = ${v}::uuid`),
+        );
+      });
+    // released 40 times (signing off, retried refusals): still handed out, no lapse counted
+    await forge(sql`claims = 40`);
+    const c = (await claimSign()).find((r) => r.verification_id === v);
+    expect(c?.claims).toBe(41);
+    const [rel] = await queryRows<{ ok: boolean }>(
       pgx.worker,
-      sql`select release_verification_sign_job(${once?.job_id}::uuid, ${once?.claim_token}::uuid, 1)`,
+      sql`select release_verification_sign_job(${c?.job_id}::uuid, ${c?.claim_token}::uuid, 1) as ok`,
     );
-    await pgx.admin.transaction(async (tx) => {
-      await tx.execute(sql`set local session_replication_role = replica`);
-      await tx.execute(sql`update verification_sign_jobs set run_after = now() - interval '1 second' where verification_id = ${v}::uuid`); // prettier-ignore
-    });
-    expect((await claimSign()).some((c) => c.verification_id === v)).toBe(false);
-    expect(await signJobs(v)).toMatchObject([{ status: "cancelled", claims: 25 }]);
-    expect(await signJobs(vb)).toMatchObject([{ status: "claimed", claims: 1 }]); // B untouched
+    expect(rel?.ok).toBe(true);
+    expect(await signJobs(v)).toMatchObject([{ status: "queued", claims: 41, lapses: 0 }]);
+    await forge(sql`run_after = now() - interval '1 second'`);
+    // a lease that runs out is a lapse
+    const d = (await claimSign()).find((r) => r.verification_id === v);
+    await forge(sql`lease_until = now() - interval '1 second'`);
+    const e = (await claimSign()).find((r) => r.verification_id === v);
+    expect(e?.job_id).toBe(d?.job_id);
+    expect(await signJobs(v)).toMatchObject([{ status: "claimed", claims: 43, lapses: 1 }]);
+    // the 10th lapse ends it
+    await forge(sql`lapses = 8, lease_until = now() - interval '1 second'`);
+    expect((await claimSign()).some((r) => r.verification_id === v)).toBe(true); // 9th lapse: handed out
+    await forge(sql`lease_until = now() - interval '1 second'`);
+    expect((await claimSign()).some((r) => r.verification_id === v)).toBe(false);
+    expect(await signJobs(v)).toMatchObject([{ status: "cancelled", lapses: 10 }]);
+    expect(await signJobs(vb)).toMatchObject([{ status: "claimed", claims: 1, lapses: 0 }]); // B untouched
   });
 });
