@@ -49,14 +49,19 @@ describePg("the daily verification limit is required (0159, real Postgres)", () 
     )[0]?.n ?? 0;
 
   it("grants: levyrail_app executes the counted signature only; the 17-argument one is the owner's", async () => {
-    const rows = await queryRows<{ sig: string; app: boolean }>(
+    const rows = await queryRows<{ sig: string; app: boolean; worker: boolean; other: boolean }>(
       pgx.admin,
-      sql`select p.oid::regprocedure::text as sig, has_function_privilege('levyrail_app', p.oid, 'EXECUTE') as app
+      sql`select p.oid::regprocedure::text as sig, has_function_privilege('levyrail_app', p.oid, 'EXECUTE') as app,
+                 has_function_privilege('levyrail_worker', p.oid, 'EXECUTE') as worker,
+                 has_function_privilege('levyrail_auth', p.oid, 'EXECUTE')
+                   or has_function_privilege('levyrail_ops', p.oid, 'EXECUTE') as other
             from pg_proc p where p.proname = 'create_verification' order by 1`,
     );
+    // levyrail_worker is a member of levyrail_app (0107) and has exactly the app's right; no other
+    // service role runs either signature: a stray grant later is a red here
     expect(rows).toEqual([
-      { sig: bare(SIG17), app: false },
-      { sig: bare(SIG18), app: true },
+      { sig: bare(SIG17), app: false, worker: false, other: false },
+      { sig: bare(SIG18), app: true, worker: true, other: false },
     ]);
   });
 
