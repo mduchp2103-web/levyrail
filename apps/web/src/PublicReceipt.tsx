@@ -140,6 +140,10 @@ function isPublicReceipt(a: unknown): a is PublicReceipt {
  * The page around a public receipt that is not shown (loading, not found, failed): one landmark
  * and one heading, which is not the receipt's own heading, since no receipt is shown.
  */
+/** The receipt keys (ADR-018 §5, `receipt-keys.ts`) and the receipt standard, for strangers. */
+const PUBLIC_KEYS_URL = "https://api.levyrail.com/.well-known/levyrail-receipt-keys.json";
+const STANDARD_URL = "https://levyrail.com/receipt-standard";
+
 export function PublicReceiptFrame({ children }: { children: ReactNode }) {
   return (
     <main>
@@ -223,6 +227,15 @@ export function PublicReceiptPage({
   return (
     <main>
       <h1>Levyrail receipt</h1>
+      {/* C5 walk 15, W15-5 and W15-6; words: C9 8037728945. */}
+      <p className="public-receipt-lead">
+        A record of one action an AI agent took: who allowed it, what happened, and how it was
+        checked.
+      </p>
+      <p className="public-receipt-how">
+        Anyone can check this receipt&apos;s signature with Levyrail&apos;s{" "}
+        <a href={PUBLIC_KEYS_URL}>public keys</a>. <a href={STANDARD_URL}>How to check it</a>
+      </p>
       <VerifiedBadge publicId={publicId} checks={passed} copy={copy} />
       <dl>
         <dt>Action</dt>
