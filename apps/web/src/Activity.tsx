@@ -261,6 +261,12 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
               }
             />
           )}
+          {/* What the Mode column means, said once under the table (walk 4, finding 8). */}
+          <p className="lr-stat-hint activity-mode-help">
+            Mode: <strong>delegated</strong> means your own agent ran the action and reported the
+            result; <strong>managed</strong> means Levyrail ran it; <strong>sandbox</strong> is a
+            test action, never signed.
+          </p>
         </Card>
         {/* No actions at all, on the unfiltered view: a new workspace, shown what it can do. */}
         {view === "all" &&

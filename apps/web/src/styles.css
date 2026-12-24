@@ -1217,6 +1217,11 @@ html.no-splash #splash {
 .activity-more {
   margin-top: var(--lr-space-4);
 }
+/* The Mode words, once under the table, inset like the cells (walk 4, finding 8). */
+.activity-mode-help {
+  margin: 0;
+  padding: var(--lr-space-3) var(--lr-space-4);
+}
 /* Five tabs are wider than a phone's column (C12 S1 on #2030). The tabs are a grid item, whose
    `min-width: auto` let the tab row widen the page: at 0 the row scrolls inside itself. Edge
    shadows, as on the wallets table, say more tabs are off to the side; their covers are the page
