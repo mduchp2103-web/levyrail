@@ -54,8 +54,8 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     expect(screen.getByText(/Open <b>daily<\/b>/).textContent).toBe(CONTENT.content);
     expect(document.querySelector("article script, article b")).toBeNull();
     expect([term("Authorization"), term("Execution"), term("Verification")]).toEqual([
-      "PENDING",
-      "NOT_STARTED",
+      "Pending",
+      "Not run yet",
       "NOT_CHECKED",
     ]);
   });
@@ -100,7 +100,7 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     fake.invalidate(ACTION_A1);
     fireEvent.click(approve);
     await screen.findByText(/your decision was not recorded/);
-    expect(term("Authorization")).toBe("INVALIDATED");
+    expect(term("Authorization")).toBe("Invalidated");
     expect(button("Approve this version")).toBeNull();
     expect(sent).toHaveLength(1);
     expect(screen.queryByText("Approved.")).toBeNull();
