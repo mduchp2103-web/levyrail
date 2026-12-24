@@ -1,0 +1,152 @@
+// REAL POSTGRES, ADR-032 §3.8, docs/api-spec-v1.md §6.5: `GET /v1/usage` carries `api_keys {limit,
+// live}` for a person (a human key) and never for an agent key. `live` is the count that
+// `409 key_limit_reached` uses: the org's own keys, unrevoked and not expired (a sandbox key and an
+// OAuth grant's key count, like every other row of `api_keys`). Two tenants (A, B) and an agency
+// with a client: no other org's key is in the count, and an agency does not see its client's.
+import { UsageResponse } from "@levyrail/contracts/api";
+import { createApiKey, revokeApiKey, withOrg } from "@levyrail/db";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { createOrg } from "../../../packages/db/test/fixtures.js";
+import {
+  type FreshPostgres,
+  describePg,
+  freshPostgres,
+  queryRows,
+} from "../../../packages/db/test/pg.js";
+import { type Org, verificationWorld } from "../../../packages/db/test/verification-fixtures.js";
+import { createApp } from "../src/index.js";
+import { PEPPER, call } from "./actions-harness.js";
+
+describePg("GET /v1/usage: api_keys (ADR-032 §3.8, real Postgres)", () => {
+  let pgx: FreshPostgres;
+  let w: ReturnType<typeof verificationWorld>;
+  const build = (maxLiveKeys?: number) =>
+    createApp({
+      db: pgx.app,
+      apiKey: { pepper: PEPPER },
+      now: () => new Date(),
+      ...(maxLiveKeys === undefined ? {} : { maxLiveKeys }),
+    });
+
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    w = verificationWorld(pgx, "Ak");
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+
+  const person = async (o: Org) =>
+    (
+      await createApiKey(pgx.admin, o.org, ["actions:read", "approvals:decide"], {
+        pepper: PEPPER,
+        userId: await w.person(o, "admin"),
+      })
+    ).key;
+  const agent = async (o: Org, sandbox = false) =>
+    (
+      await createApiKey(pgx.admin, o.org, ["actions:read", "actions:write"], {
+        pepper: PEPPER,
+        agentId: o.agent,
+        ...(sandbox ? { sandbox: true } : {}),
+      })
+    ).key;
+  const get = async (a: ReturnType<typeof build>, key: string) => {
+    const r = await call(a, "GET", "/v1/usage", key);
+    expect(r.status).toBe(200);
+    const json = (await r.json()) as Record<string, unknown>;
+    UsageResponse.parse(json);
+    return json;
+  };
+  const live = (o: { org: string }) =>
+    queryRows<{ n: string }>(
+      pgx.admin,
+      sql`select count(*)::text as n from api_keys
+           where org_id = ${o.org}::uuid and revoked_at is null
+             and (expires_at is null or expires_at > now())`,
+    ).then((r) => Number(r[0]?.n));
+
+  it("a person's key gets api_keys {limit, live}: the default limit 10 and the org's live keys", async () => {
+    const [a] = await w.pair();
+    const app = build();
+    const key = await person(a);
+    await agent(a);
+    const body = await get(app, key);
+    expect(body.api_keys).toEqual({ limit: 10, live: await live(a) });
+    expect((body.api_keys as { live: number }).live).toBeGreaterThanOrEqual(2);
+  });
+
+  it("an agent key gets no api_keys at all (least disclosure), a sandbox agent key neither", async () => {
+    const [a] = await w.pair();
+    const app = build();
+    const body = await get(app, await agent(a));
+    expect("api_keys" in body).toBe(false);
+    expect("api_keys" in (await get(app, await agent(a, true)))).toBe(false);
+  });
+
+  it("the limit is the one the route is told (LEVYRAIL_FREE_MAX_KEYS)", async () => {
+    const [a] = await w.pair();
+    const body = await get(build(3), await person(a));
+    expect((body.api_keys as { limit: number }).limit).toBe(3);
+  });
+
+  it("a revoked key and an expired key are not live; a sandbox key is, as for the 409 count", async () => {
+    const [a] = await w.pair();
+    const app = build();
+    const key = await person(a);
+    const liveOf = async () => ((await get(app, key)).api_keys as { live: number }).live;
+    const before = await liveOf();
+    const revoked = await createApiKey(pgx.admin, a.org, ["actions:read"], { pepper: PEPPER, agentId: a.agent }); // prettier-ignore
+    expect(await liveOf()).toBe(before + 1);
+    await withOrg(pgx.admin, a.org, (tx) => revokeApiKey(tx, revoked.id));
+    expect(await liveOf()).toBe(before);
+    // a key that has already expired: inserted as a trial key of an hour ago would be
+    await pgx.admin.execute(sql`
+      insert into api_keys (id, org_id, prefix, secret_hash, scopes, agent_id, created_at, expires_at)
+      select gen_random_uuid(), ${a.org}::uuid, 'lr_test_akexp001', ${"a".repeat(64)},
+             array['actions:write'], ${a.agent}::uuid,
+             statement_timestamp() - interval '25 hours', statement_timestamp() - interval '1 hour'`);
+    expect(await liveOf()).toBe(before);
+    await agent(a, true);
+    expect(await liveOf()).toBe(before + 1);
+    expect(await liveOf()).toBe(await live(a));
+  });
+
+  it("B's keys are not A's count, and A's person sees A's number only", async () => {
+    const [a, b] = await w.pair();
+    const app = build();
+    const ka = await person(a);
+    const kb = await person(b);
+    await agent(b);
+    await agent(b);
+    await agent(b);
+    const ua = (await get(app, ka)).api_keys as { live: number };
+    const ub = (await get(app, kb)).api_keys as { live: number };
+    expect(ua.live).toBe(await live(a));
+    expect(ub.live).toBe(await live(b));
+    expect(ub.live).toBeGreaterThan(ua.live);
+  });
+
+  it("an agency's person counts the agency's own keys, never a client's", async () => {
+    const [a] = await w.pair();
+    const agencyId = await createOrg(pgx.admin, "Ak agency", "platform", null);
+    const clientId = await createOrg(pgx.admin, "Ak client", "seller", agencyId);
+    const agency = { ...a, org: agencyId };
+    const client = { ...a, org: clientId };
+    const app = build();
+    // keys of the client: they must not move the agency's number
+    for (let i = 0; i < 4; i++)
+      await createApiKey(pgx.admin, clientId, ["actions:read"], { pepper: PEPPER });
+    const key = (
+      await createApiKey(pgx.admin, agencyId, ["actions:read", "approvals:decide"], {
+        pepper: PEPPER,
+        userId: await w.person(agency, "admin"),
+      })
+    ).key;
+    const n = ((await get(app, key)).api_keys as { live: number }).live;
+    expect(n).toBe(await live(agency));
+    expect(await live(client)).toBe(4);
+    expect(n).toBeLessThan(4);
+  });
+});
