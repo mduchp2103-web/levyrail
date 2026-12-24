@@ -1,4 +1,4 @@
-// REAL POSTGRES: the daily verification limit is required (#2032, C4's SF1 on #2056). 0159
+// REAL POSTGRES: the daily verification limit is required (#2032, C4's SF1 on #2056). 0161
 // revokes 0153's 17-argument create_verification from levyrail_app: the API role can create only
 // through 0158's counted signature, so a create without a limit is refused, never uncounted.
 import { randomUUID } from "node:crypto";
@@ -14,7 +14,7 @@ const SIG18 = `${SIG17.slice(0, -1)}, integer)`;
 /** pg_proc's regprocedure text has no space after a comma: compare without spaces. */
 const bare = (sig: string) => sig.replaceAll(", ", ",");
 
-describePg("the daily verification limit is required (0159, real Postgres)", () => {
+describePg("the daily verification limit is required (0161, real Postgres)", () => {
   let pgx: FreshPostgres;
   let w: ReturnType<typeof verificationWorld>;
   beforeAll(async () => {
