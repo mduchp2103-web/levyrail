@@ -141,9 +141,9 @@ export interface CreateVerificationInput {
   /**
    * The org's verifications per UTC day (ADR-032 §3.8), an integer from 0 to 1 000 000. A new
    * verification over it is refused `quota_exceeded` and nothing is stored; a replay is never
-   * counted or refused. Absent, the create of 0153 runs and counts nothing: the route passes it.
+   * counted or refused. Required (#2032): 0159 closes the uncounted signature of 0153 to the API.
    */
-  readonly maxPerDay?: number;
+  readonly maxPerDay: number;
 }
 
 /**
@@ -151,7 +151,7 @@ export interface CreateVerificationInput {
  * (rule 3); or answers a replay of the same idempotency key with the first id. `tx` is the
  * transaction of `withOrg(db, input.orgId, …)`.
  *
- * With `maxPerDay`, the count locks the org's row of today in `org_daily_usage` until commit, the
+ * The count locks the org's row of today in `org_daily_usage` until commit, the
  * same row `take_action_quota` uses: call it last, in a short transaction.
  */
 export const createVerification = async (
@@ -161,13 +161,11 @@ export const createVerification = async (
   call(
     "create_verification",
     async () => {
-      // the limit is the last argument of 0158's signature; without it, 0153's (no count)
-      const max = i.maxPerDay === undefined ? sql`` : sql`, ${i.maxPerDay}::integer`;
       const r = await tx.execute(sql`select verification_id, replay from create_verification(
       ${i.id}::uuid, ${i.orgId}::uuid, ${i.agentId}::uuid, ${i.apiKeyId}::uuid, ${i.userId}::uuid,
       ${i.type}, ${i.provider}, ${i.accountId}::uuid, ${i.objectId}, ${i.since.toISOString()}::timestamptz,
       ${i.tier}, ${i.wait}, ${i.external === null ? null : JSON.stringify(i.external)}::jsonb,
-      ${i.idempotencyKey}, ${i.requestSha256}, ${i.expectedSha256}, ${JSON.stringify(i.payload)}::jsonb${max})`);
+      ${i.idempotencyKey}, ${i.requestSha256}, ${i.expectedSha256}, ${JSON.stringify(i.payload)}::jsonb, ${i.maxPerDay}::integer)`);
       const [row] = rowsOf(r);
       if (row === undefined) throw new Error("create_verification: no row");
       return { verificationId: str("create_verification", row.verification_id), replayed: row.replay === true }; // prettier-ignore

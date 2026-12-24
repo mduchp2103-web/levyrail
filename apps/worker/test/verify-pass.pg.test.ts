@@ -131,6 +131,7 @@ describePg("verify-only pass: claim and read due jobs (real Postgres, fake port)
         requestSha256: H,
         expectedSha256: H,
         payload: stored(notionPrepared(page)),
+        maxPerDay: 1_000_000,
       }),
     );
     return id;
