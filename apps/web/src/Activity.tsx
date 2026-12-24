@@ -19,7 +19,7 @@ export { ACTIVITY_PATH } from "./activity-path.js";
 const PAGE = 25;
 
 /**
- * The four views of spec v1, each one query the list route takes (api-spec §4.8). "Failed" is a
+ * The views of spec v1, plus Needs review (second first-user walk), each one query the list route takes (api-spec §4.8). "Failed" is a
  * run that failed (execution FAILED); a failed verification shows in All with its own pill, since
  * the route takes one value per filter.
  */
@@ -28,6 +28,8 @@ const VIEWS: readonly (Tab & {
   empty: string;
   /** Names the view in the empty message of a type filter ("No waiting http.request actions."). */
   word?: string;
+  /** The empty message of a type filter where a word in front does not read ("…that need review"). */
+  ofType?: (type: string) => string;
 })[] = [
   { id: "all", label: "All", query: {}, empty: "No actions yet." },
   {
@@ -36,6 +38,14 @@ const VIEWS: readonly (Tab & {
     label: "Waiting",
     query: { authorization_status: "PENDING" },
     empty: "Nothing is waiting for a decision.",
+  },
+  {
+    // An outcome nobody knows needs a person (hard rule 5): never resent, settled from the action.
+    id: "review",
+    label: "Needs review",
+    query: { execution_status: "UNKNOWN" },
+    empty: "No action needs review.",
+    ofType: (type) => `No ${type} actions that need review.`,
   },
   {
     id: "verified",
@@ -238,9 +248,11 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
                   message={
                     type === ""
                       ? (current?.empty ?? "")
-                      : current?.word === undefined
-                        ? `No ${type} actions here.`
-                        : `No ${current.word} ${type} actions.`
+                      : current?.ofType !== undefined
+                        ? current.ofType(type)
+                        : current?.word === undefined
+                          ? `No ${type} actions here.`
+                          : `No ${current.word} ${type} actions.`
                   }
                 />
               }
