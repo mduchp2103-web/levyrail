@@ -9,7 +9,13 @@
  */
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createClient } from "@levyrail/sdk";
-import { CALL_LIMITS, ConfigError } from "./config.js";
+import {
+  CALL_LIMITS,
+  ConfigError,
+  verifyModeOf,
+  verifyOffered,
+  type VerifyMode,
+} from "./config.js";
 import { DEFAULT_RATE, clientAddress, createRateLimiter, type RateConfig } from "./rate-limit.js";
 import { createServer, verificationsOffered } from "./server.js";
 
@@ -39,6 +45,8 @@ export interface HttpConfig {
   /** Exact `Origin` values a browser caller may come from. Empty: none. */
   readonly allowedOrigins: readonly string[];
   readonly port: number;
+  /** `LEVYRAIL_MCP_VERIFY` (config.ts `verifyModeOf`); absent means `auto`. */
+  readonly verify?: VerifyMode;
 }
 
 /** The environment only. No key is read: this entry holds none. */
@@ -60,7 +68,11 @@ export function loadHttpConfig(env: Readonly<Record<string, string | undefined>>
     .split(",")
     .map((o) => o.trim())
     .filter((o) => o !== "");
-  return { baseUrl, allowedOrigins, port };
+  const verify = verifyModeOf(env);
+  // only when the variable says on or off: an absent mode is `auto`, as before
+  return verify === "auto"
+    ? { baseUrl, allowedOrigins, port }
+    : { baseUrl, allowedOrigins, port, verify };
 }
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
@@ -159,8 +171,11 @@ export function createHttpHandler(
     try {
       // built per request, from this request's key, and dropped below: no cache anywhere
       const client = createClient({ apiKey, baseUrl: config.baseUrl, ...CALL_LIMITS });
-      // verify is offered only once the API serves verifications (ADR-032; rule 10)
-      const verify = asksAboutVerify(parsed) && (await verificationsOffered(client));
+      // verify is offered only once the API serves verifications (ADR-032; rule 10), unless
+      // LEVYRAIL_MCP_VERIFY says on or off
+      const verify =
+        asksAboutVerify(parsed) &&
+        (await verifyOffered(config.verify, () => verificationsOffered(client)));
       const server = createServer(client, { apiKey, verify });
       const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
       await server.connect(transport);
