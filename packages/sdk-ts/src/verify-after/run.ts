@@ -11,6 +11,8 @@
 import { LevyrailError, LevyrailNetworkError } from "../errors.js";
 import { canonicalize } from "../receipt/canonicalize.js";
 import {
+  ON_NO_VERDICT,
+  GATES,
   LevyrailGateError,
   OPEN_REASONS,
   RETRY_REASONS,
@@ -69,6 +71,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 /** A real number of milliseconds in `[0, high]`: not NaN, not a string. */
 const ms = (v: unknown, high: number): v is number => typeof v === "number" && v >= 0 && v <= high;
+/** A whole number in `[0, high]`: not NaN, not Infinity, not a fraction. */
+const whole = (v: unknown, high: number): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= high;
 
 /**
  * The exact arguments as one string (the repeat guard compares exact arguments, §2.4). It never
@@ -212,10 +217,24 @@ export class Run {
     this.margin = o.sinceMarginMs;
     this.wait = o.waitMs <= 0 ? "async" : "sync";
     this.now = o.now;
-    this.gateMode = o.gate ?? "required";
-    this.minVerified = o.minVerified ?? 1;
-    this.open = o.onNoVerdict === "open";
-    this.maxRounds = o.maxGateRounds ?? 2;
+    // each gate option checked here, as Python's run does: a typo or a NaN never weakens the gate
+    // (a `"Required"` read as `report`, a `minVerified` of NaN that passes with nothing verified)
+    const gate: unknown = o.gate ?? "required";
+    const onNoVerdict: unknown = o.onNoVerdict ?? "closed";
+    if (!(GATES as readonly unknown[]).includes(gate))
+      throw new RangeError(`gate must be one of ${GATES.join(", ")}`);
+    if (!(ON_NO_VERDICT as readonly unknown[]).includes(onNoVerdict))
+      throw new RangeError(`onNoVerdict must be one of ${ON_NO_VERDICT.join(", ")}`);
+    const minVerified = o.minVerified ?? 1;
+    const maxRounds = o.maxGateRounds ?? 2;
+    if (!whole(minVerified, 1_000))
+      throw new RangeError("minVerified must be a whole number from 0 to 1000");
+    if (!whole(maxRounds, 10))
+      throw new RangeError("maxGateRounds must be a whole number from 0 to 10");
+    this.gateMode = gate as GateMode;
+    this.minVerified = minVerified;
+    this.open = onNoVerdict === "open";
+    this.maxRounds = maxRounds;
   }
 
   /** Never a key, never content. */
@@ -395,7 +414,7 @@ export class Run {
         notChecked: [],
         mustContinue: false,
         exhausted: false,
-        round: 0,
+        round: 1,
       };
       return this.gateResult;
     }
