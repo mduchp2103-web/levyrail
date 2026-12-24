@@ -62,6 +62,39 @@ describe("the mock requires what the Shopify adapter requires", () => {
     ]);
   });
 
+  it.each(Object.keys(FULL))(
+    "%s with an unknown field is 422 invalid_payload, unknown_field",
+    async (type) => {
+      const r = await verify({
+        type,
+        expected: { ...FULL[type], body_html: "<p>x</p>" },
+        since: SINCE,
+      });
+      expect([r.status, r.body.code, r.body.detail]).toEqual([
+        422,
+        "invalid_payload",
+        "unknown_field",
+      ]);
+    },
+  );
+
+  it("checks the payload before the object rule, as the route runs prepare first", async () => {
+    const noTitle = Object.fromEntries(
+      Object.entries(FULL["shopify.publish_product"] ?? {}).filter(([k]) => k !== "title"),
+    );
+    const r = await verify({
+      type: "shopify.publish_product",
+      expected: noTitle,
+      object: { id: "1" },
+      since: SINCE,
+    });
+    expect([r.status, r.body.code, r.body.detail]).toEqual([
+      422,
+      "invalid_payload",
+      "missing_field",
+    ]);
+  });
+
   it.each(Object.keys(FULL))("%s with every field is accepted", async (type) => {
     const r = await verify({ type, expected: FULL[type], since: SINCE });
     expect(r.status).toBe(201);

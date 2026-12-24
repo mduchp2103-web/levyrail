@@ -217,8 +217,9 @@ export const UsageResponse = z
       .optional(),
     /**
      * The org's API keys against `LEVYRAIL_FREE_MAX_KEYS` (ADR-032 §3.8, spec §6.5): `limit` is that
-     * variable, 1 to 1000 by config; `live` is the count the `409 key_limit_reached` check uses
-     * (unrevoked, unexpired keys and live OAuth grants), and may exceed `limit` after it is lowered.
+     * variable, 1 to 1000 by config; `live` is the count the `409 key_limit_reached` check uses: the
+     * org's unrevoked, unexpired keys (OAuth grants, ADR-011a §2.7, once they exist, counted by
+     * both). It may exceed `limit` after the limit is lowered.
      * A person's view only: always absent for an agent key.
      */
     api_keys: z

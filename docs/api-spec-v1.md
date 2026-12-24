@@ -2188,8 +2188,8 @@ A sandbox key is `422 sandbox_not_verifiable`.
 `shopify.publish_product` the `handle`; for `shopify.publish_article` `<blog_id>/<handle>`, since a
 handle is unique only within its blog. `expected` is checked as the type's payload first, so a
 missing `shop`, `handle` or `title` (and, for an article, `blog_id`) is `422 invalid_payload`
-(detail `missing_field`). The key finds the
-object; it is not the duplicate key, which is the `object_id` the read records (ADR-032 §3.4), so
+(detail `missing_field`), and any other field but `account` is `422 invalid_payload` (detail
+`unknown_field`), before the account and object rules. The key finds the object; it is not the duplicate key, which is the `object_id` the read records (ADR-032 §3.4), so
 the same handle in two blogs is two objects. `shopify.refund_order` is not found by key: the caller
 reports the refund's id, Shopify's REST digits with no leading zero; any other spelling, a GraphQL
 `gid://…` among them, is `422 invalid_payload` (detail `object_id_malformed`), never rewritten.
