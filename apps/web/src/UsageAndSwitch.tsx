@@ -88,6 +88,13 @@ export function UsageAndSwitch({
   const keyReasonField = useRef<HTMLInputElement>(null);
   // Which reason a press found empty: the field says why and takes the focus (review S2).
   const [needReason, setNeedReason] = useState<"org" | "key" | null>(null);
+  // Counts the presses that found a reason empty: the focus moves in an effect, after the hint is
+  // in the page, so a screen reader hears the field together with its reason (review S1 of C7).
+  const [nudge, setNudge] = useState(0);
+  useEffect(() => {
+    if (nudge === 0 || needReason === null) return;
+    (needReason === "org" ? reasonField : keyReasonField).current?.focus();
+  }, [nudge, needReason]);
   const changed = useRef<KillSwitchRequest | null>(null);
   const notice = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
@@ -162,7 +169,7 @@ export function UsageAndSwitch({
     // The button stays in the Tab order while the reason is empty (aria-disabled), so it must not act.
     if (request.reason === "") {
       setNeedReason(request.scope === "org" ? "org" : "key");
-      (request.scope === "org" ? reasonField : keyReasonField).current?.focus();
+      setNudge((n) => n + 1);
       return;
     }
     setNeedReason(null);

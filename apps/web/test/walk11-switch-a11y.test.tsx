@@ -112,8 +112,18 @@ describe("an unavailable switch button looks unavailable and says why when press
       const { api, sent } = setup(org);
       render(<UsageAndSwitch api={api} />);
       const stop = await screen.findByRole("button", { name: STOP });
+      // What a screen reader hears when the field takes the focus: its description is already there.
+      const heard: (string | null)[] = [];
+      reason().addEventListener("focus", () => {
+        heard.push(reason().getAttribute("aria-describedby"));
+      });
       fireEvent.click(stop);
       expect(document.activeElement).toBe(reason());
+      expect(heard).toEqual(["switch-reason-hint"]);
+      // A second press while the hint shows says it again (the focus moves again).
+      stop.focus();
+      fireEvent.click(stop);
+      expect(heard).toEqual(["switch-reason-hint", "switch-reason-hint"]);
       const hint = screen.getByText("Write a reason first. It is kept in the audit trail.");
       expect(reason().getAttribute("aria-describedby")).toBe(hint.id);
       fireEvent.change(reason(), { target: { value: "x" } });
