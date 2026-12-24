@@ -332,7 +332,7 @@ describePg("verification signing builder and writer (0163, real Postgres)", () =
     );
     await expectDbError(record(s.job, s.token, good), /receipt_already_signed/);
     expect(await end(s.job, s.token)).toBe(true);
-    expect(await jobStatus(s.job)).toBe("cancelled");
+    expect(await jobStatus(s.job)).toBe("done"); // it ended signed
     expect(await jobStatus(sb.job)).toBe("claimed"); // B untouched
   });
 
@@ -422,5 +422,22 @@ describePg("verification signing builder and writer (0163, real Postgres)", () =
       /verification_unsignable: the payload is over its size/,
     );
     expect(await end(s.job, s.token)).toBe(true);
+  });
+
+  it("a VERIFIED verification without matched_by is unsignable and ends", async () => {
+    const [a, b] = await w.pair();
+    const s = await signable(a);
+    const sb = await signable(b);
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(sql`update verifications set matched_by = null where id = ${s.id}::uuid`);
+    });
+    await expectDbError(
+      input(s.job, s.token),
+      /verification_unsignable: a VERIFIED verification without matched_by/,
+    );
+    expect(await end(s.job, s.token)).toBe(true);
+    expect(await jobStatus(s.job)).toBe("cancelled");
+    await expectDbError(end(sb.job, sb.token), /still signable/); // B is signable
   });
 });
