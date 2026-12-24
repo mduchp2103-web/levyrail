@@ -16,6 +16,13 @@ import { type Column, Table } from "./ui/Table.js";
 import { absoluteUtc } from "./ui/Time.js";
 import "./anchors.css";
 
+/**
+ * What a root is, for a stranger who arrives from a receipt (C9's nit, C12 8018278543), in C13's
+ * words checked against ADR-023 §2 and ADR-035 §6 (8019101711): it claims only the daily root.
+ */
+export const ANCHORS_WHAT =
+  "Once a day, Levyrail combines the fingerprints of the receipts it signed since the last root into one fingerprint, the root, and publishes it here.";
+
 /** ADR-035 §6.2, the fixed line above the table (C9 S1, 7988613327), verbatim. */
 export const ANCHORS_LINE =
   "Each root covers the signatures added to that day's batch; one made just before midnight UTC can be in the next day's root. A receipt's own page shows which root holds it.";
@@ -93,6 +100,7 @@ export function AnchorsPage({
   return (
     <main className="anchors-page">
       <h1>Public roots</h1>
+      <p className="anchors-intro">{ANCHORS_WHAT}</p>
       <p className="anchors-intro">{ANCHORS_LINE}</p>
       {state.kind === "loading" && <Loading />}
       {state.kind === "failed" && (

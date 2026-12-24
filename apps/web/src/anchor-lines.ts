@@ -123,3 +123,16 @@ export function line(e: ChainEntry): string {
 
 /** A receipt's `anchors` field, whatever the receipt's type says (the field is `planned`). */
 export const anchorsOf = (receipt: object): unknown => (receipt as { anchors?: unknown }).anchors;
+const PERIOD = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+
+/**
+ * The UTC days whose roots hold this receipt's signatures (ADR-035 §6.2: "A receipt's page links
+ * its period to `/anchors#<period>`"), oldest first, each once. Only when the anchoring lines are
+ * shown at all: an entry that does not fit gives no line and no link.
+ */
+export function anchorPeriods(anchors: unknown): readonly string[] {
+  if (anchorLines(anchors).kind !== "lines") return [];
+  const periods = (anchors as Record<string, unknown>[]).map((a) => a["period"]);
+  if (!periods.every((p): p is string => typeof p === "string" && PERIOD.test(p))) return [];
+  return [...new Set(periods)].sort();
+}
