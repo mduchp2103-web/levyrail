@@ -1749,6 +1749,14 @@ html.no-splash #splash {
   color: inherit;
   box-shadow: var(--lr-shadow-lg);
 }
+/* On a short window (400% zoom, a phone on its side) the 12vh gap and the 6rem reserve left room
+   for about two results (walk 17); there the search takes the window less a small margin. */
+@media (max-height: 480px) {
+  .lr-palette {
+    max-height: calc(100dvh - 2rem);
+    margin: 1rem auto auto;
+  }
+}
 .lr-palette::backdrop {
   background: rgb(0 0 0 / 0.35);
 }
@@ -2013,5 +2021,6 @@ code.lr-secret {
   }
   .lr-settings-nav a.go[aria-current="page"] {
     text-decoration: underline;
+    text-underline-offset: 4px;
   }
 }
