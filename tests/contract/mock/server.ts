@@ -67,6 +67,8 @@ export interface MockOptions {
   readonly budget?: { readonly currency: string; readonly limitMicros: bigint };
   /** Actions the org may create per UTC day (spec §6.5). Default 100. */
   readonly dailyActions?: number;
+  /** Verifications the org may create per UTC day (spec §6.5, ADR-032 §3.8). Default 20. */
+  readonly dailyVerifications?: number;
   readonly now?: () => Date;
 }
 /** A Stripe refund the mock holds: the minor unit as text, Unix seconds, as Stripe writes them. */
@@ -102,10 +104,43 @@ export const mockKey = (kind: Kind, n: number): string =>
   `lr_test_${kind}${String(n).padStart(3, "0")}_${"k".repeat(42)}A`;
 const KEY = /^lr_test_(agent|human)[0-9]{3}_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 /** The scopes of each kind of key, as apps/api gives them (spec §1.3). */
-const SCOPES: Record<Kind, readonly string[]> = {
+export const MOCK_SCOPES: Record<Kind, readonly string[]> = {
   agent: ["actions:write", "actions:read", "receipts:read"],
   human: ["actions:read", "receipts:read", "approvals:decide"],
 };
+/**
+ * The verifiable types the mock knows (ADR-032 §3.2): their provider and their object rule. Any
+ * other type, `http.request` and the reverse types among them, is `type_not_verifiable`.
+ */
+const VERIFIABLE: Readonly<Record<string, { provider: string; object: "caller" | "key" }>> = {
+  "notion.create_page": { provider: "notion", object: "caller" },
+  "slack.post_message": { provider: "slack", object: "caller" },
+  "shopify.update_product": { provider: "shopify", object: "key" },
+  // decision A (maintainer 8004992070; C1's declarations, #1949): a product and an article are
+  // found by key, a refund by the id the caller reports
+  "shopify.publish_product": { provider: "shopify", object: "key" },
+  "shopify.publish_article": { provider: "shopify", object: "key" },
+  "shopify.refund_order": { provider: "shopify", object: "caller" },
+};
+/**
+ * The key a type found by key is read by (spec §4.20): the payload's `handle`, and for an article
+ * `<blog_id>/<handle>`, since a handle is unique only within its blog. Null when it is missing.
+ */
+function objectKeyOf(type: string, expected: Readonly<Record<string, unknown>>): string | null {
+  const handle = expected["handle"];
+  if (typeof handle !== "string" || handle === "") return null;
+  if (type !== "shopify.publish_article") return handle;
+  const blog = expected["blog_id"];
+  return typeof blog === "string" && blog !== "" ? `${blog}/${handle}` : null;
+}
+/** The org's one connector account per provider; any other id is `404` (rule 2). */
+const MOCK_ACCOUNTS: Readonly<Record<string, string>> = {
+  notion: "01900000-0000-7000-8000-0000000000b1",
+  slack: "01900000-0000-7000-8000-0000000000b2",
+  shopify: "01900000-0000-7000-8000-0000000000b3",
+};
+/** A JWS-shaped value: the mock signs nothing (ADR-032 §3.6 is the signer's). */
+const MOCK_JWS = "eyJhbGciOiJFZERTQSJ9.eyJtb2NrIjp0cnVlfQ.bW9jaw";
 const ORG = "01900000-0000-7000-8000-00000000000a";
 const PUBLIC_ID = /^[A-Za-z0-9_-]{21}[AQgw]$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -237,6 +272,7 @@ export class MockLevyrail {
   private readonly decision: Decision;
   private readonly budget: { readonly currency: string; readonly limitMicros: bigint };
   private readonly dailyActions: number;
+  private readonly dailyVerifications: number;
   private readonly now: () => Date;
   private spent = 0n;
   private blocked = false;
@@ -245,6 +281,7 @@ export class MockLevyrail {
     this.decision = options.decision ?? "REQUIRE_APPROVAL";
     this.budget = options.budget ?? { currency: "USD", limitMicros: 10_000_000n };
     this.dailyActions = options.dailyActions ?? 100;
+    this.dailyVerifications = options.dailyVerifications ?? 20;
     this.now = options.now ?? (() => new Date());
   }
 
@@ -471,6 +508,20 @@ export class MockLevyrail {
         ["approvals:decide"],
         () => this.resolve(it(), key, body),
       ],
+      // ADR-032 §3.2 as amended: no scope of its own; an agent key with actions:write, a person's
+      // key with approvals:decide (every person of the mock is an approver or above)
+      "POST /v1/verifications": [
+        ["actions:write", "approvals:decide"],
+        () => {
+          const k = idem();
+          if (kind === "human" && k.length > 213)
+            throw invalid([
+              { path: ["Idempotency-Key"], message: "1 to 213 characters for a person" },
+            ]);
+          return this.verifyCreate(key, kind, k, body);
+        },
+      ],
+      "GET /v1/verifications/{id}": [["actions:read"], () => ok(this.verifyGet(url, key, kind))],
       "GET /v1/budget": [["actions:read"], () => ok(this.getBudget(url))],
       "GET /v1/usage": [["actions:read"], () => ok(this.usage())],
       "GET /v1/kill-switch": [
@@ -478,11 +529,14 @@ export class MockLevyrail {
         () => ok(api.KillSwitchStatus.parse({ org: OFF_SINCE, api_keys: [], global: OFF })),
       ],
     };
-    const template = url.pathname.replace(/^(\/v1\/(?:actions|approvals))\/[^/]+/, "$1/{id}");
+    const template = url.pathname.replace(
+      /^(\/v1\/(?:actions|approvals|verifications))\/[^/]+/,
+      "$1/{id}",
+    );
     const r = routes[`${method} ${template}`];
     if (r === undefined) throw new Refusal("not_found");
     // the scope first, then the kind (§1.2): with these keys, a scope is always what is missing
-    if (!r[0].some((s) => SCOPES[kind].includes(s))) throw new Refusal("forbidden_scope");
+    if (!r[0].some((s) => MOCK_SCOPES[kind].includes(s))) throw new Refusal("forbidden_scope");
     return r[1]();
   }
 
@@ -1044,12 +1098,174 @@ export class MockLevyrail {
     });
   }
 
+  /**
+   * Verify only (ADR-032, spec §4.20). The mock's source is a rule on the object id, so a client
+   * can ask for each verdict: `missing-…` is not found, `pending-…` is scheduled, `old-…` was made
+   * before `since`, `same-second-…` in its second, `wrong-title-…` has another title, `slow-…`
+   * answers `202` and is decided at the next read; anything else is there as expected. A
+   * `found-by-key` type (`shopify.update_product`, by `expected.handle`) takes no `object`.
+   */
+  private readonly verifications = new Map<
+    string,
+    /** `handle`: the object as the caller named it, kept for a late read and for duplicates. */
+    { record: api.VerificationV1; ownerKey: string; due: boolean; handle: string }
+  >();
+  private readonly verificationKeys = new Map<string, { fingerprint: string; id: string }>();
+
+  private verifyCreate(key: string, kind: Kind, idemKey: string, body: unknown): [number, unknown] {
+    const fingerprint = requestFingerprint("POST", "/v1/verifications", body);
+    const scoped = `${kind === "human" ? `user:${idOf(key)}` : key}|${idemKey}`;
+    const replay = this.verificationKeys.get(scoped);
+    if (replay !== undefined) {
+      if (replay.fingerprint !== fingerprint) throw new Refusal("idempotency_key_mismatch");
+      // a replay answers the current state, not the first body (spec §1.6, §4.20)
+      return [200, this.verificationRead(replay.id)];
+    }
+    const req = parse(api.CreateVerificationRequest, body);
+    const rule = VERIFIABLE[req.type];
+    if (rule === undefined) throw new Refusal("type_not_verifiable");
+    if (req.account !== undefined && req.account !== MOCK_ACCOUNTS[rule.provider])
+      throw new Refusal("not_found", HIDDEN);
+    const expectedAccount = req.expected["account"];
+    if (expectedAccount !== undefined && expectedAccount !== req.account)
+      throw new Refusal("account_mismatch");
+    let objectId: string;
+    if (rule.object === "caller") {
+      if (req.object === undefined) throw new Refusal("object_required");
+      // a Shopify refund id is REST digits; a GraphQL gid is refused, not rewritten (#1949)
+      if (req.type === "shopify.refund_order" && !/^[1-9][0-9]{0,19}$/.test(req.object.id))
+        throw new Refusal("invalid_payload", { detail: "object_id_malformed" });
+      objectId = req.object.id;
+    } else {
+      if (req.object !== undefined) throw new Refusal("object_not_accepted");
+      const objectKey = objectKeyOf(req.type, req.expected);
+      if (objectKey === null) throw new Refusal("invalid_payload", { detail: "missing_field" });
+      objectId = `handle:${objectKey}`;
+    }
+    const now = this.now().getTime();
+    const since = Date.parse(req.since);
+    if (since < now - 7 * DAY || since > now + 60_000) throw new Refusal("invalid_since");
+    const today = this.iso().slice(0, 10);
+    const used = [...this.verifications.values()].filter(
+      (v) => v.record.created_at.slice(0, 10) === today,
+    ).length;
+    if (used >= this.dailyVerifications) {
+      const left = Math.ceil((Date.parse(`${today}T00:00:00Z`) + DAY - now) / 1000);
+      throw new Refusal("quota_exceeded", {}, { "Retry-After": String(left) });
+    }
+    const id = randomUUID();
+    const record: api.VerificationV1 = {
+      verification_id: id,
+      state: "reading",
+      type: req.type,
+      provider: rule.provider,
+      account: req.account ?? MOCK_ACCOUNTS[rule.provider] ?? null,
+      object_id: rule.object === "caller" ? objectId : null,
+      since: req.since,
+      since_by: "caller",
+      tier: req.tier,
+      verdict: null,
+      code: null,
+      failed: null,
+      counts: {},
+      matched_by: null,
+      duplicate_of: null,
+      rechecks_of: null,
+      external: req.external ?? null,
+      cost: { state: "known", amount_micros: "0" },
+      signature: null,
+      created_at: this.iso(),
+      decided_at: null,
+    };
+    const late = objectId.startsWith("slow-") || req.wait === "async";
+    this.verifications.set(id, { record, ownerKey: key, due: late, handle: objectId });
+    this.verificationKeys.set(scoped, { fingerprint, id });
+    if (!late) this.decideVerification(id, objectId, rule.object);
+    return [late ? 202 : 201, this.verificationRead(id, false)];
+  }
+
+  /** The judge of the mock's source, through the closed table of the contract (§3.3). */
+  private decideVerification(id: string, objectId: string, rule: "caller" | "key"): void {
+    const v = this.verifications.get(id);
+    if (v === undefined) return;
+    // an article's key is `<blog_id>/<handle>`: the verdict prefix is the handle's
+    const bare = objectId.replace(/^handle:/, "").replace(/^[^/]*\//, "");
+    const read: api.VerificationReadOutcome = bare.startsWith("missing-")
+      ? { result: "unknown", code: "page_not_found" }
+      : bare.startsWith("pending-")
+        ? { result: "unknown", code: "not_published" }
+        : bare.startsWith("old-")
+          ? { result: "fail", code: "object_older_than_token" }
+          : bare.startsWith("same-second-")
+            ? { result: "unknown", code: "same_second_as_token" }
+            : bare.startsWith("wrong-title-")
+              ? { result: "fail", code: "title" }
+              : { result: "pass" };
+    const { verdict, code } = api.finalVerdictOf([read], v.record.tier);
+    const failed = verdict === "MISMATCH" || code === "object_older_than_token" ? code : null;
+    const earlier =
+      verdict === "VERIFIED"
+        ? [...this.verifications.values()].find(
+            (o) =>
+              o.record.verification_id !== id &&
+              o.record.verdict === "VERIFIED" &&
+              o.handle === v.handle &&
+              o.record.type === v.record.type &&
+              o.ownerKey === v.ownerKey,
+          )
+        : undefined;
+    v.record = api.VerificationV1.parse({
+      ...v.record,
+      state: "done",
+      verdict,
+      code,
+      failed,
+      counts: verdict === "VERIFIED" ? { checks: 1 } : {},
+      ...(code === "same_second_as_token" ? { hint: "send an earlier since" } : {}),
+      matched_by: rule === "caller" ? "reported" : "search",
+      duplicate_of: earlier?.record.verification_id ?? null,
+      signature: "pending",
+      decided_at: this.iso(),
+    });
+    v.due = false;
+  }
+
+  /** The record as read: a due read ends now; a done record is signed from its second read on. */
+  private verificationRead(id: string, advance = true): api.VerificationV1 {
+    const v = this.verifications.get(id);
+    if (v === undefined) throw new Refusal("not_found", HIDDEN);
+    if (advance && v.due) {
+      this.decideVerification(id, v.handle, v.record.object_id === null ? "key" : "caller");
+    } else if (advance && v.record.signature === "pending")
+      v.record = { ...v.record, signature: { kid: "lr-mock-1", jws: MOCK_JWS } };
+    return v.record;
+  }
+
+  private verifyGet(url: URL, key: string, kind: Kind): api.VerificationV1 {
+    const id = url.pathname.split("/")[3] ?? "";
+    const v = UUID.test(id) ? this.verifications.get(id) : undefined;
+    // an agent key sees its own agent's; a person the org's; anything else is the generic 404
+    if (v === undefined || (kind === "agent" && v.ownerKey !== key))
+      throw new Refusal("not_found", HIDDEN);
+    return this.verificationRead(id);
+  }
+
   private usage(): api.UsageResponse {
     const day = this.iso().slice(0, 10);
     const used = this.createdOn(day);
     const limit = this.dailyActions;
     const resets_at = new Date(Date.parse(`${day}T00:00:00Z`) + DAY).toISOString();
     const actions = { limit, used, remaining: Math.max(0, limit - used), resets_at };
-    return api.UsageResponse.parse({ plan: "free", day, actions });
+    const vUsed = [...this.verifications.values()].filter(
+      (v) => v.record.created_at.slice(0, 10) === day,
+    ).length;
+    const vLimit = this.dailyVerifications;
+    const verifications = {
+      limit: vLimit,
+      used: vUsed,
+      remaining: Math.max(0, vLimit - vUsed),
+      resets_at,
+    };
+    return api.UsageResponse.parse({ plan: "free", day, actions, verifications });
   }
 }

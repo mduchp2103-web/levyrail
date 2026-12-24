@@ -54,6 +54,66 @@ a.go {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+  min-inline-size: var(--lr-tap-target); /* a short word ("Start") is a full target too (walk 5) */
+}
+/* In a card's head ("See all"), the 44px are taken back by the margin: the head keeps the height
+   of its title line, so the target grows and the card does not. */
+.lr-card-actions > a.go {
+  margin-block: -10px;
+}
+/* A wallet address in one line at every width (the ten-column table squeezes it on a desktop
+   too): the first 6 and last 4 characters, drawn here and silent for a reader (empty alternative
+   text); the whole value stays in the text, the title and a copy. */
+.wallet-address {
+  white-space: nowrap;
+}
+/* The /wallets amounts line up by their digits: end-aligned, whole and in figures of one width,
+   as on every lr-table (third first-user walk). */
+.wallets-table [data-align="end"] {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.wallet-address::before {
+  content: attr(data-short); /* the fallback for a browser without alternative text: keep it */
+  content: attr(data-short) / "";
+}
+.wallet-address-full {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The address is its own button: a tap shows the whole value, so a look-alike can be told apart. */
+.wallet-address-toggle {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .wallet-address-toggle:hover:not(:disabled) {
+    background: none;
+    color: inherit;
+    text-decoration: underline;
+  }
+}
+.wallet-address-toggle[aria-expanded="true"] .wallet-address::before {
+  content: none;
+}
+.wallet-address-toggle[aria-expanded="true"] .wallet-address-full {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: nowrap; /* in one line: the column widens and the table scrolls in its card */
 }
 summary {
   min-height: 44px;
@@ -165,6 +225,27 @@ header .account {
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
+}
+/* On a wider screen the open picker is a popover under the Clients button, over the page: laid in
+   the top bar's row it grew the bar to two rows and squeezed Sign out (second first-user walk). */
+@media (min-width: 641px) {
+  header .client-picker {
+    position: relative;
+  }
+  header .client-sheet {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    z-index: var(--lr-z-popover);
+    width: max-content;
+    max-width: min(480px, calc(100vw - 32px));
+    margin-top: var(--lr-space-2);
+    padding: var(--lr-space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--lr-radius-lg);
+    background: var(--card);
+    box-shadow: var(--lr-shadow-lg);
+  }
 }
 @media (max-width: 640px) {
   header .client-picker > :first-child {
@@ -383,6 +464,35 @@ input[type="radio"] {
     width: 24px;
     height: 24px;
   }
+  /* Spec v1: every target on a phone is 44px tall (the design owner's 375px walk). A check box or
+     radio is a row of its label, the box staying 24px; the row is the target. */
+  .tap-row {
+    display: flex;
+    align-items: center;
+    gap: var(--lr-space-2);
+    min-height: 44px;
+    margin: 0;
+  }
+  .tap-row > input {
+    flex: none;
+    margin: 0;
+  }
+  /* A name that stands on its own in a bordered row (a template's name): 44px tall, the padding
+     taken back by the margin, so the line and the row around it keep their height. */
+  .tap-link {
+    display: inline-flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-height: 44px;
+    padding-block: 10px;
+    margin-block: -10px;
+  }
+  /* A template's name resets its button (policy-templates.css, two classes): three to win. */
+  .template-choice > .template-choice-button.tap-link {
+    min-height: 44px;
+    padding-block: 10px;
+    margin-block: -10px;
+  }
 }
 label {
   display: inline-block;
@@ -443,6 +553,33 @@ thead th {
 }
 tbody tr:last-child > * {
   border-bottom: 0;
+}
+/* A table wider than its card says so: an edge shadow shows on the side that has more to scroll
+   to. The card-coloured covers move with the content (local) and hide each shadow (fixed to the
+   edge, scroll) once that end is reached. Cells have no background of their own, so the shadows
+   show through them (the /wallets table at 1440, second first-user walk). */
+table.lr-scroll-cue {
+  background:
+    linear-gradient(to right, var(--lr-color-surface) 30%, transparent) left center / 40px 100%
+      no-repeat local,
+    linear-gradient(to left, var(--lr-color-surface) 30%, transparent) right center / 40px 100%
+      no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(17 17 17 / 0.16), transparent) left center / 14px
+      100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(17 17 17 / 0.16), transparent) right center /
+      14px 100% no-repeat scroll,
+    var(--lr-color-surface);
+}
+/* Overview, "Waiting for you": the actions whose outcome is unknown, in the warning tone. */
+.lr-stat-review {
+  color: var(--lr-color-warning);
+  font-weight: 600;
+}
+/* With Activity on, the line leads to its Needs review view: a 44px target whose height the margin
+   takes back, so the card keeps the height of its hint line (as a card head's "See all"). */
+.lr-stat-review > a.go {
+  margin-block: -12px;
+  color: inherit;
 }
 dl {
   display: grid;
@@ -1088,6 +1225,25 @@ html.no-splash #splash {
 .activity-more {
   margin-top: var(--lr-space-4);
 }
+/* Five tabs are wider than a phone's column (C12 S1 on #2030). The tabs are a grid item, whose
+   `min-width: auto` let the tab row widen the page: at 0 the row scrolls inside itself. Edge
+   shadows, as on the wallets table, say more tabs are off to the side; their covers are the page
+   colour behind the tabs, so the row still looks transparent. */
+.activity > .lr-tabs {
+  min-width: 0;
+}
+.activity .lr-tabs-list {
+  background:
+    linear-gradient(to right, var(--lr-color-bg) 30%, transparent) left center / 40px 100% no-repeat
+      local,
+    linear-gradient(to left, var(--lr-color-bg) 30%, transparent) right center / 40px 100% no-repeat
+      local,
+    radial-gradient(farthest-side at 0 50%, rgb(17 17 17 / 0.16), transparent) left center / 14px
+      100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(17 17 17 / 0.16), transparent) right center /
+      14px 100% no-repeat scroll,
+    var(--lr-color-bg);
+}
 .overview {
   display: grid;
   gap: var(--lr-space-6);
@@ -1226,10 +1382,25 @@ html.no-splash #splash {
     padding-top: var(--lr-topbar-height);
     overflow-y: auto;
     overscroll-behavior: contain;
+    /* The kill switch row is pinned to the drawer's foot (.lr-nav-pinned): a link scrolled or
+       tabbed into view stops above it, never under it (walk 5, finding 8). Its height: a tap
+       target, its padding and its top border. */
+    scroll-padding-block-end: calc(
+      var(--lr-tap-target) + var(--lr-space-3) + var(--lr-space-1) + 1px
+    );
     background: var(--lr-color-surface);
     border-right: 1px solid var(--lr-color-border);
     box-shadow: var(--lr-shadow-lg);
     animation: drawer-in 0.18s ease-out;
+  }
+  /* One scroll: the panel above. The sidebar grows to its content and the sections have no
+     scroll of their own, so the last links are reached like the rest (third first-user walk). */
+  .lr-app-side:has(nav[data-open]) .lr-sidebar {
+    height: auto;
+  }
+  .lr-app-side:has(nav[data-open]) .lr-sidebar-nav {
+    flex: none;
+    overflow-y: visible;
   }
   .menu-scrim {
     position: fixed;
@@ -1308,4 +1479,482 @@ html.no-splash #splash {
   .lr-app-side:has(nav[data-open]) {
     padding-top: calc(var(--lr-topbar-height) + var(--lr-above-app, 0px));
   }
+}
+
+/* IA v2 Settings hub (SettingsHub.tsx): the sections beside the page on a desktop, above it on a
+   phone; the hub stays drawn while a section loads. */
+.lr-settings {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  gap: var(--lr-space-8);
+  align-items: start;
+}
+.lr-settings-nav {
+  position: sticky;
+  top: calc(56px + var(--lr-space-4));
+  display: grid;
+  gap: var(--lr-space-5);
+}
+.lr-settings-group-title {
+  margin: 0 0 var(--lr-space-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--lr-color-text-muted);
+}
+.lr-settings-nav ul {
+  display: grid;
+  gap: var(--lr-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lr-settings-nav a.go {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  padding: 0 var(--lr-space-3);
+  border-radius: var(--lr-radius-md);
+  color: inherit;
+  text-decoration: none;
+}
+.lr-settings-nav a.go[aria-current="page"] {
+  background: var(--lr-color-surface-sunken);
+  font-weight: 600;
+}
+.lr-settings-nav a.go:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--lr-ring);
+}
+.lr-settings-fields {
+  display: grid;
+  grid-template-columns: 10rem minmax(0, 1fr);
+  gap: var(--lr-space-3) var(--lr-space-4);
+  margin: 0;
+}
+.lr-settings-fields dt {
+  color: var(--lr-color-text-muted);
+}
+.lr-settings-fields dd {
+  margin: 0;
+}
+.lr-settings-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2);
+}
+.lr-settings-id code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 959px) {
+  .lr-settings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--lr-space-4);
+  }
+  .lr-settings-nav {
+    position: static;
+    display: flex;
+    gap: var(--lr-space-4);
+    overflow-x: auto;
+    /* A fade at the right edge: an item cut there reads as "more to scroll". */
+    mask-image: linear-gradient(to right, #000 85%, transparent);
+  }
+  .lr-settings-nav ul {
+    display: flex;
+  }
+  .lr-settings-nav a.go {
+    min-height: 44px;
+    white-space: nowrap;
+  }
+  .lr-settings-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--lr-space-1);
+  }
+  .lr-settings-fields dd {
+    margin-bottom: var(--lr-space-3);
+  }
+}
+/* A phone: the sections wrap to a second line, so none is cut or hidden behind a fade; each keeps
+   the 44px of the rule above. The kill switch's text boxes are as wide as the button under them. */
+@media (max-width: 640px) {
+  .lr-settings-nav {
+    flex-wrap: wrap;
+    row-gap: var(--lr-space-2);
+    overflow-x: visible;
+    mask-image: none;
+  }
+  .lr-settings-nav ul {
+    flex-wrap: wrap;
+  }
+  .lr-switch-form > label {
+    display: block;
+  }
+  .lr-switch-form > label > input:not([type="checkbox"]) {
+    width: 100%;
+    box-sizing: border-box;
+    margin-inline: 0;
+  }
+  .lr-switch-form > button {
+    margin-inline-end: 0;
+  }
+}
+@media (hover: hover) {
+  .lr-settings-nav a.go:hover {
+    background: var(--lr-color-surface-sunken);
+  }
+}
+
+/* IA v2: the phone's bottom bar (BottomBar.tsx), up to 768px; the page keeps room above it. */
+.lr-bottombar {
+  display: none;
+}
+@media (max-width: 768px) {
+  .lr-bottombar {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 20;
+    display: block;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--lr-color-border);
+    background: var(--lr-color-surface);
+  }
+  .lr-bottombar ul {
+    display: flex;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .lr-bottombar li {
+    flex: 1;
+  }
+  .lr-bottombar a.go,
+  .lr-bottombar button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    width: 100%;
+    min-height: 56px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--lr-color-text-muted);
+    font: inherit;
+    font-size: 0.75rem;
+    text-decoration: none;
+  }
+  .lr-bottombar a.go[aria-current="page"],
+  .lr-bottombar button[aria-expanded="true"] {
+    color: var(--lr-color-accent);
+    font-weight: 600;
+  }
+  .lr-bottombar a.go:focus-visible,
+  .lr-bottombar button:focus-visible {
+    outline: 2px solid transparent;
+    box-shadow: var(--lr-ring);
+  }
+  .lr-app-page {
+    padding-bottom: calc(56px + env(safe-area-inset-bottom) + var(--lr-space-4));
+  }
+}
+
+/* IA v2: while the org's kill switch is on, a red banner above every page (PauseAll.tsx). It
+   appears once the state is read, so on the first load of a paused org it moves the page down
+   once; after that it stays from page to page. */
+.lr-paused-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-3);
+  margin: 0 0 var(--lr-space-4);
+  padding: var(--lr-space-3) var(--lr-space-4);
+  border: 1px solid var(--lr-color-danger-border);
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-danger-soft);
+  color: var(--lr-color-danger);
+}
+.lr-paused-banner p {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+/* The confirm sheet's reason: the label above a full-width field. */
+.lr-pause-form label {
+  display: grid;
+  gap: var(--lr-space-2);
+}
+.lr-pause-form input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* While the first kill switch read is on its way (at most PAUSE_HOLD_MS), the page is laid out
+   but not shown: a paused org's banner then arrives above it without moving anything seen. */
+.lr-app-page[data-holding] {
+  visibility: hidden;
+}
+
+/* IA v2: Ctrl+K, the page search (CommandPalette.tsx). */
+.lr-palette {
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: min(28rem, calc(100vh - 6rem));
+  margin: 12vh auto auto;
+  padding: 0;
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  background: var(--lr-color-surface);
+  color: inherit;
+  box-shadow: var(--lr-shadow-lg);
+}
+.lr-palette::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+.lr-palette-box {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+.lr-palette-field {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  margin: 0;
+  padding: var(--lr-space-3) var(--lr-space-4);
+  border-bottom: 1px solid var(--lr-color-border);
+}
+.lr-palette-field input {
+  flex: 1;
+  min-width: 0;
+}
+/* The panel frames the field, so it has no box of its own (stronger than the form rules); its
+   focus is the accent line under the whole field. */
+.lr-palette .lr-palette-field > .lr-palette-input {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  outline: none;
+  font-size: 1rem;
+}
+.lr-palette-field:focus-within {
+  box-shadow: inset 0 -2px 0 var(--lr-color-accent);
+}
+.lr-palette-list {
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--lr-space-2);
+  list-style: none;
+}
+.lr-palette-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-3);
+  min-height: 44px;
+  padding: 0 var(--lr-space-3);
+  border-radius: var(--lr-radius-md);
+  cursor: pointer;
+}
+.lr-palette-list li[aria-selected="true"] {
+  background: var(--lr-color-surface-sunken);
+  box-shadow: inset 2px 0 0 var(--lr-color-accent);
+}
+.lr-palette-icon {
+  display: inline-flex;
+  color: var(--lr-color-text-muted);
+}
+.lr-palette-group {
+  margin-left: auto;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+.lr-palette-empty {
+  margin: 0;
+  padding: var(--lr-space-4);
+  color: var(--lr-color-text-muted);
+}
+
+/* IA v2 Recommendations (OverviewSetup.tsx): each step's Dismiss, and the way back. */
+.overview-setup .overview-setup-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  /* Apart from the "Start" link beside it, so the two focus rings never touch (C12 on #1903). */
+  margin-inline-start: var(--lr-space-2);
+  padding: 0;
+  border: 0;
+  border-radius: var(--lr-radius-md);
+  background: none;
+  color: var(--lr-color-text-muted);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .overview-setup .overview-setup-dismiss:hover:not(:disabled) {
+    background: var(--lr-color-surface-sunken);
+    color: var(--lr-color-text);
+  }
+}
+.overview-setup .overview-setup-show {
+  min-height: 44px;
+  margin-top: var(--lr-space-2);
+  padding: 0;
+  /* In line with the card's steps (checklist.css pads the card by --lr-space-5). */
+  margin-inline-start: var(--lr-space-5);
+  border: 0;
+  background: none;
+  color: var(--lr-color-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .overview-setup .overview-setup-show:hover:not(:disabled) {
+    background: none;
+    color: var(--lr-color-accent);
+    text-decoration-thickness: 2px;
+  }
+}
+.overview-setup-hidden {
+  margin: 0;
+  color: var(--lr-color-text-muted);
+}
+.overview-setup .overview-setup-hidden .overview-setup-show {
+  margin: 0;
+}
+
+/* IA v2 lists (point 6): the whole row opens the action. The row's one link is stretched over
+   the row, so a keyboard meets one link per row, and the row shows the link's focus. */
+tr:has(a[data-row-link]) {
+  position: relative;
+  cursor: pointer;
+}
+a[data-row-link]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  /* Above a phone card's cells, which are positioned for their labels and paint later. */
+  z-index: 1;
+}
+/* A time keeps its exact time on hover (ui/Time's title): it sits above the overlay. */
+tr:has(a[data-row-link]) time {
+  position: relative;
+  z-index: 2;
+}
+a[data-row-link]:focus-visible {
+  outline: none;
+}
+tr:has(a[data-row-link]:focus-visible) {
+  outline: 2px solid var(--lr-color-focus);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  tr:has(a[data-row-link]):hover {
+    background: var(--lr-color-surface-sunken);
+  }
+}
+/* The cell holding the link must not be the overlay's box: on a phone, table.cards td is
+   position: relative (for its label), which would cut the overlay to the first line. That cell
+   has no label (table.cards td:first-child::before is none). */
+tr:has(a[data-row-link]) > td:has(> a[data-row-link]) {
+  position: static;
+}
+
+/* IA v2 empty states (FirstRunCases.tsx): three use-case cards, then one primary button and the
+   docs. One column on a phone, three from 768px. */
+.first-run-cases {
+  margin-top: var(--lr-space-5);
+}
+.first-run-cards {
+  display: grid;
+  gap: var(--lr-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (min-width: 768px) {
+  .first-run-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.first-run-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lr-space-2);
+  padding: var(--lr-space-5);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  background: var(--lr-color-surface);
+}
+.first-run-card p {
+  flex: 1;
+  margin: 0;
+  color: var(--lr-color-text-muted);
+}
+.first-run-card-title {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  margin: 0;
+  font-size: 1rem;
+}
+.first-run-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-4);
+  margin: var(--lr-space-5) 0 0;
+}
+.first-run-actions a.go {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+}
+/* On the narrowest phones the docs link goes under the button rather than squeeze it. */
+@media (max-width: 399px) {
+  .first-run-actions a.go {
+    flex-basis: 100%;
+  }
+}
+
+/* A list the role (or the sign-in) may not read: a fact, not a failure. Quiet and centred, like
+   an empty list (ui/EmptyState), with no red and no retry. */
+.lr-no-access {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--lr-space-3);
+  padding: var(--lr-space-8) var(--lr-space-5);
+  text-align: center;
+  color: var(--lr-color-text-muted);
+}
+.lr-no-access > p {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--lr-color-text);
+}
+
+/* A secret shown once: alone in its block, so a triple-click selects the key and nothing else. */
+.lr-secret-box {
+  margin: var(--lr-space-3) 0;
+}
+code.lr-secret {
+  display: block;
+  user-select: all;
+  -webkit-user-select: all;
+  overflow-wrap: anywhere;
+  padding: var(--lr-space-2) var(--lr-space-3);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-sm);
+  background: var(--lr-color-surface-sunken);
+}
+.lr-secret-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2);
+  margin-top: var(--lr-space-2);
 }

@@ -55,7 +55,7 @@ describe.each(["a", "b"])("the rail's icons (workspace %s, C12 #1704)", (org) =>
     const nav = within(screen.getByRole("navigation"));
     const mark = (name: string) =>
       nav.getByRole("link", { name }).querySelector(".lr-nav-icon svg")?.innerHTML;
-    const marks = ["Policy", "Budget", "Wallets", "Notifications", "API keys"].map(mark);
+    const marks = ["Policies", "Budgets", "Wallets", "Approval channels", "API keys"].map(mark);
     expect(new Set(marks).size).toBe(marks.length);
   });
 });

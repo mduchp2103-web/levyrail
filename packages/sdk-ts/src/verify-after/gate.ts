@@ -27,7 +27,11 @@ export interface CallState {
   readonly reason: string | null;
 }
 
-/** What the gate found. `passed` is the whole answer; the rest is for the model and the developer. */
+/**
+ * What the gate found. `passed` is the whole answer; the rest is for the model and the developer.
+ * With `gate: "off"` nothing was evaluated: `passed` is true, `verified` is 0 and `calls` is empty,
+ * so show it as "not checked", never as a verified run (rule 10).
+ */
 export interface GateResult {
   readonly passed: boolean;
   readonly mode: GateMode;

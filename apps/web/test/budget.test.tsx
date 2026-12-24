@@ -147,6 +147,6 @@ describe("the route", () => {
     await waitFor(() => {
       expect(screen.getByTestId("budget").textContent).toContain("48.515433 USD");
     });
-    expect(screen.getByRole("link", { name: "Budget" }).getAttribute("href")).toBe("/budgets");
+    expect(screen.getByRole("link", { name: "Budgets" }).getAttribute("href")).toBe("/budgets");
   });
 });

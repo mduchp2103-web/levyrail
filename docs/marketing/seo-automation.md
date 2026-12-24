@@ -1,6 +1,6 @@
 # SEO automation: weekly checks and report
 
-Status: scope, not built. Owner of the content and the report: C6. Owner of the schedule, the Search
+Status: §1.1 (the live checks) is built as a weekly Render cron job (`levyrail-seo-check`); §1.2 and §1.3 are scope, not built. Owner of the content and the report: C6. Owner of the schedule, the Search
 Console read and the storage before the PR: C2 (ops #4 7820426229). Nothing here merges, deploys or
 posts by itself.
 

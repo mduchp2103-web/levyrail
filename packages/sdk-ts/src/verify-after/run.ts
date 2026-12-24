@@ -11,6 +11,8 @@
 import { LevyrailError, LevyrailNetworkError } from "../errors.js";
 import { canonicalize } from "../receipt/canonicalize.js";
 import {
+  ON_NO_VERDICT,
+  GATES,
   LevyrailGateError,
   OPEN_REASONS,
   RETRY_REASONS,
@@ -69,6 +71,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 /** A real number of milliseconds in `[0, high]`: not NaN, not a string. */
 const ms = (v: unknown, high: number): v is number => typeof v === "number" && v >= 0 && v <= high;
+/** A whole number in `[0, high]`: not NaN, not Infinity, not a fraction. */
+const whole = (v: unknown, high: number): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= high;
 
 /**
  * The exact arguments as one string (the repeat guard compares exact arguments, §2.4). It never
@@ -82,8 +87,21 @@ export function argsKey(args: unknown): string {
     // fall to the next form
   }
   try {
-    // wrapped in an array, so `undefined` and a function are keyed too (as `null`)
-    return JSON.stringify([args]);
+    // wrapped in an array, so `undefined` and a function are keyed too (as `null`); the keys of
+    // each plain object sorted, as Python's `sort_keys`, so the order of the arguments never
+    // changes the key (a reordered repeat must still be refused, rule 5)
+    // a bigint is tagged, so `1n` and `2n` stay two calls (Python keeps them apart too)
+    return JSON.stringify([args], (_k, v: unknown) =>
+      typeof v === "bigint"
+        ? { "<bigint>": v.toString() }
+        : isRecord(v) && Object.getPrototypeOf(v) === Object.prototype
+          ? Object.fromEntries(
+              Object.keys(v)
+                .sort()
+                .map((k) => [k, v[k]]),
+            )
+          : v,
+    );
   } catch {
     return "<unkeyable>";
   }
@@ -91,7 +109,8 @@ export function argsKey(args: unknown): string {
 
 /** Why there is no verdict (ADR-033 §2.3). Only the network and spent retries may fail open. */
 export function classifyError(e: unknown): Outcome {
-  if (e instanceof LevyrailNetworkError)
+  // as Python's ConnectionError and TimeoutError: a port's fetch that timed out never reached a verdict
+  if (e instanceof LevyrailNetworkError || (e instanceof Error && e.name === "TimeoutError"))
     return { state: "NOT_CHECKED", reason: "levyrail_unavailable" };
   if (e instanceof LevyrailError && Number.isInteger(e.status)) {
     const code = text.safeCode(e.code);
@@ -198,10 +217,24 @@ export class Run {
     this.margin = o.sinceMarginMs;
     this.wait = o.waitMs <= 0 ? "async" : "sync";
     this.now = o.now;
-    this.gateMode = o.gate ?? "required";
-    this.minVerified = o.minVerified ?? 1;
-    this.open = o.onNoVerdict === "open";
-    this.maxRounds = o.maxGateRounds ?? 2;
+    // each gate option checked here, as Python's run does: a typo or a NaN never weakens the gate
+    // (a `"Required"` read as `report`, a `minVerified` of NaN that passes with nothing verified)
+    const gate: unknown = o.gate ?? "required";
+    const onNoVerdict: unknown = o.onNoVerdict ?? "closed";
+    if (!(GATES as readonly unknown[]).includes(gate))
+      throw new RangeError(`gate must be one of ${GATES.join(", ")}`);
+    if (!(ON_NO_VERDICT as readonly unknown[]).includes(onNoVerdict))
+      throw new RangeError(`onNoVerdict must be one of ${ON_NO_VERDICT.join(", ")}`);
+    const minVerified = o.minVerified ?? 1;
+    const maxRounds = o.maxGateRounds ?? 2;
+    if (!whole(minVerified, 1_000))
+      throw new RangeError("minVerified must be a whole number from 0 to 1000");
+    if (!whole(maxRounds, 10))
+      throw new RangeError("maxGateRounds must be a whole number from 0 to 10");
+    this.gateMode = gate as GateMode;
+    this.minVerified = minVerified;
+    this.open = onNoVerdict === "open";
+    this.maxRounds = maxRounds;
   }
 
   /** Never a key, never content. */
@@ -381,7 +414,7 @@ export class Run {
         notChecked: [],
         mustContinue: false,
         exhausted: false,
-        round: 0,
+        round: 1,
       };
       return this.gateResult;
     }
@@ -401,7 +434,12 @@ export class Run {
       } catch {
         // still reading: the next round reads again
       }
-      if (answer !== null && (text.VERDICTS as readonly string[]).includes(answer.state))
+      // an answer counts only if it is about the verification that was asked for
+      if (
+        answer !== null &&
+        (text.VERDICTS as readonly string[]).includes(answer.state) &&
+        answer.verification_id === o.verification_id
+      )
         this.set(call, answer);
     }
   }
@@ -411,13 +449,23 @@ export class Run {
       const o = call.outcome;
       const body = callBodies.get(call);
       if (o === null || body === undefined || !retryable(o)) continue;
-      call.history.push(o);
+      const last = call.history.at(-1);
+      const failedTry = last?.state === "NOT_CHECKED";
+      // the last extra attempt was refused for good: it is not sent again
+      if (failedTry && !RETRY_REASONS.includes(last.reason ?? "")) continue;
+      if (!call.history.includes(o)) call.history.push(o);
       call.attempt = this.takeAttempt(call.callId);
-      if (o.code === "same_second_as_token") {
+      if (o.code === "same_second_as_token" && !failedTry) {
         call.since = text.earlierByOneSecond(call.since);
         body.since = call.since;
       }
-      await this.send(call, body);
+      const latest = await this.send(call, body);
+      if (latest.state === "NOT_CHECKED" && isVerdict(o.state)) {
+        // the extra attempt got no answer, so it supersedes nothing: the stored verdict stays the
+        // deciding one (rule 6), and the failed attempt stays in the history
+        call.history.push(latest);
+        this.set(call, o);
+      }
     }
   }
 
@@ -428,6 +476,7 @@ export class Run {
     const ids: string[] = [];
     const notChecked: string[] = [];
     let failing = false;
+    const counted = new Set<string>();
     for (const call of [...this.calls]) {
       const o = call.outcome ?? { state: "READING" };
       calls.push({
@@ -437,8 +486,15 @@ export class Run {
         verificationId: o.verification_id ?? null,
         reason: o.reason ?? null,
       });
-      if (o.state === "VERIFIED") ids.push(o.verification_id ?? "");
-      else if (o.state === "NOT_CHECKED" && this.open && OPEN_REASONS.includes(o.reason ?? ""))
+      if (o.state === "VERIFIED") {
+        // one piece of evidence counts once: the same write replayed (same call id, tool and
+        // arguments), or one verification shared by two entries, is not two writes
+        const sameWrite = JSON.stringify([call.callId, call.tool, callKeys.get(call) ?? ""]);
+        const vid = o.verification_id ?? "";
+        if (counted.has(sameWrite) || (vid !== "" && ids.includes(vid))) continue;
+        counted.add(sameWrite);
+        ids.push(vid);
+      } else if (o.state === "NOT_CHECKED" && this.open && OPEN_REASONS.includes(o.reason ?? ""))
         notChecked.push(call.tool);
       else {
         failing = true;
@@ -491,7 +547,22 @@ export class Run {
       throw new MapError();
     }
     if (!isRecord(expected)) throw new MapError();
-    const body: Record<string, unknown> = { type: m.type, expected: { ...expected } };
+    // a deep copy, as Python's: a later change to the caller's arguments never reaches the body
+    let copy: unknown;
+    try {
+      // what the map returned, checked whole before any copy: an `undefined` (which JSON would
+      // drop, so VERIFIED would cover less than the map declared, rule 6), a non-finite number, a
+      // class instance, a Map, a Date or a cycle is a map error, never a narrower check (C11 on
+      // #1964, B1). Checked before the clone, since `structuredClone` turns a class instance into a
+      // plain object of its own fields and drops its getters (C4 on #1964, B1).
+      canonicalize(expected);
+      copy = structuredClone(expected);
+      // and the copy the body will carry, checked again
+      canonicalize(copy);
+    } catch {
+      throw new MapError();
+    }
+    const body: Record<string, unknown> = { type: m.type, expected: copy };
     if (m.objectId !== undefined) {
       let oid: unknown;
       try {
@@ -519,6 +590,8 @@ export class Run {
     return { ...body, since: call.since, tier: "lite", wait: this.wait, external };
   }
 }
+
+const isVerdict = (s: string): boolean => (text.VERDICTS as readonly string[]).includes(s);
 
 function retryable(o: Outcome): boolean {
   if (o.state === "NOT_CHECKED") return RETRY_REASONS.includes(o.reason ?? "");

@@ -192,6 +192,22 @@ class Anomaly(_Routes):
         return cast("s.AnomalySettings", self._put("/v1/anomaly/settings", body))
 
 
+class Verifications(_Routes):
+    """The two verification routes as one port (the verify-after core takes it, ADR-033 §2.1).
+    ``Client.verify`` and ``Client.get_verification`` are the same calls by ADR-032 §5's names."""
+
+    def create(
+        self, body: s.CreateVerificationRequest, *, idempotency_key: str | None = None
+    ) -> s.VerificationV1:
+        return cast(
+            "s.VerificationV1",
+            self._post("/v1/verifications", body, None, True, idempotency_key),
+        )
+
+    def get(self, verification_id: str) -> s.VerificationV1:
+        return cast("s.VerificationV1", self._get("/v1/verifications/{id}", None, verification_id))
+
+
 class Client:
     """The public v1 API. The key decides the tenant (spec 1.4): nothing in a call does.
 
@@ -234,6 +250,23 @@ class Client:
         self.kill_switch = KillSwitch(sender)
         self.usage = Usage(sender)
         self.anomaly = Anomaly(sender)
+        self.verifications = Verifications(sender)
+
+    def verify(
+        self, body: s.CreateVerificationRequest, *, idempotency_key: str | None = None
+    ) -> s.VerificationV1:
+        """Verify only (spec 4.20, ADR-032 section 5; planned): the agent acted with its own tools,
+        Levyrail reads the source and answers a verdict. Only ``VERIFIED`` means it happened as
+        claimed; never repeat the write after another answer. ``201`` with the verdict, or ``202``
+        (``state: "reading"``): read it again with ``get_verification``. The SDK makes the key."""
+        # ADR-032 section 3.2: the library names itself, unless the caller already did
+        external = dict(body.get("external") or {})
+        external.setdefault("source", "sdk_python")
+        sent = cast("s.CreateVerificationRequest", {**body, "external": external})
+        return self.verifications.create(sent, idempotency_key=idempotency_key)
+
+    def get_verification(self, verification_id: str) -> s.VerificationV1:
+        return self.verifications.get(verification_id)
 
     def __repr__(self) -> str:  # never the key
         return "Client(<api key hidden>)"

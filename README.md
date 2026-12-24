@@ -39,8 +39,9 @@ dashboard. Three ways in:
 - **Python SDK.** Typed calls, standard library only, Python 3.10 or later. Not on PyPI yet; until
   launch, use it from this repository: [sdks/python](sdks/python).
 
-Templates for LangChain, Make and Zapier, and an n8n node, are in [templates](templates) and
-[integrations/n8n](integrations/n8n). They are not tested inside those tools yet.
+Templates for LangChain, Make and Zapier are in [templates](templates); they are not tested inside
+those tools yet. An n8n node is in [integrations/n8n](integrations/n8n); it is not published yet and not tested
+inside n8n.
 
 ## Run it locally
 

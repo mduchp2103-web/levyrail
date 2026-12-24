@@ -105,3 +105,4 @@ export type {
   VerificationsPort,
   VerifyAfterOptions,
 } from "./verify-after/index.js";
+export { phrase as verificationPhrase } from "./verify-after/text.js";

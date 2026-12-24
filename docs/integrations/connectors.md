@@ -98,8 +98,11 @@ you back to, `/connectors`, is coming. Webflow and Google are **not served yet**
 ADR-011b and on provider checks not done yet, so their details below can still change.
 
 A button stores the same account object as a pasted key, under the same read-only rule: a grant
-that can write is refused, and nothing is stored. A grant that expires (it comes with a refresh
-token or an expiry) is refused too, with `oauth_failed`. The Shopify button asks for `read_orders`
+that can write is refused, and nothing is stored. A grant that expires (it comes with an expiry,
+or, for Shopify, with a refresh token) is refused too, with `oauth_failed`. Notion always sends a
+refresh token and documents no expiry: the button accepts that answer, uses the access token and
+drops the refresh token. If the access token later stops working, revoke the Notion account and
+connect it again. The Shopify button asks for `read_orders`
 only, and its scopes are stored: it serves `shopify.refund_order`, and the two Shopify content
 types then end `unknown` with `scope_missing`.
 

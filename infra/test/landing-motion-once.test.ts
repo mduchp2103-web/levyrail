@@ -1,5 +1,7 @@
-// The landing's demos play once (C12's motion rule, ops #4 7821321957 point 3): no animation
-// loops, and every card, chip and badge ends lit, so nothing stays dimmed below contrast.
+// The landing's demos play once (C12's motion rule, ops #4 7821321957 point 3), except the two loops
+// the maintainer asked for (ops #4, 23/12 20:13 Warsaw): the integrations strip and the proof demo.
+// Those loop only when motion is allowed and pause on hover, focus and tap. Every card, chip and
+// badge ends lit, so nothing stays dimmed below contrast.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -18,8 +20,56 @@ function keyframes(name: string): string {
 }
 
 describe("landing motion", () => {
-  it("never loops", () => {
-    expect(css).not.toMatch(/\binfinite\b/);
+  it("loops only in the strip and the proof demo, only with motion allowed, and pauses on hover, focus and tap", () => {
+    const html = readFileSync(join(__dirname, "..", "landing", "public", "index.html"), "utf8");
+    // Top-level blocks: [prelude, body].
+    const blocks: [string, string][] = [];
+    for (let i = 0, start = 0, depth = 0, open = 0; i < css.length; i++) {
+      if (css[i] === "{" && depth++ === 0) open = i;
+      if (css[i] === "}" && --depth === 0) {
+        blocks.push([css.slice(start, open).trim(), css.slice(open + 1, i)]);
+        start = i + 1;
+      }
+    }
+    const looping = blocks.filter(([, body]) => /\binfinite\b/.test(body));
+    // (a) every infinite sits inside @media (prefers-reduced-motion: no-preference)
+    for (const [prelude] of looping)
+      expect(prelude).toMatch(
+        /^(\/\*[\s\S]*?\*\/\s*)*@media \(prefers-reduced-motion: no-preference\)$/,
+      );
+    const rules = looping.flatMap(([, body]) =>
+      [...body.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m): [string, string] => [
+        m[1]?.trim() ?? "",
+        m[2] ?? "",
+      ]),
+    );
+    const loops = rules.filter(([, decl]) => /\binfinite\b/.test(decl));
+    expect(loops.length).toBeGreaterThan(0);
+    const pauses = blocks
+      .flatMap(([, body]) => [...body.matchAll(/([^{}]+)\{([^{}]*)\}/g)])
+      .filter((m) => /animation-play-state:\s*paused/.test(m[2] ?? ""))
+      .map((m) => m[1]?.trim() ?? "")
+      .filter((sel) =>
+        [":hover", ":focus", ":focus-within", ":active"].every((p) => sel.includes(p)),
+      );
+    for (const [selector, decl] of loops) {
+      // (c) only the strip-drift and pd-* animations loop
+      expect(/animation:\s*([\w-]+)/.exec(decl)?.[1], selector).toMatch(
+        /^(strip-drift|pd-[\w-]+)$/,
+      );
+      // (b) a paused rule under :hover, :focus, :focus-within and :active reaches the looping elements
+      const cls = /\.([\w-]+)\s*$/.exec(selector)?.[1] ?? "";
+      const holders = [...html.matchAll(/class="([^"]*)"/g)]
+        .map((m) => (m[1] ?? "").split(/\s+/))
+        .filter((c) => c.includes(cls));
+      expect(holders.length, selector).toBeGreaterThan(0);
+      const reached = pauses.some((sel) => {
+        const last = /(?:\s|^)((?::is\([^)]*\)|\.[\w-]+)+)\s*$/.exec(sel)?.[1] ?? "";
+        const targets = [...last.matchAll(/\.([\w-]+)/g)].map((m) => m[1]);
+        return holders.every((h) => targets.some((t) => t !== undefined && h.includes(t)));
+      });
+      expect(reached, selector).toBe(true);
+    }
   });
 
   it("ends every reveal lit, at full opacity", () => {

@@ -222,3 +222,186 @@ describe("required, report, off and onNoVerdict", () => {
     expect([x.passed, y.passed]).toEqual([true, true]);
   });
 });
+
+describe("evidence (ADR-033 §2.4, tests 18 and 19)", () => {
+  const outage = () => new LevyrailNetworkError("x" as never);
+
+  it.each([
+    ["NOT_FOUND", "page_not_found"],
+    ["MISMATCH", "title"],
+    ["UNVERIFIABLE", "object_older_than_token"],
+  ])(
+    "a failed reattempt does not turn a stored %s into a pass when open",
+    async (verdict, code) => {
+      const { p } = port([v(verdict, 1, code), outage(), outage(), outage()]);
+      const r = run(p, { onNoVerdict: "open" });
+      const c = await write(r, "a");
+      await r.gate();
+      const g = await r.gate();
+      expect(g.passed).toBe(false);
+      expect(c.outcome?.state).toBe(verdict);
+      expect(c.history.at(-1)?.state).toBe("NOT_CHECKED");
+    },
+  );
+
+  it("the same write twice counts once toward minVerified", async () => {
+    const { p } = port([v("VERIFIED", 1), v("VERIFIED", 2)]);
+    const r = run(p, { minVerified: 2 });
+    for (let i = 0; i < 2; i++) {
+      const c = r.before("create_page", { title: "a" }, { callId: "call-1" });
+      if (c === null) throw new Error("mapped");
+      await r.after(c, { id: "p1" });
+    }
+    const g = await r.gate();
+    expect([g.passed, g.verified]).toEqual([false, 1]);
+  });
+
+  it("two calls with one verification id count once", async () => {
+    const { p } = port([v("VERIFIED", 1), v("VERIFIED", 1)]);
+    const r = run(p, { minVerified: 2 });
+    await write(r, "a");
+    await write(r, "b");
+    expect((await r.gate()).verified).toBe(1);
+  });
+
+  it("two different writes behind a reused call id both count", async () => {
+    const { p } = port([v("VERIFIED", 1), v("VERIFIED", 2)]);
+    const r = run(p, { minVerified: 2 });
+    for (const title of ["a", "b"]) {
+      const c = r.before("create_page", { title }, { callId: "call-1" });
+      if (c === null) throw new Error("mapped");
+      await r.after(c, { id: "p1" });
+    }
+    expect((await r.gate()).passed).toBe(true);
+  });
+
+  it("ignores a GET answer about another verification", async () => {
+    const { p } = port(
+      [{ verification_id: id(1), verdict: null, state: "reading" }],
+      [v("VERIFIED", 9)],
+    );
+    const r = run(p);
+    await write(r, "a");
+    expect((await r.gate()).passed).toBe(false);
+  });
+});
+
+// the cases of the Python gate tests that had no TS counterpart (independent review of this PR)
+describe("the gate's options and the remaining Python cases", () => {
+  const nf = (n = 1) => v("NOT_FOUND", n, "page_not_found");
+  const outage = () => new LevyrailNetworkError("x" as never);
+
+  it.each([
+    [{ gate: "Required" }, "gate"],
+    [{ onNoVerdict: "Open" }, "onNoVerdict"],
+    [{ minVerified: Number.NaN }, "minVerified"],
+    [{ minVerified: -1 }, "minVerified"],
+    [{ minVerified: 1.5 }, "minVerified"],
+    [{ minVerified: 1001 }, "minVerified"],
+    [{ maxGateRounds: Number.POSITIVE_INFINITY }, "maxGateRounds"],
+    [{ maxGateRounds: 11 }, "maxGateRounds"],
+  ])("refuses %j when the run is made", (bad, name) => {
+    expect(() => run(port([]).p, bad as Partial<RunOptions>)).toThrow(RangeError);
+    expect(() => run(port([]).p, bad as Partial<RunOptions>)).toThrow(name);
+  });
+
+  it("off: its result is round 1, as Python's", async () => {
+    expect((await run(port([]).p, { gate: "off" }).gate()).round).toBe(1);
+  });
+
+  it("a new verdict from the extra attempt replaces the old one (MISMATCH, then NOT_FOUND)", async () => {
+    const { p } = port([v("MISMATCH", 1, "title"), nf(2)]);
+    const r = run(p);
+    const c = await write(r, "a");
+    await r.gate();
+    await r.gate();
+    expect([c.outcome?.state, c.outcome?.verification_id]).toEqual(["NOT_FOUND", id(2)]);
+  });
+
+  it("a stored verdict is in the history once, however many extra attempts fail", async () => {
+    const { p } = port([nf(), outage(), outage(), outage()]);
+    const r = run(p, { maxGateRounds: 5 });
+    const c = await write(r, "a");
+    for (let i = 0; i < 4; i++) await r.gate();
+    expect(c.history.filter((h) => h.state === "NOT_FOUND")).toHaveLength(1);
+    expect(c.outcome?.state).toBe("NOT_FOUND");
+  });
+
+  it("an extra attempt refused for good is not sent again in later rounds", async () => {
+    const refused = new LevyrailError({ status: 422, code: "invalid_since", title: "t" } as never);
+    const { p, sent } = port([nf(), refused]);
+    const r = run(p, { maxGateRounds: 5 });
+    await write(r, "a");
+    for (let i = 0; i < 4; i++) await r.gate();
+    expect(sent).toHaveLength(2);
+  });
+
+  it("since does not move back again after a failed same_second_as_token attempt", async () => {
+    const same = v("MISMATCH", 1, "same_second_as_token");
+    const { p, sent } = port([same, outage(), nf(2)]);
+    const r = run(p, { maxGateRounds: 5 });
+    await write(r, "a");
+    for (let i = 0; i < 3; i++) await r.gate();
+    const since = sent.map((s) => s.body.since);
+    expect(since[1]).not.toBe(since[0]);
+    expect(since[2]).toBe(since[1]);
+  });
+
+  it("open: lets quota_exceeded through, never a READING call, and still needs minVerified", async () => {
+    const quota = new LevyrailError({ status: 429, code: "quota_exceeded", title: "t" } as never);
+    const a = run(port([v("VERIFIED", 1), quota]).p, { onNoVerdict: "open" });
+    await write(a, "a");
+    await write(a, "b");
+    expect((await a.gate()).passed).toBe(true);
+    const reading = { verification_id: id(1), verdict: null, state: "reading" };
+    const b = run(port([reading], [new Error("down")]).p, { onNoVerdict: "open", minVerified: 0 });
+    await write(b, "a");
+    expect((await b.gate()).passed).toBe(false);
+    const c = run(port([outage()]).p, { onNoVerdict: "open" });
+    await write(c, "a");
+    const g = await c.gate();
+    expect([g.passed, g.notChecked]).toEqual([false, ["create_page"]]);
+  });
+
+  it("an outage retried next round can pass; one never verified stays open-passable after a failed retry", async () => {
+    const r = run(port([outage(), v("VERIFIED", 1)]).p);
+    await write(r, "a");
+    expect((await r.gate()).passed).toBe(false);
+    expect((await r.gate()).passed).toBe(true);
+    const o = run(port([v("VERIFIED", 1), outage(), outage()]).p, { onNoVerdict: "open" });
+    await write(o, "a");
+    await write(o, "b");
+    await o.gate();
+    expect((await o.gate()).passed).toBe(true);
+  });
+
+  it("report never sends an extra attempt", async () => {
+    const { p, sent } = port([nf(), nf(2)]);
+    const r = run(p, { gate: "report" });
+    await write(r, "a");
+    await r.gate();
+    await r.gate();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("a GET that fails leaves the call unconfirmed", async () => {
+    const reading = { verification_id: id(1), verdict: null, state: "reading" };
+    const r = run(port([reading], [new Error("down")]).p);
+    const c = await write(r, "a");
+    expect((await r.gate()).passed).toBe(false);
+    expect(c.outcome?.state).toBe("READING");
+  });
+
+  it("the extra attempt sends the body built at after, not the caller's arguments mutated since", async () => {
+    const { p, sent } = port([nf(), v("VERIFIED", 2)]);
+    const r = run(p);
+    const args = { title: "a" };
+    const c = r.before("create_page", args);
+    if (c === null) throw new Error("mapped");
+    await r.after(c, { id: "p1" });
+    args.title = "changed";
+    await r.gate();
+    await r.gate();
+    expect(sent[1]?.body.expected).toEqual({ title: "a" });
+  });
+});

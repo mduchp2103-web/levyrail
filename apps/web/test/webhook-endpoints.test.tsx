@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.js";
 import { ApiProblem, createApiClient } from "../src/api.js";
@@ -90,15 +90,17 @@ describe("Webhooks screen behind VITE_WEBHOOKS", () => {
     vi.stubEnv("VITE_WEBHOOKS", "1");
     open("/settings/webhooks", "a");
     await screen.findByRole("heading", { name: "Webhooks", level: 1 });
-    expect(screen.getByRole("link", { name: "Webhooks" }).getAttribute("href")).toBe(
-      "/settings/webhooks",
-    );
+    expect(
+      within(screen.getByRole("navigation", { name: "Sections" }))
+        .getByRole("link", { name: "Webhooks" })
+        .getAttribute("href"),
+    ).toBe("/settings/webhooks");
     await screen.findByText("hooks.blog-a.example");
     expect(screen.getByText("https://hooks.blog-a.example/levyrail?token=abc")).toBeTruthy();
     expect(screen.getByText("Off: stopped after repeated failures")).toBeTruthy();
     expect(screen.getAllByText("The kill switch was turned on or off")).toHaveLength(2);
     await waitFor(() => {
-      expect(document.title).toBe("Webhooks · Levyrail");
+      expect(document.title).toBe("Webhooks · Settings · Levyrail");
     });
   });
 
