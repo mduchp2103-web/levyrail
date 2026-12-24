@@ -200,14 +200,14 @@ describePg("receipt anchor timestamps (0160, real Postgres)", () => {
         t: "receipt_anchor_timestamp_events",
         c: "id,batch_id,seq,state,attempt,made_by,recorded_at",
       },
-      { t: "receipt_anchor_timestamps", c: "id,batch_id,attempt,nonce,requested_at,outcome,reason,token,token_sha256,gen_time,tsa,made_by" }, // prettier-ignore
+      { t: "receipt_anchor_timestamps", c: "id,batch_id,attempt,nonce,job_id,requested_at,outcome,reason,token,token_sha256,gen_time,tsa,made_by" }, // prettier-ignore
     ]);
     // made_by is a closed code, never a person.
     const b = await batch();
     for (const made of ["an operator", "Worker", "ops "])
       await expectDbError(
-        q(`insert into receipt_anchor_timestamps (id, batch_id, attempt, nonce, made_by)
-           values (gen_random_uuid(), $1, 1, $2, $3)`, [b, randomBytes(8), made]), // prettier-ignore
+        q(`insert into receipt_anchor_timestamps (id, batch_id, attempt, nonce, job_id, made_by)
+           values (gen_random_uuid(), $1, 1, $2, (select build_job_id from receipt_anchor_batches where id = $1), $3)`, [b, randomBytes(8), made]), // prettier-ignore
         /receipt_anchor_timestamps_made_by_known/,
       );
   });
@@ -297,7 +297,7 @@ describePg("receipt anchor timestamps (0160, real Postgres)", () => {
     expect(await sqlstate(attempt(later))).toBe("LRA08");
     // At most one stamped row per batch, even for the owner.
     await q(
-      "insert into receipt_anchor_timestamps (id, batch_id, attempt, nonce, made_by) values (gen_random_uuid(), $1, 2, $2, 'worker')",
+      "insert into receipt_anchor_timestamps (id, batch_id, attempt, nonce, job_id, made_by) values (gen_random_uuid(), $1, 2, $2, (select build_job_id from receipt_anchor_batches where id = $1), 'worker')",
       [b, randomBytes(8)],
     );
     await expectDbError(
@@ -339,15 +339,17 @@ describePg("receipt anchor timestamps (0160, real Postgres)", () => {
     );
     for (const t of TABLES)
       await expectDbError(q(`delete from ${t} where batch_id = $1`, [b]), /append-only/);
-    await expectDbError(q("truncate receipt_anchor_timestamp_events"), /append-only/);
-    await expectDbError(q(`truncate ${TABLES.join(", ")}`), /append-only/);
-    // Alone, the attempts are refused by the events' foreign key before the trigger runs.
-    await expectDbError(q("truncate receipt_anchor_timestamps"), /append-only|foreign key/);
+    // The no_truncate triggers: the events alone, and both tables together.
+    await expectDbError(q("truncate receipt_anchor_timestamp_events"), /table receipt_anchor_timestamp_events is append-only: TRUNCATE/); // prettier-ignore
+    await expectDbError(q(`truncate ${TABLES.join(", ")}`), /table receipt_anchor_timestamp(s|_events) is append-only: TRUNCATE/); // prettier-ignore
+    // Alone, the attempts are always refused by the events' foreign key, which PostgreSQL checks
+    // before any TRUNCATE trigger runs; the trigger is reached only with both tables (above).
+    await expectDbError(q("truncate receipt_anchor_timestamps"), /referenced in a foreign key/);
     await expectDbError(q("update receipt_anchor_timestamp_events set state = 'failed' where batch_id = $1", [b]), /append-only/); // prettier-ignore
     // An attempt is inserted unsettled.
     await expectDbError(
       q(
-        "insert into receipt_anchor_timestamps (id, batch_id, attempt, nonce, outcome, reason, made_by) values (gen_random_uuid(), $1, 3, $2, 'unknown', 'timeout', 'worker')",
+        "insert into receipt_anchor_timestamps (id, batch_id, attempt, nonce, job_id, outcome, reason, made_by) values (gen_random_uuid(), $1, 3, $2, (select build_job_id from receipt_anchor_batches where id = $1), 'unknown', 'timeout', 'worker')",
         [b, randomBytes(8)],
       ),
       /recorded before it is settled/,
@@ -394,7 +396,7 @@ describePg("receipt anchor timestamps (0160, real Postgres)", () => {
     // The table checks the same, whatever writes it.
     const id = (
       await q<{ id: string }>(
-        "insert into receipt_anchor_timestamps (id, batch_id, attempt, nonce, made_by) values (gen_random_uuid(), $1, 9, $2, 'worker') returning id",
+        "insert into receipt_anchor_timestamps (id, batch_id, attempt, nonce, job_id, made_by) values (gen_random_uuid(), $1, 9, $2, (select build_job_id from receipt_anchor_batches where id = $1), 'worker') returning id",
         [b, randomBytes(8)],
       )
     ).rows[0]?.id;
@@ -439,7 +441,7 @@ describePg("receipt anchor timestamps (0160, real Postgres)", () => {
       await expectDbError(ok(s), /not an outcome with these values/);
     // The table checks the nonce too, whatever writes it.
     await expectDbError(
-      q("insert into receipt_anchor_timestamps (id, batch_id, attempt, nonce, made_by) values (gen_random_uuid(), $1, 1, $2, 'worker')", [await batch(), randomBytes(7)]), // prettier-ignore
+      q("insert into receipt_anchor_timestamps (id, batch_id, attempt, nonce, job_id, made_by) values (gen_random_uuid(), $1, 1, $2, (select build_job_id from receipt_anchor_batches where id = $1), 'worker')", [await batch(), randomBytes(7)]), // prettier-ignore
       /receipt_anchor_timestamps_nonce/,
     );
   });
@@ -449,7 +451,7 @@ describePg("receipt anchor timestamps (0160, real Postgres)", () => {
     const j = await claimed(b);
     expect(await attempt(j)).toBe(1);
     for (const [table, values] of [
-      ["receipt_anchor_timestamps", `(id, batch_id, attempt, nonce, made_by) values (gen_random_uuid(), '${b}', 2, '\\x0102030405060708', 'worker')`], // prettier-ignore
+      ["receipt_anchor_timestamps", `(id, batch_id, attempt, nonce, job_id, made_by) values (gen_random_uuid(), '${b}', 2, '\\x0102030405060708', '${j.job}', 'worker')`], // prettier-ignore
       ["receipt_anchor_timestamp_events", `(id, batch_id, seq, state, attempt, made_by) values (gen_random_uuid(), '${b}', 1, 'pending', 1, 'worker')`], // prettier-ignore
     ] as const) {
       const c = await pgx.adminPool.connect();
@@ -481,6 +483,21 @@ describePg("receipt anchor timestamps (0160, real Postgres)", () => {
       }
     }
     expect(await rows(b)).toMatchObject([{ attempt: 1, outcome: null }]);
+    // The owner's own insert takes the database's time, whatever it passes.
+    await q(
+      "insert into receipt_anchor_timestamps (id, batch_id, attempt, nonce, job_id, requested_at, made_by) values (gen_random_uuid(), $1, 2, $2, (select build_job_id from receipt_anchor_batches where id = $1), '2000-01-01', 'worker')", // prettier-ignore
+      [b, randomBytes(8)],
+    );
+    await q(
+      "insert into receipt_anchor_timestamp_events (id, batch_id, seq, state, attempt, made_by, recorded_at) values (gen_random_uuid(), $1, 1, 'pending', 2, 'worker', '2000-01-01')", // prettier-ignore
+      [b],
+    );
+    const times = await q<{ ok: boolean }>(
+      `select (select requested_at from receipt_anchor_timestamps where batch_id = $1 and attempt = 2) > now() - interval '1 minute'
+          and (select recorded_at from receipt_anchor_timestamp_events where batch_id = $1) > now() - interval '1 minute' as ok`,
+      [b],
+    );
+    expect(times.rows[0]?.ok).toBe(true);
   });
 
   it("gen_time against built_at (§3.3 6): to the second without a fraction, exactly with one", async () => {
@@ -503,6 +520,104 @@ describePg("receipt anchor timestamps (0160, real Postgres)", () => {
       const got = want === "stamped" ? await call : await sqlstate(call);
       expect([genTime, got]).toEqual([genTime, want]);
       if (want !== "stamped") expect(await rows(b)).toMatchObject([{ outcome: null }]);
+    }
+    // A built_at on a whole second: the second before is refused, the same second passes.
+    for (const [genTime, want] of [
+      ["2026-12-24T00:16:29Z", "23514"],
+      ["2026-12-24T00:16:30Z", "stamped"],
+    ] as const) {
+      // prettier-ignore
+      const b = await batch("2026-12-24T00:16:30Z");
+      const j = await claimed(b);
+      expect(await attempt(j)).toBe(1);
+      const call = settle(j, 1, { ...STAMPED(), genTime });
+      expect([genTime, want === "stamped" ? await call : await sqlstate(call)]).toEqual([genTime, want]); // prettier-ignore
+    }
+    // Not finite: refused by the function, and by the table whatever writes it.
+    for (const genTime of ["infinity", "-infinity"]) {
+      const b = await batch();
+      const j = await claimed(b);
+      expect(await attempt(j)).toBe(1);
+      await expectDbError(settle(j, 1, { ...STAMPED(), genTime }), /not an outcome with these values/); // prettier-ignore
+      await expectDbError(
+        q("update receipt_anchor_timestamps set outcome = 'stamped', token = '\\x01', token_sha256 = sha256('\\x01'), gen_time = $2, tsa = 'CN=x' where batch_id = $1", [b, genTime]), // prettier-ignore
+        /receipt_anchor_timestamps_gen_time/,
+      );
+    }
+  });
+
+  it("an open attempt is named in LRA09's DETAIL (attempt=N)", async () => {
+    const b = await batch();
+    const j = await claimed(b);
+    expect(await attempt(j)).toBe(1);
+    await settle(j, 1, { outcome: "unknown", reason: "timeout" });
+    const again = await reclaim(j);
+    expect(await attempt(again)).toBe(2);
+    let detail: unknown;
+    try {
+      await attempt(again);
+    } catch (err) {
+      for (let e: unknown = err; e instanceof Error; e = e.cause)
+        detail ??= (e as { detail?: unknown }).detail;
+    }
+    expect(detail).toBe("attempt=2");
+  });
+
+  it("only the recording job settles freely; another job of the batch only unknown/timeout after 60 s (LRA11)", async () => {
+    const b = await batch();
+    const j1 = await claimed(b);
+    expect(await attempt(j1)).toBe(1);
+    const j2 = await claimed(b);
+    for (const s of [{ outcome: "unknown", reason: "timeout" }, STAMPED()])
+      expect(await sqlstate(settle(j2, 1, s))).toBe("LRA11");
+    // Older than 60 s (the owner, triggers off, ages it).
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local session_replication_role = replica");
+      await c.query("update receipt_anchor_timestamps set requested_at = now() - interval '61 seconds' where batch_id = $1", [b]); // prettier-ignore
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+    for (const s of [
+      STAMPED(),
+      { outcome: "rejected", reason: "bad_eku" },
+      { outcome: "unknown", reason: "network" },
+    ])
+      // prettier-ignore
+      expect(await sqlstate(settle(j2, 1, s))).toBe("LRA11");
+    expect(await rows(b)).toMatchObject([{ attempt: 1, outcome: null }]);
+    expect(await settle(j2, 1, { outcome: "unknown", reason: "timeout" })).toBe("pending");
+    expect(await rows(b)).toMatchObject([{ attempt: 1, outcome: "unknown", reason: "timeout" }]);
+    // The recording job, at any age, settles with any outcome.
+    const j3 = await claimed(await batch());
+    expect(await attempt(j3)).toBe(1);
+    expect(await settle(j3, 1, STAMPED())).toBe("stamped");
+    // The attempt's job never changes.
+    await expectDbError(q("update receipt_anchor_timestamps set job_id = $2 where batch_id = $1", [b, j2.job]), /append-only|set once/); // prettier-ignore
+  });
+
+  it("two jobs of one batch record at once: the second waits and is refused as open (LRA09), never a duplicate (23505)", async () => {
+    const b = await batch();
+    const j1 = await claimed(b);
+    const j2 = await claimed(b);
+    const a = await pgx.adminPool.connect();
+    const c = await pgx.adminPool.connect();
+    try {
+      await a.query("begin");
+      await a.query("set local role levyrail_worker");
+      const r1 = await a.query<{ n: number }>("select record_anchor_timestamp_attempt($1, $2, $3) as n", [j1.job, j1.token, randomBytes(8)]); // prettier-ignore
+      expect(r1.rows[0]?.n).toBe(1);
+      await c.query("set role levyrail_worker");
+      const second = sqlstate(c.query("select record_anchor_timestamp_attempt($1, $2, $3) as n", [j2.job, j2.token, randomBytes(8)])); // prettier-ignore
+      await new Promise((r) => setTimeout(r, 300));
+      await a.query("commit");
+      expect(await second).toBe("LRA09");
+    } finally {
+      await c.query("reset role");
+      a.release();
+      c.release();
     }
   });
 

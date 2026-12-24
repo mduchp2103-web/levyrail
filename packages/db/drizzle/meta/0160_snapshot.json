@@ -1,5 +1,5 @@
 {
-  "id": "219e18b7-ce84-41d3-9b73-91f31c487506",
+  "id": "ebfc7fab-0f74-4136-8632-ab416a4dc2ea",
   "prevId": "818d8d2c-018e-49d8-b9ca-d27299b2818a",
   "version": "7",
   "dialect": "postgresql",
@@ -11843,6 +11843,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
         "requested_at": {
           "name": "requested_at",
           "type": "timestamp with time zone",
@@ -11924,6 +11930,19 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "receipt_anchor_timestamps_job_id_receipt_anchor_jobs_id_fk": {
+          "name": "receipt_anchor_timestamps_job_id_receipt_anchor_jobs_id_fk",
+          "tableFrom": "receipt_anchor_timestamps",
+          "tableTo": "receipt_anchor_jobs",
+          "columnsFrom": [
+            "job_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -11954,6 +11973,10 @@
         "receipt_anchor_timestamps_nonce": {
           "name": "receipt_anchor_timestamps_nonce",
           "value": "octet_length(\"receipt_anchor_timestamps\".\"nonce\") = 8"
+        },
+        "receipt_anchor_timestamps_gen_time": {
+          "name": "receipt_anchor_timestamps_gen_time",
+          "value": "\"receipt_anchor_timestamps\".\"gen_time\" IS NULL OR isfinite(\"receipt_anchor_timestamps\".\"gen_time\")"
         },
         "receipt_anchor_timestamps_outcome_known": {
           "name": "receipt_anchor_timestamps_outcome_known",

@@ -29,7 +29,8 @@ export type AnchorRefusal =
   | "anchor_batch_mismatch"
   | "anchor_timestamp_stamped"
   | "anchor_timestamp_open"
-  | "anchor_timestamp_series_done";
+  | "anchor_timestamp_series_done"
+  | "anchor_timestamp_not_yours";
 
 const REFUSALS: Readonly<Record<string, AnchorRefusal>> = {
   LRA01: "anchor_attempt_live",
@@ -42,12 +43,17 @@ const REFUSALS: Readonly<Record<string, AnchorRefusal>> = {
   LRA08: "anchor_timestamp_stamped",
   LRA09: "anchor_timestamp_open",
   LRA10: "anchor_timestamp_series_done",
+  LRA11: "anchor_timestamp_not_yours",
 };
 
 /** A refusal of ADR-023 §6.1: the database answered and nothing was stored. */
 export class AnchorRefused extends Error {
   override readonly name = "AnchorRefused";
-  constructor(readonly refusal: AnchorRefusal) {
+  constructor(
+    readonly refusal: AnchorRefusal,
+    /** With `anchor_timestamp_open`: the open attempt's number, to settle before asking again. */
+    readonly attempt?: number,
+  ) {
     super(refusal);
   }
 }
@@ -81,13 +87,25 @@ export class AnchorBatchTooLargeToSend extends Error {
   }
 }
 
+/** The `attempt=N` of a refusal's DETAIL (LRA09), if any. */
+function attemptOf(err: unknown): number | undefined {
+  let e: unknown = err;
+  for (let i = 0; i < 8 && e !== null && typeof e === "object"; i++) {
+    const d = (e as { detail?: unknown }).detail;
+    const m = typeof d === "string" ? /^attempt=([1-9][0-9]{0,8})$/.exec(d) : null;
+    if (m !== null) return Number(m[1]);
+    e = (e as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
 async function call<T>(fn: string, run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (err) {
     const code = sqlStateOf(err);
     if (code !== undefined && Object.hasOwn(REFUSALS, code)) {
-      throw new AnchorRefused(REFUSALS[code] as AnchorRefusal);
+      throw new AnchorRefused(REFUSALS[code] as AnchorRefusal, attemptOf(err));
     }
     const inner = err instanceof DrizzleQueryError ? err.cause : err;
     throw new AnchorDbError(fn, code, inner);
@@ -534,7 +552,8 @@ export async function recordAnchorState(
  * `record_anchor_timestamp_attempt` (0160, ADR-035 §3.2, §4): the request to the timestamp
  * authority, recorded before it is sent, as the claimed `anchor_timestamp` job's batch. `nonce` is
  * the request's fresh 8 bytes. Returns the attempt's number. Refusals: `anchor_timestamp_stamped`
- * (nothing more to ask), `anchor_timestamp_open` (settle the last attempt first) and
+ * (nothing more to ask), `anchor_timestamp_open` (settle the open attempt, `AnchorRefused.attempt`,
+ * first) and
  * `anchor_timestamp_series_done` (5 in the series: the job ends).
  */
 export async function recordAnchorTimestampAttempt(
@@ -593,7 +612,11 @@ export type AnchorTimestampState = "pending" | "stamped" | "failed";
  * `settle_anchor_timestamp` (0160): the outcome of the claimed job's open attempt, its state event
  * and the job (done, or deferred 5, 15, 60 or 240 minutes) in one transaction (rule 3). Anything
  * outside §4's closed sets, or a `genTime` before the batch was built, is `AnchorDbError` 23514
- * and writes nothing. A `genTime` with sub-millisecond digits cannot be passed through a `Date`.
+ * and writes nothing. Such a refusal leaves the attempt open: a stamped settle refused for its
+ * `genTime` is settled again as `rejected`, `time_out_of_range`. Only the job that recorded the
+ * attempt settles it freely; another job of the batch may settle it only as `unknown`, `timeout`,
+ * 60 s after it was recorded (else `AnchorRefused("anchor_timestamp_not_yours")`). A `genTime`
+ * with sub-millisecond digits cannot be passed through a `Date`; an invalid `Date` is refused.
  */
 export async function settleAnchorTimestamp(
   db: Db,
@@ -603,6 +626,8 @@ export async function settleAnchorTimestamp(
 ): Promise<AnchorTimestampState> {
   const fn = "settle_anchor_timestamp";
   const stamped = o.outcome === "stamped";
+  if (stamped && !Number.isFinite(o.genTime.getTime()))
+    throw new TypeError(`${fn}: genTime is a valid time`);
   const r = await call(fn, () =>
     db.execute(
       sql`select settle_anchor_timestamp(${claim.jobId}::uuid, ${claim.claimToken}::uuid,

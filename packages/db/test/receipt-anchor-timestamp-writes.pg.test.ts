@@ -98,6 +98,13 @@ describePg("anchor timestamp write wrappers (0160, real Postgres)", () => {
     expect(await recordAnchorTimestampAttempt(pgx.worker, c, randomBytes(8))).toBe(1);
     const open = await failure(recordAnchorTimestampAttempt(pgx.worker, c, randomBytes(8)));
     expect((open as AnchorRefused).refusal).toBe("anchor_timestamp_open");
+    expect((open as AnchorRefused).attempt).toBe(1);
+    await expect(
+      settleAnchorTimestamp(pgx.worker, c, 1, { outcome: "stamped", token: randomBytes(9), genTime: new Date(Number.NaN), tsa: "CN=x" }), // prettier-ignore
+    ).rejects.toThrow(TypeError);
+    const other = await failure(settleAnchorTimestamp(pgx.worker, await claimed(b), 1, { outcome: "unknown", reason: "timeout" })); // prettier-ignore
+    expect((other as AnchorRefused).refusal).toBe("anchor_timestamp_not_yours");
+    expect((other as AnchorRefused).attempt).toBeUndefined();
     const bad = await failure(settleAnchorTimestamp(pgx.worker, c, 1, { outcome: "unknown", reason: "bad_eku" } as never)); // prettier-ignore
     expect(bad).toBeInstanceOf(AnchorDbError);
     expect((bad as AnchorDbError).code).toBe("23514");

@@ -18,6 +18,7 @@ CREATE TABLE "receipt_anchor_timestamps" (
 	"batch_id" uuid NOT NULL,
 	"attempt" integer NOT NULL,
 	"nonce" "bytea" NOT NULL,
+	"job_id" uuid NOT NULL,
 	"requested_at" timestamp with time zone DEFAULT statement_timestamp() NOT NULL,
 	"outcome" text,
 	"reason" text,
@@ -30,6 +31,7 @@ CREATE TABLE "receipt_anchor_timestamps" (
 	CONSTRAINT "receipt_anchor_timestamps_nonce_key" UNIQUE("batch_id","nonce"),
 	CONSTRAINT "receipt_anchor_timestamps_attempt" CHECK ("receipt_anchor_timestamps"."attempt" >= 1),
 	CONSTRAINT "receipt_anchor_timestamps_nonce" CHECK (octet_length("receipt_anchor_timestamps"."nonce") = 8),
+	CONSTRAINT "receipt_anchor_timestamps_gen_time" CHECK ("receipt_anchor_timestamps"."gen_time" IS NULL OR isfinite("receipt_anchor_timestamps"."gen_time")),
 	CONSTRAINT "receipt_anchor_timestamps_outcome_known" CHECK ("receipt_anchor_timestamps"."outcome" IS NULL OR "receipt_anchor_timestamps"."outcome" IN ('stamped', 'rejected', 'unknown')),
 	CONSTRAINT "receipt_anchor_timestamps_reason_known" CHECK (CASE "receipt_anchor_timestamps"."outcome" WHEN 'rejected' THEN "receipt_anchor_timestamps"."reason" IN ('tsa_refused', 'malformed_token', 'imprint_mismatch', 'nonce_mismatch', 'policy_mismatch', 'time_out_of_range', 'no_signed_attributes', 'bad_content_type', 'weak_digest', 'digest_mismatch', 'signer_cert_mismatch', 'bad_signature', 'bad_eku', 'untrusted_tsa') WHEN 'unknown' THEN "receipt_anchor_timestamps"."reason" IN ('timeout', 'network') ELSE "receipt_anchor_timestamps"."reason" IS NULL END),
 	CONSTRAINT "receipt_anchor_timestamps_settled" CHECK (CASE WHEN "receipt_anchor_timestamps"."outcome" IS NULL THEN "receipt_anchor_timestamps"."reason" IS NULL AND "receipt_anchor_timestamps"."token" IS NULL AND "receipt_anchor_timestamps"."token_sha256" IS NULL AND "receipt_anchor_timestamps"."gen_time" IS NULL AND "receipt_anchor_timestamps"."tsa" IS NULL WHEN "receipt_anchor_timestamps"."outcome" = 'stamped' THEN "receipt_anchor_timestamps"."token" IS NOT NULL AND "receipt_anchor_timestamps"."token_sha256" IS NOT NULL AND "receipt_anchor_timestamps"."gen_time" IS NOT NULL AND "receipt_anchor_timestamps"."tsa" IS NOT NULL ELSE "receipt_anchor_timestamps"."reason" IS NOT NULL AND "receipt_anchor_timestamps"."token" IS NULL AND "receipt_anchor_timestamps"."token_sha256" IS NULL AND "receipt_anchor_timestamps"."gen_time" IS NULL AND "receipt_anchor_timestamps"."tsa" IS NULL END),
@@ -44,6 +46,7 @@ ALTER TABLE "receipt_anchor_jobs" DROP CONSTRAINT "receipt_anchor_jobs_key";--> 
 ALTER TABLE "receipt_anchor_timestamp_events" ADD CONSTRAINT "receipt_anchor_timestamp_events_batch_id_receipt_anchor_batches_id_fk" FOREIGN KEY ("batch_id") REFERENCES "public"."receipt_anchor_batches"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "receipt_anchor_timestamp_events" ADD CONSTRAINT "receipt_anchor_timestamp_events_attempt_fk" FOREIGN KEY ("batch_id","attempt") REFERENCES "public"."receipt_anchor_timestamps"("batch_id","attempt") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "receipt_anchor_timestamps" ADD CONSTRAINT "receipt_anchor_timestamps_batch_id_receipt_anchor_batches_id_fk" FOREIGN KEY ("batch_id") REFERENCES "public"."receipt_anchor_batches"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "receipt_anchor_timestamps" ADD CONSTRAINT "receipt_anchor_timestamps_job_id_receipt_anchor_jobs_id_fk" FOREIGN KEY ("job_id") REFERENCES "public"."receipt_anchor_jobs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "receipt_anchor_timestamps_one_stamped" ON "receipt_anchor_timestamps" USING btree ("batch_id") WHERE "receipt_anchor_timestamps"."outcome" = 'stamped';--> statement-breakpoint
 CREATE UNIQUE INDEX "receipt_anchor_jobs_one_queued_timestamp" ON "receipt_anchor_jobs" USING btree ("batch_id") WHERE "receipt_anchor_jobs"."status" = 'queued' AND "receipt_anchor_jobs"."kind" = 'anchor_timestamp';--> statement-breakpoint
 ALTER TABLE "receipt_anchor_jobs" ADD CONSTRAINT "receipt_anchor_jobs_kind_known" CHECK ("receipt_anchor_jobs"."kind" IN ('anchor_build', 'anchor_send', 'anchor_check', 'anchor_timestamp'));--> statement-breakpoint
@@ -63,12 +66,22 @@ ALTER TABLE "receipt_anchor_jobs" ADD CONSTRAINT "receipt_anchor_jobs_key" CHECK
 --   made_by ops (§4); the worker records them all the same, under its claim.
 -- * Refusals the worker must tell apart have their own SQLSTATE, class LRA (0125):
 --   LRA08 anchor_timestamp_stamped  the batch has a stamped row: nothing more is asked;
---   LRA09 anchor_timestamp_open     the batch's last attempt is not settled: the worker settles it
---                                   (unknown, timeout) before it asks again;
+--   LRA09 anchor_timestamp_open     the batch's last attempt is not settled; DETAIL attempt=N names
+--                                   it, and the worker settles it (unknown, timeout) first;
 --   LRA10 anchor_timestamp_series_done  5 attempts in the current series: the job ends; a person
---                                   may start one more series.
+--                                   may start one more series;
+--   LRA11 anchor_timestamp_not_yours  settle by a job other than the one that recorded the attempt,
+--                                   other than unknown/timeout after STALE_AFTER (below).
 --   Bad input is check_violation; a claim that is not live is 55P03 (anchor_job_claim, 0123).
 -- * Only the batch's last attempt is ever open, so settle names it; a settled row is refused.
+-- * An attempt names the job that recorded it (job_id, never changed). That job settles it with
+--   any outcome. Another job of the batch (the recording one was lost and a new one queued) may
+--   settle it only as unknown/timeout, and only once it was recorded more than STALE_AFTER =
+--   60 seconds ago: four times the 15 s request timeout of §3.2, so a live request's token is
+--   never discarded by a second job.
+-- * A refused settle writes nothing: the attempt stays open. A stamped settle refused for its
+--   gen_time is settled again by the worker as rejected, time_out_of_range.
+-- * gen_time is finite (no 'infinity'), in the function and in the table.
 -- * gen_time (§3.3 6, as amended by #2038): a gen_time without a fraction of a second is compared
 --   with date_trunc('second', built_at), one with a fraction with built_at itself. "Without a
 --   fraction" is gen_time = date_trunc('second', gen_time): the column keeps microseconds, so a
@@ -86,9 +99,9 @@ ALTER TABLE "receipt_anchor_jobs" ADD CONSTRAINT "receipt_anchor_jobs_key" CHECK
 -- C1 choices (the ADR is silent or the conservative reading was taken):
 -- * Neither table has a grant or a policy yet. §4 names a `USING (true)` read for levyrail_worker,
 --   but rls-smoke (infra/checks, C2) accepts a `true` policy only `TO levyrail_app`, and
---   levyrail_app must not read this table (§9). The worker needs no read in this part: the two
---   functions return what it needs. The grant and the policy follow once rls-smoke reviews a
---   worker read.
+--   levyrail_app must not read this table (§9). The worker needs no read in this part: the
+--   attempt number comes back from record (and in LRA09's DETAIL for an open one). The grant and
+--   the policy follow once rls-smoke reviews a worker read.
 -- * A nonce is unique per batch (receipt_anchor_timestamps_nonce_key): "fresh per attempt" (§3.2).
 -- * Every attempt of a series counts toward its 5 once recorded, settled or not (§3.2: "at most 5
 --   attempts per batch"): each is a request that may have been answered and paid.
@@ -236,15 +249,16 @@ BEGIN
   SELECT * INTO last_ FROM public.receipt_anchor_timestamps t
    WHERE t.batch_id = j.batch_id ORDER BY t.attempt DESC LIMIT 1;
   IF FOUND AND last_.outcome IS NULL THEN
-    RAISE EXCEPTION 'anchor_timestamp_open' USING ERRCODE = 'LRA09';
+    RAISE EXCEPTION 'anchor_timestamp_open' USING ERRCODE = 'LRA09',
+      DETAIL = 'attempt=' || last_.attempt::text;
   END IF;
   SELECT max(e.attempt) INTO start_ FROM public.receipt_anchor_timestamp_events e
    WHERE e.batch_id = j.batch_id AND e.made_by = 'ops';
   IF coalesce(last_.attempt, 0) - coalesce(start_, 0) >= 5 THEN
     RAISE EXCEPTION 'anchor_timestamp_series_done' USING ERRCODE = 'LRA10';
   END IF;
-  INSERT INTO public.receipt_anchor_timestamps (id, batch_id, attempt, nonce, made_by)
-    VALUES (pg_catalog.gen_random_uuid(), j.batch_id, coalesce(last_.attempt, 0) + 1, p_nonce,
+  INSERT INTO public.receipt_anchor_timestamps (id, batch_id, attempt, nonce, job_id, made_by)
+    VALUES (pg_catalog.gen_random_uuid(), j.batch_id, coalesce(last_.attempt, 0) + 1, p_nonce, j.id,
             CASE WHEN start_ IS NULL THEN 'worker' ELSE 'ops' END);
   RETURN coalesce(last_.attempt, 0) + 1;
 END
@@ -275,7 +289,7 @@ BEGIN
   IF (CASE p_outcome
         WHEN 'stamped' THEN p_reason IS NULL AND p_token IS NOT NULL
           AND pg_catalog.octet_length(p_token) BETWEEN 1 AND 16384
-          AND p_gen_time IS NOT NULL AND p_tsa IS NOT NULL
+          AND p_gen_time IS NOT NULL AND pg_catalog.isfinite(p_gen_time) AND p_tsa IS NOT NULL
           AND pg_catalog.char_length(p_tsa) BETWEEN 1 AND 256 AND p_tsa !~ '[^ -~]'
         WHEN 'rejected' THEN p_reason IN ('tsa_refused', 'malformed_token', 'imprint_mismatch',
           'nonce_mismatch', 'policy_mismatch', 'time_out_of_range', 'no_signed_attributes',
@@ -288,7 +302,13 @@ BEGIN
     RAISE EXCEPTION 'settle_anchor_timestamp: % (%) is not an outcome with these values',
       coalesce(p_outcome, 'no outcome'), coalesce(p_reason, 'no reason') USING ERRCODE = 'check_violation';
   END IF;
-  -- §3.3 6: not before built_at, to the second for a gen_time without a fraction.
+  -- Another job settles it only as unknown/timeout, after STALE_AFTER (60 s, see the header).
+  IF a.job_id <> j.id AND (p_outcome IS DISTINCT FROM 'unknown' OR p_reason IS DISTINCT FROM 'timeout'
+       OR a.requested_at >= pg_catalog.clock_timestamp() - interval '60 seconds') THEN
+    RAISE EXCEPTION 'anchor_timestamp_not_yours' USING ERRCODE = 'LRA11';
+  END IF;
+  -- §3.3 6: not before built_at, to the second for a gen_time without a fraction. Refused, the
+  -- attempt stays open: the worker settles it rejected, time_out_of_range.
   SELECT b.built_at INTO built FROM public.receipt_anchor_batches b WHERE b.id = j.batch_id;
   IF p_outcome = 'stamped' AND p_gen_time < (CASE
        WHEN p_gen_time = pg_catalog.date_trunc('second', p_gen_time)

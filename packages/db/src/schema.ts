@@ -5170,6 +5170,10 @@ export const receiptAnchorTimestamps = pgTable(
     attempt: integer("attempt").notNull(),
     /** The request's 64-bit nonce. */
     nonce: bytea("nonce").notNull(),
+    /** The anchor_timestamp job that recorded it; only that job settles it freely. */
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => receiptAnchorJobs.id),
     requestedAt: tstz("requested_at")
       .notNull()
       .default(sql`statement_timestamp()`),
@@ -5188,6 +5192,10 @@ export const receiptAnchorTimestamps = pgTable(
     unique("receipt_anchor_timestamps_nonce_key").on(t.batchId, t.nonce),
     check("receipt_anchor_timestamps_attempt", sql`${t.attempt} >= 1`),
     check("receipt_anchor_timestamps_nonce", sql`octet_length(${t.nonce}) = 8`),
+    check(
+      "receipt_anchor_timestamps_gen_time",
+      sql`${t.genTime} IS NULL OR isfinite(${t.genTime})`,
+    ),
     check(
       "receipt_anchor_timestamps_outcome_known",
       sql`${t.outcome} IS NULL OR ${t.outcome} IN (${inList(ANCHOR_TIMESTAMP_OUTCOMES)})`,
