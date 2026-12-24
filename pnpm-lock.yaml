@@ -246,10 +246,6 @@ importers:
         version: 2.9.1
 
   integrations/n8n:
-    dependencies:
-      '@levyrail/sdk':
-        specifier: workspace:*
-        version: link:../../packages/sdk-ts
     devDependencies:
       '@levyrail/connectors-verified':
         specifier: workspace:*
@@ -257,6 +253,9 @@ importers:
       '@levyrail/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@levyrail/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk-ts
       esbuild:
         specifier: 0.28.2
         version: 0.28.2

@@ -18,6 +18,7 @@ from datetime import date
 from typing import Any, Literal
 
 from levyrail._anchor import _Entry, _int, _is_chain_entry, _parse_entry
+from levyrail._erc8021 import anchor_data_holds
 
 AnchorChainResult = Literal[
     "anchored",
@@ -308,7 +309,8 @@ def _check_evm(read: _Rpc, chain: str, tx: str, a: _Entry, w: _Window) -> Anchor
     value = _quantity(o.get("value"))
     if sender != w.address.lower() or not w.holds(seconds * 1000):
         return AnchorChainVerdict("wrong_sender")
-    if to != sender or value != 0 or data != evm_anchor_data(a):
+    # the record, alone or followed by exactly one ERC-8021 suffix (ADR-035 §5)
+    if to != sender or value != 0 or not anchor_data_holds(data, evm_anchor_data(a)):
         return AnchorChainVerdict("wrong_data")
     if status != "0x1":
         return AnchorChainVerdict("failed_tx")
