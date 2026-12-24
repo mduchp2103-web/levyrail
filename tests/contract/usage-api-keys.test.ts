@@ -46,7 +46,7 @@ describe("GET /v1/usage: api_keys (ADR-032 §3.8)", () => {
     expect(flat).toContain("unrevoked and not expired");
     expect(flat).toContain("`limit` is `LEVYRAIL_FREE_MAX_KEYS`");
     expect(flat).toContain(
-      "live OAuth grants included (ADR-011a §2.6): the same count the `409` check uses",
+      "the same count the `409` check uses (OAuth grants, ADR-011a §2.7, once they exist, counted by both)",
     );
   });
 });
