@@ -5,7 +5,10 @@ import { ApiProblem, createApiClient } from "../src/api.js";
 import { Report, lastMonths } from "../src/Report.js";
 import type { MonthlyReport, ReportApi, ReportRow } from "../src/report.js";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, "", "/");
+});
 
 const row = (n: number, agent: string, cost: ReportRow["cost"], more: Partial<ReportRow> = {}) =>
   ({

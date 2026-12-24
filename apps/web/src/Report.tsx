@@ -200,6 +200,22 @@ export const COUNTS: readonly (readonly [
  * measured or checked against a provider's bill, and x402 payments are never added to a cost.
  */
 /** The current UTC month and the 11 before it, newest first (F3 spec §2: a list of the last 12). */
+/** `?month=` of the Reports address, when it is one of the months offered; else none. */
+function monthOf(months: readonly string[]): string | undefined {
+  if (window.location.pathname !== REPORT_PATH) return undefined;
+  const m = new URLSearchParams(window.location.search).get("month");
+  return m !== null && months.includes(m) ? m : undefined;
+}
+
+/** A month change is no new history step; this month is the bare address. */
+function keepMonth(month: string, current: string): void {
+  const { pathname, search, hash } = window.location;
+  if (pathname !== REPORT_PATH) return;
+  const next = month === current ? "" : `?${new URLSearchParams({ month }).toString()}`;
+  if (next !== search)
+    window.history.replaceState(window.history.state, "", pathname + next + hash);
+}
+
 export function lastMonths(now: Date): string[] {
   const year = now.getUTCFullYear();
   const month = now.getUTCMonth();
@@ -227,7 +243,9 @@ export function Report({
 }) {
   // Worked out on every render, so a page left open into a new UTC month offers it.
   const months = lastMonths(now());
-  const [month, setMonth] = useState(months[0] ?? "");
+  // The month lives in the address (`/reports?month=2026-11`), so a reload or a shared link keeps
+  // it (C5 walk 5, #12). Only a month the picker offers is read; anything else is this month.
+  const [month, setMonth] = useState(() => monthOf(months) ?? months[0] ?? "");
   const [state, setState] = useState<State>({ kind: "loading" });
   // What sits below the report is shown once the first read has an answer (or failed): the report
   // would push it down (layout shift). The branding section is mounted at once, so its own read
@@ -270,6 +288,7 @@ export function Report({
           value={month}
           onChange={(e) => {
             setMonth(e.target.value);
+            keepMonth(e.target.value, months[0] ?? "");
           }}
         >
           {(months.includes(month) ? months : [...months, month]).map((m) => (
@@ -318,7 +337,7 @@ function Summary({ report, current }: { report: MonthlyReport; current: boolean 
         hint={verifiedShare(verified, totals.succeeded)}
       />
       <StatCard
-        label="Measured cost"
+        label="Metered, not self-reported"
         value={
           cost.length === 0
             ? "none"
@@ -326,7 +345,7 @@ function Summary({ report, current }: { report: MonthlyReport; current: boolean 
                 .map((c) => withPending(money(c.measured_micros, c.currency), c.pending_actions))
                 .join(" · ")
         }
-        hint="checked and self-reported below"
+        hint="as in the cost table below; pending actions in its last column"
       />
       {budget !== null && current && (
         <StatCard

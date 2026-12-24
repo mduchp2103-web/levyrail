@@ -67,16 +67,16 @@ a.go {
 .wallet-address {
   white-space: nowrap;
 }
-/* The /wallets amounts line up by their digits: end-aligned, whole and in figures of one width,
-   as on every lr-table (third first-user walk). */
+.wallet-address::before {
+  content: attr(data-short); /* the fallback for a browser without alternative text: keep it */
+  content: attr(data-short) / "";
+}
+/* The /wallets amounts: end-aligned and whole, like lr-table's end columns, plus figures of one
+   width (third first-user walk; C7 nits on #2049). */
 .wallets-table [data-align="end"] {
   text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-}
-.wallet-address::before {
-  content: attr(data-short); /* the fallback for a browser without alternative text: keep it */
-  content: attr(data-short) / "";
 }
 .wallet-address-full {
   position: absolute;
@@ -1225,6 +1225,12 @@ html.no-splash #splash {
 .activity-more {
   margin-top: var(--lr-space-4);
 }
+/* The Mode words, once under the table, inset like the cells (walk 4, finding 8). */
+.activity-mode-help {
+  max-inline-size: 70ch; /* a line that reads in one sweep at 1440 (C12 S1 on #2068) */
+  margin: 0;
+  padding: var(--lr-space-3) var(--lr-space-4);
+}
 /* Five tabs are wider than a phone's column (C12 S1 on #2030). The tabs are a grid item, whose
    `min-width: auto` let the tab row widen the page: at 0 the row scrolls inside itself. Edge
    shadows, as on the wallets table, say more tabs are off to the side; their covers are the page
@@ -1247,6 +1253,12 @@ html.no-splash #splash {
 .overview {
   display: grid;
   gap: var(--lr-space-6);
+}
+/* What the product does, under the h1: one measure that reads in a sweep (C12 S1 on #2082); the
+   grid's gap spaces it like every other block of the page. */
+.overview-what {
+  max-inline-size: 70ch;
+  margin: 0;
 }
 .overview-lists {
   display: grid;
