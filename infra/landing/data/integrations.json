@@ -1,6 +1,17 @@
 {
-  "_doc": "One source for the labels on the home page (#connect) and /integrations; infra/test/landing-integrations-data.test.ts checks that both pages match it. Live needs evidence: an action id or a link to a real run on production with a real account. A logo needs its file in public/, the official brand page it came from and the date it was taken; without one the name is shown as text.",
-  "labels": ["Live", "Beta", "Guide", "Coming soon", "Later"],
+  "_doc": "One source for /integrations and the home page row (#connect). The home row shows the names in `home`, in order, without labels; the labels (Live, Beta, At launch, Guide, Coming soon, Later; At launch means planned for launch, not usable today) are shown on /integrations. infra/test/landing-integrations-data.test.ts checks that the home page matches this file. Live needs evidence: an action id or a link to a real run on production with a real account. A logo needs its file in public/, the official brand page it came from and the date it was taken; without one the name is shown as text.",
+  "labels": ["Live", "Beta", "At launch", "Guide", "Coming soon", "Later"],
+  "home": [
+    "Notion",
+    "n8n",
+    "MCP",
+    "REST API",
+    "Python",
+    "TypeScript",
+    "LangChain",
+    "OpenAI Agents",
+    "Claude Agent SDK"
+  ],
   "rows": [
     {
       "id": "source",
@@ -11,7 +22,7 @@
           "label": "Beta",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks that the Notion page now holds what the agent wrote, with a read-only key."
+          "checks": "After an agent updates a Notion page, Levyrail reads the page back with the read-only Notion connection you set up, and records what it found. Page updates only, for now."
         },
         {
           "name": "WordPress",
@@ -88,7 +99,7 @@
           "label": "Beta",
           "evidence": null,
           "logo": null,
-          "checks": "Add Levyrail to your AI agent and ask it to verify what it just did.",
+          "checks": "A remote MCP server at mcp.levyrail.com for agent tools that speak MCP. When accounts open, it has a verify tool, so you can ask the agent to check what it just did.",
           "guide": "/docs-mcp"
         },
         {
@@ -96,7 +107,7 @@
           "label": "Beta",
           "evidence": null,
           "logo": null,
-          "checks": "Typed calls with safe retries.",
+          "checks": "Typed calls with safe retries. The Python SDK will be on PyPI at launch.",
           "guide": "/docs-python"
         },
         {
@@ -104,35 +115,49 @@
           "label": "Beta",
           "evidence": null,
           "logo": null,
-          "checks": "Typed calls with safe retries."
+          "checks": "Typed calls with safe retries. The TypeScript SDK will come to npm later."
         },
         {
           "name": "n8n",
-          "label": "Coming soon",
+          "label": "At launch",
           "evidence": null,
           "logo": null,
-          "checks": "A Levyrail Verify step after the node that did the work."
+          "checks": "A Levyrail Verify step after the node that did the work. Planned for launch and not released yet; this page says so when it is."
         },
         {
           "name": "Make",
           "label": "Guide",
           "evidence": null,
           "logo": null,
-          "checks": "A guide for its HTTP module."
+          "checks": "A step-by-step guide for its HTTP module. A guide, not an app in its store, and not tested inside Make."
         },
         {
           "name": "Zapier",
           "label": "Guide",
           "evidence": null,
           "logo": null,
-          "checks": "A guide for its HTTP module."
+          "checks": "A step-by-step guide for its HTTP module. A guide, not an app in its store, and not tested inside Zapier."
         },
         {
           "name": "LangChain",
-          "label": "Guide",
+          "label": "Beta",
           "evidence": null,
           "logo": null,
-          "checks": "A template for tools that ask Levyrail first."
+          "checks": "A ready-made hook in the Python SDK that asks Levyrail to verify after the agent acts. Tools that ask before it acts are a template to copy, not a package; not tested inside a LangChain agent."
+        },
+        {
+          "name": "OpenAI Agents",
+          "label": "Beta",
+          "evidence": null,
+          "logo": null,
+          "checks": "A ready-made hook in the Python SDK that asks Levyrail to verify after the agent acts."
+        },
+        {
+          "name": "Claude Agent SDK",
+          "label": "Beta",
+          "evidence": null,
+          "logo": null,
+          "checks": "A ready-made hook in the Python SDK that asks Levyrail to verify after the agent acts."
         }
       ]
     },
@@ -142,17 +167,17 @@
       "items": [
         {
           "name": "Base",
-          "label": "Coming soon",
+          "label": "At launch",
           "evidence": null,
           "logo": null,
           "checks": "A daily fingerprint of the receipts, written to Base."
         },
         {
-          "name": "eIDAS qualified timestamp",
+          "name": "EU time stamp (eIDAS)",
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "A qualified time stamp on the same daily fingerprint."
+          "checks": "A time stamp on the same daily fingerprint, from an EU time-stamping authority (RFC 3161)."
         },
         {
           "name": "Solana",

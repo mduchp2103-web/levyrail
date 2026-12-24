@@ -191,6 +191,11 @@ diagnostic `untrusted_payload` may be returned, which must never be shown as sig
    shown is not covered by that signature, and off-line an edited copy with a reason set cannot be
    told from an honest newer version.
 
+   **`host_private`** (public receipt only, ADR-037 §4) always comes with `signatures: []` and no
+   `anchors`, so step 4 never runs for it: the receipt is signed, but the page does not show the
+   signature because its signed `target.host` is the owner's own address. A verifier answers
+   `unsigned`, never `older_version_signed`.
+
    An older version signed only by a revoked key stays `key_revoked`. Removing newer entries from a
    copied receipt cannot be detected off-line, so a verdict always names the version it checked.
 
@@ -288,7 +293,8 @@ runs §5. An anchor never turns an invalid signature into a valid one.
 with a required `expectedAnchorAddress` and its window: the transaction exists and is final (Base
 `finalized`, Solana `finalized` commitment); it succeeded; it was sent by the expected address
 inside its window (the block's time at or after `from` and, when `until` is given, before
-`until`); its data is exactly the record of §6.3. Results: `anchored` (with the block
+`until`); its data is exactly the record of §6.3, which on Base may be followed by exactly one ERC-8021
+suffix that ends the data (ADR-035 §5); anything else after the record is `wrong_data`. Results: `anchored` (with the block
 time), `not_found`, `not_final`, `wrong_sender`, `wrong_data`, `failed_tx`, `source_error`.
 
 **A revoked key.** A JWS whose key is revoked normally gives `key_revoked`. It gives

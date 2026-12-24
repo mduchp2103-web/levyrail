@@ -21,7 +21,7 @@ describe("/integrations: Notion", () => {
   it("is in the at-launch table with its real scope, and not under Coming soon", () => {
     expect(atLaunch).toContain('<th scope="row">Notion check</th>');
     expect(text(atLaunch)).toContain(
-      "After an agent updates a Notion page, Levyrail reads the page back with a read-only key you give it and records what it found. Page updates only, for now.",
+      "After an agent updates a Notion page, Levyrail reads the page back with the read-only Notion connection you set up, and records what it found. Page updates only, for now.",
     );
     expect(soon).not.toMatch(/Notion/);
   });

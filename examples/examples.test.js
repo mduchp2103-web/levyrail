@@ -78,7 +78,7 @@ it("WordPress: makes one approved request and asks for an independent read", asy
   });
 });
 
-it("Claude MCP: walks the four-tool HTTP contract with a scripted agent", async () => {
+it("Claude MCP: walks the HTTP contract with a scripted agent", async () => {
   await fixture(async ({ baseUrl, agentKey, approve }) => {
     const handler = createHttpHandler({ baseUrl, allowedOrigins: [], port: 0 });
     const send = async (method, params) => {
@@ -100,9 +100,14 @@ it("Claude MCP: walks the four-tool HTTP contract with a scripted agent", async 
     const { tools } = await send("tools/list", {});
     expect(tools.map(({ name }) => name).sort()).toEqual([
       "check_budget",
+      "get_action",
       "get_receipt",
+      "get_verification",
+      "list_actions",
       "propose_action",
       "report_result",
+      "undo_action",
+      "verify",
     ]);
     expect(await call("check_budget", {})).toMatchObject({ currency: "USD" });
     const { action_id } = await call("propose_action", demoProposal());

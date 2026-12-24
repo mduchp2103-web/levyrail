@@ -45,7 +45,8 @@
         <p class="lead">
           What Levyrail checks, how your agents call it, and how receipts will be anchored. Each
           card says how far along it is: Live means it has run in production with a real account;
-          Beta, Guide, Coming soon and Later mean it has not yet.
+          Beta, Guide, Coming soon and Later mean it has not yet. A tool is at launch only when it
+          exists today, or when it is planned for launch and says so in its card.
         </p>
         <!-- cards:start (from infra/landing/data/integrations.json, printed by render-integrations.py) -->
         <section class="ints-group" id="int-source" aria-labelledby="int-source-h">
@@ -57,8 +58,9 @@
                 <span class="tag ints-tag">Beta</span>
               </div>
               <p>
-                Levyrail checks that the Notion page now holds what the agent wrote, with a
-                read-only key.
+                After an agent updates a Notion page, Levyrail reads the page back with the
+                read-only Notion connection you set up, and records what it found. Page updates
+                only, for now.
               </p>
             </li>
             <li class="card ints-card" data-label="beta">
@@ -138,7 +140,11 @@
                 <h3>MCP</h3>
                 <span class="tag ints-tag">Beta</span>
               </div>
-              <p>Add Levyrail to your AI agent and ask it to verify what it just did.</p>
+              <p>
+                A remote MCP server at mcp.levyrail.com for agent tools that speak MCP. When
+                accounts open, it has a verify tool, so you can ask the agent to check what it just
+                did.
+              </p>
               <p class="ints-guide"><a href="/docs-mcp">MCP guide</a></p>
             </li>
             <li class="card ints-card" data-label="beta">
@@ -146,7 +152,7 @@
                 <h3>Python</h3>
                 <span class="tag ints-tag">Beta</span>
               </div>
-              <p>Typed calls with safe retries.</p>
+              <p>Typed calls with safe retries. The Python SDK will be on PyPI at launch.</p>
               <p class="ints-guide"><a href="/docs-python">Python guide</a></p>
             </li>
             <li class="card ints-card" data-label="beta">
@@ -154,54 +160,90 @@
                 <h3>TypeScript</h3>
                 <span class="tag ints-tag">Beta</span>
               </div>
-              <p>Typed calls with safe retries.</p>
+              <p>Typed calls with safe retries. The TypeScript SDK will come to npm later.</p>
             </li>
-            <li class="card ints-card" data-label="coming-soon">
+            <li class="card ints-card" data-label="at-launch">
               <div class="ints-head">
                 <h3>n8n</h3>
-                <span class="tag ints-tag">Coming soon</span>
+                <span class="tag ints-tag">At launch</span>
               </div>
-              <p>A Levyrail Verify step after the node that did the work.</p>
+              <p>
+                A Levyrail Verify step after the node that did the work. Planned for launch and not
+                released yet; this page says so when it is.
+              </p>
             </li>
             <li class="card ints-card" data-label="guide">
               <div class="ints-head">
                 <h3>Make</h3>
                 <span class="tag ints-tag">Guide</span>
               </div>
-              <p>A guide for its HTTP module.</p>
+              <p>
+                A step-by-step guide for its HTTP module. A guide, not an app in its store, and not
+                tested inside Make.
+              </p>
             </li>
             <li class="card ints-card" data-label="guide">
               <div class="ints-head">
                 <h3>Zapier</h3>
                 <span class="tag ints-tag">Guide</span>
               </div>
-              <p>A guide for its HTTP module.</p>
+              <p>
+                A step-by-step guide for its HTTP module. A guide, not an app in its store, and not
+                tested inside Zapier.
+              </p>
             </li>
-            <li class="card ints-card" data-label="guide">
+            <li class="card ints-card" data-label="beta">
               <div class="ints-head">
                 <h3>LangChain</h3>
-                <span class="tag ints-tag">Guide</span>
+                <span class="tag ints-tag">Beta</span>
               </div>
-              <p>A template for tools that ask Levyrail first.</p>
+              <p>
+                A ready-made hook in the Python SDK that asks Levyrail to verify after the agent
+                acts. Tools that ask before it acts are a template to copy, not a package; not
+                tested inside a LangChain agent.
+              </p>
+            </li>
+            <li class="card ints-card" data-label="beta">
+              <div class="ints-head">
+                <h3>OpenAI Agents</h3>
+                <span class="tag ints-tag">Beta</span>
+              </div>
+              <p>
+                A ready-made hook in the Python SDK that asks Levyrail to verify after the agent
+                acts.
+              </p>
+            </li>
+            <li class="card ints-card" data-label="beta">
+              <div class="ints-head">
+                <h3>Claude Agent SDK</h3>
+                <span class="tag ints-tag">Beta</span>
+              </div>
+              <p>
+                A ready-made hook in the Python SDK that asks Levyrail to verify after the agent
+                acts.
+              </p>
             </li>
           </ul>
         </section>
         <section class="ints-group" id="int-proof" aria-labelledby="int-proof-h">
           <h2 id="int-proof-h">Anchored and timestamped</h2>
           <ul class="ints-grid" role="list">
-            <li class="card ints-card" data-label="coming-soon">
+            <li class="card ints-card" data-label="at-launch">
               <div class="ints-head">
                 <h3>Base</h3>
-                <span class="tag ints-tag">Coming soon</span>
+                <span class="tag ints-tag">At launch</span>
               </div>
               <p>A daily fingerprint of the receipts, written to Base.</p>
             </li>
             <li class="card ints-card" data-label="coming-soon">
               <div class="ints-head">
-                <h3>eIDAS qualified timestamp</h3>
+                <h3>EU time stamp (eIDAS)</h3>
                 <span class="tag ints-tag">Coming soon</span>
               </div>
-              <p>A qualified time stamp on the same daily fingerprint.</p>
+              <p>
+                A time stamp on the same daily fingerprint, from an EU time-stamping authority (RFC
+                3161).
+              </p>
             </li>
             <li class="card ints-card" data-label="later">
               <div class="ints-head">
@@ -212,7 +254,6 @@
             </li>
           </ul>
         </section>
-
         <!-- cards:end -->
         <div class="card ints-ask" id="ask">
           <h2 id="ask-h">Need another tool? Tell us</h2>
@@ -235,11 +276,15 @@
           <a class="brand" href="/"
             ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
           >
-          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+          <p>Trust your agents. Verify their work.</p>
+          <p><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
         </div>
         <div>
+          <h2>Product</h2>
           <ul>
-            <li><a href="/">Levyrail</a></li>
+            <li><a href="/#how">How it works</a></li>
+            <li><a href="/#demo">Demo</a></li>
+            <li><a href="/#pricing">Pricing</a></li>
             <li><a href="/about">About</a></li>
             <li><a href="/faq">FAQ</a></li>
             <li><a href="/docs">Docs</a></li>
@@ -248,6 +293,7 @@
           </ul>
         </div>
         <div>
+          <h2>Company</h2>
           <ul>
             <li><a href="/security">Security</a></li>
             <li><a href="/privacy">Privacy</a></li>
@@ -257,6 +303,7 @@
           </ul>
         </div>
         <div>
+          <h2>Learn</h2>
           <ul>
             <li><a href="/how-it-works">How Levyrail works</a></li>
             <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>

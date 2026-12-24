@@ -55,6 +55,65 @@ a.go {
   align-items: center;
   min-height: 44px;
 }
+/* In a card's head ("See all"), the 44px are taken back by the margin: the head keeps the height
+   of its title line, so the target grows and the card does not. */
+.lr-card-actions > a.go {
+  margin-block: -10px;
+}
+/* A wallet address in one line at every width (the ten-column table squeezes it on a desktop
+   too): the first 6 and last 4 characters, drawn here and silent for a reader (empty alternative
+   text); the whole value stays in the text, the title and a copy. */
+.wallet-address {
+  white-space: nowrap;
+}
+/* The /wallets amounts line up by their digits: end-aligned, whole and in figures of one width,
+   as on every lr-table (third first-user walk). */
+.wallets-table [data-align="end"] {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.wallet-address::before {
+  content: attr(data-short); /* the fallback for a browser without alternative text: keep it */
+  content: attr(data-short) / "";
+}
+.wallet-address-full {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The address is its own button: a tap shows the whole value, so a look-alike can be told apart. */
+.wallet-address-toggle {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .wallet-address-toggle:hover:not(:disabled) {
+    background: none;
+    color: inherit;
+    text-decoration: underline;
+  }
+}
+.wallet-address-toggle[aria-expanded="true"] .wallet-address::before {
+  content: none;
+}
+.wallet-address-toggle[aria-expanded="true"] .wallet-address-full {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: nowrap; /* in one line: the column widens and the table scrolls in its card */
+}
 summary {
   min-height: 44px;
   padding-block: 10px; /* stays a list item, so the disclosure triangle stays */
@@ -165,6 +224,27 @@ header .account {
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
+}
+/* On a wider screen the open picker is a popover under the Clients button, over the page: laid in
+   the top bar's row it grew the bar to two rows and squeezed Sign out (second first-user walk). */
+@media (min-width: 641px) {
+  header .client-picker {
+    position: relative;
+  }
+  header .client-sheet {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    z-index: var(--lr-z-popover);
+    width: max-content;
+    max-width: min(480px, calc(100vw - 32px));
+    margin-top: var(--lr-space-2);
+    padding: var(--lr-space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--lr-radius-lg);
+    background: var(--card);
+    box-shadow: var(--lr-shadow-lg);
+  }
 }
 @media (max-width: 640px) {
   header .client-picker > :first-child {
@@ -383,6 +463,35 @@ input[type="radio"] {
     width: 24px;
     height: 24px;
   }
+  /* Spec v1: every target on a phone is 44px tall (the design owner's 375px walk). A check box or
+     radio is a row of its label, the box staying 24px; the row is the target. */
+  .tap-row {
+    display: flex;
+    align-items: center;
+    gap: var(--lr-space-2);
+    min-height: 44px;
+    margin: 0;
+  }
+  .tap-row > input {
+    flex: none;
+    margin: 0;
+  }
+  /* A name that stands on its own in a bordered row (a template's name): 44px tall, the padding
+     taken back by the margin, so the line and the row around it keep their height. */
+  .tap-link {
+    display: inline-flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-height: 44px;
+    padding-block: 10px;
+    margin-block: -10px;
+  }
+  /* A template's name resets its button (policy-templates.css, two classes): three to win. */
+  .template-choice > .template-choice-button.tap-link {
+    min-height: 44px;
+    padding-block: 10px;
+    margin-block: -10px;
+  }
 }
 label {
   display: inline-block;
@@ -443,6 +552,33 @@ thead th {
 }
 tbody tr:last-child > * {
   border-bottom: 0;
+}
+/* A table wider than its card says so: an edge shadow shows on the side that has more to scroll
+   to. The card-coloured covers move with the content (local) and hide each shadow (fixed to the
+   edge, scroll) once that end is reached. Cells have no background of their own, so the shadows
+   show through them (the /wallets table at 1440, second first-user walk). */
+table.lr-scroll-cue {
+  background:
+    linear-gradient(to right, var(--lr-color-surface) 30%, transparent) left center / 40px 100%
+      no-repeat local,
+    linear-gradient(to left, var(--lr-color-surface) 30%, transparent) right center / 40px 100%
+      no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(17 17 17 / 0.16), transparent) left center / 14px
+      100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(17 17 17 / 0.16), transparent) right center /
+      14px 100% no-repeat scroll,
+    var(--lr-color-surface);
+}
+/* Overview, "Waiting for you": the actions whose outcome is unknown, in the warning tone. */
+.lr-stat-review {
+  color: var(--lr-color-warning);
+  font-weight: 600;
+}
+/* With Activity on, the line leads to its Needs review view: a 44px target whose height the margin
+   takes back, so the card keeps the height of its hint line (as a card head's "See all"). */
+.lr-stat-review > a.go {
+  margin-block: -12px;
+  color: inherit;
 }
 dl {
   display: grid;
@@ -1088,6 +1224,25 @@ html.no-splash #splash {
 .activity-more {
   margin-top: var(--lr-space-4);
 }
+/* Five tabs are wider than a phone's column (C12 S1 on #2030). The tabs are a grid item, whose
+   `min-width: auto` let the tab row widen the page: at 0 the row scrolls inside itself. Edge
+   shadows, as on the wallets table, say more tabs are off to the side; their covers are the page
+   colour behind the tabs, so the row still looks transparent. */
+.activity > .lr-tabs {
+  min-width: 0;
+}
+.activity .lr-tabs-list {
+  background:
+    linear-gradient(to right, var(--lr-color-bg) 30%, transparent) left center / 40px 100% no-repeat
+      local,
+    linear-gradient(to left, var(--lr-color-bg) 30%, transparent) right center / 40px 100% no-repeat
+      local,
+    radial-gradient(farthest-side at 0 50%, rgb(17 17 17 / 0.16), transparent) left center / 14px
+      100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(17 17 17 / 0.16), transparent) right center /
+      14px 100% no-repeat scroll,
+    var(--lr-color-bg);
+}
 .overview {
   display: grid;
   gap: var(--lr-space-6);
@@ -1230,6 +1385,15 @@ html.no-splash #splash {
     border-right: 1px solid var(--lr-color-border);
     box-shadow: var(--lr-shadow-lg);
     animation: drawer-in 0.18s ease-out;
+  }
+  /* One scroll: the panel above. The sidebar grows to its content and the sections have no
+     scroll of their own, so the last links are reached like the rest (third first-user walk). */
+  .lr-app-side:has(nav[data-open]) .lr-sidebar {
+    height: auto;
+  }
+  .lr-app-side:has(nav[data-open]) .lr-sidebar-nav {
+    flex: none;
+    overflow-y: visible;
   }
   .menu-scrim {
     position: fixed;
@@ -1403,6 +1567,30 @@ html.no-splash #splash {
   }
   .lr-settings-fields dd {
     margin-bottom: var(--lr-space-3);
+  }
+}
+/* A phone: the sections wrap to a second line, so none is cut or hidden behind a fade; each keeps
+   the 44px of the rule above. The kill switch's text boxes are as wide as the button under them. */
+@media (max-width: 640px) {
+  .lr-settings-nav {
+    flex-wrap: wrap;
+    row-gap: var(--lr-space-2);
+    overflow-x: visible;
+    mask-image: none;
+  }
+  .lr-settings-nav ul {
+    flex-wrap: wrap;
+  }
+  .lr-switch-form > label {
+    display: block;
+  }
+  .lr-switch-form > label > input:not([type="checkbox"]) {
+    width: 100%;
+    box-sizing: border-box;
+    margin-inline: 0;
+  }
+  .lr-switch-form > button {
+    margin-inline-end: 0;
   }
 }
 @media (hover: hover) {
@@ -1723,4 +1911,43 @@ tr:has(a[data-row-link]) > td:has(> a[data-row-link]) {
   .first-run-actions a.go {
     flex-basis: 100%;
   }
+}
+
+/* A list the role (or the sign-in) may not read: a fact, not a failure. Quiet and centred, like
+   an empty list (ui/EmptyState), with no red and no retry. */
+.lr-no-access {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--lr-space-3);
+  padding: var(--lr-space-8) var(--lr-space-5);
+  text-align: center;
+  color: var(--lr-color-text-muted);
+}
+.lr-no-access > p {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--lr-color-text);
+}
+
+/* A secret shown once: alone in its block, so a triple-click selects the key and nothing else. */
+.lr-secret-box {
+  margin: var(--lr-space-3) 0;
+}
+code.lr-secret {
+  display: block;
+  user-select: all;
+  -webkit-user-select: all;
+  overflow-wrap: anywhere;
+  padding: var(--lr-space-2) var(--lr-space-3);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-sm);
+  background: var(--lr-color-surface-sunken);
+}
+.lr-secret-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2);
+  margin-top: var(--lr-space-2);
 }

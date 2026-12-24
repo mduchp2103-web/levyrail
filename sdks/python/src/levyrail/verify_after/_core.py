@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from levyrail import Client
+from levyrail._client import Client
 from levyrail._transport import check_base_url
 from levyrail.verify_after._gate import GATES, ON_NO_VERDICT, UNMAPPED
 from levyrail.verify_after._run import (

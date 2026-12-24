@@ -91,9 +91,10 @@ export function CostTable({ cost }: { cost: ReceiptCost }) {
               <td role="cell" data-label={COLUMNS[0]}>
                 {line.kind}
               </td>
-              <td role="cell" data-label={COLUMNS[1]}>
-                {/* The API's word as given; the tone never carries the meaning alone. */}
-                <StatusBadge status={line.cost_status} label={line.cost_status} />
+              <td role="cell" data-label={COLUMNS[1]} data-status={line.cost_status}>
+                {/* The state's word; the enum stays in data-status. The tone never carries the
+                meaning alone. */}
+                <StatusBadge status={line.cost_status} />
               </td>
               {[line.estimated, line.reserved, line.metered, line.reconciled, line.amount].map(
                 (value, column) => (

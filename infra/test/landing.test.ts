@@ -96,8 +96,12 @@ describe("landing pages: structure", () => {
           '<form class="form" method="post" action="/api/early-access">',
         ]);
       } else if (page === "index.html") {
-        // structured data only (founder, #278 7516092610): a data block, never run
-        expect(scripts, page).toEqual(['<script type="application/ld+json">']);
+        // structured data, and our own deferred splash (maintainer 8007459443 amends #278 7516092610)
+        expect(scripts, page).toEqual([
+          '<script src="/splash.js" defer>',
+          '<script src="/menu.js" defer>',
+          '<script type="application/ld+json">',
+        ]);
         expect(forms, page).toEqual([]);
       } else {
         // at most one structured data block (C4, #278 7544694144); any other script stays forbidden
@@ -291,7 +295,7 @@ describe("landing pages: what the page may and may not say", () => {
     expect(en).toContain("Approve before. Verify after.");
     expect(en).toContain("Launching January 2027");
     for (const page of pages) {
-      expect(text(read(page)), page).toContain("Duc — Warsaw, Poland");
+      expect(part(read(page), "footer"), page).not.toMatch(/run by|Warsaw|Poland/);
       const addresses = [
         ...text(read(page)).matchAll(/[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g),
       ].map((m) => m[0]);
@@ -323,7 +327,7 @@ describe("landing pages: what the page may and may not say", () => {
     for (const page of pages)
       expect(text(read(page)), page).not.toMatch(/each client a report|report of the agents/i);
     const t = text(read("index.html"));
-    expect(t).toMatch(/being built for launch/i);
+    expect(t).toMatch(/At launch: receipts anchored on Base\. Next: an EU time stamp \(eIDAS\)\./);
     expect(t).toMatch(/at launch/i);
     expect(t).not.toMatch(/you copy one prompt/i);
     expect(t).not.toMatch(/show each client what was done/i);
@@ -359,9 +363,11 @@ describe("landing pages: what the page may and may not say", () => {
       const named =
         page === "about.html"
           ? t.replace(/OpenAI Codex/g, "")
-          : /^connect-[a-z0-9-]+\.html$/.test(page)
-            ? t.replace(/\b(Claude|Codex|ChatGPT|Copilot)\b/gi, "")
-            : t;
+          : page === "index.html"
+            ? t.replace(/Claude Agent SDK/g, "")
+            : /^connect-[a-z0-9-]+\.html$/.test(page)
+              ? t.replace(/\b(Claude|Codex|ChatGPT|Copilot)\b/gi, "")
+              : t;
       expect(named, page).not.toMatch(
         /\b(Claude|Codex|ChatGPT|Copilot|AI-written|written by AI)\b/i,
       );
@@ -422,11 +428,11 @@ describe("landing pages: what the page may and may not say", () => {
         .split('id="at-launch"')[1]
         ?.split('id="coming-soon"')[0]
         ?.match(/<th scope="row">/g),
-    ).toHaveLength(6);
+    ).toHaveLength(8);
     expect(soon).toContain("Not available at launch.");
     expect(soon).not.toMatch(/not built/i);
     expect(atLaunch).toContain("not tested inside those tools");
-    for (const name of ["n8n", "Shopify", "Notion", "Stripe", "Gmail", "Slack", "Telegram"]) {
+    for (const name of ["Shopify", "Stripe", "Gmail", "Slack", "Telegram"]) {
       expect(soon, name).toContain(name);
       expect(atLaunch, name).not.toContain(name);
     }

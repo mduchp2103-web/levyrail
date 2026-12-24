@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
-import { LoadFailed } from "./PageState.js";
+import { noAccessState, LoadFailed, NoAccess } from "./PageState.js";
 import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
 import { StatusBadge } from "./ui/Badge.js";
@@ -9,13 +9,14 @@ import { EmptyState } from "./ui/EmptyState.js";
 import { type Column, Table } from "./ui/Table.js";
 import { Time } from "./ui/Time.js";
 
-type Load = readonly ActionStatus[] | "loading" | "failed";
+type Load = readonly ActionStatus[] | "loading" | "failed" | "no-role" | "no-scope";
 
 /**
  * The one state a row shows (C12 O1 on #1718): the decision until the action runs, then how the
  * run went, then the verification. VERIFIED only with \`evidence_level\` "verified" behind it
  * (api-spec §4.9); anything else claimed as VERIFIED reads UNKNOWN (hard rule 6).
  */
+
 export function resultOf(a: ActionStatus): string {
   const { authorization, execution, verification } = a.status;
   if (execution === "NOT_STARTED") return authorization;
@@ -55,8 +56,8 @@ export function OverviewActions({
         (page) => {
           if (live) setRows(page.data.slice(0, limit));
         },
-        () => {
-          if (live) setRows("failed");
+        (err: unknown) => {
+          if (live) setRows(noAccessState(err));
         },
       );
     return () => {
@@ -85,7 +86,7 @@ export function OverviewActions({
       },
     },
     waiting
-      ? { key: "when", header: "Expires", cell: (a) => <Time at={a.expires_at} /> }
+      ? { key: "when", header: "Offer ends", cell: (a) => <Time at={a.expires_at} /> }
       : {
           key: "when",
           header: "Closed",
@@ -93,8 +94,18 @@ export function OverviewActions({
         },
   ];
   return (
-    <Card title={title} actions={<Link to={allHref}>See all</Link>} padding="flush">
-      {rows === "failed" ? (
+    <Card
+      title={title}
+      actions={
+        <Link to={allHref} className="go">
+          See all
+        </Link>
+      }
+      padding="flush"
+    >
+      {rows === "no-role" || rows === "no-scope" ? (
+        <NoAccess what="the actions" reason={rows === "no-role" ? "role" : "scope"} />
+      ) : rows === "failed" ? (
         <LoadFailed onRetry={read}>Could not load the actions.</LoadFailed>
       ) : (
         <Table

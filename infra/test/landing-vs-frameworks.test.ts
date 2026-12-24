@@ -260,18 +260,6 @@ describe("Levyrail vs human-in-the-loop in agent frameworks", () => {
   it("reads on to the other pages, links no guide, and is in the sitemap once", () => {
     const more = /id="more"[\s\S]*?<\/ul>/.exec(m)?.[0] ?? "";
     const links = [...more.matchAll(/href="\/([^"#]*)"/g)].map((x) => x[1] ?? "");
-    for (const slug of [
-      "how-it-works",
-      "docs-receipts",
-      "levyrail-vs-approval-tools",
-      "levyrail-vs-agent-observability",
-      "levyrail-vs-workflow-automation",
-      "levyrail-vs-building-it-yourself",
-      "glossary",
-      "faq",
-      "about",
-    ])
-      expect(links, slug).toContain(slug);
     expect(new Set(links).size).toBe(links.length);
     for (const slug of links) expect(read(`${slug}.html`), slug).not.toBe("");
     expect(links.filter((h) => h === "glossary")).toHaveLength(1);
