@@ -107,6 +107,27 @@ describe.each(ORGS)("org $org", ({ id, label }) => {
     await screen.findByText("Account revoked. 1 public link withdrawn.");
   });
 
+  it("Confirm waits for the count: no revoke before the question is complete", async () => {
+    const api = fake(id, label, () => new Promise<number>(() => undefined));
+    render(<Connectors api={api} owner={{}} />);
+    const dialog = await ask(label);
+    const confirm = within(dialog).getByRole("button", { name: `Confirm: revoke ${label}` });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(api.calls).toEqual([`count ${id}`]);
+  });
+
+  it("checked, but the links went in the meantime: the answer's 0 is said as such", async () => {
+    const api = fake(id, label, () => Promise.resolve(2), 0);
+    render(<Connectors api={api} owner={{}} />);
+    const dialog = await ask(label);
+    fireEvent.click(
+      await within(dialog).findByRole("checkbox", { name: "Also withdraw these 2 public links" }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: `Confirm: revoke ${label}` }));
+    await screen.findByText("Account revoked. No public links were left to withdraw.");
+  });
+
   it("no links: no line, no box, and the revoke is as before", async () => {
     const api = fake(id, label, () => Promise.resolve(0));
     render(<Connectors api={api} owner={{}} />);

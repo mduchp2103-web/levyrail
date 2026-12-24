@@ -98,7 +98,11 @@ const linksRest = (n: number): string =>
 const alsoWithdraw = (n: number): string =>
   n === 1 ? "Also withdraw this public link" : `Also withdraw these ${n} public links`;
 const linksWithdrawn = (n: number): string =>
-  n === 1 ? "1 public link withdrawn." : `${n} public links withdrawn.`;
+  n === 0
+    ? "No public links were left to withdraw." // they went between the question and the revoke
+    : n === 1
+      ? "1 public link withdrawn."
+      : `${n} public links withdrawn.`;
 
 /** Opens a provider's page: a real navigation, away from the dashboard. */
 const openPage = (url: string) => {
@@ -422,7 +426,8 @@ export function Connectors({
             <button
               type="button"
               className={buttonClass("danger")}
-              disabled={v.busy}
+              // Not before the count is in: the question exists to warn before links are left up.
+              disabled={v.busy || v.links?.count === "loading"}
               onClick={() => void revoke(toConfirm)}
             >
               Confirm: revoke {toConfirm.label}
