@@ -8,12 +8,15 @@
 -- The payload of levyrail.verification_receipt.v1 without iss: exactly the other 17 keys of §3.6,
 -- strings or null, no number. object_sha256 binds the object that was read (object_key), else the
 -- caller's id; checks are every read of the verification as {check, result, checked_at}, ordered
--- as ADR-018 §2 (checked_at, check, result). Only for a decided verification.
+-- as ADR-018 §2 (checked_at, check, result). Only for a decided verification. A decided row that can
+-- never be signed (no object behind a VERIFIED or MISMATCH, an external of another form, a payload
+-- over its size) is refused with LRV01 verification_unsignable: the worker ends its job and logs it.
 CREATE FUNCTION verification_payload_core(p_verification uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   v public.verifications%ROWTYPE;
   checks jsonb;
+  core jsonb;
 BEGIN
   SELECT * INTO v FROM public.verifications WHERE id = p_verification;
   IF NOT FOUND OR v.state <> 'done' OR v.verdict IS NULL THEN
@@ -23,14 +26,14 @@ BEGIN
   -- with no object (neither read nor named) object_sha256 binds nothing: never for a verdict that
   -- claims an object was checked (VERIFIED, MISMATCH)
   IF v.object_key IS NULL AND v.object_id IS NULL AND v.verdict IN ('VERIFIED', 'MISMATCH') THEN
-    RAISE EXCEPTION 'verification_payload_core: a % verification without an object is not signed', v.verdict
-      USING ERRCODE = 'check_violation';
+    RAISE EXCEPTION 'verification_unsignable: a % verification without an object is not signed', v.verdict
+      USING ERRCODE = 'LRV01';
   END IF;
   -- external holds printable ASCII strings only (§3.2); anything else has no payload form here
   IF v.external IS NOT NULL AND (pg_catalog.jsonb_typeof(v.external) <> 'object'
        OR EXISTS (SELECT 1 FROM pg_catalog.jsonb_each(v.external) e
                    WHERE pg_catalog.jsonb_typeof(e.value) <> 'string')) THEN
-    RAISE EXCEPTION 'verification_payload_core: external has no payload form' USING ERRCODE = 'check_violation';
+    RAISE EXCEPTION 'verification_unsignable: external has no payload form' USING ERRCODE = 'LRV01';
   END IF;
   SELECT coalesce(pg_catalog.jsonb_agg(x.item ORDER BY x.at COLLATE "C", x.chk COLLATE "C", x.res COLLATE "C"),
                   '[]'::jsonb)
@@ -39,7 +42,7 @@ BEGIN
                  pg_catalog.jsonb_build_object('check', c."check", 'result', c.result,
                                                'checked_at', public.receipt_time(c.checked_at)) AS item
             FROM public.verification_checks c WHERE c.verification_id = v.id) x;
-  RETURN pg_catalog.jsonb_build_object(
+  core := pg_catalog.jsonb_build_object(
     'schema', 'levyrail.verification_receipt.v1',
     'verification_id', v.id::text,
     'type', v.type,
@@ -60,6 +63,11 @@ BEGIN
     'duplicate_of', v.duplicate_of::text,
     'rechecks_of', v.rechecks_of::text,
     'tier', v.tier);
+  -- 16 KiB with iss (ADR-018 §2); 512 bytes are kept for iss, so a payload the builder gives always fits
+  IF pg_catalog.octet_length(public.receipt_jcs(core)) > 16384 - 512 THEN
+    RAISE EXCEPTION 'verification_unsignable: the payload is over its size' USING ERRCODE = 'LRV01';
+  END IF;
+  RETURN core;
 END
 $$;
 --> statement-breakpoint
@@ -159,17 +167,31 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
--- The claim holder ends a job without a signature: an erased org (LRR02) or a signature already
--- stored (LRR01). A stale or foreign claim changes nothing and returns false.
+-- The claim holder ends a job without a signature, only for a reason that holds now: the org is
+-- erased (LRR02), a signature is stored (LRR01), or the verification is unsignable (LRV01). A job that
+-- can still be signed is not ended (an error); a stale or foreign claim changes nothing (false).
 CREATE FUNCTION end_verification_sign_job(p_job uuid, p_claim uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-DECLARE n integer;
+DECLARE
+  j public.verification_sign_jobs%ROWTYPE;
 BEGIN
+  SELECT * INTO j FROM public.verification_sign_jobs WHERE id = p_job FOR UPDATE;
+  IF NOT FOUND OR j.status <> 'claimed' OR j.claim_token IS DISTINCT FROM p_claim
+     OR j.lease_until <= pg_catalog.clock_timestamp() THEN
+    RETURN false;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = j.org_id)
+     AND NOT EXISTS (SELECT 1 FROM public.verification_signatures s WHERE s.verification_id = j.verification_id) THEN
+    BEGIN
+      PERFORM public.verification_payload_core(j.verification_id);
+      RAISE EXCEPTION 'job %: still signable, not ended', p_job USING ERRCODE = 'check_violation';
+    EXCEPTION WHEN SQLSTATE 'LRV01' THEN
+      NULL;
+    END;
+  END IF;
   UPDATE public.verification_sign_jobs x SET status = 'cancelled', lease_until = NULL, claim_token = NULL
-   WHERE x.id = p_job AND x.status = 'claimed' AND x.claim_token = p_claim
-     AND x.lease_until > pg_catalog.clock_timestamp();
-  GET DIAGNOSTICS n = ROW_COUNT;
-  RETURN n = 1;
+   WHERE x.id = j.id;
+  RETURN true;
 END
 $$;
 --> statement-breakpoint
