@@ -34,7 +34,13 @@
           "name": "WordPress",
           "label": "Beta",
           "evidence": null,
-          "logo": null,
+          "logo": {
+            "file": "wordpress-logo.png",
+            "source": "https://wordpress.org/about/logos/",
+            "retrieved": "2026-12-24",
+            "rule": "WordPress Foundation's trademark policy: businesses can use the WordPress name and logo to refer to and explain their services, unmodified, without suggesting affiliation or endorsement (https://wordpressfoundation.org/trademark-policy/).",
+            "sha256": "06049b810ea5605edc375f6208fb788efaa5a95ee40d6ee0d84b9d2e2639ecb3"
+          },
           "checks": "Levyrail reads a public HTTPS page you name, such as the published post, and records what it found."
         },
         {
