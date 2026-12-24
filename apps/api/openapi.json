@@ -16297,7 +16297,7 @@
             }
           },
           "404": {
-            "description": "not_found ()",
+            "description": "not_found (until the day is stamped, a day with no batch, or a path that is not exactly a date)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -16404,7 +16404,7 @@
             }
           },
           "404": {
-            "description": "not_found ()",
+            "description": "not_found (a day with no batch, or a path that is not exactly a date)",
             "content": {
               "application/problem+json": {
                 "schema": {

@@ -2978,7 +2978,7 @@ lists every anchor address this deployment has used:
 }
 ```
 
-- `status` is `pending` (no stored token yet, attempts held for review included), `stamped`, or
+- `status` is `pending` (no stored token yet: attempts in progress, `unknown` and `rejected` ones), `stamped`, or
   `failed` (five attempts without a stored token). `gen_time`, `tsa` and `token_sha256` are set
   exactly when it is `stamped`, and `null` otherwise.
 - `gen_time` is the token's `genTime` in the spelling of `block_time`. `tsa` is the signer
@@ -2989,7 +2989,7 @@ lists every anchor address this deployment has used:
 - Like the rest of `anchors[]`, it is outside the receipt's signature: Levyrail's statement of what
   its worker checked, not a signed claim. The verifier libraries, given the token, answer only
   `matches_receipt`, `mismatch` or `absent` (ADR-035 §3.4); they never check the token's signature.
-  Public text says "dated by <authority>", never "qualified".
+  Public text says "dated by <authority>" and uses no other wording for it (ADR-035 §6.2).
 
 **The public roots (ADR-035 §6.1; C2's routes; `planned`).** No credential;
 `Cache-Control: public, max-age=300`; rate-limited (`429 rate_limited`). Nothing in them is tenant

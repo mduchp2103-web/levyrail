@@ -2190,7 +2190,8 @@ const DEFS: readonly Def[] = [
       ],
     ],
     errors: {
-      "404": "not_found ()",
+      "404":
+        "not_found (until the day is stamped, a day with no batch, or a path that is not exactly a date)",
       "429": "rate_limited",
     },
   },
@@ -2222,7 +2223,7 @@ const DEFS: readonly Def[] = [
       ],
     ],
     errors: {
-      "404": "not_found ()",
+      "404": "not_found (a day with no batch, or a path that is not exactly a date)",
       "429": "rate_limited",
     },
   },

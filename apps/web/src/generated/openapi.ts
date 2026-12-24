@@ -11118,7 +11118,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description not_found () */
+            /** @description not_found (until the day is stamped, a day with no batch, or a path that is not exactly a date) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11174,7 +11174,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description not_found () */
+            /** @description not_found (a day with no batch, or a path that is not exactly a date) */
             404: {
                 headers: {
                     [name: string]: unknown;

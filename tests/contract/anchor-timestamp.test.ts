@@ -92,6 +92,10 @@ describe("the day's timestamp (ADR-035 §3.4)", () => {
   });
 });
 
+const responses404 = (op: Record<string, unknown> | undefined): string =>
+  (op?.responses as Record<string, { description?: string }> | undefined)?.["404"]?.description ??
+  "";
+
 describe("the public roots (ADR-035 §6.1)", () => {
   it("carry a day's public parts and nothing of a leaf", () => {
     expect(ok(PublicAnchorPeriod, day("2026-12-16"))).toBe(true);
@@ -171,6 +175,29 @@ describe("the public roots (ADR-035 §6.1)", () => {
         >
       )["200"];
       expect(ok200?.headers?.["Content-Type"]?.schema.const).toBe("application/octet-stream");
+      expect(ok200?.headers?.["X-Content-Type-Options"]?.schema.const).toBe("nosniff");
+      const disposition = ok200?.headers?.["Content-Disposition"]?.schema as { pattern?: string };
+      const name = new RegExp(disposition.pattern ?? "^$");
+      expect(name.test(`attachment; filename="2026-12-24.${suffix}"`)).toBe(true);
+      expect(name.test(`attachment; filename="2026-12-24.tst.root"`)).toBe(false);
     }
+    // every answer is public for five minutes, and every 404 says when (review finding 1)
+    for (const path of Object.keys(ids)) {
+      const responses = at(path)?.responses as Record<
+        string,
+        { description?: string; headers?: Record<string, { schema: { const?: string } }> }
+      >;
+      expect(responses["200"]?.headers?.["Cache-Control"]?.schema.const).toBe(
+        "public, max-age=300",
+      );
+      const missing = responses["404"]?.description ?? "";
+      if (path !== "/public/anchors") expect(missing).toMatch(/a day with no batch/);
+      expect(missing).not.toContain("()");
+    }
+    expect(responses404(at("/public/anchors/{period}.tst"))).toMatch(/until the day is stamped/);
+    const limit = (at("/public/anchors")?.parameters as { name: string; schema: unknown }[]).find(
+      (x) => x.name === "limit",
+    );
+    expect(limit?.schema).toEqual({ type: "integer", minimum: 1, maximum: 100, default: 25 });
   });
 });
