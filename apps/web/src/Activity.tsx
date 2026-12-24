@@ -1,7 +1,8 @@
 import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
 import { resultOf } from "./OverviewActions.js";
-import { LoadFailed } from "./PageState.js";
+import { ACTIVITY_PATH } from "./activity-path.js";
+import { noAccessState, LoadFailed, NoAccess } from "./PageState.js";
 import type { ActionListQuery, PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
 import { StatusBadge } from "./ui/Badge.js";
@@ -18,33 +19,88 @@ export { ACTIVITY_PATH } from "./activity-path.js";
 const PAGE = 25;
 
 /**
- * The four views of spec v1, each one query the list route takes (api-spec §4.8). "Failed" is a
+ * The views of spec v1, plus Needs review (second first-user walk), each one query the list route takes (api-spec §4.8). "Failed" is a
  * run that failed (execution FAILED); a failed verification shows in All with its own pill, since
  * the route takes one value per filter.
  */
-const VIEWS: readonly (Tab & { query: ActionListQuery; empty: string })[] = [
+const VIEWS: readonly (Tab & {
+  query: ActionListQuery;
+  empty: string;
+  /** Names the view in the empty message of a type filter ("No waiting http.request actions."). */
+  word?: string;
+  /** The empty message of a type filter where a word in front does not read ("…that need review"). */
+  ofType?: (type: string) => string;
+  /** The table's name where "<label> actions" does not read; otherwise "<label> actions". */
+  caption?: string;
+})[] = [
   { id: "all", label: "All", query: {}, empty: "No actions yet." },
   {
     id: "waiting",
+    word: "waiting",
     label: "Waiting",
     query: { authorization_status: "PENDING" },
     empty: "Nothing is waiting for a decision.",
   },
   {
+    // An outcome nobody knows needs a person (hard rule 5): never resent, settled from the action.
+    id: "review",
+    label: "Needs review",
+    caption: "Actions that need review",
+    query: { execution_status: "UNKNOWN" },
+    empty: "No action needs review.",
+    ofType: (type) => `No ${type} actions that need review.`,
+  },
+  {
     id: "verified",
+    word: "verified",
     label: "Verified",
     query: { verification_status: "VERIFIED" },
     empty: "No verified actions yet.",
   },
   {
     id: "failed",
+    word: "failed",
     label: "Failed",
     query: { execution_status: "FAILED" },
     empty: "No failed actions.",
   },
 ];
 
-type Rows = { list: readonly ActionStatus[]; next: string | null } | "loading" | "failed";
+/**
+ * The view and the type filter live in the address (`/activity?view=waiting&type=http.request`),
+ * so Back from a receipt and a reload come back to the same place. Only at the Activity path: the
+ * page rendered anywhere else neither reads nor writes it. An unknown view or an empty type is the
+ * default. Nothing but the view and the type name goes in the address.
+ */
+function placeOf(): { view: string; type: string } {
+  if (window.location.pathname !== ACTIVITY_PATH) return { view: "all", type: "" };
+  const params = new URLSearchParams(window.location.search);
+  const view = params.get("view") ?? "";
+  return {
+    view: VIEWS.some((v) => v.id === view) ? view : "all",
+    type: (params.get("type") ?? "").trim(),
+  };
+}
+
+/** A filter change is no new history step: the address is replaced, so Back leaves Activity. */
+function keepPlace(view: string, type: string): void {
+  const { pathname, search, hash } = window.location;
+  if (pathname !== ACTIVITY_PATH) return;
+  const params = new URLSearchParams();
+  if (view !== "all") params.set("view", view);
+  if (type !== "") params.set("type", type);
+  const query = params.toString();
+  const next = query === "" ? "" : `?${query}`;
+  if (next !== search)
+    window.history.replaceState(window.history.state, "", pathname + next + hash);
+}
+
+type Rows =
+  | { list: readonly ActionStatus[]; next: string | null }
+  | "loading"
+  | "failed"
+  | "no-role"
+  | "no-scope";
 
 /**
  * Activity (redesign spec v1): every action of the session's workspace, by view, newest pages
@@ -52,12 +108,24 @@ type Rows = { list: readonly ActionStatus[]; next: string | null } | "loading" |
  * action page binds a decision to its snapshot (hard rule 4). Counts per tab come when the API
  * gives them: none is shown rather than a guess.
  */
+
 export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
-  const [view, setView] = useState("all");
-  const [type, setType] = useState("");
-  const [typeDraft, setTypeDraft] = useState("");
+  const [start] = useState(placeOf);
+  const [view, setView] = useState(start.view);
+  const [type, setType] = useState(start.type);
+  const [typeDraft, setTypeDraft] = useState(start.type);
   const [rows, setRows] = useState<Rows>("loading");
   const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
+  // The types seen in reads made without a type filter (any tab), offered by the filter: they stay
+  // while a filter is on, so a wrong guess still shows the choices (C12 S1 on #2055). Kept per
+  // api, so another workspace's types are never offered.
+  const [seen, setSeen] = useState<{ api: unknown; types: readonly string[] }>({ api, types: [] });
+  const remember = (list: readonly ActionStatus[]) => {
+    setSeen((s) => ({
+      api,
+      types: [...new Set([...(s.api === api ? s.types : []), ...list.map((a) => a.type)])],
+    }));
+  };
   const current = VIEWS.find((v) => v.id === view) ?? VIEWS[0];
   const query = current?.query;
 
@@ -71,14 +139,19 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
     setMore("idle");
     api.listActions({ ...query, ...(type === "" ? {} : { type }), limit: PAGE }).then(
       (page) => {
-        if (g === generation.current) setRows({ list: page.data, next: page.next_cursor });
+        if (g !== generation.current) return;
+        setRows({ list: page.data, next: page.next_cursor });
+        if (type === "") remember(page.data);
       },
-      () => {
-        if (g === generation.current) setRows("failed");
+      (err: unknown) => {
+        if (g === generation.current) setRows(noAccessState(err));
       },
     );
   }, [api, query, type]);
   useEffect(read, [read]);
+  useEffect(() => {
+    keepPlace(view, type);
+  }, [view, type]);
 
   const loadMore = () => {
     if (typeof rows === "string" || rows.next === null) return;
@@ -92,10 +165,18 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           setRows((r) =>
             typeof r === "string" ? r : { list: [...r.list, ...page.data], next: page.next_cursor },
           );
+          if (type === "") remember(page.data);
           setMore("idle");
         },
-        () => {
-          if (g === generation.current) setMore("failed");
+        (err: unknown) => {
+          if (g !== generation.current) return;
+          // A later page refused for good: the role can not see the list, so none of it stays.
+          const state = noAccessState(err);
+          if (state === "failed") setMore("failed");
+          else {
+            setMore("idle");
+            setRows(state);
+          }
         },
       );
   };
@@ -104,6 +185,15 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
     e.preventDefault();
     setType(typeDraft.trim());
   };
+
+  // The types of the actions on the page, offered by the filter (fourth first-user walk): only
+  // what this workspace's list returned, never a fixed example it may not have.
+  const types = [
+    ...new Set([
+      ...(seen.api === api ? seen.types : []),
+      ...(typeof rows === "string" ? [] : rows.list.map((a) => a.type)),
+    ]),
+  ].sort();
 
   const columns: readonly Column<ActionStatus>[] = [
     {
@@ -142,10 +232,16 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             onChange={(e) => {
               setTypeDraft(e.target.value);
             }}
-            placeholder="wordpress.update_post"
+            list="activity-types"
+            placeholder={types[0]}
             spellCheck={false}
             autoComplete="off"
           />
+          <datalist id="activity-types">
+            {types.map((t) => (
+              <option key={t} value={t} />
+            ))}
+          </datalist>
         </label>
         <Button type="submit" variant="secondary">
           Filter
@@ -165,11 +261,13 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
       </form>
       <Tabs label="Actions" tabs={VIEWS} selected={view} onSelect={setView}>
         <Card padding="flush">
-          {rows === "failed" ? (
+          {rows === "no-role" || rows === "no-scope" ? (
+            <NoAccess what="the actions" reason={rows === "no-role" ? "role" : "scope"} />
+          ) : rows === "failed" ? (
             <LoadFailed onRetry={read}>Could not load the actions.</LoadFailed>
           ) : (
             <Table
-              caption={`${current?.label ?? "All"} actions`}
+              caption={current?.caption ?? `${current?.label ?? "All"} actions`}
               captionHidden
               stack
               columns={columns}
@@ -178,7 +276,15 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
               loadingRows={5}
               empty={
                 <EmptyState
-                  message={type === "" ? (current?.empty ?? "") : `No ${type} actions here.`}
+                  message={
+                    type === ""
+                      ? (current?.empty ?? "")
+                      : current?.ofType !== undefined
+                        ? current.ofType(type)
+                        : current?.word === undefined
+                          ? `No ${type} actions here.`
+                          : `No ${current.word} ${type} actions.`
+                  }
                 />
               }
             />

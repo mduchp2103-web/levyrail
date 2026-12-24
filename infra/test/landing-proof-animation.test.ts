@@ -1,4 +1,4 @@
-// The proof demo in #connect (ops #4, 23/12 20:13, branch B): two runs of one check in about 8
+// The proof demo in #connect (ops #4, 23/12 20:13, branch B): two runs of one check in 12
 // seconds. The agent's "Done" is found at the source (VERIFIED, receipt signed), then it is not
 // (MISMATCH, and where). It is labelled an illustration, stands still and complete with reduced
 // motion, pauses on hover, focus or a tap, and moves only opacity and transform.
@@ -68,5 +68,38 @@ describe("home page: proof demo", () => {
       for (const prop of block.matchAll(/^\s+([a-z-]+):/gm))
         expect(["opacity", "transform"], name).toContain(prop[1]);
     }
+  });
+
+  it("never shows both runs at once: one fades out fully before the other starts (C12 S1)", () => {
+    // Each round's keyframes as [percent, opacity] pairs, in order.
+    const stops = (name: string) => {
+      const start = css.indexOf(`@keyframes ${name} {`);
+      const block = css.slice(start, css.indexOf("\n}", start));
+      const out: [number, number][] = [];
+      for (const m of block.matchAll(/((?:\d+%,?\s*)+)\{\s*opacity: ([01]);/g))
+        for (const p of m[1].match(/\d+/g) ?? []) out.push([Number(p), Number(m[2])]);
+      return out.sort((a, b) => a[0] - b[0]);
+    };
+    // Where a round is not fully hidden: from the last 0 before a rise to the first 0 after.
+    const visible = (s: [number, number][]) => {
+      const spans: [number, number][] = [];
+      for (let i = 0; i < s.length; i++) {
+        if (s[i][1] !== 1) continue;
+        let a = i;
+        while (a > 0 && s[a - 1][1] === 1) a--;
+        let b = i;
+        while (b < s.length - 1 && s[b + 1][1] === 1) b++;
+        spans.push([a > 0 ? s[a - 1][0] : 0, b < s.length - 1 ? s[b + 1][0] : 100]);
+        i = b;
+      }
+      return spans;
+    };
+    const r1 = visible(stops("pd-r1"));
+    const r2 = visible(stops("pd-r2"));
+    expect(r1.length).toBeGreaterThan(0);
+    expect(r2.length).toBeGreaterThan(0);
+    for (const [a1, b1] of r1)
+      for (const [a2, b2] of r2)
+        expect(b1 <= a2 || b2 <= a1, `${a1}-${b1} vs ${a2}-${b2}`).toBe(true);
   });
 });

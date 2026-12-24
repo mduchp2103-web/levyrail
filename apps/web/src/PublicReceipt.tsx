@@ -5,7 +5,9 @@ import { LoadFailed, Loading } from "./PageState.js";
 import { ReceiptSignature } from "./ReceiptSignature.js";
 import type { SignatureCheck } from "./receipt-verdict.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
+import { absoluteUtc } from "./ui/Time.js";
 import { VerifiedBadge } from "./VerifiedBadge.js";
+import "./public-receipt.css";
 
 /**
  * `GET /public/receipts/{public_id}` (api-spec §6.6, ADR-005 §2.11): `planned`, typed by hand
@@ -17,6 +19,10 @@ export interface PublicReceipt {
   readonly type: string;
   readonly snapshot: { readonly hash: string };
   readonly target?: { readonly host?: string };
+  /** ADR-037 §3, optional: the type's prefix (`notion.update_page` → `notion`); read as unknown. */
+  readonly provider?: unknown;
+  /** ADR-037 §3, optional: when the action finished; read as unknown. */
+  readonly execution?: unknown;
   readonly verification: {
     readonly checks: readonly {
       readonly check: string;
@@ -44,6 +50,60 @@ function unsignedNote(r: PublicReceipt) {
   const reason = r.unsigned_reason;
   if (reason !== undefined && reason !== null && typeof reason !== "string") return null;
   return unsignedVerdict(r.signatures, reason);
+}
+
+/** ADR-037 §3: shown only when it is the type's own prefix, never anything the answer adds. */
+function providerOf(r: PublicReceipt): string | null {
+  const p = r.provider;
+  return typeof p === "string" && /^[a-z][a-z0-9_]{0,31}$/.test(p) && r.type.startsWith(`${p}.`)
+    ? p
+    : null;
+}
+
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
+/**
+ * What each check read, in words (C3's wording 8010028802, spec §3): the line describes the check,
+ * not its outcome, since every listed check passed. An unknown code shows as itself.
+ */
+const CHECK_WORDS: Readonly<Record<string, string>> = {
+  public_url: "Read the page at its public address and matched it to this post",
+  rest_readback: "Read the post back through the site's API: its status and its content",
+  http_check:
+    "Called the address set before approval and compared the answer with what was declared",
+};
+function checkLine(check: string, at: string): string {
+  const words = Object.hasOwn(CHECK_WORDS, check) ? CHECK_WORDS[check] : undefined;
+  return words === undefined ? `${check} at ${at}` : `${words}, ${at}`;
+}
+
+/** A strict UTC instant that `absoluteUtc()` can write for people; anything else shows as given. */
+function isInstant(t: string): boolean {
+  return INSTANT.test(t) && !Number.isNaN(Date.parse(t));
+}
+function closedAtOf(r: PublicReceipt): string | null {
+  const t = field(r.execution, "closed_at");
+  return typeof t === "string" && isInstant(t) ? t : null;
+}
+
+/**
+ * ADR-037 §2: a page whose checks are all connector reads says, in one fixed sentence, what the
+ * reader cannot repeat, and what stands in for it. The sentence about the signature is said only
+ * when there is one to show, or when `host_private` says why there is none.
+ */
+const CONNECTOR_LIMIT =
+  "Checked by Levyrail at the source with the owner's read-only access. You cannot repeat this check yourself";
+function connectorLimit(r: PublicReceipt): string | null {
+  if (!r.verification.checks.every((c) => c.check === "connector_read")) return null;
+  const signed = Array.isArray(r.signatures) && r.signatures.length > 0;
+  if (signed) return `${CONNECTOR_LIMIT}; the signature shows Levyrail made it.`;
+  if (Array.isArray(r.signatures) && r.unsigned_reason === "host_private")
+    return `${CONNECTOR_LIMIT}. The signature is held privately by the owner.`;
+  return `${CONNECTOR_LIMIT}.`;
+}
+
+/** A time for a stranger: "23 Dec 2026, 10:00 UTC", with the exact instant in `dateTime`. */
+function UtcTime({ at }: { at: string }) {
+  return <time dateTime={at}>{absoluteUtc(at)}</time>;
 }
 
 type State =
@@ -157,6 +217,9 @@ export function PublicReceiptPage({
   const { receipt } = state;
   const passed = receipt.verification.checks;
   const signature = unsignedNote(receipt);
+  const provider = providerOf(receipt);
+  const closedAt = closedAtOf(receipt);
+  const limit = connectorLimit(receipt);
   return (
     <main>
       <h1>Levyrail receipt</h1>
@@ -168,6 +231,20 @@ export function PublicReceiptPage({
         <dd>
           <code>{receipt.type}</code>
         </dd>
+        {provider !== null && (
+          <>
+            <dt>Provider</dt>
+            <dd>{provider}</dd>
+          </>
+        )}
+        {closedAt !== null && (
+          <>
+            <dt>Finished</dt>
+            <dd>
+              <UtcTime at={closedAt} />
+            </dd>
+          </>
+        )}
         <dt>Snapshot hash</dt>
         <dd>
           <code>{receipt.snapshot.hash}</code>
@@ -194,10 +271,20 @@ export function PublicReceiptPage({
       <ul>
         {passed.map((c, i) => (
           <li key={i}>
-            {c.check} at {c.checked_at}
+            {c.check === "connector_read" ? (
+              <>
+                Read at the source, <UtcTime at={c.checked_at} />
+              </>
+            ) : isInstant(c.checked_at) ? (
+              // One element holds the whole line, so it reads (and matches) as one sentence.
+              <time dateTime={c.checked_at}>{checkLine(c.check, absoluteUtc(c.checked_at))}</time>
+            ) : (
+              checkLine(c.check, c.checked_at)
+            )}
           </li>
         ))}
       </ul>
+      {limit !== null && <p className="public-receipt-limit">{limit}</p>}
     </main>
   );
 }

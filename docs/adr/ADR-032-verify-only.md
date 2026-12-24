@@ -7,9 +7,9 @@
 - Ticket: pre-Product-Hunt item 1, the verify-only API · hard rules 1, 2, 3, 5, 6, 7, 8 and 16
 - Amends, once accepted (§7): ADR-018 §2 and §6 (a second payload schema), ADR-018a §2.5 (its
   builder), ADR-023 §2.1 (a second leaf source), ADR-028 §2.2 and §2.3 (one new event type) and
-  api-spec §1.6 (a replay after `202`), §6.5 (`verifications` in `GET /v1/usage`) and the key
-  scopes (`verifications:write`), ADR-005 §2.9 (the scopes of each key kind) and ADR-017 §2.2 (the
-  route's minimum role).
+  api-spec §1.6 (a replay after `202`) and §6.5 (`verifications` in `GET /v1/usage`), and ADR-017
+  §2.2 (the route's minimum role). ADR-005 §2.9 (the scopes of each key kind) is **not** amended:
+  no new scope (§3.2, amended 23/12/2026).
 - Owner of what follows:
   - **C3:** the spec, the contract, the OpenAPI, the verdict table, and the SDK, MCP and n8n
     methods;
@@ -89,15 +89,25 @@ A verify-only call writes one row of a new table, `verifications` (§3.9), never
 
 `POST /v1/verifications` takes two kinds of credential:
 
-- **an agent key** with the new scope `verifications:write`;
+- **an agent key** with `actions:write`, which every real agent key holds (ADR-005 §2.9);
 - **a session, or a human key,** of a user whose role is `approver` or above (ADR-017 §2.2,
   amended: the route joins the `approver` row). A verification is a write in the org's name: it
   uses the org's connector credentials, counts against its quota and ends in a receipt signed by
   the org. `approver` is the lowest role that already attests for the org. The role is read at
   each call, so a user lowered to `viewer` gets `403 insufficient_role` on the next one.
-- **Scopes by key kind (ADR-005 §2.9, amended):** agent keys gain `verifications:write`; human
-  keys gain it too, so a person can call the route with a key as well as a session. A key without
-  the scope gets `403 forbidden_scope`.
+- **No new scope (amended 23/12/2026, maintainer, levyrail-ops #4 8001400072).** A new scope
+  would add a value to the closed `scopes` enum of the frozen `GET` and `POST /v1/api-keys`
+  answers, which spec §1.9 counts as breaking (`tests/contract/freeze.test.ts`), and every key made
+  before it would lack it. So the route takes the scopes keys already hold:
+  - an agent key needs `actions:write`: it already lets the key write in the org's name, and a
+    verification gives the agent a verdict, never the payload (C4, 8000736934);
+  - a human key needs `approvals:decide`, which every human key holds, **and** its user's role is
+    `approver` or above, read at each call;
+  - a key without the scope gets `403 forbidden_scope`; a sandbox key `422 sandbox_not_verifiable`;
+  - the quota counts each call (§3.8).
+
+  The cost: an org cannot give an agent proposals without verifications, or the other way round.
+  Scopes are fixed by key kind (ADR-005 §2.9), so no such key exists today.
 
 A sandbox key gets `422 sandbox_not_verifiable`, a new code (`sandbox_type_unsupported` keeps its
 api-spec §4.16 meaning). ADR-018 §3 signs no sandbox receipt, and a
@@ -203,7 +213,7 @@ The result then comes by webhook (`verify_only.completed`, §3.5) and from
 | `202`  | A new verification whose read has not ended: `state: "reading"`, no verdict yet                                                                                                            |
 | `200`  | A replay of the same key and body. It answers the record's **current** state, as `GET` does, so a replay after a `202` gives the verdict once there is one. This amends api-spec §1.6 here |
 | `400`  | `idempotency_key_missing`, `validation_failed`                                                                                                                                             |
-| `403`  | `insufficient_role` (a role below `approver`), `forbidden_scope` (a key without `verifications:write`)                                                                                     |
+| `403`  | `insufficient_role` (a role below `approver`), `forbidden_scope` (an agent key without `actions:write`)                                                                                    |
 | `404`  | An unknown or foreign `account`                                                                                                                                                            |
 | `409`  | `idempotency_key_mismatch`                                                                                                                                                                 |
 | `422`  | `type_not_verifiable`, `object_required`, `object_mismatch`, `object_not_accepted`, `invalid_since`, `account_mismatch`, `sandbox_not_verifiable`, and the adapter's `invalid_payload`     |
@@ -455,8 +465,17 @@ within seconds of `done`, and `GET` then carries the JWS. Lite does not wait for
 
 ### 3.8 The counter and the quota
 
-- **`GET /v1/usage`** (spec §6.5, amended) gains `verifications: { used, limit, resets_at }` next to
-  `actions`.
+- **`GET /v1/usage`** (spec §6.5, amended) gains
+  `verifications: { limit, used, remaining, resets_at }` next to `actions`, the same four fields (corrected 24/12: three were listed here; the
+  contract and §6.5 have four, and they win).
+- **The same answer gains `api_keys: { limit, live }`** (coordinator, levyrail-ops #4 8006248922
+  point 3, additive under the v1 freeze): `limit` is `LEVYRAIL_FREE_MAX_KEYS` (default 10) and
+  `live` the org's keys that count toward it, unrevoked and not expired (ADR-005 §2.9 and the trial
+  rule 5), live OAuth grants included (ADR-011a §2.6): the same count the `409` check uses, so the
+  dashboard never shows a key left that the create refuses. Counts, not money. It is the person's
+  view: present for a session or a person's key, and never served to an agent key, so an agent
+  credential does not learn the org's key inventory (least disclosure). It lets the dashboard say how many
+  keys are left before `409 key_limit_reached`.
 - **What counts:** a verification counts when it is created (`201` or `202`), whatever its verdict.
   A replay does not count, and neither does a re-check Levyrail made itself.
 - **The free tier's daily number** is 20 verifications (§9), a configuration value
@@ -548,7 +567,7 @@ Every source calls the same route and sets `external.source`:
     `sandbox_not_verifiable`.
 11. **Roles and scopes:** a `viewer` session gets `403 insufficient_role`; an `approver` session
     passes; a human key of a user lowered from `approver` to `viewer` gets `403` on its next call;
-    a key without `verifications:write` gets `403 forbidden_scope`; the ADR-017 drift test finds
+    an agent key without `actions:write` gets `403 forbidden_scope`; the ADR-017 drift test finds
     the route in its table.
 12. **The payload is kept only while needed:** after the last read it is gone from the database;
     a re-check after an org's erasure is `UNVERIFIABLE`; an empty plan is never `VERIFIED`.
@@ -563,9 +582,8 @@ Every source calls the same route and sets `external.source`:
 1. **C3:** the contract and spec (§3.2–§3.8), the OpenAPI marked `planned`, and the mock. The
    amendments of api-spec §1.6 and §6.5 ride along.
 2. **C3:** the amendments of ADR-018 §2/§6, ADR-018a §2.5, ADR-023 §2.1, ADR-028 §2.2/§2.3,
-   ADR-017 §2.2 (the `approver` row) and ADR-005 §2.9 (`verifications:write` for both key kinds),
-   with the api-spec's scope list and `POST /v1/api-keys` rules, in one docs PR that each owner
-   reviews.
+   and ADR-017 §2.2 (the `approver` row), in one docs PR that each owner reviews. ADR-005 §2.9 and
+   the key rules are unchanged (§3.2).
 3. **C1:** the migration (§3.9, the `event_types` CHECK included), then the db functions.
 4. **C1:** the port's union, the worker's read and the synthetic plan (§3.4).
 5. **C2:** the routes.

@@ -51,7 +51,7 @@ describe("cost axis of a receipt (spec LEV-005 §3.4, hard rule 7)", () => {
     );
     expect(shown).toEqual([
       "generation",
-      "PENDING",
+      "Pending",
       "0.25 USD (server cap)",
       "0.25 USD",
       "pending",

@@ -154,7 +154,8 @@ reads one entry of `anchor.chains[]` from a JSON-RPC endpoint you choose (ADR-02
 in order, that the transaction exists and is final, that the anchor address you trust sent it in
 a block inside that address's window (`from`, `until`: RFC 3339 times), that its data is exactly
 the record of the entry (`evmAnchorData` on Base, `solanaAnchorMemo` on Solana) and that it
-succeeded. It returns `anchored` (with `block_time` and `block`), `not_found`, `not_final`,
+succeeded. On Base the record may be followed by exactly one ERC-8021 suffix that ends the data
+(ADR-035 §5); anything else after it is `wrong_data`. It returns `anchored` (with `block_time` and `block`), `not_found`, `not_final`,
 `wrong_sender`, `wrong_data`, `failed_tx` or `source_error`. It only reads, never takes a URL from
 the receipt, and throws only for options out of form.
 

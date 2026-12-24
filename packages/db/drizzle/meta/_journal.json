@@ -1072,6 +1072,34 @@
       "when": 1798033040798,
       "tag": "0152_verification_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1798033041798,
+      "tag": "0153_verification_functions",
+      "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1798033042798,
+      "tag": "0154_verification_read",
+      "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1798036947092,
+      "tag": "0155_org_visible_false",
+      "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1798044281292,
+      "tag": "0156_connector_read_account",
+      "breakpoints": true
     }
   ]
 }

@@ -16,6 +16,7 @@ import {
   parseRetryAfter,
   registerWebhookEndpoint,
   setWebhookEndpointActive,
+  withOrg,
   uuidv7,
 } from "../src/index.js";
 import { createOrg, createUser } from "./fixtures.js";
@@ -64,7 +65,7 @@ async function org(name: string, ev: OutboxEvent = event()) {
   for (const n of [`${name}-bystander`, name]) {
     const id = await createOrg(db, n);
     const user = await createUser(db, id);
-    const ep = await registerWebhookEndpoint(db, kek, id, `https://${n}.example/h`, ["*"], user);
+    const ep = await withOrg(db, id, (tx) => registerWebhookEndpoint(tx, kek, id, `https://${n}.example/h`, ["*"], user)); // prettier-ignore
     await enqueueEvent(db, id, n === name ? ev : event(), t0);
     if (n !== name) bystanders.push(id);
     else return { id, user, endpoint: ep.id };
@@ -200,7 +201,7 @@ describe("deliver (ADR-028 §2.5)", () => {
   it("the endpoint switched off between the claim and the send is closed with no request (AC-D7)", async () => {
     const o = await org("j");
     const claim = await one(o.id);
-    await setWebhookEndpointActive(db, o.endpoint, o.user, false);
+    await withOrg(db, o.id, (tx) => setWebhookEndpointActive(tx, o.endpoint, o.user, false));
     let called = 0;
     const spy: SendWebhook = () => {
       called++;

@@ -90,3 +90,4 @@ export type {
   ToolName,
   ToolObjectValue,
 } from "./tool-inputs.js";
+export { phrase as verificationPhrase } from "./verify-after/text.js";

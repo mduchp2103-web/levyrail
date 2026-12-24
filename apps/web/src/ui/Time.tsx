@@ -54,3 +54,12 @@ export function Time({ at, now = Date.now() }: { at: string; now?: number }) {
     </time>
   );
 }
+
+/**
+ * A record's time, exact and readable ("18 Dec 2026, 06:41 UTC"): on a receipt or a report the
+ * instant itself is the content, so there is no relative word and no `title`. The same check as
+ * `Time`: a value that is no RFC 3339 instant is shown as given, never as a confident wrong date.
+ */
+export function AbsoluteTime({ at }: { at: string }) {
+  return readable(at) ? <time dateTime={at}>{absoluteUtc(at)}</time> : <span>{at}</span>;
+}

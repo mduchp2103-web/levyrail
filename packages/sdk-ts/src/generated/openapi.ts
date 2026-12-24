@@ -99,7 +99,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Verify an action Levyrail did not run (ADR-032, spec §4.20): Levyrail reads the source and answers a verdict, signed within seconds. An agent key or a human key with verifications:write, or a session of an approver or above */
+        /** Verify an action Levyrail did not run (ADR-032, spec §4.20): Levyrail reads the source and answers a verdict, signed within seconds. An agent key (actions:write), or a person of role approver or above by human key (approvals:decide) or session, the role read at each call (ADR-032 §3.2: no new scope) */
         post: operations["createVerification"];
         delete?: never;
         options?: never;
@@ -562,7 +562,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Actions counted today against the daily quota (spec §6.5) */
+        /** Actions and verifications counted today against the daily quota, and, for a person, the org's API keys against their limit (planned; spec §6.5) */
         get: operations["getUsage"];
         put?: never;
         post?: never;
@@ -2020,6 +2020,7 @@ export interface components {
                         self_reported_micros: string;
                     } | null;
                 };
+                public_id?: string | null;
             }[];
             more: boolean;
         };
@@ -2614,6 +2615,10 @@ export interface components {
                 /** Format: date-time */
                 resets_at: string;
             };
+            api_keys?: {
+                limit: number;
+                live: number;
+            };
         };
         PublicationResponse: {
             /** Format: uuid */
@@ -2629,6 +2634,7 @@ export interface components {
             /** Format: uuid */
             action_id: string;
             type: string;
+            provider?: string;
             snapshot: {
                 hash: string;
                 /** @constant */
@@ -2655,10 +2661,10 @@ export interface components {
             };
             execution?: {
                 /** @constant */
-                status: "SUCCEEDED";
+                status?: "SUCCEEDED";
                 /** Format: date-time */
                 closed_at: string;
-                attempts: {
+                attempts?: {
                     /** Format: date-time */
                     started_at: string;
                     outcome: ("succeeded" | "failed" | "unknown") | null;
@@ -2667,6 +2673,8 @@ export interface components {
             verification: {
                 /** @constant */
                 status?: "VERIFIED";
+                /** @constant */
+                evidence_level?: "verified";
                 checks: {
                     check: string;
                     /** @constant */
@@ -4004,7 +4012,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description csrf_failed (a session without its token), forbidden_scope (a key without verifications:write), insufficient_role (below approver; required_role names it) or account_locked */
+            /** @description csrf_failed (a session without its token), forbidden_scope (an agent key without actions:write), insufficient_role (below approver; required_role names it) or account_locked */
             403: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */

@@ -98,7 +98,8 @@ code {
   position: sticky;
   top: 0;
   z-index: 5;
-  background: rgba(245, 244, 240, 0.94);
+  /* Opaque, so page text never shows through it while scrolling. */
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
 .top .wrap {
@@ -244,7 +245,7 @@ h3 {
   font-weight: 600;
   letter-spacing: -0.015em;
   margin: 18px 0 0;
-  color: var(--accent);
+  color: var(--muted);
 }
 .lead {
   font-size: 19px;
@@ -907,9 +908,10 @@ pre code {
   }
 }
 
-/* "Read more" link lists: each link is a 44px tap target. */
+/* "Read more" link lists: each link is a 44px tap target. A block link keeps the bullet on the
+   first line when the link wraps on a phone (an inline-block puts it on the last). */
 #more + ul a {
-  display: inline-block;
+  display: block;
   padding: 10px 0;
 }
 #more + ul li {
@@ -1040,31 +1042,13 @@ pre code {
   background: var(--muted);
 }
 @media (prefers-reduced-motion: no-preference) {
-  /* The hero's receipt builds once on load, row by row (opacity and transform only; every row
-     holds its room from the first paint), then the check turns CHECKING into VERIFIED. */
-  .hero .receipt :is(dt, dd) {
-    animation: hero-row var(--lr-duration-slower, 560ms) var(--lr-ease-enter, ease-out) both;
-  }
-  .hero .receipt :is(dt, dd):nth-of-type(1) {
-    animation-delay: 150ms;
-  }
-  .hero .receipt :is(dt, dd):nth-of-type(2) {
-    animation-delay: 450ms;
-  }
-  .hero .receipt :is(dt, dd):nth-of-type(3) {
-    animation-delay: 750ms;
-  }
-  .hero .receipt :is(dt, dd):nth-of-type(4) {
-    animation-delay: 1050ms;
-  }
-  .hero .receipt :is(dt, dd):nth-of-type(5) {
-    animation-delay: 1350ms;
-  }
+  /* The hero's receipt is complete from the first paint; only the stamp changes, CHECKING to
+     VERIFIED. */
   .hero-stamp > .b-wait {
-    animation: hero-wait 240ms ease-in 1950ms both;
+    animation: hero-wait 240ms ease-in 900ms both;
   }
   .hero-stamp > .b-ok {
-    animation: hero-verified 420ms var(--lr-ease-enter, ease-out) 2050ms both;
+    animation: hero-verified 420ms var(--lr-ease-enter, ease-out) 1000ms both;
   }
   .fn1 {
     animation: lit1 10s 1 both;
@@ -1270,12 +1254,6 @@ pre code {
   }
 }
 /* The hero receipt's steps (used only under prefers-reduced-motion: no-preference). */
-@keyframes hero-row {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
 @keyframes hero-wait {
   from {
     opacity: 1;
@@ -1401,6 +1379,16 @@ pre code {
   }
 }
 
+/* The footer's first column on a phone: slogan and address close under the logo. */
+@media (max-width: 640px) {
+  footer .about p {
+    margin: 8px 0 0;
+  }
+  footer .about p + p {
+    margin-top: 0;
+  }
+}
+
 /* "Verify only" (#connect): four ways in, n8n first and widest. */
 .connect-grid {
   list-style: none;
@@ -1465,11 +1453,6 @@ pre code {
 .strips {
   margin-top: 40px;
 }
-.strips-lead {
-  font-size: 18px;
-  font-weight: 600;
-  margin: 0 0 16px;
-}
 .strip + .strip {
   margin-top: 14px;
 }
@@ -1503,7 +1486,7 @@ pre code {
   align-items: center;
   gap: 8px;
   white-space: nowrap;
-  padding: 8px 12px;
+  padding: 10px 22px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--card);
@@ -1527,16 +1510,10 @@ pre code {
 .strip-name {
   font-weight: 600;
 }
-.strip-tag {
-  font: 600 11px/1 var(--mono);
-  letter-spacing: 0.04em;
-  padding: 4px 7px;
-  border-radius: 999px;
-  border: 1px solid currentColor;
+.strips-more {
+  margin: 12px 0 0;
 }
-.strip-item[data-label="live"] .strip-tag {
-  color: var(--ok);
-}
+
 .strip-note {
   margin: 14px 0 0;
   font-size: 13px;
@@ -1545,9 +1522,6 @@ pre code {
 @media (prefers-reduced-motion: no-preference) {
   .strip-track {
     animation: strip-drift 60s linear infinite;
-  }
-  .strip + .strip .strip-track {
-    animation-duration: 75s;
   }
   .strip-view:is(:hover, :focus, :focus-within, :active) .strip-track {
     animation-play-state: paused;
@@ -1574,11 +1548,486 @@ pre code {
   }
 }
 
-/* The proof demo in #connect: two runs of one check, about 8 seconds in all. First the agent's
+/* The home page's opening logo (splash.js makes it; the dashboard's drawing, its timing halved so all
+   of it, fade included, fits 0.8 s). A fixed layer over a page already drawn, so nothing under it
+   moves; opacity and stroke only. With reduced motion splash.js never makes it; if it does exist,
+   it is hidden. */
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none; /* the first tap reaches the page; window's pointerdown ends the splash */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+}
+.splash.splash-out {
+  opacity: 0;
+  transition: opacity 0.15s linear;
+}
+.splash .splash-rails path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: splash-rail 0.4s ease-out 0.05s forwards;
+}
+.splash .splash-rails path:nth-child(2) {
+  animation-delay: 0.125s;
+}
+.splash .splash-sleepers path {
+  opacity: 0;
+  animation: splash-sleeper 0.1s ease-out forwards;
+}
+.splash .splash-sleepers path:nth-child(1) {
+  animation-delay: 0.3s;
+}
+.splash .splash-sleepers path:nth-child(2) {
+  animation-delay: 0.35s;
+}
+.splash .splash-sleepers path:nth-child(3) {
+  animation-delay: 0.4s;
+}
+.splash .splash-sleepers path:nth-child(4) {
+  animation-delay: 0.45s;
+}
+.splash .splash-sleepers path:nth-child(5) {
+  animation-delay: 0.5s;
+}
+.splash .splash-sleepers path:nth-child(6) {
+  animation-delay: 0.55s;
+}
+.splash .splash-sleepers path:nth-child(7) {
+  animation-delay: 0.6s;
+}
+@keyframes splash-rail {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes splash-sleeper {
+  to {
+    opacity: 0.7;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash {
+    display: none;
+  }
+}
+
+/* Hero: the section links under the buttons, and the anchoring line. */
+.hero-links {
+  list-style: none;
+  padding: 0;
+  margin: 20px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  font-size: 15px;
+}
+.hero-links li:not(:last-child)::after {
+  content: "\00b7";
+  margin-left: 6px;
+  color: var(--muted);
+}
+.hero-links a {
+  display: inline-block;
+  padding: 10px 0; /* 44px tap target: 15px x 1.6 line + 2 x 10px */
+  color: var(--ink);
+}
+.hero-proof {
+  margin: 8px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* Phone menu: /menu.js shows the button and opens the five section links as a panel under the
+   header. Without the script the button stays hidden and the footer carries every link. */
+.menu-btn {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  min-inline-size: 44px; /* a 44px target even when only the icon shows */
+  justify-content: center;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font: 600 14px/1 var(--sans);
+  cursor: pointer;
+}
+.menu-icon,
+.menu-icon::before,
+.menu-icon::after {
+  display: block;
+  width: 16px;
+  height: 2px;
+  background: currentColor;
+  border-radius: 1px;
+}
+.menu-icon {
+  position: relative;
+}
+.menu-icon::before,
+.menu-icon::after {
+  content: "";
+  position: absolute;
+  left: 0;
+}
+.menu-icon::before {
+  top: -5px;
+}
+.menu-icon::after {
+  top: 5px;
+}
+.menu-btn[aria-expanded="true"] .menu-icon {
+  background: transparent;
+}
+.menu-btn[aria-expanded="true"] .menu-icon::before {
+  top: 0;
+  transform: rotate(45deg);
+}
+.menu-btn[aria-expanded="true"] .menu-icon::after {
+  top: 0;
+  transform: rotate(-45deg);
+}
+@media (max-width: 1000px) {
+  .menu-btn:not([hidden]) {
+    display: inline-flex;
+  }
+  .top.menu-open .nav {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    margin: 0;
+    padding: 8px 24px 20px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 24px 48px -28px rgba(17, 17, 17, 0.35); /* a sheet over the page */
+    font-size: 18px;
+  }
+  .top.menu-open .nav a {
+    display: block;
+    padding: 12px 0;
+    color: var(--ink);
+  }
+}
+@media (max-width: 640px) {
+  .hero {
+    padding: 28px 0 56px;
+  }
+  .hero .eyebrow {
+    margin-bottom: 12px;
+  }
+  .hero .actions {
+    margin-top: 22px;
+  }
+  .hero .sub {
+    font-size: 20px;
+  }
+}
+/* The proof layer under the flow figure (#how): joined to the Receipt box by a short line, four
+   cards in the figure's style. Each card's "At launch" label is its one switch point. */
+.proof {
+  position: relative;
+  margin: 0 0 40px;
+  padding-top: 8px;
+}
+/* On a wide screen a line runs from the Receipt box down to the fourth proof card, beside the
+   caption and the heading (both end well left of it). The caption and heading heights are fixed so
+   the line meets the card. */
+@media (min-width: 901px) {
+  .flow-demo:has(+ .proof) figcaption {
+    line-height: 20px;
+  }
+  .proof h3 {
+    line-height: 28px;
+  }
+  .flow-demo:has(+ .proof) .fn4::after {
+    content: "";
+    position: absolute;
+    left: calc(50% - 1px);
+    top: 100%;
+    width: 2px;
+    /* caption 12 + 20, figure margin 28, proof padding 8, heading 28 + 16, borders 1 + 1 */
+    height: 114px;
+    background: var(--dark-accent);
+  }
+}
+.proof h3 {
+  margin: 0 0 16px;
+  font-size: 20px;
+  color: var(--dark-ink);
+}
+.proof-track {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.proof-node + .proof-node::before {
+  content: none;
+}
+.proof-when {
+  display: block;
+  margin-bottom: 8px;
+}
+.proof-when .tag {
+  margin-bottom: 0;
+  color: var(--dark-muted);
+}
+.proof-small {
+  display: block;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--dark-muted);
+}
+@media (max-width: 900px) {
+  .proof-track {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Home page pass 2: show instead of tell. */
+/* #connect: n8n (wide) draws its flow; MCP, SDK and API are tabs. The tabs are radio buttons and
+   labels, so they work without a script and with the keyboard (arrow keys move between them). */
+.connect-grid:has(.ctabs) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+}
+.n8n-flow {
+  margin: 18px 0 0;
+}
+.nf-track {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 22px;
+}
+.nf-node {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.nf-lr {
+  border-color: var(--accent);
+}
+.nf-end {
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.nf-node + .nf-node::before {
+  content: "";
+  position: absolute;
+  left: -22px;
+  top: 50%;
+  width: 22px;
+  height: 2px;
+  background: var(--accent);
+}
+.nf-k {
+  font-weight: 600;
+  font-size: 15px;
+}
+.nf-v {
+  font-size: 13px;
+  color: var(--muted);
+}
+.n8n-flow figcaption {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ctabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ctabs h3 {
+  flex: 1 0 100%;
+  margin-bottom: 6px;
+}
+.ctab-in {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.ctab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font: 600 14px/1 var(--mono);
+  cursor: pointer;
+}
+.ctab-in:checked + .ctab {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+.ctab-in:focus-visible + .ctab {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ctab-panels {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.ctab-panel {
+  display: none;
+}
+.ctab-panel > p {
+  margin: 10px 0 0;
+}
+#ctab-mcp:checked ~ .ctab-panels .ctab-p-mcp,
+#ctab-sdk:checked ~ .ctab-panels .ctab-p-sdk,
+#ctab-api:checked ~ .ctab-panels .ctab-p-api {
+  display: block;
+}
+.ctab-panel .code {
+  margin-top: 12px;
+}
+.ctab-panel pre {
+  font-size: 12.5px;
+}
+.connect-start {
+  margin-top: 48px;
+  padding-top: 40px;
+  border-top: 1px solid var(--line);
+}
+.connect-start h3 {
+  font-size: clamp(22px, 2.6vw, 28px);
+}
+/* #how: the five steps live in the flow figure, one card each, with the sample under the fact. */
+.flow-track:has(> :nth-child(5)) {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.flow-s {
+  display: block;
+  color: var(--dark-ink);
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+.flow-track:has(> :nth-child(5)) .flow-v {
+  color: var(--dark-muted);
+  font-size: 14px;
+}
+/* The guardrails end with what a receipt says: verified only when it was. */
+.honest {
+  margin-top: 56px;
+  align-items: start;
+}
+/* The FAQ ends with the call to action. */
+.cta-end {
+  margin-top: 64px;
+  text-align: center;
+}
+.cta-end .actions {
+  justify-content: center;
+}
+@media (max-width: 1000px) {
+  .connect-grid:has(.ctabs) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 900px) {
+  .flow-track:has(> :nth-child(5)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The n8n flow stays on one line while its three steps fit (about 410px); in a narrower card, on a
+   phone or beside the tabs, it runs top to bottom, so VERIFIED never wraps alone under a loose line. */
+.n8n-flow {
+  container-type: inline-size;
+}
+.nf-track {
+  flex-wrap: nowrap;
+}
+@container (max-width: 419px) {
+  .nf-track {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .nf-node + .nf-node::before {
+    left: 24px;
+    top: -14px;
+    width: 2px;
+    height: 14px;
+  }
+}
+
+/* The MCP, SDK and API snippets wrap inside their card instead of scrolling: no line is cut at
+   the right edge and no scroll bar shows. */
+.ctab-panel .code {
+  overflow-x: visible;
+}
+.ctab-panel .code pre {
+  width: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 440px) {
+  .menu-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* Below 360px the logo and its name, the call to action and the menu button share 320px: the
+   gaps and the button shrink so nothing overlaps. */
+@media (max-width: 359px) {
+  .top .wrap {
+    gap: 8px;
+  }
+  .top .brand {
+    gap: 6px;
+    font-size: 17px;
+  }
+  .top-end {
+    gap: 6px;
+  }
+  .top-end .btn {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .menu-btn {
+    padding: 0 10px;
+  }
+}
+
+/* The proof demo in #connect: two runs of one check, 12 seconds in all. First the agent's
    "Done" is found at the source (VERIFIED, receipt signed); then it is not (MISMATCH, and where).
    Without motion, or before it starts, both runs stand one under the other, complete. With motion
    they share one grid cell, so the box holds the size of the larger from the first paint; only
-   opacity and transform change. It pauses on hover, focus or a tap. */
+   opacity and transform change. One run fades out completely before the other fades in, so two
+   texts never overlap, and each run holds its full four steps still for over 2 seconds. It pauses
+   on hover, focus or a tap. */
 .proof-demo {
   margin: 0 0 32px;
   padding: 18px;
@@ -1639,19 +2088,19 @@ pre code {
     grid-area: 1 / 1;
   }
   .pd-r1 {
-    animation: pd-r1 8s linear infinite both;
+    animation: pd-r1 12s linear infinite both;
   }
   .pd-r2 {
-    animation: pd-r2 8s linear infinite both;
+    animation: pd-r2 12s linear infinite both;
   }
   .pd-s2 {
-    animation: pd-s2 4s ease-out infinite both;
+    animation: pd-s2 6s ease-out infinite both;
   }
   .pd-s3 {
-    animation: pd-s3 4s ease-out infinite both;
+    animation: pd-s3 6s ease-out infinite both;
   }
   .pd-s4 {
-    animation: pd-s4 4s ease-out infinite both;
+    animation: pd-s4 6s ease-out infinite both;
   }
   .proof-demo:is(:hover, :focus, :focus-within, :active) :is(.pd-round, .pd-step) {
     animation-play-state: paused;
@@ -1659,11 +2108,11 @@ pre code {
 }
 @keyframes pd-r1 {
   0%,
-  46% {
+  45% {
     opacity: 1;
   }
-  50%,
-  96% {
+  48%,
+  97% {
     opacity: 0;
   }
   100% {
@@ -1672,24 +2121,25 @@ pre code {
 }
 @keyframes pd-r2 {
   0%,
-  46% {
+  50% {
     opacity: 0;
   }
-  50%,
-  96% {
+  53%,
+  92% {
     opacity: 1;
   }
+  95%,
   100% {
     opacity: 0;
   }
 }
 @keyframes pd-s2 {
   0%,
-  18% {
+  12% {
     opacity: 0;
     transform: translateY(6px);
   }
-  26%,
+  18%,
   100% {
     opacity: 1;
     transform: none;
@@ -1697,11 +2147,11 @@ pre code {
 }
 @keyframes pd-s3 {
   0%,
-  40% {
+  30% {
     opacity: 0;
     transform: translateY(6px);
   }
-  48%,
+  36%,
   100% {
     opacity: 1;
     transform: none;
@@ -1709,11 +2159,11 @@ pre code {
 }
 @keyframes pd-s4 {
   0%,
-  62% {
+  48% {
     opacity: 0;
     transform: translateY(6px);
   }
-  70%,
+  54%,
   100% {
     opacity: 1;
     transform: none;
