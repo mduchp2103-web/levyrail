@@ -35,13 +35,15 @@ import {
   type SigningOffReason,
   readSigningConfig,
 } from "../src/receipt-signing.js";
-import {
-  VERIFICATION_RECEIPT_KEYS,
-  type VerificationSignHooks,
-  runVerificationSign,
-} from "../src/verification-sign-job.js";
+import { type VerificationSignHooks, runVerificationSign } from "../src/verification-sign-job.js";
 
 const ISS = "https://api.vsignjob.example";
+/** Exactly the keys of ADR-032 §3.6. */
+const VERIFICATION_RECEIPT_KEYS = [
+  "iss", "schema", "verification_id", "type", "provider", "object_sha256", "since", "since_by",
+  "expected_sha256", "verdict", "code", "checks", "matched_by", "failed", "external_sha256",
+  "duplicate_of", "rechecks_of", "tier",
+].sort(); // prettier-ignore
 /** The issuer of the key the LRR04 case revokes: its own, so no other case's key changes. */
 const ISS2 = "https://api2.vsignjob.example";
 
@@ -276,7 +278,7 @@ describePg("verification signing job (real Postgres)", () => {
     expect(await jobStatus(j.jobId)).toBe("queued");
     expect(await storedRows(j.verificationId)).toEqual([]);
     expect(lines.at(-2)).toBe(
-      `verification_self_check_failed verification=${j.verificationId} kid=${key.kid} reason=signature`,
+      `verification_self_check_failed verification=${j.verificationId} kid=${key.kid} reason=invalid_signature`,
     );
     await untouchedThenSigned(jb);
   });
@@ -285,8 +287,8 @@ describePg("verification signing job (real Postgres)", () => {
     const [a, b] = await w.pair();
     const jb = await signable(b);
     for (const [extra, reason] of [
-      [{ extra: "x" }, "key_set"],
-      [{ tier: 1 }, "number"],
+      [{ extra: "x" }, "malformed"],
+      [{ tier: 1 }, "malformed"],
     ] as const) {
       const j = await signable(a);
       const s = await signer();
@@ -438,10 +440,10 @@ describePg("verification signing job (real Postgres)", () => {
     const cases: [VerificationSignHooks, string][] = [
       [
         { header: (kid) => `{"alg":"EdDSA","kid":"${kid}","typ":"levyrail-receipt+jws"}` },
-        "header",
+        "malformed",
       ],
-      [{ input: withInput({ schema: "levyrail.receipt.v1" }) }, "schema"],
-      [{ input: withInput({ verification_id: other }) }, "verification_id"],
+      [{ input: withInput({ schema: "levyrail.receipt.v1" }) }, "malformed"],
+      [{ input: withInput({ verification_id: other }) }, "malformed"],
     ];
     for (const [hooks, reason] of cases) {
       const j = await signable(a);

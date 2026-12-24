@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, sign as edSign, verify as edVerify } from "node:crypto";
+import { createHash, sign as edSign } from "node:crypto";
 import {
   type Db,
   ReceiptSignRefused,
@@ -15,14 +15,14 @@ import {
   verificationSignInput,
   withOrg,
 } from "@levyrail/db";
-import { canonicalBytes, canonicalize } from "@levyrail/sdk";
+import { canonicalBytes, canonicalize, verifyVerificationReceipt } from "@levyrail/sdk";
 import { MAX_PAYLOAD_BYTES, SIGNING_OFF_DEFER_MS, type SigningDeps } from "./receipt-sign-job.js";
 import type { SigningKey } from "./receipt-signing.js";
 
 /**
  * The verification signing job (ADR-032 §3.6): read `verification_sign_input`, add `iss`,
  * canonicalize with the SDK's one canonicalizer, sign the JWS signing input with Ed25519, check the
- * JWS against the published key before anything is stored, then `record_verification_signature`
+ * JWS with the SDK's verifier of verifications and the published key before anything is stored, then `record_verification_signature`
  * and act on its refusal class, as the action receipt signer does (receipt-sign-job.ts, ADR-018a
  * §2.4, §2.5). Same key, `kid`, issuer and gate. Only the `kid`, the verification id and reason
  * codes are logged: never the key, the payload or the claim token.
@@ -35,30 +35,6 @@ export interface VerificationSignHooks {
   /** Replaces the JWS header that is signed (one the self-check must refuse); never the checked one. */
   readonly header?: (kid: string) => string;
 }
-
-/** The schema of a verification's payload (§3.6). */
-export const VERIFICATION_RECEIPT_SCHEMA = "levyrail.verification_receipt.v1";
-/** Exactly the keys of §3.6. */
-export const VERIFICATION_RECEIPT_KEYS: readonly string[] = [
-  "iss",
-  "schema",
-  "verification_id",
-  "type",
-  "provider",
-  "object_sha256",
-  "since",
-  "since_by",
-  "expected_sha256",
-  "verdict",
-  "code",
-  "checks",
-  "matched_by",
-  "failed",
-  "external_sha256",
-  "duplicate_of",
-  "rechecks_of",
-  "tier",
-].sort();
 
 /**
  * While signing is off a job waits this long, as an action's. A release never ends a job and never
@@ -89,52 +65,6 @@ const edSigner = (key: SigningKey, input: Uint8Array) =>
   new Uint8Array(edSign(null, input, key.privateKey));
 const sameBytes = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && a.every((v, i) => v === b[i]);
-const hasNumber = (v: unknown): boolean =>
-  typeof v === "number" ||
-  typeof v === "bigint" ||
-  (typeof v === "object" && v !== null && Object.values(v).some(hasNumber));
-
-/**
- * The JWS as a verifier of verifications would take it, with the published public key: the exact
- * header, the Ed25519 signature, the schema, the verification id, exactly the 18 keys, no number.
- * Returns a reason code, or null when it passes.
- */
-function selfCheck(
-  jws: string,
-  kid: string,
-  publicKey: Uint8Array,
-  verificationId: string,
-): string | null {
-  const parts = jws.split(".");
-  if (parts.length !== 3) return "jws_malformed";
-  const [h, p, s] = parts as [string, string, string];
-  if (Buffer.from(h, "base64url").toString("latin1") !== HEADER(kid)) return "header";
-  const pub = createPublicKey({
-    key: { kty: "OKP", crv: "Ed25519", x: b64u(publicKey) },
-    format: "jwk",
-  });
-  const ok = edVerify(
-    null,
-    new TextEncoder().encode(`${h}.${p}`),
-    pub,
-    Buffer.from(s, "base64url"),
-  );
-  if (!ok) return "signature";
-  let payload: unknown;
-  try {
-    payload = JSON.parse(Buffer.from(p, "base64url").toString("utf8"));
-  } catch {
-    return "payload_json";
-  }
-  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return "payload";
-  const doc = payload as Record<string, unknown>;
-  if (doc.schema !== VERIFICATION_RECEIPT_SCHEMA) return "schema";
-  if (doc.verification_id !== verificationId) return "verification_id";
-  if (canonicalize(Object.keys(doc).sort()) !== canonicalize(VERIFICATION_RECEIPT_KEYS))
-    return "key_set";
-  if (hasNumber(doc)) return "number";
-  return null;
-}
 
 export async function runVerificationSign(
   db: Db,
@@ -198,18 +128,33 @@ export async function runVerificationSign(
     signing.gate.turnOff(now(), "key_not_found");
     return release();
   }
-  // TODO(#2167): switch to verifyVerificationReceipt from @levyrail/sdk once on main; until then
-  // this local check takes its place (header, signature, schema, id, exact key set, no number).
-  const failed = selfCheck(
+  // The JWS as a verifier of verifications takes it (ADR-032 §3.6): the published key in a JWKS of
+  // the issuer, as /.well-known serves it, and this job's verification id. The SDK checks the exact
+  // header, the Ed25519 signature, the payload's exact keys and forms, the id and the issuer.
+  const jwks = {
+    issuer: key.issuer,
+    keys: [
+      {
+        kty: "OKP",
+        crv: "Ed25519",
+        alg: "EdDSA",
+        kid: key.kid,
+        x: b64u(published.publicKey),
+        status: "active",
+      },
+    ],
+  };
+  const verdict = await (signing.verifyVerification ?? verifyVerificationReceipt)(
     `${signingInput}.${b64u(signature)}`,
-    key.kid,
-    published.publicKey,
-    job.verificationId,
+    jwks,
+    { expectedIssuer: key.issuer, expectedVerificationId: job.verificationId },
   );
-  if (failed !== null) {
-    // Never sent to the database. Signing stops; the job waits for a fixed signer.
+  if (verdict.result !== "valid") {
+    // `malformed` (the header, the payload's keys or forms, or another verification's id) or a
+    // signature, key or issuer verdict: never sent to the database. Signing stops and the job waits
+    // for a fixed signer. Only the SDK's result is logged, never the payload.
     signing.log(
-      `verification_self_check_failed verification=${job.verificationId} kid=${key.kid} reason=${failed}`,
+      `verification_self_check_failed verification=${job.verificationId} kid=${key.kid} reason=${verdict.result}`,
     );
     signing.gate.turnOff(now(), "self_verify_failed");
     await release();
