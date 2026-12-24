@@ -351,11 +351,12 @@ describe("one reason per check of 7 and 8, each with the check before it passing
       });
     });
     expect(await outcome(unknown)).toBe("bad_signature");
-    // an RSA algorithm over an EC key
+    // an RSA algorithm over an EC key (with the NULL parameters RSA PKCS#1 has)
     const wrongKey = tamper(GRANTED, ({ signerInfo }) => {
-      constructed(member(signerInfo, 4)).valueBlock.value[0] = new asn1js.ObjectIdentifier({
-        value: "1.2.840.113549.1.1.11",
-      });
+      constructed(member(signerInfo, 4)).valueBlock.value = [
+        new asn1js.ObjectIdentifier({ value: "1.2.840.113549.1.1.11" }),
+        new asn1js.Null(),
+      ];
     });
     expect(await outcome(wrongKey)).toBe("bad_signature");
   });
@@ -892,5 +893,50 @@ describe("third independent review: what an intermediate may carry, anchors, ren
       });
     });
     expect(await outcome(answer)).toBe("malformed_token");
+  });
+});
+
+describe("an AlgorithmIdentifier has one shape: its parameters are not under the signature (C13 S1 on #2038)", () => {
+  /** Replace the parameters of the AlgorithmIdentifier at `path` (members of the SignedData / SignerInfo). */
+  const withParameters = (
+    where: "signedDataDigest" | "signerInfoDigest" | "signature",
+    parameters: asn1js.BaseBlock | undefined,
+  ): Uint8Array =>
+    tamper(GRANTED, ({ signedData, signerInfo }) => {
+      const algorithm =
+        where === "signedDataDigest"
+          ? constructed(member(constructed(member(signedData, 1)), 0))
+          : constructed(member(signerInfo, where === "signerInfoDigest" ? 2 : 4));
+      algorithm.valueBlock.value = [
+        algorithm.valueBlock.value[0] ?? failure(),
+        ...(parameters === undefined ? [] : [parameters]),
+      ];
+    });
+  const foreign = (): asn1js.BaseBlock =>
+    new asn1js.Primitive({ idBlock: { tagClass: 2, tagNumber: 26 }, valueHex: new ArrayBuffer(0) });
+
+  it.each(["signedDataDigest", "signerInfoDigest"] as const)(
+    "a digest algorithm (%s) with parameters other than NULL is malformed_token; absent or NULL pass",
+    async (where) => {
+      expect(await outcome(withParameters(where, foreign()))).toBe("malformed_token");
+      expect(await outcome(withParameters(where, new asn1js.Integer({ value: 1 })))).toBe(
+        "malformed_token",
+      );
+      expect(await outcome(withParameters(where, new asn1js.Null()))).toBe("ok");
+      expect(await outcome(withParameters(where, undefined))).toBe("ok");
+    },
+  );
+
+  it("an ECDSA signature algorithm has no parameters, and an RSA one has a NULL: anything else is malformed_token", async () => {
+    expect(await outcome(withParameters("signature", foreign()))).toBe("malformed_token");
+    expect(await outcome(withParameters("signature", new asn1js.Null()))).toBe("malformed_token");
+    expect(await outcome(withParameters("signature", undefined))).toBe("ok");
+    const rsa = read("rsa.tsr");
+    const edited = tamper(rsa, ({ signerInfo }) => {
+      const algorithm = constructed(member(signerInfo, 4));
+      algorithm.valueBlock.value = [algorithm.valueBlock.value[0] ?? failure()];
+    });
+    expect(await outcome(edited)).toBe("malformed_token");
+    expect(await outcome(rsa)).toBe("ok");
   });
 });

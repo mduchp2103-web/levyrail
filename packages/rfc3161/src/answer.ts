@@ -151,16 +151,45 @@ interface SignedDataParts {
 const oidOf = (block: asn1js.BaseBlock | undefined): string | undefined =>
   block instanceof asn1js.ObjectIdentifier ? block.valueBlock.toString() : undefined;
 
-/** An `AlgorithmIdentifier` SEQUENCE's OID. */
-const algorithmOf = (block: asn1js.BaseBlock | undefined): string | undefined =>
-  block instanceof asn1js.Sequence ? oidOf(block.valueBlock.value[0]) : undefined;
+/**
+ * The OID of an `AlgorithmIdentifier`, which is `SEQUENCE { OID }` or `SEQUENCE { OID, NULL }` and nothing
+ * else: its parameters are not under the signature, so anything but an absent or NULL one would let a
+ * stored token be altered and still pass (a DSS validator or `openssl ts -verify` may refuse it later).
+ */
+function algorithmOf(block: asn1js.BaseBlock | undefined): string | undefined {
+  if (!(block instanceof asn1js.Sequence)) return undefined;
+  const [oid, parameters, ...extra] = block.valueBlock.value;
+  const shaped =
+    extra.length === 0 &&
+    (parameters === undefined ||
+      (parameters instanceof asn1js.Null && parameters.lenBlock.length === 0));
+  return shaped ? oidOf(oid) : undefined;
+}
+
+const ECDSA_SIGNATURE = /^1\.2\.840\.10045\.4\.3\.\d+$/;
+const RSA_PKCS1_SIGNATURE = /^1\.2\.840\.113549\.1\.1\.(1|11|12|13)$/;
+
+/**
+ * A signature algorithm. The ones this module can verify have one shape each: ECDSA has no parameters
+ * (RFC 5758), RSA PKCS#1 has a NULL (RFC 4055). Any other algorithm (RSASSA-PSS has parameters of its
+ * own) is passed on by its OID and is refused as `bad_signature` at 7.6, so nothing is stored.
+ */
+function signatureAlgorithmOf(block: asn1js.BaseBlock | undefined): string | undefined {
+  if (!(block instanceof asn1js.Sequence)) return undefined;
+  const oid = oidOf(block.valueBlock.value[0]);
+  if (oid === undefined) return undefined;
+  const parameters = block.valueBlock.value.length - 1;
+  if (ECDSA_SIGNATURE.test(oid)) return parameters === 0 ? oid : undefined;
+  if (RSA_PKCS1_SIGNATURE.test(oid)) return parameters === 1 ? algorithmOf(block) : undefined;
+  return oid;
+}
 
 function parseSignerInfo(block: asn1js.BaseBlock | undefined): SignerInfoParts | undefined {
   const [version, sid, digest, ...rest] = membersOf(block);
   const attributesBlock = isContext(rest[0], 0) ? rest.shift() : undefined;
   const [signatureAlgorithm, signature, unsigned, ...extra] = rest;
   const digestAlgorithm = algorithmOf(digest);
-  const signatureOid = algorithmOf(signatureAlgorithm);
+  const signatureOid = signatureAlgorithmOf(signatureAlgorithm);
   if (
     !(block instanceof asn1js.Sequence) ||
     !(version instanceof asn1js.Integer) ||
