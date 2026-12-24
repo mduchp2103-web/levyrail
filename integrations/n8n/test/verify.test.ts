@@ -151,3 +151,64 @@ describe("Verify", () => {
     }
   });
 });
+
+// the independent review of this PR: each case was red before its fix, or pins what was untested
+describe("Verify: the user's own key, the caller's id and the optional fields", () => {
+  it("the user's own key replays the same record in a new execution (a re-run), with no action_id", async () => {
+    const from = mock.requests.length;
+    const a = await run([verify("page-given", { idempotencyKey: "stable-1" })], {
+      executionId: "e1",
+    });
+    const b = await run([verify("page-given", { idempotencyKey: "stable-1" })], {
+      executionId: "e2",
+    });
+    expect(b[0]?.verification_id).toBe(a[0]?.verification_id);
+    const sent = sentFrom(from);
+    expect(sent.map((r) => r.headers["idempotency-key"])).toEqual(['"stable-1"', '"stable-1"']);
+    expect((sent[0]?.body as { external: object }).external).toEqual({ source: "n8n" });
+  });
+
+  it("an execution id that is not an AsciiId is left out, never sent to be refused", async () => {
+    const from = mock.requests.length;
+    const [out] = await run([verify("page-space-exec")], { executionId: "e 1" });
+    expect(out?.verdict).toBe("VERIFIED");
+    expect((sentFrom(from)[0]?.body as { external: object }).external).toEqual({ source: "n8n" });
+  });
+
+  it("sends account and tier full when set, and no object when the id is empty", async () => {
+    const from = mock.requests.length;
+    await run(
+      [
+        verify("page-full", { tier: "full" }),
+        verify("", { verifyType: "shopify.publish_product" }),
+      ],
+      { cof: true },
+    );
+    const [full, byKey] = sentFrom(from);
+    expect(full?.body).toMatchObject({ tier: "full" });
+    expect(byKey?.body).not.toHaveProperty("object");
+    const from2 = mock.requests.length;
+    await run([verify("page-acct", { account: "01900000-0000-7000-8000-0000000000aa" })], {
+      cof: true,
+    });
+    expect(sentFrom(from2)[0]?.body).toMatchObject({
+      account: "01900000-0000-7000-8000-0000000000aa",
+    });
+  });
+
+  it("takes expected as an object as well as JSON text", async () => {
+    const [out] = await run([
+      verify("page-obj", {
+        expected: { parent: { kind: "page", id: "p1" }, title: "Launch notes" },
+      }),
+    ]);
+    expect(out?.verdict).toBe("VERIFIED");
+  });
+
+  it("with Continue On Fail, an API refusal is an item with its code, status and outcome_unknown", async () => {
+    const [out] = await run([verify("page-1", { verifyType: "notion.archive_page" })], {
+      cof: true,
+    });
+    expect(out?.error).toMatchObject({ status: 422, outcome_unknown: false });
+  });
+});

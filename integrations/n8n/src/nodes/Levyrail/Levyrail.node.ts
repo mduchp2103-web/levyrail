@@ -268,7 +268,7 @@ const properties: INodeProperties[] = [
     required: true,
     placeholder: "2026-12-24T10:00:00.000Z",
     description:
-      "RFC 3339 UTC with milliseconds, taken before the writing node ran: the object must not be made or changed before it",
+      "RFC 3339 UTC with milliseconds, taken BEFORE the writing node ran (the object must not be made or changed before it): set it in a node before the write, e.g. {{ $now.toUTC().toISO() }}, and pass it here. Never compute it in this node: Retry On Fail would then make a new verification.",
     displayOptions: on("verify"),
   },
   {

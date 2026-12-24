@@ -57,8 +57,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY_TEXT = /^[\x20-\x7e]{1,255}$/;
 /** `POST /v1/verifications` refuses a space in the key (spec §4.20): `!` to `~` only. */
 const VERIFY_KEY_TEXT = /^[\x21-\x7e]{1,255}$/;
-/** `external.action_id`: 1 to 255 printable ASCII (spec §4.20). */
-const ACTION_ID_TEXT = /^[\x20-\x7e]{1,255}$/;
+/** `external.action_id`: the contract's `AsciiId`, 1 to 255 printable ASCII with no space. */
+const ACTION_ID_TEXT = /^[\x21-\x7e]{1,255}$/;
 type VerifyBody = Parameters<LevyrailClient["verify"]>[0];
 
 /** A parameter refused before anything is sent. */
@@ -218,7 +218,11 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
       // anything. The tenant is the key's (rule 2): no field here names an org or a client.
       const objectId = text(p("objectId"), "objectId");
       const account = text(p("account"), "account");
-      const execution = ctx.getExecutionId();
+      // n8n's execution id names the caller's run, but only with a derived key: the API compares the
+      // whole body on a replay, so with the user's own key (set for re-runs, which are new
+      // executions) a changing `action_id` would turn the replay into 409 idempotency_key_mismatch
+      const execution =
+        text(p("idempotencyKey"), "idempotencyKey") === "" ? ctx.getExecutionId() : undefined;
       const body = {
         type: text(p("verifyType"), "verifyType"),
         expected: object(p("expected"), "expected"),
@@ -235,7 +239,8 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
         },
       } as VerifyBody;
       // a verification is a read at the source: the same key and body is a replay that answers the
-      // record's current state (spec §4.20), so "Retry On Fail" never makes a second one
+      // record's current state (spec §4.20), so "Retry On Fail" never makes a second one. `wait`
+      // and `external` are not in the seed: within one execution they never change
       const key = newKey(
         {
           type: body.type,
