@@ -14,6 +14,7 @@ import {
   type Db,
   AnchorRefused,
   anchorTimestampInput,
+  claimAnchorJobs,
   enqueueAnchorTimestamp,
   withOrg,
 } from "../src/index.js";
@@ -449,11 +450,19 @@ describePg("anchor timestamp enqueue and input (0165, real Postgres)", () => {
     const again = await enqueueAnchorTimestamp(pgx.worker, c, b1).catch((e: unknown) => e);
     expect(again).toBeInstanceOf(AnchorRefused);
     expect((again as AnchorRefused).refusal).toBe("anchor_timestamp_enqueue_refused");
+    expect((again as AnchorRefused).detail).toBe("already_asked");
+    const other = await enqueueAnchorTimestamp(pgx.worker, c, randomUUID()).catch(
+      (e: unknown) => e,
+    );
+    expect([(other as AnchorRefused).refusal, (other as AnchorRefused).detail]).toEqual(["anchor_timestamp_enqueue_refused", "not_this_build"]); // prettier-ignore
     const gone = await enqueueAnchorTimestamp(pgx.worker, { ...c, claimToken: randomUUID() }, b2).catch((e: unknown) => e); // prettier-ignore
     expect(gone).toBeInstanceOf(AnchorDbError);
     expect((gone as AnchorDbError).code).toBe("55P03");
     // Input, with built_at at the database's microsecond.
-    const j = await reclaim(id);
+    // Claimed through claimAnchorJobs: anchor_timestamp is a kind it hands out (0164).
+    const mine = (await claimAnchorJobs(pgx.worker, 100, 600, ["anchor_timestamp"])).find((x) => x.jobId === id); // prettier-ignore
+    expect([mine?.kind, mine?.batchId, mine?.chain]).toEqual(["anchor_timestamp", b1, null]);
+    const j: Claim = { job: id, token: mine?.claimToken ?? "" };
     const tc: AnchorClaim = { jobId: j.job, claimToken: j.token };
     // built_at with microseconds, set as the owner with triggers off (the table is append-only).
     const cx = await pgx.adminPool.connect();

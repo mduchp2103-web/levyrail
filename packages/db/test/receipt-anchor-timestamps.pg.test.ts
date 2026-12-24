@@ -131,6 +131,37 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
         [b],
       )
     ).rows.map((r) => [r.status, r.status === "queued" ? Math.max(r.mins, 0) : null]);
+  /** record_anchor_timestamp_manual (0165) as `role` (levyrail_ops by default): the new job's id. */
+  const manual = (b: string | null, role = "levyrail_ops") =>
+    pgx.admin
+      .transaction(async (tx) => {
+        await tx.execute(sql.raw(`set local role ${role}`));
+        return queryRows<{ id: string }>(tx, sql`select record_anchor_timestamp_manual(${b}::uuid)::text as id`); // prettier-ignore
+      })
+      .then((r) => r[0]?.id ?? "");
+  /** The SQLSTATE and DETAIL of a refused call. */
+  const refusal = async (p: Promise<unknown>): Promise<[string, string | null]> => {
+    try {
+      await p;
+    } catch (err) {
+      for (let e: unknown = err; e instanceof Error; e = e.cause) {
+        const { code, detail } = e as { code?: unknown; detail?: unknown };
+        if (typeof code === "string") return [code, typeof detail === "string" ? detail : null];
+      }
+      throw err;
+    }
+    throw new Error("the call succeeded");
+  };
+  /** Five attempts of the current series settled unknown: the batch's latest event is failed. */
+  const fail5 = async (b: string, j: Claim): Promise<void> => {
+    for (let n = 1; n <= 5; n++) {
+      const a = await attempt(j);
+      if (a === undefined) throw new Error("no attempt");
+      expect(await settle(j, a, { outcome: "unknown", reason: "network" })).toBe(n < 5 ? "pending" : "failed"); // prettier-ignore
+      if (n < 5) j = await reclaim(j);
+    }
+    expect((await events(b)).at(-1)?.[1]).toBe("failed");
+  };
   /** The job back as claimed with a new token, as claim_anchor_jobs would hand it out. */
   const reclaim = async (j: Claim): Promise<Claim> => {
     const token = randomUUID();
@@ -696,12 +727,9 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
       await settle(j, n, { outcome: "unknown", reason: "network" });
       if (n < 5) j = await reclaim(j);
     }
-    // The manual start (record_anchor_timestamp_manual, the next part) as the owner writes it.
-    await q(
-      "insert into receipt_anchor_timestamp_events (id, batch_id, seq, state, attempt, made_by) values (gen_random_uuid(), $1, 6, 'pending', 5, 'ops')",
-      [b],
-    );
-    j = await claimed(b);
+    // The manual start (record_anchor_timestamp_manual, 0165), as levyrail_ops: its event and job.
+    j = await reclaim({ job: await manual(b), token: "" });
+    expect(await events(b)).toContainEqual([6, "pending", 5, "ops"]);
     expect(await attempt(j)).toBe(6);
     expect(await settle(j, 6, { outcome: "unknown", reason: "timeout" })).toBe("pending");
     expect(await jobs(b)).toContainEqual(["queued", 5]);
@@ -721,6 +749,115 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
         q("insert into receipt_anchor_timestamp_events (id, batch_id, seq, state, attempt, made_by) values (gen_random_uuid(), $1, 99, $2, $3, $4)", [b, state, attempt_, made]), // prettier-ignore
         /receipt_anchor_timestamp_events/,
       );
+  });
+
+  it("record_anchor_timestamp_manual: EXECUTE for levyrail_ops only, an owner function with a pinned search_path, taking no person", async () => {
+    const MANUAL = "record_anchor_timestamp_manual(uuid)";
+    const fns = (
+      await q<{ role: string; ok: boolean }>(
+        "select r as role, has_function_privilege(r, $1, 'EXECUTE') as ok from unnest($2::text[]) r",
+        [MANUAL, ROLES],
+      )
+    ).rows;
+    expect(fns.map((r) => [r.role, r.ok])).toEqual(ROLES.map((r) => [r, r === "levyrail_ops"]));
+    const [d] = (
+      await q<{ definer: boolean; config: string[] | null; pub: number; args: string }>(
+        `select p.prosecdef as definer, p.proconfig as config, pg_get_function_arguments(p.oid) as args,
+                (select count(*)::int from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                  where a.grantee = 0) as pub
+           from pg_proc p where p.oid = $1::regprocedure`,
+        [MANUAL],
+      )
+    ).rows;
+    expect(d).toEqual({ definer: true, config: ["search_path=pg_catalog, public, pg_temp"], pub: 0, args: "p_batch uuid" }); // prettier-ignore
+    // By trying: the API role (in org A's or B's context or none) and the worker are refused.
+    const b = await batch();
+    await fail5(b, await claimed(b));
+    for (const ctx of [orgs.A, orgs.B, null]) {
+      const query = sql`select record_anchor_timestamp_manual(${b}::uuid)`;
+      await expectDbError(ctx === null ? pgx.app.execute(query) : withOrg(pgx.app, ctx, (tx) => tx.execute(query)), /permission denied/); // prettier-ignore
+    }
+    await expectDbError(pgx.worker.execute(sql`select record_anchor_timestamp_manual(${b}::uuid)`), /permission denied/); // prettier-ignore
+    for (const role of ["levyrail_app", "levyrail_worker", "levyrail_auth"])
+      expect(await refusal(manual(b, role))).toEqual(["42501", null]);
+    expect((await events(b)).length).toBe(5);
+  });
+
+  it("record_anchor_timestamp_manual is refused before failed (LRA13 not_failed), for no batch (no_batch), and once a series runs", async () => {
+    expect(await refusal(manual(randomUUID()))).toEqual(["LRA13", "no_batch"]);
+    expect(await refusal(manual(null))).toEqual(["LRA13", "no_batch"]);
+    // No event yet: nothing asked, or an attempt still open.
+    const b = await batch();
+    expect(await refusal(manual(b))).toEqual(["LRA13", "not_failed"]);
+    let j = await claimed(b);
+    expect(await attempt(j)).toBe(1);
+    expect(await refusal(manual(b))).toEqual(["LRA13", "not_failed"]);
+    // Pending: a series runs.
+    expect(await settle(j, 1, { outcome: "unknown", reason: "timeout" })).toBe("pending");
+    expect(await refusal(manual(b))).toEqual(["LRA13", "not_failed"]);
+    // Stamped: nothing more to ask.
+    j = await reclaim(j);
+    expect(await attempt(j)).toBe(2);
+    expect(await settle(j, 2, STAMPED())).toBe("stamped");
+    expect(await refusal(manual(b))).toEqual(["LRA13", "not_failed"]);
+    // Right after a manual start the latest event is the ops pending one: a second start is refused.
+    const c = await batch();
+    await fail5(c, await claimed(c));
+    await manual(c);
+    expect(await refusal(manual(c))).toEqual(["LRA13", "not_failed"]);
+    expect(await events(b)).toEqual([[1, "pending", 1, "worker"], [2, "stamped", 2, "worker"]]); // prettier-ignore
+    expect((await events(c)).filter((e) => e[3] === "ops")).toEqual([[6, "pending", 5, "ops"]]);
+    expect((await jobs(c)).filter((x) => x[0] === "queued").length).toBe(1);
+  });
+
+  it("record_anchor_timestamp_manual after failed: an ops event and a queued job; 5 more attempts made_by ops, then failed and LRA10; again", async () => {
+    const b = await batch();
+    await fail5(b, await claimed(b));
+    for (let series = 1; series <= 2; series++) {
+      const id = await manual(b);
+      const last = 5 * series;
+      expect((await events(b)).at(-1)).toEqual([last + series, "pending", last, "ops"]);
+      const [job] = (await q<{ kind: string; batch_id: string; status: string; due: boolean }>(
+        "select kind, batch_id, status, run_after <= clock_timestamp() as due from receipt_anchor_jobs where id = $1", [id])).rows; // prettier-ignore
+      expect(job).toEqual({ kind: "anchor_timestamp", batch_id: b, status: "queued", due: true });
+      await fail5(b, await reclaim({ job: id, token: "" }));
+      expect((await events(b)).at(-1)).toEqual([last + series + 5, "failed", last + 5, "worker"]);
+      expect(await sqlstate(attempt(await claimed(b)))).toBe("LRA10");
+    }
+    const all = await rows(b);
+    expect(all.map((r) => r.made_by)).toEqual([...Array(5).fill("worker"), ...Array(10).fill("ops")]); // prettier-ignore
+    // No row holds a person: made_by is the closed code, and no column names anyone.
+    const made = await q<{ m: string }>(
+      `select made_by as m from receipt_anchor_timestamps where batch_id = $1
+       union select made_by from receipt_anchor_timestamp_events where batch_id = $1`,
+      [b],
+    );
+    expect(made.rows.map((r) => r.m).sort()).toEqual(["ops", "worker"]);
+  });
+
+  it("record_anchor_timestamp_manual takes the batch's advisory lock: it waits for a settle that writes failed, then starts after it", async () => {
+    const b = await batch();
+    let j = await claimed(b);
+    for (let n = 1; n <= 4; n++) {
+      expect(await attempt(j)).toBe(n);
+      await settle(j, n, { outcome: "unknown", reason: "network" });
+      j = await reclaim(j);
+    }
+    expect(await attempt(j)).toBe(5);
+    const a = await pgx.adminPool.connect();
+    try {
+      await a.query("begin");
+      await a.query("set local role levyrail_worker");
+      const r = await a.query<{ s: string }>("select settle_anchor_timestamp($1, $2, 5, 'unknown', 'timeout', null, null, null) as s", [j.job, j.token]); // prettier-ignore
+      expect(r.rows[0]?.s).toBe("failed");
+      const started = manual(b);
+      await new Promise((res) => setTimeout(res, 300));
+      await a.query("commit");
+      expect(await started).toMatch(/^[0-9a-f-]{36}$/);
+    } finally {
+      a.release();
+    }
+    expect((await events(b)).slice(-2)).toEqual([[5, "failed", 5, "worker"], [6, "pending", 5, "ops"]]); // prettier-ignore
   });
 
   it("the state, its event and the next job commit together (rule 3): a failing event leaves all three as they were", async () => {

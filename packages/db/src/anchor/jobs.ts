@@ -55,6 +55,8 @@ export class AnchorRefused extends Error {
     readonly refusal: AnchorRefusal,
     /** With `anchor_timestamp_open`: the open attempt's number, to settle before asking again. */
     readonly attempt?: number,
+    /** With `anchor_timestamp_enqueue_refused`: why, LRA12's closed DETAIL code (0165). */
+    readonly detail?: AnchorEnqueueRefusal,
   ) {
     super(refusal);
   }
@@ -89,6 +91,20 @@ export class AnchorBatchTooLargeToSend extends Error {
   }
 }
 
+/** LRA12's DETAIL (0165): the batch is not the claimed build job's, or it was asked for already. */
+export type AnchorEnqueueRefusal = "not_this_build" | "already_asked";
+
+/** LRA12's closed DETAIL code, if the error carries one. */
+function enqueueRefusalOf(err: unknown): AnchorEnqueueRefusal | undefined {
+  let e: unknown = err;
+  for (let i = 0; i < 8 && e !== null && typeof e === "object"; i++) {
+    const d = (e as { detail?: unknown }).detail;
+    if (d === "not_this_build" || d === "already_asked") return d;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
 /** The `attempt=N` of a refusal's DETAIL (LRA09), if any. */
 function attemptOf(err: unknown): number | undefined {
   let e: unknown = err;
@@ -107,7 +123,11 @@ async function call<T>(fn: string, run: () => Promise<T>): Promise<T> {
   } catch (err) {
     const code = sqlStateOf(err);
     if (code !== undefined && Object.hasOwn(REFUSALS, code)) {
-      throw new AnchorRefused(REFUSALS[code] as AnchorRefusal, attemptOf(err));
+      throw new AnchorRefused(
+        REFUSALS[code] as AnchorRefusal,
+        attemptOf(err),
+        code === "LRA12" ? enqueueRefusalOf(err) : undefined,
+      );
     }
     const inner = err instanceof DrizzleQueryError ? err.cause : err;
     throw new AnchorDbError(fn, code, inner);
@@ -124,9 +144,12 @@ const text = (fn: string, v: unknown): string => {
 };
 const textOrNull = (fn: string, v: unknown): string | null => (v === null ? null : text(fn, v));
 
-export type AnchorJobKind = "anchor_build" | "anchor_send" | "anchor_check";
+export type AnchorJobKind = "anchor_build" | "anchor_send" | "anchor_check" | "anchor_timestamp";
 
-/** A claimed anchor job (claim_anchor_jobs, 0123). `batchId` and `chain` are null for a build. */
+/**
+ * A claimed anchor job (claim_anchor_jobs, 0123; anchor_timestamp since 0164). `batchId` and
+ * `chain` are null for a build; `chain` is null for a timestamp job.
+ */
 export interface AnchorJob {
   readonly jobId: string;
   readonly kind: AnchorJobKind;
@@ -667,7 +690,8 @@ export async function settleAnchorTimestamp(
  * The database accepts any batch this job row ever built (the build job is one row, claimed again
  * each day), so the same transaction is the caller's duty, not checked by SQL.
  * Returns the new job's id. A batch of another build job, or one that already has a timestamp job
- * or attempt, is `AnchorRefused("anchor_timestamp_enqueue_refused")`; nothing is written then.
+ * or attempt, is `AnchorRefused("anchor_timestamp_enqueue_refused")` with `detail`
+ * `not_this_build` or `already_asked`; nothing is written then.
  */
 export async function enqueueAnchorTimestamp(
   db: Db,
