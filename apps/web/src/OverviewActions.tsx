@@ -86,7 +86,15 @@ export function OverviewActions({
       },
     },
     waiting
-      ? { key: "when", header: "Offer ends", cell: (a) => <Time at={a.expires_at} /> }
+      ? {
+          key: "when",
+          header: (
+            <span title="After this time the approval request expires and the action will not run.">
+              Offer ends
+            </span>
+          ),
+          cell: (a) => <Time at={a.expires_at} />,
+        }
       : {
           key: "when",
           header: "Closed",

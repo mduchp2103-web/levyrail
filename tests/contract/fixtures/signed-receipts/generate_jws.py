@@ -233,6 +233,8 @@ CASES = [
     ("an extra header member crit", ACTIVE.sign(BYTES, header(crit=["b64"], b64=False)), "main", ISSUER, "malformed", ACTIVE.kid),
     ("a header not in RFC 8785 form", ACTIVE.sign(BYTES, json.dumps({"alg": "EdDSA", "kid": ACTIVE.kid, "typ": "levyrail-receipt+jws"}).encode()), "main", ISSUER, "malformed", ACTIVE.kid),
     ("typ JWT", ACTIVE.sign(BYTES, jcs({"alg": "EdDSA", "kid": ACTIVE.kid, "typ": "JWT"})), "main", ISSUER, "malformed", ACTIVE.kid),
+    # ADR-032 §3.6: a verification receipt's header is never an action receipt's (both kinds' vectors)
+    ("typ levyrail-verification+jws (a verification receipt)", ACTIVE.sign(BYTES, jcs({"alg": "EdDSA", "kid": ACTIVE.kid, "typ": "levyrail-verification+jws"})), "main", ISSUER, "malformed", ACTIVE.kid),
     ("alg none", f"{b64u(jcs({'alg': 'none', 'kid': ACTIVE.kid, 'typ': 'levyrail-receipt+jws'}))}.{p}.", "main", ISSUER, "malformed", ACTIVE.kid),
     ("alg HS256", ACTIVE.sign(BYTES, jcs({"alg": "HS256", "kid": ACTIVE.kid, "typ": "levyrail-receipt+jws"})), "main", ISSUER, "malformed", ACTIVE.kid),
     ("four parts", GOOD + "." + s, "main", ISSUER, "malformed", None),

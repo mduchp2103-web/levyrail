@@ -96,3 +96,11 @@
     padding-inline: var(--lr-space-3);
   }
 }
+/* Forced colours replace the underline's background, so the selected tab lost its only mark
+   (walk 17). The bar keeps a system colour there. */
+@media (forced-colors: active) {
+  .lr-tabs .lr-tab[aria-selected="true"]::after {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}

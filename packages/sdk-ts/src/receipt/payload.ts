@@ -257,3 +257,21 @@ export const checkSignedReceiptPayload = (value: unknown): PayloadCheck => {
     throw e;
   }
 };
+
+/** The forms above, for the verification receipt's checker (`verification.ts`); not exported by
+ * the package. */
+export const payloadForms = {
+  Bad,
+  exact,
+  text,
+  oneOf,
+  time,
+  order,
+  isObject,
+  ISSUER,
+  UUID,
+  ACTION_TYPE,
+  HASH,
+  CHECK,
+  RESULTS,
+} as const;
