@@ -93,6 +93,14 @@ const sweptDelegated = new Set([
   "POST /v1/actions/{id}/resolution",
 ]);
 /**
+ * ADR-032 §3.2: a verification is not an action, so the generic sweep (which reads an action's id)
+ * does not fit. Its real sweep is apps/api/test/verifications-create.pg.test.ts, case "a read is
+ * the credential's own": another tenant's agent key and owner key, another agent of the same org,
+ * an unknown id and a non-uuid all give the generic `not_found` 404, while the owner's own reads
+ * answer 200 (C4 OK verify-served).
+ */
+const sweptVerifications = new Set(["GET /v1/verifications/{id}"]);
+/**
  * The public receipt (ADR-005 §2.11, api-spec §6.6): no credential, so no tenant to cross; the
  * id is the capability (a 22-character secret, looked up with no org in the session). Its real
  * sweep is apps/api/test/public-receipt-route.pg.test.ts: a withdrawn or replaced id, an id that
@@ -117,9 +125,6 @@ const notServed = [
   "POST /v1/webhooks/endpoints/{id}/state",
   "POST /v1/webhooks/endpoints/{id}/test",
   "POST /v1/webhooks/deliveries/{event_id}/resend",
-  // ADR-032 (spec §4.20): planned by C3 in #1862; C2's route PR moves it to a sweep (another
-  // org's verification, another agent's for an agent key, and an unknown id give the same 404).
-  "GET /v1/verifications/{id}",
 ] as const;
 
 const spec = JSON.parse(
@@ -143,6 +148,7 @@ describePg("tenant leak — every route with a path parameter", () => {
     for (const route of providerParameter) expect(route).toMatch(/\/\{provider\}\//);
     expect(withParameter).toEqual(expect.arrayContaining([...sweptDelegated]));
     expect(withParameter).toEqual(expect.arrayContaining([...publicById]));
+    expect(withParameter).toEqual(expect.arrayContaining([...sweptVerifications]));
   });
 
   // No it.todo after 17 Dec 2026 (README): a new route with a path parameter fails here until it
@@ -155,6 +161,7 @@ describePg("tenant leak — every route with a path parameter", () => {
         !providerParameter.has(r) &&
         !sweptDelegated.has(r) &&
         !publicById.has(r) &&
+        !sweptVerifications.has(r) &&
         !(notServed as readonly string[]).includes(r),
     );
     expect(unswept).toEqual([]);
