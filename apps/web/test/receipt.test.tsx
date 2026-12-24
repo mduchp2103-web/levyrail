@@ -66,8 +66,8 @@ describe("private receipt (spec LEV-005 §3.1, §3.4)", () => {
     expect(term("Target")).toBe(`site ${SITE_A}, post 42, draft version 1`);
     expect(term("Workflow")).toBe("00000000-0000-4000-8000-0000000000f1");
     expect([axis("Authorization"), axis("Execution"), axis("Verification")]).toEqual([
-      "PENDING",
-      "NOT_STARTED",
+      "Pending",
+      "Not run yet",
       "NOT_CHECKED",
     ]);
     expect(screen.getByTestId("cost-total").textContent).toBe("Total: 0.00 USD");
@@ -92,7 +92,7 @@ describe("private receipt (spec LEV-005 §3.1, §3.4)", () => {
     });
     expect(term("Execution mode")).toBe("delegated");
     expect(term("Evidence level")).toBe("Self-reported by the customer: not checked by Levyrail");
-    expect([axis("Execution"), axis("Verification")]).toEqual(["SUCCEEDED", "NOT_CHECKED"]);
+    expect([axis("Execution"), axis("Verification")]).toEqual(["Succeeded", "NOT_CHECKED"]);
     expect(document.body.textContent).not.toMatch(/verified/i);
   });
 

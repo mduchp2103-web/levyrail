@@ -43,18 +43,22 @@ describe("action page: the three states as badges (C12 components)", () => {
   it.each([
     [ORG_A, ACTION_A1],
     [ORG_B, ACTION_B1],
-  ])("org %s: each state is a badge whose text is the API's word", async (org, id) => {
-    render(<ActionDetail api={signedIn(org)} id={id} />);
-    await screen.findByText("Authorization", { selector: "dt" });
-    for (const name of ROWS) {
-      const { dd, badge } = row(name);
-      expect(badge).not.toBeNull();
-      expect(badge?.textContent).toBe(dd.textContent);
-      expect(dd.textContent).toMatch(/^[A-Z_]+$/);
-    }
-    expect(row("Authorization").badge?.classList.contains("lr-badge--warning")).toBe(true);
-    expect(document.querySelector(".lr-badge--success")).toBeNull();
-  });
+  ])(
+    "org %s: each state is a badge; authorization and execution in the list's words",
+    async (org, id) => {
+      render(<ActionDetail api={signedIn(org)} id={id} />);
+      await screen.findByText("Authorization", { selector: "dt" });
+      for (const name of ROWS) {
+        const { dd, badge } = row(name);
+        expect(badge).not.toBeNull();
+        expect(badge?.textContent).toBe(dd.textContent);
+        if (name === "Verification") expect(dd.textContent).toMatch(/^[A-Z_]+$/);
+        else expect(dd.textContent).toMatch(/^[A-Z][a-z ]+$/);
+      }
+      expect(row("Authorization").badge?.classList.contains("lr-badge--warning")).toBe(true);
+      expect(document.querySelector(".lr-badge--success")).toBeNull();
+    },
+  );
 
   it.each([
     [[passing], "VERIFIED", "lr-badge--success"],

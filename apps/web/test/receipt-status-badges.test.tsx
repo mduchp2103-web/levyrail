@@ -22,16 +22,18 @@ describe("receipt page: the three states as badges (C12 components)", () => {
   it.each([
     [ORG_A, ACTION_A1],
     [ORG_B, ACTION_B1],
-  ])("org %s: each state is a badge with the API's word", async (org, id) => {
-    render(<ReceiptPage api={signedIn(org)} id={id} />);
-    await screen.findByRole("region", { name: "Execution" });
-    for (const name of ["Authorization", "Execution", "Verification"]) {
-      expect(badgeOf(name)?.textContent).toMatch(/^[A-Z_]+$/);
-    }
-    expect(badgeOf("Authorization")?.textContent).toBe("PENDING");
-    expect(badgeOf("Authorization")?.classList.contains("lr-badge--warning")).toBe(true);
-    expect(document.querySelector(".lr-badge--success")).toBeNull();
-  });
+  ])(
+    "org %s: each state is a badge; authorization and execution in the list's words",
+    async (org, id) => {
+      render(<ReceiptPage api={signedIn(org)} id={id} />);
+      await screen.findByRole("region", { name: "Execution" });
+      expect(badgeOf("Verification")?.textContent).toMatch(/^[A-Z_]+$/);
+      expect(badgeOf("Execution")?.textContent).toMatch(/^[A-Z][a-z ]+$/);
+      expect(badgeOf("Authorization")?.textContent).toBe("Pending");
+      expect(badgeOf("Authorization")?.classList.contains("lr-badge--warning")).toBe(true);
+      expect(document.querySelector(".lr-badge--success")).toBeNull();
+    },
+  );
 
   it("an unbacked VERIFIED: an UNKNOWN pill in the warning tone, the reason outside it", async () => {
     const unbacked = (r: ActionReceipt) =>
