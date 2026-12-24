@@ -59,7 +59,7 @@ export interface VerifyVerificationOptions {
   /** The issuer to trust; both the JWKS's `issuer` and the payload's `iss` must equal it. */
   readonly expectedIssuer?: string;
   /**
-   * The verification the caller asked about (required, as in the Python SDK): a valid receipt of
+   * The verification the caller asked about (required, as in the Python verifier of #2156): a valid receipt of
    * another verification is `malformed`, so one cannot be shown in place of another.
    */
   readonly expectedVerificationId: string;
