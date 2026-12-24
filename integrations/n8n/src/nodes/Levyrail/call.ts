@@ -1,6 +1,6 @@
 /**
  * One item, one call, through the SDK: its retry rule (spec §1.8) is the only one. A keyed call
- * (propose, execution token, result) carries one `Idempotency-Key` per item per run, or the user's,
+ * (propose, execution token, result, verify) carries one `Idempotency-Key` per item per run, or the user's,
  * and the SDK resends it with that same key and body; nothing else that changes state is ever sent.
  * A 2xx is the reply, untouched; anything else is an error with `code` and `outcome_unknown`. The
  * key is in no output and no error: the SDK never writes it, and every text is redacted again here.
@@ -55,6 +55,11 @@ export function connect(node: INode, credentials: Record<string, unknown>): Conn
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY_TEXT = /^[\x20-\x7e]{1,255}$/;
+/** `POST /v1/verifications` refuses a space in the key (spec §4.20): `!` to `~` only. */
+const VERIFY_KEY_TEXT = /^[\x21-\x7e]{1,255}$/;
+/** `external.action_id`: 1 to 255 printable ASCII (spec §4.20). */
+const ACTION_ID_TEXT = /^[\x20-\x7e]{1,255}$/;
+type VerifyBody = Parameters<LevyrailClient["verify"]>[0];
 
 /** A parameter refused before anything is sent. */
 export class ParameterError extends Error {}
@@ -106,7 +111,7 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
   // the stored reply instead of making a second action (hard rule 5). A different request, item,
   // run or execution is a different key. Made here so an error can name it.
   /** `seed` is what the API compares for a replay: no more (spec 4.1: not `expires_at`; 4.2: not the body). */
-  const newKey = (seed: unknown): string => {
+  const newKey = (seed: unknown, pattern = KEY_TEXT): string => {
     const given = text(p("idempotencyKey"), "idempotencyKey");
     let key = given;
     if (given === "") {
@@ -123,8 +128,12 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
       ]);
       key = `n8n-${createHash("sha256").update(material).digest("hex").slice(0, 48)}`;
     }
-    if (!KEY_TEXT.test(key))
-      throw new ParameterError("idempotencyKey must be 1 to 255 printable ASCII characters");
+    if (!pattern.test(key))
+      throw new ParameterError(
+        pattern === KEY_TEXT
+          ? "idempotencyKey must be 1 to 255 printable ASCII characters"
+          : "idempotencyKey must be 1 to 255 printable ASCII characters, with no space",
+      );
     return key;
   };
   switch (operation) {
@@ -202,6 +211,48 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
         key,
         run: () => client.actions.reportResult(actionId, body, { idempotencyKey: key }),
       };
+    }
+    case "verify": {
+      // ADR-032 §5: placed after any node that writes. The node names itself (`external.source`),
+      // and n8n's execution id is the caller's own id: stored and shown, never used to find
+      // anything. The tenant is the key's (rule 2): no field here names an org or a client.
+      const objectId = text(p("objectId"), "objectId");
+      const account = text(p("account"), "account");
+      const execution = ctx.getExecutionId();
+      const body = {
+        type: text(p("verifyType"), "verifyType"),
+        expected: object(p("expected"), "expected"),
+        ...(objectId === "" ? {} : { object: { id: objectId } }),
+        ...(account === "" ? {} : { account }),
+        since: text(p("since"), "since"),
+        tier: text(p("tier"), "tier"),
+        wait: text(p("wait"), "wait"),
+        external: {
+          source: "n8n",
+          ...(typeof execution === "string" && ACTION_ID_TEXT.test(execution)
+            ? { action_id: execution }
+            : {}),
+        },
+      } as VerifyBody;
+      // a verification is a read at the source: the same key and body is a replay that answers the
+      // record's current state (spec §4.20), so "Retry On Fail" never makes a second one
+      const key = newKey(
+        {
+          type: body.type,
+          expected: body.expected,
+          object: body.object,
+          account: body.account,
+          since: body.since,
+          tier: body.tier,
+        },
+        VERIFY_KEY_TEXT,
+      );
+      return { key, run: () => client.verify(body, { idempotencyKey: key }) };
+    }
+    case "getVerification": {
+      const verificationId = text(p("verificationId"), "verificationId");
+      if (!UUID.test(verificationId)) throw new ParameterError("verificationId must be a UUID");
+      return read(() => client.getVerification(verificationId));
     }
     default:
       throw new ParameterError(`unknown operation ${operation}`);
