@@ -297,24 +297,30 @@ A match by search within a 7-day `since` can find an object a person made, and t
 - **The row (§3.9):**
   - the tenant, from the credential;
   - `type`, `account`, `object_id`, `since`, `tier`, `wait` and `external`;
-  - the stored idempotency key and `request_sha256`, the HMAC-SHA256 of the body's JCS under the
-    same per-org key as `expected_sha256` (below): the body holds `expected`, so a plain hash would
-    let a short title be guessed from the row;
+  - the stored idempotency key and `request_sha256`, the HMAC-SHA256 of the body's JCS under its
+    own derivation of the same secret (label `levyrail/verification-request/v1`, below; corrected
+    24/12): the body holds `expected`, so a plain hash would let a short title be guessed from the
+    row, and its own label keeps it from ever equalling an `expected_sha256`;
   - `state`, and the `verdict` with its code and `decided_at`.
 - **What is not stored:** `expected` is not stored as sent. Only `expected_sha256` is kept, an
   HMAC-SHA256 under a per-org key, so a short title cannot be guessed from its hash. The object
   itself is stored only in full, when the org has opted in (§3.7).
 - **The per-org key of `expected_sha256` (amended 23/12/2026, levyrail-ops #4 7999522423,
   7999910314):**
-  - **The secret:** a new variable, `LEVYRAIL_VERIFY_HASH_KEY`: 32 random bytes in base64, as
-    `LEVYRAIL_PII_KEK` and `LEVYRAIL_CHAT_CODE_KEY` are written; on the API only, `sync: false`,
-    never logged. It is not `LEVYRAIL_PII_KEK`: the vault key keeps one purpose, so a leak of one
-    never opens the other and rotating one never changes the other's meaning. Start-up refuses a
-    value that does not decode to exactly 32 bytes, and one whose bytes equal those of any other
-    key the API holds.
+  - **The secret:** a new variable, `LEVYRAIL_VERIFY_HASH_KEY`: 32 random bytes written as **64
+    lower-case hex digits** (`openssl rand -hex 32`; corrected 24/12: an earlier text said base64,
+    which the API refuses); on the API only, `sync: false`, never logged. It is not
+    `LEVYRAIL_PII_KEK`: the vault key keeps one purpose, so a leak of one never opens the other and
+    rotating one never changes the other's meaning. Start-up refuses any other form, one byte
+    repeated 32 times (a placeholder), and a value that is the same material as one of the API's six
+    other keys (`LEVYRAIL_PII_KEK`, `LEVYRAIL_API_KEY_PEPPER`, `LEVYRAIL_CONNECTOR_SECRET_KEY`,
+    `LEVYRAIL_CHAT_CODE_KEY`, `LEVYRAIL_IP_HASH_KEY`, `LEVYRAIL_SESSION_SECRET`), written as text in
+    any case, hex, base64, base64url or raw bytes.
   - **The per-org key:** HKDF-SHA256 with the secret as input key material, an empty salt, a
     length of 32 bytes, and as `info` the ASCII label `levyrail/verification-expected/v1`, one
-    `0x00` byte, then the org id as its 16 UUID bytes in network byte order.
+    `0x00` byte, then the org id as its 16 UUID bytes in network byte order. `request_sha256` uses
+    the same construction with the label `levyrail/verification-request/v1`: one secret, two
+    purposes, never the same derived key.
   - **The hash:** `expected_sha256` is the lower-case hex of HMAC-SHA256 under the per-org key of
     the UTF-8 bytes of `JCS(expected)`, with the shared RFC 8785 canonicalizer
     (`packages/contracts/src/jcs.ts`). The same org with the same `expected` gives the same value;
@@ -331,10 +337,10 @@ A match by search within a 7-day `since` can find an object a person made, and t
     earlier one, which is accepted. A replay of the same key and body across a rotation no longer
     matches `request_sha256` and answers `409 idempotency_key_mismatch`; it is never run twice.
   - **Verifiers:** a verifier holds no key and never recomputes the value; the signature binds it.
-  - **Tests (C2's route):** one fixed vector (secret, org id, `expected`, hex) for each of
-    `expected_sha256` and `request_sha256`; two orgs differ; one org is equal; key order does not
-    matter; unset gives `503` and stores nothing; a value that does not decode to 32 bytes is
-    refused at start-up. The variable is new configuration in `render.yaml`, gated by C4.
+  - **Tests (C2's route):** one fixed vector for each of `expected_sha256` (secret, org id, `expected`, hex) and
+    `request_sha256` (secret, org id, the whole parsed body with its defaults, hex); two orgs differ; one org is equal; key order does not
+    matter; the two values of one body differ; unset gives `503` and stores nothing; a value that
+    is not 64 lower-case hex digits, or is a placeholder, is refused at start-up. The variable is new configuration in `render.yaml`, gated by C4.
 - **The payload, while a read still needs it:** `prepare`'s payload is kept in
   `verifications.payload` (jsonb, under RLS) only as long as a read can still use it:
   - a `sync` call that ends within its 10 seconds clears it in the transaction that writes the
