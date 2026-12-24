@@ -44,7 +44,7 @@ describe("home page: the proof layer", () => {
   it("says what each card does, in the maintainer's words", () => {
     const t = cards.map(text);
     expect(t[0]).toContain(
-      "Every receipt is signed. Anyone can check the signature with our public key.",
+      "Every receipt is signed. Anyone you share a receipt with can check its signature with our public key.",
     );
     expect(t[1]).toContain("Send your client a public page with a QR code. No account needed.");
     expect(t[2]).toContain(
