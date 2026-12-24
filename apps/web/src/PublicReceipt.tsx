@@ -3,11 +3,19 @@ import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { ReceiptSignature } from "./ReceiptSignature.js";
-import type { SignatureCheck } from "./receipt-verdict.js";
+import { RECEIPT_KEYS_PATH, type SignatureCheck } from "./receipt-verdict.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { absoluteUtc } from "./ui/Time.js";
 import { VerifiedBadge } from "./VerifiedBadge.js";
 import "./public-receipt.css";
+
+/**
+ * For strangers: the keys a receipt's signature is checked with, on this deployment's own origin,
+ * which serves the API's keys file (render.yaml), as the page's own check reads them; and the
+ * receipt standard, on the public site.
+ */
+const PUBLIC_KEYS_URL = RECEIPT_KEYS_PATH;
+const STANDARD_URL = "https://levyrail.com/receipt-standard";
 
 /**
  * `GET /public/receipts/{public_id}` (api-spec §6.6, ADR-005 §2.11): `planned`, typed by hand
@@ -247,6 +255,15 @@ export function PublicReceiptPage({
   return (
     <main>
       <h1>Levyrail receipt</h1>
+      {/* C5 walk 15, W15-5 and W15-6; words: C9 8037728945. */}
+      <p className="public-receipt-lead">
+        A record of one action an AI agent took: who allowed it, what happened, and how it was
+        checked.
+      </p>
+      <p className="public-receipt-how">
+        Anyone can check this receipt&apos;s signature with Levyrail&apos;s{" "}
+        <a href={PUBLIC_KEYS_URL}>public keys</a>. <a href={STANDARD_URL}>How to check it</a>
+      </p>
       <VerifiedBadge publicId={publicId} checks={passed} copy={copy} />
       <dl>
         <dt>Action</dt>
