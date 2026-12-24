@@ -240,14 +240,16 @@ export function UsageAndSwitch({
                   : "Workspace switch OFF."}
             </p>
             {org.state === "on" && setBy(org) !== "" && <p>{setBy(org).trim()}</p>}
-            <ul>
-              {status.value.api_keys.map((k) => (
-                <li key={k.api_key_id} data-key-switch={k.api_key_id} tabIndex={-1}>
-                  Key {k.api_key_id}: switch {k.state} since {k.since}
-                  {k.state === "on" && setBy(k) !== "" && `.${setBy(k)}`}
-                </li>
-              ))}
-            </ul>
+            {status.value.api_keys.length > 0 && (
+              <ul>
+                {status.value.api_keys.map((k) => (
+                  <li key={k.api_key_id} data-key-switch={k.api_key_id} tabIndex={-1}>
+                    Key {k.api_key_id}: switch {k.state} since {k.since}
+                    {k.state === "on" && setBy(k) !== "" && `.${setBy(k)}`}
+                  </li>
+                ))}
+              </ul>
+            )}
             <p>
               {org.state === "on"
                 ? "Switching off restores nothing by itself: revoked tokens stay revoked, and actions that became UNKNOWN stay UNKNOWN until someone settles them."

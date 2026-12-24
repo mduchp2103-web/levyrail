@@ -16,7 +16,7 @@ const SINCE = "2026-12-23T09:00:00.000Z";
 
 const body = (extra: Obj = {}): Obj => ({
   type: "notion.create_page",
-  expected: { parent: { kind: "page", id: "p1" }, title: "Launch notes" },
+  expected: { parent: { page_id: "01900000-0000-7000-8000-0000000000c1" }, title: "Launch notes" },
   object: { id: "3f1c0d6e9a2b4c7d8e5f1a2b3c4d5e6f" },
   since: SINCE,
   ...extra,

@@ -5,3 +5,13 @@
   color: var(--lr-color-text-muted);
   max-width: 65ch;
 }
+
+/* What a receipt is, and where anyone checks its signature (C5 walk 15): readable lines, the
+   second in the quiet tone, so the receipt itself stays the first thing the eye lands on. */
+.public-receipt-lead,
+.public-receipt-how {
+  max-inline-size: 70ch;
+}
+.public-receipt-how {
+  color: var(--lr-color-text-muted);
+}
