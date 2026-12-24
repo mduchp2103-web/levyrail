@@ -427,7 +427,8 @@ button[data-variant="danger"]:focus-visible {
     color: #fff;
   }
 }
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   opacity: 0.45;
   cursor: not-allowed;
 }

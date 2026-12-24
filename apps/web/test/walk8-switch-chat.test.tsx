@@ -83,7 +83,7 @@ describe.each([
     const stop = screen.getByRole<HTMLButtonElement>("button", {
       name: "Switch on: refuse new proposals and tokens",
     });
-    expect(stop.disabled).toBe(true);
+    expect(stop.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("the banner writes the time as UTC text, not as the raw instant", async () => {
