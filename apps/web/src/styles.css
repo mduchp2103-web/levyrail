@@ -570,6 +570,12 @@ table.lr-scroll-cue {
       14px 100% no-repeat scroll,
     var(--lr-color-surface);
 }
+/* A table of cards on a phone has no sideways scroll and no card behind it: no cue there. */
+@media (max-width: 640px) {
+  table.cards.lr-scroll-cue {
+    background: none;
+  }
+}
 /* Overview, "Waiting for you": the actions whose outcome is unknown, in the warning tone. */
 .lr-stat-review {
   color: var(--lr-color-warning);
