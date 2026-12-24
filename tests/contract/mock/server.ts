@@ -1160,7 +1160,9 @@ export class MockLevyrail {
     // (quickstart walk of 24/12: the mock accepted `{kind, id}`)
     if (req.type === "notion.create_page") {
       try {
-        notionCreatePageAdapter.prepare(canonicalPayload(req.expected));
+        notionCreatePageAdapter.prepare(
+          req.expected as Parameters<typeof notionCreatePageAdapter.prepare>[0],
+        );
       } catch (e) {
         if (e instanceof AdapterPayloadError)
           throw new Refusal("invalid_payload", { detail: e.code });
