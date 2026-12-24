@@ -396,26 +396,26 @@ The payload follows every rule of ADR-018 §2:
 
 Its keys are exactly these:
 
-| Key               | Value                                                                                                           |
-| ----------------- | --------------------------------------------------------------------------------------------------------------- |
-| `iss`             | As ADR-018 §2                                                                                                   |
-| `schema`          | `levyrail.verification_receipt.v1`                                                                              |
-| `verification_id` | The record's UUID                                                                                               |
-| `type`            | The type, as ADR-018 §2's `type`                                                                                |
-| `provider`        | The connector provider label                                                                                    |
-| `object_sha256`   | The sha256 of `<provider>:<object_id>`. It binds the object; it does not hide it (below)                        |
-| `since`           | The caller's `since`, RFC 3339 with three fraction digits, `Z`                                                  |
-| `since_by`        | `"caller"`, a fixed marker: it carries no choice, it says in the payload whose `since` it is                    |
-| `expected_sha256` | As §3.5                                                                                                         |
-| `verdict`         | One of the five verdicts                                                                                        |
-| `code`            | The judge's code that decided, or `null` for `VERIFIED`                                                         |
-| `checks`          | Each read's `check`, `result` and `checked_at`, exactly these three keys, ordered as ADR-018 §2 (amended 24/12) |
-| `matched_by`      | `reported` or `search`, or `null` when nothing was matched (amended 24/12)                                      |
-| `failed`          | As §3.5, or `null`                                                                                              |
-| `external_sha256` | The sha256 of the JCS of `external`, or `null`                                                                  |
-| `duplicate_of`    | A verification UUID or `null`                                                                                   |
-| `rechecks_of`     | A verification UUID or `null`                                                                                   |
-| `tier`            | `lite` or `full`                                                                                                |
+| Key               | Value                                                                                                                                                                                                                                           |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `iss`             | As ADR-018 §2                                                                                                                                                                                                                                   |
+| `schema`          | `levyrail.verification_receipt.v1`                                                                                                                                                                                                              |
+| `verification_id` | The record's UUID                                                                                                                                                                                                                               |
+| `type`            | The type, as ADR-018 §2's `type`                                                                                                                                                                                                                |
+| `provider`        | The connector provider label                                                                                                                                                                                                                    |
+| `object_sha256`   | The sha256 of `<provider>:<id>`, where the id is the object read, else the caller's id, else empty (no object: never with `VERIFIED` or `MISMATCH`, which the builder refuses; amended 24/12). It binds the object; it does not hide it (below) |
+| `since`           | The caller's `since`, RFC 3339 with three fraction digits, `Z`                                                                                                                                                                                  |
+| `since_by`        | `"caller"`, a fixed marker: it carries no choice, it says in the payload whose `since` it is                                                                                                                                                    |
+| `expected_sha256` | As §3.5                                                                                                                                                                                                                                         |
+| `verdict`         | One of the five verdicts                                                                                                                                                                                                                        |
+| `code`            | The judge's code that decided, or `null` for `VERIFIED`                                                                                                                                                                                         |
+| `checks`          | Each read's `check`, `result` and `checked_at`, exactly these three keys, ordered as ADR-018 §2 (amended 24/12)                                                                                                                                 |
+| `matched_by`      | `reported` or `search`, or `null` when nothing was matched (amended 24/12)                                                                                                                                                                      |
+| `failed`          | As §3.5, or `null`                                                                                                                                                                                                                              |
+| `external_sha256` | The sha256 of the JCS of `external`, or `null`                                                                                                                                                                                                  |
+| `duplicate_of`    | A verification UUID or `null`                                                                                                                                                                                                                   |
+| `rechecks_of`     | A verification UUID or `null`                                                                                                                                                                                                                   |
+| `tier`            | `lite` or `full`                                                                                                                                                                                                                                |
 
 What is never in it:
 

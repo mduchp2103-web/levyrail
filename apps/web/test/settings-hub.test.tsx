@@ -68,11 +68,9 @@ describe.each(["a", "b"] as const)("workspace %s", (account) => {
     const nav = await hub();
     const [mine, org] = within(nav).getAllByRole("list");
     if (!mine || !org) throw new Error("two lists expected");
-    expect(
-      within(nav)
-        .getAllByRole("heading")
-        .map((h) => h.textContent),
-    ).toEqual(["Account", "Organization"]);
+    expect(within(nav).queryAllByRole("heading")).toEqual([]);
+    expect(within(nav).getByRole("list", { name: "Account" })).toBe(mine);
+    expect(within(nav).getByRole("list", { name: "Organization" })).toBe(org);
     expect(names(mine)).toEqual([["Profile", "/account/profile"]]);
     expect(names(org)).toEqual([
       ["General", "/settings/general"],

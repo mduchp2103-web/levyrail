@@ -2227,6 +2227,73 @@ pre code {
   }
 }
 
+/* /integrations: cards from infra/landing/data/integrations.json, grouped by row. */
+.ints-group {
+  margin-top: 40px;
+}
+.ints-grid {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+}
+.ints-card {
+  padding: 22px;
+}
+.ints-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.ints-head h3 {
+  margin: 0;
+  font-size: 19px;
+}
+/* The owners' logos as they are, in their own colours (their rules, in integrations.json). A wide
+   logo (n8n) is drawn 28px wide, as in "Works with". */
+.ints-head img {
+  object-fit: contain;
+}
+.ints-head img[src="/n8n.svg"] {
+  height: auto;
+}
+/* The MCP mark's link: a 44px tap target around the 28px logo, without growing the head row. */
+.ints-mark {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  margin: -8px;
+  border-radius: 6px;
+}
+.ints-tag {
+  margin: 0;
+  padding: 4px 7px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  letter-spacing: 0.04em;
+}
+.ints-card[data-label="live"] .ints-tag {
+  color: var(--ok);
+}
+.ints-guide a {
+  font-weight: 600;
+}
+.ints-note {
+  margin: 16px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ints-ask {
+  margin-top: 48px;
+}
+.ints-ask h2 {
+  margin-top: 0;
+}
+
 /* The proof demo in #connect: two runs of one check, 12 seconds in all. First the agent's
    "Done" is found at the source (VERIFIED, receipt signed); then it is not (MISMATCH, and where).
    Without motion, or before it starts, both runs stand one under the other, complete. With motion
@@ -2374,4 +2441,8 @@ pre code {
     opacity: 1;
     transform: none;
   }
+}
+/* The line under the proof cards (verify-only receipts): close under the cards, before the link. */
+.proof-small.proof-after {
+  margin: -24px 0 40px;
 }
