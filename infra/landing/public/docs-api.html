@@ -95,6 +95,13 @@
             </li>
           </ul>
           <h2 id="propose">Propose an action</h2>
+          <p id="uuidgen-note">
+            The samples make each Idempotency-Key with <code>uuidgen</code>. Where it is missing (a
+            minimal Linux image, Windows), define it first:
+          </p>
+          <div class="code" tabindex="0" role="group" aria-labelledby="uuidgen-note">
+            <pre><code>command -v uuidgen &gt;/dev/null || uuidgen() { node -p &quot;crypto.randomUUID()&quot;; }</code></pre>
+          </div>
           <div class="code" tabindex="0" role="group" aria-labelledby="propose">
             <pre><code>curl -sS &quot;https://api.levyrail.com/v1/actions&quot; \
   -H &quot;Authorization: Bearer YOUR_AGENT_KEY&quot; \
@@ -107,7 +114,7 @@
       &quot;url&quot;: &quot;https://api.example.com/v1/orders&quot;,
       &quot;summary&quot;: &quot;Create order 1234&quot;
     },
-    &quot;estimate&quot;: { &quot;amount_micros&quot;: &quot;250000&quot;, &quot;currency&quot;: &quot;EUR&quot; },
+    &quot;estimate&quot;: { &quot;amount_micros&quot;: &quot;250000&quot;, &quot;currency&quot;: &quot;USD&quot; },
     &quot;expires_at&quot;: &quot;&#x27;&quot;$(python3 -c &#x27;import datetime as d; print((d.datetime.now(d.timezone.utc) + d.timedelta(days=1)).strftime(&quot;%Y-%m-%dT%H:%M:%SZ&quot;))&#x27;)&quot;&#x27;&quot;
   }&#x27;</code></pre>
           </div>

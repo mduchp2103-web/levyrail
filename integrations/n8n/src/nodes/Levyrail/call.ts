@@ -281,7 +281,10 @@ export function redact(value: string, apiKey: string): string {
     .reduce((s, k) => s.split(k).join("[redacted]"), value);
 }
 
-/** The error of a failed call: never the key, the body or the address. */
+/**
+ * The error of a failed call: never the key, the request body or the address. A refusal keeps the
+ * API's own `title`, `detail` and `remediation`, redacted with the whole item in `runItem`.
+ */
 export function failure(e: unknown, idempotencyKey: string | null): Record<string, unknown> {
   if (e instanceof LevyrailError)
     return {
@@ -293,6 +296,11 @@ export function failure(e: unknown, idempotencyKey: string | null): Record<strin
       idempotency_key: e.idempotencyKey ?? idempotencyKey,
       ...(e.retryAfterSeconds === undefined ? {} : { retry_after_seconds: e.retryAfterSeconds }),
       ...(e.errors === undefined ? {} : { errors: e.errors }),
+      // the API's own words for a person (which field, what to do): never branched on, and
+      // redacted whole with the rest of the item (`clean` in runItem)
+      ...(e.title === undefined ? {} : { title: e.title }),
+      ...(e.detail === undefined ? {} : { detail: e.detail }),
+      ...(e.remediation === undefined ? {} : { remediation: e.remediation }),
     };
   if (e instanceof LevyrailNetworkError)
     return {
