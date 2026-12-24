@@ -114,6 +114,8 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   const [view, setView] = useState(start.view);
   const [type, setType] = useState(start.type);
   const [typeDraft, setTypeDraft] = useState(start.type);
+  // Clear goes away when pressed, so the field it emptied takes the focus (walk 11, finding 1).
+  const typeField = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<Rows>("loading");
   const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
   // The types seen in reads made without a type filter (any tab), offered by the filter: they stay
@@ -228,6 +230,7 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
         <label>
           Action type
           <input
+            ref={typeField}
             value={typeDraft}
             onChange={(e) => {
               setTypeDraft(e.target.value);
@@ -253,6 +256,7 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             onClick={() => {
               setTypeDraft("");
               setType("");
+              typeField.current?.focus();
             }}
           >
             Clear
