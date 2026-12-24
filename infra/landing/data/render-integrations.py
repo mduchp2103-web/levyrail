@@ -13,7 +13,6 @@ ICONS = {
     "OpenAI Agents": "icon-nodes.svg",
     "Claude Agent SDK": "icon-prompt.svg",
     # Our own drawings, one idea each, none like the owner's mark (no two alike in a section)
-    "WordPress": "icon-page.svg",
     "Shopify": "icon-store.svg",
     "WooCommerce": "icon-cart.svg",
     "Stripe": "icon-card.svg",
