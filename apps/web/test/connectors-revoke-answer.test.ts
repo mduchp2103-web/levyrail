@@ -32,6 +32,12 @@ function api(body: unknown) {
   );
   return createConnectorsApi(client);
 }
+/** The six fields of the account, without the count (what the list carries). */
+const sixOf = (id: string, over: Record<string, unknown> = {}) => {
+  const row: Record<string, unknown> = revoked(id, over);
+  delete row["withdrawn_public_links"];
+  return row;
+};
 const code = async (p: Promise<unknown>) => {
   const err: unknown = await p.then(
     () => null,
@@ -52,13 +58,7 @@ describe("the revoke answer, as the route sends it", () => {
   });
 
   it.each([
-    [
-      "the old six fields only",
-      (() => {
-        const { withdrawn_public_links: _n, ...six } = revoked(A1);
-        return six;
-      })(),
-    ],
+    ["the old six fields only", sixOf(A1)],
     ["a negative count", revoked(A1, { withdrawn_public_links: -1 })],
     ["a fractional count", revoked(A1, { withdrawn_public_links: 1.5 })],
     ["a count that is a string", revoked(A1, { withdrawn_public_links: "2" })],
@@ -70,10 +70,7 @@ describe("the revoke answer, as the route sends it", () => {
   });
 
   it("the list keeps the six fields: a row with the count is refused there", () => {
-    const six = (() => {
-      const { withdrawn_public_links: _n, ...rest } = revoked(A1, { revoked_at: null });
-      return rest;
-    })();
+    const six = sixOf(A1, { revoked_at: null });
     expect(readAccountList({ data: [six], more: false }).data).toHaveLength(1);
     expect(() =>
       readAccountList({ data: [revoked(A1, { revoked_at: null })], more: false }),
