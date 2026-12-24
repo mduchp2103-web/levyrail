@@ -59,12 +59,7 @@ import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
 import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
 import { VerificationPage } from "./VerificationPage.js";
-import {
-  createVerificationApi,
-  verificationIdOf,
-  verificationsOn,
-  type VerificationApi,
-} from "./verification.js";
+import { createVerificationApi, verificationIdOf, type VerificationApi } from "./verification.js";
 import { Overview } from "./Overview.js";
 import { OVERVIEW_PATH } from "./overview.js";
 import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
@@ -817,7 +812,7 @@ function route(
   if (path === WEBHOOKS_PATH && webhooksOn())
     return <WebhookEndpoints api={api} deliveries={api} />;
   if (path === VERIFIED_RATE_PAGE && verifiedRateOn()) return <VerifiedRate api={api} />;
-  const verification = verificationsOn() ? verificationIdOf(path) : undefined;
+  const verification = verificationIdOf(path);
   if (verification !== undefined)
     return <VerificationPage key={verification} api={api} id={verification} />;
   if (path === NOTIFICATIONS_PATH)
