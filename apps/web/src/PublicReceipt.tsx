@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
 import { LoadFailed, Loading } from "./PageState.js";
@@ -180,6 +180,8 @@ export function PublicReceiptPage({
   copy?: ((text: string) => Promise<void>) | undefined;
 }) {
   const [state, setState] = useState<State>({ kind: "loading" });
+  // A read that failed (not a 404) is read again by the button; the count restarts the effect.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
     setState({ kind: "loading" });
@@ -201,7 +203,18 @@ export function PublicReceiptPage({
     return () => {
       current = false;
     };
-  }, [client, publicId]);
+  }, [client, publicId, attempt]);
+  // The button that was pressed is gone while the read is repeated, so when it settles the focus
+  // goes to the answer: the receipt's heading, or the alert (WCAG 2.4.3, review S1).
+  const retried = useRef(false);
+  useEffect(() => {
+    if (!retried.current || state.kind === "loading") return;
+    retried.current = false;
+    const target = document.querySelector(state.kind === "ready" ? "main h1" : '[role="alert"]');
+    if (!(target instanceof HTMLElement)) return;
+    if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+    target.focus();
+  }, [state.kind]);
 
   // Until a receipt is shown the page still has its landmark and its one heading (axe).
   if (state.kind === "loading")
@@ -220,6 +233,17 @@ export function PublicReceiptPage({
     return (
       <PublicReceiptFrame>
         <LoadFailed>Could not load the receipt.</LoadFailed>
+        <p>
+          <button
+            type="button"
+            onClick={() => {
+              retried.current = true;
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </button>
+        </p>
       </PublicReceiptFrame>
     );
   const { receipt } = state;
