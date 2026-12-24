@@ -70,6 +70,13 @@ the grant applications (7685784813). The method:
   header's `typ` differs. Verification leaves enter the daily batch from January 2027 (coordinator
   8036305930); until then a verification receipt is signed but not anchored, and nothing public
   says otherwise.
+- **A third source (amended 24/12/2026, ADR-034 §3.3).** A leaf can also be a
+  `confirmation_signatures` row, in exactly the verification leaf's form,
+  `SHA-256(0x00 ‖ salt ‖ jws_ascii)`. Its salt is a fresh 32-byte CSPRNG value per signature, kept
+  in its own leaf table under RLS and removed by the org's erasure. The three kinds cannot collide:
+  each JWS signs its `schema`, and each header's `typ` differs. An evidence pack's `manifest.jws` is
+  never a leaf (ADR-034 §4.2). Confirmation leaves enter the daily batch with the verification
+  leaves; until then a confirmation is signed but not anchored, and nothing public says otherwise.
 
 ### 2.2 The tree
 
@@ -234,6 +241,24 @@ a JSON object of the schema `levyrail.receipt_anchor.v1`:
 - **`[]` means "not anchored yet".** That covers a signature newer than the last build, and a
   receipt that is not signed. It is never an error. Sandbox and test-network actions are not
   signed (ADR-018a §2.5, ADR-019 §2.9), so they are never anchored either.
+
+**Two more entry schemas (amended 24/12/2026, ADR-034 §3.3).** Each has the keys and rules of
+`levyrail.receipt_anchor.v1` above, except its labels. A verifier refuses an entry whose `schema`
+is not the one of the JWS it is checked against, and never reads one schema's entry with another's
+keys.
+
+- **`levyrail.verification_anchor.v1`**, on a verification receipt: its labels are `kid` alone.
+  There is no `receipt_version`, since a verification has one version. Each entry points at the
+  matching `signatures[]` entry of that receipt.
+- **`levyrail.confirmation_anchor.v1`**, beside a confirmation's JWS: its labels are
+  `confirmation_id` and `kid`, which point at that confirmation's signature. It is served only with
+  that confirmation: on the receipt's confirmation list (ADR-034 §3.3) and in an evidence pack's
+  `anchors/<period>.json`.
+
+The keys in order of the JSON above are, for the first, `schema`, `kid`, `period`, `tree_size`,
+`leaf_index`, `salt`, `path`, `root` and `chains`; for the second, `schema`, `confirmation_id`,
+`kid` and the same seven. `confirmation_id` is a lower-case UUID. Nothing in either is signed by
+the receipt key.
 
 ### 4.2 What the verifier libraries do
 

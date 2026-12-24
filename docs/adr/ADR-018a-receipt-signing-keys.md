@@ -314,6 +314,23 @@ with the same keys, `kid` and issuer, from its own queue `verification_sign_jobs
 section (claim, lease, deferral on a missing key, read-only reconciliation after an unknown outcome)
 apply to it unchanged. Nothing is built or signed for an erased org.
 
+**A third and a fourth source (amended 24/12/2026, ADR-034 §3.3 and §4.2).** Two more builders (C1),
+each an allowlist copy and the only builder of its schema, signed by the same worker with the same
+keys, `kid` and issuer, under the rules of this section unchanged:
+
+| Builder                                        | Schema                      | Queue                     | Store                     |
+| ---------------------------------------------- | --------------------------- | ------------------------- | ------------------------- |
+| `confirmation_sign_input(confirmation_id)`     | `levyrail.confirmation.v1`  | `confirmation_sign_jobs`  | `confirmation_signatures` |
+| `evidence_pack_sign_input(kind, id, audience)` | `levyrail.evidence_pack.v1` | `evidence_pack_sign_jobs` | the manifest store        |
+
+- **A confirmation's job** is queued in the transaction that writes its row and event (rule 3).
+  `receipt_payload_sha256` is read from the stored canonical bytes of the confirmed receipt version,
+  never rebuilt, so a re-signature of that version leaves it the same.
+- **A pack's job** is queued whenever the rows its list covers change (ADR-034 §4.2), at most one
+  queued per `(kind, id, audience)`.
+- Nothing is built or signed for an erased org, and both builders refuse it as
+  `receipt_sign_input` does.
+
 ### 2.6 Rotation
 
 1. Generate the new key off-line; add its row with `activated_at` at least 24 hours ahead. The
