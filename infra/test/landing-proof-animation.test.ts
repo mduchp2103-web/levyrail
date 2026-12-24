@@ -77,21 +77,24 @@ describe("home page: proof demo", () => {
       const block = css.slice(start, css.indexOf("\n}", start));
       const out: [number, number][] = [];
       for (const m of block.matchAll(/((?:\d+%,?\s*)+)\{\s*opacity: ([01]);/g))
-        for (const p of m[1].match(/\d+/g) ?? []) out.push([Number(p), Number(m[2])]);
+        for (const p of (m[1] ?? "").match(/\d+/g) ?? []) out.push([Number(p), Number(m[2])]);
       return out.sort((a, b) => a[0] - b[0]);
     };
-    // Where a round is not fully hidden: from the last 0 before a rise to the first 0 after.
+    // Where a round is not fully hidden: from the last stop at 0 before a run of 1s to the first
+    // stop at 0 after it.
     const visible = (s: [number, number][]) => {
       const spans: [number, number][] = [];
-      for (let i = 0; i < s.length; i++) {
-        if (s[i][1] !== 1) continue;
-        let a = i;
-        while (a > 0 && s[a - 1][1] === 1) a--;
-        let b = i;
-        while (b < s.length - 1 && s[b + 1][1] === 1) b++;
-        spans.push([a > 0 ? s[a - 1][0] : 0, b < s.length - 1 ? s[b + 1][0] : 100]);
-        i = b;
+      let lastZero = 0;
+      let open: number | null = null;
+      for (const [at, op] of s) {
+        if (op === 1 && open === null) open = lastZero;
+        if (op === 0) {
+          if (open !== null) spans.push([open, at]);
+          open = null;
+          lastZero = at;
+        }
       }
+      if (open !== null) spans.push([open, 100]);
       return spans;
     };
     const r1 = visible(stops("pd-r1"));
