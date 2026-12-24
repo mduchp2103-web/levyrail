@@ -83,4 +83,13 @@ describe("another workspace", () => {
     await screen.findAllByRole("link", { name: bTypes[0] });
     expect(offered()).toEqual([...new Set(bTypes)].sort());
   });
+
+  it("offers none of the last one's types while its own read is still out (C7 S1)", async () => {
+    window.history.replaceState(null, "", "/activity");
+    const [, aTypes, aId, aSite] = ORGS[0];
+    const view = render(<Activity api={api(aTypes, aId, aSite)} />);
+    await screen.findAllByRole("link", { name: aTypes[0] });
+    view.rerender(<Activity api={{ listActions: () => new Promise<never>(() => undefined) }} />);
+    expect(offered()).toEqual([]);
+  });
 });
