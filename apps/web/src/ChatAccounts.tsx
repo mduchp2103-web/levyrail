@@ -337,11 +337,11 @@ export function ChatAccounts({
                       Telegram {i.destination_label}
                     </td>
                     <td role="cell" data-label="Linked">
-                      {i.linked_at}
+                      {utcText(i.linked_at)}
                     </td>
                     <td role="cell" data-label="State">
                       {i.state === "revoked" ? (
-                        `revoked ${i.revoked_at ?? ""}`
+                        `revoked ${i.revoked_at === null ? "" : utcText(i.revoked_at)}`
                       ) : (
                         <>
                           {i.state === "pending" ? "waiting for your confirmation " : "linked "}
