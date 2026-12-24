@@ -105,6 +105,25 @@ describe.each<[string, Tested]>([
     clean(r);
   });
 
+  it.each([
+    ["actions null", '{"actions":null}'],
+    ["actions a number", '{"actions":5}'],
+    ["actions a string", `{"actions":"${LEAK}"}`],
+    ["actions an array", '{"actions":[]}'],
+    ["actions an empty object", '{"actions":{}}'],
+  ])(
+    "a 200 whose only field is %s: what the test says, and never the server's words",
+    async (_n, body) => {
+      const { url } = await serve((_req, res) => {
+        res.writeHead(200, { "content-type": "application/json" }).end(body);
+      });
+      const r = await check({ baseUrl: url, apiKey: KEY }, node);
+      clean(r);
+      // T13: a 2xx is the usage answer only when `actions` has numeric `limit` and `used`
+      expect(r.status).toBe("Error");
+    },
+  );
+
   it.each([400, 401, 402, 403, 404, 409, 410, 413, 422, 429, 500, 502, 503, 504, 599])(
     "a %i with a body made of the key, markup and a long word names its status only",
     async (status) => {
