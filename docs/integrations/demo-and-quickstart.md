@@ -236,7 +236,7 @@ const page = await notion.pages.create({
 
 const v = await levyrail.verify({
   type: "notion.create_page",
-  expected: { parent: { kind: "page", id: parentId }, title },
+  expected: { parent: { page_id: parentId }, title },
   object: { id: page.id },
   since,
 });
