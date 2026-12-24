@@ -12711,7 +12711,7 @@
     "/v1/connectors/accounts/{id}": {
       "delete": {
         "operationId": "revokeConnectorAccount",
-        "summary": "Revoke an account and delete its ciphertext; a revoked account answers the same row again (spec §6.6a; F1 §5b)",
+        "summary": "Revoke an account and delete its ciphertext; a revoked account answers the same row again. With withdraw_public_links=true (ADR-037 §2, planned: no client sends it before the route ships), also withdraw the org's public links that rest on it, in the same transaction; the revoke already needs admin, so the query adds no role (spec §6.6a; F1 §5b)",
         "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
@@ -12729,6 +12729,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "withdraw_public_links",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false"]
             }
           },
           {
@@ -12756,7 +12765,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConnectorAccount"
+                  "$ref": "#/components/schemas/RevokedConnectorAccount"
                 }
               }
             },
@@ -12774,7 +12783,7 @@
             }
           },
           "400": {
-            "description": "ambiguous_credentials (a cookie and an Authorization header)",
+            "description": "validation_failed, ambiguous_credentials (a cookie and an Authorization header)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12909,6 +12918,212 @@
           },
           "default": {
             "description": "Any other problem, for example 500 internal or 503 service_unavailable, or 409 session_changed (Levyrail-Expected-Session is not the session's tag): always application/problem+json, with the `code` and `retryable` that say what to do",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/connectors/accounts/{id}/public-links": {
+      "get": {
+        "operationId": "countConnectorAccountPublicLinks",
+        "summary": "How many of the org's public links rest on this account now, shown before a revoke (session, admin; spec §6.6a; ADR-037 §2)",
+        "x-levyrail-status": "planned",
+        "x-levyrail-kind": "session",
+        "x-levyrail-audience": "dashboard",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of a connector account.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorAccountPublicLinks"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ambiguous_credentials (a cookie and an Authorization header)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "session_required or account_locked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found (generic body: other tenant, other agent or no such id)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -22842,6 +23057,76 @@
           }
         },
         "required": ["data", "more"]
+      },
+      "RevokedConnectorAccount": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "withdrawn_public_links": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["id", "provider", "label", "host", "created_at", "revoked_at"]
+      },
+      "ConnectorAccountPublicLinks": {
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["account_id", "count"]
       },
       "UsageResponse": {
         "type": "object",
