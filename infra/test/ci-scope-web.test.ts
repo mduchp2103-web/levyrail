@@ -13,6 +13,9 @@ import { buildGraph, closure, plan } from "../ci/scope.js";
  * and tests/contract read infra, tests/critical reads tests/adversarial, everything reads the db.
  */
 let root = "";
+// No quoted "../x" literal may appear in this file: the scope reads every quoted relative path of
+// infra's own sources, so a literal here would become a real edge of the real graph (review F1).
+const up = (n: number, p: string): string => `${"../".repeat(n)}${p}`;
 function put(rel: string, text: string): void {
   const f = join(root, rel);
   mkdirSync(dirname(f), { recursive: true });
@@ -37,11 +40,11 @@ beforeAll(() => {
   pkg("tests/critical", "@levyrail/critical");
   put("apps/web/src/a.ts", "export {};\n");
   put("apps/web/index.html", "<p>x</p>\n");
-  put("infra/test/page.test.ts", 'const p = "../../apps/web/index.html";\n');
-  put("tests/adversarial/web.test.ts", 'import "../../apps/web/src/a.js";\n');
-  put("apps/api/src/spec.ts", 'import "../../../infra/test/page.test.js";\n');
-  put("tests/contract/c.test.ts", 'import "../../infra/test/page.test.js";\n');
-  put("tests/critical/x.test.ts", 'import "../../tests/adversarial/web.test.js";\n');
+  put("infra/test/page.test.ts", `const p = "${up(2, "apps/web/index.html")}";\n`);
+  put("tests/adversarial/web.test.ts", `import "${up(2, "apps/web/src/a.js")}";\n`);
+  put("apps/api/src/spec.ts", `import "${up(3, "infra/test/page.test.js")}";\n`);
+  put("tests/contract/c.test.ts", `import "${up(2, "infra/test/page.test.js")}";\n`);
+  put("tests/critical/x.test.ts", `import "${up(2, "tests/adversarial/web.test.js")}";\n`);
   put("packages/db/src/index.ts", "export const x = 1;\n");
   put("packages/other/src/o.ts", "export const o = 1;\n");
   put("docs/note.md", "# note\n");
@@ -107,6 +110,12 @@ describe("a pull request that touches only apps/web", () => {
 });
 
 describe("the real repository", () => {
+  it("this test file adds no edge to the real graph: a change of tests/adversarial stays small (review F1)", () => {
+    const g = buildGraph(join(import.meta.dirname, "../.."));
+    expect(g.deps.get("infra")?.has("tests/adversarial")).toBe(false);
+    expect(plan(["tests/adversarial/x.test.ts"], g).checkDirs).not.toContain("apps/api");
+  });
+
   it("a web-only change does not reach the api, the database, the worker or the safety suites", () => {
     const real = join(import.meta.dirname, "../..");
     const g = buildGraph(real);
@@ -114,6 +123,8 @@ describe("the real repository", () => {
     const p = plan(["apps/web/src/anything.ts"], g);
     expect(p.mode).toBe("filtered");
     expect(p.checkDirs).toEqual(["apps/web", ...direct].sort());
+    // the rule relies on these two readers being seen by the graph (review F3)
+    expect(p.checkDirs).toEqual(expect.arrayContaining(["infra", "tests/adversarial"]));
     for (const d of ["apps/api", "apps/worker", "packages/db", "tests/critical"]) {
       expect(p.checkDirs, d).not.toContain(d);
     }

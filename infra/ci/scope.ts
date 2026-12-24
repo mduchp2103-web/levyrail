@@ -1,6 +1,7 @@
 /**
  * What a CI run must check (founder, issue #278 of 30/11 10:00 and 10:10): the packages a change
- * touches and everything that depends on them, instead of the whole repository.
+ * touches and everything that depends on them, instead of the whole repository (a change that
+ * touches only a SHALLOW package: that package and its direct readers).
  *
  * "Depends on" is the declared dependency (package.json) plus every relative path a source file
  * of a package points into another package (`../../packages/db/test/pg.js`): several suites
@@ -19,7 +20,7 @@ export type Mode = "skip" | "full" | "filtered";
 export interface Plan {
   mode: Mode;
   reason: string;
-  /** Package directories to lint, type-check and test (closed under "depends on"). */
+  /** Package directories to lint, type-check and test (closed under "depends on"; direct readers only for a SHALLOW package). */
   checkDirs: string[];
   /** The same without the archived tax packages, whose own suites no longer run in CI. */
   testDirs: string[];
@@ -55,6 +56,11 @@ const SAFETY = ["tests/critical", "tests/adversarial"];
  * packages that read it directly, and stops there. Nearly everything depends on infra, which reads
  * apps/web by path, so the full closure of a web-only pull request was the whole repository
  * (coordinator, levyrail-ops #4 8032156189 point 3). Every push to main still runs everything.
+ *
+ * Accepted gap (review of this change): a test that scans a whole folder by a path built from
+ * segments is not an edge of the graph, so it is skipped when it is not a direct reader. Known case:
+ * apps/api/test/woocommerce-store-checks.test.ts scans every file under apps/ for one identifier.
+ * Main's run catches it.
  */
 export const SHALLOW = new Set(["apps/web"]);
 
@@ -214,7 +220,7 @@ export function plan(files: readonly string[], graph: Graph): Plan {
   const testDirs = checkDirs.filter((d) => !ARCHIVED_TESTS.has(d));
   return {
     mode: "filtered",
-    reason: `packages: ${[...touched].sort().join(" ") || "none"}`,
+    reason: `packages: ${[...touched].sort().join(" ") || "none"}${shallow ? " (direct readers only)" : ""}`,
     checkDirs,
     testDirs,
     needsPg: testDirs.some((d) => !DB_FREE.has(d)),
