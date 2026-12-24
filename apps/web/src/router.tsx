@@ -29,7 +29,10 @@ export function setLeaveCheck(check: (() => boolean) | null): void {
 /** `replace` leaves no history entry behind (the sign-in callback, a page that no longer applies). */
 export function navigate(path: string, { replace = false }: { replace?: boolean } = {}): void {
   if (replace) window.history.replaceState(null, "", path);
-  else if (path !== window.location.pathname) window.history.pushState(null, "", path);
+  // Each pushed entry remembers the path it was pushed from, so a "back to …" link can step back
+  // instead of stacking a new entry (walk 6, W6-3).
+  else if (path !== window.location.pathname)
+    window.history.pushState({ from: window.location.pathname }, "", path);
   for (const listener of listeners) listener();
 }
 
@@ -37,6 +40,23 @@ export function navigate(path: string, { replace = false }: { replace?: boolean 
 export function go(path: string): void {
   if (leaveCheck !== null && !leaveCheck()) return;
   navigate(path);
+}
+
+/**
+ * A "back to <path>" move: when this entry was pushed from that very path, it is a step back in
+ * history, so browser Back afterwards leaves the page rather than returning here. Otherwise (opened
+ * from a link, a reload, another page) it is an ordinary move.
+ */
+export function goBackTo(path: string): void {
+  const state: unknown = window.history.state;
+  const from =
+    typeof state === "object" && state !== null ? (state as { from?: unknown }).from : undefined;
+  // Decide the branch first, then ask the leave check once (C7 S1 on #2086).
+  if (from === path) {
+    if (leaveCheck === null || leaveCheck()) window.history.back();
+    return;
+  }
+  go(path);
 }
 
 export function usePath(): string {
@@ -50,6 +70,7 @@ export function Link({
   current = true,
   className,
   rowLink = false,
+  back = false,
 }: {
   to: string;
   children: ReactNode;
@@ -58,13 +79,16 @@ export function Link({
   className?: string;
   /** The one link of a list row, stretched over the row so the whole row opens it (styles.css). */
   rowLink?: boolean;
+  /** A "back to …" link: steps back in history when this entry was pushed from `to` (goBackTo). */
+  back?: boolean;
 }) {
   const here = usePath() === to && current;
   function onClick(e: MouseEvent) {
     // Let the browser handle "open in a new tab" and the like.
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    go(to);
+    if (back) goBackTo(to);
+    else go(to);
   }
   return (
     <a

@@ -23,6 +23,10 @@ import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
 import { KILL_SWITCH_CHANGED, killSwitchChanged } from "./PauseAll.js";
+import { utcText } from "./ui/Time.js";
+
+/** "free" reads as "Free plan": the API sends an open set of lower-case plan names. */
+const planName = (plan: string): string => `${plan.charAt(0).toUpperCase()}${plan.slice(1)} plan`;
 
 type Api = Pick<AccountApi, "getUsage" | "getKillSwitch" | "setKillSwitch" | "listApiKeys">;
 export type Loaded<T> =
@@ -194,12 +198,14 @@ export function UsageAndSwitch({
         {usage.kind === "ready" && actions !== null && (
           <>
             <p>
-              {actions.used} of {actions.limit} actions used on {usage.value.day} (UTC), plan{" "}
-              {usage.value.plan}. {actions.remaining} left; the count resets at {actions.resets_at}.
+              {actions.used} of {actions.limit} actions used on {usage.value.day} (UTC),{" "}
+              {planName(usage.value.plan)}. {actions.remaining} left; the count resets at{" "}
+              {utcText(actions.resets_at)}.
             </p>
             {actions.remaining <= 0 && (
               <p role="alert">
-                The daily quota is used: new proposals are refused until {actions.resets_at}.
+                The daily quota is used: new proposals are refused until{" "}
+                {utcText(actions.resets_at)}.
               </p>
             )}
           </>
