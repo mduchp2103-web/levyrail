@@ -364,6 +364,10 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /public/plan-reservations`                  | none    | –                                                   | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)   |
 | `GET /.well-known/levyrail-receipt-keys.json`     | none    | –                                                   | `implemented` | C2 · ADR-018 §5 (§6.6d)              |
 | `GET /.well-known/levyrail-anchor-addresses.json` | none    | –                                                   | `implemented` | C2 · ADR-023 §5.4 (§6.6e)            |
+| `GET /public/anchors`                             | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)            |
+| `GET /public/anchors/{period}`                    | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)            |
+| `GET /public/anchors/{period}.tst`                | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)            |
+| `GET /public/anchors/{period}.root`               | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)            |
 | `GET /openapi.json`                               | none    | –                                                   | `implemented` | C2 · agent discovery §4.2 (§6.6h)    |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
@@ -2180,6 +2184,15 @@ every session write).
 
 A sandbox key is `422 sandbox_not_verifiable`.
 
+**A type found by key** is read by a key its adapter takes from `expected`: for
+`shopify.publish_product` the `handle`; for `shopify.publish_article` `<blog_id>/<handle>`, since a
+handle is unique only within its blog. `expected` is checked as the type's payload first, so a
+missing `handle` or `blog_id` is `422 invalid_payload` (detail `missing_field`). The key finds the
+object; it is not the duplicate key, which is the `object_id` the read records (ADR-032 §3.4), so
+the same handle in two blogs is two objects. `shopify.refund_order` is not found by key: the caller
+reports the refund's id, Shopify's REST digits with no leading zero; any other spelling, a GraphQL
+`gid://…` among them, is `422 invalid_payload` (detail `object_id_malformed`), never rewritten.
+
 **Answers.** `201` (the read ended: `state: "done"` with its verdict), `202` (`state: "reading"`,
 no verdict yet) and `200` (a replay of the same key and body). A replay answers the record's
 **current** state, as `GET` does, so a replay after a `202` gives the verdict once there is one;
@@ -2965,6 +2978,53 @@ lists every anchor address this deployment has used:
   listed with its `from` (ADR-023 §5.4).
 - The verifier libraries never fetch this document on their own: `checkAnchorOnChain` takes the
   address and window the caller trusts as required options, as `expectedIssuer` is for keys.
+
+**The day's timestamp (ADR-035 §3.4; `planned`).** Each `anchors[]` entry may carry one more key,
+`timestamp`, for its period; it is absent while the timestamp authority is off:
+
+```json
+{
+  "timestamp": {
+    "status": "stamped",
+    "gen_time": "2026-12-24T00:16:31.000Z",
+    "tsa": "CN=Example TSA 01,O=Example,C=EU",
+    "token_sha256": "<64 lower-case hex>"
+  }
+}
+```
+
+- `status` is `pending` (no stored token yet: attempts in progress, `unknown` and `rejected` ones), `stamped`, or
+  `failed` (five attempts without a stored token). `gen_time`, `tsa` and `token_sha256` are set
+  exactly when it is `stamped`, and `null` otherwise.
+- `gen_time` is the token's `genTime` in the spelling of `block_time`. `tsa` is the signer
+  certificate's subject as an RFC 4514 string, printable ASCII only (anything else is already
+  escaped as `\XX`), at most 256 characters; a page escapes it again before showing it.
+- `token_sha256` is the SHA-256 of the token's DER, so a reader can match it to the `.tst` file
+  below or to the one in an evidence pack.
+- Like the rest of `anchors[]`, it is outside the receipt's signature: Levyrail's statement of what
+  its worker checked, not a signed claim. The verifier libraries, given the token, answer only
+  `matches_receipt`, `mismatch` or `absent` (ADR-035 §3.4); they never check the token's signature.
+  Public text says "dated by <authority>" and uses no other wording for it (ADR-035 §6.2).
+
+**The public roots (ADR-035 §6.1; C2's routes; `planned`).** No credential;
+`Cache-Control: public, max-age=300`; rate-limited (`429 rate_limited`). Nothing in them is tenant
+data: only what is already public on chain or in a receipt (no leaf, salt or path).
+
+- `GET /public/anchors?before=<YYYY-MM-DD>&limit=<1..100>` answers `{ "periods": [...] }`
+  (`PublicAnchorsResponse`): the days strictly before `before` (all days when absent), newest
+  first, each once, at most `limit` (25 when absent). A malformed `before` or `limit`, or an
+  unknown parameter, is `400 validation_failed`. Each day (`PublicAnchorPeriod`) has `period`,
+  `tree_size`, `root`, `chains[]` (as in `anchors[]`) and, unless the authority is off,
+  `timestamp`.
+- `GET /public/anchors/{period}` answers the same object for one day.
+- `GET /public/anchors/{period}.tst` answers the stored token's DER as
+  `application/octet-stream` with `Content-Disposition: attachment; filename="<period>.tst"`,
+  `404` until the day is stamped. `GET /public/anchors/{period}.root` answers the 32 raw bytes of
+  `root` the same way (`<period>.root`), so a person gives a validator the same two files as in a
+  pack. Both send `X-Content-Type-Options: nosniff`.
+- `{period}` is exactly `YYYY-MM-DD` and the suffix is none, `.tst` or `.root`, picked explicitly:
+  a day with no batch and any other path (`2026-12-24.tst.root`, `2026-12-24.json`, a lower or
+  longer date) all give the same `404 not_found`.
 
 ### 6.6f WooCommerce connect (ADR-011c §2; `planned`)
 
