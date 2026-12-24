@@ -47,6 +47,8 @@ describe("Approvals: VERIFIED only with stored evidence", () => {
     queue(org, level);
     const td = await verificationCell(site);
     expect(td?.textContent).toBe("Unknown");
+    // The attribute agrees with the word: no VERIFIED claim is left in the DOM (C7 S1).
+    expect(td?.getAttribute("data-status")).toBe("UNKNOWN");
     expect(td?.querySelector(".lr-badge--success")).toBeNull();
   });
 
@@ -57,5 +59,6 @@ describe("Approvals: VERIFIED only with stored evidence", () => {
     queue(org, "verified");
     const td = await verificationCell(site);
     expect(td?.textContent).toBe("Verified");
+    expect(td?.getAttribute("data-status")).toBe("VERIFIED");
   });
 });

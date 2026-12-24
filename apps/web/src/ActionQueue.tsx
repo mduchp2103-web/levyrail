@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
 import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
+import { shownVerification } from "./OverviewActions.js";
 import { isSandboxFlag, SANDBOX } from "./SandboxNote.js";
 import { EmptyState } from "./EmptyState.js";
 import { FirstRunCases } from "./FirstRunCases.js";
@@ -13,12 +14,6 @@ import { APPROVALS_PATH } from "./routes.js";
 
 /** `sandbox` on the action status (ADR-014 §2.6); only `true` is a sandbox action. */
 const isSandbox = (a: ActionStatus): boolean => isSandboxFlag(a.sandbox);
-
-/** The verification a row shows: VERIFIED without `evidence_level` "verified" reads UNKNOWN. */
-export const shownVerification = (a: ActionStatus): string =>
-  a.status.verification === "VERIFIED" && a.evidence_level !== "verified"
-    ? "UNKNOWN"
-    : a.status.verification;
 
 const STATES = [
   "PENDING",
@@ -234,7 +229,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
                   meaning alone. */}
                   <StatusBadge status={a.status.execution} />
                 </td>
-                <td role="cell" data-label="Verification" data-status={a.status.verification}>
+                <td role="cell" data-label="Verification" data-status={shownVerification(a)}>
                   {/* The state's word; the enum stays in data-status. The tone never carries the
                   meaning alone. */}
                   {/* VERIFIED only with stored evidence behind it (hard rule 6), the rule of
