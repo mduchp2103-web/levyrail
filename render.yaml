@@ -138,6 +138,15 @@ services:
       # no webhook. docs/runbook/pii-key.md.
       - key: LEVYRAIL_PII_KEK
         sync: false
+      # The key under which a verification's `expected` is hashed (ADR-032 §3.5): 64 lower-case hex digits
+      # (`openssl rand -hex 32`), a SECRET, typed by hand, on levyrail-api ONLY and different from
+      # every other key of the API (start-up refuses the same material as the PII KEK, the API key pepper, the
+      # connector secret key, the chat code key, the IP hash key or the session secret, in any spelling, and any
+      # other form). The worker never reads it. Unset: start-up is fine, and once the route ships
+      # POST /v1/verifications answers 503 and stores nothing. Rotation or loss changes only whether a repeat of the same `expected` hashes the same; stored values and signed
+      # receipts stay as they are.
+      - key: LEVYRAIL_VERIFY_HASH_KEY
+        sync: false
       # The public origin of this API, https, no path or trailing slash (ADR-018a §2.1): the issuer of the
       # signed receipts. Not a secret, but it differs between staging and production, so it is typed by hand.
       # The SAME value on levyrail-worker. Unset: receipts carry no signing fields and the keys file answers 503.
@@ -343,6 +352,20 @@ services:
         sync: false
       - key: LEVYRAIL_ANCHOR_CU_LIMIT_SOLANA
         sync: false
+      # The Base anchor key in a Coinbase CDP server wallet (ADR-023a §4, C1's worker PRs #1883, #1888). The signer is
+      # `local` (the plain key above) when unset; `cdp` needs the four values below and NOT `LEVYRAIL_ANCHOR_KEY_BASE`.
+      # Typed by hand, like the rest of the family: the two secrets (and the key id) never appear in this file, and the address is public
+      # but is typed too, so a Blueprint operation cannot put a mainnet address on staging.
+      - key: LEVYRAIL_ANCHOR_SIGNER_BASE
+        sync: false
+      - key: LEVYRAIL_ANCHOR_CDP_API_KEY_ID
+        sync: false
+      - key: LEVYRAIL_ANCHOR_CDP_API_KEY_SECRET
+        sync: false
+      - key: LEVYRAIL_ANCHOR_CDP_WALLET_SECRET
+        sync: false
+      - key: LEVYRAIL_ANCHOR_CDP_ADDRESS
+        sync: false
 
   # ------------------------------------------------------------------ the remote MCP
   # Install spec §3.0 (docs/debut/install-spec.md): the MCP tools over HTTP, so that a person who
@@ -446,6 +469,25 @@ services:
         value: production
       - key: LEVYRAIL_PROBE_API_URL # the API's public https address
         sync: false
+
+  # ------------------------------------------------------------------ the weekly SEO live check
+  # docs/marketing/seo-automation.md §1.1: reads the public sitemap and every page in it on one
+  # origin (infra/seo/live-check.ts), no credential, writes one JSON report to this job's log. Exit
+  # 1 means findings, 2 an unreadable sitemap; a person reads the log and posts the summary on the
+  # ops tracker. Monday 06:23 UTC.
+  - type: cron
+    name: levyrail-seo-check
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    schedule: "23 6 * * 1"
+    dockerfilePath: ./infra/docker/tools.Dockerfile
+    dockerContext: .
+    dockerCommand: tsx infra/seo/live-check.ts
+    autoDeployTrigger: "off"
+    envVars:
+      - key: SEO_CHECK_ORIGIN
+        value: https://levyrail.com
 
   # ------------------------------------------------------------------ the nightly backup
   - type: cron

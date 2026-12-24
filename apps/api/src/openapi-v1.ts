@@ -191,10 +191,12 @@ const REQUESTS = {
   ConfirmEmailCheckRequest: api.ConfirmEmailCheckRequest,
   PlanReservationRequest: api.PlanReservationRequest,
   UndoActionRequest: api.UndoActionRequest,
+  CreateVerificationRequest: api.CreateVerificationRequest,
 } as const;
 const RESPONSES = {
   ProposeGenericActionResponse: api.ProposeGenericActionResponse,
   UndoActionResponse: api.UndoActionResponse,
+  VerificationV1: api.VerificationV1,
   ExecutionTokenResponse: api.ExecutionTokenResponse,
   ReportResultResponse: api.ReportResultResponse,
   ResolveUnknownResponse: api.ResolveUnknownResponse,
@@ -264,6 +266,14 @@ const RESPONSES = {
   ReceiptSignature: api.ReceiptSignature,
   ReceiptKeysResponse: api.ReceiptKeysResponse,
   AnchorAddressesResponse: api.AnchorAddressesResponse,
+  // the public projection of this very document (spec §6.6h): its parts are the document's own
+  PublicOpenApiDocument: z
+    .object({
+      openapi: z.string(),
+      info: z.object({ title: z.string(), version: z.string() }).loose(),
+      paths: z.record(z.string(), z.unknown()),
+    })
+    .loose(),
 } as const;
 /** Query objects: each property becomes a query parameter. */
 const QUERIES = {
@@ -481,7 +491,7 @@ const idempotencyKey = {
   in: "header",
   required: true,
   description:
-    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo`, a key sent by a session or a human key is 1 to 213 characters.',
+    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters.',
   schema: { type: "string", pattern: IDEMPOTENCY_KEY_PATTERN, maxLength: 512 },
 };
 const csrfToken = (required: boolean) => ({
@@ -795,8 +805,7 @@ const DEFS: readonly Def[] = [
     path: "/v1/actions",
     id: "proposeAction",
     status: "implemented",
-    summary:
-      "Propose an action (agent key). Delegated, generic: the public contract (spec §4.1). The managed cms.publish_post body is the internal demo.",
+    summary: "Propose an action (agent key). Delegated, generic: the public contract (spec §4.1).",
     credential: "agent",
     scope: "actions:write",
     request: ["ProposeGenericActionRequest", "ProposeActionRequest"],
@@ -845,6 +854,45 @@ const DEFS: readonly Def[] = [
         "sandbox_type_unsupported (a sandbox undo of a delegated type, as its original type would be, spec §4.16) or budget_unavailable (no budget in the currency of a delegated undo's zero hold)",
       "429": "rate_limited or quota_exceeded",
     },
+  },
+  {
+    method: "post",
+    path: "/v1/verifications",
+    id: "createVerification",
+    status: "implemented",
+    summary:
+      "Verify an action Levyrail did not run (ADR-032, spec §4.20): Levyrail reads the source and answers a verdict, signed within seconds. An agent key (actions:write), or a person of role approver or above by human key (approvals:decide) or session, the role read at each call (ADR-032 §3.2: no new scope)",
+    credential: "any",
+    scopes: ["actions:write", "approvals:decide"],
+    request: "CreateVerificationRequest",
+    idempotent: true,
+    ok: [
+      ["201", "Created: the read ended within the wait, with its verdict", "VerificationV1"],
+      ["202", "Created: still reading (state reading, no verdict yet)", "VerificationV1"],
+      ["200", "Replay: the record's current state, as GET answers it", "VerificationV1"],
+    ],
+    errors: {
+      "403":
+        "csrf_failed (a session without its token), forbidden_scope (an agent key without actions:write), insufficient_role (below approver; required_role names it) or account_locked",
+      "404": "not_found (an unknown account, or another org's)",
+      "409": "idempotency_key_mismatch",
+      "422":
+        "type_not_verifiable, object_required, object_mismatch, object_not_accepted, invalid_since, account_mismatch, sandbox_not_verifiable or invalid_payload",
+      "429": "rate_limited or quota_exceeded (the day's verifications, spec §6.5)",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/verifications/{id}",
+    id: "getVerification",
+    status: "implemented",
+    summary:
+      "A verification's current state, verdict and signature (agent key: its own agent's; a person: the org's)",
+    credential: "any",
+    // every key holds actions:read, so a key that verifies can poll its own 202 (spec §4.20)
+    scope: "actions:read",
+    params: [pathParam("id", undefined, "The verification_id.")],
+    ok: [["200", "State", "VerificationV1"]],
   },
   {
     method: "post",
@@ -1469,7 +1517,7 @@ const DEFS: readonly Def[] = [
     ok: [
       [
         "303",
-        "To `/connectors?connected=<provider>` or `/connectors?error=<code>`",
+        "To `/connections?connected=<provider>` or `/connections?error=<code>`",
         undefined,
         LOCATION("The web's connectors page."),
       ],
@@ -1526,7 +1574,7 @@ const DEFS: readonly Def[] = [
     ok: [
       [
         "303",
-        "To `/connectors?connected=woocommerce` or `/connectors?error=<code>`",
+        "To `/connections?connected=woocommerce` or `/connections?error=<code>`",
         undefined,
         LOCATION("The web's connectors page."),
       ],
@@ -2058,6 +2106,28 @@ const DEFS: readonly Def[] = [
       "503":
         "service_unavailable (retryable), with `Cache-Control: no-store` and a constant `Retry-After` (this deployment has no list of anchor addresses, or its list was refused at start: no list is guessed or trimmed)",
     },
+  },
+  {
+    method: "get",
+    path: "/openapi.json",
+    id: "getOpenApi",
+    status: "implemented",
+    summary:
+      "The public projection of this document: the operations that are live and meant for agents (spec §6.6h)",
+    credential: "none",
+    ok: [
+      [
+        "200",
+        "This document without its `planned` and `internal` operations, its dashboard routes and the components only they used",
+        "PublicOpenApiDocument",
+        {
+          "Cache-Control": {
+            description: "`public, max-age=300` (spec §6.6h).",
+            schema: { type: "string", const: "public, max-age=300" },
+          },
+        },
+      ],
+    ],
   },
 ];
 

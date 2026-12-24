@@ -117,7 +117,7 @@ export function registerWoocommerceConnectRoutes(app: Hono<Env>, d: WoocommerceR
     new Response(null, {
       status: 303,
       headers: {
-        Location: `${appOrigin}/connectors?${query}`,
+        Location: `${appOrigin}/connections?${query}`,
         "Cache-Control": "no-store",
         "Set-Cookie": OAUTH_COOKIE_CLEAR,
       },

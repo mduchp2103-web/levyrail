@@ -23,6 +23,7 @@ import { registerReadyRoute } from "./ready.js";
 import { registerActionWriteRoutes } from "./routes/actions.js";
 import { registerActionReadRoutes } from "./routes/actions-read.js";
 import { registerUndoRoute } from "./routes/undo.js";
+import { registerVerificationRoutes } from "./routes/verifications.js";
 import { registerExecutionResultRoute } from "./routes/execution-result.js";
 import { registerResolutionRoute } from "./routes/resolution.js";
 import { registerBudgetRoute } from "./routes/budget.js";
@@ -53,6 +54,7 @@ import { registerReportRoutes } from "./routes/report.js";
 import { registerPlanReservationRoute } from "./routes/plan-reservations.js";
 import { registerPublicReceiptRoute } from "./routes/public-receipt.js";
 import { registerAnchorAddressesRoute } from "./routes/anchor-addresses.js";
+import { registerPublicOpenApiRoute } from "./routes/openapi-public.js";
 import { registerReceiptKeysRoute } from "./routes/receipt-keys.js";
 import { registerMailchimpConnectRoute } from "./mailchimp-connect/routes.js";
 import { woocommerceLimits } from "./woocommerce-connect/limits.js";
@@ -124,6 +126,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     // The anchor addresses read no table, but their limiter below does: the gate comes first, so a
     // closed gate does no database work (spec LEV-005 §1.3).
     app.use("/.well-known/levyrail-anchor-addresses.json", closed);
+    // The public OpenAPI document reads no table either; its limiter below does, so the same order.
+    app.use("/openapi.json", closed);
   }
 
   // Per-IP limit first: before any credential lookup (ADR-005 §2.5). /health and /ready are
@@ -141,6 +145,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       "/.well-known/levyrail-anchor-addresses.json",
       ipRateLimit(deps.db, deps.rateLimit, "ip_public"),
     );
+    // As public and as anonymous: the same budget.
+    app.use("/openapi.json", ipRateLimit(deps.db, deps.rateLimit, "ip_public"));
   }
 
   app.get("/health", (c) => c.json({ status: "ok" }));
@@ -224,6 +230,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerActionWriteRoutes(app, deps);
   registerActionReadRoutes(app, deps);
   registerUndoRoute(app, deps);
+  registerVerificationRoutes(app, deps);
   registerExecutionTokenRoute(app, deps);
   registerExecutionResultRoute(app, deps);
   registerResolutionRoute(app, deps);
@@ -303,6 +310,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerPublicReceiptRoute(app, deps);
   registerReceiptKeysRoute(app, deps);
   registerAnchorAddressesRoute(app, deps);
+  registerPublicOpenApiRoute(app);
   if (deps.branding !== undefined) registerReportBrandingRoutes(app, deps, deps.branding);
   // The audit export reads and records through its store only (ADR-027 §2.7).
   if (deps.reportExport !== undefined) registerReportExportRoutes(app, deps, deps.reportExport);

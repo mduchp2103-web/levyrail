@@ -20,3 +20,9 @@ https://:version.:project.pages.dev/*
 # llms.txt names the founder in Vietnamese letters.
 /llms.txt
   Content-Type: text/plain; charset=utf-8
+
+# security.txt (RFC 9116) is plain text, at both paths.
+/security.txt
+  Content-Type: text/plain; charset=utf-8
+/.well-known/security.txt
+  Content-Type: text/plain; charset=utf-8

@@ -1,0 +1,9 @@
+# Cloudflare Pages: RFC 9116 asks for /.well-known/security.txt. The landing has no subfolders
+# (infra/test/landing.test.ts), so the file lives at /security.txt and this rewrite serves it
+# at the well-known path too, with status 200 (no redirect).
+/.well-known/security.txt /security.txt 200
+
+# Until launch there is no account to create: /sign-up goes to early access. 302, because the
+# address comes back at launch (ops #4 8002740471).
+/sign-up /early-access 302
+/sign-up.html /early-access 302

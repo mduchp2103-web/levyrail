@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../src/App.js";
 import { createApiClient } from "../src/api.js";
@@ -74,9 +74,17 @@ describe.each(["a", "b"])("one main and one h1 on every route (org %s)", (org) =
     window.history.replaceState(null, "", path);
     render(<App client={client(org, other as Other)} humanCheck={noHumanCheck} />);
     await screen.findAllByRole("main");
-    await waitFor(() => {
-      expect(screen.queryAllByRole("heading", { level: 1 }).length).toBeGreaterThan(0);
-    });
+    // Past the sign-in frame (its h1 reads "Levyrail") and past a lazy page's code load
+    // ("Loading the page…", no h1 yet): wait for the page's own h1.
+    await waitFor(
+      () => {
+        expect(screen.queryByText("Loading the page…")).toBeNull();
+        const h1s = screen.queryAllByRole("heading", { level: 1 });
+        expect(h1s.length).toBeGreaterThan(0);
+        expect(h1s.some((h) => h.textContent.trim() === "Levyrail")).toBe(false);
+      },
+      { timeout: 5000 },
+    );
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expectOneMainOneH1();
   });
@@ -119,7 +127,7 @@ describe.each(["a", "b"])("skip link after client-side moves (org %s)", (org) =>
   it("after a nav link, the skip link still targets the one main and keeps the path", async () => {
     render(<App client={client(org, "network")} humanCheck={noHumanCheck} />);
     await screen.findByRole("button", { name: "Sign out" });
-    for (const name of ["API keys", "Budget", "Wallets"]) {
+    for (const name of ["API keys", "Budgets", "Wallets"]) {
       fireEvent.click(screen.getByRole("link", { name }));
       await waitFor(() => {
         expect(document.activeElement).toBe(screen.getByRole("main"));
@@ -139,7 +147,9 @@ describe.each(["a", "b"])("skip link after client-side moves (org %s)", (org) =>
     window.history.replaceState(null, "", "/settings/api-keys");
     render(<App client={client(org, "network")} humanCheck={noHumanCheck} />);
     await screen.findByRole("button", { name: "Sign out" });
-    const link = screen.getByRole("link", { name: "API keys" });
+    const link = within(screen.getByRole("navigation", { name: "Sections" })).getByRole("link", {
+      name: "API keys",
+    });
     link.focus();
     fireEvent.click(link);
     await act(() => new Promise((r) => setTimeout(r, 20)));

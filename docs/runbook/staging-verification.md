@@ -32,7 +32,7 @@ ghi "có/không", mã trạng thái, mã lỗi.
 2. **`GET /health`** → 200.
 3. **`GET /ready`** → 200, body `status: "ready"`, `worker.heartbeat_age_ms` dưới 10 000 (không
    `null`), header `Levyrail-Schema: current` (sau release có migration) hoặc `ahead` (chỉ khi
-   đang rollback, §5). `Cache-Control: no-store`. 503 → đọc `reason` (`database` hoặc `schema`):
+   đang rollback, §5). `Cache-Control: no-store`. Header `Levyrail-Env` (from the release with issue #1909): `staging` on staging, `production` on the live service (`docs/runbook/staging-to-production.md` §2); a wrong value stops the check. 503 → đọc `reason` (`database` hoặc `schema`):
    `schema` sau release = job migrate chưa chạy hoặc chạy ở SHA khác.
    - Khi #641 đã merge: header `Levyrail-Errors-5m` có mặt; ngay sau deploy là `0`. Số > 0 khi
      chưa ai dùng → mở log api tìm lỗi 500 trước khi đi tiếp.

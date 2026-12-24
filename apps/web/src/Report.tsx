@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { absoluteUtc } from "./ui/Time.js";
+import { PageHeader } from "./ui/PageHeader.js";
 import { ApiProblem } from "./api.js";
 import { BrandingSettings } from "./BrandingSettings.js";
 import type { BrandingApi } from "./branding.js";
@@ -125,7 +127,10 @@ const ROW_COLUMNS: readonly Column<ReportRow>[] = [
   {
     key: "policy",
     header: "Policy",
-    cell: (r) => POLICY_WORDS[r.policy_decision] ?? r.policy_decision,
+    // One line: "Asked a person" wrapped in the narrow column at 1440 (C12 nit on #1754).
+    cell: (r) => (
+      <span className="report-policy">{POLICY_WORDS[r.policy_decision] ?? r.policy_decision}</span>
+    ),
   },
   { key: "approval", header: "Approval", cell: (r) => r.approval ?? "not needed" },
   {
@@ -258,7 +263,7 @@ export function Report({
 
   return (
     <section aria-labelledby="report-title" className="report-page">
-      <h1 id="report-title">Monthly report</h1>
+      <PageHeader title="Monthly report" titleId="report-title" />
       <label className="report-month">
         Month (UTC){" "}
         <select
@@ -338,8 +343,9 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
   const { totals, cost, x402_payments: x402, budget, rows } = report;
   return (
     <>
-      <p className="report-counted">
-        {report.month}, counted at {report.generated_at}.
+      {/* One text node, so the sentence reads and matches as one; the exact instant is in title. */}
+      <p className="report-counted" title={report.generated_at}>
+        {`${report.month}, counted at ${absoluteUtc(report.generated_at)}.`}
       </p>
       <Summary report={report} current={current} />
       <Card title="Actions">

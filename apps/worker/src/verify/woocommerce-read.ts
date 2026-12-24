@@ -12,6 +12,7 @@ import {
   type WooProductObject,
   type WooProductReadRequest,
   type WooRefundObject,
+  type ReadSubject,
   type WooRefundReadRequest,
   isWooStore,
 } from "@levyrail/connectors-verified";
@@ -59,8 +60,14 @@ class Unavailable extends Error {
 type Facts = (
   tx: Db,
   orgId: string,
-  actionId: string,
-) => Promise<{ token: { issuedAt: Date } | undefined; reported: string | null }>;
+  provider: string,
+  subject: ReadSubject,
+) => Promise<{
+  token: { issuedAt: Date } | undefined;
+  reported: string | null;
+  /** A verification's account; absent for an action (ADR-032 §3.4). */
+  pin?: string | null;
+}>;
 
 interface Answer {
   readonly status: "ok" | "not_found";
@@ -105,10 +112,10 @@ async function read(
   } else throw new Unavailable("read_failed");
 
   const found = await withOrg(deps.db, orgId, async (tx) => ({
-    ...(await facts(tx, orgId, req.action_id)),
+    ...(await facts(tx, orgId, "woocommerce", req)),
     secret: await connectorSecretFor(tx, "woocommerce", store),
   }));
-  // No token: the action is not one of this org that an agent was allowed to run.
+  // No token: the action (or verification) is not one of this org that may be read.
   if (found.token === undefined) throw new Unavailable("read_failed");
   const account = found.secret;
   // No live account for this store in this org: nothing is sent (spec §1).
@@ -116,6 +123,10 @@ async function read(
     throw new Unavailable("no_credential");
   // The key goes to the account's own host, and the plan's store must be that host.
   if (account.host !== store) throw new Unavailable("account_mismatch");
+  // A verification's read uses its own account and no other (ADR-032 §3.4).
+  if (found.pin === null) throw new Unavailable("no_credential");
+  if (found.pin !== undefined && found.pin !== account.accountId)
+    throw new Unavailable("account_mismatch");
   const opened = openConnectorSecret(
     deps.key,
     { orgId, accountId: account.accountId, provider: "woocommerce", host: account.host },

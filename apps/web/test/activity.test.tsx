@@ -288,7 +288,7 @@ describe("Activity behind VITE_ACTIVITY", () => {
     const names = within(group)
       .getAllByRole("link")
       .map((l) => l.textContent);
-    expect(names.indexOf("Activity")).toBe(names.indexOf("Approvals") - 1);
+    expect(names.indexOf("Activity")).toBe(names.indexOf("Approvals") + 1);
     await screen.findByRole("link", { name: "wordpress.update_post" });
     await waitFor(() => {
       expect(document.title).toBe("Activity · Levyrail");

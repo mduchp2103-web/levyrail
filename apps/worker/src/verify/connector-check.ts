@@ -6,6 +6,7 @@ import {
   type ConnectorPort,
   type ConnectorRead,
   type ConnectorReadRequest,
+  type ReadSubject,
   CONNECTOR_CHECK,
   judgeDiscordMessage,
   judgeMailchimpCampaign,
@@ -93,6 +94,14 @@ const messageAtPlan = (params: unknown): boolean => {
 
 /** The request a plan's params ask for, or null when they name no provider this worker reads. */
 export function connectorRequest(params: unknown, actionId: string): ConnectorReadRequest | null {
+  return connectorRequestFor(params, { action_id: actionId });
+}
+
+/** The same request for any subject: an action, or a verify-only call (ADR-032 §3.4). */
+export function connectorRequestFor(
+  params: unknown,
+  subject: ReadSubject,
+): ConnectorReadRequest | null {
   const provider = providerOf(params);
   if (provider === null) return null;
   return {
@@ -102,7 +111,7 @@ export function connectorRequest(params: unknown, actionId: string): ConnectorRe
         ? "message_at"
         : (f1c(provider, params) ?? OPERATION[provider]),
     params,
-    action_id: actionId,
+    ...subject,
   } as ConnectorReadRequest;
 }
 

@@ -170,6 +170,14 @@ const addressOfPublicKey = (uncompressed: Uint8Array): string =>
 export const baseAnchorAddress = (privateKey: Uint8Array): string =>
   addressOfPublicKey(secp256k1.getPublicKey(privateKey, false));
 
+/** An anchor address in EIP-55 mixed case, as a provider's API names an account; throws for a non-address. */
+export const checksumAddress = (address: string): string => {
+  if (typeof address !== "string" || !ADDRESS.test(address))
+    throw new TypeError("not an anchor address");
+  const h = hex(keccak_256(new TextEncoder().encode(address.slice(2))));
+  return `0x${Array.from(address.slice(2), (c, i) => (parseInt(h[i] ?? "0", 16) >= 8 ? c.toUpperCase() : c)).join("")}`;
+};
+
 export interface BaseAnchorFields {
   /** CAIP-2: `eip155:8453` or `eip155:84532`. */
   readonly network: string;
@@ -208,6 +216,28 @@ const unsignedFields = (chainId: bigint, f: BaseAnchorFields, to: Uint8Array): R
  * MAX_ANCHOR_GAS, or data that is not an anchor record.
  */
 export const signBaseAnchor = (f: BaseAnchorFields, privateKey: Uint8Array): SignedBaseAnchor => {
+  const from = baseAnchorAddress(privateKey);
+  const fields = anchorFields(f, from);
+  const digest = keccak_256(concat(Uint8Array.of(2), rlp(fields)));
+  // the digest is already Keccak-256: never hashed again
+  const sig = secp256k1.sign(digest, privateKey, { lowS: true, prehash: false });
+  return assembled(fields, from, BigInt(sig.recovery), sig.r, sig.s);
+};
+
+const assembled = (
+  fields: Rlp[],
+  from: string,
+  y: bigint,
+  r: bigint,
+  s: bigint,
+): SignedBaseAnchor => {
+  const raw = concat(Uint8Array.of(2), rlp([...fields, uint(y), uint(r), uint(s)]));
+  return { raw: `0x${hex(raw)}`, hash: `0x${hex(keccak_256(raw))}`, from };
+};
+
+/** The nine unsigned fields of `f` from `from` to itself, checked as `signBaseAnchor` documents. */
+const anchorFields = (f: BaseAnchorFields, from: string): Rlp[] => {
+  if (typeof from !== "string" || !ADDRESS.test(from)) throw new TypeError("not an anchor address");
   const chainId = ANCHOR_EVM_CHAIN_IDS[f.network];
   if (chainId === undefined || !Object.hasOwn(ANCHOR_EVM_CHAIN_IDS, f.network))
     throw new TypeError("not an anchoring EVM network");
@@ -218,16 +248,45 @@ export const signBaseAnchor = (f: BaseAnchorFields, privateKey: Uint8Array): Sig
   if (f.gasLimit > MAX_ANCHOR_GAS) throw new TypeError("the gas limit is above MAX_ANCHOR_GAS");
   if (typeof f.data !== "string" || !DATA.test(f.data) || !isAnchorRecord(fromHex(f.data.slice(2))))
     throw new TypeError("data is not an anchor record");
-  const from = baseAnchorAddress(privateKey);
-  const fields = unsignedFields(chainId, f, fromHex(from.slice(2)));
-  const digest = keccak_256(concat(Uint8Array.of(2), rlp(fields)));
-  // the digest is already Keccak-256: never hashed again
-  const sig = secp256k1.sign(digest, privateKey, { lowS: true, prehash: false });
-  const raw = concat(
-    Uint8Array.of(2),
-    rlp([...fields, uint(BigInt(sig.recovery)), uint(sig.r), uint(sig.s)]),
-  );
-  return { raw: `0x${hex(raw)}`, hash: `0x${hex(keccak_256(raw))}`, from };
+  return unsignedFields(chainId, f, fromHex(from.slice(2)));
+};
+
+/**
+ * The unsigned anchor transaction of `f` from `from` to itself, `0x02 ‖ rlp(fields)` as `0x` hex:
+ * what a remote signer is asked to sign (ADR-023a §3). Throws TypeError as `signBaseAnchor`.
+ */
+export const unsignedBaseAnchor = (f: BaseAnchorFields, from: string): string =>
+  `0x${hex(concat(Uint8Array.of(2), rlp(anchorFields(f, from))))}`;
+
+/**
+ * The signed anchor transaction of `f` from `from`, rebuilt from these fields and only the
+ * signature of `signed`, a remote signer's answer (ADR-023a §3); or `null` unless `signed` is a
+ * type-2 transaction in canonical form, with nothing after it, whose nine unsigned fields are
+ * byte for byte these. A high s is brought to the low half (the same signature, y flipped). The
+ * caller still runs `isBaseAnchorTransaction`, which recovers the signer.
+ */
+export const baseAnchorWithSignatureOf = (
+  f: BaseAnchorFields,
+  from: string,
+  signed: string,
+): SignedBaseAnchor | null => {
+  const fields = anchorFields(f, from);
+  if (typeof signed !== "string" || !DATA.test(signed) || signed.length > 2 + 2 * MAX_RAW_BYTES) return null; // prettier-ignore
+  const bytes = fromHex(signed.slice(2));
+  if (bytes[0] !== 2) return null;
+  const tx = decode(bytes.subarray(1));
+  if (tx === null || tx instanceof Uint8Array || tx.length !== 12) return null;
+  if (hex(rlp(tx.slice(0, 9))) !== hex(rlp(fields))) return null;
+  const [y, r, s] = tx.slice(9).map(quantity);
+  if (y === null || y === undefined || r === null || r === undefined || s === null || s === undefined) return null; // prettier-ignore
+  if ((y !== 0n && y !== 1n) || r < 1n || r >= N || s < 1n || s >= N) return null;
+  return s > N >> 1n ? assembled(fields, from, 1n - y, r, N - s) : assembled(fields, from, y, r, s);
+};
+
+/** The transaction hash of signed bytes (`0x` hex): Keccak-256 of the bytes, `0x` hex. */
+export const baseTransactionHash = (raw: string): string => {
+  if (typeof raw !== "string" || !DATA.test(raw)) throw new TypeError("not 0x hex");
+  return `0x${hex(keccak_256(fromHex(raw.slice(2))))}`;
 };
 
 /**

@@ -56,6 +56,10 @@ the reads use `eth_getTransactionReceipt` and `eth_getBlockByNumber` at `finaliz
 Chain reads use the same sources as the x402 check (`LEVYRAIL_CHAIN_RPC_*`, docs/runbook/x402-chain-sources.md). **No new
 variable holds a URL.** `anchored` needs two independent sources to agree; with one usable source an anchor is at best `pending`.
 
+With the Base key in a Coinbase CDP server wallet instead of `LEVYRAIL_ANCHOR_KEY_BASE`, the worker also reads five
+variables and the key is never in Render; see `anchor-cdp.md` (ADR-023a). The floor, the cap, the addresses and the
+rotation of the address below apply unchanged.
+
 ## 2. Create the wallets and the keys
 
 - Use a **separate key per chain**, separate from the receipt-signing key (docs/runbook/receipt-signing-keys.md) and from every

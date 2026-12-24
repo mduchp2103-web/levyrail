@@ -1,3 +1,4 @@
+import type { RuntimeEnv } from "@levyrail/contracts";
 import { MIGRATIONS_FOLDER, latestWorkerHeartbeat, schemaHas, schemaVersion } from "@levyrail/db";
 import type { Db } from "@levyrail/db";
 import { sql } from "drizzle-orm";
@@ -32,6 +33,13 @@ export interface ReadyDeps {
   readonly readyTimeoutMs?: number;
   /** How long one check's result is shared by later callers, ms (default 1 000). */
   readonly readyCacheMs?: number;
+  /**
+   * The environment this process runs as (`LEVYRAIL_ENV`, already checked at start-up): sent as the
+   * `Levyrail-Env` header of every answer of this route, so that an operator can see from outside which one is
+   * running (`curl -sI <api>/ready`). One of three fixed words, never a variable's value; absent in
+   * a test app that does not name it.
+   */
+  readonly runtimeEnv?: RuntimeEnv;
 }
 
 type Outcome =
@@ -142,6 +150,8 @@ export function registerReadyRoute(app: Hono<Env>, deps: ReadyDeps): void {
     return inFlight;
   };
 
+  const environment: Record<string, string> =
+    deps.runtimeEnv === undefined ? {} : { "Levyrail-Env": deps.runtimeEnv };
   app.get("/ready", async () => {
     const o = await shared();
     return o.ready
@@ -149,11 +159,17 @@ export function registerReadyRoute(app: Hono<Env>, deps: ReadyDeps): void {
           { status: "ready", worker: { heartbeat_age_ms: o.heartbeatAgeMs } },
           // `ahead`: an older release running on a newer database (rollback). Information for
           // operators, in a header so the body stays what it was.
-          { status: 200, headers: { "Cache-Control": "no-store", "Levyrail-Schema": o.schema } },
+          {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Levyrail-Schema": o.schema, ...environment },
+          },
         )
       : Response.json(
           { status: "not_ready", reason: o.reason },
-          { status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "5" } },
+          {
+            status: 503,
+            headers: { "Cache-Control": "no-store", "Retry-After": "5", ...environment },
+          },
         );
   });
 }
