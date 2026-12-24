@@ -50,6 +50,14 @@ const CORE =
   /^(packages\/db\/|packages\/actions-core\/|apps\/api\/|apps\/worker\/|apps\/migrate\/)/;
 const SAFETY = ["tests/critical", "tests/adversarial"];
 
+/**
+ * Packages that nothing is built on: a change that touches only one of these checks it and the
+ * packages that read it directly, and stops there. Nearly everything depends on infra, which reads
+ * apps/web by path, so the full closure of a web-only pull request was the whole repository
+ * (coordinator, levyrail-ops #4 8032156189 point 3). Every push to main still runs everything.
+ */
+export const SHALLOW = new Set(["apps/web"]);
+
 const DOCS = /^(docs\/|briefs\/)|\.md$/;
 const PACKAGE_FILE = /^(apps|packages|tests)\/[^/]+\/|^infra\//;
 const SOURCE = /\.(ts|tsx|mts|cts|js|mjs|cjs|json)$/;
@@ -142,6 +150,17 @@ export function buildGraph(root: string): Graph {
   return { dirs, deps, inputs };
 }
 
+/** `start` and the packages that depend on it directly (no further). */
+export function directDependents(graph: Graph, start: ReadonlySet<string>): Set<string> {
+  const out = new Set(start);
+  for (const [d, dep] of graph.deps) {
+    for (const x of dep) {
+      if (start.has(x)) out.add(d);
+    }
+  }
+  return out;
+}
+
 /** Everything that depends on `start`, directly or through others, and `start` itself. */
 export function closure(graph: Graph, start: ReadonlySet<string>): Set<string> {
   const seen = new Set(start);
@@ -189,7 +208,8 @@ export function plan(files: readonly string[], graph: Graph): Plan {
   for (const f of code) touched.add(owner(graph.dirs, f));
   if (code.some((f) => CORE.test(f)))
     for (const s of SAFETY) if (graph.dirs.includes(s)) touched.add(s);
-  const affected = closure(graph, touched);
+  const shallow = touched.size === 1 && [...touched].every((d) => SHALLOW.has(d));
+  const affected = shallow ? directDependents(graph, touched) : closure(graph, touched);
   const checkDirs = graph.dirs.filter((d) => affected.has(d));
   const testDirs = checkDirs.filter((d) => !ARCHIVED_TESTS.has(d));
   return {
