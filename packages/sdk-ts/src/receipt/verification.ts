@@ -55,8 +55,11 @@ export interface VerificationVerdict {
 export interface VerifyVerificationOptions {
   /** The issuer to trust; both the JWKS's `issuer` and the payload's `iss` must equal it. */
   readonly expectedIssuer?: string;
-  /** The verification the caller asked about: another one's receipt is `malformed`. */
-  readonly expectedVerificationId?: string;
+  /**
+   * The verification the caller asked about (required, as in the Python SDK): a valid receipt of
+   * another verification is `malformed`, so one cannot be shown in place of another.
+   */
+  readonly expectedVerificationId: string;
 }
 
 const KEYS = [
@@ -114,7 +117,9 @@ const parse = (v: unknown): VerificationReceiptPayload => {
     if (i > 0 && f.order(checks[i - 1] as VerificationCheck, e as unknown as VerificationCheck) > 0)
       throw new f.Bad(p, "out of order: checked_at, then check, then result");
   }
-  nullOr(top["matched_by"], (m) => f.oneOf(m, "$.matched_by", ["reported", "search"]));
+  // null only when nothing was matched, so never for VERIFIED (ADR-032 §3.6, amended 24/12)
+  if (verdict === "VERIFIED" || top["matched_by"] !== null)
+    f.oneOf(top["matched_by"], "$.matched_by", ["reported", "search"]);
   nullOr(top["failed"], (m) => f.text(m, "$.failed", f.CHECK));
   nullOr(top["external_sha256"], (m) => f.text(m, "$.external_sha256", f.HASH));
   nullOr(top["duplicate_of"], (m) => f.text(m, "$.duplicate_of", f.UUID));
@@ -140,19 +145,23 @@ export const checkVerificationReceiptPayload = (
 
 /**
  * Verifies one compact JWS of a Levyrail verification receipt (ADR-032 §3.6) with a saved JWKS,
- * off-line: the steps of ADR-018 §6 with this kind's header and schema. With
- * `expectedVerificationId`, a receipt of another verification is `malformed`.
+ * off-line: the steps of ADR-018 §6 with this kind's header and schema. A receipt of another
+ * verification than `expectedVerificationId` is `malformed`, checked after the payload's form and
+ * before the issuer.
  */
 export const verifyVerificationReceipt = async (
   jws: string,
   jwks: unknown,
-  options?: VerifyVerificationOptions | null,
+  options: VerifyVerificationOptions,
 ): Promise<VerificationVerdict> => {
-  const id = options?.expectedVerificationId;
-  return verifyCompact(jws, jwks, options?.expectedIssuer ?? LEVYRAIL_ISSUER, {
+  // Read once: a getter could answer differently on a second read.
+  const id: unknown = (options as Partial<VerifyVerificationOptions> | null | undefined)
+    ?.expectedVerificationId;
+  if (typeof id !== "string") throw new TypeError("expectedVerificationId is required");
+  return verifyCompact(jws, jwks, options.expectedIssuer ?? LEVYRAIL_ISSUER, {
     typ: TYP,
     asciiOnly: true,
     check: checkVerificationReceiptPayload,
-    ...(id === undefined ? {} : { sameObject: (p) => p.verification_id === id }),
+    sameObject: (p) => p.verification_id === id,
   });
 };

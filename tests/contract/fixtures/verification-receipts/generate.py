@@ -13,7 +13,8 @@ expects, and the result of `verifyVerificationReceipt` / `verify_verification_re
 are those of an action receipt's signature (ADR-018 §6): `valid`, `valid_key_retired`,
 `key_revoked`, `unknown_kid`, `invalid_signature`, `wrong_issuer` and `malformed`. A JWS of the
 other kind (an action receipt) is `malformed` at the header step, and the action receipt vectors
-gain the opposite case (a verification JWS given to `verifyReceipt`).
+(../signed-receipts/generate_jws.py) hold the opposite case (a verification receipt's header given
+to `verifyReceipt`). `matched_by` is null only when nothing was matched, never for `VERIFIED`.
 """
 
 import copy
@@ -164,6 +165,23 @@ CASES = [
     ("a non-ASCII value", sign(ACTIVE, json.dumps({**PAYLOAD, "provider": "notión"}, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()), "main", ISSUER, VID, "malformed", ACTIVE.kid),
     ("a payload over 16 KiB", sign(ACTIVE, with_payload(checks=[{"check": f"c{i:05d}", "result": "pass", "checked_at": "2026-12-24T12:00:03.120Z"} for i in range(300)])), "main", ISSUER, VID, "malformed", None),
     ("two parts", ".".join(GOOD.split(".")[:2]), "main", ISSUER, VID, "malformed", None),
+    # C13 on 481f562e: the two other verdicts, matched_by null, and more forms
+    ("valid: NOT_FOUND page_not_found", sign(ACTIVE, with_payload(verdict="NOT_FOUND", code="page_not_found", failed=None, checks=[{**CHECK_EARLY, "result": "fail"}])), "main", ISSUER, VID, "valid", ACTIVE.kid),
+    ("valid: PENDING pending", sign(ACTIVE, with_payload(verdict="PENDING", code="pending", checks=[{**CHECK_EARLY, "result": "unknown"}])), "main", ISSUER, VID, "valid", ACTIVE.kid),
+    ("valid: a duplicate of an earlier verification", sign(ACTIVE, with_payload(duplicate_of=OTHER_VID)), "main", ISSUER, VID, "valid", ACTIVE.kid),
+    ("VERIFIED with matched_by null", sign(ACTIVE, with_payload(matched_by=None)), "main", ISSUER, VID, "malformed", ACTIVE.kid),
+    ("an expected_sha256 of 63 digits", sign(ACTIVE, with_payload(expected_sha256=PAYLOAD["expected_sha256"][:63])), "main", ISSUER, VID, "malformed", ACTIVE.kid),
+    ("an expected_sha256 that is not hex", sign(ACTIVE, with_payload(expected_sha256="g" * 64)), "main", ISSUER, VID, "malformed", ACTIVE.kid),
+    ("a boolean value", sign(ACTIVE, with_payload(failed=True)), "main", ISSUER, VID, "malformed", ACTIVE.kid),
+    ("a duplicate_of that is not a UUID", sign(ACTIVE, with_payload(duplicate_of="v-1")), "main", ISSUER, VID, "malformed", ACTIVE.kid),
+    ("a check item missing checked_at", sign(ACTIVE, with_payload(checks=[{"check": "page_found", "result": "pass"}])), "main", ISSUER, VID, "malformed", ACTIVE.kid),
+    ("a duplicate key in the payload", sign(ACTIVE, BYTES[:-1] + b',"tier":"lite"}'), "main", ISSUER, VID, "malformed", ACTIVE.kid),
+    ("a byte order mark before the payload", sign(ACTIVE, jws.BOM + BYTES), "main", ISSUER, VID, "malformed", ACTIVE.kid),
+    ("alg none", f"{b64u(jcs({'alg': 'none', 'kid': ACTIVE.kid, 'typ': TYP}))}.{GOOD.split('.')[1]}.", "main", ISSUER, VID, "malformed", ACTIVE.kid),
+    ("a listed key with alg ES256", GOOD, "alg_es256", ISSUER, VID, "unknown_kid", ACTIVE.kid),
+] + [
+    (f"a listed key that is not usable ({name})", f"{b64u(jcs({'alg': 'EdDSA', 'kid': jws.SMALL_ORDER_KID, 'typ': TYP}))}.{GOOD.split('.')[1]}.{b64u(jws.IDENTITY + bytes(32))}", name, ISSUER, VID, "unknown_kid", jws.SMALL_ORDER_KID)
+    for name in jws.UNUSABLE_KEYS
 ]
 
 doc = {

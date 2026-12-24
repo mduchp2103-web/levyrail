@@ -45,15 +45,23 @@ describe("verifyVerificationReceipt (ADR-032 §3.6)", () => {
     }
   });
 
+  const id = { expectedVerificationId: good.expected_verification_id };
+
   it("returns the payload as signed, and the production issuer by default", async () => {
-    const v = await verifyVerificationReceipt(good.jws, main);
+    const v = await verifyVerificationReceipt(good.jws, main, id);
     expect(v.result).toBe("valid");
     expect(v.payload).toEqual(vectors.payload);
   });
 
-  it("without an expected id, another verification's receipt is still checked as signed", async () => {
-    const other = vectors.cases.find((c) => c.name === "another verification's receipt");
-    expect((await verifyVerificationReceipt(String(other?.jws), main)).result).toBe("valid");
+  it("requires the expected verification id (as the Python SDK does)", async () => {
+    for (const o of [undefined, null, {}, { expectedVerificationId: 1 }])
+      await expect(
+        verifyVerificationReceipt(
+          good.jws,
+          main,
+          o as unknown as { expectedVerificationId: string },
+        ),
+      ).rejects.toThrow(TypeError);
   });
 
   it("verifyReceipt refuses every verification receipt at the header (malformed)", async () => {
@@ -63,8 +71,8 @@ describe("verifyVerificationReceipt (ADR-032 §3.6)", () => {
 
   it("refuses what is not a JWKS or not a JWS, without throwing", async () => {
     for (const jwks of [null, {}, { keys: "x" }])
-      expect((await verifyVerificationReceipt(good.jws, jwks)).result).toBe("unknown_kid");
+      expect((await verifyVerificationReceipt(good.jws, jwks, id)).result).toBe("unknown_kid");
     for (const jws of ["", "a.b", "a.b.c", "x".repeat(22030), 1 as unknown as string])
-      expect((await verifyVerificationReceipt(jws, main)).result).toBe("malformed");
+      expect((await verifyVerificationReceipt(jws, main, id)).result).toBe("malformed");
   });
 });
