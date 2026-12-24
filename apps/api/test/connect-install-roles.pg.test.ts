@@ -219,7 +219,11 @@ describePg("connect and install routes need admin (ADR-017 §2.2, real Postgres)
       const { a } = await tenants();
       await install(a);
       const r = await send(await signIn(a, role), "DELETE", INSTALLATION);
-      expect(await refusal(r)).toMatchObject({ status: 403, code: "insufficient_role" });
+      expect(await refusal(r)).toMatchObject({
+        status: 403,
+        code: "insufficient_role",
+        required_role: "admin",
+      });
       expect(await liveInstallations(a)).toBe(1);
     },
   );
