@@ -42,7 +42,7 @@
     <main id="main" class="page docs">
       <div class="wrap">
         <nav class="docs-nav" aria-label="Documentation">
-          <ul>
+          <ul class="docs-nav-list">
             <li><a href="/docs">Overview</a></li>
             <li><a href="/docs-quickstart" aria-current="page">Quickstart, no code</a></li>
             <li><a href="/docs-mcp">MCP server</a></li>
@@ -51,9 +51,23 @@
             <li><a href="/docs-receipts">Receipts and verification</a></li>
             <li><a href="/receipt-standard">Receipt standard</a></li>
           </ul>
+          <details class="docs-menu">
+            <summary>Docs: Quickstart, no code</summary>
+            <ul>
+              <li><a href="/docs">Overview</a></li>
+              <li><a href="/docs-quickstart" aria-current="page">Quickstart, no code</a></li>
+              <li><a href="/docs-mcp">MCP server</a></li>
+              <li><a href="/docs-python">Python SDK</a></li>
+              <li><a href="/docs-api">REST API</a></li>
+              <li><a href="/docs-receipts">Receipts and verification</a></li>
+              <li><a href="/receipt-standard">Receipt standard</a></li>
+            </ul>
+          </details>
         </nav>
         <article>
-          <p class="draft">PRE-LAUNCH · final at launch in January 2027</p>
+          <p class="draft">
+            PRE-LAUNCH · <span class="draft-long">final at launch in </span>January 2027
+          </p>
           <h1>Quickstart, no code</h1>
           <p class="lead">
             Put Levyrail in front of an agent tool you already use, without writing code.
