@@ -277,7 +277,7 @@ export function UsageAndSwitch({
               <ul>
                 {status.value.api_keys.map((k) => (
                   <li key={k.api_key_id} data-key-switch={k.api_key_id} tabIndex={-1}>
-                    Key {k.api_key_id}: switch {k.state} since {utcText(k.since)}
+                    Key {k.api_key_id}: switch {k.state} since {k.since}
                     {k.state === "on" && setBy(k) !== "" && `.${setBy(k)}`}
                   </li>
                 ))}

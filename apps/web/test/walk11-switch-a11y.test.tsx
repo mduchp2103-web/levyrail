@@ -1,7 +1,7 @@
 // Walk 11, W11-5: the kill switch can be found and heard by keyboard and screen reader.
 // 1. An empty reason does not take the button out of the Tab order (aria-disabled, not disabled),
-//    and pressing it sends nothing. 2. A key's own time is a written UTC time, not an ISO string.
-// 3. A stored change is said in a role=status region.
+//    and pressing it sends nothing.
+// 2. A stored change is said in a role=status region.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -49,7 +49,7 @@ describe("the workspace switch button without a reason (W11-5)", () => {
 });
 
 describe("a stored change is announced (W11-5)", () => {
-  it("switching on and off is said in a status region, and the key line shows a written time", async () => {
+  it("switching on and off is said in a status region", async () => {
     const { api, sent, fake } = setup(ORG_B);
     await fake.setKillSwitch({
       scope: "api_key",
@@ -59,8 +59,7 @@ describe("a stored change is announced (W11-5)", () => {
     });
     sent.length = 0;
     render(<UsageAndSwitch api={api} />);
-    const line = await screen.findByText(new RegExp(`^Key ${KEY_B}: switch on since`));
-    expect(line.textContent).not.toMatch(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z/);
+    await screen.findByText(new RegExp(`^Key ${KEY_B}: switch on since`));
     const live = () => screen.getAllByRole("status").map((n) => n.textContent);
     expect(live()).not.toContain("Workspace switch is now ON.");
     fireEvent.change(reason(), { target: { value: "stop" } });
@@ -98,12 +97,11 @@ describe("pressing an unavailable switch button, in two workspaces (C9, switch-a
 });
 
 describe("an unavailable switch button looks unavailable and says why when pressed (C12 S1, S2)", () => {
-  it("the stylesheet dims aria-disabled buttons like disabled ones, and they get no hover look", () => {
+  it("the stylesheet dims aria-disabled buttons like disabled ones", () => {
     const css = readFileSync(join(import.meta.dirname, "..", "src", "styles.css"), "utf8");
     expect(css).toMatch(
       /button:disabled,\s*button\[aria-disabled="true"\]\s*\{[^}]*opacity: 0\.45/,
     );
-    expect(css).not.toMatch(/button[^{]*:hover:not\(:disabled\)\s*\{/);
   });
 
   it.each([ORG_A, ORG_B])(

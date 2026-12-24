@@ -395,7 +395,7 @@ button {
   cursor: pointer;
 }
 @media (hover: hover) {
-  button:hover:not(:disabled):not([aria-disabled="true"]) {
+  button:hover:not(:disabled) {
     background: var(--ink);
     color: var(--bg);
   }
@@ -405,7 +405,7 @@ button[type="submit"] {
   color: var(--bg);
 }
 @media (hover: hover) {
-  button[type="submit"]:hover:not(:disabled):not([aria-disabled="true"]) {
+  button[type="submit"]:hover:not(:disabled) {
     background: var(--accent);
     border-color: var(--accent);
     color: #fff;
@@ -421,7 +421,7 @@ button[data-variant="danger"]:focus-visible {
   outline-color: var(--ink); /* the accent ring is too close to the danger red */
 }
 @media (hover: hover) {
-  button[data-variant="danger"]:hover:not(:disabled):not([aria-disabled="true"]) {
+  button[data-variant="danger"]:hover:not(:disabled) {
     background: var(--danger);
     border-color: var(--danger);
     color: #fff;
