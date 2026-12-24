@@ -1381,6 +1381,12 @@ html.no-splash #splash {
     padding-top: var(--lr-topbar-height);
     overflow-y: auto;
     overscroll-behavior: contain;
+    /* The kill switch row is pinned to the drawer's foot (.lr-nav-pinned): a link scrolled or
+       tabbed into view stops above it, never under it (walk 5, finding 8). Its height: a tap
+       target, its padding and its top border. */
+    scroll-padding-block-end: calc(
+      var(--lr-tap-target) + var(--lr-space-3) + var(--lr-space-1) + 1px
+    );
     background: var(--lr-color-surface);
     border-right: 1px solid var(--lr-color-border);
     box-shadow: var(--lr-shadow-lg);
