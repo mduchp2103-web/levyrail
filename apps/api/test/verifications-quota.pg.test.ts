@@ -84,6 +84,9 @@ describePg("the daily limit of verifications (ADR-032 §3.8, real Postgres)", ()
     expect(Number.isInteger(wait)).toBe(true);
     expect(wait).toBeGreaterThanOrEqual(1);
     expect(wait).toBeLessThanOrEqual(86_400);
+    // The wait is the time to the reset that usage reports (within the seconds the calls take).
+    const resets = Date.parse((await usage(app, key)).verifications?.resets_at ?? "");
+    expect(Math.abs(resets - Date.now() - wait * 1000)).toBeLessThan(10_000);
     expect(await stored(a)).toBe(2);
   });
 
@@ -130,6 +133,17 @@ describePg("the daily limit of verifications (ADR-032 §3.8, real Postgres)", ()
     const app = build();
     const u = await usage(app, await agentKey(a));
     expect(u.verifications).toMatchObject({ limit: 20, used: 0, remaining: 20 });
+  });
+
+  it("with no limit given, the route itself enforces 20 (usage and enforcement agree)", async () => {
+    const [a] = await w.pair();
+    const app = build(); // the default, as main() passes it when the setting is unset
+    const key = await agentKey(a);
+    for (let i = 0; i < 20; i++) expect((await post(app, key, body(a))).status).toBe(202);
+    expect((await usage(app, key)).verifications).toMatchObject({ used: 20, remaining: 0 });
+    const over = await post(app, key, body(a));
+    expect(over.status).toBe(429);
+    expect(await stored(a)).toBe(20);
   });
 
   it("GET /v1/usage reports the count the limit enforces, on the same day and reset as actions", async () => {
