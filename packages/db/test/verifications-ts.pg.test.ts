@@ -49,6 +49,7 @@ describePg("verify only from TypeScript (0151–0154, real Postgres)", () => {
     requestSha256: H,
     expectedSha256: H,
     payload: { title: "Launch notes secret-payload-text" },
+    maxPerDay: 1_000_000,
     ...over,
   });
   const create = (session: Org, i: CreateVerificationInput) =>
