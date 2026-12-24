@@ -116,6 +116,16 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   const [typeDraft, setTypeDraft] = useState(start.type);
   const [rows, setRows] = useState<Rows>("loading");
   const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
+  // The types seen in reads made without a type filter (any tab), offered by the filter: they stay
+  // while a filter is on, so a wrong guess still shows the choices (C12 S1 on #2055). Kept per
+  // api, so another workspace's types are never offered.
+  const [seen, setSeen] = useState<{ api: unknown; types: readonly string[] }>({ api, types: [] });
+  const remember = (list: readonly ActionStatus[]) => {
+    setSeen((s) => ({
+      api,
+      types: [...new Set([...(s.api === api ? s.types : []), ...list.map((a) => a.type)])],
+    }));
+  };
   const current = VIEWS.find((v) => v.id === view) ?? VIEWS[0];
   const query = current?.query;
 
@@ -129,7 +139,9 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
     setMore("idle");
     api.listActions({ ...query, ...(type === "" ? {} : { type }), limit: PAGE }).then(
       (page) => {
-        if (g === generation.current) setRows({ list: page.data, next: page.next_cursor });
+        if (g !== generation.current) return;
+        setRows({ list: page.data, next: page.next_cursor });
+        if (type === "") remember(page.data);
       },
       (err: unknown) => {
         if (g === generation.current) setRows(noAccessState(err));
@@ -153,6 +165,7 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           setRows((r) =>
             typeof r === "string" ? r : { list: [...r.list, ...page.data], next: page.next_cursor },
           );
+          if (type === "") remember(page.data);
           setMore("idle");
         },
         (err: unknown) => {
@@ -172,6 +185,15 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
     e.preventDefault();
     setType(typeDraft.trim());
   };
+
+  // The types of the actions on the page, offered by the filter (fourth first-user walk): only
+  // what this workspace's list returned, never a fixed example it may not have.
+  const types = [
+    ...new Set([
+      ...(seen.api === api ? seen.types : []),
+      ...(typeof rows === "string" ? [] : rows.list.map((a) => a.type)),
+    ]),
+  ].sort();
 
   const columns: readonly Column<ActionStatus>[] = [
     {
@@ -210,10 +232,16 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             onChange={(e) => {
               setTypeDraft(e.target.value);
             }}
-            placeholder="wordpress.update_post"
+            list="activity-types"
+            placeholder={types[0]}
             spellCheck={false}
             autoComplete="off"
           />
+          <datalist id="activity-types">
+            {types.map((t) => (
+              <option key={t} value={t} />
+            ))}
+          </datalist>
         </label>
         <Button type="submit" variant="secondary">
           Filter

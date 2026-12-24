@@ -36,7 +36,14 @@ export function dailyCount(v: unknown): DailyCount | null {
 }
 
 const NOT_READ = "This count could not be read just now.";
-const notRead = <abbr title={NOT_READ}>Not available</abbr>;
+/** The reason as visible text too: a title cannot be read by touch (C12 8018237785, option b). */
+const WHY = ": could not be read just now";
+const notRead = (
+  <>
+    <abbr title={NOT_READ}>Not available</abbr>
+    {WHY}
+  </>
+);
 
 function hint(c: DailyCount, now: number) {
   return c.used >= c.limit ? (
