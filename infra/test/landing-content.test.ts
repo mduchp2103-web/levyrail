@@ -241,7 +241,7 @@ describe("landing content pages", () => {
         ) as { name: string }[]
       ).map((t) => t.name),
     );
-    const named = [...new Set([...m.matchAll(/<code>([a-z]+_[a-z_]+)<\/code>/g)].map((x) => x[1]))];
+    const named = [...new Set([...m.matchAll(/<code>([a-z][a-z_]*)<\/code>/g)].map((x) => x[1]))];
     expect(named.sort()).toEqual([...tools].sort());
     const t = text(m);
     expect(t).toContain("Levyrail cannot stop an agent that never asks.");
