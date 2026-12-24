@@ -12,6 +12,7 @@ import {
 } from "node:crypto";
 import {
   type Db,
+  type VerificationSignClaim,
   type VerificationSignJob,
   claimVerificationSignJobs,
   verificationSignInput,
@@ -28,7 +29,12 @@ import {
 } from "../../../packages/db/test/pg.js";
 import { type Org, verificationWorld } from "../../../packages/db/test/verification-fixtures.js";
 import type { SigningDeps } from "../src/receipt-sign-job.js";
-import { SigningGate, readSigningConfig } from "../src/receipt-signing.js";
+import {
+  SigningGate,
+  type SigningKey,
+  type SigningOffReason,
+  readSigningConfig,
+} from "../src/receipt-signing.js";
 import {
   VERIFICATION_RECEIPT_KEYS,
   type VerificationSignHooks,
@@ -36,6 +42,8 @@ import {
 } from "../src/verification-sign-job.js";
 
 const ISS = "https://api.vsignjob.example";
+/** The issuer of the key the LRR04 case revokes: its own, so no other case's key changes. */
+const ISS2 = "https://api2.vsignjob.example";
 
 const newKey = () => {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -49,6 +57,7 @@ describePg("verification signing job (real Postgres)", () => {
   let pgx: FreshPostgres;
   let w: ReturnType<typeof verificationWorld>;
   const key = newKey();
+  const key2 = newKey();
   const lines: string[] = [];
 
   beforeAll(async () => {
@@ -59,25 +68,61 @@ describePg("verification signing job (real Postgres)", () => {
       key.raw,
       ISS,
     ]);
+    await pgx.adminPool.query("select add_receipt_signing_key($1, $2, $3)", [
+      key2.kid,
+      key2.raw,
+      ISS2,
+    ]);
   });
   afterAll(async () => {
     await pgx.close();
   });
 
-  const signer = async (over: Partial<SigningDeps> = {}): Promise<SigningDeps> => {
-    const gate = new SigningGate(
-      readSigningConfig(
-        {
-          LEVYRAIL_RECEIPT_SIGNING_KEY: key.b64,
-          LEVYRAIL_RECEIPT_SIGNING_KID: key.kid,
-          LEVYRAIL_RECEIPT_ISSUER: ISS,
-        },
-        "production",
-      ),
-      (l) => lines.push(l),
+  const config = (k: ReturnType<typeof newKey>, iss: string) =>
+    readSigningConfig(
+      {
+        LEVYRAIL_RECEIPT_SIGNING_KEY: k.b64,
+        LEVYRAIL_RECEIPT_SIGNING_KID: k.kid,
+        LEVYRAIL_RECEIPT_ISSUER: iss,
+      },
+      "production",
     );
+  const signer = async (
+    over: Partial<SigningDeps> = {},
+    k = key,
+    iss = ISS,
+  ): Promise<SigningDeps> => {
+    const gate = new SigningGate(config(k, iss), (l) => lines.push(l));
     await gate.refresh(pgx.worker, new Date());
+    expect(gate.on).toBe(true);
     return { gate, log: (l) => lines.push(l), ...over };
+  };
+  /** Ends the lease of a claimed signing job (triggers off: only the clock would do it). */
+  const expireSign = (job: string) =>
+    pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update verification_sign_jobs set lease_until = now() - interval '1 second'
+             where id = ${job}::uuid and status = 'claimed'`,
+      );
+    });
+  /** `db` whose `n`-th execute runs `before` first, then fails with no SQLSTATE when `lost`. */
+  const flakyAt = (plan: Record<number, { before?: () => Promise<unknown>; lost: boolean }>) => {
+    let executes = 0;
+    const db = new Proxy(pgx.worker, {
+      get(target, prop, receiver) {
+        if (prop === "execute") {
+          return async (q: Parameters<Db["execute"]>[0]) => {
+            const step = plan[++executes];
+            await step?.before?.();
+            if (step?.lost === true) throw new Error("Connection terminated unexpectedly");
+            return target.execute(q);
+          };
+        }
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    return { db, executes: () => executes };
   };
 
   /** A verification of `t`, decided VERIFIED by its read; its signing job claimed. */
@@ -127,8 +172,20 @@ describePg("verification signing job (real Postgres)", () => {
     key: { kty: "OKP", crv: "Ed25519", x: key.raw.toString("base64url") },
     format: "jwk",
   });
-  const run = (s: SigningDeps, j: VerificationSignJob, hooks?: VerificationSignHooks, db?: Db) =>
-    runVerificationSign(db ?? pgx.worker, s, j, () => new Date(), hooks);
+  const run = (
+    s: SigningDeps,
+    j: VerificationSignJob,
+    hooks?: VerificationSignHooks,
+    db?: Db,
+    now: () => Date = () => new Date(),
+  ) => runVerificationSign(db ?? pgx.worker, s, j, now, hooks);
+  /** Tenant b's job was not touched: still claimed, nothing stored; a working signer signs it. */
+  const untouchedThenSigned = async (jb: VerificationSignJob) => {
+    expect(await jobStatus(jb.jobId)).toBe("claimed");
+    expect(await storedRows(jb.verificationId)).toEqual([]);
+    expect(await run(await signer(), jb)).toBe("signed");
+    expect(await jobStatus(jb.jobId)).toBe("done");
+  };
 
   it("signs a decided verification in each tenant: the JWS verifies with the published key, has the exact header and the 18 keys; only its org reads it", async () => {
     const [a, b] = await w.pair();
@@ -161,14 +218,16 @@ describePg("verification signing job (real Postgres)", () => {
     expect(lines.join("\n")).not.toContain(key.b64.slice(0, 24));
   });
 
-  it("gate off: the job is released, nothing stored, never ended", async () => {
-    const [a] = await w.pair();
+  it("gate off: the job is released, nothing stored, never ended; tenant b's job is untouched", async () => {
+    const [a, b] = await w.pair();
     const j = await signable(a);
+    const jb = await signable(b);
     const off = await signer();
     off.gate.turnOff(new Date(), "key_unusable");
     expect(await run(off, j)).toBe("released");
     expect(await jobStatus(j.jobId)).toBe("queued");
     expect(await storedRows(j.verificationId)).toEqual([]);
+    await untouchedThenSigned(jb);
   });
 
   it("an erased org: the job ends without a signature; the other tenant still signs", async () => {
@@ -207,9 +266,10 @@ describePg("verification signing job (real Postgres)", () => {
     expect((await storedRows(jb.verificationId)).length).toBe(1);
   });
 
-  it("a garbage signature fails the self-check: nothing stored, signing off, the job released", async () => {
-    const [a] = await w.pair();
+  it("a garbage signature fails the self-check: nothing stored, signing off, the job released; tenant b's job is untouched", async () => {
+    const [a, b] = await w.pair();
     const j = await signable(a);
+    const jb = await signable(b);
     const s = await signer({ sign: () => new Uint8Array(randomBytes(64)) });
     expect(await run(s, j)).toBe("self_check_failed");
     expect(s.gate.on).toBe(false);
@@ -218,10 +278,12 @@ describePg("verification signing job (real Postgres)", () => {
     expect(lines.at(-2)).toBe(
       `verification_self_check_failed verification=${j.verificationId} kid=${key.kid} reason=signature`,
     );
+    await untouchedThenSigned(jb);
   });
 
-  it("a payload with a key beyond §3.6, or a number, fails the self-check and is never stored", async () => {
-    const [a] = await w.pair();
+  it("a payload with a key beyond §3.6, or a number, fails the self-check and is never stored; tenant b's job is untouched", async () => {
+    const [a, b] = await w.pair();
+    const jb = await signable(b);
     for (const [extra, reason] of [
       [{ extra: "x" }, "key_set"],
       [{ tier: 1 }, "number"],
@@ -237,6 +299,9 @@ describePg("verification signing job (real Postgres)", () => {
       expect(await storedRows(j.verificationId)).toEqual([]);
       expect(lines.some((l) => l.endsWith(`verification=${j.verificationId} kid=${key.kid} reason=${reason}`))).toBe(true); // prettier-ignore
     }
+    // Reason codes only: no payload value reaches the log.
+    expect(lines.join("\n")).not.toContain('"extra"');
+    await untouchedThenSigned(jb);
   });
 
   it("an unknown outcome is reconciled by a read: stored means reconciled_signed with one row; not stored and still claimed is called once more", async () => {
@@ -275,10 +340,11 @@ describePg("verification signing job (real Postgres)", () => {
     expect(await jobStatus(jb.jobId)).toBe("done");
   });
 
-  it("an already signed verification with a new job: LRR01 ends it as done, still one row", async () => {
-    const [a] = await w.pair();
+  it("an already signed verification with a new job: LRR01 ends it as done, still one row; tenant b signs normally", async () => {
+    const [a, b] = await w.pair();
     const s = await signer();
     const j = await signable(a);
+    const jb = await signable(b);
     expect(await run(s, j)).toBe("signed");
     await queryRows(
       pgx.admin,
@@ -293,5 +359,144 @@ describePg("verification signing job (real Postgres)", () => {
     expect(await run(s, again)).toBe("ended_already_signed");
     expect(await jobStatus(again.jobId)).toBe("done");
     expect((await storedRows(j.verificationId)).length).toBe(1);
+    expect(await run(s, jb)).toBe("signed");
+    expect(await jobStatus(jb.jobId)).toBe("done");
+    expect((await storedRows(jb.verificationId)).length).toBe(1);
+  });
+
+  it("content changed between the read and the record (LRR03): released for a fresh read, nothing stored, signing stays on; tenant b signs", async () => {
+    const [a, b] = await w.pair();
+    const j = await signable(a);
+    const jb = await signable(b);
+    const s = await signer();
+    const hooks: VerificationSignHooks = {
+      input: async (db, claim) => ({ ...(await verificationSignInput(db, claim)), verdict: "MISMATCH" }), // prettier-ignore
+    };
+    expect(await run(s, j, hooks)).toBe("released_content_changed");
+    expect(s.gate.on).toBe(true);
+    expect(await jobStatus(j.jobId)).toBe("queued");
+    expect(await storedRows(j.verificationId)).toEqual([]);
+    expect(lines.at(-1)).toBe(
+      `verification_content_changed verification=${j.verificationId} kid=${key.kid}`,
+    );
+    expect(await run(s, jb)).toBe("signed");
+  });
+
+  it("a key revoked between the read and the record (LRR04): signing turns off, the job is released, nothing stored", async () => {
+    const [a] = await w.pair();
+    const j = await signable(a);
+    const s = await signer({}, key2, ISS2);
+    const hooks: VerificationSignHooks = {
+      input: async (db, claim) => {
+        const input = await verificationSignInput(db, claim);
+        await pgx.adminPool.query("select revoke_receipt_signing_key($1, 'other')", [key2.kid]);
+        return input;
+      },
+    };
+    expect(await run(s, j, hooks)).toBe("released");
+    expect(s.gate.on).toBe(false);
+    expect(lines.at(-1)).toBe(`receipt_signing_unavailable kid=${key2.kid} reason=key_unusable`);
+    expect(await jobStatus(j.jobId)).toBe("queued");
+    expect(await storedRows(j.verificationId)).toEqual([]);
+  });
+
+  it("the gate's key is not among the published keys: signing turns off (key_not_found), the job is released", async () => {
+    const [a] = await w.pair();
+    const j = await signable(a);
+    const unpublished = config(newKey(), ISS);
+    if (unpublished.state !== "configured") throw new Error("test key not configured");
+    // The real gate would not turn on for an unpublished key; this one says it is on.
+    const reasons: SigningOffReason[] = [];
+    const k: SigningKey = unpublished.key;
+    const gate = {
+      on: true,
+      key: k,
+      turnOff(_now: Date, reason: SigningOffReason) {
+        reasons.push(reason);
+        this.on = false;
+      },
+    };
+    const s: SigningDeps = { gate: gate as unknown as SigningGate, log: (l) => lines.push(l) };
+    expect(await run(s, j)).toBe("released");
+    expect(reasons).toEqual(["key_not_found"]);
+    expect(await jobStatus(j.jobId)).toBe("queued");
+    expect(await storedRows(j.verificationId)).toEqual([]);
+  });
+
+  it("the self-check refuses a wrong header, schema or verification id: never stored, signing off, released", async () => {
+    const [a] = await w.pair();
+    const other = randomUUID();
+    const withInput =
+      (over: Record<string, unknown>) => async (db: Db, c: VerificationSignClaim) => ({
+        ...(await verificationSignInput(db, c)),
+        ...over,
+      });
+    const cases: [VerificationSignHooks, string][] = [
+      [
+        { header: (kid) => `{"alg":"EdDSA","kid":"${kid}","typ":"levyrail-receipt+jws"}` },
+        "header",
+      ],
+      [{ input: withInput({ schema: "levyrail.receipt.v1" }) }, "schema"],
+      [{ input: withInput({ verification_id: other }) }, "verification_id"],
+    ];
+    for (const [hooks, reason] of cases) {
+      const j = await signable(a);
+      const s = await signer();
+      expect(await run(s, j, hooks)).toBe("self_check_failed");
+      expect(s.gate.on).toBe(false);
+      expect(await jobStatus(j.jobId)).toBe("queued");
+      expect(await storedRows(j.verificationId)).toEqual([]);
+      expect(lines).toContain(
+        `verification_self_check_failed verification=${j.verificationId} kid=${key.kid} reason=${reason}`,
+      );
+    }
+  });
+
+  it("an unknown outcome and the claim gone: left (unknown_left), never called again, nothing stored", async () => {
+    const [a, b] = await w.pair();
+    // The record's answer is lost and the lease ends before the probe: not stored, not ours.
+    const ja = await signable(a);
+    const one = flakyAt({ 2: { before: () => expireSign(ja.jobId), lost: true } });
+    expect(await run(await signer(), ja, undefined, one.db)).toBe("unknown_left");
+    // input, the lost record, the claim probe (55P03)
+    expect(one.executes()).toBe(3);
+    expect(await storedRows(ja.verificationId)).toEqual([]);
+    expect(await jobStatus(ja.jobId)).toBe("claimed");
+    // The first answer is lost, the probe finds the claim live, the second record finds it gone
+    // (55P03): read back once more, then left.
+    const jb = await signable(b);
+    const two = flakyAt({
+      2: { lost: true },
+      4: { before: () => expireSign(jb.jobId), lost: false },
+    });
+    expect(await run(await signer(), jb, undefined, two.db)).toBe("unknown_left");
+    // input, the lost record, the probe, the second record (55P03), the probe (55P03)
+    expect(two.executes()).toBe(5);
+    expect(await storedRows(jb.verificationId)).toEqual([]);
+    expect(await jobStatus(jb.jobId)).toBe("claimed");
+  });
+
+  it("a lapsed lease: the job is left untouched (lease_lapsed), nothing recorded; a release under a lost claim reports unknown_left", async () => {
+    const [a, b] = await w.pair();
+    const j = await signable(a);
+    const jb = await signable(b);
+    const s = await signer();
+    const late = () => new Date(j.leaseUntil.getTime() + 1);
+    expect(await run(s, j, undefined, undefined, late)).toBe("lease_lapsed");
+    expect(s.gate.on).toBe(true);
+    expect(await jobStatus(j.jobId)).toBe("claimed");
+    expect(await storedRows(j.verificationId)).toEqual([]);
+    // Lapsed between the read and the record: still not recorded.
+    let reads = 0;
+    const lapsesAfterRead = () => new Date(reads++ === 0 ? 0 : j.leaseUntil.getTime() + 1);
+    expect(await run(s, j, undefined, undefined, lapsesAfterRead)).toBe("lease_lapsed");
+    expect(reads).toBe(2);
+    expect(await storedRows(j.verificationId)).toEqual([]);
+    // The worker's clock says live but the database's lease ended: release changes nothing.
+    await expireSign(jb.jobId);
+    const off = await signer();
+    off.gate.turnOff(new Date(), "key_unusable");
+    expect(await run(off, jb)).toBe("unknown_left");
+    expect(await jobStatus(jb.jobId)).toBe("claimed");
   });
 });
