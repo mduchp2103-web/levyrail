@@ -54,7 +54,7 @@ function api(
 }
 
 describe("Activity views", () => {
-  it("each tab asks its own query; a row links to its receipt; nothing is decided here", async () => {
+  it("each tab asks its own query; a row links to its action; nothing is decided here", async () => {
     const a = api({
       first: {
         data: [
@@ -66,7 +66,7 @@ describe("Activity views", () => {
     });
     render(<Activity api={a} />);
     const link = (await screen.findAllByRole("link", { name: "wordpress.update_post" }))[0];
-    expect(link?.getAttribute("href")).toBe(`/actions/${ACTION_A1}/receipt`);
+    expect(link?.getAttribute("href")).toBe(`/actions/${ACTION_A1}`);
     expect(screen.queryByRole("button", { name: /approve|reject/i })).toBeNull();
     for (const [tab, query] of [
       ["Waiting", { authorization_status: "PENDING" }],
