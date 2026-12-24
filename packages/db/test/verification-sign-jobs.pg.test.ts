@@ -280,4 +280,62 @@ describePg("verification signing queue and store (0162, real Postgres)", () => {
     expect(await asOrg(b.org, va)).toBeNull(); // another org's verification
     expect(await asOrg(b.org, vb)).toBeNull();
   });
+
+  it("the give-up path queues a signing job too, and a later change of the row queues no second one", async () => {
+    const [a, b] = await w.pair();
+    const vb = await decided(b); // first: its helper claims every queued read
+    const { id } = await w.create(a);
+    for (let i = 0; i < 5; i++) {
+      expect((await w.claim()).some((r) => r.verification_id === id)).toBe(true);
+      await w.expire(id);
+    }
+    await w.claim(); // the sixth claim gives up: UNKNOWN, decided
+    expect(await w.verification(id)).toMatchObject({ state: "done" });
+    expect(await signJobs(id)).toMatchObject([{ status: "queued", org_id: a.org }]);
+    // the decided row changes again (its payload is cleared): still one job
+    await queryRows(pgx.admin, sql`update verifications set payload = null where id = ${id}::uuid`);
+    expect(await signJobs(id)).toHaveLength(1);
+    expect(await signJobs(vb)).toHaveLength(1);
+  });
+
+  it("an erasure keeps a signed JWS byte for byte; a job queued but unsigned stays pending", async () => {
+    const [a, b] = await w.pair();
+    const signed = await decided(a);
+    const pending = await decided(a);
+    const other = await decided(b);
+    await ownerInsert(a.org, signed);
+    await ownerInsert(b.org, other);
+    const jwsOf = (org: string, v: string) =>
+      withOrg(pgx.app, org, (tx) => verificationSignature(tx, v));
+    const before = await jwsOf(a.org, signed);
+    const otherBefore = await jwsOf(b.org, other);
+    const [p] = await queryRows<{ person: string }>(
+      pgx.admin,
+      sql`with p as (insert into people (id, email) values (gen_random_uuid(), ${`vs-${randomUUID()}@example.test`})
+                     returning id)
+          insert into users (id, org_id, display_name, person_id)
+          select gen_random_uuid(), ${a.org}::uuid, 'Owner', p.id from p
+          returning person_id as person`,
+    );
+    await pgx.adminPool.query("select lock_account($1::uuid, 'operator one', 'erasure request')", [a.org]); // prettier-ignore
+    await pgx.adminPool.query("select * from erase_account($1::uuid, 'operator one', 'request #1', false)", [p?.person]); // prettier-ignore
+    const [after] = await queryRows<{ jws: string }>(
+      pgx.admin,
+      sql`select encode(payload, 'hex') || encode(signature, 'hex') as jws
+          from verification_signatures where verification_id = ${signed}::uuid`,
+    );
+    expect(after?.jws).toBe(
+      Buffer.from((before?.jws ?? "").split(".")[1] ?? "", "base64url").toString("hex") +
+        Buffer.from((before?.jws ?? "").split(".")[2] ?? "", "base64url").toString("hex"),
+    );
+    expect((await claimSign()).map((c) => c.verification_id)).not.toContain(pending);
+    expect(await signJobs(pending)).toMatchObject([{ status: "cancelled" }]);
+    expect(
+      await queryRows(
+        pgx.admin,
+        sql`select 1 from verification_signatures where verification_id = ${pending}::uuid`,
+      ),
+    ).toEqual([]);
+    expect(await jwsOf(b.org, other)).toEqual(otherBefore); // the other org is untouched
+  });
 });
