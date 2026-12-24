@@ -133,7 +133,7 @@ const ACTION_COLUMNS: readonly Column<Row>[] = [
     header: "Outcome",
     cell: (r) => (
       <>
-        {r.outcome === null ? "not ended" : <StatusBadge status={r.outcome} label={r.outcome} />}
+        {r.outcome === null ? "not ended" : <StatusBadge status={r.outcome} />}
         {r.settled_by_customer && (
           <span className="client-sub"> (settled by the customer, self-reported)</span>
         )}
