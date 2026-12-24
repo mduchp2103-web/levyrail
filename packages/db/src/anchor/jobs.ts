@@ -648,6 +648,8 @@ export async function settleAnchorTimestamp(
  * `enqueue_anchor_timestamp` (0161, ADR-035 §4 Jobs): under the claimed build job, queues the
  * `anchor_timestamp` job of a batch that job built. Called with the id `recordAnchorBatch`
  * returned, in one transaction with it (pass the transaction as `db`), so both commit or neither.
+ * The database accepts any batch this job row ever built (the build job is one row, claimed again
+ * each day), so the same transaction is the caller's duty, not checked by SQL.
  * Returns the new job's id. A batch of another build job, or one that already has a timestamp job
  * or attempt, is `AnchorRefused("anchor_timestamp_enqueue_refused")`; nothing is written then.
  */

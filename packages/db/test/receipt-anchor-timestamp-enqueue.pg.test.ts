@@ -300,6 +300,19 @@ describePg("anchor timestamp enqueue and input (0161, real Postgres)", () => {
     expect((await tsJobs(theirs)).length).toBe(1);
   });
 
+  it("a batch built under an earlier claim of the same build job is accepted (§4: any batch that job built)", async () => {
+    const first = await claimed();
+    const older = await batch(first);
+    // The build job is deferred and claimed again the next day, with a new token.
+    const again = await reclaim(first.job);
+    const newer = await batch(again);
+    expect(await refusal(enqueue(first, older))).toEqual(["55P03", null]);
+    const id = await enqueue(again, older);
+    expect(await tsJobs(older)).toEqual([{ id, status: "queued", chain: null, due: true }]);
+    await enqueue(again, newer);
+    expect((await tsJobs(newer)).length).toBe(1);
+  });
+
   it("a second enqueue is refused whatever the first job's status; so is one after an attempt", async () => {
     const build = await claimed();
     const [b1, b2] = [await batch(build), await batch(build)];

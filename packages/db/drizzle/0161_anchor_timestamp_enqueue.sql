@@ -19,7 +19,13 @@
 --   LRA12 anchor_timestamp_enqueue_refused, DETAIL a closed code:
 --     not_this_build  the batch is null, does not exist, or its build_job_id is not the claimed job;
 --     already_asked   the batch has an anchor_timestamp job (any status) or a timestamp attempt.
---   Both mean a bug or a replay in the worker; nothing is written. A claim that is not live is
+--   Both mean a bug or a replay in the worker; nothing is written.
+-- * "Built by that job" is any batch that job row ever built: the build job is one row, deferred
+--   and claimed again each day (0123), so build_job_id = the job matches its earlier batches too.
+--   Under a live build claim the worker may therefore queue a stamp for an older batch that has no
+--   timestamp job or attempt (for example one built while LEVYRAIL_TSA_URL was unset). That is
+--   §4's rule as written; calling it in the transaction of record_anchor_batch is the caller's
+--   duty (packages/db enqueueAnchorTimestamp), not checked here. A claim that is not live is
 --   55P03 and a job of another kind check_violation, as everywhere in the anchor queue.
 -- * The enqueue writes the job row only, no state event: §4's receipt function reads "pending"
 --   from the job when the batch has no event yet, and receipt_anchor_timestamp_events' attempt is
@@ -28,7 +34,9 @@
 --   looks for the batch's job and attempts, so an attempt cannot slip between check and insert;
 --   the build job's row lock (anchor_job_claim) serialises two enqueues by the same job, and
 --   receipt_anchor_jobs_one_queued_timestamp (0160) any other. A batch row never changes, so its
---   build_job_id is checked before the lock.
+--   build_job_id is checked before the lock. The lock is defence in depth: no function can make an
+--   attempt without an anchor_timestamp job, which the job check already sees, so it is not
+--   reachable today.
 CREATE FUNCTION enqueue_anchor_timestamp(p_job uuid, p_claim uuid, p_batch uuid) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
