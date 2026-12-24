@@ -126,6 +126,7 @@ describePg("erasure write guard, append-only content (0065, real Postgres)", () 
       "vat_info_blocks tombstone block",
       "verification_checks tombstone evidence",
       "verification_results tombstone evidence",
+      "verification_signatures refuse",
       "verifications tombstone external,payload",
       "wallet_limit_events tombstone before,after",
       "webhook_endpoints refuse",
