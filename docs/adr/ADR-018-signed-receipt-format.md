@@ -28,6 +28,10 @@
     same; each kind has its own verifier entry point (`verifyVerificationReceipt` /
     `verify_verification_receipt`), and each refuses the other kind's JWS as `malformed` at the
     header. The shared vectors are `tests/contract/fixtures/verification-receipts/`.
+  - by ADR-034 §4.2 (24/12/2026): a third schema, `levyrail.evidence_pack.v1`, under the header
+    `typ` `levyrail-pack+jws`: the signature over an evidence pack's file list. Every rule of §2
+    holds for it, except that it has no integer; its keys and the verifier's checks are ADR-034
+    §4.2's. Each verifier refuses the other kinds' JWS as `malformed` at the header.
 - Owner of the code that follows: the spec, the contract, the canonicalizer, the payload schema, the
   shared test vectors and both verifier libraries are C3's; the database, `receipt_sign_input` and
   the worker's signer are C1's (ADR-018a §5); the JWKS route, `render.yaml`, the ops script and the
