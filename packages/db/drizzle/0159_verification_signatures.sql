@@ -168,8 +168,8 @@ CREATE TRIGGER verifications_sign AFTER UPDATE OF state ON "verifications"
   EXECUTE FUNCTION queue_verification_sign();
 --> statement-breakpoint
 -- The worker's claim, as claim_verification_job (0153). A job of an erased org is cancelled, not
--- handed out: it ends without a signature. There is no give-up: a job is retried until signed
--- (release_verification_sign_job sets its next try).
+-- handed out: it ends without a signature. A job is retried (release_verification_sign_job sets its
+-- next try) until signed, or until its 25th claim has passed: then it is cancelled, not retried for good.
 CREATE FUNCTION claim_verification_sign_job(p_limit integer, p_lease_seconds integer)
 RETURNS TABLE (job_id uuid, claim_token uuid, lease_until timestamptz, claims integer,
                verification_id uuid, org_id uuid)
@@ -194,6 +194,13 @@ BEGIN
      FOR UPDATE OF x SKIP LOCKED
   LOOP
     IF EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = j.org_id) THEN
+      UPDATE public.verification_sign_jobs x
+         SET status = 'cancelled', lease_until = NULL, claim_token = NULL WHERE x.id = j.id;
+      CONTINUE;
+    END IF;
+    -- the backstop: a job claimed 25 times without a signature is ended, never retried for good;
+    -- a cancelled job with claims = 25 is what the after-deploy check counts
+    IF j.claims >= 25 THEN
       UPDATE public.verification_sign_jobs x
          SET status = 'cancelled', lease_until = NULL, claim_token = NULL WHERE x.id = j.id;
       CONTINUE;
