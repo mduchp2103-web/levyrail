@@ -76,6 +76,8 @@ describe.each(ORGS)("org $org", ({ id, label }) => {
       name: "Also withdraw these 3 public links",
     });
     expect((box as HTMLInputElement).checked).toBe(false);
+    expect(box.closest("label")?.className).toBe("connectors-withdraw");
+    expect(dialog.textContent).not.toContain("Counting public links");
     fireEvent.click(within(dialog).getByRole("button", { name: `Confirm: revoke ${label}` }));
     await screen.findByText("Account revoked. Its public links stay up.");
     expect(api.calls).toEqual([`count ${id}`, `revoke ${id}`]);
@@ -113,6 +115,8 @@ describe.each(ORGS)("org $org", ({ id, label }) => {
     const dialog = await ask(label);
     const confirm = within(dialog).getByRole("button", { name: `Confirm: revoke ${label}` });
     expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    // The reason is on screen, in the slot the count line takes (C12).
+    expect(within(dialog).getByRole("status").textContent).toBe("Counting public links…");
     fireEvent.click(confirm);
     expect(api.calls).toEqual([`count ${id}`]);
   });

@@ -419,6 +419,11 @@ export function Connectors({
                 </label>
               </>
             )}
+          {v.links?.id === toConfirm.id && v.links.count === "loading" && (
+            <p className="connectors-counting" role="status">
+              Counting public links…
+            </p>
+          )}
           {v.links?.id === toConfirm.id && v.links.count === "failed" && (
             <p>The number of public links could not be read. Revoking leaves any links up.</p>
           )}
