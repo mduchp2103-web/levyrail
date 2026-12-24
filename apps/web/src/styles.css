@@ -570,6 +570,12 @@ table.lr-scroll-cue {
       14px 100% no-repeat scroll,
     var(--lr-color-surface);
 }
+/* A table of cards on a phone has no sideways scroll and no card behind it: no cue there. */
+@media (max-width: 640px) {
+  table.cards.lr-scroll-cue {
+    background: none;
+  }
+}
 /* Overview, "Waiting for you": the actions whose outcome is unknown, in the warning tone. */
 .lr-stat-review {
   color: var(--lr-color-warning);
@@ -1228,6 +1234,11 @@ html.no-splash #splash {
 .activity-filters > button {
   margin: 0;
 }
+/* The filter's hint, a line of its own under the field and its buttons (walk 11, finding 3). */
+.activity-filters > .activity-type-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
 .activity-more {
   margin-top: var(--lr-space-4);
 }
@@ -1676,6 +1687,11 @@ html.no-splash #splash {
   }
   .lr-app-page {
     padding-bottom: calc(56px + env(safe-area-inset-bottom) + var(--lr-space-4));
+  }
+  /* A control scrolled or tabbed into view stops above the fixed bar, never under it (walk 10,
+     finding 3): the bar's height, its top border and a little air. */
+  html {
+    scroll-padding-block-end: calc(56px + 1px + env(safe-area-inset-bottom) + var(--lr-space-2));
   }
 }
 

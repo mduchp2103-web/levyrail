@@ -155,7 +155,7 @@ export function createClient(options: ClientOptions) {
         put<Reply<"setAnomalySettings">>("/v1/anomaly/settings", body),
     },
     /**
-     * Verify only (spec §4.20, ADR-032 §5; `planned`): the agent acted with its own tools, Levyrail
+     * Verify only (spec §4.20, ADR-032 §5): the agent acted with its own tools, Levyrail
      * reads the source and answers a verdict. Only `VERIFIED` means it happened as claimed; never
      * repeat the write after another answer. `201` with the verdict, or `202` (`state: "reading"`):
      * read it again with `getVerification`. The SDK makes the `Idempotency-Key`.

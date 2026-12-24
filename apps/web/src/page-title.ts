@@ -42,7 +42,7 @@ const PAGES: Readonly<Record<string, string>> = {
   [REPORT_PATH]: "Monthly report",
   [WALLETS_PATH]: "Wallet limits",
   [NOTIFICATIONS_PATH]: "Approval channels",
-  [CONNECTORS_PATH]: "Connectors",
+  [CONNECTORS_PATH]: "Connections",
 };
 
 /** The Settings hub's sections: their tabs read "<section> · Settings" (C12 7996047988 S1). */

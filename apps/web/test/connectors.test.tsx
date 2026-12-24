@@ -87,7 +87,7 @@ function fake(rows: ConnectorAccount[], over: Partial<ConnectorsApi> = {}): Fake
 
 async function show(api: ConnectorsApi, open = vi.fn<(url: string) => void>()) {
   render(<Connectors api={api} owner={OWNER} open={open} />);
-  await screen.findByRole("heading", { level: 1, name: "Connectors" });
+  await screen.findByRole("heading", { level: 1, name: "Connections" });
   return open;
 }
 const table = () => screen.findByRole("table", { name: "Connectors of this organization" });

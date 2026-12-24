@@ -95,6 +95,13 @@
             </li>
           </ul>
           <h2 id="propose">Propose an action</h2>
+          <p id="uuidgen-note">
+            The samples make each Idempotency-Key with <code>uuidgen</code>. Where it is missing (a
+            minimal Linux image, Windows), define it first:
+          </p>
+          <div class="code" tabindex="0" role="group" aria-labelledby="uuidgen-note">
+            <pre><code>command -v uuidgen &gt;/dev/null || uuidgen() { node -p &quot;crypto.randomUUID()&quot;; }</code></pre>
+          </div>
           <div class="code" tabindex="0" role="group" aria-labelledby="propose">
             <pre><code>curl -sS &quot;https://api.levyrail.com/v1/actions&quot; \
   -H &quot;Authorization: Bearer YOUR_AGENT_KEY&quot; \
@@ -107,7 +114,7 @@
       &quot;url&quot;: &quot;https://api.example.com/v1/orders&quot;,
       &quot;summary&quot;: &quot;Create order 1234&quot;
     },
-    &quot;estimate&quot;: { &quot;amount_micros&quot;: &quot;250000&quot;, &quot;currency&quot;: &quot;EUR&quot; },
+    &quot;estimate&quot;: { &quot;amount_micros&quot;: &quot;250000&quot;, &quot;currency&quot;: &quot;USD&quot; },
     &quot;expires_at&quot;: &quot;&#x27;&quot;$(python3 -c &#x27;import datetime as d; print((d.datetime.now(d.timezone.utc) + d.timedelta(days=1)).strftime(&quot;%Y-%m-%dT%H:%M:%SZ&quot;))&#x27;)&quot;&#x27;&quot;
   }&#x27;</code></pre>
           </div>
@@ -195,20 +202,16 @@
             <li><a href="/#how">How it works</a></li>
             <li><a href="/#demo">Demo</a></li>
             <li><a href="/#pricing">Pricing</a></li>
-            <li><a href="/about">About</a></li>
-            <li><a href="/faq">FAQ</a></li>
-            <li><a href="/docs">Docs</a></li>
             <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/faq">FAQ</a></li>
             <li><a href="/early-access">Get early access</a></li>
           </ul>
         </div>
         <div>
           <h2>Company</h2>
           <ul>
-            <li><a href="/security">Security</a></li>
-            <li><a href="/privacy">Privacy</a></li>
-            <li><a href="/terms">Terms</a></li>
-            <li><a href="/status">Status</a></li>
+            <li><a href="/about">About</a></li>
             <li><a href="/contact">Contact</a></li>
           </ul>
         </div>
@@ -216,16 +219,25 @@
           <h2>Learn</h2>
           <ul>
             <li><a href="/how-it-works">How Levyrail works</a></li>
-            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
-            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
-            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
-            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
-            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+            <li><a href="/levyrail-vs-approval-tools">vs approval tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify results</a></li>
+            <li><a href="/ai-agents-wordpress">WordPress agents</a></li>
+            <li><a href="/mcp-agent-approval">MCP approval</a></li>
           </ul>
         </div>
-        <p class="fine">
-          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
-        </p>
+        <div class="f-base">
+          <ul class="f-legal">
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/status">Status</a></li>
+          </ul>
+          <p class="fine">
+            Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+          </p>
+          <p class="fine">© 2026 Levyrail</p>
+        </div>
       </div>
     </footer>
   </body>

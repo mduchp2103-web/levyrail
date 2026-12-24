@@ -127,7 +127,10 @@ describePg("0156 under attack: the reading account of a connector read (ADR-037 
 
   it("an account of the org but of another provider is refused when the evidence names the read's provider; nothing is recorded", async () => {
     const job = await ready("A");
-    await expect(recordRaw("A", job, [check({ connector_account_id: slackA })])).rejects.toThrow();
+    await expectDbError(
+      recordRaw("A", job, [check({ connector_account_id: slackA })]),
+      /^cross-tenant reference: connector_account_id/,
+    );
     expect(await rowsOf(job.actionId)).toEqual([]);
   });
 
