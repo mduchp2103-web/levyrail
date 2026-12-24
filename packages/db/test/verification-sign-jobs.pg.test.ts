@@ -3,11 +3,16 @@
 // verification, never before and never for an erased org; only the worker claims or releases one;
 // no runtime role writes a signature; a tenant reads only its own org's signatures.
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { verificationSignature, withOrg } from "../src/index.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 import { type Org, verificationWorld } from "./verification-fixtures.js";
+
+const MIGRATIONS = join(import.meta.dirname, "..", "drizzle");
+const MIGRATION = "0159_verification_signatures.sql";
 
 const read = () => [
   {
@@ -93,12 +98,19 @@ describePg("verification signing queue and store (0162, real Postgres)", () => {
     const [a] = await w.pair();
     const r = await reading(a);
     await expectDbError(
-      pgx.worker.transaction(async (tx) => {
+      pgx.admin.transaction(async (tx) => {
         await tx.execute(
           sql`select * from record_verification_read(${r.job}::uuid, ${r.token}::uuid,
                 ${JSON.stringify(read())}::jsonb, 'VERIFIED', null, null, 'reported', 'obj-1')`,
         );
-        expect(await signJobs(r.id)).toEqual([]); // not visible outside before commit
+        // queued inside the deciding transaction, invisible outside it before commit
+        expect(
+          await queryRows(
+            tx,
+            sql`select 1 from verification_sign_jobs where verification_id = ${r.id}::uuid`,
+          ),
+        ).toHaveLength(1);
+        expect(await signJobs(r.id)).toEqual([]);
         throw new Error("rolled back on purpose");
       }),
       /rolled back on purpose/,
@@ -221,6 +233,16 @@ describePg("verification signing queue and store (0162, real Postgres)", () => {
       );
     }
     await expectDbError(ownerInsert(a.org, r.id), /only a decided verification is signed/);
+    // the owner cannot end a claimed job as done before the signature exists
+    const job = (await claimSign()).find((c) => c.verification_id === v);
+    await expectDbError(
+      queryRows(
+        pgx.admin,
+        sql`update verification_sign_jobs set status = 'done', lease_until = null, claim_token = null
+                               where id = ${job?.job_id}::uuid`,
+      ),
+      /done only once its verification is signed/,
+    );
     await ownerInsert(a.org, v);
     await expectDbError(
       queryRows(
@@ -298,7 +320,7 @@ describePg("verification signing queue and store (0162, real Postgres)", () => {
     expect(await signJobs(vb)).toHaveLength(1);
   });
 
-  it("an erasure keeps a signed JWS byte for byte; a job queued but unsigned stays pending", async () => {
+  it("an erasure keeps a signed JWS byte for byte; a job queued but unsigned ends without a signature", async () => {
     const [a, b] = await w.pair();
     const signed = await decided(a);
     const pending = await decided(a);
@@ -337,5 +359,86 @@ describePg("verification signing queue and store (0162, real Postgres)", () => {
       ),
     ).toEqual([]);
     expect(await jwsOf(b.org, other)).toEqual(otherBefore); // the other org is untouched
+  });
+
+  it("an expired lease is claimed again with a new token; the old token, or a lapsed one, releases nothing", async () => {
+    const [a, b] = await w.pair();
+    const v = await decided(a);
+    const vb = await decided(b);
+    const first = (await claimSign()).find((c) => c.verification_id === v);
+    const lapse = () =>
+      pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.execute(
+          sql`update verification_sign_jobs set lease_until = now() - interval '1 second'
+              where verification_id = ${v}::uuid and status = 'claimed'`,
+        );
+      });
+    await lapse();
+    const release = (job: string | undefined, token: string | undefined) =>
+      queryRows<{ ok: boolean }>(
+        pgx.worker,
+        sql`select release_verification_sign_job(${job}::uuid, ${token}::uuid, 1) as ok`,
+      ).then((r) => r[0]?.ok);
+    expect(await release(first?.job_id, first?.claim_token)).toBe(false); // lapsed
+    const second = (await claimSign()).find((c) => c.verification_id === v);
+    expect(second?.job_id).toBe(first?.job_id);
+    expect(second?.claim_token).not.toBe(first?.claim_token);
+    expect(await signJobs(v)).toMatchObject([{ status: "claimed", claims: 2 }]);
+    expect(await release(first?.job_id, first?.claim_token)).toBe(false); // the old token
+    expect(await signJobs(v)).toMatchObject([{ status: "claimed", claims: 2 }]);
+    expect(await signJobs(vb)).toMatchObject([{ status: "claimed", claims: 1 }]); // B untouched
+  });
+
+  it("the migration's backfill queues one job per decided verification, none while reading or for an erased org", async () => {
+    const [a, b] = await w.pair();
+    const old = await decided(a);
+    const oldB = await decided(b);
+    const stillReading = await reading(a);
+    // as before the migration: decided rows with no signing job (rows written with triggers off)
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`delete from verification_sign_jobs where verification_id in (${old}::uuid, ${oldB}::uuid)`,
+      );
+    });
+    await queryRows(
+      pgx.admin,
+      sql`with p as (insert into people (id, email) values (gen_random_uuid(), ${`gone-${randomUUID()}@example.test`})
+                     returning id),
+               r as (insert into erasure_requests (id, person_id, org_ids, email_sha256, requested_by, reason, counts)
+                     select gen_random_uuid(), p.id, array[${b.org}::uuid], ${"ef".repeat(32)}, 'op', 'asked', '{}'::jsonb
+                       from p returning id)
+          insert into org_content_erasures (org_id, erased_at, erasure_request_id)
+          select ${b.org}::uuid, now(), r.id from r`,
+    );
+    const file = readFileSync(join(MIGRATIONS, MIGRATION), "utf8");
+    const backfill = file.slice(file.lastIndexOf("INSERT INTO verification_sign_jobs"));
+    expect(backfill).toMatch(/^INSERT INTO verification_sign_jobs[\s\S]*v\.state = 'done'/);
+    await pgx.adminPool.query(
+      `${backfill.trim().replace(/;$/, "")} AND v.id IN ($1::uuid, $2::uuid, $3::uuid)`,
+      [old, oldB, stillReading.id],
+    );
+    expect(await signJobs(old)).toMatchObject([{ status: "queued", org_id: a.org }]);
+    expect(await signJobs(oldB)).toEqual([]); // erased org
+    expect(await signJobs(stillReading.id)).toEqual([]);
+  });
+
+  it("the erasure gate refuses a new signature of an erased org, even from the owner", async () => {
+    const [a, b] = await w.pair();
+    const va = await decided(a);
+    const vb = await decided(b);
+    const [p] = await queryRows<{ person: string }>(
+      pgx.admin,
+      sql`with p as (insert into people (id, email) values (gen_random_uuid(), ${`vs-${randomUUID()}@example.test`})
+                     returning id)
+          insert into users (id, org_id, display_name, person_id)
+          select gen_random_uuid(), ${a.org}::uuid, 'Owner', p.id from p
+          returning person_id as person`,
+    );
+    await pgx.adminPool.query("select lock_account($1::uuid, 'operator one', 'erasure request')", [a.org]); // prettier-ignore
+    await pgx.adminPool.query("select * from erase_account($1::uuid, 'operator one', 'request #1', false)", [p?.person]); // prettier-ignore
+    await expectDbError(ownerInsert(a.org, va), /content_erased/);
+    await ownerInsert(b.org, vb); // the other org still signs
   });
 });
