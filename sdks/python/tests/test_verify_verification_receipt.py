@@ -83,7 +83,9 @@ def test_the_verifier_of_actions_refuses_every_verification_receipt_at_the_heade
         v = verify_receipt(
             case["jws"], VECTORS["jwks"][case["jwks"]], expected_issuer=case["expected_issuer"]
         )
-        assert v == SignatureVerdict("malformed", case["expected"]["kid"]), case["name"]
+        # Over the action cap (22029) the JWS is refused before its header is read: no kid.
+        kid = case["expected"]["kid"] if len(case["jws"]) <= 22029 else None
+        assert v == SignatureVerdict("malformed", kid), case["name"]
         seen += 1
     assert seen >= 3
 

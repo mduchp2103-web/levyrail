@@ -49,8 +49,11 @@ class SignatureVerdict:
 
 _TYP = "levyrail-receipt+jws"
 _KID = re.compile(r"lr-[0-9]{4}(0[1-9]|1[0-2])-[0-9a-f]{8}")
-#: The contract's cap (`CompactJws`): a 16 KiB payload and its header and signature in base64url.
+#: The cap of an action receipt's JWS (`CompactJws`): a 16 KiB payload with a 71-byte header and a
+#: 64-byte signature in base64url (95 + 1 + 21846 + 1 + 86 characters). Each kind has its own: a
+#: verification's header is 5 bytes longer (`_MAX_VERIFICATION_JWS`).
 _MAX_JWS = 22029
+_MAX_VERIFICATION_JWS = 22036
 _B64URL = re.compile(r"[A-Za-z0-9_-]*")
 
 _P = 2**255 - 19
@@ -187,15 +190,17 @@ def _verify_jws(
     issuer: str,
     *,
     typ: str,
+    max_jws: int,
     check_payload: Callable[[Any], PayloadCheck],
     accept: Callable[[dict[str, Any]], bool],
 ) -> SignatureVerdict:
-    """The steps of ADR-018 §6 for one kind of receipt: `typ` is the header's exact type,
+    """The steps of ADR-018 §6 for one kind of receipt: `typ` is the header's exact type, `max_jws`
+    the longest JWS of that kind (a longer one is `malformed` before its header is read),
     `check_payload` the closed form of that kind's payload, and `accept` the comparison with what
     the caller expects: for a verification, its own id (always true for an action receipt). A
     payload that fails it is `malformed`, as an unknown schema."""
     load = _load_ed25519()
-    if not isinstance(jws, str) or len(jws) > _MAX_JWS:
+    if not isinstance(jws, str) or len(jws) > max_jws:
         return SignatureVerdict("malformed", None)
     parts = jws.split(".")
     if len(parts) != 3:
@@ -274,6 +279,7 @@ def verify_receipt(
         jwks,
         LEVYRAIL_ISSUER if expected_issuer is None else expected_issuer,
         typ=_TYP,
+        max_jws=_MAX_JWS,
         check_payload=check_signed_receipt_payload,
         accept=lambda _: True,
     )
@@ -315,6 +321,7 @@ def verify_verification_receipt(
         jwks,
         LEVYRAIL_ISSUER if expected_issuer is None else expected_issuer,
         typ=_VERIFICATION_TYP,
+        max_jws=_MAX_VERIFICATION_JWS,
         check_payload=check_verification_receipt_payload,
         accept=lambda payload: payload["verification_id"] == expected_verification_id,
     )
