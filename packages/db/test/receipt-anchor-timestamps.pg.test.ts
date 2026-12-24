@@ -643,6 +643,51 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
     expect((await rows(b)).length).toBe(5);
   });
 
+  it("an unsettled fifth attempt counts toward 5 (§9): another job settles it unknown/timeout after 60 s, failed, the job ended; a sixth is refused", async () => {
+    const b = await batch();
+    let j = await claimed(b);
+    for (let n = 1; n <= 4; n++) {
+      expect(await attempt(j)).toBe(n);
+      expect(await settle(j, n, { outcome: "unknown", reason: "network" })).toBe("pending");
+      j = await reclaim(j);
+    }
+    // The fifth is recorded and its job is lost before it settles; while it is open nothing more is asked.
+    expect(await attempt(j)).toBe(5);
+    await q("update receipt_anchor_jobs set status = 'done', claim_token = null, lease_until = null where id = $1", [j.job]); // prettier-ignore
+    const j2 = await claimed(b);
+    expect(await sqlstate(attempt(j2))).toBe("LRA09");
+    // Older than 60 s (the owner, triggers off, ages it): j2 settles it as unknown, timeout.
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local session_replication_role = replica");
+      await c.query("update receipt_anchor_timestamps set requested_at = now() - interval '61 seconds' where batch_id = $1 and attempt = 5", [b]); // prettier-ignore
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+    expect(await settle(j2, 5, { outcome: "unknown", reason: "timeout" })).toBe("failed");
+    expect((await events(b)).at(-1)).toEqual([5, "failed", 5, "worker"]);
+    const [job] = (await q<{ status: string }>("select status from receipt_anchor_jobs where id = $1", [j2.job])).rows; // prettier-ignore
+    expect(job?.status).toBe("done");
+    expect(await sqlstate(attempt(await claimed(b)))).toBe("LRA10");
+    expect((await rows(b)).length).toBe(5);
+  });
+
+  it("a stamped settle refused for its gen_time leaves the attempt open: the same job settles it rejected, time_out_of_range", async () => {
+    const b = await batch("2026-12-24T00:16:30.400Z");
+    const j = await claimed(b);
+    expect(await attempt(j)).toBe(1);
+    expect(await sqlstate(settle(j, 1, { ...STAMPED(), genTime: "2026-12-24T00:16:29Z" }))).toBe("23514"); // prettier-ignore
+    expect(await rows(b)).toMatchObject([{ attempt: 1, outcome: null }]);
+    expect(await settle(j, 1, { outcome: "rejected", reason: "time_out_of_range" })).toBe(
+      "pending",
+    );
+    expect(await rows(b)).toMatchObject([{ attempt: 1, outcome: "rejected", reason: "time_out_of_range" }]); // prettier-ignore
+    expect(await events(b)).toEqual([[1, "pending", 1, "worker"]]);
+    expect(await jobs(b)).toEqual([["queued", 5]]);
+  });
+
   it("a series started by ops counts from there, and its rows say made_by ops", async () => {
     const b = await batch();
     let j = await claimed(b);
