@@ -451,7 +451,6 @@ describe("landing pages: what the page may and may not say", () => {
         "Base",
         "Claude Agent SDK",
         "LangChain",
-        "Mailchimp",
         "MCP",
         "n8n",
         "Notion",
@@ -459,8 +458,6 @@ describe("landing pages: what the page may and may not say", () => {
         "Python",
         "REST API",
         "TypeScript",
-        "WooCommerce",
-        "Webflow",
         "WordPress",
       ].sort(),
     );

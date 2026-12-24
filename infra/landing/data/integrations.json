@@ -40,7 +40,7 @@
         },
         {
           "name": "WooCommerce",
-          "label": "Beta",
+          "label": "Coming soon",
           "evidence": null,
           "logo": null,
           "checks": "Levyrail checks that the product or refund is there in the store."
@@ -68,14 +68,14 @@
         },
         {
           "name": "Webflow",
-          "label": "Beta",
+          "label": "Coming soon",
           "evidence": null,
           "logo": null,
           "checks": "Levyrail checks that the item is published."
         },
         {
           "name": "Mailchimp",
-          "label": "Beta",
+          "label": "Coming soon",
           "evidence": null,
           "logo": null,
           "checks": "Levyrail checks that the campaign exists."
