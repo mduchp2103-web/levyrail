@@ -172,6 +172,8 @@ export function PublicReceiptPage({
   copy?: ((text: string) => Promise<void>) | undefined;
 }) {
   const [state, setState] = useState<State>({ kind: "loading" });
+  // A read that failed (not a 404) is read again by the button; the count restarts the effect.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
     setState({ kind: "loading" });
@@ -193,7 +195,7 @@ export function PublicReceiptPage({
     return () => {
       current = false;
     };
-  }, [client, publicId]);
+  }, [client, publicId, attempt]);
 
   // Until a receipt is shown the page still has its landmark and its one heading (axe).
   if (state.kind === "loading")
@@ -212,6 +214,16 @@ export function PublicReceiptPage({
     return (
       <PublicReceiptFrame>
         <LoadFailed>Could not load the receipt.</LoadFailed>
+        <p>
+          <button
+            type="button"
+            onClick={() => {
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </button>
+        </p>
       </PublicReceiptFrame>
     );
   const { receipt } = state;
