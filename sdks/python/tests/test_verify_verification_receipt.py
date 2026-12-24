@@ -7,6 +7,7 @@ before any payload is read."""
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -116,6 +117,61 @@ def test_the_expected_verification_id_is_required() -> None:
         assert got.payload is None
 
 
+def case_named(prefix: str) -> dict[str, Any]:
+    [case] = [c for c in VECTORS["cases"] if c["name"].startswith(prefix)]
+    found: dict[str, Any] = case
+    return found
+
+
+ANOTHER_ID = "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1b99"
+
+
+@pytest.mark.parametrize(
+    "prefix", ["a retired key", "a revoked key", "another issuer in the payload"]
+)
+def test_the_id_is_bound_before_the_issuer_and_the_key_status(prefix: str) -> None:
+    """A receipt for another verification is `malformed` whatever its key or issuer says, and it
+    never carries a payload, not even an untrusted one (review F2: three mutants of the order
+    survived without these)."""
+    case = case_named(prefix)
+    jwks = VECTORS["jwks"][case["jwks"]]
+    own = verify_verification_receipt(
+        case["jws"],
+        jwks,
+        expected_verification_id=VID,
+        expected_issuer=case["expected_issuer"],
+    )
+    assert own.result == case["expected"]["result"]  # the control: its own id
+    other = verify_verification_receipt(
+        case["jws"],
+        jwks,
+        expected_verification_id=ANOTHER_ID,
+        expected_issuer=case["expected_issuer"],
+    )
+    assert other == SignatureVerdict("malformed", case["expected"]["kid"])
+
+
+def test_a_revoked_key_and_a_wrong_issuer_together_is_a_wrong_issuer() -> None:
+    case = case_named("a revoked key")
+    v = verify_verification_receipt(
+        case["jws"],
+        VECTORS["jwks"]["main"],
+        expected_verification_id=VID,
+        expected_issuer="https://api.other-issuer.com",
+    )
+    assert v.result == "wrong_issuer"
+    assert v.payload is None and v.untrusted_payload is not None
+
+
+@pytest.mark.parametrize("bad", [None, 5, b"x", uuid.UUID(VID), ["x"]])
+def test_an_expected_id_that_is_not_a_string_is_the_callers_mistake(bad: Any) -> None:
+    """The id comes from the caller, not from the receipt: a `uuid.UUID` or a missing column is
+    a TypeError (as in the TypeScript SDK), never a verdict that calls a genuine receipt
+    malformed (review F4)."""
+    with pytest.raises(TypeError):
+        verify_verification_receipt(GOOD, MAIN, expected_verification_id=bad)
+
+
 def test_the_issuer_defaults_to_the_production_origin_and_none_means_the_same() -> None:
     assert LEVYRAIL_ISSUER == "https://api.levyrail.com"
     assert verify_verification_receipt(GOOD, MAIN, expected_verification_id=VID).result == "valid"
@@ -199,6 +255,22 @@ def test_the_reference_payload_is_in_form() -> None:
         changed(type="notion"),
         changed(iss="http://api.levyrail.com"),
         changed(checks="x"),
+        changed(checks=[{"check": 1, "result": "pass", "checked_at": "2026-12-24T12:00:00.000Z"}]),
+        changed(
+            checks=[{"check": "A", "result": "pass", "checked_at": "2026-12-24T12:00:00.000Z"}]
+        ),
+        changed(
+            checks=[{"check": "a\n", "result": "pass", "checked_at": "2026-12-24T12:00:00.000Z"}]
+        ),
+        changed(checks=[{"check": "a", "result": "pass", "checked_at": None}]),
+        changed(checks=[{"check": "a", "result": "pass", "checked_at": "2026-12-24T12:00:00Z"}]),
+        # equal times, mixed types: the order comparison must not be reached with an int
+        changed(
+            checks=[
+                {"check": 1, "result": "pass", "checked_at": "2026-12-24T12:00:00.000Z"},
+                {"check": "a", "result": "pass", "checked_at": "2026-12-24T12:00:00.000Z"},
+            ]
+        ),
         changed(checks=[{"check": "a", "result": "pass"}]),
         changed(checks=[{"check": "a", "result": "ok", "checked_at": "2026-12-24T12:00:00.000Z"}]),
         changed(

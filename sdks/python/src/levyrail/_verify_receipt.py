@@ -1,8 +1,11 @@
 """Off-line verification of one Levyrail receipt signature (ADR-018 §6): a compact JWS checked with
-Ed25519 against a JWKS the caller holds. The same steps, in the same order and with the same
-results, as the TypeScript SDK (packages/sdk-ts/src/receipt/verify.ts), which the shared vectors of
-tests/contract/fixtures/signed-receipts/jws.json hold together. No network. The Ed25519 check needs
-the optional `cryptography` package (`pip install levyrail[verify]`), imported only when called."""
+Ed25519 against a JWKS the caller holds, for an action's receipt (`verify_receipt`) and for a
+verification's (`verify_verification_receipt`, ADR-032 §3.6). The same steps, in the same order and
+with the same results, as the TypeScript SDK (packages/sdk-ts/src/receipt/verify.ts and
+verification.ts), which the shared vectors of tests/contract/fixtures/signed-receipts/jws.json and
+tests/contract/fixtures/verification-receipts/jws.json hold together. No network. The Ed25519 check
+needs the optional `cryptography` package (`pip install levyrail[verify]`), imported only when
+called."""
 
 from __future__ import annotations
 
@@ -14,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from levyrail._canonical import canonical_bytes
-from levyrail._receipt_payload import _UUID, PayloadCheck, check_signed_receipt_payload
+from levyrail._receipt_payload import PayloadCheck, check_signed_receipt_payload
 from levyrail._verification_payload import check_verification_receipt_payload
 
 #: The production API origin: the issuer a verifier expects unless told otherwise (ADR-018 §6).
@@ -83,7 +86,8 @@ def _load_ed25519() -> _Loader:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     except ImportError as e:
         raise ImportError(
-            "levyrail.verify_receipt needs the cryptography package: pip install levyrail[verify]"
+            "the Levyrail receipt verifiers need the cryptography package: "
+            "pip install levyrail[verify]"
         ) from e
 
     def load(raw: bytes) -> _Verifier | None:
@@ -187,9 +191,9 @@ def _verify_jws(
     accept: Callable[[dict[str, Any]], bool],
 ) -> SignatureVerdict:
     """The steps of ADR-018 §6 for one kind of receipt: `typ` is the header's exact type,
-    `check_payload` the closed form of that kind's payload, and `accept` the one comparison the
-    caller binds (here, its own id); a payload that fails it is `malformed`, as an unknown
-    schema."""
+    `check_payload` the closed form of that kind's payload, and `accept` the comparison with what
+    the caller expects: for a verification, its own id (always true for an action receipt). A
+    payload that fails it is `malformed`, as an unknown schema."""
     load = _load_ed25519()
     if not isinstance(jws, str) or len(jws) > _MAX_JWS:
         return SignatureVerdict("malformed", None)
@@ -296,20 +300,21 @@ def verify_verification_receipt(
     is validly signed but for another verification is `malformed`, never `valid`. The issuer is as
     in `verify_receipt`.
 
-    Untrusted input never raises: each failure is one result. Raises ImportError when the optional
-    `cryptography` package is missing (`pip install levyrail[verify]`)."""
+    Untrusted input never raises: each failure is one result. Raises TypeError when
+    `expected_verification_id` is not a str (it is the caller's own value, not untrusted input),
+    ImportError when the optional `cryptography` package is missing (`pip install
+    levyrail[verify]`), and lets through `cryptography.exceptions.UnsupportedAlgorithm` when its
+    OpenSSL has no Ed25519, as `verify_receipt` does. On Python before 3.12, `kid` may be None for a
+    header nested beyond about 1000 levels; the result is `malformed` either way."""
+    if not isinstance(expected_verification_id, str):
+        # The id is the caller's own, not untrusted input: a `uuid.UUID` or a missing column is a
+        # mistake to raise, as the TypeScript SDK does, not a receipt to call malformed.
+        raise TypeError("expected_verification_id must be a str")
     return _verify_jws(
         jws,
         jwks,
         LEVYRAIL_ISSUER if expected_issuer is None else expected_issuer,
         typ=_VERIFICATION_TYP,
         check_payload=check_verification_receipt_payload,
-        accept=lambda payload: (
-            _is_uuid(expected_verification_id)
-            and payload["verification_id"] == expected_verification_id
-        ),
+        accept=lambda payload: payload["verification_id"] == expected_verification_id,
     )
-
-
-def _is_uuid(v: Any) -> bool:
-    return isinstance(v, str) and _UUID.fullmatch(v) is not None
