@@ -69,8 +69,8 @@ under it one muted line saying what confirming is and is not.
 - **While the view loads:** a `Skeleton` of the card at its final size, with the button slot
   reserved.
 - **Could not reach Levyrail, or `429`:** a separate neutral line with Try again. It never uses the
-  unusable-link message, because the link may still work. Its words are
-  still to come from C9; the mockup line is a placeholder.
+  unusable-link message, because the link may still work. Words: C9 (ops
+  8049388803); on a `429` with `Retry-After` the last sentence is "Try again after <time>."
 - **Any unusable link** (foreign, used, expired, voided, a newer version): one neutral message, the
   same for every case (§3.2 point 4). No error tone, so it does not read as an attack.
 - **Opening never confirms:** the view loads with the button; only the press sends the confirm.
