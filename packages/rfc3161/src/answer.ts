@@ -20,8 +20,11 @@ const GRANTED_WITH_MODS = 1n;
 const SIGNED_DATA_VERSION = 3n;
 /** `GeneralizedTime` in DER (RFC 3161 §2.4.2): UTC, with an optional fraction. */
 const GENERALIZED_TIME = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?:\.(\d{1,9}))?Z$/;
-/** Resource limits of the parser: a real answer is a few hundred nodes, a few levels deep. */
-const PARSE_LIMITS = { maxDepth: 16, maxNodes: 4000 } as const;
+/**
+ * Resource limits of the parser. asn1js also counts the nesting inside OCTET STRINGs (the signed
+ * attributes, the certificates): a real answer with an ESS `issuerSerial` is 18 deep, a plain one 12.
+ */
+const PARSE_LIMITS = { maxDepth: 32, maxNodes: 4000 } as const;
 
 export interface AnswerExpectation {
   root: Uint8Array;
@@ -108,6 +111,7 @@ function statusOf(info: asn1js.BaseBlock | undefined): bigint | undefined {
     (first instanceof asn1js.BitString && second === undefined);
   return info instanceof asn1js.Sequence &&
     status instanceof asn1js.Integer &&
+    status.idBlock.tagNumber === 2 && // an ENUMERATED is a subclass of INTEGER to asn1js, not a status
     textThenBits &&
     extra.length === 0
     ? integerValue(status)

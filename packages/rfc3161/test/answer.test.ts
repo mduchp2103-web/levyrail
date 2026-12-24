@@ -627,8 +627,8 @@ describe("never throws, and an answer is strict DER (second review)", () => {
   }, 30_000);
 
   it.each([
-    ["a token length that understates its content", 12, 0x6b, 0x00],
-    ["the [0] length that understates its content", 27, 0x5c, 0x00],
+    ["a token length that understates its content", 12, 0x6e, 0x00],
+    ["the [0] length that understates its content", 27, 0x5f, 0x00],
     ["an eContent that is a UTF8String", 71, 0x04, 0x0c],
     ["an eContent that is an INTEGER", 71, 0x04, 0x02],
     ["an eContent that is an IA5String", 71, 0x04, 0x16],
@@ -794,5 +794,88 @@ describe("the optional members of a status and of a TSTInfo (second review)", ()
       });
     });
     expect(reason(answer)).toBe("ok");
+  });
+});
+
+describe("depth and the status tag (third review)", () => {
+  const CHAIN = new Uint8Array(readFileSync(join(dir, "granted-ess-chain.tsr")));
+
+  it("an answer whose signingCertificate carries issuerSerial (18 levels deep, valid for OpenSSL) passes", () => {
+    const result = checkAnswerStructure(CHAIN, GOOD);
+    expect(result.ok).toBe(true);
+  });
+
+  it("a status written as ENUMERATED instead of INTEGER is malformed_token", () => {
+    expect(GRANTED[6]).toBe(0x02);
+    const copy = GRANTED.slice();
+    copy[6] = 0x0a;
+    expect(reason(copy)).toBe("malformed_token");
+  });
+
+  it("an answer nested far beyond a real one (more than 32 levels) is malformed_token", () => {
+    let inner: Uint8Array = Uint8Array.from([0x05, 0x00]);
+    for (let level = 0; level < 40; level += 1) {
+      inner = Uint8Array.from([0x30, inner.length, ...inner]);
+    }
+    expect(reason(Uint8Array.from([0x30, 0x81, inner.length, ...inner]))).toBe("malformed_token");
+  });
+});
+
+describe("the remaining shapes of an extension and of the imprint algorithm (third review)", () => {
+  const withTst = (change: (tst: asn1js.Sequence) => void): Uint8Array =>
+    edit((outer) => {
+      replaceTst(outer, change);
+    });
+  const extensions = (...members: asn1js.BaseBlock[]): asn1js.Constructed =>
+    new asn1js.Constructed({
+      idBlock: { tagClass: 3, tagNumber: 1 },
+      value: [
+        new asn1js.Sequence({
+          value: [new asn1js.ObjectIdentifier({ value: "1.3.6.1.4.1.99999.7" }), ...members],
+        }),
+      ],
+    });
+  const octets = (): asn1js.OctetString =>
+    new asn1js.OctetString({ valueHex: Uint8Array.from([5, 0]).buffer });
+
+  it("an extension with an extra member or a value that is not an OCTET STRING is malformed_token", () => {
+    expect(
+      reason(
+        withTst((tst) => {
+          tst.valueBlock.value.push(extensions(octets(), new asn1js.Null()));
+        }),
+      ),
+    ).toBe("malformed_token");
+    expect(
+      reason(
+        withTst((tst) => {
+          tst.valueBlock.value.push(extensions(new asn1js.Null()));
+        }),
+      ),
+    ).toBe("malformed_token");
+    expect(
+      reason(
+        withTst((tst) => {
+          tst.valueBlock.value.push(extensions());
+        }),
+      ),
+    ).toBe("malformed_token");
+    expect(
+      reason(
+        withTst((tst) => {
+          tst.valueBlock.value.push(extensions(new asn1js.Boolean({ value: false }), octets()));
+        }),
+      ),
+    ).toBe("ok");
+  });
+
+  it("imprint algorithm parameters that are not NULL are malformed_token", () => {
+    expect(
+      reason(
+        withTst((tst) => {
+          container(tst, 2, 0).valueBlock.value[1] = new asn1js.Integer({ value: 1 });
+        }),
+      ),
+    ).toBe("malformed_token");
   });
 });
