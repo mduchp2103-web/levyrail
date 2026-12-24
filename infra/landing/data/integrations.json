@@ -28,60 +28,60 @@
             "rule": "Notion's rule: the marks (the cube is named) may be used to describe accurately how a product relates to Notion, with a line that they belong to Notion; no hint of partnership.",
             "sha256": "483846a85e43e22879445047b83b22033e70fcc25ab34809ebadb7f856507ee0"
           },
-          "checks": "Levyrail checks that the Notion page now holds what the agent wrote, with a read-only key."
+          "checks": "After an agent updates a Notion page, Levyrail reads the page back with the read-only Notion connection you set up, and records what it found. Page updates only, for now."
         },
         {
           "name": "WordPress",
           "label": "Beta",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks a public page you name, such as the published post."
+          "checks": "Levyrail reads a public HTTPS page you name, such as the published post, and records what it found."
         },
         {
           "name": "Shopify",
-          "label": "Beta",
+          "label": "Coming soon",
           "evidence": null,
           "logo": null,
           "checks": "Levyrail checks that the product or page shows the change the agent made."
         },
         {
           "name": "WooCommerce",
-          "label": "Beta",
+          "label": "Coming soon",
           "evidence": null,
           "logo": null,
           "checks": "Levyrail checks that the product or refund is there in the store."
         },
         {
           "name": "Stripe",
-          "label": "Beta",
+          "label": "Coming soon",
           "evidence": null,
           "logo": null,
           "checks": "Levyrail checks that the refund exists in Stripe."
         },
         {
           "name": "Slack",
-          "label": "Beta",
+          "label": "Coming soon",
           "evidence": null,
           "logo": null,
           "checks": "Levyrail checks that the message was posted in the channel."
         },
         {
           "name": "Gmail",
-          "label": "Beta",
+          "label": "Coming soon",
           "evidence": null,
           "logo": null,
           "checks": "Levyrail checks that the email is in the sent folder."
         },
         {
           "name": "Webflow",
-          "label": "Beta",
+          "label": "Coming soon",
           "evidence": null,
           "logo": null,
           "checks": "Levyrail checks that the item is published."
         },
         {
           "name": "Mailchimp",
-          "label": "Beta",
+          "label": "Coming soon",
           "evidence": null,
           "logo": null,
           "checks": "Levyrail checks that the campaign exists."
@@ -111,7 +111,7 @@
             "rule": "LF Projects: the mark may be used as a link to the project's home page; anything else needs written permission (https://www.lfprojects.org/policies/).",
             "sha256": "f6f33e24e95846f9ae2582ab72c4eae7beec5ec52c13d767d9f342bf639dd3e6"
           },
-          "checks": "Add Levyrail to your AI agent and ask it to verify what it just did.",
+          "checks": "A remote MCP server at mcp.levyrail.com for agent tools that speak MCP. When accounts open, it has a verify tool, so you can ask the agent to check what it just did.",
           "guide": "/docs-mcp",
           "link": "https://modelcontextprotocol.io"
         },
@@ -126,7 +126,7 @@
             "rule": "Python Software Foundation: projects that use Python are encouraged to show the logo; the two snakes alone (python-logo-only.svg), colours unaltered.",
             "sha256": "baec8662a1461c2cacc326b54d2727cb2f1ce07ba02d00f5b826d035104f649f"
           },
-          "checks": "Typed calls with safe retries.",
+          "checks": "Typed calls with safe retries. The Python SDK will be on PyPI at launch.",
           "guide": "/docs-python"
         },
         {
@@ -134,7 +134,7 @@
           "label": "Beta",
           "evidence": null,
           "logo": null,
-          "checks": "Typed calls with safe retries."
+          "checks": "Typed calls with safe retries. The TypeScript SDK will come to npm later."
         },
         {
           "name": "n8n",
@@ -147,21 +147,21 @@
             "rule": "n8n's rule: use the official files; no rule against integrations. The black symbol of the kit, the same shape as in n8n-io/n8n.",
             "sha256": "13339446e29ead0ee2d5b9cb134b5adf1bccf0ceac0af5007155dce869812ae1"
           },
-          "checks": "A Levyrail Verify step after the node that did the work."
+          "checks": "A Levyrail Verify step after the node that did the work. Planned for launch and not released yet; this page says so when it is."
         },
         {
           "name": "Make",
           "label": "Guide",
           "evidence": null,
           "logo": null,
-          "checks": "A guide for its HTTP module."
+          "checks": "A step-by-step guide for its HTTP module. A guide, not an app in its store, and not tested inside Make."
         },
         {
           "name": "Zapier",
           "label": "Guide",
           "evidence": null,
           "logo": null,
-          "checks": "A guide for its HTTP module."
+          "checks": "A step-by-step guide for its HTTP module. A guide, not an app in its store, and not tested inside Zapier."
         },
         {
           "name": "LangChain",
@@ -174,7 +174,7 @@
             "rule": "LangChain's rule: approved for documentation and community content; unaltered, with clear space, next to its own name; no separate rule for integrations.",
             "sha256": "7b59bcb805b0637f25fb36f1c6638ce4e850758e17e5930e6906304dfa70c99f"
           },
-          "checks": "A ready-made hook in the Python SDK that asks Levyrail to verify after the agent acts."
+          "checks": "A ready-made hook in the Python SDK that asks Levyrail to verify after the agent acts. Tools that ask before it acts are a template to copy, not a package; not tested inside a LangChain agent."
         },
         {
           "name": "OpenAI Agents",
