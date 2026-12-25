@@ -154,7 +154,10 @@ result of its own: `signatures` (one per line of `receipt.jws`), `confirmations`
 it did not check, `receipt.json` and the timestamp token among them. An anchor entry is checked against
 the signature it names, of the receipt or of a confirmation: `included` needs both the proof and that
 signature to hold. A verification's entry beside re-check receipts is `not_checked`, since those are not
-read yet. Neither function throws for a bad pack.
+read yet. Neither function throws for a bad pack. A pack has at most 25 MiB, 64 lines in a JWS file,
+1000 entries in an anchor file and 4096 anchor results: more is one `malformed` line or one `too_many`
+entry. A hostile pack of that size can still take seconds of CPU, so keep packs from strangers away
+from a thread that must answer.
 
 ## Checking a webhook
 

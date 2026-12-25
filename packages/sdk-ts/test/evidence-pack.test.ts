@@ -60,11 +60,21 @@ const zip = (files: [string, Uint8Array][], raw: Record<string, Uint8Array> = {}
   return Buffer.concat([...local, directory, end]);
 };
 const text = (s: string): Uint8Array => new TextEncoder().encode(s);
-/** An unsigned pack of these evidence files. */
+/** An unsigned pack of these files, in the order of their paths. */
 const packOf = (files: [string, Uint8Array][], raw?: Record<string, Uint8Array>): Uint8Array => {
+  const meaning = (path: string): string =>
+    path === "receipt.jws"
+      ? "receipt_signature"
+      : path.startsWith("confirmations/")
+        ? "confirmation"
+        : path.endsWith(".root")
+          ? "merkle_root"
+          : path.startsWith("anchors/")
+            ? "merkle_inclusion"
+            : "evidence";
   const list = files.map(([path, b]) => ({
     path,
-    meaning: "evidence",
+    meaning: meaning(path),
     size: String(b.length),
     sha256: createHash("sha256").update(b).digest("hex"),
   }));
@@ -88,6 +98,20 @@ const noise = (n: number, seed = 1): Uint8Array => {
     return x >>> 16;
   });
 };
+
+/** A final dynamic block, as bits: its code-length code gives a length to 16, 18 and 1 only. */
+const dynamic = (literals: number, dists: number, rest: string, own = ONE_BIT): string => {
+  const five = (n: number): string => [0, 1, 2, 3, 4].map((i) => (n >> i) & 1).join("");
+  const three = (n: number | undefined): string => ["000", "100", "010"][n ?? 0] as string;
+  const lengths = Array.from({ length: 18 }, (_, i) => three(own[i])).join("");
+  return "101" + five(literals) + five(dists) + "0111" + lengths + rest;
+};
+/** By place in RFC 1951's order: 0 is the symbol 16, 2 is 18 and 17 is 1. */
+const ONE_BIT: Record<number, number> = { 2: 1, 17: 1 };
+const REPEAT: Record<number, number> = { 0: 2, 2: 2, 17: 1 };
+const INCOMPLETE: Record<number, number> = { 2: 1, 17: 2 };
+/** 138 and 118 lengths of 0. */
+const RUNS = "11111111" + "11101011";
 
 describe("inflate (RFC 1951), as zlib reads it", () => {
   const words = text("the receipt, the list and the files of the pack; ".repeat(900));
@@ -129,8 +153,18 @@ describe("inflate (RFC 1951), as zlib reads it", () => {
     ["a distance before the start", "110" + "0000001" + "00000" + "0000000"],
     ["the literal code 286", "110" + "11000110" + "0000000"],
     ["the distance code 30", "110" + "00110000" + "0000001" + "11110" + "0000000"],
-    ["287 literal codes", "101" + "01111" + "00000" + "0000" + "0".repeat(80)],
-    ["31 distance codes", "101" + "00000" + "01111" + "0000" + "0".repeat(80)],
+    // the next four break one rule each, and would be empty blocks without it: code lengths of 1
+    // for the end of the block and for one distance, all others 0
+    ["287 literal codes", dynamic(30, 0, RUNS + "0" + "1" + "1100100" + "0" + "0")],
+    ["31 distance codes", dynamic(0, 30, RUNS + "0" + "0" + "1" + "1100100" + "0")],
+    [
+      "a repeat with no length before it",
+      dynamic(0, 0, "1000" + "111111111" + "110001011" + "0" + "0" + "0", REPEAT),
+    ],
+    [
+      "an incomplete code-length code",
+      dynamic(0, 0, "01111111" + "01101011" + "10" + "10" + "0", INCOMPLETE),
+    ],
     ["code lengths of no code", "101" + "00000" + "00000" + "0000" + "0".repeat(80)],
     [
       "too many code lengths of one bit",
@@ -219,7 +253,7 @@ describe("the bounds of a pack (ADR-034 §4.2)", () => {
   });
 
   it("refuses a list of a million objects or arrays before parsing it", async () => {
-    for (const x of ["[],", "{},"]) {
+    for (const x of ["[],", "{},", "0,"]) {
       const raw = text(`{"audience":"private","files":[${x.repeat(1_000_000)}0]}`);
       const started = performance.now();
       expect(await resultOf(zip([["manifest.json", raw]]))).toBe("malformed");
@@ -237,6 +271,79 @@ describe("the bounds of a pack (ADR-034 §4.2)", () => {
     const n = Math.floor(room / 5);
     expect(await resultOf(packOf([[path, body]], { [path]: blocks(n) }))).toBe("unsigned");
     expect(await resultOf(packOf([[path, body]], { [path]: blocks(n + 1) }))).toBe("malformed");
+  });
+});
+
+describe("the bounds of the proofs in a pack", () => {
+  const proofs = (files: [string, Uint8Array][]) =>
+    verifyEvidencePackProofs(packOf(files), jwks, options);
+  const day = (i: number): string => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10);
+
+  it("gives at most 4096 anchor rows, and one more for each file past them", async () => {
+    const list = text(JSON.stringify(Array.from({ length: 1000 }, () => 0)));
+    const files = Array.from({ length: 6 }, (_, i): [string, Uint8Array] => [
+      `anchors/${day(i)}.json`,
+      i === 5 ? text(JSON.stringify(Array.from({ length: 95 }, () => 0))) : list,
+    ]);
+    const { anchors } = await proofs(files);
+    expect(anchors).toHaveLength(4096);
+    expect(anchors?.filter((a) => a.result === "too_many").map((a) => a.period)).toEqual([day(4)]);
+    const more = await proofs([...files, [`anchors/${day(6)}.json`, text("not JSON")]]);
+    expect(more.anchors?.at(-1)).toMatchObject({ period: day(6), result: "too_many" });
+  });
+
+  it("gives at most 4096 confirmation lines, and one more for each file past them", async () => {
+    const cid = (i: number): string =>
+      `confirmations/0c3f0a1e-6a0e-4c3e-9a51-${String(i).padStart(12, "0")}.jws`;
+    const files = Array.from({ length: 66 }, (_, i): [string, Uint8Array] => [
+      cid(i),
+      text("\n".repeat(64)),
+    ]);
+    const { confirmations } = await proofs(files);
+    expect(confirmations).toHaveLength(4096 + 2);
+    expect(confirmations?.every((c) => c.verdict.result === "malformed")).toBe(true);
+  });
+
+  it("tries at most 4096 proofs", async () => {
+    const pack = openPack(vector("anchor: included, up to the root file"));
+    if (typeof pack === "string") throw new Error(pack);
+    const bytes = (name: string) => pack.read(name, MAX_PACK_BYTES) as Uint8Array;
+    const [entry] = JSON.parse(new TextDecoder().decode(bytes("anchors/2026-12-16.json"))) as [
+      { path: string[] },
+    ];
+    const jws = new TextDecoder().decode(bytes("receipt.jws")).trim();
+    // 64 lines with the entry's labels, no two the same: only the signature differs
+    const lines = Array.from({ length: 64 }, (_, i) => jws.slice(0, -4) + `AA${String(i + 10)}`);
+    const wrong = { ...entry, path: ["0".repeat(64), ...entry.path.slice(1)] };
+    const { anchors } = await proofs([
+      ["anchors/2026-12-16.json", text(JSON.stringify(Array.from({ length: 65 }, () => wrong)))],
+      ["receipt.jws", text(lines.join("\n"))],
+    ]);
+    expect(anchors?.slice(0, 64).every((a) => a.result === "not_included")).toBe(true);
+    expect(anchors?.[64]?.result).toBe("too_many");
+  });
+
+  it("does not build what a small pack inflates to", async () => {
+    const files = ["{},", "[],", "["].flatMap((x, i): [string, Uint8Array][] => [
+      [`anchors/${day(i)}.json`, text(x.repeat(8_000_000 / x.length))],
+    ]);
+    files.push(["receipt.jws", new Uint8Array(MAX_PACK_BYTES).fill(10)]);
+    const started = performance.now();
+    const v = await proofs(files);
+    expect(performance.now() - started).toBeLessThan(5000);
+    expect(v.anchors?.map((a) => a.result)).toEqual(["too_many", "too_many", "too_many"]);
+    expect(v.signatures).toHaveLength(1);
+  });
+
+  it("calls a root file checked only when an entry reached it", async () => {
+    const root: [string, Uint8Array] = ["anchors/2026-12-16.root", new Uint8Array(32)];
+    for (const x of ["[]", "no", "[{}]"]) {
+      const v = await proofs([["anchors/2026-12-16.json", text(x)], root]);
+      expect(v.not_checked).toEqual(["anchors/2026-12-16.root"]);
+    }
+    const differs = vector("anchor: a consistent tree whose root is not the root file's");
+    const v = await verifyEvidencePackProofs(differs, jwks, options);
+    expect(v.not_checked).toEqual(["README.txt", "receipt.json"]);
   });
 });
 
@@ -271,7 +378,9 @@ describe("hostile bytes and arguments", () => {
     const larger = new Uint8Array(good.length + 20);
     larger.set(good, 7);
     expect(await resultOf(larger.subarray(7, 7 + good.length))).toBe("valid");
-    for (const x of [null, undefined, "PK", {}, [1], new ArrayBuffer(8)])
+    const gone = Uint8Array.from(good);
+    structuredClone(gone, { transfer: [gone.buffer] });
+    for (const x of [null, undefined, "PK", {}, [1], new ArrayBuffer(8), gone])
       expect(await resultOf(x as Uint8Array)).toBe("malformed");
     for (const keys of [null, undefined, {}, { keys: "x" }])
       expect((await verifyEvidencePack(good, keys, options)).result).toBe("unknown_kid");

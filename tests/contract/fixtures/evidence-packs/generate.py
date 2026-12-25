@@ -237,6 +237,9 @@ R = "receipt.json"
 UNICODE_PATH = struct.pack("<HHBL", 0x7075, 5 + 5, 1, zlib.crc32(b"receipt.json")) + b"other"
 UNICODE_COMMENT = struct.pack("<HHBL", 0x6375, 5, 1, 0)
 ZIP64 = struct.pack("<HHQQ", 0x0001, 16, 10, 10)
+LOCATOR = struct.pack("<HH", 0xCAFE, 20) + b"PK\x06\x07" + bytes(16)
+GOOD_ZIP = zip_of(GOOD)
+LAST = GOOD_ZIP.rindex(b"PK\x01\x02")
 DESCRIPTOR = b"PK\x07\x08" + struct.pack("<3L", zlib.crc32(FILES[R]), len(FILES[R]), len(FILES[R]))
 ZIPS = [
     ("no bytes", b""),
@@ -261,6 +264,10 @@ ZIPS = [
     ("a directory offset that is not where it starts", zip_of(GOOD, end={"offset": 0})),
     ("a directory size that is not its size", zip_of(GOOD, end={"size": 1})),
     ("a ZIP64 end locator", zip_of(GOOD, before_end=b"PK\x06\x07" + bytes(16))),
+    ("a ZIP64 end locator inside the last directory record", zip_of(GOOD, central={"extra": LOCATOR}, only=R)),
+    ("a comment length with no comment", GOOD_ZIP[:-2] + b"\x05\x00"),
+    ("a file comment length with no comment", GOOD_ZIP[: LAST + 32] + b"\x02\x00" + GOOD_ZIP[LAST + 34 :]),
+    ("a directory that holds more than its records", zip_of(GOOD, before_end=b"gap", end={"size": len(GOOD_ZIP) - 22 - GOOD_ZIP.index(b"PK\x01\x02") + 3})),
     ("a ZIP64 extra field in the directory", zip_of(GOOD, central={"extra": ZIP64}, only=R)),
     ("a ZIP64 extra field in the local header", zip_of(GOOD, local={"extra": ZIP64}, only=R)),
     ("a Unicode path extra field", zip_of(GOOD, central={"extra": UNICODE_PATH}, only=R)),
@@ -281,6 +288,7 @@ ZIPS = [
     ("a compression method other than stored and deflate", zip_of(GOOD, local={"method": 12}, central={"method": 12}, only=R)),
     ("a method that differs in the local header", zip_of(GOOD, local={"method": 8}, only=R)),
     ("a CRC that differs in the local header", zip_of(GOOD, local={"crc": 1}, only=R)),
+    ("a compressed size that differs in the local header", zip_of(GOOD, local={"csize": 1}, only=R)),
     ("a size that differs in the local header", zip_of(GOOD, local={"usize": 1}, only=R)),
     ("a name that differs in the local header", zip_of(GOOD, local={"name": b"receipt.jsom"}, only=R)),
     ("a symbolic link", zip_of(GOOD, central={"attributes": 0o120777 << 16}, only=R)),
@@ -289,6 +297,7 @@ ZIPS = [
     ("a file twice, the second forged", zip_of([*GOOD.items(), (R, b'{"id":"y"}')])),
     ("manifest.json twice", zip_of([*GOOD.items(), ("manifest.json", GOOD["manifest.json"])])),
     ("a stored entry whose two sizes differ", zip_of({**GOOD, R: (FILES[R] + b"tail", {"usize": 10, "crc": zlib.crc32(FILES[R])})})),
+    ("a stored entry whose two sizes differ, with the CRC of its bytes", zip_of({**GOOD, R: (FILES[R] + b"tail", {"usize": 10})})),
     ("padding of empty blocks over the bound", zip_of({**GOOD, R: deflated(FILES[R], EMPTY_BLOCK * 220 + fixed(FILES[R]))})),
 ]  # fmt: skip
 for name, pack in ZIPS:
@@ -300,6 +309,7 @@ for name in ("../x", "/abs", "./receipt.json", "a//b", "a/../b", "dir/", "", "a\
 # An entry's data is exactly what its sizes and CRC say, or the ZIP is refused (step 1).
 STREAMS = [
     ("a CRC that is not its data's", (FILES[R], {"crc": 1})),
+    ("a CRC that is not a deflated entry's data's", deflated(FILES[R], crc=1)),
     ("a deflate stream cut short", deflated(FILES[R], fixed(FILES[R])[:-2])),
     ("a deflate stream with no final block", deflated(FILES[R], fixed(FILES[R], final=False))),
     ("a byte after a deflate stream's end", deflated(FILES[R], fixed(FILES[R]) + b"\x00")),
@@ -360,6 +370,8 @@ LISTS = [
     ("a private list with a snapshot withheld", manifest(list_of(WITHHELD))),
     ("a private_withheld list with a snapshot given", manifest(list_of(SNAPSHOT), **PW)),
     ("a public list with evidence", manifest([LIST[0], entry("evidence/a.json", b""), LIST[1]], audience="public")),
+    ("a public list with a snapshot given", manifest([*LIST, entry("snapshot/a.json", b"")], audience="public")),
+    ("a path that ends in a line feed", manifest([LIST[0], entry("evidence/a.json\n", b"", meaning="evidence"), LIST[1]])),
     ("a public list with a snapshot withheld", manifest([*LIST, entry("snapshot/a.json", None)], audience="public")),
     ("a public list with a re-check", manifest([*LIST, entry(f"rechecks/{VID}/receipt.json", b"")], audience="public")),
 ]  # fmt: skip
@@ -398,6 +410,8 @@ for name, signed, result in SIGNATURES:
     result = MALFORMED if result is BAD else result
     CASE = entries(FILES, signed=signed)
     case(f"signature: {name}", CASE, result, "private", {MALFORMED: "malformed"}.get(result, result))
+LONG = SIG + b"A" * (1 + 258 * 800)
+case("signature: a manifest.jws of 200 KB", {**GOOD, "manifest.jws": deflated(LONG, fixed(SIG + b"A", 800))}, MALFORMED, "private", "malformed")
 case("signature: a trusted set that names another issuer", GOOD, "wrong_issuer", signature="wrong_issuer", jwks="other_issuer")
 case("signature: the caller expects another issuer", GOOD, "wrong_issuer", signature="wrong_issuer", issuer=OTHER)
 OWN_KEYS = {**FILES, "jwks.json": jcs({"issuer": ISSUER, "keys": [UNLISTED.jwk("active")]})}
@@ -497,6 +511,27 @@ case("receipt: a blank line and a carriage return are lines of their own", entri
 case("receipt: a verification's pack", entries({**FILES, "receipt.jws": lines(VRECEIPT)}, over={"receipt_kind": "verification", "receipt_id": VID}), "valid", kind="verification", id=VID, proofs={**OK, "anchors": []})
 case("receipt: an action's signature in a verification's pack", entries(BASE, over={"receipt_kind": "verification", "receipt_id": VID}), "valid", kind="verification", id=VID, proofs={"signatures": ["malformed"], "anchors": []})
 
+# Bounds on the work a small pack can ask for: a JWS file has at most 64 lines of 22036 characters.
+MANY = {"receipt.jws": b"\n" * 64}
+case("receipt: 64 lines, each its own", entries({**BASE, **MANY}), "valid", proofs={"signatures": ["malformed"] * 64})
+case("receipt: 65 lines are one that is malformed", entries({**BASE, "receipt.jws": b"\n" * 65}), "valid", proofs={"signatures": ["malformed"]})
+
+
+def with_deflated(files, path, body, raw):
+    return {**entries({**files, path: body}), path: deflated(body, raw)}
+
+
+OVER = b"\nA" + b"A" * (258 * 5467)  # over 64 * 22037 bytes, in two lines
+OVER_RAW = fixed(b"\nA", 5467)
+case("receipt: a file over 64 lines of the longest JWS is one that is malformed", with_deflated(FILES, "receipt.jws", OVER, OVER_RAW), "valid", proofs={"signatures": ["malformed"]})
+case("confirmation: a file over 64 lines of the longest JWS is one that is malformed", with_deflated(BASE, f"confirmations/{CID}.jws", OVER, OVER_RAW), "valid", proofs={**OK, "confirmations": confirmed(CID, ("malformed", None))})
+PADDED = b"[] " + b" " * (258 * 16257)
+case("anchor: a file over 4 MiB", with_deflated(BASE, IN, PADDED, fixed(b"[] ", 16257)), "valid", proofs={**OK, "anchors": anchored(("too_many", None))})
+anchor_case("over 10000 objects and arrays in one entry", [("too_many", None)], b"[[" + b"{}," * 9999 + b"0]]")
+anchor_case("10000 objects and arrays in one entry", [("malformed", None)], b"[[" + b"{}," * 9998 + b"0]]")
+anchor_case("a whole number written as 16.0", [("included", 0)], json.dumps([ENTRY]).replace('"tree_size": 16', '"tree_size": 16.0').encode())
+anchor_case("white space around the list", [("included", 0)], b" \n" + json.dumps([ENTRY]).encode() + b"\r\n")
+anchor_case("a byte order mark", [("malformed", None)], b"\xef\xbb\xbf" + json.dumps([ENTRY]).encode())
 anchor_case("included, up to the root file", [("included", 0)], [ENTRY])
 anchor_case("two signatures, each entry proves its own line", [("included", 1), ("included", 0)], [ENTRY, ENTRY_RETIRED], {"receipt.jws": lines(RESIGNED, RECEIPT)}, signatures=("valid_key_retired", "valid"))
 anchor_case("a proof does not hold", [("not_included", None)], [{**ENTRY, "path": ["0" * 64, *ENTRY["path"][1:]]}])

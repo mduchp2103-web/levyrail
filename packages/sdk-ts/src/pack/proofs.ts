@@ -24,11 +24,23 @@ import {
 } from "./verify.js";
 import { MAX_PACK_BYTES } from "./zip.js";
 
+// This library's bounds, beside the ADR's 1000 entries: a few kilobytes of ZIP can inflate to
+// millions of lines or objects, each of which would cost work and a result.
 const MAX_LINES = 64;
+/** That many of the longest JWS (a confirmation's, 22036 characters), each with its line feed. */
+const MAX_LINES_BYTES = MAX_LINES * (22036 + 1);
+/** More than 1000 of the largest entries. */
+const MAX_ANCHORS_BYTES = 4 * 1024 * 1024;
+/** Objects and arrays in one anchor file: 1000 entries, each with its path and four chains, fit. */
+const MAX_ANCHORS_NODES = 10_000;
+/** Anchor results, and confirmation lines, over a whole pack; a file past it is one result. */
+const MAX_ROWS = 4096;
 /** The cap of a receipt's `anchors[]`: a file with more is `too_many` (ADR-034 §4.2). */
 const MAX_FILE_ENTRIES = 1000;
 /** Proofs tried over a whole pack, a bound of this library's: what is left is `too_many` too. */
 const MAX_TRIES = 4096;
+/** The results that say something of the period's root file. */
+const USES_ROOT: readonly PackAnchorResult[] = ["included", "signature_not_valid", "root_mismatch"];
 const ANCHORS = /^anchors\/(.+)\.json$/;
 const CONFIRMATION = /^confirmations\/(.+)\.jws$/;
 const RECHECK = /^rechecks\/[^/]+\/receipt\.jws$/;
@@ -94,10 +106,10 @@ export interface EvidencePackProofs {
   readonly not_checked: readonly string[] | null;
 }
 
-/** One entry per line; `null` for a blank line. Not ASCII, or too many lines, is one bad line. */
+/** One entry per line; `null` for a blank line. Not ASCII, or over a bound, is one bad line. */
 const linesOf = (raw: Uint8Array | undefined): readonly (string | null)[] => {
   if (raw === undefined || raw.length === 0) return [];
-  if (raw.some((b) => b > 0x7f)) return [null];
+  if (raw.length > MAX_LINES_BYTES || raw.some((b) => b > 0x7f)) return [null];
   const lines = new TextDecoder().decode(raw).split("\n");
   if (lines.at(-1) === "") lines.pop();
   return lines.length > MAX_LINES ? [null] : lines.map((line) => (line === "" ? null : line));
@@ -186,6 +198,17 @@ const arrayOf = (raw: Uint8Array): unknown[] | null => {
   return colons === members ? (value as unknown[]) : null;
 };
 
+/** The entries of an anchor file, or the one result of the whole file. */
+const entriesOf = (raw: Uint8Array): unknown[] | "malformed" | "too_many" => {
+  if (raw.length > MAX_ANCHORS_BYTES) return "too_many";
+  let nodes = 0;
+  for (const b of raw) if (b === 0x5b || b === 0x7b) nodes++;
+  if (nodes > MAX_ANCHORS_NODES) return "too_many";
+  const entries = arrayOf(raw);
+  if (entries === null) return "malformed";
+  return entries.length > MAX_FILE_ENTRIES ? "too_many" : entries;
+};
+
 /** One JWS of the pack an anchor entry can name: its line and labels, and whether it verifies. */
 interface Leaf {
   readonly jws: string;
@@ -265,8 +288,8 @@ const anchorOf = async (
  * `unsigned`), checks each proof in it: every line of `receipt.jws` (a signature of another receipt
  * is `malformed`), every line of each confirmation, and every anchor entry, by its own schema and
  * against the pack's JWS it names, from the leaf to the bytes of `anchors/<period>.root` (ADR-023
- * §4.2). An anchor never turns an invalid signature into a
- * valid one, and reading the chain or the timestamp is the caller's next step.
+ * §4.2). An anchor never turns an invalid signature into a valid one, and reading the chain or the
+ * timestamp is the caller's next step.
  */
 export const verifyEvidencePackProofs = async (
   pack: Uint8Array,
@@ -285,10 +308,14 @@ export const verifyEvidencePackProofs = async (
     };
   const checked = new Set<string>();
   /** A file's bytes: `checkPack` has read each one whole, so it is here or it is not in the pack. */
-  const file = (name: string): Uint8Array | undefined => {
+  const bytes = (name: string): Uint8Array | undefined => {
     const body = zip.read(name, MAX_PACK_BYTES);
-    if (body instanceof Uint8Array) checked.add(name);
     return body instanceof Uint8Array ? body : undefined;
+  };
+  const file = (name: string): Uint8Array | undefined => {
+    const body = bytes(name);
+    if (body !== undefined) checked.add(name);
+    return body;
   };
 
   const lines = linesOf(file("receipt.jws"));
@@ -304,7 +331,8 @@ export const verifyEvidencePackProofs = async (
   for (const name of names) {
     const id = CONFIRMATION.exec(name)?.[1];
     if (id === undefined) continue;
-    const own = linesOf(file(name));
+    const read = linesOf(file(name));
+    const own = confirmations.length + read.length > MAX_ROWS ? [null] : read;
     const checks: PackConfirmationCheck[] = [];
     for (const [line, jws] of (own.length === 0 ? [null] : own).entries())
       checks.push(await confirmationOf(id, line, jws, jwks, expected, contents));
@@ -323,15 +351,23 @@ export const verifyEvidencePackProofs = async (
   for (const name of names) {
     const period = ANCHORS.exec(name)?.[1];
     if (period === undefined) continue;
-    const root = file(`anchors/${period}.root`);
-    const entries = arrayOf(file(name) ?? new Uint8Array());
-    if (entries === null || entries.length > MAX_FILE_ENTRIES) {
-      const result = entries === null ? "malformed" : "too_many";
-      anchors.push({ period, index: 0, result, signature_index: null, confirmation_id: null });
+    const read =
+      anchors.length < MAX_ROWS ? entriesOf(bytes(name) ?? new Uint8Array()) : "too_many";
+    const entries =
+      typeof read !== "string" && anchors.length + read.length > MAX_ROWS ? "too_many" : read;
+    if (entries !== "too_many") checked.add(name);
+    if (typeof entries === "string") {
+      const none = { signature_index: null, confirmation_id: null };
+      anchors.push({ period, index: 0, result: entries, ...none });
       continue;
     }
-    for (const [index, entry] of entries.entries())
-      anchors.push({ period, index, ...(await anchorOf(entry, period, all, root, tries)) });
+    const rootName = `anchors/${period}.root`;
+    const root = bytes(rootName);
+    for (const [index, entry] of entries.entries()) {
+      const check = await anchorOf(entry, period, all, root, tries);
+      if (USES_ROOT.includes(check.result)) checked.add(rootName);
+      anchors.push({ period, index, ...check });
+    }
   }
   const not_checked = (verdict.files ?? []).filter((path) => !checked.has(path));
   return { pack: verdict, signatures, anchors, confirmations, not_checked };

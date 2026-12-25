@@ -40,7 +40,7 @@ export interface EvidencePackVerdict {
    * a list that nobody signed.
    */
   readonly result: EvidencePackResult;
-  /** Whose list was checked; `null` when the pack failed before its list was read. */
+  /** Whose list was checked; `null` when the ZIP, its list or an entry's data failed. */
   readonly audience: EvidencePackAudience | null;
   /** What `manifest.jws` gave; `null` when there is none, or the pack failed before it. */
   readonly signature: KindVerdict<EvidencePackPayload> | null;
@@ -96,7 +96,8 @@ export const checkPack = async (
   const malformed = (problem: string): CheckedPack => ({
     verdict: { result: "malformed", audience: null, signature: null, problem },
   });
-  if (!(pack instanceof Uint8Array)) return malformed("the pack is not bytes");
+  // a detached buffer has no bytes, and its copy below would throw
+  if (!(pack instanceof Uint8Array) || pack.length === 0) return malformed("the pack is not bytes");
   if (pack.length > MAX_PACK_BYTES) return malformed("the pack is over 25 MiB");
   // A private copy: the caller's bytes changing while this awaits cannot reach the verdict.
   const zip = openPack(new Uint8Array(pack));

@@ -11,11 +11,18 @@ export type Inflated = { readonly bytes: Uint8Array; readonly consumed: number }
 class Broken extends Error {}
 class Long extends Error {}
 
-/** A canonical Huffman code: how many codes have each length, and the symbols in code order. */
+/** A canonical Huffman code: how many codes have each length, and the symbols in code order. The
+ * arrays are used again for each block: a small stream can have millions of blocks. */
 interface Code {
   readonly count: Uint16Array;
+  readonly next: Uint16Array;
   readonly symbol: Uint16Array;
 }
+const emptyCode = (): Code => ({
+  count: new Uint16Array(MAX_BITS + 1),
+  next: new Uint16Array(MAX_BITS + 2),
+  symbol: new Uint16Array(288),
+});
 
 const MAX_BITS = 15;
 const LENGTH_BASE = [
@@ -35,10 +42,11 @@ const DIST_EXTRA = [
 /** The order in which a dynamic block gives the lengths of its code-length code (§3.2.7). */
 const ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 
-/** The code of these lengths. One with too many codes is refused, and so is one with too few,
+/** Makes `code` the code of these lengths. One with too many codes is refused, and so is one with too few,
  * except, as in zlib, a literal or distance code of a single one-bit code (`lone`). */
-const codeOf = (lengths: Uint8Array, lone: boolean): Code => {
-  const count = new Uint16Array(MAX_BITS + 1);
+const codeOf = (lengths: Uint8Array, lone: boolean, code: Code): Code => {
+  const { count, next, symbol } = code;
+  count.fill(0);
   for (const n of lengths) count[n] = (count[n] as number) + 1;
   const used = lengths.length - (count[0] as number);
   let left = 1;
@@ -47,24 +55,24 @@ const codeOf = (lengths: Uint8Array, lone: boolean): Code => {
     if (left < 0) throw new Broken();
   }
   if (left > 0 && used > 0 && !(lone && used === count[1])) throw new Broken();
-  const next = new Uint16Array(MAX_BITS + 2);
+  next[1] = 0;
   for (let n = 1; n <= MAX_BITS; n++) next[n + 1] = (next[n] as number) + (count[n] as number);
-  const symbol = new Uint16Array(used);
   for (let s = 0; s < lengths.length; s++) {
     const n = lengths[s] as number;
     if (n === 0) continue;
     symbol[next[n] as number] = s;
     next[n] = (next[n] as number) + 1;
   }
-  return { count, symbol };
+  return code;
 };
 
 /** The fixed codes (§3.2.6). */
 const FIXED_LITERAL = codeOf(
   Uint8Array.from({ length: 288 }, (_, s) => (s < 144 ? 8 : s < 256 ? 9 : s < 280 ? 7 : 8)),
   false,
+  emptyCode(),
 );
-const FIXED_DIST = codeOf(new Uint8Array(32).fill(5), false);
+const FIXED_DIST = codeOf(new Uint8Array(32).fill(5), false, emptyCode());
 
 /** Inflates the raw deflate stream at the start of `src`, to at most `limit` bytes. */
 export const inflate = (src: Uint8Array, limit: number): Inflated => {
@@ -75,6 +83,7 @@ export const inflate = (src: Uint8Array, limit: number): Inflated => {
   let size = 0;
   const own = new Uint8Array(19); // a dynamic block's code lengths, first its own code's
   const all = new Uint8Array(286 + 30);
+  const [ownCode, literalCode, distCode] = [emptyCode(), emptyCode(), emptyCode()];
 
   const bits = (n: number): number => {
     while (held < n) {
@@ -146,7 +155,7 @@ export const inflate = (src: Uint8Array, limit: number): Inflated => {
     if (literals > 286 || dists > 30) throw new Broken();
     own.fill(0);
     for (let i = 0; i < given; i++) own[ORDER[i] as number] = bits(3);
-    const code = codeOf(own, false);
+    const code = codeOf(own, false, ownCode);
     const lengths = all.subarray(0, literals + dists);
     for (let i = 0; i < lengths.length;) {
       const s = symbolOf(code);
@@ -162,7 +171,10 @@ export const inflate = (src: Uint8Array, limit: number): Inflated => {
       i += times;
     }
     if (lengths[256] === 0) throw new Broken(); // no end of block
-    coded(codeOf(lengths.subarray(0, literals), true), codeOf(lengths.subarray(literals), true));
+    coded(
+      codeOf(lengths.subarray(0, literals), true, literalCode),
+      codeOf(lengths.subarray(literals), true, distCode),
+    );
   };
 
   try {

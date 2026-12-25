@@ -110,9 +110,13 @@ const countOf = (b: Uint8Array, byte: number): number => b.reduce((n, x) => n + 
 
 /** The list in these bytes, when they are exactly the RFC 8785 form of one; otherwise why not. */
 export const readManifest = (raw: Uint8Array): EvidencePackManifest | string => {
-  // A list has one array, and one object per entry besides its own: more is refused before a
-  // parser builds millions of them.
-  if (countOf(raw, 0x5b) !== 1 || countOf(raw, 0x7b) > MAX_ENTRIES + 1)
+  // A list has one array, one object per entry besides its own, and at most four members in each:
+  // more is refused before a parser builds millions of values. No value of a list holds a comma.
+  if (
+    countOf(raw, 0x5b) !== 1 ||
+    countOf(raw, 0x7b) > MAX_ENTRIES + 1 ||
+    countOf(raw, 0x2c) > 4 * (MAX_ENTRIES + 1)
+  )
     return "not a list of files";
   if (raw.some((b) => b > 0x7f)) return "not ASCII";
   let value: unknown;
