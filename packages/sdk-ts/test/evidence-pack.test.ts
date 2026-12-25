@@ -120,11 +120,11 @@ describe("hostile bytes and arguments", () => {
 
   it("reads the keys and the options once: a change while it awaits changes nothing", async () => {
     const keys = structuredClone(jwks) as { issuer: string; keys: unknown[] };
-    const given: { expectedKind: "action"; expectedReceiptId: string } = { ...options };
+    const given = { ...options, expectedIssuer: "https://api.levyrail.com" };
     const pending = verifyEvidencePack(good, keys, given);
     keys.keys.length = 0;
     keys.issuer = "https://other.example";
-    given.expectedReceiptId = "other";
+    given.expectedIssuer = "https://other.example";
     expect((await pending).result).toBe("valid");
     const late = structuredClone(jwks) as { keys: unknown[] };
     const all = late.keys.splice(0);
@@ -139,6 +139,14 @@ describe("hostile bytes and arguments", () => {
     expect(foreign instanceof Uint8Array).toBe(false);
     expect(await resultOf(foreign)).toBe("valid");
     expect(await resultOf(Buffer.from(good))).toBe("valid");
+    const keys: unknown = runInNewContext(`JSON.parse(${JSON.stringify(JSON.stringify(jwks))})`);
+    expect((await verifyEvidencePack(foreign, keys, options)).result).toBe("valid");
+    const held = Object.assign(new (class Keys {})(), jwks);
+    expect((await verifyEvidencePack(good, held, options)).result).toBe("valid");
+    const clamped = new Uint8ClampedArray(good) as unknown as Uint8Array;
+    expect((await verifyEvidencePack(clamped, jwks, options)).problem).toBe(
+      "the pack is not bytes",
+    );
     class Throwing extends Uint8Array {
       override get byteLength(): number {
         throw new Error("no length");
@@ -161,7 +169,9 @@ describe("hostile bytes and arguments", () => {
     structuredClone(gone, { transfer: [gone.buffer] });
     for (const x of [null, undefined, "PK", {}, [1], new ArrayBuffer(8), gone])
       expect(await resultOf(x as Uint8Array)).toBe("malformed");
-    for (const keys of [null, undefined, {}, { keys: "x" }])
+    const cycle: Record<string, unknown> = { ...(jwks as object) };
+    cycle["self"] = cycle;
+    for (const keys of [null, undefined, {}, { keys: "x" }, "{}", 1n, cycle])
       expect((await verifyEvidencePack(good, keys, options)).result).toBe("unknown_kid");
   });
 
