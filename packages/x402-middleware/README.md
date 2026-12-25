@@ -65,7 +65,7 @@ setup, call `attachLevyrail(server, options)` on your `x402ResourceServer`.
 ## Tax quotes before payment (`levyrailTax`)
 
 **No Levyrail service answers these quotes today:** the API no longer serves `/v1/quotes` or the JWKS
-path, and both answer `404`. So, through these wrappers, a request to a `tax.route` gets a 503 unless a
+path, and both answer `404`. So, through the Express, Hono and Next.js wrappers, a request to a `tax.route` gets a 503 unless a
 rule of a `fallbackPolicy` applies. The sample below is a record.
 
 With `levyrailTax`, every 402 carries a signed Levyrail tax quote (x402 extension
