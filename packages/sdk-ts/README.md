@@ -100,6 +100,41 @@ has the link. It takes **no key and no client**, and the request carries no cred
 before a request is made. It is retried as every read is; a `404` (`not_found`) is the same for an
 id that was never public, was withdrawn or is no longer eligible, and is not retried.
 
+## Confirmations
+
+_Planned: these answer `404` until the API serves the routes (spec §6.6j)._
+
+`client.actions.confirmations(actionId)` and `client.getVerificationConfirmations(verificationId)` list
+which side (`agency` or `client`) confirmed a receipt. `data` has every confirmation and withdrawal,
+oldest first, with its signatures once signed. `state` says for each confirmation whether it is `active`
+or `withdrawn`. No person and no address is in the answer.
+
+- **A confirmation is a person's statement that they have seen the receipt.** It is not that person's
+  signature, and it verifies nothing: the receipt's own verdict does.
+- **Read `state`, not the signature.** A withdrawn confirmation still has a valid signature.
+- **`active` means not withdrawn, not current.** A confirmation is of the `receipt_version` on its row.
+  Show an action's receipt as confirmed only when that equals the receipt's
+  `signatures[0].receipt_version` and the receipt's `unsigned_reason` is `null`: with any other reason,
+  or neither field, the content shown is not the signed version. A verification has one version, `1`.
+- **`as: "client"` means** "Confirmed through a link sent to the address the agency registered for the
+  client", and no more. When a withdrawal has `address_changed_since_confirmation: true`, the
+  address was changed after the confirmation: show that too.
+- **No API key can confirm.** The agency confirms in the dashboard, and the client through the link.
+
+## The evidence pack
+
+_Planned: these answer `404` until the API serves the routes (spec §6.6i)._
+
+`client.actions.evidencePack(actionId)`, `client.getVerificationEvidencePack(verificationId)` and, for
+a published receipt and with no key, `getPublicEvidencePack(publicId, options)` give the pack's ZIP as
+a `Uint8Array`, byte for byte as the API sent it. Keep those bytes: a pack that is unzipped and zipped
+again is another file. **Nothing in the pack is checked by the download.** A pack over 25 MiB is not
+built (`413 pack_too_large`). An answer that is not an `application/zip` file is an `invalid_response`
+error, and one that is cut off is a `LevyrailNetworkError`: never bytes. One case is not seen: an answer with
+neither a length nor chunks that the connection cuts short, because `fetch` reports it as complete. A pack
+cut there fails its check. `timeoutMs` (30 seconds by default) covers the
+whole download, and a retry starts again from the first byte: raise it for large packs or a slow line.
+
 ## Checking a receipt signature (off-line)
 
 `await verifyReceipt(jws, jwks, { expectedIssuer })` checks one entry of a receipt's `signatures[]`

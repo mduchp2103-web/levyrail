@@ -14,8 +14,8 @@ import {
  * - `ReceiptSignRefused`: LRR01 already signed, LRR02 org erased, LRR03 content changed, LRR04 key
  *   unusable; nothing stored.
  * - `ReceiptSignerDbError` with a `code`: the database answered; nothing stored. 55P03: the claim is gone.
- * - `ReceiptSignerDbError` without a `code`: no answer; the outcome is unknown. Reconcile by a read, never
- *   by a resend (rule 5).
+ * - `ReceiptSignerDbError` without a `code`: no answer from the database, whatever was thrown; the outcome
+ *   counts as unknown. Reconcile by a read, never by a resend (rule 5).
  */
 const REFUSALS: Readonly<Record<string, ReceiptSignRefusal>> = {
   LRR01: "receipt_already_signed",

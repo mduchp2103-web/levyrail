@@ -599,8 +599,16 @@ class Run:
 
 
 def new_run_id(framework_id: object = None) -> str:
-    """The framework's own run or thread id where it has one, else a random UUID."""
-    return text.call_id_for(framework_id) if framework_id is not None else str(uuid.uuid4())
+    """The framework's own run or thread id where it is 1 to 255 printable ASCII (a space
+    included), else a random UUID. It is only hashed into the idempotency key and never sent, so
+    the contract's narrower ``AsciiId`` (no space, finding T11) does not bound it."""
+    if (
+        isinstance(framework_id, str)
+        and 1 <= len(framework_id) <= 255
+        and all(0x20 <= ord(c) <= 0x7E for c in framework_id)
+    ):
+        return framework_id
+    return str(uuid.uuid4())
 
 
 def wall_clock_ms() -> float:

@@ -3,7 +3,8 @@
 A Model Context Protocol server, over stdio or HTTP, that gives an MCP client seven tools of the
 public v1 API, through [`@levyrail/sdk`](../sdk-ts/README.md): `propose_action`, `check_budget`,
 `get_receipt`, `get_action`, `list_actions`, `report_result` and `undo_action`, plus `verify` and
-`get_verification` where the API serves verifications (`LEVYRAIL_MCP_VERIFY` below). The contract is [`docs/integrations/mcp-server.md`](../../docs/integrations/mcp-server.md);
+`get_verification` where the API serves verifications (`LEVYRAIL_MCP_VERIFY` below), and
+`get_confirmations` where it serves confirmations (no version of the API does yet). The contract is [`docs/integrations/mcp-server.md`](../../docs/integrations/mcp-server.md);
 the API's is [`docs/api-spec-v1.md`](../../docs/api-spec-v1.md). Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to npm as
 `@levyrail/mcp-server` (command `levyrail-mcp`) once the first release is approved; until
 then use it from this repository. Tested with the MCP TypeScript SDK's own client over stdio; other MCP clients are
@@ -22,8 +23,9 @@ it takes the caller's `Authorization: Bearer` key; see docs/integrations/mcp-ser
   only when the API's usage answer says it serves them; `on` offers them without asking; `off`
   never does. Any other value stops the start. See docs/integrations/mcp-server.md.
 
-One tool call takes at most 35 s (two attempts of 15 s, one wait of at most 5 s), under the 60 s an
-MCP client waits by default, so an unknown outcome always reaches the agent with its key. These
+One call of the API takes at most 35 s (two attempts of 15 s, one wait of at most 5 s). `report_result`
+makes two, and starts the second only within 20 s: 55 s at most. Both are under the 60 s an MCP client
+waits by default, so an unknown outcome always reaches the agent with its key. These
 limits are fixed. A missing or invalid value stops the process at start with exit code 2 and a message on stderr that
 never contains the key.
 
@@ -54,7 +56,7 @@ still decide; `DENY`: do not do it). A failure is an `isError` result whose JSON
 `status`, `retryable`, `outcome_unknown`, `attempts`, `idempotency_key` and, when the API sent them,
 `retry_after_seconds`, `errors`, `scope` (of a `kill_switch_active`), and `limit` and `held` (of a
 `wallet_limit_exceeded`; `held` only for `per_day` or `per_month`, a decimal string of atomic
-units). When the outcome of a proposal is unknown, repeat the same call with the reported
+units), and `reason` (of a `not_undoable`). When the outcome of a proposal is unknown, repeat the same call with the reported
 `idempotency_key`: the API answers with the stored action.
 
 ## What it does not do
@@ -68,7 +70,8 @@ what the agent did with its own tools. The HTTP entry (`src/http-main.ts`) is de
 
 ```sh
 pnpm install
-pnpm exec tsx tests/contract/mock/cli.ts   # prints the URL and an agent key
+pnpm exec tsx tests/contract/mock/cli.ts   # prints the URL and an agent key; it keeps running
+# in a second terminal:
 LEVYRAIL_API_URL=<url> LEVYRAIL_API_KEY=<agent key> \
   pnpm --dir packages/mcp-server exec tsx src/main.ts
 ```
