@@ -88,6 +88,14 @@ export function ConfirmPage({
   const inSlot = (part: "keep" | "opener") =>
     slot.current?.querySelector<HTMLButtonElement>(`[data-part="${part}"]`);
   const backToOpener = useRef(false);
+  // False once the page has gone: a press's answer that lands later sets nothing.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const closeAsk = () => {
     // Never while the withdrawal is out (C7 S1, rule 5): closing would bring back the opener, and
     // with it a second POST while the first one's outcome is unknown.
@@ -129,6 +137,8 @@ export function ConfirmPage({
     if (token === null || act.kind === "busy") return;
     setAct({ kind: "busy" });
     void api.confirm(token).then((o) => {
+      // The page may have gone while the answer was on its way: then it sets nothing.
+      if (!mounted.current) return;
       setAct(o.kind === "ok" ? { kind: "done", done: o.value } : o);
     });
   }, [api, token, act.kind]);
