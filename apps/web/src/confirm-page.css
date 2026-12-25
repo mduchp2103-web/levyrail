@@ -26,9 +26,24 @@
 .confirm-card dd {
   margin: 0;
 }
+/* A real table as wide as the card: the global `table` rule makes every table a fit-content block,
+   so the row lines stopped short of the card's edge (C12 N1). No frame, like the list above. */
 .confirm-checks {
+  display: table;
+  border: 0;
+  background: transparent;
+  margin: 0;
   border-collapse: collapse;
   inline-size: 100%;
+}
+.confirm-checks caption {
+  text-align: start;
+  font-weight: var(--lr-weight-semibold);
+  padding-block-end: var(--lr-space-2);
+}
+/* A check name stays whole: `code` breaks anywhere, which split "rest_readback" at 390 px. */
+.confirm-checks td:first-child code {
+  overflow-wrap: normal;
 }
 .confirm-checks th,
 .confirm-checks td {
