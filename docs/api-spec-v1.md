@@ -872,13 +872,13 @@ it. It authenticates nothing by itself and selects no tenant.
 Agent key of the action's own agent, scope `actions:write`, `Idempotency-Key` required. **Never
 closed by a kill switch**, so the ledger stays right.
 
-| Request field        | Type   | Notes                                                                                                                 |
-| -------------------- | ------ | --------------------------------------------------------------------------------------------------------------------- |
-| `execution_token`    | string | The token of §4.2. Any string parses: a wrong, foreign, malformed or oversized one is the generic `404`, not a `400`. |
-| `outcome`            | enum   | `succeeded`, `failed` (states it was **not** applied) or `unknown`                                                    |
-| `external_action_id` | string | Optional, 1–255 printable ASCII characters, no space. Information only, never proof.                                  |
-| `cost`               | object | `{ "state": "unknown" }` (hold stays pending, never 0) or `{ "state": "reported", "items": [...] }`                   |
-| `x402`               | object | Optional; of an `x402.payment` action only (§4.14): what the agent paid. Another type with the block is `400`.        |
+| Request field        | Type   | Notes                                                                                                                                          |
+| -------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `execution_token`    | string | The token of §4.2. Any string parses: a wrong, foreign, malformed or oversized one is the generic `404`, not a `400`.                          |
+| `outcome`            | enum   | `succeeded`, `failed` (states it was **not** applied) or `unknown`                                                                             |
+| `external_action_id` | string | Optional, 1–255 printable ASCII characters, no space. Information only, never proof.                                                           |
+| `cost`               | object | `{ "state": "unknown" }` (hold stays pending, never 0) or `{ "state": "reported", "items": [...] }`                                            |
+| `x402`               | object | Of an `x402.payment` action only (§4.14): what the agent paid. Required when `succeeded`, else optional. Another type with the block is `400`. |
 
 A cost item (≤ 50): `provider_id` (`^[a-z0-9][a-z0-9._-]{0,62}$`), `provider_request_id` (1–255
 printable ASCII characters, no space, so it never needs normalising), `amount_micros` (canonical
@@ -1566,8 +1566,8 @@ caller gets:
 - _On the receipt:_ the last authorization event is `AUTHORIZED → INVALIDATED`, actor `system`,
   source `wallet_recheck`, reason `wallet_limit_changed`, and `x402.state` is `released`.
 
-**The report** (`POST /v1/actions/{id}/result`, §4.3) of an `x402.payment` action may carry
-`x402`: `{ "network", "asset", "payer", "pay_to", "amount", "transaction" }`. It is checked for
+**The report** (`POST /v1/actions/{id}/result`, §4.3) of an `x402.payment` action carries
+`x402`, always when it is `succeeded` (else `400 validation_failed`), optionally otherwise: `{ "network", "asset", "payer", "pay_to", "amount", "transaction" }`. It is checked for
 form only (CAIP-2 id, addresses, atomic string, `transaction` 1–255 printable ASCII characters)
 and stored as reported, even when it names an asset or a network Levyrail does not list;
 `transaction` is also the `external_action_id` (a report that also sends `external_action_id` sends
@@ -1697,7 +1697,8 @@ action's nonce, never with the report. Only a read can set the result: a report 
 
 The reasons are an open set for a client (§1.9): one it does not know reads as "not confirmed".
 When several apply, the order of ADR-019a §3a.5 decides. When a check is planned and the
-`succeeded` report names no transaction (no `x402` block), the check ends at once as `unknown`
+`succeeded` report names no transaction (no `x402` block, which only a report stored before migration
+0071 can lack: since then such a report is refused, §4.14 "The report"), the check ends at once as `unknown`
 `not_found` (terminal) with nothing read: `transaction`, every read field and `sources` empty or
 `null` (ADR-019a §3a.9).
 

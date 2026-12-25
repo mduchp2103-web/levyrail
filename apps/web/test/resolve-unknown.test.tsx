@@ -72,7 +72,7 @@ describe("the settle form", () => {
     await screen.findByRole("heading", { name: "Settle the unknown outcome" });
     cleanup();
     open(api, MANAGED_A); // managed: the form is not offered here
-    await screen.findByText("UNKNOWN");
+    await screen.findByText("Unknown");
     expect(screen.queryByRole("form", { name: "Settle the unknown outcome" })).toBeNull();
     cleanup();
     const without = {
@@ -82,7 +82,7 @@ describe("the settle form", () => {
         api.decideApproval(id, body),
     };
     open(without); // a caller that cannot settle does not get the form
-    await screen.findByText("UNKNOWN");
+    await screen.findByText("Unknown");
     expect(screen.queryByRole("form", { name: "Settle the unknown outcome" })).toBeNull();
   });
 
@@ -114,7 +114,7 @@ describe("the settle form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm: record it" }));
     await screen.findByText(/Recorded: FAILED, self-reported/);
     expect(sent).toEqual([{ id: ACTION_A1, resolution: "confirmed_not_written", note: NOTE }]);
-    expect(screen.getByText("FAILED")).toBeTruthy(); // execution axis, from a fresh read
+    expect(screen.getByText("Failed")).toBeTruthy(); // execution axis, from a fresh read
     expect(document.body.textContent).toMatch(/Evidence level.*self-reported/i);
     expect(document.body.textContent).not.toMatch(/\bverified\b/i);
     expect(screen.getByRole("status").textContent).toContain("cost stays pending");
@@ -188,7 +188,7 @@ describe("the settle form", () => {
     await screen.findByText(/could not be confirmed/);
     // The server already settled it, so the fresh read no longer offers the form.
     expect(screen.queryByRole("form", { name: "Settle the unknown outcome" })).toBeNull();
-    expect(screen.getByText("FAILED")).toBeTruthy();
+    expect(screen.getByText("Failed")).toBeTruthy();
   });
 
   it("settled the other way meanwhile: says so and shows the current state", async () => {
@@ -205,7 +205,7 @@ describe("the settle form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Review" }));
     fireEvent.click(await screen.findByRole("button", { name: "Confirm: record it" }));
     await screen.findByText(/settled the other way/);
-    expect(screen.getByText("SUCCEEDED")).toBeTruthy();
+    expect(screen.getByText("Succeeded")).toBeTruthy();
   });
 
   it("two tenants: B cannot see or settle A's action, and A's answer does not touch B's", async () => {
