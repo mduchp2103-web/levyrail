@@ -71,8 +71,9 @@ with **Get Verification**. A sandbox key cannot verify: the API answers `422 san
 **Get Confirmations** (_planned: the API answers `404` until it serves the routes, spec §6.6j_) lists
 which side, the agency or the client, confirmed a receipt; pick **Receipt Of** an action or a
 verification. A confirmation is a person's statement that they have seen the receipt. It verifies
-nothing: branch on the receipt's own verdict. `state` says for each confirmation whether it is
-`active` (not withdrawn) or `withdrawn`, and `receipt_version` which version of the receipt it is of.
+nothing: branch on the receipt's own verdict. Each entry of `state` has the `confirmation_id` of a
+row in `data` and a `status`: `active` (not withdrawn) or `withdrawn`. The row's `receipt_version`
+says which version of the receipt was confirmed.
 No operation confirms or withdraws.
 
 It does not approve, deny or touch the kill switch. **The approval step is a person's**: they
