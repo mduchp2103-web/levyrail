@@ -17,6 +17,16 @@ export interface ProblemExtra {
   required_role?: "viewer" | "approver" | "admin" | "owner";
 }
 
+/**
+ * The path a problem names as its `instance`, or `undefined`. A public receipt's id is a bearer
+ * link (ADR-005 §2.11): under `/public/receipts/` no problem names the path, whatever built it
+ * (the time budget, the closed gate, a rate limit), and such an answer is never stored.
+ */
+function instanceOf(c: Context): string | undefined {
+  const path = new URL(c.req.url).pathname;
+  return path.startsWith("/public/receipts/") ? undefined : path;
+}
+
 /** RFC 9457 response. Never carries a stack trace or an internal message. */
 export function problemResponse(
   c: Context,
@@ -24,7 +34,11 @@ export function problemResponse(
   extra: ProblemExtra = {},
   headers: Record<string, string> = {},
 ): Response {
-  return sendProblem(problem(code, { ...extra, instance: new URL(c.req.url).pathname }), headers);
+  const instance = instanceOf(c);
+  return sendProblem(
+    problem(code, { ...extra, ...(instance === undefined ? {} : { instance }) }),
+    instance === undefined ? { "Cache-Control": "no-store", ...headers } : headers,
+  );
 }
 
 export function sendProblem(p: Problem, headers: Record<string, string> = {}): Response {
@@ -40,6 +54,7 @@ export function problemAnswer(
   code: ProblemCode,
   extra: ProblemExtra = {},
 ): { status: number; body: Problem } {
-  const p = problem(code, { ...extra, instance: new URL(c.req.url).pathname });
+  const instance = instanceOf(c);
+  const p = problem(code, { ...extra, ...(instance === undefined ? {} : { instance }) });
   return { status: p.status, body: p };
 }
