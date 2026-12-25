@@ -170,8 +170,8 @@ export async function latestEvidencePack(
 /** The signed parts of a pack: exactly the ones the writer asks a list of this audience to name. */
 export interface EvidencePackSignatures {
   /**
-   * The public view of this receipt may hold no signature, since it names the owner's host (ADR-037 §4):
-   * the lists below are then empty.
+   * The public view of this receipt may hold no signature, since it names the owner's host (ADR-037 §4) or
+   * is a verification's: the lists below are then empty.
    */
   readonly withheld: boolean;
   /** The receipt's compact JWS: newest version first, then oldest signature first (ADR-018 §2). */
@@ -199,7 +199,10 @@ export async function evidencePackSignatures(
   const fn = "evidence_pack_signatures_read";
   const id = sql`${q.receiptId}::uuid`;
   const none = { receipt: [], confirmations: [], kids: [], newest: null };
-  if (q.audience === "public" && q.kind === "action") {
+  if (q.audience === "public") {
+    // Only an action's receipt has a rule for what its public view shows: a verification's is withheld, as
+    // the writer's own answer for one is not "yes" (0178), until its publication has a rule here.
+    if (q.kind !== "action") return { withheld: true, ...none };
     const shown = await signFlag(
       tx,
       "receipt_signatures_public",
