@@ -6,6 +6,9 @@
 - Amends: ADR-005 §2.1, §2.2, §2.3 (who may execute the sign-in functions), ADR-005 §2.13 (one new
   environment variable), ADR-003 "Checks before the first customer" check 1, LEV-005 spec §1.3
   and §1.4 (one more role, one more variable)
+- Amended by: **ADR-005b** (25/12/2026, Accepted): one more sign-in function for the auth role,
+  `verify_sign_in_code`, executed like the link's function of §2 (ADR-005b §4); the list of §2 is
+  otherwise unchanged.
 - Owner of the code that follows: the database part is C1's (migration 0027 and the later slices
   of issue #191); the second connection pool, the start-up check and the deploy roles are C2's
 

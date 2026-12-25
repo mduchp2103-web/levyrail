@@ -13,6 +13,9 @@
 - Amended by: **ADR-005a** (the sign-in functions run as the database role `levyrail_auth`, on
   their own pool) and by **§7** below (30/11/2026: what the first implementation slices fixed).
   Where §2 and §7 differ, §7 is right.
+- Amended by **ADR-005b** (25/12/2026, Accepted): §2.1 (the e-mail also carries a six-digit code and a
+  second route verifies it) and §2.5 (one more limit, for that route). The text of those sections is
+  unchanged: read ADR-005b §2.1 to §2.3 with them.
 - Public shapes (paths, fields, problem codes) are proposals for C3 (LEV-014,
   `docs/api-spec-v1.md`); C3 may rename before the 7–8 Dec freeze, the rules below may not
   change without amending this ADR.
