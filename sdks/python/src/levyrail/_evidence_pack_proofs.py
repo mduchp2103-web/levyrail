@@ -109,9 +109,8 @@ class PackConfirmationCheck:
 class EvidencePackProofs:
     """`pack` is the list's verdict. `signatures` has one result per line of `receipt.jws`,
     `anchors` one per entry and `confirmations` one per line of each `confirmations/<uuid>.jws`, by
-    path; all
-    three are None when the pack's list did not hold, and `anchors` is None for a verification
-    pack."""
+    path; all three are None when the pack's list did not hold, and `anchors` is None for a
+    verification pack."""
 
     pack: EvidencePackVerdict
     signatures: list[SignatureVerdict] | None = None
@@ -151,13 +150,6 @@ def _signature(
     if said is not None and said.get("action_id") != receipt_id:
         return SignatureVerdict("malformed", v.kid)
     return v
-
-
-def _ascii(raw: bytes) -> str | None:
-    try:
-        return raw.decode("ascii")
-    except UnicodeDecodeError:
-        return None
 
 
 def _receipt_facts(signatures: list[SignatureVerdict]) -> set[tuple[int, str]]:
@@ -204,13 +196,17 @@ def _confirmations(
     receipt_id: str,
     issuer: str | None,
     facts: set[tuple[int, str]],
+    room: int,
 ) -> list[PackConfirmationCheck]:
     """One check per line of the file, as `receipt.jws` has one result per line; a file that is
-    empty, too long or not plain ASCII text is one `malformed` check."""
+    empty, too long or not plain ASCII text is one `malformed` check, and so is one whose lines
+    would take the pack past its `room` of confirmation results (`_MAX_ROWS` in all)."""
     if raw is not None and len(raw) > _MAX_CONFIRMATION_FILE:
         lines: list[str | None] = [None]
     else:
         lines = _lines(raw) or [None]
+        if len(lines) > room:
+            lines = [None]
     return [
         _confirmation(cid, i, line, jwks, kind, receipt_id, issuer, facts)
         for i, line in enumerate(lines)
@@ -370,11 +366,11 @@ def _read_proofs(
         for line in lines
     ]
     facts = _receipt_facts(signatures)
-    confirmations = [
-        check
-        for name in sorted(opened.names)
-        if (m := _CONFIRMATION.fullmatch(name)) is not None
-        for check in _confirmations(
+    confirmations: list[PackConfirmationCheck] = []
+    for name in sorted(opened.names):
+        if (m := _CONFIRMATION.fullmatch(name)) is None:
+            continue
+        confirmations += _confirmations(
             m.group(1),
             opened.get(name, _MAX_CONFIRMATION_FILE),
             jwks,
@@ -382,8 +378,8 @@ def _read_proofs(
             expected_receipt_id,
             expected_issuer,
             facts,
+            _MAX_ROWS - len(confirmations),
         )
-    ]
     if expected_kind != "action":
         return EvidencePackProofs(verdict, signatures, None, confirmations)
     anchors: list[PackAnchorCheck] = []

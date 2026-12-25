@@ -134,6 +134,32 @@ def test_the_longest_jws_is_22036_characters() -> None:
     assert check("a" * 22037).result == "malformed"
 
 
+def _padded(target: int) -> str:
+    """A compact JWS of exactly `target` characters with the confirmation's `typ` and the key's
+    `kid` (its signature is wrong, so only the length decides whether it is read at all)."""
+    import base64
+    import json
+
+    def b64(x: dict[str, Any]) -> str:
+        raw = json.dumps(x, separators=(",", ":"), sort_keys=True).encode()
+        return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+    header = b64({"alg": "EdDSA", "kid": KID, "typ": "levyrail-confirmation+jws"})
+    for n in range(target):
+        body = b64({"pad": "x" * n})
+        if len(header) + len(body) + 2 + 86 == target:
+            return f"{header}.{body}.{'A' * 86}"
+        if len(header) + len(body) + 2 + 86 > target:
+            break
+    raise AssertionError("no such length")  # pragma: no cover
+
+
+def test_the_longest_jws_is_read_and_one_character_more_is_not() -> None:
+    # at the bound the JWS is read (its signature is wrong); one over, it is refused at once
+    assert check(_padded(22036)).result == "invalid_signature"
+    assert check(_padded(22037)).result == "malformed"
+
+
 def test_the_expected_id_is_the_callers_and_must_be_a_string() -> None:
     for bad in (None, 5, b"x", ["x"]):
         with pytest.raises(TypeError):

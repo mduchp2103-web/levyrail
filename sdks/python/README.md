@@ -219,7 +219,9 @@ canonicalizer and the payload check need no crypto library; checking the signatu
   `PackConfirmationCheck` with a `line` number and a `verify_confirmation` result for the id in the
   file's name and the receipt the pack is for (a confirmation of another receipt is `malformed`),
   with `status_not_checked` true and `receipt_match`: whether it names the version and payload hash of a
-  signature of `receipt.jws` that verifies (`None` when it cannot be said). A withdrawal is read from
+  signature of `receipt.jws` that verifies (`None` when it cannot be said). A file whose lines would take
+  the pack past 4096 confirmation results in all is one `malformed` check (a bound of this library's).
+  A withdrawal is read from
   `payload["withdraws"]` across the pack's confirmations, which this check does not do for you.
 
 - `levyrail.verify_receipt_signatures(receipt, jwks, expected_issuer=...)` gives the verdict of a

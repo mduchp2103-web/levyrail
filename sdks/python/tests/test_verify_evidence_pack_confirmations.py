@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from levyrail import LEVYRAIL_ISSUER, canonical_bytes, verify_evidence_pack_proofs
-from test_verify_evidence_pack import KID, SIGNER, key_pair, sign
+from test_verify_evidence_pack import KID, SIGNER, jwks, key_pair, sign
 from test_verify_evidence_pack_proofs import (
     ACTION_ID,
     GOOD,
@@ -291,7 +291,7 @@ def test_the_match_is_unknown_when_nothing_proves_it() -> None:
     bad = with_confirmations(
         {name: jws(key=key_pair(99), receipt_version=version, receipt_payload_sha256=sha)}
     )
-    assert results(bad) == [(CID, "invalid_signature")] or results(bad)[0][1] != "valid"
+    assert results(bad) == [(CID, "invalid_signature")]
     assert _match(bad) == [None]
     # a pack whose receipt signature does not verify holds no payload to compare with
     data = make(
@@ -348,3 +348,65 @@ def test_a_verification_pack_matches_a_confirmation_at_version_1_by_the_payload_
 
     assert match(receipt_payload_sha256=sha) is True
     assert match(receipt_payload_sha256="00" * 32) is False
+
+
+def test_the_confirmation_results_of_a_whole_pack_are_bounded() -> None:
+    # thousands of files of 64 lines each must not become hundreds of thousands of results: a
+    # file that would take the pack past the bound is one `malformed` check (at most one result
+    # per file beyond it)
+    many = "".join("a" * 40 + "\n" for _ in range(64))
+    files: dict[str, str | bytes] = {
+        f"confirmations/00000000-0000-4000-8000-{i:012d}.jws": many for i in range(200)
+    }
+    got = results(with_confirmations(files))
+    assert len(files) <= len(got) <= 4096 + len(files)
+    assert {r for _, r in got} == {"malformed"}
+    # a pack that stays inside the bound keeps one result per line
+    few = dict(list(files.items())[:3])
+    assert len(results(with_confirmations(few))) == 3 * 64
+
+
+OTHER_KID = "lr-202612-0b2c3d4e"
+
+
+def test_a_confirmation_that_is_not_trusted_never_has_a_match() -> None:
+    version, sha = _receipt_facts(with_confirmations({}))
+    named: dict[str, Any] = {"receipt_version": version, "receipt_payload_sha256": sha}
+    # the pack's own key stays active; the confirmations are signed by a second key
+    second = jwks(key_pair(8), OTHER_KID, status="revoked")["keys"][0]
+    keys = {**KEYS, "keys": [*KEYS["keys"], second]}
+    revoked = sign(payload(**named), key_pair(8), kid=OTHER_KID, typ=TYP)
+    for content, result in (
+        (revoked, "key_revoked"),
+        (jws(**named, iss="https://evil.example"), "wrong_issuer"),
+    ):
+        data = with_confirmations({f"confirmations/{CID}.jws": content})
+        v = verify_evidence_pack_proofs(
+            data, keys, expected_kind="action", expected_receipt_id=ACTION_ID
+        )
+        assert v.confirmations is not None
+        assert [(c.verdict.result, c.receipt_match) for c in v.confirmations] == [(result, None)]
+
+
+def test_only_a_trusted_receipt_signature_gives_a_fact_to_match_with() -> None:
+    from levyrail._evidence_pack_proofs import _receipt_facts as facts_of
+    from levyrail._verify_receipt import SignatureVerdict
+
+    said = {"receipt_version": 1, "action_id": ACTION_ID}
+    assert facts_of([SignatureVerdict("key_revoked", KID, None, said)]) == set()
+    assert facts_of([SignatureVerdict("wrong_issuer", KID, None, said)]) == set()
+    assert len(facts_of([SignatureVerdict("valid", KID, said)])) == 1
+
+
+def test_the_issuer_the_caller_names_is_the_one_a_confirmation_is_read_with() -> None:
+    from levyrail._evidence_pack_proofs import _confirmation as read
+
+    other = {**KEYS, "issuer": "https://other.example"}
+    line = jws(iss="https://other.example")
+    for keys, issuer, want in (
+        (other, "https://other.example", "valid"),
+        (other, None, "wrong_issuer"),
+        (KEYS, "https://other.example", "wrong_issuer"),
+    ):
+        got = read(CID, 0, line, keys, "action", ACTION_ID, issuer, set())
+        assert got.verdict.result == want
