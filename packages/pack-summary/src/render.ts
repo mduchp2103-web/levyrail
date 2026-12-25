@@ -110,7 +110,8 @@ const refuse = (s: PackSummary): void => {
   const bad = (what: string) => new RangeError(what);
   if (!/^[0-9a-f]{64}$/.test(s.documentId)) throw bad("documentId is 64 hex");
   if (!/^[0-9a-f-]{36}$/.test(s.receiptId)) throw bad("receiptId is an id");
-  if (!/^[A-Z_ ]{1,20}$/.test(s.status)) throw bad("status is a short code");
+  if (!/^[A-Z_]+( [A-Z_]+)*$/.test(s.status) || s.status.length > 20)
+    throw bad("status is a short code");
   if ((s.publicUrl ?? "").length > 300) throw bad("publicUrl is too long");
   for (const f of s.files)
     if ((f.sha256 !== null && !/^[0-9a-f]{64}$/.test(f.sha256)) || (f.size ?? "").length > 9)
@@ -227,6 +228,7 @@ class Page {
     // What is never parted: a word, with the piece that stands close to it.
     const atoms: Run[][] = [];
     for (const r of all) {
+      if (r.text.trim() === "") continue;
       const type = r.mono === true ? MONO : BODY;
       this.clean(r.text, type)
         .split(" ")
@@ -525,7 +527,7 @@ const drawLimits = (p: Page, s: PackSummary): void => {
   p.heading("What this summary does not show", 2 * BODY.line);
   const list = p.doc.struct("L");
   for (const text of s.notShown ?? NOT_SHOWN) {
-    p.room(BODY.line);
+    p.room(p.wrap(text, BODY, WIDTH - 12).length * BODY.line);
     const item = p.doc.struct("LI");
     const y = p.y;
     p.block(item, "Lbl", "•", BODY, { width: 10 });
