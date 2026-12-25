@@ -244,7 +244,7 @@ describe("confirm and withdraw", () => {
     await screen.findByText(`${AGENCIES[0].name} asks you to confirm this receipt.`);
     fireEvent.click(button("Confirm as the client"));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "We could not tell whether your confirmation was recorded. Your agency can see it on the receipt.",
+      "Levyrail could not tell whether your confirmation was recorded. Your agency can see it on the receipt, and can send you a new link if needed.",
     );
     expect(document.body.textContent).not.toContain("still works");
     fireEvent.click(button("Check again"));
@@ -262,7 +262,7 @@ describe("confirm and withdraw", () => {
     fireEvent.click(button("Withdraw the confirmation"));
     fireEvent.click(screen.getByRole("button", { name: /^Withdraw$/ }));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "We could not tell whether your withdrawal was recorded. Your agency can see it on the receipt.",
+      "Levyrail could not tell whether your withdrawal was recorded. Your agency can see it on the receipt, and can send you a new link if needed.",
     );
   });
 

@@ -234,8 +234,8 @@ export function ConfirmPage({
                 link still works: the click may have used it. Words: placeholder for C9. */}
             <p role="alert" className="confirm-note">
               {confirmed === null
-                ? "We could not tell whether your confirmation was recorded. Your agency can see it on the receipt."
-                : "We could not tell whether your withdrawal was recorded. Your agency can see it on the receipt."}
+                ? "Levyrail could not tell whether your confirmation was recorded. Your agency can see it on the receipt, and can send you a new link if needed."
+                : "Levyrail could not tell whether your withdrawal was recorded. Your agency can see it on the receipt, and can send you a new link if needed."}
             </p>
             <Button onClick={readAgain}>Check again</Button>
           </>
