@@ -89,6 +89,9 @@ export function ConfirmPage({
     slot.current?.querySelector<HTMLButtonElement>(`[data-part="${part}"]`);
   const backToOpener = useRef(false);
   const closeAsk = () => {
+    // Never while the withdrawal is out (C7 S1, rule 5): closing would bring back the opener, and
+    // with it a second POST while the first one's outcome is unknown.
+    if (act.kind === "busy") return;
     backToOpener.current = true;
     setAct({ kind: "idle" });
   };
@@ -293,7 +296,12 @@ export function ConfirmPage({
             <Button icon={<Icon name="x" />} loading={act.kind === "busy"} onClick={press}>
               Withdraw
             </Button>{" "}
-            <Button data-part="keep" variant="ghost" onClick={closeAsk}>
+            <Button
+              data-part="keep"
+              variant="ghost"
+              aria-disabled={act.kind === "busy" || undefined}
+              onClick={closeAsk}
+            >
               Keep it
             </Button>
           </div>

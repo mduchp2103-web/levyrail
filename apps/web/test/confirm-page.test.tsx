@@ -407,6 +407,29 @@ describe("the link page, C12 delta (#2203 §2)", () => {
     expect(calls.filter((c) => c.url === CONFIRM)).toEqual([]);
   });
 
+  it("C7 S1, rule 5: Keep it while the withdrawal is out does nothing; one POST only", async () => {
+    // No answer queued: the withdrawal stays unanswered, its outcome unknown.
+    const calls = confirmedPage();
+    await screen.findByText(LEAD);
+    fireEvent.click(button("Withdraw the confirmation"));
+    fireEvent.click(screen.getByRole("button", { name: /^Withdraw$/ }));
+    fireEvent.click(button("Keep it"));
+    expect(screen.getByRole("group", { name: "Withdraw your confirmation?" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Withdraw the confirmation/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Withdraw$/ }));
+    expect(calls.filter((c) => c.url === CONFIRM)).toHaveLength(1);
+  });
+
+  it("C7 nit: Escape while the withdrawal is out does not close the ask", async () => {
+    const calls = confirmedPage();
+    await screen.findByText(LEAD);
+    fireEvent.click(button("Withdraw the confirmation"));
+    fireEvent.click(screen.getByRole("button", { name: /^Withdraw$/ }));
+    fireEvent.keyDown(button("Keep it"), { key: "Escape" });
+    expect(screen.getByRole("group", { name: "Withdraw your confirmation?" })).toBeTruthy();
+    expect(calls.filter((c) => c.url === CONFIRM)).toHaveLength(1);
+  });
+
   it("3: after the answer, the result's status slot holds the focus", async () => {
     confirmedPage([
       () => json(200, { as: "client", withdrawn: true, confirmed_at: "2026-12-25T10:00:00.000Z" }),
