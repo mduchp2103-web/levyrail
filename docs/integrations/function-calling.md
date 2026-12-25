@@ -95,6 +95,9 @@ For the Responses API use `tools.openai_responses_tools()` (the flat form of the
 `retry_after_seconds`, `errors`, `scope` (of a `kill_switch_active`), and `limit` and `held` (of a
 `wallet_limit_exceeded`; `held` only for `per_day` or `per_month`, a decimal string of atomic
 units), and `reason` (of a `not_undoable`), when the API gave them). The model branches on `code`, never on text.
+The text is not only JSON: the JSON is one line, and a plain sentence can sit next to it. When the
+outcome is unknown, a sentence follows the JSON line; a `verify` failure starts with a sentence. A
+caller that parses the text reads the JSON line, not the whole text.
 
 **An unknown outcome is not a failure to retry with a new proposal.** If `propose_action` (or `undo_action`) times out
 or the connection drops, the action may exist. The failure carries `idempotency_key` and says so;
