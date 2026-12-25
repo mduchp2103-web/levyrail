@@ -105,7 +105,6 @@ describe.each(TENANTS)("workspace $org: the focus after Send again", (t) => {
       resendWebhookDelivery: vi.fn(() =>
         Promise.reject(
           new ApiProblem({
-            type: "about:blank",
             title: "Forbidden",
             status: 403,
             code: "insufficient_role",
@@ -120,6 +119,46 @@ describe.each(TENANTS)("workspace $org: the focus after Send again", (t) => {
     fireEvent.click(button);
     await screen.findByText(/Only an admin or an owner can send/);
     expect(document.activeElement).toBe(screen.getByRole("button", { name }));
+  });
+});
+
+describe.each(TENANTS)("workspace $org: what does not move the focus", (t) => {
+  it("the first load takes no focus", async () => {
+    const stuck = delivery(t.n, t.endpoint.id);
+    const api = {
+      listWebhookDeliveries: vi
+        .fn<WebhookDeliveriesApi["listWebhookDeliveries"]>()
+        .mockResolvedValue({ data: [stuck], next_cursor: null }),
+      sendWebhookTest: vi.fn(() => Promise.resolve(stuck)),
+      resendWebhookDelivery: vi.fn(() => Promise.resolve(stuck)),
+    } satisfies WebhookDeliveriesApi;
+    render(<WebhookDeliveries api={api} endpoints={[t.endpoint]} />);
+    await screen.findByRole("button", { name: `Send again ${stuck.event_id} to ${t.host}` });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("an unclear answer: the list is read again, nothing is resent, and the focus goes to the note", async () => {
+    const stuck = delivery(t.n, t.endpoint.id);
+    const queued = { ...stuck, state: "pending" as const, error: null };
+    const api = {
+      listWebhookDeliveries: vi
+        .fn<WebhookDeliveriesApi["listWebhookDeliveries"]>()
+        .mockResolvedValueOnce({ data: [stuck], next_cursor: null })
+        .mockResolvedValue({ data: [queued], next_cursor: null }),
+      sendWebhookTest: vi.fn(() => Promise.resolve(stuck)),
+      resendWebhookDelivery: vi.fn(() => Promise.reject(new TypeError("network"))),
+    } satisfies WebhookDeliveriesApi;
+    render(<WebhookDeliveries api={api} endpoints={[t.endpoint]} />);
+    const button = await screen.findByRole("button", {
+      name: `Send again ${stuck.event_id} to ${t.host}`,
+    });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(document.activeElement?.classList.contains("webhook-again-note")).toBe(true);
+    });
+    expect(document.activeElement?.textContent).not.toBe("");
+    expect(api.resendWebhookDelivery).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -172,6 +211,20 @@ describe.each(TENANTS)("workspace $org: the focus when the add form closes", (t)
       expect(document.activeElement).toBe(addButton());
     });
     expect(document.body.textContent).not.toContain("whsec_");
+  });
+
+  it("Done declined (no copy yet, the person stays): the form stays and so does the focus", async () => {
+    vi.spyOn(window, "confirm").mockImplementation(() => false);
+    render(<WebhookEndpoints api={endpointsApi(t)} />);
+    await addOne(t.added.url);
+    const done = screen.getByRole("button", { name: "Done" });
+    done.focus();
+    fireEvent.click(done);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("button", { name: "Add an endpoint" })).toBeNull();
   });
 
   it("with no Clipboard API, Copy says to select the text, and claims no copy", async () => {
