@@ -33,6 +33,7 @@ import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { ClientPicker } from "./ClientPicker.js";
 import { createClientsApi } from "./clients.js";
+import { createPackApi, packDownloadOn, type PackApi } from "./evidence-pack.js";
 import {
   createVerificationSignatureApi,
   type VerificationSignatureApi,
@@ -307,6 +308,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createVerificationApi(api),
       ...createVerificationPublicationApi(api),
       ...createReportExportApi(api),
+      ...createPackApi(api),
       // The owner's check of a verification's signature: none when the build names no issuer.
       verificationSignature: createVerificationSignatureApi(api),
     }),
@@ -768,6 +770,7 @@ function route(
     VerificationApi &
     VerificationPublicationApi &
     ReportExportApi &
+    PackApi &
     OnboardingApi & { readonly verificationSignature: VerificationSignatureApi | undefined },
   session: SignedIn,
 ): ReactNode {
@@ -832,6 +835,7 @@ function route(
         key={verification}
         api={api}
         id={verification}
+        pack={packDownloadOn() ? api : undefined}
         signatureCheck={api.verificationSignature}
         publication={verificationPublicationOn() ? api : undefined}
       />
