@@ -1,5 +1,5 @@
 // REAL POSTGRES, attack file for ADR-035 PR 2 (0164, 0165): the timestamp of a batch's root as a
-// state machine. Seeded random walks of 300 steps over five batches (two of them with their attempts'
+// state machine. Seeded random walks of 400 steps over five batches (two of them with their attempts'
 // requested_at moved 15 minutes ahead, so the lower end of the genTime window can be reached): record an
 // attempt, settle the open one (stamped; stamped with a genTime before the batch was built, 11 minutes
 // ahead of the clock, or before the window of a late attempt; stamped with a token that lacks the imprint of
@@ -67,7 +67,7 @@ function refusedKind(m: { skewed: boolean }, kind: string): boolean {
   return m.skewed ? kind !== "stamped_stale_ok" : kind === "stamped_stale_ok";
 }
 
-type Att = { n: number; outcome: null | "stamped" | "unknown" | "rejected" };
+type Att = { n: number; outcome: null | "stamped" | "unknown" | "rejected"; by: "worker" | "ops" };
 type Model = {
   id: string;
   root: Buffer;
@@ -309,7 +309,11 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
             if (m.skewed) await skew(m);
             const next = (m.attempts.at(-1)?.n ?? 0) + 1;
             expect(n, at).toBe(next);
-            m.attempts.push({ n: next, outcome: null });
+            m.attempts.push({
+              n: next,
+              outcome: null,
+              by: m.events.some((e) => e.by === "ops") ? "ops" : "worker",
+            });
           } else {
             const expectCode = model === "stamped" ? "LRA08" : model === "open" ? "LRA09" : "LRA10";
             const code = await answer(record(m, m.token));
@@ -377,17 +381,35 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
             m.events.push({
               state,
               attempt: att.n,
-              by: m.events.length === 0 || m.seriesStart === 0 ? "worker" : "ops",
-            }); // by is checked loosely below
+              by: "worker", // settle always writes worker; only the start of an ops series is ops
+            });
+            if (state === "pending") {
+              // the same job is deferred 5, 15, 60, then 240 minutes by the attempt's place in its series
+              const want = [5, 15, 60, 240][Math.min(inSeries(m), 4) - 1] ?? 240;
+              const d = await q<{ s: number }>(
+                "select extract(epoch from (run_after - clock_timestamp()))::float8 as s from receipt_anchor_jobs where id = $1",
+                [m.job],
+              );
+              const secs = Number(d.rows[0]?.s);
+              expect(secs, `${at}: the retry is ${want} minutes away`).toBeGreaterThan(
+                want * 60 - 20,
+              );
+              expect(secs, `${at}: the retry is ${want} minutes away`).toBeLessThan(want * 60 + 5);
+            }
             if (state === "stamped") {
               m.stamped = true;
               stats.stamped++;
             }
             if (state === "failed") stats.failed++;
           } else {
-            // a stamped settle whose genTime is before the batch was built, a wrong attempt, or no open
-            // attempt: refused, whatever the code, and nothing is written
-            expect(["pending", "stamped", "failed"], `${at}: ${op} ${kind} n=${n} must be refused, got ${res}`).not.toContain(res); // prettier-ignore
+            // A wrong attempt or none open, and a token without this batch's imprint, are check_violation;
+            // a genTime outside the window is LRA14 (the worker settles that one rejected, time_out_of_range,
+            // and nothing else): the code is the model's too, and nothing is written.
+            const code =
+              !legit || kind === "stamped_no_imprint" || kind === "stamped_other_imprint"
+                ? "23514"
+                : "LRA14";
+            expect(res, `${at}: ${op} ${kind} n=${n}`).toBe(code);
             refused = true;
           }
         }
@@ -397,7 +419,6 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
         }
         await check(ms, at);
       }
-      console.log(`[c10] seed ${seed}: ${JSON.stringify(stats)}`);
       // the walk reached the interesting places
       total.failed += stats.failed;
       total.manual += stats.manual;
@@ -433,14 +454,14 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
 
   const check = async (ms: Model[], at: string) => {
     for (const m of ms) {
-      const a = await q<{ attempt: number; outcome: string | null }>(
-        "select attempt, outcome from receipt_anchor_timestamps where batch_id = $1 order by attempt",
+      const a = await q<{ attempt: number; outcome: string | null; made_by: string }>(
+        "select attempt, outcome, made_by from receipt_anchor_timestamps where batch_id = $1 order by attempt",
         [m.id],
       );
       expect(
-        a.rows.map((r) => [r.attempt, r.outcome]),
+        a.rows.map((r) => [r.attempt, r.outcome, r.made_by]),
         `${at}: attempts`,
-      ).toEqual(m.attempts.map((x) => [x.n, x.outcome]));
+      ).toEqual(m.attempts.map((x) => [x.n, x.outcome, x.by]));
       const e = await q<{ seq: number; state: string; attempt: number; made_by: string }>(
         "select seq, state, attempt, made_by from receipt_anchor_timestamp_events where batch_id = $1 order by seq",
         [m.id],
@@ -449,7 +470,7 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
         e.rows.map((r) => r.seq),
         `${at}: seq has no gap`,
       ).toEqual(m.events.map((_, i) => i + 1));
-      expect(e.rows.map((r) => [r.state, r.attempt]), `${at}: events`).toEqual(m.events.map((x) => [x.state, x.attempt])); // prettier-ignore
+      expect(e.rows.map((r) => [r.state, r.attempt, r.made_by]), `${at}: events`).toEqual(m.events.map((x) => [x.state, x.attempt, x.by])); // prettier-ignore
       const stampedRows = a.rows.filter((r) => r.outcome === "stamped").length;
       expect(stampedRows, `${at}: stamped rows`).toBe(m.stamped ? 1 : 0);
     }
