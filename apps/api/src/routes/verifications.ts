@@ -351,6 +351,9 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
       const key = c.get("auth");
       const id = c.req.param("id");
       if (!UUID.test(id)) return problemResponse(c, "not_found");
+      // A sandbox key never reads a real verification, its own agent's included: the same generic
+      // 404 as an unknown id (ADR-014 §2.3; ADR-032 §3.2 follows the action read).
+      if (key.sandbox === true) return problemResponse(c, "not_found");
       const row = await withOrg(deps.db, key.orgId, (tx) =>
         verificationOf(tx, id, { agentId: key.agentId ?? null }),
       );
