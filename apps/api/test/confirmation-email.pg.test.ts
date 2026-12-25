@@ -85,13 +85,16 @@ describePg("the client's confirmation address (ADR-034 §3.2, real Postgres)", (
   afterAll(async () => {
     await pgx.close();
   });
-  beforeEach(() => {
+  beforeEach(async () => {
+    // `rate_limit_hit` cuts its hour at the full hour: a case that counts to 3 or 5 must not straddle it.
+    const left = 3_600_000 - (Date.now() % 3_600_000);
+    if (left < 20_000) await new Promise((r) => setTimeout(r, left + 500));
     mail.sent.length = 0;
     mail.failing = false;
     logs.length = 0;
     tries = 0;
     atSend = [];
-  });
+  }, 40_000);
 
   const signIn = async (org: string, user: string): Promise<Person> => {
     const [personId, id] = [await w.personOf(user), randomUUID()];
