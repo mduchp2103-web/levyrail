@@ -6,7 +6,7 @@
     <title>Levyrail: Prove your AI agents did the work.</title>
     <meta
       name="description"
-      content="A person approves what matters before an agent acts, Levyrail checks the result at the source, and each action ends in a receipt. No-code connection at launch."
+      content="A person approves what matters before an agent acts, Levyrail checks the result at the source, and each action ends in a receipt. Connect without writing code."
     />
     <link rel="canonical" href="https://levyrail.com/" />
     <meta property="og:type" content="website" />
@@ -82,9 +82,13 @@
           <a href="/integrations">Integrations</a>
           <a href="#pricing">Pricing</a>
           <a href="/docs">Docs</a>
+          <a class="nav-signin" href="https://app.levyrail.com/overview">Sign in</a>
         </nav>
         <div class="top-end">
-          <a class="btn btn-p btn-sm" href="/early-access">Get early access</a>
+          <a class="btn btn-s btn-sm top-signin" href="https://app.levyrail.com/overview"
+            >Sign in</a
+          >
+          <a class="btn btn-p btn-sm" href="https://app.levyrail.com/overview">Sign up</a>
           <button
             class="menu-btn"
             type="button"
@@ -102,14 +106,14 @@
       <section class="hero">
         <div class="wrap hero-grid">
           <div>
-            <p class="eyebrow">Launching January 2027</p>
+            <p class="eyebrow">Now open</p>
             <h1>Prove your AI agents did the work.</h1>
             <p class="sub">
               Approve what matters before it runs. Verify the result at the source. Show your client
               a signed receipt.
             </p>
             <div class="actions">
-              <a class="btn btn-p" href="/early-access">Get early access</a>
+              <a class="btn btn-p" href="https://app.levyrail.com/overview">Sign up</a>
               <a class="btn btn-s" href="#connect">Add it to your agents</a>
             </div>
             <ul class="hero-links" role="list">
@@ -118,9 +122,7 @@
               <li><a href="#guard-kill">Kill switch</a></li>
               <li><a href="/docs-receipts">Signed receipts</a></li>
             </ul>
-            <p class="hero-proof">
-              At launch: receipts anchored on Base. Next: an EU time stamp (eIDAS).
-            </p>
+            <p class="hero-proof">Receipts anchored on Base. Next: an EU time stamp (eIDAS).</p>
             <p class="note">Free during launch: 100 actions per day per account.</p>
           </div>
 
@@ -152,7 +154,7 @@
       <section id="connect" class="sec white" aria-labelledby="connect-h">
         <div class="wrap">
           <div class="sec-head">
-            <p class="eyebrow">Verify only · at launch</p>
+            <p class="eyebrow">Verify only</p>
             <h2 id="connect-h">Keep your agents. Add the proof.</h2>
             <p class="lead">
               Keep the tools you run. When your agent finishes, call Levyrail. It reads the result
@@ -203,7 +205,7 @@
           </figure>
           <div class="connect-grid">
             <div class="card connect-card connect-wide">
-              <h3>n8n <span class="connect-kind">At launch</span></h3>
+              <h3>n8n</h3>
               <p>No code: add the Levyrail Verify step after the node that did the work.</p>
               <figure class="n8n-flow" aria-labelledby="n8n-cap">
                 <ol class="nf-track" role="list">
@@ -222,7 +224,7 @@
               </figure>
             </div>
             <div class="card connect-card ctabs" role="group" aria-labelledby="ctabs-h">
-              <h3 id="ctabs-h">MCP, SDK or API <span class="connect-kind">At launch</span></h3>
+              <h3 id="ctabs-h">MCP, SDK or API</h3>
               <input class="ctab-in" type="radio" name="ctab" id="ctab-mcp" checked />
               <label class="ctab" for="ctab-mcp" id="ctab-l-mcp">MCP</label>
               <input class="ctab-in" type="radio" name="ctab" id="ctab-sdk" />
@@ -303,8 +305,8 @@ verify = create_verify_after(
               <p class="eyebrow">Getting started</p>
               <h3 id="start-h">Three steps to connect an agent.</h3>
               <p class="lead">
-                At launch, you connect the agent you already use without writing code. It sends one
-                harmless test action, and you approve it yourself.
+                You connect the agent you already use without writing code. It sends one harmless
+                test action, and you approve it yourself.
               </p>
             </div>
             <figure class="install-demo" aria-labelledby="install-cap">
@@ -554,8 +556,8 @@ verify = create_verify_after(
             </p>
           </div>
           <p class="connect-sources">
-            At launch, Levyrail reads back Notion pages. To have a public page such as a WordPress
-            post checked, propose the change as an action first. Shopify comes next.
+            Levyrail reads back Notion pages. To have a public page such as a WordPress post
+            checked, propose the change as an action first. Shopify comes next.
           </p>
           <p class="connect-free">
             Free during launch: 20 verifications a day with a free account, counted apart from
@@ -565,7 +567,7 @@ verify = create_verify_after(
             Pay per verification, and agents that pay by themselves over x402: planned.
           </p>
           <div class="actions">
-            <a class="btn btn-p" href="/early-access">Get early access</a>
+            <a class="btn btn-p" href="https://app.levyrail.com/overview">Sign up</a>
           </div>
         </div>
       </section>
@@ -627,7 +629,7 @@ verify = create_verify_after(
             <ul class="proof-track" role="list">
               <li class="flow-node proof-node">
                 <span class="flow-k">Signed</span>
-                <span class="proof-when"><span class="tag">At launch</span></span>
+                <span class="proof-when"><span class="tag">Live</span></span>
                 <span class="flow-v"
                   >Every receipt is signed. Anyone you share a receipt with can check its signature
                   with our public key.</span
@@ -635,14 +637,14 @@ verify = create_verify_after(
               </li>
               <li class="flow-node proof-node">
                 <span class="flow-k">One link</span>
-                <span class="proof-when"><span class="tag">At launch</span></span>
+                <span class="proof-when"><span class="tag">Live</span></span>
                 <span class="flow-v"
                   >Send your client a public page with a QR code. No account needed.</span
                 >
               </li>
               <li class="flow-node proof-node">
                 <span class="flow-k">On-chain on Base</span>
-                <span class="proof-when"><span class="tag">At launch</span></span>
+                <span class="proof-when"><span class="tag">Live</span></span>
                 <span class="flow-v"
                   >Once a day, one fingerprint of the day's receipts is written to Base, with a link
                   to see it on Basescan. No receipt content goes on-chain.</span
@@ -680,7 +682,7 @@ verify = create_verify_after(
             <p class="lead">
               Two setups are being connected for launch to show both halves. The receipts below are
               illustrations with sample data; real receipts, with private data hidden, replace them
-              at launch.
+              as soon as the first ones are ready.
             </p>
           </div>
           <div class="g2">
@@ -784,9 +786,7 @@ verify = create_verify_after(
               </p>
             </article>
           </div>
-          <p class="note">
-            For developers: a versioned REST API, a Python SDK and an MCP server come at launch.
-          </p>
+          <p class="note">For developers: a versioned REST API, a Python SDK and an MCP server.</p>
           <p class="chips">policy · budget · kill switch</p>
           <div class="honest hero-grid">
             <div>
@@ -868,7 +868,7 @@ verify = create_verify_after(
                   <td>Usually needs code</td>
                   <td>Yes</td>
                   <td>Varies</td>
-                  <td class="us">Yes, at launch</td>
+                  <td class="us">Yes</td>
                 </tr>
               </tbody>
             </table>
@@ -889,7 +889,7 @@ verify = create_verify_after(
             </ul>
             <p>Paid plans come later. They will be announced on this page before they apply.</p>
             <div class="actions">
-              <a class="btn btn-p" href="/early-access">Get early access</a>
+              <a class="btn btn-p" href="https://app.levyrail.com/overview">Sign up</a>
             </div>
           </div>
         </div>
@@ -911,9 +911,8 @@ verify = create_verify_after(
           <details>
             <summary>Do I need to write code?</summary>
             <p>
-              No. At launch you connect the agent tools you already use from your dashboard; that is
-              being built now. Developers can use the REST API, the Python SDK or the MCP server
-              instead.
+              No. You connect the agent tools you already use from your dashboard. Developers can
+              use the REST API, the Python SDK or the MCP server instead.
             </p>
           </details>
           <details>
@@ -934,17 +933,16 @@ verify = create_verify_after(
           <details>
             <summary>When can I use it?</summary>
             <p>
-              Levyrail launches in January 2027, free during launch with a daily limit on new
-              actions. Join the early access list and we will write to you when your account is
-              ready.
+              Now. Sign up with your email address; it is free during launch, with a daily limit on
+              new actions.
             </p>
           </details>
           <p><a href="/faq">More questions and answers</a></p>
           <div class="cta-end">
             <h2 id="cta-h">Give your agents real work, and keep the receipts.</h2>
-            <p class="lead">Launching January 2027. One email when your account is ready.</p>
+            <p class="lead">Free during launch. Sign up with your email address.</p>
             <div class="actions">
-              <a class="btn btn-p" href="/early-access">Get early access</a>
+              <a class="btn btn-p" href="https://app.levyrail.com/overview">Sign up</a>
             </div>
           </div>
         </div>
@@ -969,7 +967,8 @@ verify = create_verify_after(
             <li><a href="/integrations">Integrations</a></li>
             <li><a href="/docs">Docs</a></li>
             <li><a href="/faq">FAQ</a></li>
-            <li><a href="/early-access">Get early access</a></li>
+            <li><a href="https://app.levyrail.com/overview">Sign in</a></li>
+            <li><a href="https://app.levyrail.com/overview">Sign up</a></li>
           </ul>
         </div>
         <div>
@@ -1000,7 +999,7 @@ verify = create_verify_after(
           <p class="fine">
             Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
           </p>
-          <p class="fine">© 2026 Levyrail</p>
+          <p class="fine">© 2027 Levyrail</p>
         </div>
       </div>
     </footer>

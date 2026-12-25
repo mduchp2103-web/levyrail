@@ -595,7 +595,7 @@ td.us {
 .faq details p {
   color: var(--muted);
   margin: 4px 0 8px;
-  max-width: 760px;
+  max-width: 52ch;
 }
 .faq details + p > a {
   display: inline-block;
@@ -2151,6 +2151,9 @@ pre code {
 .cta-end .actions {
   justify-content: center;
 }
+.cta-end p {
+  margin-inline: auto;
+}
 @media (max-width: 1000px) {
   .connect-grid:has(.ctabs) {
     grid-template-columns: minmax(0, 1fr);
@@ -2445,4 +2448,59 @@ pre code {
 /* The line under the proof cards (verify-only receipts): close under the cards, before the link. */
 .proof-small.proof-after {
   margin: -24px 0 40px;
+}
+/* The company's profiles under the address in the footer, in one row (debut: LinkedIn, X). */
+.f-social {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  gap: 0 20px;
+}
+/* Debut header: under 400px there is no room for the wordmark and both buttons, so Sign in moves
+   into the home page's menu and stays in every footer; Sign up stays as the one primary. */
+.top .nav a.nav-signin {
+  display: none;
+}
+@media (max-width: 399px) {
+  .top-end .top-signin {
+    display: none;
+  }
+  .top.menu-open .nav a.nav-signin {
+    display: block;
+  }
+}
+/* Below 1000px each footer list spans the width in two columns, as Learn does: Product (eight
+   links) beside Company (two) left an empty block about 340px tall on a phone (C12). */
+@media (max-width: 1000px) {
+  footer .wrap > div:nth-child(2),
+  footer .wrap > div:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+  footer .wrap > div:nth-child(2) ul,
+  footer .wrap > div:nth-child(3) ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 32px;
+  }
+}
+/* Reading width: paragraphs and plain list items stop at about 68 characters on a wide screen
+   (C12's pre-walk measured 170 on the home page). List items with a class are cards and keep their
+   grid's width. */
+main p,
+main li:not([class]) {
+  max-width: 52ch;
+}
+/* 44px tap targets with the same look (C12's pre-walk): the header's section links on a wide
+   screen, and the foot link of each home card. */
+.nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.guard .card-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-block: 0;
+  margin-block: -8px; /* the card's spacing stays as it was */
 }
