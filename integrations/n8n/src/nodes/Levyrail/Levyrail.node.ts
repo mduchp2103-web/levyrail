@@ -1,5 +1,5 @@
 /**
- * The Levyrail node (docs/integrations/templates.md, "The n8n node"): nine operations of the
+ * The Levyrail node (docs/integrations/templates.md, "The n8n node"): ten operations of the
  * public v1 API, through @levyrail/sdk, so the retry rule is the SDK's (spec §1.8). It does not
  * approve, deny or touch the kill switch: a person decides, with their own key, in the dashboard.
  * No field sets an org, a client or an agent, and every amount is a decimal string.
@@ -16,6 +16,8 @@ import { connect, runItem } from "./call.js";
 import { levyrailApiTest } from "./credentialTest.js";
 
 const on = (...operation: string[]) => ({ show: { operation } });
+/** The operations on one receipt, an action's or a verification's. */
+const OF_A_RECEIPT = ["getConfirmations"];
 const KEYED = ["propose", "issueExecutionToken", "reportResult", "verify"];
 const choices = (...values: string[]) => values.map((v) => ({ name: v, value: v }));
 
@@ -46,7 +48,41 @@ const properties: INodeProperties[] = [
         value: "getVerification",
         action: "Get a verification's state",
       },
+      {
+        name: "Get Confirmations",
+        value: "getConfirmations",
+        action: "Get a receipt's confirmations",
+        description:
+          "Who confirmed the receipt, the agency or the client. A confirmation is a person's statement and verifies nothing.",
+      },
     ],
+  },
+  {
+    displayName: "Receipt Of",
+    name: "receiptOf",
+    type: "options",
+    default: "action",
+    options: [
+      { name: "An Action", value: "action" },
+      { name: "A Verification", value: "verification" },
+    ],
+    displayOptions: on(...OF_A_RECEIPT),
+  },
+  {
+    displayName: "Action ID",
+    name: "actionId",
+    type: "string",
+    required: true,
+    default: "",
+    displayOptions: { show: { operation: OF_A_RECEIPT, receiptOf: ["action"] } },
+  },
+  {
+    displayName: "Verification ID",
+    name: "verificationId",
+    type: "string",
+    required: true,
+    default: "",
+    displayOptions: { show: { operation: OF_A_RECEIPT, receiptOf: ["verification"] } },
   },
   {
     displayName: "Action ID",

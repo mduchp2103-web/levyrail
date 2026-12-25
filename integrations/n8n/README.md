@@ -47,17 +47,18 @@ address.
 
 ## Operations
 
-| Operation             | Call                                                              |
-| --------------------- | ----------------------------------------------------------------- |
-| Propose Action        | `POST /v1/actions` with an `Idempotency-Key`                      |
-| Get Action            | `GET /v1/actions/{id}`                                            |
-| List Actions          | `GET /v1/actions` (filters, `limit`, `cursor`)                    |
-| Get Budget            | `GET /v1/budget` (optional `currency`)                            |
-| Get Receipt           | `GET /v1/actions/{id}/receipt`                                    |
-| Issue Execution Token | `POST /v1/actions/{id}/execution-token` with an `Idempotency-Key` |
-| Report Result         | `POST /v1/actions/{id}/result` with an `Idempotency-Key`          |
-| Verify                | `POST /v1/verifications` with an `Idempotency-Key`                |
-| Get Verification      | `GET /v1/verifications/{id}`                                      |
+| Operation             | Call                                                                               |
+| --------------------- | ---------------------------------------------------------------------------------- |
+| Propose Action        | `POST /v1/actions` with an `Idempotency-Key`                                       |
+| Get Action            | `GET /v1/actions/{id}`                                                             |
+| List Actions          | `GET /v1/actions` (filters, `limit`, `cursor`)                                     |
+| Get Budget            | `GET /v1/budget` (optional `currency`)                                             |
+| Get Receipt           | `GET /v1/actions/{id}/receipt`                                                     |
+| Issue Execution Token | `POST /v1/actions/{id}/execution-token` with an `Idempotency-Key`                  |
+| Report Result         | `POST /v1/actions/{id}/result` with an `Idempotency-Key`                           |
+| Verify                | `POST /v1/verifications` with an `Idempotency-Key`                                 |
+| Get Verification      | `GET /v1/verifications/{id}`                                                       |
+| Get Confirmations     | `GET /v1/actions/{id}/confirmations` or `GET /v1/verifications/{id}/confirmations` |
 
 **Verify** goes after the node that did the work: Levyrail reads the source with your org's
 connected read-only account and answers a verdict. A verdict other than `VERIFIED` is an output
@@ -66,6 +67,13 @@ for that source the verdict is `UNVERIFIABLE` with `code: no_credential`. **Asyn
 with `state: reading` (Sync does too when the source takes longer than its wait); read it again
 with **Get Verification**. A sandbox key cannot verify: the API answers `422 sandbox_not_verifiable`. See
 [docs/integrations/templates.md](../../docs/integrations/templates.md).
+
+**Get Confirmations** (_planned: the API answers `404` until it serves the routes, spec §6.6j_) lists
+which side, the agency or the client, confirmed a receipt; pick **Receipt Of** an action or a
+verification. A confirmation is a person's statement that they have seen the receipt. It verifies
+nothing: branch on the receipt's own verdict. `state` says for each confirmation whether it is
+`active` (not withdrawn) or `withdrawn`, and `receipt_version` which version of the receipt it is of.
+No operation confirms or withdraws.
 
 It does not approve, deny or touch the kill switch. **The approval step is a person's**: they
 decide in the dashboard with their own key, never with the agent's key, and never from a workflow.

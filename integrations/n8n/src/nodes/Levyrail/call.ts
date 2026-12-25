@@ -119,6 +119,18 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
     if (!UUID.test(value)) throw new ParameterError("actionId must be a UUID");
     return value;
   };
+  const verificationId = () => {
+    const value = text(p("verificationId"), "verificationId");
+    if (!UUID.test(value)) throw new ParameterError("verificationId must be a UUID");
+    return value;
+  };
+  /** The receipt an operation is about: its kind and the id of its action or verification. */
+  const receipt = () => {
+    const kind = text(p("receiptOf"), "receiptOf");
+    if (kind === "action") return { kind, id: id() } as const;
+    if (kind === "verification") return { kind, id: verificationId() } as const;
+    throw new ParameterError("receiptOf must be action or verification");
+  };
   const read = (run: () => Promise<unknown>): Call => ({ run, key: null });
   const operation = text(p("operation"), "operation");
   // The user's own key, or one made from what the call IS: n8n's execution, this node, its run (a
@@ -271,9 +283,16 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
       return { key, run: () => client.verify(body, { idempotencyKey: key }) };
     }
     case "getVerification": {
-      const verificationId = text(p("verificationId"), "verificationId");
-      if (!UUID.test(verificationId)) throw new ParameterError("verificationId must be a UUID");
-      return read(() => client.getVerification(verificationId));
+      const id = verificationId();
+      return read(() => client.getVerification(id));
+    }
+    case "getConfirmations": {
+      const of = receipt();
+      return read(() =>
+        of.kind === "action"
+          ? client.actions.confirmations(of.id)
+          : client.getVerificationConfirmations(of.id),
+      );
     }
     default:
       throw new ParameterError(`unknown operation ${operation}`);
