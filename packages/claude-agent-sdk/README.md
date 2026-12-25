@@ -9,14 +9,19 @@ Levyrail is not affiliated with Anthropic. The hooks' types are checked in CI ag
 model. The package itself does not depend on the SDK.
 
 Not on npm yet: until its first release is approved, build and pack it from this repository together
-with [`@levyrail/sdk`](../sdk-ts/README.md), which it needs, then install both files in your project:
+with [`@levyrail/sdk`](../sdk-ts/README.md), which it needs, then install both files in your project. From the repository root, with Node.js 24 and pnpm 10:
 
 ```sh
 pnpm install
 for p in sdk-ts claude-agent-sdk; do
-  (cd packages/$p && pnpm build && pnpm pack --pack-destination <folder outside the repository>)
+  (cd packages/$p && pnpm build && pnpm pack --pack-destination <absolute folder outside the repository>)
 done
-npm install <folder>/levyrail-sdk-*.tgz <folder>/levyrail-claude-agent-sdk-*.tgz   # in your project
+```
+
+Then, in your project, which must use ES modules (`"type": "module"` in its `package.json`):
+
+```sh
+npm install <that folder>/levyrail-sdk-*.tgz <that folder>/levyrail-claude-agent-sdk-*.tgz
 ```
 
 ```ts

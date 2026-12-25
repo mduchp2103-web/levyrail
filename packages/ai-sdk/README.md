@@ -9,14 +9,19 @@ itself does not depend on `ai`, but it needs a version whose results have `respo
 `stoppedBy`: without `stoppedBy`, a run that waits for an approval would look ended.
 
 Not on npm yet: until its first release is approved, build and pack it from this repository together
-with [`@levyrail/sdk`](../sdk-ts/README.md), which it needs, then install both files in your project:
+with [`@levyrail/sdk`](../sdk-ts/README.md), which it needs, then install both files in your project. From the repository root, with Node.js 24 and pnpm 10:
 
 ```sh
 pnpm install
 for p in sdk-ts ai-sdk; do
-  (cd packages/$p && pnpm build && pnpm pack --pack-destination <folder outside the repository>)
+  (cd packages/$p && pnpm build && pnpm pack --pack-destination <absolute folder outside the repository>)
 done
-npm install <folder>/levyrail-sdk-*.tgz <folder>/levyrail-ai-sdk-*.tgz   # in your project
+```
+
+Then, in your project, which must use ES modules (`"type": "module"` in its `package.json`):
+
+```sh
+npm install <that folder>/levyrail-sdk-*.tgz <that folder>/levyrail-ai-sdk-*.tgz
 ```
 
 ```ts
