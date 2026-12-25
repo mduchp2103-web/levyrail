@@ -60,6 +60,10 @@ const FILES: readonly (readonly [PackMeaning, string, string])[] = [
 const ORIGIN = /^https?:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/;
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
 
+const KINDS: readonly string[] = ["action", "verification"];
+const AUDIENCES: readonly string[] = ["private", "private_withheld", "public"];
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 const section = (title: string, lines: readonly string[]): string[] => [
   title,
   ...lines.map((l) => (l.startsWith("  ") ? l : `- ${l}`)),
@@ -70,7 +74,14 @@ const section = (title: string, lines: readonly string[]): string[] => [
 export const readmeText = (r: ReadmeOf): string => {
   // They are printed: nothing but these forms may add a line or a claim to the text.
   if (!ORIGIN.test(r.issuer)) throw new Error("the issuer is an origin");
-  if (!UTC.test(r.stateAsOf)) throw new Error("the state's time is RFC 3339 in UTC");
+  if (!UTC.test(r.stateAsOf) || Number.isNaN(Date.parse(r.stateAsOf)))
+    throw new Error("the state's time is RFC 3339 in UTC");
+  if (
+    !KINDS.includes(r.of.kind) ||
+    !AUDIENCES.includes(r.of.audience) ||
+    !UUID.test(r.of.receiptId)
+  )
+    throw new Error("the receipt's kind, its id and the audience are known ones");
   const has = (m: PackMeaning) => r.meanings.has(m);
   const proofs = has("receipt_signature") || has("confirmation");
   const lines = [
@@ -98,7 +109,7 @@ export const readmeText = (r: ReadmeOf): string => {
         : section("THE LIST IS NOT SIGNED YET", [
             "Either no list of this pack was signed yet, or the receipt's records changed since.",
             "The summary comes with the signature. A pack downloaded later may have both.",
-            "An unsigned list is not a pass. Each signed file inside keeps its own signature.",
+            `An unsigned list is not a pass.${proofs ? " Each signed file inside keeps its own signature." : ""}`,
           ])),
     ...(r.signaturesWithheld
       ? section("THE RECEIPT'S SIGNATURE IS NOT IN THIS PACK", [
@@ -115,7 +126,11 @@ export const readmeText = (r: ReadmeOf): string => {
       `  verifyEvidencePack(zip, keys, { expectedKind: "${r.of.kind}",`,
       `    expectedReceiptId: "${r.of.receiptId}",`,
       `    expectedIssuer: "${r.issuer}" })`,
-      "  checks the list, its signature and every file against the list.",
+      ...(r.signed
+        ? ["  checks the list, its signature and every file against the list."]
+        : [
+            '  checks every file against the list. The answer is "unsigned" while the list is not signed.',
+          ]),
       ...(proofs
         ? [
             "verifyEvidencePackProofs, with the same arguments, checks each signature in this pack's .jws",
@@ -134,8 +149,14 @@ export const readmeText = (r: ReadmeOf): string => {
         ])
       : []),
     ...section("WHAT THIS PACK DOES NOT SHOW", [
-      "That what the receipt says is true: the signatures show only that Levyrail issued it and that",
-      "  it was not changed.",
+      ...(has("receipt_signature")
+        ? [
+            "That what the receipt says is true: the signatures show only that Levyrail issued it and that",
+            "  it was not changed.",
+          ]
+        : [
+            "That what the receipt says is true, or that Levyrail issued it: it has no signature here.",
+          ]),
       ...(r.of.kind === "action" ? ["That the action happened at that time."] : []),
       "That no receipt was left out.",
       'The time of the list: the manifest is not dated, and "State as of" is Levyrail\'s statement.',
