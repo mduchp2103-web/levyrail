@@ -168,8 +168,7 @@ def _real_period(path: str) -> bool:
 
 def _named(name: str) -> bool:
     return len(name) <= 255 and (
-        name in ("README.txt", *_SIGNING)
-        or (_PATH.fullmatch(name) is not None and ".." not in name)
+        name in ("README.txt", *_SIGNING) or _PATH.fullmatch(name) is not None
     )
 
 
@@ -207,6 +206,21 @@ class _Pack:
         for chunk in self._chunks(name, limit):
             out += chunk
         return bytes(out)
+
+    def data_ok(self) -> bool:
+        """Every entry, listed or not, holds exactly what its sizes and CRC say (ADR-034 §4.2): a
+        damaged one is a refusal of the ZIP, not a file that differs. Nothing is read past 25 MiB
+        an entry, and the work is bounded first, from the directory's sizes alone."""
+        sizes = [min(e.usize, MAX_PACK_BYTES) for e in self._entries.values()]
+        if sum(sizes) > MAX_TOTAL_BYTES + 2 * MAX_PACK_BYTES:  # the list's, `manifest.json`, `.jws`
+            return False
+        try:
+            for name in self._entries:
+                for _ in self._chunks(name, MAX_PACK_BYTES):
+                    pass
+        except _Unreadable:
+            return False
+        return True
 
     def digest(self, name: str, limit: int) -> tuple[int, str]:
         """Its length (read to `limit` + 1 at most) and sha256."""
@@ -354,9 +368,8 @@ def _tiled(data: bytes) -> dict[str, _Entry] | None:
         spans.append((loff, local[1]))
     if at != cd_offset + cd_size:
         return None
-    spans.sort()
     pos = 0
-    for start, end in spans:
+    for start, end in spans:  # in the directory's order: the entries tile the file in that order
         if start != pos:
             return None
         pos = end
@@ -405,7 +418,10 @@ def _open_pack(data: bytes) -> _Pack | str:
     entries = _tiled(data)
     if entries is None:
         return "the archive is not exactly what its directory says"
-    return _Pack(data, entries)
+    opened = _Pack(data, entries)
+    if not opened.data_ok():
+        return "an entry whose data is not what its sizes say"
+    return opened
 
 
 def _entry_ok(e: Any) -> bool:

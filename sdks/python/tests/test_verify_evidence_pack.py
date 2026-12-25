@@ -245,7 +245,6 @@ def test_not_a_zip_is_malformed(data: bytes) -> None:
         "é.txt",
         "a" * 300,
         "A.txt",
-        "a..b",
         ".hidden",
         "dir/",
     ],
@@ -713,12 +712,15 @@ def raw_zip(
     stored: dict[str, tuple[bytes, dict[str, Any]]] | None = None,
     signed_descriptor: bool = True,
     descriptor: bool = True,
+    order: list[str] | None = None,
 ) -> bytes:
     """Stored entries with every field of the three records settable. `local`, `central` and `end`
     replace a field for every entry (or the end record); the default is a plain, honest ZIP."""
     out = bytearray(prefix)
     records: list[tuple[int, dict[str, Any]]] = []
+    names: list[str] = []
     for name, body in files.items():
+        names.append(name)
         raw, fields = (stored or {}).get(name, (body, {}))
         base = {
             "flags": 0,
@@ -747,6 +749,9 @@ def raw_zip(
             out += sig + struct.pack("<3L", cf["crc"], cf["csize"], cf["usize"])
     out += gap
     start = len(out)
+    if order is not None:  # the directory lists the entries in this order, not the file's
+        by_name = dict(zip(names, records, strict=True))
+        records = [by_name[n] for n in order]
     for offset, cf in records:
         out += _CENTRAL.pack(
             b"PK\x01\x02", 0x031E, cf["need"], cf["flags"], cf["method"], 0, 33, cf["crc"],
@@ -1086,14 +1091,11 @@ def test_a_deflate_stream_that_ends_at_a_chunk_of_the_reader_cannot_hide_a_byte_
     )
     from levyrail._evidence_pack import _open_pack
 
-    for data, good in ((ok, True), (bad, False)):
-        opened = _open_pack(data)
-        assert not isinstance(opened, str)
-        try:
-            got: bytes | None = opened.get("evidence/big.json")
-        except Exception:
-            got = None
-        assert (got == body) is good
+    opened = _open_pack(ok)
+    assert not isinstance(opened, str)
+    assert opened.get("evidence/big.json") == body
+    # the byte after the stream is found when the pack is opened, whatever the reader reads after
+    assert isinstance(_open_pack(bad), str)
 
 
 def test_a_long_stored_entry_is_read_whole() -> None:
@@ -1183,3 +1185,75 @@ def test_every_other_flag_is_refused_in_both_headers(flags: int) -> None:
     assert check(raw_zip(full_entries(), local=both, central=both, descriptor=False)).result == (
         "malformed"
     )
+
+
+# --- shared vectors of C16 (ops #4 8053143587, #2 8053180283) and the reviews of C13 (#2201) ---
+
+
+def test_the_directory_in_another_order_than_the_entries_is_malformed() -> None:
+    # ADR-034 §4.2: the local entries tile bytes 0 to cd_offset "in the central directory's order"
+    entries = full_entries()
+    assert check(raw_zip(entries, order=list(entries))).result == "valid"
+    assert check(raw_zip(entries, order=list(reversed(entries)))).result == "malformed"
+    swapped = list(entries)
+    swapped[0], swapped[1] = swapped[1], swapped[0]
+    assert check(raw_zip(entries, order=swapped)).result == "malformed"
+
+
+def test_an_unlisted_name_with_two_dots_inside_is_in_the_grammar_so_a_file_mismatch() -> None:
+    for name in ("a..b", "evidence/x..json", "a...b"):
+        assert check(pack(extra={name: b"x"})).result == "file_mismatch", name
+    for name in ("../x", "a/../b", ".hidden", "a/.b"):
+        assert check(pack(extra={name: b"x"})).result == "malformed", name
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_damaged_data_is_malformed_at_step_1_for_a_listed_and_an_unlisted_entry(
+    listed: bool,
+) -> None:
+    # ADR-034 §4.2: "an entry whose data is not exactly what its sizes say" is a ZIP refusal, so
+    # it is `malformed` before any file is compared, whether the manifest lists the entry or not
+    entries = full_entries()
+    name = "receipt.json"
+    if not listed:
+        name = "evidence/unlisted.json"
+        entries = {**entries, name: b"hello hello hello hello"}
+    body = entries[name]
+
+    def made(raw: bytes, method: int, **fields: Any) -> bytes:
+        meta: dict[str, Any] = {"method": method, "crc": zlib.crc32(body), "csize": len(raw)}
+        meta |= {"usize": len(body)} | fields
+        return raw_zip(entries, stored={name: (raw, meta)})
+
+    expected_ok = "valid" if listed else "file_mismatch"
+    assert check(made(body, 0)).result == expected_ok
+    assert check(made(_deflated(body), 8)).result == expected_ok
+    assert check(made(body, 0, crc=zlib.crc32(body) ^ 1)).result == "malformed"
+    assert check(made(_deflated(body), 8, crc=zlib.crc32(body) ^ 1)).result == "malformed"
+    assert check(made(_deflated(body), 8, usize=len(body) + 1)).result == "malformed"
+    assert check(made(_deflated(body), 8, usize=len(body) - 1)).result == "malformed"
+    assert check(made(_deflated(body + b"x"), 8)).result == "malformed"  # inflates past its size
+
+
+def test_the_inflating_of_every_entry_is_bounded_by_the_listed_totals() -> None:
+    import time
+
+    # more entries than the listed totals allow, each a small file that inflates to 25 MiB: the
+    # work is refused from the directory's sizes, before any of it is inflated
+    big = b"0" * (25 * 1024 * 1024)
+    entries = {**full_entries(), **{f"evidence/big{n}.json": big for n in range(14)}}
+    started = time.perf_counter()
+    assert (
+        check(
+            raw_zip(
+                entries,
+                stored={
+                    n: (_deflated(big), {"method": 8, "csize": len(_deflated(big))})
+                    for n in entries
+                    if n.startswith("evidence/big")
+                },
+            )
+        ).result
+        == "malformed"
+    )
+    assert time.perf_counter() - started < 5
