@@ -130,7 +130,7 @@ describe("the view", () => {
   it("no token: the one unusable line, and nothing is asked", async () => {
     const calls = open(null, {});
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "This link cannot be used. Ask the agency for a new one.",
+      "This link has been used or is no longer valid. Your agency can show you the receipt, or send a new link.",
     );
     expect(calls).toEqual([]);
   });
@@ -138,7 +138,9 @@ describe("the view", () => {
   it("404: the same unusable line, in no error tone", async () => {
     open(AGENCIES[0].token, { [VIEW]: [() => problem(404, "not_found")] });
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe("This link cannot be used. Ask the agency for a new one.");
+    expect(alert.textContent).toBe(
+      "This link has been used or is no longer valid. Your agency can show you the receipt, or send a new link.",
+    );
     expect(alert.className).toBe("confirm-note");
   });
 
@@ -247,7 +249,7 @@ describe("confirm and withdraw", () => {
     await screen.findByText(`${AGENCIES[1].name} asks you to confirm this receipt.`);
     fireEvent.click(button("Confirm as the client"));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "This link cannot be used. Ask the agency for a new one.",
+      "This link has been used or is no longer valid. Your agency can show you the receipt, or send a new link.",
     );
   });
 

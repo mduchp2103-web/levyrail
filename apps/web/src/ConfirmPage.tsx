@@ -23,7 +23,8 @@ import "./confirm-page.css";
  * view loads with the button, and only a press sends the confirm. The button and its line live in
  * one reserved slot, which the result replaces, so nothing below moves.
  */
-const UNUSABLE = "This link cannot be used. Ask the agency for a new one.";
+const UNUSABLE =
+  "This link has been used or is no longer valid. Your agency can show you the receipt, or send a new link.";
 const CHECK_WORDS = { pass: "Passed", fail: "Failed", unknown: "Unknown" } as const;
 
 function unreachableLine(retryAfterSeconds: number | null, now: number): string {
