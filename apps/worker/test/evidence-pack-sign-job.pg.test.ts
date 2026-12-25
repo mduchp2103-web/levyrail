@@ -103,7 +103,10 @@ describePg("the evidence-pack signing job (real Postgres)", () => {
   }; // prettier-ignore
   const drawn: string[] = [];
   const builder: PackBuilder = {
-    read: (_db, job) => read(job),
+    read: (_db, job, key) => {
+      expect(key).toBe(kid);
+      return read(job);
+    },
     summary: (of, c, list) => {
       expect(JSON.stringify(c).includes(CANARY)).toBe(of.audience === "private");
       drawn.push(`${of.audience}: ${list.files.map((f) => f.path).join(" ")}`);
