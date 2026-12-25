@@ -36,12 +36,20 @@ describePg("the evidence packs of an anchored day (real Postgres)", () => {
   /** The queued lists, as org, receipt and audience, in the order they were taken. */
   const queued = async () =>
     (await x.q<{ j: string }>("select concat_ws(' ', org_id, coalesce(action_id, verification_id), audience) as j from evidence_pack_sign_jobs where status = 'queued' order by created_at")).rows.map((r) => r.j); // prettier-ignore
+  /** The receipts of the fixtures are open: this ends them, or opens them again. */
+  const ended = (id: string, yes = true) =>
+    x.raw(async (c) => {
+      await c.query("update actions set sandbox = false, execution_status = $2 where id = $1", [id, yes ? "SUCCEEDED" : "NOT_STARTED"]); // prettier-ignore
+      await c.query("update verifications set state = $2, verdict = $3, decided_at = $4 where id = $1", [id, yes ? "done" : "reading", yes ? "VERIFIED" : null, yes ? new Date() : null]); // prettier-ignore
+    });
   const receipt = async (k: "A" | "B", batch: string, index: number) => {
+    await ended(x.ten[k].action);
     const signature = await x.signReceipt(k, 2);
     await x.receiptLeaf({ org: x.ten[k].org, signature, action: x.ten[k].action, batch }, index);
   };
   const verification = async (k: "A" | "B", batch: string, index: number) => {
     const s = await x.signVerification(k, 2);
+    await ended(s.verification);
     await x.verificationLeaf({ org: x.ten[k].org, signature: s.id, verification: s.verification, batch }, { leafIndex: index }); // prettier-ignore
     return s.verification;
   };
@@ -61,6 +69,22 @@ describePg("the evidence packs of an anchored day (real Postgres)", () => {
     // a change that finds them queued joins them
     await event(batch, BASE, "anchored");
     expect(await queued()).toHaveLength(4);
+  });
+
+  it("a leaf of a receipt that is not signed (open, a sandbox's) queues no list", async () => {
+    const batch = await x.ownerBatch();
+    await receipt("A", batch, 0);
+    await receipt("B", batch, 1);
+    const [mine, theirs] = [await verification("A", batch, 2), await verification("B", batch, 3)];
+    await ended(x.ten.A.action, false);
+    await ended(theirs, false);
+    await event(batch, null, "built");
+    const all = [...lists("A", mine), ...lists("B", x.ten.B.action)];
+    expect((await queued()).sort()).toEqual(all.sort());
+    await x.raw((c) => c.query("update actions set sandbox = true where id = $1", [x.ten.B.action])); // prettier-ignore
+    await x.raw((c) => c.query("delete from evidence_pack_sign_jobs"));
+    await event(batch, BASE, "anchored");
+    expect(await queued()).toEqual(lists("A", mine));
   });
 
   it("a list that waits is not taken while the day's change is open, and then goes at once", async () => {
@@ -102,11 +126,7 @@ describePg("the evidence packs of an anchored day (real Postgres)", () => {
         const mine = await verification("B", batch, 1);
         const id = kind === "action" ? action : mine;
         const of = (k: string) => (k === kind ? id : null);
-        // otherwise the writer queues nothing, and there is nothing to deadlock on
-        await x.raw(async (r) => {
-          await r.query("update actions set sandbox = false, execution_status = 'SUCCEEDED' where id = $1", [action]); // prettier-ignore
-          await r.query("update verifications set state = 'done', verdict = 'VERIFIED', decided_at = now() where id = $1", [mine]); // prettier-ignore
-        });
+        // otherwise neither queues anything, and there is nothing to deadlock on
         expect((await x.q("select evidence_pack_signable($1, $2) as s", [of("action"), of("verification")])).rows).toEqual([{ s: true }]); // prettier-ignore
         await x.raw((r) => r.query("delete from evidence_pack_sign_jobs"));
         // as record_receipt_signature: the receipt's row, then its lists
@@ -157,6 +177,7 @@ describePg("the evidence packs of an anchored day (real Postgres)", () => {
         [x.ten.B.org, signature, id, batch, randomBytes(32), randomBytes(128)],
       );
     });
+    await ended(s.verification);
     await event(batch, null, "built");
     expect(await queued()).toEqual(lists("B", s.verification));
   });
