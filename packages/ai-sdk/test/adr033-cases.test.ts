@@ -237,10 +237,10 @@ describe("wrap", () => {
     expect(() => lr.wrap({ create_page: hosted })).toThrow(TypeError);
   });
 
-  it("block leaves what it cannot refuse: client-side and provider-executed tools", () => {
+  it("block leaves what has no execute here: client-side and provider-executed tools", () => {
     const lr = handle(port([]).p, { unmapped: "block" });
     const client = tool({ inputSchema: z.object({}), outputSchema: z.string() });
-    const hosted = { ...plain(), type: "provider", isProviderExecuted: true };
+    const hosted = { inputSchema: z.object({}), type: "provider", isProviderExecuted: true };
     const w = lr.wrap({ client, hosted, none: undefined });
     expect([w.client, w.hosted, w.none]).toEqual([client, hosted, undefined]);
   });

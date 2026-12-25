@@ -356,7 +356,7 @@ describe("streams (§4 case 17)", () => {
     const s = setup(lr, [[write("A", "c1")]], { create_page: pageTool().t });
     await expect(
       lr.runWithGate(() => Promise.resolve(s.stream("go") as never), "go"),
-    ).rejects.toBeInstanceOf(TypeError);
+    ).rejects.toThrow(/for a stream use finish/);
     expect(lr.run.gateResult).toBeNull();
   });
 });
