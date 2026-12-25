@@ -176,18 +176,36 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
   });
 
   it("another org's verification is the same 404 as an unknown or malformed one, and nothing is written", async () => {
+    // Two orgs, each with its own site (the fixture's) and its own verification.
     const [a, b] = await w.pair();
-    const pb = await signIn(b);
-    const id = await decided(a, "VERIFIED", true);
-    const theirs = await problemOf(await send(pb, id, { public: true }));
-    const unknown = await problemOf(await send(pb, randomUUID(), { public: true }));
-    const malformed = await problemOf(await send(pb, "not-a-uuid", { public: true }));
-    expect(theirs.status).toBe(404);
-    expect(theirs.text).toBe(unknown.text);
-    expect(theirs.text).toBe(malformed.text);
-    expect(await rows(id)).toBe(0);
-    // Withdrawing someone else's is the same 404 too.
-    expect((await send(pb, id, { public: false })).status).toBe(404);
+    const [pa, pb] = [await signIn(a), await signIn(b)];
+    const [idA, idB] = [await decided(a, "VERIFIED", true), await decided(b, "VERIFIED", true)];
+    const events = (id: string) =>
+      queryRows<{ n: string }>(
+        pgx.admin,
+        sql`select count(*)::text as n from verification_events where verification_id = ${id}::uuid`,
+      ).then((r) => Number(r[0]?.n));
+    const eventsBefore = await events(idA);
+
+    // B's admin session on A's verification, for both bodies: the 404 of an unknown and of a
+    // malformed id, status and body byte for byte.
+    for (const body of [{ public: true }, { public: false }]) {
+      const theirs = await problemOf(await send(pb, idA, body));
+      const unknown = await problemOf(await send(pb, randomUUID(), body));
+      const malformed = await problemOf(await send(pb, "not-a-uuid", body));
+      expect(theirs.status).toBe(404);
+      expect([unknown.status, malformed.status]).toEqual([404, 404]);
+      expect(theirs.text).toBe(unknown.text);
+      expect(theirs.text).toBe(malformed.text);
+    }
+    // Nothing written for A: no publication row, no event.
+    expect(await rows(idA)).toBe(0);
+    expect(await events(idA)).toBe(eventsBefore);
+
+    // The 404 is not the route failing for everyone: each org's own admin gets its 200.
+    expect((await send(pa, idA, { public: true })).status).toBe(200);
+    expect((await send(pb, idB, { public: true })).status).toBe(200);
+    expect([await rows(idA), await rows(idB)]).toEqual([1, 1]);
   });
 
   it("not publishable is 409 not_publishable and writes nothing: unsigned, or any verdict but VERIFIED", async () => {
@@ -268,14 +286,18 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
     expect(await rows(id)).toBe(0);
   });
 
-  it("is session only: an agent key is wrong_principal_kind, a person's key session_required, no CSRF is refused", async () => {
-    const [a] = await w.pair();
+  it("is session only: an agent key of either org is wrong_principal_kind, a person's key session_required, no CSRF is refused", async () => {
+    const [a, b] = await w.pair();
     const pa = await signIn(a);
     const id = await decided(a, "VERIFIED", true);
     const agent = (await createApiKey(pgx.admin, a.org, ["actions:write", "actions:read"], { pepper: PEPPER, agentId: a.agent })).key; // prettier-ignore
     const human = (await createApiKey(pgx.admin, a.org, ["actions:read", "policies:write"], { pepper: PEPPER, userId: a.user })).key; // prettier-ignore
     const byAgent = await problemOf(await call(app, "POST", path(id), agent, { public: true }));
     expect([byAgent.status, byAgent.code]).toEqual([403, "wrong_principal_kind"]);
+    // Another org's agent key is refused by the same rule, before any lookup of the id.
+    const other = (await createApiKey(pgx.admin, b.org, ["actions:write", "actions:read"], { pepper: PEPPER, agentId: b.agent })).key; // prettier-ignore
+    const byOther = await problemOf(await call(app, "POST", path(id), other, { public: true }));
+    expect([byOther.status, byOther.code]).toEqual([403, "wrong_principal_kind"]);
     const byHuman = await problemOf(await call(app, "POST", path(id), human, { public: true }));
     expect([byHuman.status, byHuman.code]).toEqual([403, "session_required"]);
     expect((await app.request(path(id), { method: "POST" })).status).toBe(401);
