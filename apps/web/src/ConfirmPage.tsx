@@ -18,7 +18,7 @@ import "./confirm-page.css";
 
 /**
  * The client's link page (ADR-034 §3.2; visuals C12 #2203 §2; words C9, levyrail-ops #4 8048539806,
- * 8049388803, 8052043555). DRAFT, held for January. One column, one primary. It shows the view's
+ * 8049388803, 8052043555; C12's delta, #2222 8058716360). DRAFT, held for January. One column, one primary. It shows the view's
  * allowlist only: no payload, cost, id, address or navigation. Opening it never confirms: the
  * view loads with the button, and only a press sends the confirm. The button and its line live in
  * one reserved slot, which the result replaces, so nothing below moves.
@@ -32,7 +32,7 @@ function unreachableLine(retryAfterSeconds: number | null, now: number): string 
     retryAfterSeconds === null
       ? "Try again in a moment."
       : `Try again after ${absoluteUtc(new Date(now + retryAfterSeconds * 1000).toISOString())}.`;
-  return `Levyrail could not be reached. Your link still works. ${last}`;
+  return `Levyrail could not be reached. Your link may still work. ${last}`;
 }
 
 type Load =
@@ -84,6 +84,14 @@ export function ConfirmPage({
   const [attempt, setAttempt] = useState(0);
   const slot = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  /** The ask's safe choice, and its opener: the focus moves between them (C12, #2203 §2). */
+  const inSlot = (part: "keep" | "opener") =>
+    slot.current?.querySelector<HTMLButtonElement>(`[data-part="${part}"]`);
+  const backToOpener = useRef(false);
+  const closeAsk = () => {
+    backToOpener.current = true;
+    setAct({ kind: "idle" });
+  };
   /** Read the view again; the pressed button goes away, so the heading takes the focus (C7 nit). */
   const readAgain = () => {
     heading.current?.focus();
@@ -131,6 +139,12 @@ export function ConfirmPage({
       act.kind === "unknown"
     )
       slot.current?.focus();
+    // The ask opens on its safe choice; closed without an answer, the focus goes back to its opener.
+    if (act.kind === "asking") inSlot("keep")?.focus();
+    if (act.kind === "idle" && backToOpener.current) {
+      backToOpener.current = false;
+      inSlot("opener")?.focus();
+    }
   }, [act.kind]);
 
   if (load.kind === "loading")
@@ -169,11 +183,19 @@ export function ConfirmPage({
   const confirmed = view.client_confirmed_version;
   return (
     <Frame heading={heading}>
+      {/* Never "you": whoever opens the link may not be who confirmed (rule 10). The view has no
+          current version, so the page never says whether the receipt changed. */}
       <p className="confirm-lead">
         {confirmed === null
           ? `${view.agency_display_name} asks you to confirm this receipt.`
-          : `You confirmed version ${String(confirmed)} of this receipt.`}
+          : `Version ${String(confirmed)} of this receipt was confirmed through a link sent to the address the agency registered for the client.`}
       </p>
+      {confirmed !== null && (
+        <p className="confirm-muted">
+          To confirm a newer version, withdraw this confirmation, then ask the agency for a new
+          link.
+        </p>
+      )}
       <section className="confirm-card" aria-label="Receipt">
         <dl>
           <dt>Type</dt>
@@ -258,22 +280,26 @@ export function ConfirmPage({
             </p>
           </>
         ) : act.kind === "asking" || act.kind === "busy" ? (
-          <div role="group" aria-label="Withdraw your confirmation?" className="confirm-ask">
+          <div
+            role="group"
+            aria-label="Withdraw your confirmation?"
+            className="confirm-ask"
+            onKeyDown={(e) => {
+              // Escape is "Keep it", while nothing has been sent yet.
+              if (e.key === "Escape" && act.kind === "asking") closeAsk();
+            }}
+          >
             <p>Withdraw your confirmation? The agency will see it as withdrawn.</p>
-            <Button loading={act.kind === "busy"} onClick={press}>
+            <Button icon={<Icon name="x" />} loading={act.kind === "busy"} onClick={press}>
               Withdraw
             </Button>{" "}
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setAct({ kind: "idle" });
-              }}
-            >
+            <Button data-part="keep" variant="ghost" onClick={closeAsk}>
               Keep it
             </Button>
           </div>
         ) : (
           <Button
+            data-part="opener"
             icon={<Icon name="x" />}
             onClick={() => {
               setAct({ kind: "asking" });

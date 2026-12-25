@@ -146,12 +146,12 @@ describe("the view", () => {
     expect(alert.className).toBe("confirm-note");
   });
 
-  it("503, then Try again: the link still works", async () => {
+  it("503, then Try again: the link may still work", async () => {
     open(AGENCIES[1].token, {
       [VIEW]: [() => problem(503, "unavailable"), () => json(200, view(AGENCIES[1]))],
     });
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "Levyrail could not be reached. Your link still works. Try again in a moment.",
+      "Levyrail could not be reached. Your link may still work. Try again in a moment.",
     );
     fireEvent.click(button("Try again"));
     await screen.findByText(`${AGENCIES[1].name} asks you to confirm this receipt.`);
@@ -162,7 +162,7 @@ describe("the view", () => {
       [VIEW]: [() => problem(429, "rate_limited", { "Retry-After": "120" })],
     });
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "Levyrail could not be reached. Your link still works. Try again after 25 Dec 2026, 10:02 UTC.",
+      "Levyrail could not be reached. Your link may still work. Try again after 25 Dec 2026, 10:02 UTC.",
     );
   });
 
@@ -219,7 +219,9 @@ describe("confirm and withdraw", () => {
           json(200, { as: "client", withdrawn: true, confirmed_at: "2026-12-25T10:00:00.000Z" }),
       ],
     });
-    await screen.findByText("You confirmed version 2 of this receipt.");
+    await screen.findByText(
+      "Version 2 of this receipt was confirmed through a link sent to the address the agency registered for the client.",
+    );
     expect(screen.queryByRole("button", { name: /Confirm as the client/ })).toBeNull();
     fireEvent.click(button("Withdraw the confirmation"));
     expect(
@@ -258,7 +260,9 @@ describe("confirm and withdraw", () => {
       [VIEW]: [() => json(200, view(AGENCIES[1], 3))],
       [CONFIRM]: [() => json(200, { as: "client", withdrawn: true })],
     });
-    await screen.findByText("You confirmed version 3 of this receipt.");
+    await screen.findByText(
+      "Version 3 of this receipt was confirmed through a link sent to the address the agency registered for the client.",
+    );
     fireEvent.click(button("Withdraw the confirmation"));
     fireEvent.click(screen.getByRole("button", { name: /^Withdraw$/ }));
     expect((await screen.findByRole("alert")).textContent).toBe(
@@ -266,7 +270,7 @@ describe("confirm and withdraw", () => {
     );
   });
 
-  it("a confirm refused by the rate limit: the link still works, Try again reads the view", async () => {
+  it("a confirm refused by the rate limit: the link may still work, Try again reads the view", async () => {
     const calls = open(AGENCIES[1].token, {
       [VIEW]: [() => json(200, view(AGENCIES[1])), () => json(200, view(AGENCIES[1]))],
       [CONFIRM]: [() => problem(429, "rate_limited", { "Retry-After": "60" })],
@@ -274,7 +278,7 @@ describe("confirm and withdraw", () => {
     await screen.findByText(`${AGENCIES[1].name} asks you to confirm this receipt.`);
     fireEvent.click(button("Confirm as the client"));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "Levyrail could not be reached. Your link still works. Try again after 25 Dec 2026, 10:01 UTC.",
+      "Levyrail could not be reached. Your link may still work. Try again after 25 Dec 2026, 10:01 UTC.",
     );
     fireEvent.click(button("Try again"));
     expect(document.activeElement?.tagName).toBe("H1");
@@ -340,5 +344,95 @@ describe("/confirm in Root, behind its build flag", () => {
       expect(calls.length).toBeGreaterThan(0);
     });
     expect(calls.filter((c) => c.url.startsWith("/public/confirmations"))).toEqual([]);
+  });
+});
+
+/** C12's delta read at 4bd76aef (#2222 8058716360) against #2203 §2: the lead, the ask's focus. */
+describe("the link page, C12 delta (#2203 §2)", () => {
+  const LEAD =
+    "Version 2 of this receipt was confirmed through a link sent to the address the agency registered for the client.";
+  const NEWER =
+    "To confirm a newer version, withdraw this confirmation, then ask the agency for a new link.";
+  const confirmedPage = (answers: (() => Response)[] = []) =>
+    open(AGENCIES[1].token, {
+      [VIEW]: [() => json(200, view(AGENCIES[1], 2))],
+      [CONFIRM]: answers,
+    });
+
+  it('1: the lead never says "you", and the line on a newer version is always there', async () => {
+    confirmedPage();
+    await screen.findByText(LEAD);
+    expect(screen.getByText(NEWER)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("You confirmed");
+  });
+
+  it("1: a page not yet confirmed has neither line", async () => {
+    open(AGENCIES[0].token, { [VIEW]: [() => json(200, view(AGENCIES[0]))] });
+    await screen.findByText(`${AGENCIES[0].name} asks you to confirm this receipt.`);
+    expect(document.body.textContent).not.toContain(NEWER);
+    expect(document.body.textContent).not.toContain("was confirmed through a link");
+  });
+
+  it("2: unreachable says the link may still work, never that it does", async () => {
+    open(AGENCIES[0].token, { [VIEW]: [() => problem(503, "unavailable")] });
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Levyrail could not be reached. Your link may still work. Try again in a moment.",
+    );
+    expect(document.body.textContent).not.toContain("still works");
+  });
+
+  it("3: opening the ask moves the focus to Keep it", async () => {
+    confirmedPage();
+    await screen.findByText(LEAD);
+    fireEvent.click(button("Withdraw the confirmation"));
+    expect(document.activeElement).toBe(button("Keep it"));
+  });
+
+  it("3: Keep it closes the ask and the focus returns to Withdraw the confirmation", async () => {
+    const calls = confirmedPage();
+    await screen.findByText(LEAD);
+    fireEvent.click(button("Withdraw the confirmation"));
+    fireEvent.click(button("Keep it"));
+    expect(document.activeElement).toBe(button("Withdraw the confirmation"));
+    expect(calls.filter((c) => c.url === CONFIRM)).toEqual([]);
+  });
+
+  it("3: Escape closes the ask and the focus returns to Withdraw the confirmation", async () => {
+    const calls = confirmedPage();
+    await screen.findByText(LEAD);
+    fireEvent.click(button("Withdraw the confirmation"));
+    fireEvent.keyDown(button("Keep it"), { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Withdraw your confirmation?" })).toBeNull();
+    expect(document.activeElement).toBe(button("Withdraw the confirmation"));
+    expect(calls.filter((c) => c.url === CONFIRM)).toEqual([]);
+  });
+
+  it("3: after the answer, the result's status slot holds the focus", async () => {
+    confirmedPage([
+      () => json(200, { as: "client", withdrawn: true, confirmed_at: "2026-12-25T10:00:00.000Z" }),
+    ]);
+    await screen.findByText(LEAD);
+    fireEvent.click(button("Withdraw the confirmation"));
+    fireEvent.click(screen.getByRole("button", { name: /^Withdraw$/ }));
+    const done = await screen.findByRole("status");
+    await waitFor(() => {
+      expect(done.textContent).toBe(
+        "Withdrawn. The agency sees it on the receipt. You can close this page.",
+      );
+    });
+    expect(document.activeElement).toBe(done.parentElement);
+  });
+
+  it("4 (nit): the ask's Withdraw carries its opener's x icon; Keep it has none", async () => {
+    confirmedPage();
+    await screen.findByText(LEAD);
+    const x = [...button("Withdraw the confirmation").querySelectorAll("svg path")].map((e) =>
+      e.getAttribute("d"),
+    );
+    expect(x).toEqual(["M18 6 6 18", "m6 6 12 12"]);
+    fireEvent.click(button("Withdraw the confirmation"));
+    const withdraw = screen.getByRole("button", { name: /^Withdraw$/ });
+    expect([...withdraw.querySelectorAll("svg path")].map((e) => e.getAttribute("d"))).toEqual(x);
+    expect(button("Keep it").querySelector("svg")).toBeNull();
   });
 });
