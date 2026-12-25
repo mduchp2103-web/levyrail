@@ -109,7 +109,8 @@ describe.each(["a.example", "b.example"])("%s", (host) => {
 
   // WordPress turns plain punctuation of a title into typographic characters when it shows the page
   // (`wptexturize`): ' between letters -> &#8217;, a quoted word -> &#8220;..&#8221;, " - " -> " &#8211; ",
-  // "--" -> &#8212;, "..." -> &#8230;, (c) -> &copy;, 2x4 -> 2&#215;4. The post title the agent proposed is plain.
+  // "--" -> &#8212;, "..." -> &#8230;, (tm) -> &#8482;, 2x4 -> 2&#215;4, 5' 10" -> primes, Wordpress -> WordPress.
+  // The post title the agent proposed is plain text.
   it.each([
     ["Don't panic", "Don&#8217;t panic"],
     ["My post - part 1", "My post &#8211; part 1"],
