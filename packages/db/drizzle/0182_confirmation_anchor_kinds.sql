@@ -1,8 +1,9 @@
 -- The daily batch takes confirmation signatures as a third kind (ADR-023 §2.1, third source; ADR-034
 -- §3.3). The leaf is the same SHA-256(0x00 ‖ salt ‖ jws_ascii) over the confirmation's own JWS, whose
 -- header's typ is levyrail-confirmation+jws, so no two kinds hash the same bytes.
--- * anchor_eligible_leaves() gains the confirmation signatures with no leaf, the org not erased. A sandbox
---   receipt is never signed, so never confirmed: nothing to leave out here.
+-- * anchor_eligible_leaves() gains the confirmation signatures with no leaf, the org not erased. No
+--   sandbox filter: a confirmation needs its receipt's stored signature (confirmation_receipt, 0169), and
+--   a sandbox receipt has none. If 0169 ever lets one through, this branch needs the filter of the others.
 -- * record_anchor_batch is 0180's with one branch more at each place that names a kind: the leaves given
 --   must be every eligible confirmation before the cut, each rebuilt with its own header.
 -- * A worker that does not know the kind builds no batch on a day with a confirmation signature: its read
