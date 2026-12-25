@@ -82,6 +82,8 @@ function Screens({
     () => client ?? createApiClient((url, init) => fetch(url, { ...init, credentials: "omit" })),
     [client],
   );
+  // One check per mount: a fresh object would restart the page's read on every render (C7 S1).
+  const vCheck = useMemo(() => verificationCheck(), []);
   const isPublic = path === "/r" || path.startsWith("/r/");
   const isVerification =
     publicPages.publicVerifications === true && (path === "/rv" || path.startsWith("/rv/"));
@@ -133,7 +135,7 @@ function Screens({
           <PublicVerificationPage
             client={anonymous}
             publicId={decodeURIComponent(encoded)}
-            check={verificationCheck()}
+            check={vCheck}
           />
         );
     } catch {

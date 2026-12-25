@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { verifyVerificationReceipt } from "@levyrail/sdk";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "../src/api.js";
 import {
   namedVerificationId,
@@ -42,6 +42,7 @@ const check: VerificationCheck = { verify: verifyVerificationReceipt, expectedIs
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllEnvs();
   window.history.replaceState(null, "", "/");
   document.title = "Levyrail";
 });
@@ -91,7 +92,7 @@ describe("public verification: a signed receipt", () => {
   it("valid: the verdict, the fields, 'Signed by Levyrail', and no hash or record id", async () => {
     open(at(vector("valid: an active key")));
     await screen.findByRole("heading", { level: 1, name: "Levyrail verification" });
-    expect(screen.getByText("Verified").className).toContain("lr-badge--success");
+    expect((await screen.findByText("Verified")).className).toContain("lr-badge--success");
     expect(screen.getByText("The object is there as expected, read at the source.")).toBeTruthy();
     const rows = screen.getAllByRole("row").map((r) => r.textContent);
     expect(rows[0]).toBe("CheckResultChecked at");
@@ -156,6 +157,19 @@ describe("public verification: a signed receipt", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Copy receipt (JWS)" }));
     await screen.findByText("Copied.");
     expect(copied).toEqual([jws]);
+  });
+});
+
+describe("public verification: a clipboard that throws (C7 S2)", () => {
+  it("no clipboard throws before any promise: it reads as a failed copy", async () => {
+    open(at(vector("valid: an active key")), {
+      check,
+      copy: () => {
+        throw new TypeError("navigator.clipboard is undefined");
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Copy receipt (JWS)" }));
+    await screen.findByText("Could not copy.");
   });
 });
 
@@ -242,9 +256,37 @@ describe("public verification: /rv/ in Root, behind its build flag", () => {
   it("on: /rv/<id> is the page, its tab is named, and it reads the public route", async () => {
     const calls: string[] = [];
     mount("/rv/pub_b", true, calls);
-    await screen.findByRole("heading", { level: 1, name: "Public verification" });
+    await screen.findByRole("heading", { level: 1, name: "Levyrail verification" });
     expect(document.title).toBe(PUBLIC_VERIFICATION_TITLE);
     expect(calls).toContain("/public/verifications/pub_b");
+  });
+
+  it("C7 S1: a re-render of Root does not read the verification again", async () => {
+    // With an issuer, the check is an object: a fresh one per render would restart the read.
+    vi.stubEnv("VITE_RECEIPT_ISSUER", ISSUER);
+    const calls: string[] = [];
+    window.history.replaceState(null, "", "/rv/pub_b");
+    const c = client({ "/public/verifications/pub_b": () => json(404, {}) }, calls);
+    const root = (
+      <Root
+        client={c}
+        humanCheck={() => Promise.reject(new Error("not used"))}
+        publicPages={{ publicMetrics: false, planReservations: false, publicVerifications: true }}
+      />
+    );
+    const { rerender } = render(root);
+    await waitFor(() => {
+      expect(calls).toContain("/public/verifications/pub_b");
+    });
+    rerender(
+      <Root
+        client={c}
+        humanCheck={() => Promise.reject(new Error("not used"))}
+        publicPages={{ publicMetrics: false, planReservations: false, publicVerifications: true }}
+      />,
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls.filter((u) => u === "/public/verifications/pub_b")).toHaveLength(1);
   });
 
   it("on: /rv/a/b is the same 404, with no request", async () => {

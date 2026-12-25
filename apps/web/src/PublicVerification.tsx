@@ -107,7 +107,7 @@ type State =
 export function PublicVerificationFrame({ children }: { children: ReactNode }) {
   return (
     <main>
-      <h1>Public verification</h1>
+      <h1>Levyrail verification</h1>
       {children}
     </main>
   );
@@ -296,14 +296,18 @@ export function PublicVerificationPage({
         <a href={RECEIPT_KEYS_PATH}>public keys</a>. <a href={STANDARD_URL}>How to check it</a>{" "}
         <Button
           onClick={() => {
-            copy(jws).then(
-              () => {
-                setCopied("done");
-              },
-              () => {
-                setCopied("failed");
-              },
-            );
+            // No clipboard (not a secure context, some embedded browsers) throws before any
+            // promise (C7 S2): it reads as a failed copy, as CopyCommand does.
+            Promise.resolve()
+              .then(() => copy(jws))
+              .then(
+                () => {
+                  setCopied("done");
+                },
+                () => {
+                  setCopied("failed");
+                },
+              );
           }}
         >
           Copy receipt (JWS)
