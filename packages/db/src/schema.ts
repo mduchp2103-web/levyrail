@@ -1728,7 +1728,8 @@ export const magicLinkTokens = pgTable(
     bindingHash: text("binding_hash"),
     /**
      * ADR-005b §2.1, §4: HMAC-SHA256 of the address and the six-digit code, computed by the API
-     * (never the digits). Null for a token without a code, a voided code and a used code.
+     * (never the digits). Null for a token without a code, a voided code and a code that signed
+     * in. A token whose link was used keeps it: that code is dead because consumed_at is set.
      */
     codeHmac: bytea("code_hmac"),
     /** ADR-005b §2.2: wrong codes tried against this token; the fifth voids the code. */

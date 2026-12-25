@@ -369,7 +369,9 @@ describePg("the sign-in code (0163, real Postgres)", () => {
     expect(await wrongToday(ann)).toBe(10);
     // The other address has its own budget; the link of the refused code still works.
     expect(await verify(bob, wrongOf(other.code))).toBeNull();
+    expect([await wrongToday(ann), await wrongToday(bob)]).toEqual([10, 1]);
     expect(await verify(bob, other.code)).not.toBeNull();
+    expect([await wrongToday(ann), await wrongToday(bob)]).toEqual([10, 1]);
     expect(await link(live.tokenHash)).not.toBeNull();
     // The next UTC day the budget is back; the housekeeping removes the past day's row.
     await pgx.admin.execute(sql`update sign_in_code_wrong set day = day - 1`);
@@ -383,6 +385,107 @@ describePg("the sign-in code (0163, real Postgres)", () => {
       0,
     );
     expect(await verify(bob, next.code)).not.toBeNull();
+  });
+
+  /** verify_sign_in_code on one connection, with the address HMAC given (not derived). */
+  const verifyOn = (c: pg.PoolClient | pg.Pool, email: string, code: string, address: string) =>
+    c.query(
+      "select session_id from verify_sign_in_code($1, $2, $3, $4, $5, interval '1 hour', 1000, 1000000, 'USD')",
+      [email, codeHmac(email, code), address, fresh(), IP],
+    );
+  const outcome = (p: Promise<pg.QueryResult>) =>
+    p.then(
+      (r) => `rows:${r.rowCount}`,
+      (e: unknown) => `error:${(e as { code?: string }).code ?? "?"}`,
+    );
+
+  it("§5 15: two addresses under one budget key at nine wrong: both wrong guesses get the empty answer, the count stops at ten", async () => {
+    const [ann, bob] = pair("shared");
+    const address = hex(`shared-budget-${n}`);
+    await pgx.admin.execute(
+      sql`insert into sign_in_code_wrong (address_hmac, day, wrong)
+          values (${address}, (now() at time zone 'UTC')::date, 9)`,
+    );
+    const ra = await request(ann);
+    const rb = await request(bob);
+    if (!ra || !rb) throw new Error("throttled");
+    // Ann's wrong guess holds its transaction open; Bob's, under the same budget key, runs meanwhile.
+    const c = await authPool.connect();
+    try {
+      await c.query("begin");
+      expect((await verifyOn(c, ann, wrongOf(ra.code), address)).rowCount).toBe(0);
+      const pending = outcome(verifyOn(authPool, bob, wrongOf(rb.code), address));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await c.query("commit");
+      expect(await pending).toBe("rows:0");
+    } finally {
+      c.release();
+    }
+    expect(
+      (
+        await queryRows<{ wrong: number }>(
+          pgx.admin,
+          sql`select wrong from sign_in_code_wrong where address_hmac = ${address}`,
+        )
+      )[0]?.wrong,
+    ).toBe(10);
+    expect(await token(ra.tokenHash)).toMatchObject({ attempts: 1, live: true });
+    expect(await token(rb.tokenHash)).toMatchObject({ attempts: 0, live: true });
+  });
+
+  it("§5 15: while another session holds the address' lock, a verify gives the empty answer within about two seconds and counts nothing", async () => {
+    const [ann, bob] = pair("busy");
+    const r = await request(ann);
+    const other = await request(bob);
+    if (!r || !other) throw new Error("throttled");
+    const sessions = await count(sql`sessions`);
+    const h = await authPool.connect();
+    try {
+      await h.query("begin");
+      // Both possible keys of the address' lock (its address HMAC and its e-mail).
+      await h.query(
+        "select pg_advisory_xact_lock(hashtextextended('sign_in_code:' || $1, 0)), pg_advisory_xact_lock(hashtextextended('sign_in_code:' || $2, 0))",
+        [addressHmac(ann), ann],
+      );
+      const started = Date.now();
+      const late = new Promise<string>((resolve) =>
+        setTimeout(() => {
+          resolve("timeout");
+        }, 3500),
+      );
+      const answers = await Promise.all(
+        [r.code, wrongOf(r.code)].map((code) =>
+          Promise.race([outcome(verifyOn(authPool, ann, code, addressHmac(ann))), late]),
+        ),
+      );
+      expect(answers).toEqual(["rows:0", "rows:0"]);
+      expect(Date.now() - started).toBeLessThan(3500);
+      // Bob's address is not behind Ann's lock.
+      expect(await verify(bob, other.code)).not.toBeNull();
+    } finally {
+      await h.query("rollback");
+      h.release();
+    }
+    expect(await count(sql`sessions`)).toBe((sessions ?? 0) + 1);
+    expect(await token(r.tokenHash)).toMatchObject({ attempts: 0, live: true, consumed: false });
+    expect(await wrongToday(ann)).toBe(0);
+    expect(await verify(ann, r.code)).not.toBeNull();
+  }, 15_000);
+
+  it("create_magic_link refuses a code HMAC that is not 32 bytes, and inserts nothing", async () => {
+    const [ann, bob] = pair("short");
+    for (const bytes of [31, 33, 0]) {
+      await expectDbError(
+        auth.execute(
+          sql`select create_magic_link(${ann}, ${fresh()}, ${IP}, interval '15 minutes', 10,
+                ${randomBytes(bytes)}::bytea)`,
+        ),
+        /create_magic_link: invalid argument/,
+      );
+    }
+    expect(await count(sql`magic_link_tokens where email = ${ann}`)).toBe(0);
+    const b = await request(bob);
+    expect(b && (await verify(bob, b.code))).not.toBeNull();
   });
 
   it("a code checked with another key (session secret rotated) counts as wrong", async () => {

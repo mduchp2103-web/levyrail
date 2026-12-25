@@ -26,7 +26,10 @@ ALTER TABLE "magic_link_tokens" ADD CONSTRAINT "magic_link_tokens_code" CHECK ("
 --   correct code then signs in through sign_in_with_magic_link (0072) in the same transaction,
 --   which consumes the token with its own statement on the row already locked here, provisions,
 --   and creates the session (locked account LRS02 and sign-up throttle LRS01 as for the link:
---   everything rolls back and the code stays usable). Every refusal is no row.
+--   everything rolls back and the code stays usable). Every refusal is no row. The daily budget is
+--   keyed only by the p_address_hmac the route passes; the database cannot check it against the
+--   address, so the route must always pass keyedHash(ipHashKey, "email", normalisedAddress) for
+--   the same normalised address (route condition, ADR-005b §4.1 point 1).
 REVOKE ALL ON "sign_in_code_wrong" FROM PUBLIC;
 --> statement-breakpoint
 ALTER TABLE "sign_in_code_wrong" ENABLE ROW LEVEL SECURITY;
@@ -44,7 +47,7 @@ DECLARE
 BEGIN
   IF p_email IS NULL OR p_token_hash IS NULL OR p_ip_hmac IS NULL OR p_ttl IS NULL OR p_max_live IS NULL
      OR p_max_live < 1 OR p_ttl <= interval '0' OR p_ttl > interval '1 hour'
-     OR octet_length(p_code_hmac) <> 32 THEN
+     OR (p_code_hmac IS NOT NULL AND octet_length(p_code_hmac) <> 32) THEN
     RAISE EXCEPTION 'create_magic_link: invalid argument' USING ERRCODE = 'invalid_parameter_value';
   END IF;
   IF current_setting('transaction_isolation') IS DISTINCT FROM 'read committed' THEN
@@ -111,7 +114,11 @@ DECLARE
   v_left bytea;
   v_tries smallint;
   v_same boolean;
+  v_tries_lock integer := 0;
   -- §2.2: compared when there is nothing to compare with, so that no row costs one compare too.
+  -- Kept on purpose: PL/pgSQL evaluates every assignment (p_code_hmac is a parameter, so the
+  -- comparison cannot be folded away), 32 bytes against 32 bytes, as the UPDATE's own compare.
+  -- The result is never read and changes nothing.
   c_dummy CONSTANT bytea := '\x0000000000000000000000000000000000000000000000000000000000000000';
   c_wrong_per_day CONSTANT integer := 10;
 BEGIN
@@ -130,8 +137,17 @@ BEGIN
   END IF;
 
   -- The address' code attempts run one at a time, so the daily count is read and written without
-  -- a race (parallel guesses queue here, then on the row).
-  PERFORM pg_advisory_xact_lock(hashtextextended('sign_in_code:' || p_email, 0));
+  -- a race (parallel guesses queue here, then on the row). Keyed on the address HMAC, the key of
+  -- the daily count. The wait is bounded as in create_magic_link (40 tries, 50 ms apart): a call
+  -- that cannot have the lock in time gets the same empty answer and counts nothing.
+  WHILE NOT pg_try_advisory_xact_lock(hashtextextended('sign_in_code:' || p_address_hmac, 0)) LOOP
+    v_tries_lock := v_tries_lock + 1;
+    IF v_tries_lock > 40 THEN
+      v_same := p_code_hmac = c_dummy;
+      RETURN;
+    END IF;
+    PERFORM pg_sleep(0.05);
+  END LOOP;
   t := clock_timestamp();
   d := (timezone('UTC', t))::date;
   SELECT w.wrong INTO v_wrong FROM public.sign_in_code_wrong w
@@ -158,7 +174,7 @@ BEGIN
   IF v_left IS NOT NULL OR v_tries >= 5 THEN
     INSERT INTO public.sign_in_code_wrong AS w (address_hmac, day, wrong)
       VALUES (p_address_hmac, d, 1)
-      ON CONFLICT (address_hmac, day) DO UPDATE SET wrong = w.wrong + 1;
+      ON CONFLICT (address_hmac, day) DO UPDATE SET wrong = least(w.wrong + 1, c_wrong_per_day);
     RETURN;
   END IF;
   -- The link's own sign-in, in this transaction, on the row this statement holds locked.
