@@ -1142,6 +1142,34 @@
       "when": 1798129110606,
       "tag": "0162_verification_signatures",
       "breakpoints": true
+    },
+    {
+      "idx": 163,
+      "version": "7",
+      "when": 1798129181723,
+      "tag": "0163_verification_sign_writer",
+      "breakpoints": true
+    },
+    {
+      "idx": 164,
+      "version": "7",
+      "when": 1798151359063,
+      "tag": "0164_anchor_timestamps",
+      "breakpoints": true
+    },
+    {
+      "idx": 165,
+      "version": "7",
+      "when": 1798153182645,
+      "tag": "0165_anchor_timestamp_enqueue",
+      "breakpoints": true
+    },
+    {
+      "idx": 166,
+      "version": "7",
+      "when": 1798187921099,
+      "tag": "0166_signin_code",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,66 @@
+/* The client's link page (C12 #2203 §2): one column, 34rem, one primary. */
+.confirm-page {
+  max-inline-size: 34rem;
+  margin-inline: auto;
+  padding: var(--lr-space-6) var(--lr-space-4);
+}
+.confirm-mark {
+  display: block;
+  margin-block-end: var(--lr-space-3);
+}
+.confirm-lead {
+  margin-block: var(--lr-space-2) var(--lr-space-4);
+}
+.confirm-card {
+  padding: var(--lr-space-4);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-md, 8px);
+  background: var(--lr-color-surface);
+}
+.confirm-card dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--lr-space-2) var(--lr-space-4);
+  margin: 0 0 var(--lr-space-4);
+}
+.confirm-card dd {
+  margin: 0;
+}
+.confirm-checks {
+  border-collapse: collapse;
+  inline-size: 100%;
+}
+.confirm-checks th,
+.confirm-checks td {
+  padding: var(--lr-space-2);
+  text-align: start;
+  border-block-end: 1px solid var(--lr-color-border);
+}
+.confirm-checks th:last-child,
+.confirm-checks td:last-child {
+  text-align: end;
+}
+/* The button and its line: a reserved slot the result replaces, so nothing below moves. */
+.confirm-slot {
+  min-block-size: 8rem;
+  margin-block-start: var(--lr-space-4);
+}
+.confirm-slot:focus {
+  outline: none;
+}
+.confirm-muted,
+.confirm-status {
+  color: var(--lr-color-text-muted);
+}
+.confirm-status {
+  min-block-size: 1.5em;
+}
+/* Neutral, never the error tone: an unusable link must not read as an attack (§3.2). */
+.confirm-note {
+  color: var(--lr-color-text);
+}
+@media (max-width: 640px) {
+  .confirm-slot .lr-btn--primary {
+    inline-size: 100%;
+  }
+}

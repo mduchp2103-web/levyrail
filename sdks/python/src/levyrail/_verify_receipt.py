@@ -4,7 +4,7 @@ verification's (`verify_verification_receipt`, ADR-032 §3.6). The same steps, i
 with the same results, as the TypeScript SDK (packages/sdk-ts/src/receipt/verify.ts and
 verification.ts), which the shared vectors of tests/contract/fixtures/signed-receipts/jws.json and
 tests/contract/fixtures/verification-receipts/jws.json hold together. No network. The Ed25519 check
-needs the optional `cryptography` package (`pip install levyrail[verify]`), imported only when
+needs the optional `cryptography` package (`pip install "levyrail[verify]"`), imported only when
 called."""
 
 from __future__ import annotations
@@ -90,7 +90,7 @@ def _load_ed25519() -> _Loader:
     except ImportError as e:
         raise ImportError(
             "the Levyrail receipt verifiers need the cryptography package: "
-            "pip install levyrail[verify]"
+            'pip install "levyrail[verify]" (from a checkout: pip install "./sdks/python[verify]")'
         ) from e
 
     def load(raw: bytes) -> _Verifier | None:
@@ -268,7 +268,7 @@ def verify_receipt(
     null does in the TypeScript SDK), apply the key's status.
 
     Untrusted input never raises: each failure is one result. Raises ImportError when the optional
-    `cryptography` package is missing (`pip install levyrail[verify]`), and lets through
+    `cryptography` package is missing (`pip install "levyrail[verify]"`), and lets through
     `cryptography.exceptions.UnsupportedAlgorithm` when its OpenSSL has no Ed25519, as the
     TypeScript SDK rethrows `NotSupportedError`: neither is a property of the input.
 
@@ -309,7 +309,7 @@ def verify_verification_receipt(
     Untrusted input never raises: each failure is one result. Raises TypeError when
     `expected_verification_id` is not a str (it is the caller's own value, not untrusted input),
     ImportError when the optional `cryptography` package is missing (`pip install
-    levyrail[verify]`), and lets through `cryptography.exceptions.UnsupportedAlgorithm` when its
+    "levyrail[verify]"`), and lets through `cryptography.exceptions.UnsupportedAlgorithm` when its
     OpenSSL has no Ed25519, as `verify_receipt` does. On Python before 3.12, `kid` may be None for a
     header nested beyond about 1000 levels; the result is `malformed` either way."""
     if not isinstance(expected_verification_id, str):
