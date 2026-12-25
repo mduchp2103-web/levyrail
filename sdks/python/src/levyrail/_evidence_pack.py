@@ -267,11 +267,10 @@ class _Unreadable(Exception):
 
 
 _CENTRAL = struct.Struct("<4s6H3L5H2L")
-_DESCRIPTOR_SIG = b"PK\x07\x08"
-#: Flag bits a pack may use: 3 (a data descriptor), 11 (UTF-8 names) and 1 and 2 (the deflate level
-#: the writer chose). Bit 0 (encryption), 6 (strong encryption), 13 (masked headers) and the rest
-#: are refused.
-_FLAGS_OK = 0x080E
+#: Flag bits a pack may use: 11 (UTF-8 names) and 1 and 2 (the deflate level the writer chose).
+#: Bit 0 (encryption), 3 (a data descriptor: Levyrail writes the sizes up front, so nothing honest
+#: sets it), 6 (strong encryption), 13 (masked headers) and the rest are refused.
+_FLAGS_OK = 0x0806
 #: Extra fields no pack holds: ZIP64 (`0x0001`), and the Info-ZIP "Unicode path" and "Unicode
 #: comment" (`0x7075`, `0x6375`), which a reader may use to name an entry otherwise than its name
 #: field does.
@@ -299,18 +298,6 @@ def _extras_ok(extra: bytes) -> bool:
             return False
         i += 4 + size
     return True
-
-
-def _descriptor_len(data: bytes, at: int, crc: int, csize: int, usize: int) -> int | None:
-    """The length of the data descriptor at `at` (flag bit 3), when it gives the directory's CRC
-    and sizes; else None."""
-    body = data[at : at + 16]
-    skip = 4 if body[:4] == _DESCRIPTOR_SIG else 0
-    if len(body) < skip + 12:
-        return None
-    return (
-        skip + 12 if struct.unpack("<3L", body[skip : skip + 12]) == (crc, csize, usize) else None
-    )
 
 
 def _tiled(data: bytes) -> dict[str, _Entry] | None:
@@ -405,12 +392,6 @@ def _local_end(
         return None
     start = body + nlen + elen
     end = start + csize
-    if flags & 0x8:
-        # sizes and CRC follow the data, and the header holds zeros or the same values
-        if (lcrc, lcsize, lusize) not in ((0, 0, 0), (crc, csize, usize)):
-            return None
-        tail = _descriptor_len(data, end, crc, csize, usize)
-        return None if tail is None else (start, end + tail)
     return (start, end) if (lcrc, lcsize, lusize) == (crc, csize, usize) else None
 
 
