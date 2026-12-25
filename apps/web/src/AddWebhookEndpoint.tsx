@@ -171,7 +171,15 @@ export function AddWebhookEndpoint({
           type="button"
           onClick={() => {
             const secret = shown.secret;
-            copy(secret).then(
+            // A clipboard that throws before it returns a promise (no Clipboard API, a page that is
+            // not a secure context) counts as a failure, as in SecretKey (C7 on ops #5).
+            let done: Promise<void>;
+            try {
+              done = copy(secret);
+            } catch {
+              done = Promise.reject(new Error("no clipboard"));
+            }
+            done.then(
               () => {
                 setShown((s) => (s.kind === "secret" ? { ...s, copied: "yes" } : s));
               },
