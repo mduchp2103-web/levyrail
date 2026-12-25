@@ -423,7 +423,7 @@ describePg("anchor_timestamp job (ADR-035 §3.2–§3.4, real Postgres)", () => 
     expect(lines).toContain(`anchor_timestamp_answer_refused attempt=1 error=${error}`);
   });
 
-  it("a stamp SQL refuses (gen_time before built_at) settles the same attempt rejected, time_out_of_range", async () => {
+  it("a stamp SQL refuses with LRA14 (gen_time before built_at) settles the same attempt rejected, time_out_of_range", async () => {
     const b = await batch();
     const real = setup("/ts");
     const tsa: TsaSetup = { ...real, port: async (req) => {
@@ -489,24 +489,31 @@ describePg("anchor_timestamp job (ADR-035 §3.2–§3.4, real Postgres)", () => 
     ]);
   });
 
-  it("a stamp refused by another check_violation is thrown, not relabelled: the attempt stays open", async () => {
-    const b = await batch();
-    await q(`create function test_other_refusal() returns trigger language plpgsql as $$ begin
+  // only LRA14 is relabelled: a check_violation, even one with the gen_time message, is thrown
+  it.each([
+    ["another refusal"],
+    ["settle_anchor_timestamp: gen_time is before the batch was built"],
+  ])(
+    "a stamp refused by a check_violation (%s) is thrown, not relabelled: the attempt stays open",
+    async (message) => {
+      const b = await batch();
+      await q(`create function test_other_refusal() returns trigger language plpgsql as $$ begin
                if new.outcome = 'stamped' and new.batch_id = '${b}' then
-                 raise exception 'another refusal' using errcode = 'check_violation'; end if;
+                 raise exception '${message}' using errcode = 'check_violation'; end if;
                return new; end $$`);
-    await q("create trigger test_other_refusal before update on receipt_anchor_timestamps for each row execute function test_other_refusal()"); // prettier-ignore
-    try {
-      const run = runAnchorTimestamp(pgx.worker, deps(setup("/ts")), await claim(), () => new Date()); // prettier-ignore
-      await expect(run).rejects.toMatchObject({ name: "AnchorDbError", code: "23514" });
-      await expect(run).rejects.toBeInstanceOf(AnchorDbError);
-    } finally {
-      await q("drop trigger test_other_refusal on receipt_anchor_timestamps");
-      await q("drop function test_other_refusal()");
-    }
-    expect(await rows(b)).toEqual([expect.objectContaining({ attempt: 1, outcome: null })]);
-    expect(await states(b)).toEqual([]);
-  });
+      await q("create trigger test_other_refusal before update on receipt_anchor_timestamps for each row execute function test_other_refusal()"); // prettier-ignore
+      try {
+        const run = runAnchorTimestamp(pgx.worker, deps(setup("/ts")), await claim(), () => new Date()); // prettier-ignore
+        await expect(run).rejects.toMatchObject({ name: "AnchorDbError", code: "23514" });
+        await expect(run).rejects.toBeInstanceOf(AnchorDbError);
+      } finally {
+        await q("drop trigger test_other_refusal on receipt_anchor_timestamps");
+        await q("drop function test_other_refusal()");
+      }
+      expect(await rows(b)).toEqual([expect.objectContaining({ attempt: 1, outcome: null })]);
+      expect(await states(b)).toEqual([]);
+    },
+  );
 
   const anotherJob = async (b: string) =>
     (await q<{ id: string }>(`insert into receipt_anchor_jobs (id, kind, batch_id, status, run_after)

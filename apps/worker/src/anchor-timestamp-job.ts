@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import {
-  AnchorDbError,
   type AnchorJob,
   AnchorRefused,
   type AnchorTimestampOutcome,
@@ -26,8 +25,9 @@ import type { TsaAnswer, TsaSetup } from "./anchor-tsa.js";
  *   (`timeout`); the database defers the job, and the next claim asks afresh with a new nonce.
  *   An attempt of another job is settled so only 60 s after it was recorded; before that the job
  *   waits (`anchor_timestamp_not_yours`).
- * - **A stamp the database refuses for its `gen_time`** (§3.3 6 to the microsecond; 0164's message):
- *   the same attempt is settled `rejected`, `time_out_of_range`. Any other refusal is thrown.
+ * - **A stamp the database refuses for its `gen_time`** (§3.3 6 to the microsecond; 0164's LRA14,
+ *   `AnchorRefused("anchor_timestamp_before_build")`): the same attempt is settled `rejected`,
+ *   `time_out_of_range`. Any other refusal, any check_violation included, is thrown.
  * - **Any other error** is thrown: the claim lapses and the job comes back to the open attempt.
  * Lines carry the attempt, the outcome and closed codes only: never the URL, the credential, the
  * nonce or the token.
@@ -59,19 +59,6 @@ export const OPEN_ATTEMPT_RETRY_MS = 120_000;
 export function genTimeRfc3339(text: string): string | null {
   const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\.\d{1,6})?Z$/.exec(text);
   return m === null ? null : `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${m[7] ?? ""}Z`;
-}
-
-/** settle_anchor_timestamp's refusal of a stamp's gen_time (0164: check_violation, this message). */
-const GEN_TIME_REFUSAL = "settle_anchor_timestamp: gen_time is before the batch was built";
-
-function isGenTimeRefusal(err: unknown): boolean {
-  if (!(err instanceof AnchorDbError && err.code === "23514")) return false;
-  let e: unknown = err.cause;
-  for (let i = 0; i < 8 && e !== null && typeof e === "object"; i++) {
-    if ((e as { message?: unknown }).message === GEN_TIME_REFUSAL) return true;
-    e = (e as { cause?: unknown }).cause;
-  }
-  return false;
 }
 
 export async function runAnchorTimestamp(
@@ -165,9 +152,10 @@ export async function runAnchorTimestamp(
   try {
     state = await settleAnchorTimestamp(db, claim, attempt, outcome);
   } catch (err) {
-    // §4: a stamp SQL refuses for its gen_time (before built_at) leaves the attempt open; any other
-    // refusal is thrown
-    if (!(outcome.outcome === "stamped" && isGenTimeRefusal(err))) throw err;
+    // §4: only LRA14 (a stamp whose gen_time is before built_at) is relabelled; any other error,
+    // any 23514 included, is thrown with the attempt left open
+    const beforeBuild = err instanceof AnchorRefused && err.refusal === "anchor_timestamp_before_build"; // prettier-ignore
+    if (!(outcome.outcome === "stamped" && beforeBuild)) throw err;
     outcome = { outcome: "rejected", reason: "time_out_of_range" };
     state = await settleAnchorTimestamp(db, claim, attempt, outcome);
   }
