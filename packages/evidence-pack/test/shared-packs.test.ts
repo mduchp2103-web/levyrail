@@ -60,6 +60,9 @@ it.each(own)("$name", (c) => {
   expect(Buffer.from(packList(of, given).manifest).toString()).toBe(manifest);
 });
 
+/** What a private receipt always says of itself; the shared packs' receipts are shorter. */
+const SAID = { sandbox: false, execution: { status: "SUCCEEDED" }, state: "done" };
+const full = (receipt: unknown) => ({ ...SAID, ...(receipt as object) });
 /** The content that a pack's own files say it was made of; a withheld file has only its name. */
 const contentOf = (
   files: Map<string, Buffer>,
@@ -70,7 +73,7 @@ const contentOf = (
   const named = (re: RegExp) => listed.flatMap(({ path }) => re.exec(path)?.[1] ?? []);
   return {
     issuer: "https://api.levyrail.com",
-    receipt: json("receipt.json"),
+    receipt: full(json("receipt.json")),
     signatures: jws("receipt.jws"),
     keys: json("jwks.json"),
     anchors: named(/^anchors\/(.+)\.json$/).map((period) => ({
@@ -112,6 +115,10 @@ it.each(built)("the files of $name", (c) => {
     path.endsWith(".json") ? JSON.parse(Buffer.from(data).toString()) : Buffer.from(data).toString("latin1"); // prettier-ignore
   for (const f of made) {
     const given = files.get(f.path); // a withheld file is not in the ZIP
-    if (given !== undefined) expect(read(f.path, f.data), f.path).toEqual(read(f.path, given));
+    if (given === undefined) continue;
+    const theirsRead = read(f.path, given);
+    expect(read(f.path, f.data), f.path).toEqual(
+      f.path === "receipt.json" ? full(theirsRead) : theirsRead,
+    );
   }
 });
