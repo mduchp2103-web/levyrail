@@ -10,7 +10,7 @@ import {
   signInCodeKey,
   signInMessageWithCode,
 } from "../../src/auth/sign-in-code.js";
-import { newToken } from "../../src/auth/identity.js";
+import { newToken, normalizeEmail } from "../../src/auth/identity.js";
 
 const SECRET_A = "a".repeat(40);
 const SECRET_B = "b".repeat(40);
@@ -67,6 +67,17 @@ it("the stored form is keyed by the label, differs by address, code and secret, 
   expect(SIGN_IN_CODE_LABEL).toBe("signin-code-v1");
   expect(signInCodeKey(SECRET_A)).toHaveLength(32);
   expect(signInCodeKey(SECRET_A).equals(signInCodeKey(SECRET_B))).toBe(false);
+});
+
+it("an address that is not in its normalised form is refused, so two spellings can never give two stored forms", () => {
+  const ok = signInCodeHmac(SECRET_A, "a@example.com", "123456").toString("hex");
+  expect(ok).toHaveLength(64);
+  for (const spelling of [" a@example.com ", "A@Example.com", "a@example.com\n", "", "no-at-sign"])
+    expect(() => signInCodeHmac(SECRET_A, spelling, "123456")).toThrow(RangeError);
+  // The route normalises first, so the same person's two spellings meet in one stored form.
+  expect(
+    signInCodeHmac(SECRET_A, normalizeEmail("  A@Example.com ") ?? "", "123456").toString("hex"),
+  ).toBe(ok);
 });
 
 it("a short secret and a malformed code are refused before anything is computed", () => {

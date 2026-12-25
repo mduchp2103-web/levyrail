@@ -1,7 +1,8 @@
 // The six-digit sign-in code (ADR-005b §2.1): its generation, its stored form and its e-mail. Only
-// the pure parts live here; the route and the database function come after the ADR is accepted.
+// the pure parts live here; the routes that use them are `sign-in-code-verify.ts` and `magic-link.ts`.
 import { createHmac, hkdfSync, randomInt } from "node:crypto";
 import type { EmailMessage } from "./email-sender.js";
+import { normalizeEmail } from "./identity.js";
 
 /** The HKDF label of the code key: one key for this purpose, derived from the session secret (§2.1). */
 export const SIGN_IN_CODE_LABEL = "signin-code-v1";
@@ -28,6 +29,9 @@ export function signInCodeKey(sessionSecret: string): Buffer {
  */
 export function signInCodeHmac(sessionSecret: string, email: string, code: string): Buffer {
   if (!isSignInCode(code)) throw new RangeError("a sign-in code is six digits");
+  // One spelling per person: the request route and the verify route both pass the normalised
+  // address, and a caller that does not is refused rather than hashed to a form that never matches.
+  if (normalizeEmail(email) !== email) throw new RangeError("the address must be normalised");
   return createHmac("sha256", signInCodeKey(sessionSecret))
     .update(email, "utf8")
     .update(Uint8Array.of(0))
