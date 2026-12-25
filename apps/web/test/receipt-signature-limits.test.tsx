@@ -6,7 +6,7 @@
 //   be checked", which claims nothing either way.
 // Two tenants (rule 16): receipts of two orgs on two sites.
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "../src/api.js";
 import { ReceiptSignature } from "../src/ReceiptSignature.js";
 import type { ReceiptVerifier } from "../src/receipt-verdict.js";
@@ -185,11 +185,18 @@ describe("when the check cannot finish, nothing is claimed", () => {
   });
 
   it("the verifier never settles: after its limit the line says it could not be checked", async () => {
-    line(SIGNED_A, () => new Promise(() => undefined), jwks, { timeoutMs: 20 });
-    await settle();
-    expect(note()?.textContent).toBe("Checking the signature…");
-    await wait(60);
-    expect(note()?.textContent).toMatch(COULD_NOT);
+    // Fake timers: on real time a busy runner could pass the 20 ms limit before the first look
+    // (ops #4 8054152621). The limit starts when the keys arrive; 19 ms on it still checks.
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      line(SIGNED_A, () => new Promise(() => undefined), jwks, { timeoutMs: 20 });
+      await act(() => vi.advanceTimersByTimeAsync(19));
+      expect(note()?.textContent).toBe("Checking the signature…");
+      await act(() => vi.advanceTimersByTimeAsync(2));
+      expect(note()?.textContent).toMatch(COULD_NOT);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a limit that is not a usable delay falls back to the default, not to an instant failure", async () => {
