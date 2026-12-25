@@ -24,7 +24,7 @@ CREATE INDEX "confirmation_anchor_leaves_org_idx" ON "confirmation_anchor_leaves
 CREATE INDEX "confirmation_anchor_leaves_confirmation_idx" ON "confirmation_anchor_leaves" USING btree ("confirmation_id");--> statement-breakpoint
 ALTER TABLE "anchor_leaf_slots" ADD CONSTRAINT "anchor_leaf_slots_kind" CHECK ("anchor_leaf_slots"."kind" IN ('receipt', 'verification', 'confirmation'));
 --> statement-breakpoint
--- Hand-written from here. ADR-023 §2.1 (third source, amended 25/12/2026) and §6, ADR-034 §3.3: the
+-- Hand-written from here. ADR-034 §3.3 (anchoring; its text in ADR-023 §2.1) and ADR-023 §6: the
 -- leaves of confirmation signatures in the daily batch, in the form of verification_anchor_leaves
 -- (0166), with its rules: the app reads its org's rows; insert by the owner functions only; one org for
 -- the signature, the confirmation and the leaf; signed before the batch's cut; fits its tree; never
