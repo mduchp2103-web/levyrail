@@ -6,6 +6,7 @@ import {
   type Db,
   anchorBatchInput,
   deferAnchorJob,
+  enqueueAnchorTimestamp,
   recordAnchorBatch,
 } from "@levyrail/db";
 import { buildAnchorTree } from "./anchor-tree.js";
@@ -34,6 +35,8 @@ import { buildAnchorTree } from "./anchor-tree.js";
  *   again (rule 5).
  * - **Times:** a retry never lands between 00:00 and 00:15 UTC (§3's grace), and the next build
  *   time keeps a minute's margin over the worker's clock (the database checks it against its own).
+ * - **Timestamp** (ADR-035 §4 Jobs): with `timestamps`, each batch's `anchor_timestamp` job is
+ *   enqueued in one transaction with `record_anchor_batch`, so both commit or neither.
  * - **Lease:** a new day starts only while the job budget fits in the lease; otherwise the run
  *   stops and the job is handed out again when its lease ends.
  */
@@ -44,6 +47,8 @@ export interface AnchorBuildDeps {
   readonly random?: (n: number) => Uint8Array;
   /** How long one day's build may take (read and record); a day starts only if it fits the lease. */
   readonly dayBudgetMs: number;
+  /** `LEVYRAIL_TSA_URL` is set: enqueue each batch's timestamp job with it (ADR-035 §4). */
+  readonly timestamps?: boolean;
   /** Fixed lines only: counts, the cut and the reason; never a JWS, a salt or a claim token. */
   readonly log: (line: string) => void;
 }
@@ -105,13 +110,20 @@ export async function runAnchorBuild(
       }
       cutAt = input.cutAt;
       tree = buildAnchorTree(input.rows, deps.random);
-      await recordAnchorBatch(db, claim, {
+      const batch = {
         cutAt,
         treeSize: tree.treeSize,
         root: tree.root,
         leaves: tree.leaves,
         chains: deps.chains,
-      });
+      };
+      if (deps.timestamps === true) {
+        await db.transaction(async (tx) => {
+          await enqueueAnchorTimestamp(tx, claim, await recordAnchorBatch(tx, claim, batch));
+        });
+      } else {
+        await recordAnchorBatch(db, claim, batch);
+      }
     } catch (err) {
       // An erasure in flight (LRE01) stores nothing either, and is handled as a refusal (§6.1).
       const erasing = err instanceof AnchorDbError && err.code === "LRE01";

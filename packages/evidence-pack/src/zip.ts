@@ -32,6 +32,8 @@ const u32 = (n: number): Buffer => {
  * Over 25 MiB it throws and nothing is built in part.
  */
 export const packZip = (list: PackList, jws: string | null): Uint8Array => {
+  // Another character would be lost without a word below.
+  if (jws !== null && !/^[A-Za-z0-9_.-]+$/.test(jws)) throw new Error("not a compact JWS");
   const entries: { readonly path: string; readonly data: Uint8Array }[] = [
     { path: "manifest.json", data: list.manifest },
     ...(jws === null ? [] : [{ path: "manifest.jws", data: Buffer.from(jws, "ascii") }]),

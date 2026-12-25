@@ -68,7 +68,7 @@ describe("C5 docs pages match the beta scope", () => {
     expect(t).not.toMatch(/share the receipt|read-only link/i);
     expect(t.match(/within the budget/g)).toHaveLength(2);
     expect(t).toContain("The cost is checked against your budget before the action runs");
-    expect(t).toContain("with its cost checked against your budget.");
+    expect(t).toContain("with its cost checked against your budget first.");
     expect(t).toContain("and the budget holds.");
     expect(t).toContain("each one passes your rules and your budget first");
     expect(t).toContain("policy · budget · kill switch");

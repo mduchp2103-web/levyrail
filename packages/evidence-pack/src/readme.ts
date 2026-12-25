@@ -1,9 +1,9 @@
 import type { PackMeaning, PackOf } from "./list.js";
 
 /** A receipt whose signers refuse to sign it as it is now (ADR-034 §4.2, ADR-018a §2.5, ADR-032 §3.6). */
-export type NeverSigned = "sandbox" | "not_ended" | "reading";
+export type NeverSigned = "sandbox" | "not_ended" | "reading" | "erased";
 
-/** The reason, without a promise: nobody can tell when, or whether, the receipt will be final. */
+/** The reason, without a promise: nobody can tell when, or whether, an open receipt will be final. */
 const NEVER_SIGNED: Record<NeverSigned, readonly string[]> = {
   sandbox: ["This is a sandbox action. Levyrail signs neither its receipt nor this list."],
   not_ended: [
@@ -14,6 +14,7 @@ const NEVER_SIGNED: Record<NeverSigned, readonly string[]> = {
     "Levyrail was still reading the source for this verification.",
     "Levyrail signs a verification's list only after its result is final.",
   ],
+  erased: ["The organization's stored content was erased. Levyrail signs nothing for it any more."],
 };
 
 /** What `README.txt` depends on; nothing here is a build time (ADR-034 §4.2, deterministic). */
@@ -56,6 +57,9 @@ const FILES: readonly (readonly [PackMeaning, string, string])[] = [
   ["summary", "summary.pdf", "a readable copy; the proof is in the signed files"],
 ];
 
+const ORIGIN = /^https?:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/;
+const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
+
 const section = (title: string, lines: readonly string[]): string[] => [
   title,
   ...lines.map((l) => (l.startsWith("  ") ? l : `- ${l}`)),
@@ -64,6 +68,9 @@ const section = (title: string, lines: readonly string[]): string[] => [
 
 /** `README.txt` (ADR-034 §4.2, §4.4): how to check each file, and what a pass does not show. ASCII. */
 export const readmeText = (r: ReadmeOf): string => {
+  // They are printed: nothing but these forms may add a line or a claim to the text.
+  if (!ORIGIN.test(r.issuer)) throw new Error("the issuer is an origin");
+  if (!UTC.test(r.stateAsOf)) throw new Error("the state's time is RFC 3339 in UTC");
   const has = (m: PackMeaning) => r.meanings.has(m);
   const proofs = has("receipt_signature") || has("confirmation");
   const lines = [

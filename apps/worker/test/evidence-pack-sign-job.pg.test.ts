@@ -1,18 +1,26 @@
 // REAL POSTGRES: the worker builds and signs the lists of an evidence pack (ADR-034 §4.2, §4.3). Two
 // agencies with a client org each. A download of the stored list verifies as `valid` with the SDK; what
 // cannot be signed costs no other tenant its signing; an unknown outcome is read back (rule 5).
-import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import {
   type Db,
   type EvidencePackSignJob,
+  ReceiptSignerDbError,
   claimEvidencePackSignJobs,
   latestEvidencePack,
   recordEvidencePack,
   withOrg,
 } from "@levyrail/db";
-import { type PackContent, servePack } from "@levyrail/evidence-pack";
+import {
+  MAX_PACK_BYTES,
+  type PackContent,
+  PackTooLargeError,
+  packFiles,
+  packList,
+  servePack,
+} from "@levyrail/evidence-pack";
 import { verifyEvidencePack } from "@levyrail/sdk";
-import { sql } from "drizzle-orm";
+import { DrizzleQueryError, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { type Client, confirmationWorld } from "../../../packages/db/test/confirmation-fixtures.js";
 import {
@@ -87,6 +95,7 @@ describePg("the evidence-pack signing job (real Postgres)", () => {
       snapshots: [{ check: "title", value: { title: CANARY } }],
       confirmations: rows.map((r) => ({ id: r.id, signatures: ["h.c.s"] })),
       signaturesWithheld: false,
+      orgErased: false,
       stateAsOf: "2026-12-25T03:00:00.000Z",
     };
   }; // prettier-ignore
@@ -202,6 +211,24 @@ describePg("the evidence-pack signing job (real Postgres)", () => {
     expect([drawn, (await status(j))?.status]).toEqual([[], "queued"]);
   });
 
+  it("a list that is never signed: the job of an erased org ends; one of a signable receipt waits", async () => {
+    const [A, B] = await w.clients();
+    const erased: PackBuilder = {
+      ...builder,
+      read: async (_db, job) => ({ ...(await read(job)), orgErased: true }),
+    };
+    const ja = await one(A);
+    await w.markErased(A.org);
+    expect(await run(ja, {}, undefined, erased)).toBe("ended_void");
+    expect(await status(ja)).toMatchObject({ status: "cancelled", n: 0 });
+    // read as open while the database says that it can be signed: the other tenant's job is not over
+    const jb = await one(B);
+    const signing = await signer();
+    expect(await run(jb, {}, signing, erased)).toBe("held_no_pack");
+    expect(await status(jb)).toMatchObject({ status: "queued", n: 0 });
+    expect(signing.gate.on).toBe(true);
+  });
+
   it("a confirmation signed during the build is never left out: the list waits and is built again", async () => {
     const [A] = await w.clients();
     const j = await one(A);
@@ -253,6 +280,141 @@ describePg("the evidence-pack signing job (real Postgres)", () => {
     expect([signing.gate.on, (await status(k))?.n]).toEqual([true, 0]);
     expect(lines.filter((l) => l.startsWith("signing_held_for_review"))).toHaveLength(2);
     expect(lines.join("\n")).not.toContain(CANARY);
+  }, 60_000);
+
+  it("a pack that cannot be built is held for an hour with its reason, not built ten times and dropped", async () => {
+    const [A, B] = await w.clients();
+    const signing = await signer();
+    const cases: [PackBuilder, string][] = [
+      [{ ...builder, read: () => Promise.reject(new Error(CANARY)) }, "error=Error"],
+      [{ ...builder, read: async (_, q) => ({ ...(await read(q)), stateAsOf: "now" }) }, "error=Error"], // prettier-ignore
+      [{ ...builder, summary: () => Promise.reject(new TypeError(CANARY)) }, "error=TypeError"],
+      // the query would fail on this data every time; a file of the program is missing
+      [
+        {
+          ...builder,
+          read: () =>
+            Promise.reject(
+              new DrizzleQueryError(
+                "q",
+                [CANARY],
+                Object.assign(new Error(CANARY), { code: "22P02" }),
+              ),
+            ),
+        },
+        "error=DrizzleQueryError",
+      ],
+      [
+        {
+          ...builder,
+          summary: () => Promise.reject(Object.assign(new Error(CANARY), { code: "ENOENT" })),
+        },
+        "error=Error",
+      ],
+      // the database refuses the list itself: an empty summary
+      [{ ...builder, summary: () => Promise.resolve(new Uint8Array()) }, "error=refused"],
+    ];
+    for (const [i, [b, reason]] of cases.entries()) {
+      const j = await one(i % 2 === 0 ? A : B);
+      expect(await run(j, {}, signing, b)).toBe("held_not_built");
+      expect(await status(j)).toMatchObject({ status: "queued", n: 0 });
+      expect((await status(j))?.wait).toBeGreaterThan(3500);
+      expect(lines.at(-1)).toBe(
+        `signing_held_for_review evidence_pack=${j.kind}/${j.receiptId}/private reason=not_built ${reason}`,
+      );
+    }
+    expect(signing.gate.on).toBe(true);
+    expect(lines.join("\n")).not.toContain(CANARY);
+    // a database that does not answer is no fault of the pack: the claim lapses and it runs again
+    const j = await one(A);
+    const downs = [
+      new DrizzleQueryError("select 1", [], new Error("connection refused")),
+      Object.assign(new Error("x"), { code: "ECONNREFUSED" }),
+      Object.assign(new Error("x"), { code: "57P01" }),
+      Object.assign(new Error("x"), { code: "EAI_AGAIN" }),
+      new Error("x", { cause: Object.assign(new Error("y"), { code: "ECONNRESET" }) }),
+      new ReceiptSignerDbError("x", undefined, new Error("y")),
+      new Error("Query read timeout"),
+      new Error("Cannot use a pool after calling end on the pool"),
+      new Error("Connection terminated unexpectedly"),
+      new Error("timeout exceeded when trying to connect"),
+    ];
+    for (const down of downs)
+    await expect(run(j, {}, signing, { ...builder, read: () => Promise.reject(down) })).rejects.toBe(down); // prettier-ignore
+    expect(await status(j)).toMatchObject({ status: "claimed", n: 0 });
+  });
+
+  it("a pack that cannot be built, of an org that was erased since the claim, ends its job", async () => {
+    const [A] = await w.clients();
+    const j = await one(A);
+    await w.markErased(A.org);
+    const broken = { ...builder, read: () => Promise.reject(new Error("x")) };
+    expect(await run(j, {}, undefined, broken)).toBe("ended_void");
+    expect(await status(j)).toMatchObject({ status: "cancelled", n: 0 });
+  });
+
+  it("a signer that throws is not a pack that cannot be built", async () => {
+    const [A] = await w.clients();
+    const j = await one(A);
+    const broken = new Error("signer");
+    const signing = await signer({
+      sign: () => {
+        throw broken;
+      },
+    });
+    await expect(run(j, {}, signing)).rejects.toBe(broken);
+    expect(await status(j)).toMatchObject({ status: "claimed", n: 0 });
+  });
+
+  it("a job that is no longer ours is not said to be held", async () => {
+    const [A] = await w.clients();
+    const signing = await signer();
+    const release = () => Promise.reject(new KeyUnusableError("lr-202601-0badc0de"));
+    for (const [e, by] of [
+      [new PackTooLargeError("x"), "summary"],
+      [new Error("x"), "summary"],
+      [null, "read"],
+    ] as const) {
+      const j = await one(A);
+      const gone = async () => {
+        await w.raw(sql`update evidence_pack_sign_jobs set claim_token = gen_random_uuid() where id = ${j.jobId}::uuid`); // prettier-ignore
+        return e === null ? release() : Promise.reject(e);
+      };
+      expect(await run(j, {}, signing, { ...builder, [by]: gone })).toBe("unknown_left");
+      expect(await status(j)).toMatchObject({ status: "claimed", n: 0 });
+    }
+  });
+
+  it("the summary is drawn for the very list that is signed", async () => {
+    const [A] = await w.clients();
+    const j = await one(A);
+    let given: readonly unknown[] = [];
+    const spy: PackBuilder = {
+      ...builder,
+      summary: (of, c, l) => {
+        given = l.listed;
+        return builder.summary(of, c, l);
+      },
+    };
+    expect(await run(j, {}, undefined, spy)).toBe("signed");
+    const stored = await withOrg(pgx.app, A.org, (tx) => latestEvidencePack(tx, j));
+    const { files } = JSON.parse(Buffer.from(stored?.manifest ?? []).toString("utf8")) as { files: { path: string }[] }; // prettier-ignore
+    expect(given).toEqual(files.filter((f) => f.path !== "summary.pdf"));
+    expect(given).not.toHaveLength(files.length);
+  });
+
+  it("files within the limit whose ZIP is over it: the list is not stored as signed, and the job waits", async () => {
+    const [A] = await w.clients();
+    const signing = await signer();
+    const j = await one(A);
+    // does not compress, and leaves room for the other files in the sum, but not for the ZIP's headers
+    const others = packFiles(j, await read(j), true).reduce((n, f) => n + f.data.length, 0);
+    const pdf = randomBytes(MAX_PACK_BYTES - others);
+    const full = { ...builder, summary: () => Promise.resolve(pdf) };
+    expect(packList(j, [...packFiles(j, await read(j), true), { path: "summary.pdf", meaning: "summary", data: pdf }]).files.length).toBeGreaterThan(1); // prettier-ignore
+    expect(await run(j, {}, signing, full)).toBe("held_too_large");
+    expect(await status(j)).toMatchObject({ status: "queued", n: 0 });
+    expect(signing.gate.on).toBe(true);
   }, 60_000);
 
   it("a key that cannot be listed: the signer's own turns signing off, another holds this list only", async () => {
