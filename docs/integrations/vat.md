@@ -15,7 +15,7 @@ makes no tax or compliance claim.
 
 ## Send the facts
 
-An optional top-level `vat` object in the propose body (`POST /v1/actions`), for **delegated** proposals only (a managed proposal that carries it is `400 validation_failed`). It is closed: an
+An optional top-level `vat` object in the propose body (`POST /v1/actions`), for **delegated** proposals only (a generic type such as `http.request` with `execution_mode: "managed"` is `403 execution_mode_not_allowed`, and a managed CMS body is closed and refuses the field with `400 validation_failed`). It is closed: an
 unknown field is `400 validation_failed`.
 
 ```json
@@ -26,7 +26,7 @@ unknown field is `400 validation_failed`.
     "url": "https://shop.example.com/orders",
     "summary": "Order 1234"
   },
-  "estimate": { "amount_micros": "0", "currency": "EUR" },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
   "expires_at": "2026-12-12T00:00:00Z",
   "vat": {
     "supply_kind": "electronic_service",
@@ -53,8 +53,13 @@ unknown field is `400 validation_failed`.
 | `small_supplier_threshold`             | `applies`, `does_not_apply`, `unknown` (default `unknown`).                                       |
 | `net_amount` and `currency`            | Both or neither. The amount is in micro-units, an integer **string**, never a JSON number.        |
 
-Who you are (tenant, agent, action) comes from your key, never from this object. When `vat` is
-present it becomes part of the approved snapshot, so a changed fact is another approval. An action
+`expires_at` must be after now and at most 7 days ahead: put your own date in place of the
+example's. `estimate` is in a currency your org has a budget in (else `422 budget_unavailable`);
+`vat.currency` does not depend on it.
+
+Who you are (tenant, agent, action) comes from your key, never from this object. Once the route
+passes `vat` on (see the status above), it becomes part of the approved snapshot, so a changed fact
+is another approval. An action
 without `vat` keeps the snapshot hash it always had.
 
 ## Read the receipt

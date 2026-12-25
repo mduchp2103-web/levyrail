@@ -14,6 +14,9 @@ import "./styles.css";
 async function devFake(): Promise<{ client: ApiClient; notice: string } | undefined> {
   if (!import.meta.env.DEV || import.meta.env.VITE_LEVYRAIL_FAKE_API !== "1") return undefined;
   const { createFakeClient, FAKE_NOTICE } = await import("./dev/fake-client.js");
+  // VITE_LEVYRAIL_FAKE_SET=gallery: the sample agency for the launch images (dev/gallery-set.ts).
+  if (import.meta.env.VITE_LEVYRAIL_FAKE_SET === "gallery")
+    return { client: createFakeClient(undefined, "gallery"), notice: FAKE_NOTICE };
   return { client: createFakeClient(), notice: FAKE_NOTICE };
 }
 
