@@ -79,6 +79,7 @@ import type { PolicySaveApi } from "./policy-save.js";
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
 import { TEMPLATES_PATH, templatesOn } from "./policy-templates.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
+import { createConfirmationsApi } from "./confirmations.js";
 import { createPublicationApi, type PublicationApi } from "./publication.js";
 import { SIGNED_OUT_TITLE, titleOf } from "./page-title.js";
 import { endSplashWhenPainted } from "./splash.js";
@@ -280,6 +281,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createPolicySaveApi(api),
       ...createPolicyPreviewApi(api),
       ...createPublicationApi(api),
+      ...createConfirmationsApi(api),
       ...createEmailCheckApi(api),
       ...createNotificationsApi(api),
       ...createChatApi(api),

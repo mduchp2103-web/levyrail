@@ -1,0 +1,362 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { isDefiniteRefusal } from "./api.js";
+import {
+  partyState,
+  type ConfirmationLinkRequest,
+  type ConfirmationList,
+  type ConfirmationsApi,
+  type PartyState,
+} from "./confirmations.js";
+import { LoadFailed } from "./PageState.js";
+import { Badge } from "./ui/Badge.js";
+import { Button } from "./ui/Button.js";
+import { Icon } from "./ui/Icon.js";
+import { Skeleton } from "./ui/Skeleton.js";
+import { AbsoluteTime } from "./ui/Time.js";
+
+/** ADR-034 §3.3, word for word: it wraps rather than being shortened. */
+export const CLIENT_CONFIRMED =
+  "Confirmed through a link sent to the address the agency registered for the client";
+
+type Load =
+  | { readonly kind: "loading" }
+  | { readonly kind: "failed" }
+  | { readonly kind: "ready"; readonly list: ConfirmationList };
+
+/** What the client row knows only from an answer this page got: no read gives it (ops note). */
+type ClientNote =
+  | { readonly kind: "none" }
+  | { readonly kind: "sent"; readonly request: ConfirmationLinkRequest }
+  | { readonly kind: "no_address" };
+
+/** The words for a refusal (C9, ops 8048539806); anything else is not a refusal we can name. */
+function refusalLine(err: unknown): string {
+  if (!isDefiniteRefusal(err)) return "Could not be sent. Reload the page to see what was saved.";
+  const { code, status, retryAfterSeconds } = err.problem;
+  if (code === "confirmation_request_open") return "A link is already open for this receipt.";
+  if (status === 429) {
+    const after =
+      retryAfterSeconds === undefined
+        ? "a while"
+        : new Date(Date.now() + retryAfterSeconds * 1000).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+    return `Too many links this hour. Try again after ${after}.`;
+  }
+  if (code === "insufficient_role" || code === "not_agency_member")
+    return "Your role cannot do this. An approver of the agency can.";
+  if (code === "not_confirmable") return "Only a verified, signed receipt can be confirmed.";
+  return "Could not be saved. Reload the page and try again.";
+}
+
+function History({ party }: { party: PartyState }) {
+  if (party.lastWithdrawn === null) return null;
+  const { confirmed, withdrawn } = party.lastWithdrawn;
+  return (
+    <p className="lr-confirm-history">
+      Confirmed <AbsoluteTime at={confirmed.confirmed_at} /> · withdrawn{" "}
+      <AbsoluteTime at={withdrawn.confirmed_at} />
+    </p>
+  );
+}
+
+function Row({
+  name,
+  badge,
+  line,
+  action,
+  error,
+  history,
+}: {
+  name: string;
+  badge: ReactNode;
+  line: ReactNode;
+  action?: ReactNode;
+  error: string | null;
+  history: ReactNode;
+}) {
+  return (
+    <li className="lr-confirm-row">
+      <div className="lr-confirm-state">
+        <h3>{name}</h3>
+        <p>{badge}</p>
+        <p className="lr-confirm-line">{line}</p>
+        {history}
+        {error !== null && (
+          <p role="alert" className="lr-confirm-error">
+            {error}
+          </p>
+        )}
+      </div>
+      {action !== undefined && <div className="lr-confirm-action">{action}</div>}
+    </li>
+  );
+}
+
+/**
+ * The Confirmations card of an action receipt (ADR-034 §3, C12's visuals, C9's words). A
+ * confirmation says a person has seen the receipt; it checks nothing new and adds no verification.
+ * The receipt page shows it only on a verified, signed receipt, the only kind that can be
+ * confirmed; on any other it would read nothing and its words would say "verified" on a receipt
+ * that is not (first-run test).
+ * The buttons are shown to everyone: no read says who may use them, so the server's 403 answers.
+ */
+export function Confirmations({ api, actionId }: { api: ConfirmationsApi; actionId: string }) {
+  const [load, setLoad] = useState<Load>({ kind: "loading" });
+  const [busy, setBusy] = useState<"agency" | "withdraw" | "client" | null>(null);
+  const [errors, setErrors] = useState<{ agency: string | null; client: string | null }>({
+    agency: null,
+    client: null,
+  });
+  const [client, setClient] = useState<ClientNote>({ kind: "none" });
+  const [done, setDone] = useState("");
+  const [asking, setAsking] = useState(false);
+  const withdrawWrap = useRef<HTMLSpanElement>(null);
+  const latest = useRef(0);
+
+  const read = useCallback(() => {
+    const mine = ++latest.current;
+    api.listConfirmations(actionId).then(
+      (list) => {
+        if (mine === latest.current) setLoad({ kind: "ready", list });
+      },
+      () => {
+        if (mine === latest.current) setLoad({ kind: "failed" });
+      },
+    );
+  }, [api, actionId]);
+  useEffect(read, [read]);
+
+  if (load.kind === "loading")
+    return (
+      <section aria-label="Confirmations" aria-busy="true" className="lr-card receipt-card">
+        <h2>Confirmations</h2>
+        {[0, 1].map((i) => (
+          <p key={i} className="lr-confirm-row">
+            <Skeleton shape="badge" width="1/4" />
+            <Skeleton width="3/4" />
+          </p>
+        ))}
+      </section>
+    );
+  if (load.kind === "failed")
+    return (
+      <section aria-label="Confirmations" className="lr-card receipt-card">
+        <h2>Confirmations</h2>
+        <LoadFailed
+          onRetry={() => {
+            setLoad({ kind: "loading" });
+            read();
+          }}
+        >
+          Could not load the confirmations.
+        </LoadFailed>
+      </section>
+    );
+
+  const agency = partyState(load.list, "agency");
+  const clientParty = partyState(load.list, "client");
+
+  async function act(
+    which: "agency" | "withdraw" | "client",
+    run: () => Promise<unknown>,
+    message: string,
+  ) {
+    const row = which === "client" ? "client" : "agency";
+    setBusy(which);
+    setDone("");
+    setErrors((e) => ({ ...e, [row]: null }));
+    try {
+      const answer = await run();
+      if (which === "client")
+        setClient({ kind: "sent", request: answer as ConfirmationLinkRequest });
+      setDone(message);
+      read();
+    } catch (err) {
+      if (isDefiniteRefusal(err) && err.problem.code === "confirmation_email_unchecked")
+        setClient({ kind: "no_address" });
+      else if (isDefiniteRefusal(err) && err.problem.code === "already_confirmed") read();
+      else setErrors((e) => ({ ...e, [row]: refusalLine(err) }));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const pending = (status: string) => (status === "pending" ? " · Signature pending" : "");
+  const active = agency.active;
+  const clientActive = clientParty.active;
+
+  const sendLink = (
+    <Button
+      icon={<Icon name="mail" />}
+      loading={busy === "client"}
+      onClick={() => {
+        if (busy === null)
+          void act(
+            "client",
+            () => api.requestConfirmationLink(actionId),
+            "Link sent to the client's address.",
+          );
+      }}
+    >
+      Send a confirmation link
+    </Button>
+  );
+
+  return (
+    <section aria-label="Confirmations" className="lr-card receipt-card">
+      <h2>Confirmations</h2>
+      <ul className="lr-confirm-rows">
+        {active !== null ? (
+          <Row
+            name="Agency"
+            badge={<Badge tone="success">Confirmed by the agency</Badge>}
+            line={
+              <>
+                at <AbsoluteTime at={active.confirmed_at} />
+                {pending(active.signature_status)}
+              </>
+            }
+            action={
+              <span ref={withdrawWrap}>
+                <Button
+                  variant="ghost"
+                  icon={<Icon name="x" />}
+                  loading={busy === "withdraw"}
+                  onClick={() => {
+                    if (busy === null) setAsking(true);
+                  }}
+                >
+                  Withdraw
+                </Button>
+              </span>
+            }
+            error={errors.agency}
+            history={<History party={agency} />}
+          />
+        ) : (
+          <Row
+            name="Agency"
+            badge={<Badge>Not confirmed</Badge>}
+            line="Confirming says you have seen this receipt. It checks nothing new."
+            action={
+              <Button
+                icon={<Icon name="user-check" />}
+                loading={busy === "agency"}
+                onClick={() => {
+                  if (busy === null)
+                    void act(
+                      "agency",
+                      () => api.confirmAsAgency(actionId),
+                      "Confirmed. It is on this receipt and in new evidence packs.",
+                    );
+                }}
+              >
+                Confirm as the agency
+              </Button>
+            }
+            error={errors.agency}
+            history={<History party={agency} />}
+          />
+        )}
+        {clientActive !== null ? (
+          <Row
+            name="Client"
+            badge={<Badge tone="success">Confirmed</Badge>}
+            line={
+              <>
+                {CLIENT_CONFIRMED}, <AbsoluteTime at={clientActive.confirmed_at} />
+                {pending(clientActive.signature_status)}. The client can withdraw through a new
+                link.
+              </>
+            }
+            action={sendLink}
+            error={errors.client}
+            history={<History party={clientParty} />}
+          />
+        ) : client.kind === "sent" && client.request.status === "open" ? (
+          <Row
+            name="Client"
+            badge={<Badge tone="info">Link sent</Badge>}
+            line={
+              <>
+                Sent <AbsoluteTime at={client.request.created_at} />. Valid until{" "}
+                <AbsoluteTime at={client.request.expires_at} />. One link at a time.
+              </>
+            }
+            error={errors.client}
+            history={<History party={clientParty} />}
+          />
+        ) : client.kind === "no_address" ? (
+          <Row
+            name="Client"
+            badge={<Badge>No address</Badge>}
+            line="An admin adds the client's address first."
+            error={errors.client}
+            history={<History party={clientParty} />}
+          />
+        ) : (
+          <Row
+            name="Client"
+            badge={<Badge>Not requested</Badge>}
+            line="The link goes to the address the agency registered for the client."
+            action={sendLink}
+            error={errors.client}
+            history={<History party={clientParty} />}
+          />
+        )}
+      </ul>
+      {asking && active !== null && (
+        // Away from the first button, so the second click of a double click cannot confirm.
+        <div
+          role="alertdialog"
+          aria-labelledby="withdraw-title"
+          aria-describedby="withdraw-body"
+          className="lr-confirm-dialog"
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            setAsking(false);
+            withdrawWrap.current?.querySelector("button")?.focus();
+          }}
+        >
+          <p id="withdraw-title">
+            <strong>Withdraw your confirmation?</strong>
+          </p>
+          <p id="withdraw-body">
+            This page and new evidence packs will show it as withdrawn. A copy already shared still
+            checks as signed, because a signed file cannot be recalled.
+          </p>
+          <p>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setAsking(false);
+                void act(
+                  "withdraw",
+                  () => api.withdrawConfirmation(actionId, active.id),
+                  "Withdrawn. This page and new evidence packs show it.",
+                );
+              }}
+            >
+              Withdraw
+            </Button>{" "}
+            <Button
+              autoFocus // the safe default takes the focus
+              onClick={() => {
+                setAsking(false);
+                withdrawWrap.current?.querySelector("button")?.focus();
+              }}
+            >
+              Keep it
+            </Button>
+          </p>
+        </div>
+      )}
+      <p role="status" className="lr-confirm-done">
+        {done}
+      </p>
+    </section>
+  );
+}

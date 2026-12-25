@@ -1,6 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, isDefiniteRefusal, type ApiClient } from "./api.js";
 import { ConnectorRead } from "./ConnectorRead.js";
+import { Confirmations } from "./Confirmations.js";
+import type { ConfirmationsApi } from "./confirmations.js";
 import { CostTable } from "./CostTable.js";
 import {
   approverLabel,
@@ -88,6 +90,14 @@ function DelegatedParts({ execution }: { execution: object }) {
   );
 }
 
+/** The confirmations client, when the page was given all four of its calls. */
+function confirmationsOf(api: Partial<ConfirmationsApi>): ConfirmationsApi | undefined {
+  const { listConfirmations, confirmAsAgency, withdrawConfirmation, requestConfirmationLink } = api;
+  return listConfirmations && confirmAsAgency && withdrawConfirmation && requestConfirmationLink
+    ? { listConfirmations, confirmAsAgency, withdrawConfirmation, requestConfirmationLink }
+    : undefined;
+}
+
 /**
  * Private receipt (spec LEV-005 §3.1): authorization, execution, verification and cost are four
  * separate sections and none is derived from another. The four cost values are four columns.
@@ -98,7 +108,7 @@ export function ReceiptPage({
   signatureCheck,
   keysClient,
 }: {
-  api: Pick<LevyrailApi, "getActionReceipt"> & Partial<PublicationApi>;
+  api: Pick<LevyrailApi, "getActionReceipt"> & Partial<PublicationApi> & Partial<ConfirmationsApi>;
   id: string;
   /**
    * The verifier of ADR-018 §6 and the issuer it must accept, as on the public receipt. Without
@@ -178,6 +188,7 @@ export function ReceiptPage({
   const signature = unsignedVerdict(receipt.signatures, receipt.unsigned_reason);
   // A sandbox receipt cannot be made public (ADR-014 §2.6): its note says so, no button.
   const setPublication = isSandboxFlag(receipt.sandbox) ? undefined : api.setPublication;
+  const confirmations = confirmationsOf(api);
   return (
     <article>
       <h1>Receipt</h1>
@@ -335,6 +346,15 @@ export function ReceiptPage({
               </ul>
             )}
           </section>
+          {/* ADR-034 §3: after Verification, before Events (C12's visuals). Only a verified, signed
+              receipt can be confirmed; a sandbox one is never signed. */}
+          {confirmations !== undefined &&
+            !isSandboxFlag(receipt.sandbox) &&
+            verificationShown === "VERIFIED" &&
+            Array.isArray(receipt.signatures) &&
+            receipt.signatures.length > 0 && (
+              <Confirmations api={confirmations} actionId={receipt.action_id} />
+            )}
         </div>
         {/* The side panel of redesign spec v1, only when it has something to hold: the public
             link. Cost and Events run the full width under it: the four cost values stay one
