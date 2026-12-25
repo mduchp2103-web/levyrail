@@ -109,6 +109,23 @@ it("a create with no answer is sent once, even when the model tries again with a
   expect(sent).toBe(1);
 });
 
+it("a create that Notion refuses fails the gate, after one request", async () => {
+  let sent = 0;
+  const refused = () => {
+    sent += 1;
+    return Promise.resolve(Response.json({ object: "error" }, { status: 401 }));
+  };
+  const run = makePage({
+    apiKey: mockKey("agent", 1),
+    baseUrl,
+    title: "A",
+    model: mockModel([[use("create_notion_page", { title: "A" }, "c1")]]),
+    notion: notionClient("fixture-token", PARENT, refused),
+  });
+  await expect(run).rejects.toThrow("tool_failed");
+  expect(sent).toBe(1);
+});
+
 it("the page goes to Notion's own API, under the parent of your configuration", async () => {
   const fake = fakeNotion();
   const page = await notionClient("fixture-token", PARENT, fake.fetch).create("Launch notes");
