@@ -38,19 +38,26 @@ function row(name: string) {
 }
 
 const ROWS = ["Authorization", "Execution", "Verification"];
+const IN_WORDS = "org %s: a badge whose text is the status in words; the code stays in data-status";
+/** Each row's text and its data-status, as main's statusLabel reads them (rule 9 – 8054975809). */
+const WORDS: Record<string, [string, string]> = {
+  Authorization: ["Pending", "PENDING"],
+  Execution: ["Not run yet", "NOT_STARTED"],
+  Verification: ["NOT_CHECKED", "NOT_CHECKED"],
+};
 
 describe("action page: the three states as badges (C12 components)", () => {
   it.each([
     [ORG_A, ACTION_A1],
     [ORG_B, ACTION_B1],
-  ])("org %s: each state is a badge whose text is the API's word", async (org, id) => {
+  ])(IN_WORDS, async (org, id) => {
     render(<ActionDetail api={signedIn(org)} id={id} />);
     await screen.findByText("Authorization", { selector: "dt" });
     for (const name of ROWS) {
       const { dd, badge } = row(name);
       expect(badge).not.toBeNull();
       expect(badge?.textContent).toBe(dd.textContent);
-      expect(dd.textContent).toMatch(/^[A-Z_]+$/);
+      expect([dd.textContent, (dd as HTMLElement).dataset.status]).toEqual(WORDS[name]);
     }
     expect(row("Authorization").badge?.classList.contains("lr-badge--warning")).toBe(true);
     expect(document.querySelector(".lr-badge--success")).toBeNull();

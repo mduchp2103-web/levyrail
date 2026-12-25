@@ -429,6 +429,35 @@ describePg("anchor timestamp enqueue and input (0165, real Postgres)", () => {
     expect((await input(js[1] as Claim))[0]?.open_nonce).toEqual(nonces[1]);
   });
 
+  it("search_path: temporary tables of the same names in the worker's session change neither enqueue nor input", async () => {
+    const build = await claimed();
+    const b = await batch(build);
+    const c = await pgx.adminPool.connect();
+    let id: string;
+    try {
+      await c.query("set role levyrail_worker");
+      await c.query(
+        "create temp table receipt_anchor_jobs (id uuid, kind text, batch_id uuid, status text)",
+      );
+      await c.query("create temp table receipt_anchor_batches (id uuid, root bytea, built_at timestamptz, build_job_id uuid)"); // prettier-ignore
+      await c.query("create temp table receipt_anchor_timestamps (id uuid, batch_id uuid, attempt integer, nonce bytea)"); // prettier-ignore
+      await c.query("create temp table receipt_anchor_timestamp_events (id uuid, batch_id uuid)");
+      const r = await c.query<{ id: string }>("select enqueue_anchor_timestamp($1, $2, $3)::text as id", [build.job, build.token, b]); // prettier-ignore
+      id = r.rows[0]?.id ?? "";
+      expect(id).not.toBe("");
+      const ts = await reclaim(id);
+      const i = await c.query<{ root: Buffer; open_attempt: number | null }>(
+        "select root, open_attempt from anchor_timestamp_input($1, $2)",
+        [ts.job, ts.token],
+      );
+      expect(i.rows).toEqual([{ root: (await stored(b))?.root, open_attempt: null }]);
+    } finally {
+      await c.query("reset role; discard temp");
+      c.release();
+    }
+    expect(await tsJobs(b)).toEqual([{ id, status: "claimed", chain: null, due: true }]);
+  });
+
   it("input needs a live claim of an anchor_timestamp job", async () => {
     const build = await claimed();
     const b = await batch(build);

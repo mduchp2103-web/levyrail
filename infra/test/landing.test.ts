@@ -558,7 +558,7 @@ describe("landing pages: what the page may and may not say", () => {
       ],
       [
         "Is it hard to build something like this?",
-        "The hard parts are the ones users never see: making approvals impossible to bypass, keeping each customer's data isolated at the database level, handling payments and spending limits safely, and verifying results instead of trusting them. Levyrail has hundreds of tests that try to break these protections, including tests written by an independent tester.",
+        "The hard parts are the ones users never see: making approvals hard to get around for every action that goes through Levyrail, keeping each customer's data isolated at the database level, handling payments and spending limits safely, and verifying results instead of trusting them. Levyrail has hundreds of tests that try to break these protections, including tests written by an independent tester.",
       ],
     ];
     for (const [q, x] of answers) {

@@ -11,7 +11,7 @@ import type { AnchorInputRow, AnchorLeafInput, AnchorLeafKind } from "@levyrail/
  * The database rebuilds every real leaf and path before storing (§3), so this code is checked by
  * an independent implementation on each build.
  *
- * Leaves of every kind (0167: receipt and verification signatures) share one tree: a leaf is the
+ * Leaves of every kind (0180: receipt and verification signatures) share one tree: a leaf is the
  * same SHA-256(0x00 ‖ salt ‖ jws_ascii) whatever its kind, over the JWS the database gave for that
  * kind (its header names the kind), and the tree's order is the hash order over all of them, which
  * is the order `record_anchor_batch` checks. Each real leaf keeps its row's kind, and the database

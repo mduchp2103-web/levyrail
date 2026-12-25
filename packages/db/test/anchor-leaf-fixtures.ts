@@ -2,7 +2,7 @@
 // B, each an org with its site, agent and keys (verification-fixtures), an action, and a person
 // with a user row (for erase_account); one receipt signing key. Signatures are written on past days
 // as the owner with triggers off for that insert only (signed_at is otherwise the time of the
-// write). Shared by the tests of migrations 0166 and 0167.
+// write). Shared by the tests of migrations 0179 and 0180.
 import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { withOrg } from "../src/index.js";

@@ -53,7 +53,7 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
   3000), `LEVYRAIL_MCP_ALLOWED_ORIGINS` (default empty), `LEVYRAIL_MCP_VERIFY` (optional; see
   "verify", rule 2). **No key is configured here**: this entry
   holds none.
-- **The tools are the same seven and there is no approval tool.** Errors and results never contain
+- **The tools are the same seven (plus `verify` and `get_verification` when offered) and there is no approval tool.** Errors and results never contain
   the key (the redaction of the tools applies, and a transport error names no value).
 - **Rate limits of this entry** (below): by the key first, by the client's address second. The API's
   own limits and quotas still apply to the key on top of these.
@@ -63,7 +63,7 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 Tests: the shell tests of `docs/debut/install-spec.md` §5.5 plus the rules above (`test/http.test.ts`):
 two keys in one process see only their own data; the key appears in no response or captured output; a
 foreign `Origin` is `403`; `GET`/`DELETE` are `405`; a body over 1 MiB is `413`; broken JSON is `400`;
-no `Authorization` is `401`; an array body is `400` (`test/http-batch.test.ts`); `tools/list` returns the same seven tools and none that approves; one run of
+no `Authorization` is `401`; an array body is `400` (`test/http-batch.test.ts`); `tools/list` returns the same seven tools (plus `verify` and `get_verification` when offered) and none that approves; one run of
 the real process (`test/http-process.test.ts`).
 
 ### Rate limits of the HTTP entry (#844)
@@ -163,7 +163,7 @@ Rules for the results:
    its own actions and another key's id is the API's `404`; a key without `actions:read` gets the
    API's `403 forbidden_scope`, never an empty list.
 
-## The fourth tool: `report_result` (founder 7/12 12:42, install-spec §7.5)
+## The fourth tool: `report_result` (decided 7/12, install-spec §7.5)
 
 The first three tools stop at an authorized action: the agent proposes, a person approves (or the
 policy allows), and the agent does the work with nothing to record it. For the no-code path to end in a
@@ -236,7 +236,7 @@ is the API's own test: the mock does not model the mode); a `cost` with a JSON n
 outcome names the failed step; each of three mutations (the token left in an error text, a random
 idempotency key per call, the token passed back to the agent) turns a test red, tried once by hand.
 
-**Decided (founder, relayed 7/12 15:26, #278 7485140286):** one tool, `report_result`, and no
+**Decided (7/12, #278 7485140286):** one tool, `report_result`, and no
 `start_action`. A tool that asked for the token **before** the work would make the API's gates bite
 earlier, but the token lives at most 600 s, so a long task would end in `UNKNOWN` (`token_expired`).
 
@@ -333,7 +333,7 @@ credentials.
 Run in process with the SDK's mock API (`tests/contract/mock`), through a real MCP client over the
 SDK's in-memory transport, plus one run of the real stdio process:
 
-1. `tools/list` returns exactly the seven tools, each with an input schema that refuses extra
+1. `tools/list` returns exactly the seven tools (plus `verify` and `get_verification` when offered), each with an input schema that refuses extra
    fields; none has a field named like a tenant or a key.
 2. `propose_action`: an ALLOW and a REQUIRE_APPROVAL reply come back as the mock gave them; a
    second call with the same `idempotency_key` and body returns the same `action_id`, with
