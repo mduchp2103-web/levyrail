@@ -249,12 +249,15 @@ def test_too_many_entries_in_one_file_is_its_own_result_not_a_tamper() -> None:
     assert [a.result for a in ok] == ["included"] * 1000
 
 
-def test_the_entries_of_other_kinds_are_not_checked_here_and_are_not_a_tamper() -> None:
+def test_the_entries_of_other_kinds_are_read_by_their_own_schema_never_with_the_receipts_keys() -> (
+    None
+):
     # ADR-023 §4.1 (amended): a pack lists the entries of every JWS in it, in one file per period
     other = {**ENTRY, "schema": "levyrail.confirmation_anchor.v1"}
     other_v = {**ENTRY, "schema": "levyrail.verification_anchor.v1"}
     v = run(action_pack(entries=[ENTRY, other, other_v], root=ROOT))
-    assert [a.result for a in v.anchors] == ["included", "not_checked", "not_checked"]
+    # the two carry a receipt's keys, so they are not entries of their own schema
+    assert [a.result for a in v.anchors] == ["included", "malformed", "malformed"]
     unknown = {**ENTRY, "schema": "levyrail.something_else.v1"}
     assert anchor_result(entries=[unknown], root=ROOT) == "malformed"
 
@@ -276,12 +279,12 @@ def test_the_work_of_all_the_anchor_files_of_a_pack_is_bounded() -> None:
     v = run(make(files, meanings))
     assert time.perf_counter() - started < 5
     got = [a.result for a in v.anchors]
-    assert got.count("not_included") == 64  # the first file takes the whole budget
-    assert got.count("too_many") == len(got) - 64
+    assert got.count("not_included") == 31  # 2000 tries: 31 entries of 64 lines, then none left
+    assert got.count("too_many") == len(got) - 31
     assert len(got) == 30 * 64
 
 
-def test_a_verification_pack_checks_its_signatures_and_leaves_anchors_unchecked() -> None:
+def test_a_verification_pack_checks_its_signatures_and_reads_its_anchors() -> None:
     files = {"receipt.jws": (VGOOD + "\n").encode()}
     data = make(files, {"receipt.jws": "receipt_signature"}, kind="verification", receipt_id=VID)
     v = verify_evidence_pack_proofs(
@@ -289,7 +292,7 @@ def test_a_verification_pack_checks_its_signatures_and_leaves_anchors_unchecked(
     )
     assert v.pack.result == "valid"
     assert v.signatures is not None and [s.result for s in v.signatures] == ["valid"]
-    assert v.anchors is None
+    assert v.anchors == []  # its anchor files are read now: this pack has none
     other = "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1b02"
     data = make(files, {"receipt.jws": "receipt_signature"}, kind="verification", receipt_id=other)
     v = verify_evidence_pack_proofs(
@@ -314,7 +317,7 @@ def test_receipt_signature_lines_that_are_not_lines_of_jws_are_never_valid(raw: 
     signatures = run(data).signatures
     assert signatures is not None
     assert [s.result for s in signatures][:1] != ["valid"] or raw.startswith(GOOD.encode())
-    assert len(signatures) == (1 if raw in (b"\xff\xfe", b"x\n" * 65) else len(raw.splitlines()))
+    assert len(signatures) == (1 if raw == b"\xff\xfe" else len(raw.splitlines()))
 
 
 def test_a_signature_of_a_revoked_or_retired_key_keeps_its_own_result() -> None:
