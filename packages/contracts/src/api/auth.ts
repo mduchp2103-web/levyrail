@@ -62,6 +62,17 @@ export type MagicLinkResponse = z.infer<typeof MagicLinkResponse>;
 export const VerifyRequest = z.object({ token: z.string() }).strict();
 export type VerifyRequest = z.infer<typeof VerifyRequest>;
 
+/**
+ * `POST /v1/auth/sign-in-code/verify` (ADR-005b §2.2; `planned`): the six digits of the e-mail,
+ * typed on the page that asked. A code of another form is `400 validation_failed`; every refusal
+ * of a well-formed code (unknown address, none live, expired, used, wrong, voided, the day's budget
+ * spent) is the one `400 invalid_code`. The answer is `VerifyResponse`, with the same cookies.
+ */
+export const SignInCodeVerifyRequest = z
+  .object({ email: EmailIn, code: z.string().regex(/^[0-9]{6}$/) })
+  .strict();
+export type SignInCodeVerifyRequest = z.infer<typeof SignInCodeVerifyRequest>;
+
 const SessionUser = z
   .object({ id: Uuid, display_name: z.string().nullable(), email: EmailOut })
   .strict();
