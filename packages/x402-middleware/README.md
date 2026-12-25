@@ -15,7 +15,7 @@ Built for x402 protocol **v2** and `@x402/*` **2.31.0**.
 
 - Only successful settlements are recorded (via the SDK's `afterSettle` hook). Failed or
   verify-only payments are not.
-- Events are sent in the background. A slow or failing Levyrail endpoint never delays or breaks the
+- Events are sent in the background. A slow or failing receiving endpoint never delays or breaks the
   response to your customer: failures are logged and retried from a bounded in-memory queue.
 - No IP addresses, request bodies or response bodies are recorded: only the request's country, and
   the resource URL without its query string.
@@ -64,8 +64,11 @@ setup, call `attachLevyrail(server, options)` on your `x402ResourceServer`.
 
 ## Tax quotes before payment (`levyrailTax`)
 
-**No Levyrail service answers these quotes today** (the two addresses below are `404`), so without a
-`fallbackPolicy` every buyer gets a 503. With `levyrailTax`, every 402 carries a signed Levyrail tax quote (x402 extension
+**No Levyrail service answers these quotes today:** the API no longer serves `/v1/quotes` or the JWKS
+path, and both answer `404`. So, through these wrappers, a request to a `tax.route` gets a 503 unless a
+rule of a `fallbackPolicy` applies. The account and the key in the sample below no longer have a use.
+
+With `levyrailTax`, every 402 carries a signed Levyrail tax quote (x402 extension
 `levyrail-tax`) and each `accepts[]` amount is the tax-inclusive amount for that option.
 The paid request is checked against the quote locally (signature from the cached JWKS,
 expiry, amount, asset, `payTo`, TaxProfile) without calling Levyrail again.
@@ -112,7 +115,7 @@ app.use(
   quote.
 - Without a usable quote the default is to block (503 with `Retry-After`). A
   `fallbackPolicy` may instead charge the seller's own approved tax-inclusive price list,
-  within a daily risk limit counted per process. No path charges a consumer the net price.
+  within a daily risk limit counted per process.
 - `X-Buyer-Tax-Id` is recorded as unverified evidence only; it never changes a quote.
 - With `levyrailTax`, settlement events are sent as `com.levyrail.payment.settled` CloudEvents
   signed with Standard Webhooks (default `eventFormat: "cloudevents"`): `secret` must be a
