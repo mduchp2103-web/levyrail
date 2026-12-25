@@ -101,13 +101,19 @@ id that was never public, was withdrawn or is no longer eligible, and is not ret
 _Planned: these answer `404` until the API serves the routes (spec §6.6j)._
 
 `client.actions.confirmations(actionId)` and `client.getVerificationConfirmations(verificationId)` list
-who confirmed a receipt: `data` has every confirmation and withdrawal, oldest first, with its signatures
-once signed, and `state` says for each confirmation whether it is `active` or `withdrawn`.
+which side (`agency` or `client`) confirmed a receipt. `data` has every confirmation and withdrawal,
+oldest first, with its signatures once signed. `state` says for each confirmation whether it is `active`
+or `withdrawn`. No person and no address is in the answer.
 
 - **A confirmation is a person's statement that they have seen the receipt.** It is not that person's
   signature, and it verifies nothing: the receipt's own verdict does.
 - **Read `state`, not the signature.** A withdrawn confirmation still has a valid signature.
-- **An agent cannot confirm.** The agency confirms in the dashboard, and the client through a link.
+- **`active` means not withdrawn, not current.** A confirmation is of the `receipt_version` on its row:
+  compare that with the receipt's version before you show the receipt as confirmed.
+- **`as: "client"` means** "Confirmed through a link sent to the address the agency registered for the
+  client", and no more. When a withdrawal has `address_changed_since_confirmation: true`, the agency
+  changed that address after the confirmation: show that too.
+- **No API key can confirm.** The agency confirms in the dashboard, and the client through the link.
 
 ## Checking a receipt signature (off-line)
 

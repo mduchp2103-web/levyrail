@@ -9,9 +9,9 @@ const [KEY_A, KEY_B] = ["A", "B"].map((c) => "lr_test_abcd1234_" + c.repeat(43))
   string,
 ];
 const ID = "01900000-0000-7000-8000-000000000000";
-const row = (n: number, over: object = {}) => ({
+const row = (n: number, kind: string, over: object = {}) => ({
   id: `01900000-0000-7000-8000-00000000000${String(n)}`,
-  receipt_kind: "action",
+  receipt_kind: kind,
   receipt_id: ID,
   receipt_version: 1,
   as: "agency",
@@ -25,10 +25,10 @@ const row = (n: number, over: object = {}) => ({
   ...over,
 });
 /** A confirmation that was withdrawn: two rows, one state. */
-const WITHDRAWN = {
-  data: [row(1), row(2, { withdraws: row(1).id })],
-  state: [{ confirmation_id: row(1).id, as: "agency", status: "withdrawn" }],
-};
+const withdrawn = (kind: string) => ({
+  data: [row(1, kind), row(2, kind, { withdraws: row(1, kind).id })],
+  state: [{ confirmation_id: row(1, kind).id, as: "agency", status: "withdrawn" }],
+});
 
 function setup(answer: (key: string | undefined) => Response) {
   const seen: { url: string; key: string | undefined }[] = [];
@@ -55,6 +55,8 @@ const LISTS = {
 describe.each(["action", "verification"] as const)(
   "the confirmations of one %s receipt",
   (kind) => {
+    const WITHDRAWN = withdrawn(kind);
+
     it("come as the API gives them: a withdrawn one keeps both rows, and its state says so", async () => {
       // the fixture is an answer the contract allows
       expect(ConfirmationList.safeParse(WITHDRAWN).success).toBe(true);
@@ -92,6 +94,7 @@ describe.each(["action", "verification"] as const)(
 
 it("the types come from the OpenAPI document", () => {
   type List = Awaited<ReturnType<(typeof LISTS)["action"]>>;
+  expectTypeOf<Awaited<ReturnType<(typeof LISTS)["verification"]>>>().toEqualTypeOf<List>();
   expectTypeOf<List["state"][number]["status"]>().toEqualTypeOf<"active" | "withdrawn">();
   expectTypeOf<List["data"][number]>().toHaveProperty("address_changed_since_confirmation");
 });
