@@ -666,35 +666,49 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
 ## 12. Amendment A5 (proposed 25/12/2026): why a payload was refused
 
 - Status: **Proposed** on 25/12/2026; needs maintainer approval. Issue #2428 (levyrail-ops #5:
-  C16 8071497334, C1 8071569418). A January item; nothing changes on the wire for the 28/12
-  release.
-- **Why.** A refused payload is answered `422 invalid_payload` with no machine-readable reason,
-  except `account_mismatch` and `undo_only_type` in `detail` (A1). The closed codes exist: the
-  canonical rules (docs/lev-013/spec.md §2: `not_json`, `number_not_integer`, `string_invalid`,
-  `duplicate_key`, `too_deep`, `too_large`) and each type's own (api-spec §4.11 for `http.request`:
-  `unknown_field`, `missing_field`, `invalid_method`, `invalid_url`, `invalid_summary`,
-  `invalid_hash`, `invalid_verification`). An agent that is told only "invalid payload" guesses
-  again; one that reads `missing_field` at `$.summary` fixes it on the second try.
-- **Decision.** `422 invalid_payload` gains two optional problem members, as `reason` already
-  serves `not_undoable` (§4.1b):
-  - `reason`: the closed code of the refusal, from the canonical list or from the type's own
-    list. A client may branch on it. A code not in the spec's lists is never sent; a refusal that
-    has none (a type without closed codes) sends no `reason`.
-  - `field`: the JSON path of the refused field (`$.verification.url`, `$.items[3]`), sent only
-    when every key on the path is one the type's schema names; an array index is always allowed.
-    For `unknown_field` and `duplicate_key` it is the path of the **object that holds** the key,
-    never the key itself: the caller's key names are data and are not echoed. A payload whose
-    path would name a caller's key sends no `field`.
+  C16 8071497334, C1 8071569418, C14 8072162321). A January item; nothing changes on the wire for
+  the 28/12 release.
+- **Why.** A refused payload of `POST /v1/actions` is answered `422 invalid_payload` with no
+  machine-readable reason, except `account_mismatch` and `undo_only_type` in `detail` (A1). The
+  closed codes exist. An agent told only "invalid payload" guesses again; one that reads
+  `missing_field` at `$.summary` fixes it on the second try.
+- **Scope.** `POST /v1/actions` (managed and delegated). `POST /v1/verifications`, which already
+  puts its own codes in `detail`, is unchanged; it may follow in a later amendment.
+- **`reason`.** `422 invalid_payload` gains the problem member `reason`, as `not_undoable` has one
+  (§4.1b): the closed code of the refusal, from exactly these lists, and never another value:
+  - the canonical rules (docs/lev-013/spec.md §2): `not_json`, `number_not_integer`,
+    `string_invalid`, `duplicate_key`, `too_deep`, `too_large`. A key repeated in the raw request
+    text (the route's check) is `duplicate_key`;
+  - the snapshot's: `invalid_action_type`, `invalid_estimate`, `estimate_required`,
+    `invalid_field`;
+  - each type's own: api-spec §4.11 for `http.request` (`unknown_field`, `missing_field`,
+    `invalid_method`, `invalid_url`, `invalid_summary`, `invalid_hash`, `invalid_verification`),
+    and the closed lists the spec gives for other types;
+  - `account_mismatch` and `undo_only_type` (A1), which stay in `detail` as well.
+
+  A refusal with no code from these lists sends no `reason`. The contract's `Problem` rule changes:
+  the values of §4.1b go with `not_undoable` alone, and these with `invalid_payload` alone.
+
+- **`field`.** The JSON path of the refused field, sent only when the code that refuses it names
+  every step as a constant of its own: an adapter's fixed key (`$.verification.url`,
+  `$.summary`), or an array index. The path is passed by the code that throws, as data, never cut
+  from a longer string: a caller's key `secret.token` must never come out as `$.verification.secret`.
+  - For `unknown_field` it is the path of the object that holds the key, never the key.
+  - The canonical check runs over the caller's own keys before the type is known, so its refusals
+    send no `field`; nor does a `custom.*` type, or a part of a payload whose keys are the
+    caller's (Notion's `properties`).
   - Never the offending value (docs/lev-013/spec.md §2, unchanged).
-  - `detail` is unchanged: `account_mismatch` and `undo_only_type` stay there (A1), and are also
-    sent as `reason` so that a client needs one place.
-- **The spec.** §1.7 lists `reason` for `invalid_payload` next to `not_undoable` and adds
-  `field`; §4.11 says its codes are sent as `reason`; the OpenAPI problem schema gains `field`.
-  The SDKs and MCP's `failure()` pass both on (C16), so an agent reads them.
-- **Tests.** Two orgs: each §4.11 code gives its `reason` and the `field` of the refused key; an
-  unknown key `secret_token` inside `$.verification` gives `reason` `unknown_field` and `field`
-  `$.verification`, and the body contains `secret_token` nowhere; a canonical refusal
-  (`number_not_integer` at a schema field) gives both; `account_mismatch` is in `detail` and
-  `reason`.
-- **Owners.** C3: this amendment, §1.7, §4.11 and the contract; C1: the route and its tests
-  (gate C14); C16: the SDKs and MCP.
+- **The spec and the contract.** §1.7 lists `reason` for `invalid_payload` next to `not_undoable`
+  and adds `field`; §4.11 says its codes are sent as `reason`; the `Problem` schema and the
+  OpenAPI gain `field` and the new `reason` values. The TypeScript SDK already reads `reason` and
+  MCP passes it on; `field` is new there (C16).
+- **Tests.** Two orgs:
+  1. each §4.11 code gives its `reason` and, where the key is the adapter's, its `field`;
+  2. an unknown key `secret_token`, and a key `secret.token`, inside `$.verification` give
+     `reason` `unknown_field` and `field` `$.verification`, and the body contains neither key;
+  3. a canonical refusal (`number_not_integer`, a repeated raw key) gives `reason` and no `field`;
+  4. `estimate_required` is sent as `reason`;
+  5. `account_mismatch` is in `detail` and `reason`; `not_undoable` keeps its own values, and a
+     `reason` of one list never goes with the other code.
+- **Owners.** C3: this amendment, §1.7, §4.11 and the contract; C1: the route, the thrown paths
+  and their tests (gate C14); C16: the SDKs and MCP.
