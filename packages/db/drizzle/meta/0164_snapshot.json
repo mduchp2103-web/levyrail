@@ -1,5 +1,5 @@
 {
-  "id": "a7fc0660-4e0f-4763-9f66-8adcdc736314",
+  "id": "f3338897-b3ab-4cda-b70b-e75a24862937",
   "prevId": "b94c5222-9038-49f0-b167-ca2941195f57",
   "version": "7",
   "dialect": "postgresql",
@@ -7671,38 +7671,9 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "code_hmac": {
-          "name": "code_hmac",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "code_attempts": {
-          "name": "code_attempts",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         }
       },
       "indexes": {
-        "magic_link_tokens_one_code": {
-          "name": "magic_link_tokens_one_code",
-          "columns": [
-            {
-              "expression": "email",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"magic_link_tokens\".\"code_hmac\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "magic_link_tokens_email_idx": {
           "name": "magic_link_tokens_email_idx",
           "columns": [
@@ -7738,10 +7709,6 @@
       },
       "policies": {},
       "checkConstraints": {
-        "magic_link_tokens_code": {
-          "name": "magic_link_tokens_code",
-          "value": "\"magic_link_tokens\".\"code_attempts\" BETWEEN 0 AND 5 AND (\"magic_link_tokens\".\"code_hmac\" IS NULL OR (octet_length(\"magic_link_tokens\".\"code_hmac\") = 32 AND \"magic_link_tokens\".\"identity_provider\" IS NULL))"
-        },
         "magic_link_tokens_identity": {
           "name": "magic_link_tokens_identity",
           "value": "(\"magic_link_tokens\".\"identity_provider\" IS NULL AND \"magic_link_tokens\".\"identity_subject\" IS NULL AND \"magic_link_tokens\".\"binding_hash\" IS NULL) OR (\"magic_link_tokens\".\"identity_provider\" IN ('google', 'github') AND \"magic_link_tokens\".\"identity_subject\" ~ '^[!-~]{1,255}$' AND \"magic_link_tokens\".\"binding_hash\" ~ '^[0-9a-f]{64}$' AND \"magic_link_tokens\".\"expires_at\" <= \"magic_link_tokens\".\"created_at\" + interval '60 seconds')"
@@ -11482,6 +11449,22 @@
           "method": "btree",
           "with": {}
         },
+        "receipt_anchor_jobs_one_queued_timestamp": {
+          "name": "receipt_anchor_jobs_one_queued_timestamp",
+          "columns": [
+            {
+              "expression": "batch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"receipt_anchor_jobs\".\"status\" = 'queued' AND \"receipt_anchor_jobs\".\"kind\" = 'anchor_timestamp'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "receipt_anchor_jobs_due_idx": {
           "name": "receipt_anchor_jobs_due_idx",
           "columns": [
@@ -11525,7 +11508,7 @@
       "checkConstraints": {
         "receipt_anchor_jobs_kind_known": {
           "name": "receipt_anchor_jobs_kind_known",
-          "value": "\"receipt_anchor_jobs\".\"kind\" IN ('anchor_build', 'anchor_send', 'anchor_check')"
+          "value": "\"receipt_anchor_jobs\".\"kind\" IN ('anchor_build', 'anchor_send', 'anchor_check', 'anchor_timestamp')"
         },
         "receipt_anchor_jobs_status_known": {
           "name": "receipt_anchor_jobs_status_known",
@@ -11541,7 +11524,7 @@
         },
         "receipt_anchor_jobs_key": {
           "name": "receipt_anchor_jobs_key",
-          "value": "CASE WHEN \"receipt_anchor_jobs\".\"kind\" = 'anchor_build' THEN \"receipt_anchor_jobs\".\"batch_id\" IS NULL AND \"receipt_anchor_jobs\".\"chain\" IS NULL ELSE \"receipt_anchor_jobs\".\"batch_id\" IS NOT NULL AND \"receipt_anchor_jobs\".\"chain\" IS NOT NULL END"
+          "value": "CASE WHEN \"receipt_anchor_jobs\".\"kind\" = 'anchor_build' THEN \"receipt_anchor_jobs\".\"batch_id\" IS NULL AND \"receipt_anchor_jobs\".\"chain\" IS NULL WHEN \"receipt_anchor_jobs\".\"kind\" = 'anchor_timestamp' THEN \"receipt_anchor_jobs\".\"batch_id\" IS NOT NULL AND \"receipt_anchor_jobs\".\"chain\" IS NULL ELSE \"receipt_anchor_jobs\".\"batch_id\" IS NOT NULL AND \"receipt_anchor_jobs\".\"chain\" IS NOT NULL END"
         },
         "receipt_anchor_jobs_claims": {
           "name": "receipt_anchor_jobs_claims",
@@ -11717,6 +11700,311 @@
         "receipt_anchor_leaves_path_length": {
           "name": "receipt_anchor_leaves_path_length",
           "value": "octet_length(\"receipt_anchor_leaves\".\"path\") BETWEEN 128 AND 640 AND octet_length(\"receipt_anchor_leaves\".\"path\") % 32 = 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.receipt_anchor_timestamp_events": {
+      "name": "receipt_anchor_timestamp_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "batch_id": {
+          "name": "batch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seq": {
+          "name": "seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "made_by": {
+          "name": "made_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "statement_timestamp()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "receipt_anchor_timestamp_events_batch_id_receipt_anchor_batches_id_fk": {
+          "name": "receipt_anchor_timestamp_events_batch_id_receipt_anchor_batches_id_fk",
+          "tableFrom": "receipt_anchor_timestamp_events",
+          "tableTo": "receipt_anchor_batches",
+          "columnsFrom": [
+            "batch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "receipt_anchor_timestamp_events_attempt_fk": {
+          "name": "receipt_anchor_timestamp_events_attempt_fk",
+          "tableFrom": "receipt_anchor_timestamp_events",
+          "tableTo": "receipt_anchor_timestamps",
+          "columnsFrom": [
+            "batch_id",
+            "attempt"
+          ],
+          "columnsTo": [
+            "batch_id",
+            "attempt"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "receipt_anchor_timestamp_events_seq_key": {
+          "name": "receipt_anchor_timestamp_events_seq_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "batch_id",
+            "seq"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "receipt_anchor_timestamp_events_seq": {
+          "name": "receipt_anchor_timestamp_events_seq",
+          "value": "\"receipt_anchor_timestamp_events\".\"seq\" >= 1"
+        },
+        "receipt_anchor_timestamp_events_state_known": {
+          "name": "receipt_anchor_timestamp_events_state_known",
+          "value": "\"receipt_anchor_timestamp_events\".\"state\" IN ('pending', 'stamped', 'failed')"
+        },
+        "receipt_anchor_timestamp_events_made_by_known": {
+          "name": "receipt_anchor_timestamp_events_made_by_known",
+          "value": "\"receipt_anchor_timestamp_events\".\"made_by\" IN ('worker', 'ops')"
+        },
+        "receipt_anchor_timestamp_events_ops": {
+          "name": "receipt_anchor_timestamp_events_ops",
+          "value": "\"receipt_anchor_timestamp_events\".\"made_by\" = 'worker' OR \"receipt_anchor_timestamp_events\".\"state\" = 'pending'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.receipt_anchor_timestamps": {
+      "name": "receipt_anchor_timestamps",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "batch_id": {
+          "name": "batch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nonce": {
+          "name": "nonce",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requested_at": {
+          "name": "requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "statement_timestamp()"
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "token": {
+          "name": "token",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "token_sha256": {
+          "name": "token_sha256",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gen_time": {
+          "name": "gen_time",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tsa": {
+          "name": "tsa",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "made_by": {
+          "name": "made_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "receipt_anchor_timestamps_one_stamped": {
+          "name": "receipt_anchor_timestamps_one_stamped",
+          "columns": [
+            {
+              "expression": "batch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"receipt_anchor_timestamps\".\"outcome\" = 'stamped'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "receipt_anchor_timestamps_batch_id_receipt_anchor_batches_id_fk": {
+          "name": "receipt_anchor_timestamps_batch_id_receipt_anchor_batches_id_fk",
+          "tableFrom": "receipt_anchor_timestamps",
+          "tableTo": "receipt_anchor_batches",
+          "columnsFrom": [
+            "batch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "receipt_anchor_timestamps_job_id_receipt_anchor_jobs_id_fk": {
+          "name": "receipt_anchor_timestamps_job_id_receipt_anchor_jobs_id_fk",
+          "tableFrom": "receipt_anchor_timestamps",
+          "tableTo": "receipt_anchor_jobs",
+          "columnsFrom": [
+            "job_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "receipt_anchor_timestamps_attempt_key": {
+          "name": "receipt_anchor_timestamps_attempt_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "batch_id",
+            "attempt"
+          ]
+        },
+        "receipt_anchor_timestamps_nonce_key": {
+          "name": "receipt_anchor_timestamps_nonce_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "batch_id",
+            "nonce"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "receipt_anchor_timestamps_attempt": {
+          "name": "receipt_anchor_timestamps_attempt",
+          "value": "\"receipt_anchor_timestamps\".\"attempt\" >= 1"
+        },
+        "receipt_anchor_timestamps_nonce": {
+          "name": "receipt_anchor_timestamps_nonce",
+          "value": "octet_length(\"receipt_anchor_timestamps\".\"nonce\") = 8"
+        },
+        "receipt_anchor_timestamps_gen_time": {
+          "name": "receipt_anchor_timestamps_gen_time",
+          "value": "\"receipt_anchor_timestamps\".\"gen_time\" IS NULL OR isfinite(\"receipt_anchor_timestamps\".\"gen_time\")"
+        },
+        "receipt_anchor_timestamps_outcome_known": {
+          "name": "receipt_anchor_timestamps_outcome_known",
+          "value": "\"receipt_anchor_timestamps\".\"outcome\" IS NULL OR \"receipt_anchor_timestamps\".\"outcome\" IN ('stamped', 'rejected', 'unknown')"
+        },
+        "receipt_anchor_timestamps_reason_known": {
+          "name": "receipt_anchor_timestamps_reason_known",
+          "value": "CASE \"receipt_anchor_timestamps\".\"outcome\" WHEN 'rejected' THEN \"receipt_anchor_timestamps\".\"reason\" IN ('tsa_refused', 'malformed_token', 'imprint_mismatch', 'nonce_mismatch', 'policy_mismatch', 'time_out_of_range', 'no_signed_attributes', 'bad_content_type', 'weak_digest', 'digest_mismatch', 'signer_cert_mismatch', 'bad_signature', 'bad_eku', 'untrusted_tsa') WHEN 'unknown' THEN \"receipt_anchor_timestamps\".\"reason\" IN ('timeout', 'network') ELSE \"receipt_anchor_timestamps\".\"reason\" IS NULL END"
+        },
+        "receipt_anchor_timestamps_settled": {
+          "name": "receipt_anchor_timestamps_settled",
+          "value": "CASE WHEN \"receipt_anchor_timestamps\".\"outcome\" IS NULL THEN \"receipt_anchor_timestamps\".\"reason\" IS NULL AND \"receipt_anchor_timestamps\".\"token\" IS NULL AND \"receipt_anchor_timestamps\".\"token_sha256\" IS NULL AND \"receipt_anchor_timestamps\".\"gen_time\" IS NULL AND \"receipt_anchor_timestamps\".\"tsa\" IS NULL WHEN \"receipt_anchor_timestamps\".\"outcome\" = 'stamped' THEN \"receipt_anchor_timestamps\".\"token\" IS NOT NULL AND \"receipt_anchor_timestamps\".\"token_sha256\" IS NOT NULL AND \"receipt_anchor_timestamps\".\"gen_time\" IS NOT NULL AND \"receipt_anchor_timestamps\".\"tsa\" IS NOT NULL ELSE \"receipt_anchor_timestamps\".\"reason\" IS NOT NULL AND \"receipt_anchor_timestamps\".\"token\" IS NULL AND \"receipt_anchor_timestamps\".\"token_sha256\" IS NULL AND \"receipt_anchor_timestamps\".\"gen_time\" IS NULL AND \"receipt_anchor_timestamps\".\"tsa\" IS NULL END"
+        },
+        "receipt_anchor_timestamps_token_size": {
+          "name": "receipt_anchor_timestamps_token_size",
+          "value": "\"receipt_anchor_timestamps\".\"token\" IS NULL OR octet_length(\"receipt_anchor_timestamps\".\"token\") BETWEEN 1 AND 16384"
+        },
+        "receipt_anchor_timestamps_token_sha256": {
+          "name": "receipt_anchor_timestamps_token_sha256",
+          "value": "\"receipt_anchor_timestamps\".\"token\" IS NULL OR \"receipt_anchor_timestamps\".\"token_sha256\" = sha256(\"receipt_anchor_timestamps\".\"token\")"
+        },
+        "receipt_anchor_timestamps_tsa": {
+          "name": "receipt_anchor_timestamps_tsa",
+          "value": "\"receipt_anchor_timestamps\".\"tsa\" IS NULL OR (char_length(\"receipt_anchor_timestamps\".\"tsa\") BETWEEN 1 AND 256 AND \"receipt_anchor_timestamps\".\"tsa\" !~ '[^ -~]')"
+        },
+        "receipt_anchor_timestamps_made_by_known": {
+          "name": "receipt_anchor_timestamps_made_by_known",
+          "value": "\"receipt_anchor_timestamps\".\"made_by\" IN ('worker', 'ops')"
         }
       },
       "isRLSEnabled": false
@@ -12971,54 +13259,6 @@
         "settlements_reversal_reference": {
           "name": "settlements_reversal_reference",
           "value": "(\"settlements\".\"kind\" = 'reversed') = (\"settlements\".\"reverses_settlement_id\" IS NOT NULL)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.sign_in_code_wrong": {
-      "name": "sign_in_code_wrong",
-      "schema": "",
-      "columns": {
-        "address_hmac": {
-          "name": "address_hmac",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "day": {
-          "name": "day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "wrong": {
-          "name": "wrong",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "sign_in_code_wrong_address_hmac_day_pk": {
-          "name": "sign_in_code_wrong_address_hmac_day_pk",
-          "columns": [
-            "address_hmac",
-            "day"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "sign_in_code_wrong_address_hmac_sha256": {
-          "name": "sign_in_code_wrong_address_hmac_sha256",
-          "value": "\"sign_in_code_wrong\".\"address_hmac\" ~ '^[0-9a-f]{64}$'"
-        },
-        "sign_in_code_wrong_count": {
-          "name": "sign_in_code_wrong_count",
-          "value": "\"sign_in_code_wrong\".\"wrong\" BETWEEN 1 AND 10"
         }
       },
       "isRLSEnabled": false
