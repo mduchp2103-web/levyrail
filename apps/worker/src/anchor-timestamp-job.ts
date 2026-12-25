@@ -21,9 +21,11 @@ import { TSA_TIMEOUT_MS, type TsaAnswer, type TsaSetup } from "./anchor-tsa.js";
  * - **No authority configured** (`LEVYRAIL_TSA_URL` unset or refused): no attempt, no call; the job
  *   is deferred by an hour, and the day stays `pending` until the URL is set again.
  * - **Too little lease left** (under `TSA_LEASE_LEFT_MS`, two request deadlines): no attempt and no
- *   call; the claim is left as it is and handed out again when its lease ends. So a request is only
- *   ever sent by a claim that outlives it, whoever calls the job (the anchor pass also checks its
- *   own, larger budget).
+ *   call; the claim is left as it is and handed out again when its lease ends. So a request is sent
+ *   only by a claim that outlives it, whoever calls the job, given a worker clock within a deadline
+ *   of the database's and a record that returns within one (the anchor pass checks its own, larger
+ *   budget). If either fails, the next claim settles the attempt `unknown` and asks afresh: a new
+ *   request, never the same one sent again (rule 5).
  * - **An open attempt** (this job's earlier claim ended between record and settle): its request
  *   ended long ago (the claim that sent it outlived it, see above), so it is settled `unknown`
  *   (`timeout`); the database defers the job, and the next claim asks afresh with a new nonce.
