@@ -462,10 +462,13 @@ No name, address, user id or org id is in it (ADR-018 §2).
   - **an entry whose data is not exactly what its sizes say:** a stored entry whose compressed and
     uncompressed sizes differ; a deflate stream that ends before or after its compressed size, or
     that does not inflate to exactly its uncompressed size with the directory's CRC;
-  - an extra field over 256 bytes, a file comment, or a "version needed" that differs between the
-    two headers;
+  - an extra field over 256 bytes, a file comment, or a "version needed" other than 10 or 20, or
+    not the same in both headers;
+  - a deflate entry whose compressed size is over its uncompressed size plus a hundredth plus
+    1024 bytes (more is padding of empty blocks, whose work is in the input, not the output);
   - **more than 10 000 entries,** or listed sizes that add up to more than 10 times 25 MiB.
-    `manifest.json` is checked against these bounds before it is parsed.
+    The central directory's entry count and `manifest.json`'s byte length are checked before it
+    is parsed, and the listed totals right after.
 
   Names are compared as raw bytes, never decoded first, so a NUL or another encoding cannot turn a
   name into a listed one. `manifest.jws` is exactly the compact JWS, ASCII, with no other byte: a
@@ -688,7 +691,7 @@ audience)`.
       reverse;
     - shared vectors pin each ZIP refusal of §4.2 (method, ZIP64, bit 3 with a 12-byte and with a
       16-byte descriptor, trailing bytes, a stored entry with two sizes, a deflate stream that ends
-      early or late, an extra over 256 bytes, a file comment,
+      early or late, an extra over 256 bytes, a file comment, a version needed of 45, an over-padded deflate stream,
       a name outside the grammar, an entry inflating past its `size`; bytes before the archive, a
       hidden local entry, a local header that differs, each refused extra, a NUL in a name, the
       totals, a line feed after `manifest.jws`), and each anchor-entry result (`malformed`,
