@@ -9,9 +9,9 @@ import { Button } from "./ui/Button.js";
 import "./public-receipt.css";
 
 /**
- * The public page of a verify-only receipt (ADR-032 §9 point 5), at `/rv/<public_id>`. DRAFT,
- * held for January: `GET /public/verifications/{public_id}` is not in the contract yet, and its
- * shape here is the short spec of levyrail-ops #4 (8048243678): the signature and nothing else.
+ * The public page of a verify-only receipt (ADR-032 §9 point 5, §3.6a), at `/rv/<public_id>`. It
+ * reads `GET /public/verifications/{public_id}` (api-spec §6.6k), whose answer is
+ * `PublicVerificationV1`: an allowlist copy with the stored JWS in `signature`.
  *
  * What the page claims is only what the browser checks (C13, 8048459901): the JWS is well formed,
  * signed by an active (or retired) key of this deployment's issuer, and states this verdict. The
@@ -49,20 +49,50 @@ const field = (o: unknown, name: string): unknown =>
     ? (o as Record<string, unknown>)[name]
     : undefined;
 
-/** Exactly `{ schema, kid, jws }`, with this schema and two strings: anything else is not shown. */
-const isAnswer = (a: unknown): a is { schema: string; kid: string; jws: string } =>
-  typeof a === "object" &&
-  a !== null &&
-  !Array.isArray(a) &&
-  Object.keys(a).length === 3 &&
-  field(a, "schema") === PUBLIC_VERIFICATION_SCHEMA &&
-  typeof field(a, "kid") === "string" &&
-  typeof field(a, "jws") === "string";
+/** `PublicVerificationV1`'s keys (api-spec §6.6k), sorted. zod stays out of this public page. */
+const ANSWER_KEYS = [
+  "checks",
+  "object_sha256",
+  "provider",
+  "published_at",
+  "schema",
+  "signature",
+  "since",
+  "tier",
+  "type",
+  "verdict",
+  "verification_id",
+];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const exactKeys = (o: unknown, keys: readonly string[]): boolean => {
+  if (typeof o !== "object" || o === null || Array.isArray(o)) return false;
+  const own = Object.keys(o).sort();
+  return own.length === keys.length && own.every((k, i) => k === keys[i]);
+};
 
 /**
- * The `verification_id` the JWS itself names, only to hand it to the verifier, which requires
- * one. Taking it from the answer proves nothing about which record this is (C13): it is never
- * shown and never claimed. `null` when the payload cannot be read: the check then does not pass.
+ * The contract's keys and no other, this schema, a `VERIFIED` verdict, a record id and a stored
+ * signature of two strings: anything else is not shown. Only the JWS and the record id are used:
+ * every field the page shows is read from the payload the verifier accepted, never from here.
+ */
+const isAnswer = (
+  a: unknown,
+): a is { verification_id: string; signature: { kid: string; jws: string } } =>
+  exactKeys(a, ANSWER_KEYS) &&
+  field(a, "schema") === PUBLIC_VERIFICATION_SCHEMA &&
+  field(a, "verdict") === "VERIFIED" &&
+  typeof field(a, "verification_id") === "string" &&
+  UUID.test(field(a, "verification_id") as string) &&
+  exactKeys(field(a, "signature"), ["jws", "kid"]) &&
+  typeof field(field(a, "signature"), "kid") === "string" &&
+  typeof field(field(a, "signature"), "jws") === "string";
+
+/**
+ * The `verification_id` the JWS itself names: it must be the answer's own `verification_id`, which
+ * the verifier is then asked to hold the signed payload to. Which record this is stays the
+ * server's word (C13): the id is never shown and never claimed. `null` when the payload cannot be
+ * read: the check then does not pass.
  */
 export const namedVerificationId = (jws: string): string | null => {
   const part = jws.split(".")[1];
@@ -134,13 +164,14 @@ async function read(
   }
   if (!isAnswer(answer)) return { kind: "failed" };
   if (check === undefined) return { kind: "unchecked" };
-  const id = namedVerificationId(answer.jws);
-  if (id === null) return { kind: "bad" };
+  const jws = answer.signature.jws;
+  // A JWS of another record than the one the answer names is a bad signature here.
+  if (namedVerificationId(jws) !== answer.verification_id) return { kind: "bad" };
   try {
     const jwks = await client.request<unknown>("GET", RECEIPT_KEYS_PATH);
-    const v = await check.verify(answer.jws, jwks, {
+    const v = await check.verify(jws, jwks, {
       expectedIssuer: check.expectedIssuer,
-      expectedVerificationId: id,
+      expectedVerificationId: answer.verification_id,
     });
     if ((v.result === "valid" || v.result === "valid_key_retired") && v.payload) {
       if (v.payload.verdict !== "VERIFIED") return { kind: "missing" };
@@ -148,7 +179,7 @@ async function read(
         kind: "signed",
         payload: v.payload,
         retired: v.result === "valid_key_retired",
-        jws: answer.jws,
+        jws,
       };
     }
     return { kind: BAD.has(v.result) ? "bad" : "unchecked" };
