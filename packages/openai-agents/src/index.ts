@@ -87,7 +87,8 @@ export interface LevyrailAgents {
    * history with the gate's message as a user turn, until it passes or `maxGateRounds` is spent
    * (`LevyrailGateError`). A run that stops at an interruption (a tool needing approval) is
    * returned with `gate: null`: approve or reject on `result.state`, then call this again with
-   * that state as the input. A streamed run is waited for (`result.completed`) before each gate.
+   * that state as the input. After a gate result or that error the handle has ended, and a further
+   * call throws. A streamed run is waited for (`result.completed`) before each gate.
    */
   runWithGate<R extends RunResultLike, I>(
     runner: (input: I | unknown[]) => Promise<R>,
@@ -149,6 +150,8 @@ export function levyrailAgents(
   // read once, as the core reads it: a later change to the caller's object must not turn it off
   const blocking = options.unmapped === "block";
   const viaExecute = new Set<string>();
+  /** One handle is one run: a second one would pass on the first one's writes. */
+  let state: "open" | "running" | "ended" = "open";
 
   function execute<A, R>(name: string, fn: Execute<A, R>, eo?: { structured?: boolean }) {
     if (!mapped.has(name)) throw new TypeError(`execute: "${name.slice(0, 80)}" is not mapped`);
@@ -207,27 +210,41 @@ export function levyrailAgents(
         return refusing(t);
       }),
     async runWithGate(runner, input) {
+      if (state === "ended")
+        throw new Error("this run has ended: make a new handle for the next one");
+      if (state === "running") throw new Error("this handle is already running");
+      state = "running";
       let next: Parameters<typeof runner>[0] = input;
-      for (;;) {
-        let result;
-        try {
-          result = await runner(next);
-          // a streamed result comes back while its tools still run: no gate before it has ended
-          await result.completed;
-        } catch (e) {
-          // only the SDK's own turn limit is the gate's to answer; any other error is the SDK's
-          if ((e as { name?: unknown } | null)?.name !== "MaxTurnsExceededError") throw e;
-          const g = await run.gate({ canContinue: false });
-          if (g.exhausted) throw Object.assign(new LevyrailGateError(g), { cause: e });
-          throw e;
+      try {
+        for (;;) {
+          let result;
+          try {
+            result = await runner(next);
+            // a streamed result comes back while its tools still run: no gate before it has ended
+            await result.completed;
+          } catch (e) {
+            // only the SDK's own turn limit is the gate's to answer; any other error is the SDK's
+            if ((e as { name?: unknown } | null)?.name !== "MaxTurnsExceededError") throw e;
+            const g = await run.gate({ canContinue: false });
+            if (g.exhausted) state = "ended";
+            if (g.exhausted) throw Object.assign(new LevyrailGateError(g), { cause: e });
+            throw e;
+          }
+          if ((result.interruptions?.length ?? 0) > 0) return { result, gate: null };
+          const gate = await run.gate();
+          if (!gate.mustContinue) state = "ended";
+          if (gate.exhausted) throw new LevyrailGateError(gate);
+          if (gate.passed || !gate.mustContinue) return { result, gate };
+          next = [...result.history, { role: "user", content: gate.message }];
         }
-        if ((result.interruptions?.length ?? 0) > 0) return { result, gate: null };
-        const gate = await run.gate();
-        if (gate.exhausted) throw new LevyrailGateError(gate);
-        if (gate.passed || !gate.mustContinue) return { result, gate };
-        next = [...result.history, { role: "user", content: gate.message }];
+      } finally {
+        // it waits, or the SDK threw: the same run may go on
+        if (state === "running") state = "open";
       }
     },
-    finish: () => run.finish(),
+    finish: () => {
+      state = "ended";
+      return run.finish();
+    },
   };
 }
