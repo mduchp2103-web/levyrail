@@ -1,24 +1,24 @@
 # @levyrail/x402-middleware
 
-Records every **settled** [x402](https://github.com/coinbase/x402) payment on your server, with the
-evidence needed for VAT/GST (buyer location, self-declared tax id), and sends it, signed, to
-Levyrail. It wraps the official x402 middleware for Express, Hono and Next.js; payment handling
+> **Archived: a record of earlier work, not something to install.** This package is not published and
+> not open source. No Levyrail endpoint receives its events or answers its tax quotes: those routes
+> were archived with the tax part of the API ([`archive/`](../../archive/README.md)). For an agent's
+> x402 payments under an approval and a wallet limit, see
+> [`docs/integrations/x402.md`](../../docs/integrations/x402.md).
+
+What the code does: it records every **settled** [x402](https://github.com/coinbase/x402) payment on a
+server, with location evidence (buyer country, self-declared tax id), and sends it, signed, to the
+`endpoint` it is given. It wraps the official x402 middleware for Express, Hono and Next.js; payment handling
 itself is unchanged.
 
 Built for x402 protocol **v2** and `@x402/*` **2.31.0**.
 
 - Only successful settlements are recorded (via the SDK's `afterSettle` hook). Failed or
   verify-only payments are not.
-- Events are sent in the background. A slow or failing Levyrail endpoint never delays or breaks the
+- Events are sent in the background. A slow or failing receiving endpoint never delays or breaks the
   response to your customer: failures are logged and retried from a bounded in-memory queue.
 - No IP addresses, request bodies or response bodies are recorded: only the request's country, and
   the resource URL without its query string.
-
-## Install
-
-```sh
-npm install @levyrail/x402-middleware @x402/core @x402/express @x402/evm
-```
 
 ## Express
 
@@ -48,7 +48,7 @@ app.use(
     },
     server,
     {
-      endpoint: "https://levyrail.example/ingest/x402", // from your Levyrail account
+      endpoint: "https://your-receiver.example/x402", // your own receiver: Levyrail has none
       secret: process.env.LEVYRAIL_SECRET!, // signing secret, never commit it
       keyId: "key_123", // optional, sent as X-Levyrail-Key-Id
     },
@@ -63,6 +63,10 @@ third. Hono (`@levyrail/x402-middleware/hono`) and Next.js (`@levyrail/x402-midd
 setup, call `attachLevyrail(server, options)` on your `x402ResourceServer`.
 
 ## Tax quotes before payment (`levyrailTax`)
+
+**No Levyrail service answers these quotes today:** the API no longer serves `/v1/quotes` or the JWKS
+path, and both answer `404`. So, through the Express, Hono and Next.js wrappers, a request to a `tax.route` gets a 503 unless a
+rule of a `fallbackPolicy` applies. The sample below is a record.
 
 With `levyrailTax`, every 402 carries a signed Levyrail tax quote (x402 extension
 `levyrail-tax`) and each `accepts[]` amount is the tax-inclusive amount for that option.
@@ -111,7 +115,7 @@ app.use(
   quote.
 - Without a usable quote the default is to block (503 with `Retry-After`). A
   `fallbackPolicy` may instead charge the seller's own approved tax-inclusive price list,
-  within a daily risk limit counted per process. No path charges a consumer the net price.
+  within a daily risk limit counted per process.
 - `X-Buyer-Tax-Id` is recorded as unverified evidence only; it never changes a quote.
 - With `levyrailTax`, settlement events are sent as `com.levyrail.payment.settled` CloudEvents
   signed with Standard Webhooks (default `eventFormat: "cloudevents"`): `secret` must be a
@@ -152,4 +156,4 @@ with the same body, so the receiver can drop duplicates by body.
 
 ## License
 
-Apache-2.0
+Not open source: see [`LICENSING.md`](../../LICENSING.md).
