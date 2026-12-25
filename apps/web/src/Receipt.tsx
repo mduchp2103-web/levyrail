@@ -23,7 +23,7 @@ import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { anchorsOf } from "./anchor-lines.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
-import { VerificationBadge } from "./StateBadge.js";
+import { StateCode, VerificationBadge } from "./StateBadge.js";
 import { receiptSteps } from "./receipt-steps.js";
 import { AbsoluteTime } from "./ui/Time.js";
 import { Timeline } from "./ui/Timeline.js";
@@ -250,9 +250,10 @@ export function ReceiptPage({
           </section>
           <section aria-label="Authorization" className="lr-card receipt-card">
             <h2>Authorization</h2>
-            {/* The API's word as given; the tone never carries the meaning alone. */}
+            {/* The state in words, then the API's code; the tone never carries the meaning alone. */}
             <p>
-              <StatusBadge status={authorization.status} label={authorization.status} />
+              <StatusBadge status={authorization.status} />
+              <StateCode code={authorization.status} />
             </p>
             {authorization.approval !== null && (
               <p>
@@ -267,7 +268,8 @@ export function ReceiptPage({
           <section aria-label="Execution" className="lr-card receipt-card">
             <h2>Execution</h2>
             <p>
-              <StatusBadge status={execution.status} label={execution.status} />
+              <StatusBadge status={execution.status} />
+              <StateCode code={execution.status} />
             </p>
             {execution.closed_at !== null && (
               <p>
@@ -318,7 +320,12 @@ export function ReceiptPage({
           <section aria-label="Verification" className="lr-card receipt-card">
             <h2>Verification</h2>
             <p>
-              <VerificationBadge status={verification.status} label={verificationShown} />
+              <VerificationBadge
+                status={verification.status}
+                label={verificationShown}
+                words
+                code
+              />
             </p>
             {verification.results.length > 0 && (
               <ul>
