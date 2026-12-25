@@ -27,6 +27,12 @@ export async function confirmationWorld(pgx: FreshPostgres, label: string) {
       await tx.execute(sql`set local session_replication_role = replica`);
       await tx.execute(q);
     });
+  /** Marks the org as erased: the marker row, and the hold its (switched off) trigger would set. */
+  const markErased = async (org: string) => {
+    await raw(sql`insert into org_content_erasures (org_id, erased_at, erasure_request_id)
+                  values (${org}::uuid, now(), gen_random_uuid())`);
+    await raw(sql`update erasure_holds set erased = true where org_id = ${org}::uuid`);
+  };
   /** Two client orgs of two agencies, or of one (`same`). */
   const clients = async (same = false): Promise<[Client, Client]> => {
     const pair = await w.pair();
@@ -127,5 +133,5 @@ export async function confirmationWorld(pgx: FreshPostgres, label: string) {
     await signAction(c, id, 1);
     return id;
   };
-  return { ...w, kid, raw, clients, personOf, join, agent, holder, verification, action, signAction, setAction }; // prettier-ignore
+  return { ...w, kid, raw, markErased, clients, personOf, join, agent, holder, verification, action, signAction, setAction }; // prettier-ignore
 }

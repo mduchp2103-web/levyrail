@@ -1170,6 +1170,13 @@
       "when": 1798163735341,
       "tag": "0166_confirmation_agency",
       "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1798163770383,
+      "tag": "0167_client_confirmation_email",
+      "breakpoints": true
     }
   ]
 }

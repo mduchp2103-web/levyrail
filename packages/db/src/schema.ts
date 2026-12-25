@@ -5514,6 +5514,41 @@ export const confirmationRequests = pgTable(
 );
 
 /**
+ * ADR-034 §3.2: where the client org's confirmation links go. A table of its own, not a column of
+ * `organizations`, which every role of the org reads: no tenant role reads or writes this one. The
+ * agency sets the address; it takes requests once its 6-digit code came back. The erasure deletes it.
+ */
+export const clientConfirmationEmails = pgTable(
+  "client_confirmation_emails",
+  {
+    orgId: uuid("org_id")
+      .primaryKey()
+      .references(() => organizations.id),
+    email: text("email").notNull(),
+    setByUserId: uuid("set_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    setAt: tstz("set_at").notNull(),
+    /** Null while unchecked. */
+    checkedAt: tstz("checked_at"),
+    /** HMAC-SHA-256 of the code under the server's key, hex; null once it was used. */
+    codeHmac: text("code_hmac"),
+    codeExpiresAt: tstz("code_expires_at").notNull(),
+    codeAttempts: integer("code_attempts").notNull().default(0),
+  },
+  (t) => [
+    check(
+      "client_confirmation_emails_shape",
+      sql`${t.email} = lower(${t.email}) AND ${t.email} ~ '^[!-~]{3,254}$' AND position('@' in ${t.email}) > 1
+        AND (${t.codeHmac} IS NULL OR ${t.codeHmac} ~ '^[0-9a-f]{64}$')
+        AND (${t.checkedAt} IS NULL) = (${t.codeHmac} IS NOT NULL)
+        AND ${t.codeAttempts} BETWEEN 0 AND 5
+        AND ${t.codeExpiresAt} > ${t.setAt} AND ${t.codeExpiresAt} <= ${t.setAt} + interval '30 minutes'`,
+    ),
+  ],
+);
+
+/**
  * ADR-034 §3.3: the ledger of confirmations and withdrawals, append-only. A withdrawal is a row that
  * names the confirmation it withdraws; a confirmation is active until one does. At most one is active
  * per receipt and party. Names no address; `user_id` is never in an answer.

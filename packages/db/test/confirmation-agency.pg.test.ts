@@ -202,9 +202,7 @@ describePg("agency confirmations (real Postgres)", () => {
       sql`update people set deleted_at = now() where id = ${await w.personOf(user)}::uuid`,
     );
     expect(await outcome(one, user, "verification", x)).toBe("insufficient_role");
-    await w.raw(
-      sql`insert into org_content_erasures (org_id, erased_at, erasure_request_id) values (${two.org}::uuid, now(), gen_random_uuid())`,
-    );
+    await w.markErased(two.org);
     expect(await outcome(two, other, "action", y)).toBe("not_confirmable");
     expect([...(await rows(x)), ...(await rows(y))]).toEqual([]);
   });
