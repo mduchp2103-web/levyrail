@@ -112,6 +112,14 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
       pgx.admin,
       sql`select count(*)::text as n from verification_publications where verification_id = ${id}::uuid`,
     ).then((r) => Number(r[0]?.n));
+  /** The time of the newest publication row of `id`, as the answer writes it (ms, UTC). */
+  const latestAt = (id: string) =>
+    queryRows<{ at: string }>(
+      pgx.admin,
+      sql`select to_char(occurred_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at
+            from verification_publications where verification_id = ${id}::uuid
+           order by occurred_at desc limit 1`,
+    ).then((r) => r[0]?.at);
 
   /** A verification of `o`, decided with `verdict`, and signed when `signed`. */
   const decided = async (o: Org, verdict: "VERIFIED" | "NOT_FOUND", signed: boolean) => {
@@ -197,12 +205,15 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
     expect(b1.verification_id).toBe(id);
     expect(b1.public).toBe(true);
     expect(b1.public_id).toMatch(ID);
+    // ADR-032 §3.6a: the time of the row the answer rests on.
+    expect(b1.occurred_at).toBe(await latestAt(id));
 
     // A double click does not rotate the link.
     const b2 = VerificationPublicationResponse.parse(
       await (await send(pa, id, { public: true })).json(),
     );
     expect(b2.public_id).toBe(b1.public_id);
+    expect(b2.occurred_at).toBe(b1.occurred_at);
     expect(await rows(id)).toBe(1);
 
     // Withdrawn: the id is gone; publishing again mints a new one, never the old.
@@ -210,6 +221,8 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
       await (await send(pa, id, { public: false })).json(),
     );
     expect([off.public, off.public_id]).toEqual([false, null]);
+    expect(off.occurred_at).toBe(await latestAt(id));
+    expect(Date.parse(off.occurred_at)).toBeGreaterThanOrEqual(Date.parse(b1.occurred_at));
     const again = VerificationPublicationResponse.parse(
       await (await send(pa, id, { public: true })).json(),
     );
@@ -322,6 +335,8 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
     expect(r.status).toBe(200);
     const b = VerificationPublicationResponse.parse(await r.json());
     expect([b.verification_id, b.public, b.public_id]).toEqual([id, false, null]);
+    // No row to rest on: the server's clock (ADR-032 §3.6a).
+    expect(Math.abs(Date.parse(b.occurred_at) - Date.now())).toBeLessThan(60_000);
     expect(await rows(id)).toBe(0);
   });
 
@@ -332,6 +347,9 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
       const p = await signIn(a, role);
       const r = await problemOf(await send(p, id, undefined, "not json"));
       expect([r.status, r.code]).toEqual([403, "insufficient_role"]);
+      // The role is read before the id: a malformed id is the same 403, never a 404.
+      const malformed = await problemOf(await send(p, "not-a-uuid", { public: true }));
+      expect([malformed.status, malformed.code]).toEqual([403, "insufficient_role"]);
     }
     expect(await rows(id)).toBe(0);
   });
