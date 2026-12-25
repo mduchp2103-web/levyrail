@@ -47,6 +47,7 @@ export type JwsSignOutcome =
   | "ended_org_erased"
   | "ended_void"
   | "held_too_large"
+  | "held_key_unusable"
   | "held_payload_malformed"
   | "self_check_failed"
   | "reconciled_signed"
