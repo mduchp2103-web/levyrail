@@ -30,7 +30,7 @@ const receipt = {
 type Over = Partial<PackContent> & { facts?: Partial<SummaryFacts>; audience?: PackOf["audience"] };
 const summary = (r: object, over: Over = {}) => {
   const of: PackOf = { kind: "action", receiptId: ID, audience: over.audience ?? "private" };
-  const c: PackContent = { issuer: "https://x.example", receipt: r, signatures: [JWS], keys: { keys: [] }, anchors: [], evidence: [], snapshots: [], confirmations: [], signaturesWithheld: false, stateAsOf: AT, ...over }; // prettier-ignore
+  const c: PackContent = { issuer: "https://x.example", receipt: r, signatures: [JWS], keys: { keys: [] }, anchors: [], evidence: [], snapshots: [], confirmations: [], signaturesWithheld: false, orgErased: false, stateAsOf: AT, ...over }; // prettier-ignore
   const facts = { publicUrl: null, confirmations: [], ...over.facts };
   return actionSummary(of, { ...c, facts }, packList(of, packFiles(of, c, true)));
 };
