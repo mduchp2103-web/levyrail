@@ -67,7 +67,7 @@ AND code_attempts < 5 RETURNING …` compares, counts and consumes together. A w
   link of the same token stays valid.
 - **Every refusal is one answer:** unknown address, no live code, expired, used, wrong code and
   voided code all give `400 invalid_code`, with the same body and headers. The claim is about the
-  answer, not the timing: a live code causes one row write that a dead one does not, so a very
+  answer, not the timing: a live code causes row writes that a dead one does not, so a very
   careful observer could tell that **a sign-in is pending for an address** (never whether an account
   exists, because an unknown address also gets a token). A dummy HMAC compare is done when no row
   is found, to remove the cheapest difference.
@@ -121,9 +121,10 @@ and creates the session as the link's function does (ADR-005a §2.1), and is add
 new table for the code itself. The code HMAC on a token goes with the token's rows and with the
 existing erasure. The daily wrong-code counter does not: it holds only the keyed address hash (§4.1
 point 1) and a count, no address; erasure cannot find it, and the auth housekeeping removes it once
-its UTC day has passed (a row can outlive an erasure by up to about 48 hours; C1's review,
-levyrail-ops #4, 8051951684). The other way, the erasure route passing the HMAC to the erasure
-function, was rejected: it adds an argument on a path of the API for a counter with no address in it.
+its UTC day has passed (the sweep is hourly and removes past days, so a row outlives an erasure by
+about 25 hours while the worker runs; C1's review, levyrail-ops #4, 8051951684). The other way, the
+operator's erasure script computing the HMAC and passing it to the erasure function, was rejected: the
+script would need `LEVYRAIL_IP_HASH_KEY` for a counter with no address in it.
 
 ### 4.1 Choices made in the database part (C1, reviewed; they fix what §2 left open)
 
@@ -131,11 +132,13 @@ function, was rejected: it adds an argument on a path of the API for a counter w
    `email` purpose of the existing helper with `LEVYRAIL_IP_HASH_KEY` (ADR-005 §2.8). The database
    cannot check it against the address; C4 reads this at the gate of the route.
 2. **What counts against the daily 10:** a wrong code, only while a live code exists for the address.
-   An unknown address, an expired or a voided code writes nothing, so a dead code costs no write that
-   a live one does not (§2.2 already admits the one write a live code causes).
+   An unknown address, an expired or a voided code writes nothing, and nothing is written once the 10
+   are spent, even with a live code. §2.2 already admits that a live code causes writes (the token's
+   try count, and this counter) that a dead one does not.
 3. **The day and the limits:** the UTC day. The 10 a day and the 5 tries per code are constants of the
-   function (§8 point 2 confirms them or changes them in a later migration).
-4. **Voiding:** a new request voids every earlier code of the address, from either form of
+   function and are also capped by table checks (`code_attempts` 0 to 5, the day's count 1 to 10), so
+   changing either is a later migration of both (§8 point 2 confirms them or asks for other numbers).
+4. **Voiding:** a new request that stores a token voids every earlier code of the address, from either form of
    `create_magic_link`: a request that sends no code (the 5-argument form) also voids an old code.
 
 ## 5. Acceptance tests (two people, two orgs)
