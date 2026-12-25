@@ -191,6 +191,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "record_verification_mismatch(uuid, text[], integer)",
   "release_hold(uuid, text)",
   "report_execution_result(uuid, uuid, text, uuid, text, text, jsonb, text, text, boolean)",
+  "request_client_confirmation(uuid, text, uuid)",
   "reserve_plan(text, text, integer, boolean, text)",
   "resolve_chat_press(uuid, text, text)",
   "resolve_session(uuid, text)",
