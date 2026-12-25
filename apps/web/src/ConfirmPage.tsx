@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient } from "./api.js";
 import {
   createConfirmLinkApi,
@@ -133,8 +133,9 @@ export function ConfirmPage({
     });
   }, [api, token, act.kind]);
 
-  // The result replaces the button: the focus goes to it (WCAG 2.4.3).
-  useEffect(() => {
+  // The result replaces the button: the focus goes to it (WCAG 2.4.3), in the same draw, so
+  // nothing reads <body> between the result and its focus (C14, ops #4 8060822184).
+  useLayoutEffect(() => {
     if (
       act.kind === "done" ||
       act.kind === "unusable" ||
