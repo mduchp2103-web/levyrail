@@ -274,7 +274,10 @@ verify = create_verify_after(
                   </div>
                 </div>
                 <div class="ctab-panel ctab-p-api">
-                  <p>One HTTP call from any language.</p>
+                  <p>
+                    One HTTP call from any language. <code>since</code> is when your agent started:
+                    UTC, with milliseconds, at most 7 days back.
+                  </p>
                   <div class="code" tabindex="0" role="group" aria-labelledby="ctab-l-api">
                     <pre><code>curl -sS &quot;https://api.levyrail.com/v1/verifications&quot; \
   -H &quot;Authorization: Bearer YOUR_AGENT_KEY&quot; \
@@ -283,7 +286,7 @@ verify = create_verify_after(
   -d &#x27;{
     &quot;type&quot;: &quot;notion.create_page&quot;,
     &quot;expected&quot;: {
-      &quot;parent&quot;: { &quot;kind&quot;: &quot;page&quot;, &quot;id&quot;: &quot;…&quot; },
+      &quot;parent&quot;: { &quot;page_id&quot;: &quot;&lt;the parent page id&gt;&quot; },
       &quot;title&quot;: &quot;Launch notes&quot;
     },
     &quot;object&quot;: { &quot;id&quot;: &quot;&lt;the Notion page id&gt;&quot; },

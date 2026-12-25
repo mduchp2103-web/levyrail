@@ -1,0 +1,123 @@
+import type { PackMeaning, PackOf } from "./list.js";
+
+/** What `README.txt` depends on; nothing here is a build time (ADR-034 §4.2, deterministic). */
+export interface ReadmeOf {
+  readonly of: PackOf;
+  readonly issuer: string;
+  /** The newest time in the pack's own rows. */
+  readonly stateAsOf: string;
+  /** False when the rows changed after the last signed list: the pack then has no `manifest.jws`. */
+  readonly signed: boolean;
+  readonly signaturesWithheld: boolean;
+  readonly meanings: ReadonlySet<PackMeaning>;
+}
+
+/** What each file shows, never more (ADR-034 §4.2, §4.4). In the order of the table there. */
+const FILES: readonly (readonly [PackMeaning, string, string])[] = [
+  ["receipt", "receipt.json", "the receipt, as the API returns it"],
+  ["receipt_signature", "receipt.jws", "Levyrail's signatures of the receipt, one per line"],
+  ["public_keys", "jwks.json", "a convenience copy of the public keys (see below)"],
+  ["merkle_inclusion", "anchors/<day>.json", "where each signature sits in that day's tree"],
+  ["merkle_root", "anchors/<day>.root", "that tree's root, 32 bytes"],
+  [
+    "timestamp_token",
+    "anchors/<day>.tst",
+    "a timestamp authority dated this root;\n  DSS reports whether that authority is qualified",
+  ],
+  ["evidence", "evidence/<check>.json", "what Levyrail stored for each check"],
+  [
+    "snapshot",
+    "snapshot/<check>.json",
+    "the object as it was read, where the organization opted in",
+  ],
+  [
+    "confirmation",
+    "confirmations/<id>.jws",
+    "a confirmation, or the withdrawal of one, signed by\n  Levyrail; it is not that person's signature",
+  ],
+  ["summary", "summary.pdf", "a readable copy; the proof is in the signed files"],
+];
+
+const section = (title: string, lines: readonly string[]): string[] => [
+  title,
+  ...lines.map((l) => (l.startsWith("  ") ? l : `- ${l}`)),
+  "",
+];
+
+/** `README.txt` (ADR-034 §4.2, §4.4): how to check each file, and what a pass does not show. ASCII. */
+export const readmeText = (r: ReadmeOf): string => {
+  const has = (m: PackMeaning) => r.meanings.has(m);
+  const proofs = has("receipt_signature") || has("confirmation");
+  const lines = [
+    "LEVYRAIL EVIDENCE PACK",
+    "",
+    `Receipt: ${r.of.receiptId} (${r.of.kind})`,
+    `Pack: ${r.of.audience}`,
+    `State as of: ${r.stateAsOf}`,
+    "",
+    ...section("FILES", [
+      "manifest.json: the list of the files below, each with its size and SHA-256",
+      ...(r.signed ? ["manifest.jws: Levyrail's signature of that list"] : []),
+      ...FILES.filter(([m]) => has(m)).map(([, path, what]) => `${path}: ${what}`),
+      ...(r.of.audience === "private_withheld" && has("snapshot")
+        ? ["The snapshot files are withheld from this pack: the list names them without a hash."]
+        : []),
+    ]),
+    ...(r.signed
+      ? []
+      : section("THE LIST IS NOT SIGNED YET", [
+          "Either no list of this pack was signed yet, or the receipt's records changed since.",
+          "The summary comes with the signature. A pack downloaded later may have both.",
+          "An unsigned list is not a pass. Each signed file inside keeps its own signature.",
+        ])),
+    ...(r.signaturesWithheld
+      ? section("THE RECEIPT'S SIGNATURE IS NOT IN THIS PACK", [
+          "It names the owner's own address, so it is not public. Neither are the signed confirmations,",
+          "  which hold its hash. The owner can show you the private pack.",
+        ])
+      : []),
+    ...section("CHECK IT WITH THE OPEN VERIFIER", [
+      "Get the keys from this address, or use a key set you saved before:",
+      `  ${r.issuer}/.well-known/levyrail-receipt-keys.json`,
+      "Never trust the jwks.json of a pack: it could hold anyone's key. Use a key from it only after",
+      "  its kid and x match a key you trust, and take that key's status from the trusted set.",
+      "With the package @levyrail/sdk (TypeScript, open source):",
+      `  verifyEvidencePack(zip, keys, { expectedKind: "${r.of.kind}",`,
+      `    expectedReceiptId: "${r.of.receiptId}",`,
+      `    expectedIssuer: "${r.issuer}" })`,
+      "  checks the list, its signature and every file against the list.",
+      ...(proofs
+        ? [
+            "verifyEvidencePackProofs, with the same arguments, checks each signature in this pack's .jws",
+            `  files${has("merkle_inclusion") ? ", and its place in the day's tree" : ""}.`,
+          ]
+        : []),
+      `With the Python package levyrail: verify_evidence_pack${proofs ? " and verify_evidence_pack_proofs" : ""}, with`,
+      "  the same arguments as expected_kind, expected_receipt_id and expected_issuer.",
+    ]),
+    ...(has("timestamp_token")
+      ? section("CHECK THE TIMESTAMP WITH THE EU DSS VALIDATOR", [
+          "Give DSS anchors/<day>.tst as a detached timestamp and anchors/<day>.root as the signed",
+          "  (original) document. DSS reports whether the timestamp is valid, its time, and whether it",
+          "  is qualified. That is DSS's conclusion from the EU trusted lists; Levyrail does not state it.",
+          "DSS does not check Levyrail's signatures or the tree. The open verifier does.",
+        ])
+      : []),
+    ...section("WHAT THIS PACK DOES NOT SHOW", [
+      "That what the receipt says is true: the signatures show only that Levyrail issued it and that",
+      "  it was not changed.",
+      ...(r.of.kind === "action" ? ["That the action happened at that time."] : []),
+      "That no receipt was left out.",
+      'The time of the list: the manifest is not dated, and "State as of" is Levyrail\'s statement.',
+      "That the list is the latest: an older pack, without a later confirmation or withdrawal or a",
+      "  later re-signature, still verifies. If you need the current state, read the live receipt.",
+    ]),
+    ...(r.of.audience === "public"
+      ? section("A PUBLIC PACK CANNOT BE RECALLED", [
+          "Withdrawing the publication only stops new downloads and the page.",
+          "A copy already downloaded still verifies.",
+        ])
+      : []),
+  ];
+  return `${lines.join("\n").trimEnd()}\n`;
+};

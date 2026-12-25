@@ -86,7 +86,10 @@ function checkLine(check: string, at: string): string {
 
 /** A strict UTC instant that `absoluteUtc()` can write for people; anything else shows as given. */
 function isInstant(t: string): boolean {
-  return INSTANT.test(t) && !Number.isNaN(Date.parse(t));
+  if (!INSTANT.test(t) || Number.isNaN(Date.parse(t))) return false;
+  // A date the calendar does not have (30 Feb, 31 Apr, T24:00) is rolled over by `Date.parse`,
+  // not refused: it must read back as itself (C10 T18), as in receipt-verdict.ts.
+  return new Date(Date.parse(t)).toISOString().slice(0, 19) === t.slice(0, 19);
 }
 function closedAtOf(r: PublicReceipt): string | null {
   const t = field(r.execution, "closed_at");
@@ -323,9 +326,14 @@ export function PublicReceiptPage({
         {passed.map((c, i) => (
           <li key={i}>
             {c.check === "connector_read" ? (
-              <>
-                Read at the source, <UtcTime at={c.checked_at} />
-              </>
+              // A time that is not a real instant is shown as given, never as "NaN" (C7 nit).
+              isInstant(c.checked_at) ? (
+                <>
+                  Read at the source, <UtcTime at={c.checked_at} />
+                </>
+              ) : (
+                `Read at the source, ${c.checked_at}`
+              )
             ) : isInstant(c.checked_at) ? (
               // One element holds the whole line, so it reads (and matches) as one sentence.
               <time dateTime={c.checked_at}>{checkLine(c.check, absoluteUtc(c.checked_at))}</time>
