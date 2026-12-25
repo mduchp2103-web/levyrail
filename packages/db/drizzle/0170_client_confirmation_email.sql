@@ -43,8 +43,9 @@ END
 $$;
 --> statement-breakpoint
 -- PUT …/confirmation-email: the address, unchecked, with the HMAC of the code the route e-mails once
--- this has committed. It replaces the one before, also when it is the same address, and voids every
--- open request of the org. `set`, insufficient_role or not_agency_member.
+-- this has committed. It replaces the one before and voids every open request of the org: `set`. The same
+-- address while it is unchecked gets the new code; while it is checked nothing changes and the route sends
+-- nothing: `unchanged`. Or insufficient_role or not_agency_member.
 CREATE FUNCTION set_client_confirmation_email(p_user uuid, p_email text, p_code_hmac text) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -62,6 +63,10 @@ BEGIN
   IF p_email IS NULL OR p_code_hmac IS NULL THEN
     RAISE EXCEPTION 'set_client_confirmation_email: an address and the HMAC of its code'
       USING ERRCODE = 'check_violation';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.client_confirmation_emails x
+              WHERE x.org_id = o AND x.email = p_email AND x.checked_at IS NOT NULL) THEN
+    RETURN 'unchanged';
   END IF;
   t := pg_catalog.clock_timestamp();
   INSERT INTO public.client_confirmation_emails AS m
