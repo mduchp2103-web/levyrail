@@ -173,7 +173,7 @@ describePg("the evidence pack of an action receipt (real Postgres)", () => {
       "Agency Withdrawn by the agency, 3 Jan 2099, 10:00 UTC · version 2 · not signed yet. " +
         "Confirmed by the agency, 2 Jan 2099, 10:00 UTC · version 2. " +
         "Confirmed by the agency, 1 Jan 2099, 10:00 UTC · version 1 (an earlier version). " +
-        "Client Confirmed through a link sent to the address the agency registered for the client, 4 Jan 2099, 10:00 UTC · version 2. The agency changed that address after the confirmation.",
+        "Client Confirmed through a link sent to the address the agency registered for the client, 4 Jan 2099, 10:00 UTC · version 2. The address was changed after the confirmation.",
     );
     expect(pages.flat().at(-1)).toContain("State as of 4 Jan 2099, 10:00 UTC");
     expect(pages.flat().join(" ")).toContain(
