@@ -1,4 +1,4 @@
-# ADR-038 — A list of the client's sites
+# ADR-038 — A list of the session's sites
 
 - Status: **Proposed** on 25/12/2026; needs maintainer approval. §6 lists the points that need a
   maintainer decision. A January item; nothing in it is part of the 28/12 release.
@@ -6,86 +6,108 @@
 - Ticket: site names in the dashboard (levyrail-ops #4, 8056128227, 8056192430 and 8056319454) ·
   hard rules 2, 8 and 16
 - Amends, once accepted:
-  - api-spec §2 (the route table: one row) and §6 (a new section for the read);
+  - api-spec §2 (the route table: one row, `planned` until the route is live), §6.1 (the
+    credential table: one session-only row) and §6 (a new section for the read). The OpenAPI entry
+    is `planned`, with `x-levyrail-audience: dashboard`;
   - ADR-017 §2.2: the read joins the `viewer` row, whose "every `GET` a session may read today"
-    does not cover a later route.
+    does not cover a later route. ADR-017's header gains "Amended by ADR-038", and the route PR
+    adds the route to the role test's table (else it defaults to `owner`).
 - Owner of what follows:
   - **C3:** this ADR, the spec, the contract and the OpenAPI;
+  - **C1:** `listSites(tx, orgId)` in `packages/db` (or C2 with C1's review), §3;
   - **C2:** the route (C3 writes its spec and contract);
-  - **C1:** a read of the query, which uses no new database object (§3);
+  - **C4:** the route's line in the tenant sweep of `tests/critical/tenant-leak.test.ts`;
   - **C5/C8:** the pages that show a site.
-- Gates: C14 for this ADR and the contract; C4 for the route (tenant isolation, core).
+- Gates: C14 for this ADR and the contract; the route PR touches `packages/db`, so C4 gates it
+  (mixed, rule 15).
 
 ## 1. Context
 
-The dashboard shows a site as its UUID: on Approvals, on the action page and on the receipt (C12's
-January point 1). No read gives anything else. `openapi.json` has no `/v1/sites`, and
-`/v1/connectors/accounts` does not cover WordPress sites.
+The dashboard shows a site as its UUID on Approvals and on the action page (C12's January point 1).
+No read lists the sites: `openapi.json` has no `/v1/sites`, and `/v1/connectors/accounts` does not
+cover WordPress sites. The receipt's `target` of a `cms_post` has a `host` (spec §4.9): the site's
+public host as signed, never recomputed from `base_url` (ADR-018a §2.5). That exists only once an
+action has a receipt, and only for a public host, so Approvals and an open action have nothing to
+show.
 
-A site is a row of `cms_sites`: `id`, `org_id`, `kind` (only `wordpress`), `base_url` (https, a
-host and an optional path), `credential_ref` and `created_at`. Its RLS is `app_org_visible(org_id)`
-and `levyrail_app` may `SELECT` it. A session is bound to one client org (spec §6.3a), and a site
-belongs to one org, so "the session's org" is already "the session's client". There is no label
-column.
+A site is a row of `cms_sites`: `id`, `org_id`, `kind` (only `wordpress`), `base_url` (stored check
+`^https://[^/?#]+(/[^?#]*)?$`, unique per org), `credential_ref` and `created_at`. Its RLS is
+`app_org_visible(org_id)`, which is true for the session's org **and** for an org whose
+`parent_org_id` is the session's org (0155). A session is bound to one org (spec §6.3a). There is no
+label column and no sandbox mark (ADR-014 leaves that to a later ADR).
 
 ## 2. Decision
 
 ### 2.1 `GET /v1/sites` (new)
 
-- **Credential:** session only, audience `dashboard` (SDKs do not expose it). An agent key is
-  `403 wrong_principal_kind`, a person's key `403 session_required`. No CSRF header: it is a read
-  that lists no tenant (unlike `GET /v1/clients`). Minimum role `viewer` (ADR-017 §2.2).
-- **Scope:** the sites of the session's org only, read under the credential's tenant (RLS, rule 2).
-  No query parameter names an org, a client or a site.
-- **Answer:** `200 { "sites": [{ "id", "kind", "url_host", "created_at" }], "more" }`, oldest first
-  (`created_at`, then `id`), at most 500 sites; `more` is `true` when the org has more (§6 point 2).
-  `Cache-Control: no-store`.
+- **Credential:** session only, with the CSRF header as on every session read that lists the
+  tenant's resources (ADR-036 §2.1, `GET /v1/agents`; §6 point 3). An agent key is
+  `403 wrong_principal_kind`, a person's key `403 session_required`, a cookie with a key
+  `400 ambiguous_credentials`, no session `401`. Minimum role `viewer` (ADR-017 §2.2), so
+  `insufficient_role` does not apply; a locked account is `403 account_locked`.
+- **Scope:** the sites whose `org_id` is the session's org, pinned in the query on top of RLS
+  (§3): an account org never lists its clients' sites, nor a client the account's (rule 2). Any query
+  parameter is `400 validation_failed`; nothing names an org, a client or a site.
+- **Answer:** `200 { "data": [Site], "more": boolean }`, newest first (`created_at` desc, then `id`),
+  at most 100 entries as the other capped lists (§1.9); `more` is `true` when the org has more. The
+  read is bounded (`LIMIT 101`). `Cache-Control: no-store`. `Site` is
+  `{ "id", "kind", "url_host", "created_at" }`:
   - `kind`: `"wordpress"`.
-  - `url_host`: the host of `base_url`, lower case, as stored (an A-label, never decoded to
-    Unicode), with `:port` only when the port is not 443. Never the path, the query, the scheme or
-    `credential_ref`. Two sites of one org may share a host (different paths), so `url_host` is a
-    display value and `id` is the key.
-  - `created_at`: RFC 3339, as every answer.
-- **Errors:** `401` without a session; the two `403` above; `429` and `503` as for every session
-  read (§6.5). An org with no site answers `200` with `"sites": []`.
+  - `url_host`: WHATWG `new URL(base_url).host`, as `cmsSiteSealBinding` already computes it: lower
+    case, an IDN as its A-label, the default port dropped, an IPv6 literal in brackets. It is
+    `null` when `base_url` does not parse, has userinfo (`@`), or is the erasure placeholder
+    (`erased.invalid`); the entry is still listed, so one bad row never fails the list. Never the
+    path, the query, the scheme, userinfo or `credential_ref`. Two sites of one org may share a
+    host (`UNIQUE(org_id, base_url)` allows other paths), so `url_host` is a display value and `id`
+    the key.
+  - `created_at`: RFC 3339.
+  - Later fields (a label, a sandbox mark) are additive (§1.9).
+- **Errors:** as above; `429` and `503` as for every session read (§6.5). An org with no site
+  answers `200` with `"data": []`.
 
 ### 2.2 The display
 
-The dashboard reads the list once per page and shows `url_host` where it now shows a site's UUID,
-with the UUID kept on the receipt's ID row. A site id that is not in the list (another org's, or
-erased) is shown as the UUID, never as an error.
+The dashboard reads the list once per page and shows `url_host` where it now shows a site's UUID.
+A site id that is not in the answer (another org's, beyond the first 100, or with `url_host`
+`null`) is shown as the UUID, never as an error. The receipt page keeps the receipt's own signed
+`host`; `url_host` is for the pages before a receipt exists, and may differ from it (a port, a
+non-public host).
 
 ## 3. Database
 
-No migration. The route reads `cms_sites` as `levyrail_app`, whose RLS already keeps it to the
-credential's org, and selects only `id`, `kind`, `base_url` and `created_at`; the host is taken from
-`base_url` on the server. `credential_ref` is never selected.
+No migration. `listSites(tx, orgId)` in `packages/db` reads `cms_sites` as `levyrail_app` under the
+credential's tenant and adds `WHERE org_id = $orgId`, as `listConnectorAccounts` does: RLS alone
+would also show a child org's rows. It selects `id`, `kind`, `base_url` and `created_at` only;
+`credential_ref` is never selected, and the host is taken on the server.
 
 ## 4. What does not change
 
 `cms_sites` and how a site is added (the operator, or the seal script); every route that takes a
-`site_id`; the receipt, which keeps the site's UUID and carries no host.
+`site_id`; the receipt and its signed `host`.
 
 ## 5. Tests
 
-Two orgs, each with two sites, and two clients of one account (rule 16):
+Two orgs, each with two sites, and an account with two clients (rule 16):
 
-1. Org A's session lists exactly org A's two sites; org B's session exactly org B's; a session
-   switched to the other client lists that client's sites only.
-2. No answer has `credential_ref`, a path, a query or the scheme; a site with a path and one with a
-   port other than 443 give the host, and the port only for the second.
-3. Two sites of one org with the same host and different paths: two entries, the same `url_host`,
-   two ids.
-4. An agent key is `403 wrong_principal_kind`, a person's key `403 session_required`, no session is
-   `401`; a `viewer` reads it.
-5. 501 sites: 500 entries, oldest first, `"more": true`; 500 sites: `"more": false`.
+1. Org A's session lists exactly org A's sites, org B's exactly org B's. A session switched to the
+   other client lists that client's only; an account-org principal (a fixture with
+   `parent_org_id`) lists none of its clients' sites, and a client none of the account's.
+2. `url_host` vectors: upper case → lower case; an IDN → its A-label; `:443` dropped, `:8443` kept;
+   an IPv6 literal with brackets; a path and a query never appear; userinfo, an unparsable value and
+   an erased row give `null` and the entry is listed; no answer has `credential_ref`.
+3. Two sites of one org with the same host and different paths: two entries, one `url_host`.
+4. An agent key `403 wrong_principal_kind`, a person's key `403 session_required`, cookie and key
+   `400 ambiguous_credentials`, no session `401`, no CSRF header `403 csrf_failed`, any query
+   parameter `400 validation_failed`; a `viewer` reads it.
+5. 101 sites: 100 entries, newest first, `"more": true`; 100 sites: `"more": false`.
 6. An org with no site: `200`, `[]`.
-7. The route joins the tenant sweep of `tests/critical/tenant-leak.test.ts`.
+7. C4 adds the route to the tenant sweep of `tests/critical/tenant-leak.test.ts`.
 
 ## 6. Points for a maintainer decision
 
 1. **The host only** (proposed), and a `label` column later in one `need-migration` issue if the
    host is not enough; or a label now, which needs a migration (C1).
-2. **At most 500 sites and `more`** (proposed; an org has a handful), or cursor paging as the
-   action list has.
-3. **Session only** (proposed; the dashboard is the reader), or a person's key too.
+2. **At most 100 and `more`** (proposed, as the other capped lists; an org has a handful), or
+   cursor paging.
+3. **CSRF on the read** (proposed, as `GET /v1/agents`), or none, as `GET /v1/agents/verified-rate`.
+4. **Session only** (proposed; the dashboard is the reader), or a person's key too.
