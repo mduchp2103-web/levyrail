@@ -12,7 +12,7 @@ trap 'rm -rf "$tmp"' EXIT
 list="$tmp/changed.txt"
 if [ "${EVENT:-}" = "push" ]; then
   case "${BEFORE:-}" in 0000000000000000000000000000000000000000|"") no "no previous head to compare with" ;; esac
-  gh api --paginate "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$AFTER" --jq '.files[].filename' > "$list" \
+  gh api --paginate "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$AFTER" --jq '.files[] | .filename, (.previous_filename // empty)' > "$list" \
     || no "the push's file list could not be read"
   if [ "$(wc -l < "$list")" -ge 300 ]; then no "300 files or more in one push"; fi
 elif [ "${CORE:-}" = "true" ]; then

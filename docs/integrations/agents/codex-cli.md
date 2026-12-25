@@ -56,13 +56,13 @@ this block until then. It needs Node.js 20 or later. This form stores the key in
 `~/.codex/config.toml`. For `LEVYRAIL_API_URL`, use the API address shown in the code examples on
 your dashboard's **Get started** page (for example `https://api.levyrail.com` once live).
 
-Add this entry to `~/.codex/config.toml` by hand and replace `lr_your_agent_key` with your key:
+Add this entry to `~/.codex/config.toml` by hand and replace `lr_live_your_agent_key` with your key:
 
 ```toml
 [mcp_servers.levyrail]
 command = "npx"
 args = ["-y", "@levyrail/mcp-server"]
-env = { LEVYRAIL_API_URL = "https://api.levyrail.com", LEVYRAIL_API_KEY = "lr_your_agent_key" }
+env = { LEVYRAIL_API_URL = "https://api.levyrail.com", LEVYRAIL_API_KEY = "lr_live_your_agent_key" }
 ```
 
 Or use one command. While it runs, other users of the same computer can see the key in the process
@@ -86,8 +86,9 @@ unset LEVYRAIL_API_KEY
 
 ## What the agent can do
 
-Six tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_receipt` and
-`report_result`. None of them approves an action. A person approves in the dashboard.
+Seven tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_receipt`,
+`report_result` and `undo_action` (it proposes the undo of an action; a person approves it). None of
+them approves an action. A person approves in the dashboard.
 
 ## Check that it works
 
