@@ -203,19 +203,24 @@ def test_an_anchor_that_does_not_hold_is_named_in_the_one_way_it_fails() -> None
     bad_path = ["0" * 64, *ENTRY["path"][1:]]
     assert anchor_result(entries=[with_(path=bad_path)], root=ROOT) == "not_included"
     assert anchor_result(entries=[with_(salt="cd" * 32)], root=ROOT) == "not_included"
-    assert anchor_result(entries=[with_(kid="lr-202612-00000000")], root=ROOT) == "label_mismatch"
-    assert anchor_result(entries=[with_(receipt_version=7)], root=ROOT) == "label_mismatch"
+    # an entry whose labels name no signature of the pack names no JWS in it (§4.2): malformed
+    assert anchor_result(entries=[with_(kid="lr-202612-00000000")], root=ROOT) == "malformed"
+    assert anchor_result(entries=[with_(receipt_version=7)], root=ROOT) == "malformed"
     assert anchor_result(entries=[with_(extra=1)], root=ROOT) == "malformed"
     assert anchor_result(entries=[with_(period="2026-12-23")], root=ROOT) == "period_mismatch"
     assert anchor_result(entries=[ENTRY], root=bytes(32)) == "root_mismatch"
     assert anchor_result(entries=[ENTRY], root=None) == "no_root"
 
 
-def test_a_label_mismatch_is_named_before_not_included_across_lines() -> None:
-    other = GOOD[:-4] + ("AAAA" if not GOOD.endswith("AAAA") else "BBBB")
+def test_an_entry_is_matched_to_a_line_by_its_labels_and_proves_that_line_only() -> None:
+    other = GOOD[:-4] + (
+        "AAAA" if not GOOD.endswith("AAAA") else "BBBB"
+    )  # same labels, other bytes
     entry = {**ENTRY, "kid": "lr-202612-00000000"}
-    assert anchor_result(lines=[other, GOOD], entries=[entry], root=ROOT) == "label_mismatch"
-    assert anchor_result(lines=[GOOD, other], entries=[entry], root=ROOT) == "label_mismatch"
+    assert anchor_result(lines=[other, GOOD], entries=[entry], root=ROOT) == "malformed"
+    # the entry's labels match both lines: the leaf is the GOOD one, so the other is not included
+    v = run(action_pack(lines=[other, GOOD], entries=[ENTRY], root=ROOT))
+    assert (v.anchors[0].result, v.anchors[0].signature_index) == ("included", 1)
 
 
 @pytest.mark.parametrize("root", [ROOT[:-1], ROOT + b"\n", b""])
@@ -234,10 +239,6 @@ def test_an_anchor_file_that_is_not_a_list_of_entries_is_one_malformed(raw: byte
 
 def test_an_empty_list_of_entries_is_no_checks() -> None:
     assert run(action_pack(raw=b"[]", root=ROOT)).anchors == []
-
-
-def test_an_entry_with_no_signature_line_has_nothing_to_prove() -> None:
-    assert anchor_result(lines=[], entries=[ENTRY], root=ROOT) == "no_signature"
 
 
 def test_too_many_entries_in_one_file_is_its_own_result_not_a_tamper() -> None:
@@ -351,3 +352,30 @@ def test_the_pack_listing_a_foreign_period_root_without_json_is_not_an_anchor() 
         files, {"anchors/2026-12-24.root": "merkle_root", "receipt.jws": "receipt_signature"}
     )
     assert run(data).anchors == []
+
+
+def test_an_anchor_with_no_signature_line_to_name_is_malformed() -> None:
+    assert anchor_result(lines=[], entries=[ENTRY], root=ROOT) == "malformed"
+    assert anchor_result(lines=["x.y.z"], entries=[ENTRY], root=ROOT) == "malformed"
+
+
+def test_an_entry_of_another_kid_is_matched_to_the_line_of_that_kid() -> None:
+    v = run(action_pack(lines=[GOOD], entries=[{**ENTRY, "receipt_version": 99}], root=ROOT))
+    assert [a.result for a in v.anchors] == ["malformed"]
+
+
+def test_an_anchor_is_included_only_for_a_line_whose_signature_holds() -> None:
+    # ADR-023 §4.2: "a caller checks both, and the receipt-level helper does": the pack-level
+    # helper ties them, so an anchor of a forged or foreign line is never `included`
+    tampered = GOOD[:-4] + ("AAAA" if not GOOD.endswith("AAAA") else "BBBB")
+    entry, root = anchor_for(tampered)
+    v = run(action_pack(lines=[tampered], entries=[entry], root=root))
+    assert [s.result for s in v.signatures] == ["invalid_signature"]
+    assert [(a.result, a.signature_index) for a in v.anchors] == [("signature_not_valid", 0)]
+    foreign = run(
+        action_pack(receipt_id=OTHER_ID, entries=[ENTRY], root=ROOT), expected_receipt_id=OTHER_ID
+    )
+    assert [s.result for s in foreign.signatures] == ["malformed"]
+    assert [a.result for a in foreign.anchors] == ["signature_not_valid"]
+    good = run(action_pack(entries=[ENTRY], root=ROOT))
+    assert [a.result for a in good.anchors] == ["included"]
