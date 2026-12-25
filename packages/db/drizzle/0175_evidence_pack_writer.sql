@@ -5,12 +5,30 @@
 --
 -- What the database checks of a list: its exact form (closed keys, codes and paths, sorted, no path twice,
 -- the rules of its audience), that it is of this job's receipt and audience, that it holds the receipt's
--- signatures and every signed confirmation or withdrawal and no other, and the PDF against its entry. The
+-- signatures and every signed confirmation or withdrawal and no other (a public list of a receipt whose
+-- signature names the owner's host: none of them, and no anchor), and the PDF against its entry. The
 -- hash of any other file is the worker's: a download compares the list with the rows again (§4.2).
 CREATE FUNCTION evidence_pack_is_public(p_action uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT coalesce((SELECT p.public FROM public.receipt_publications p WHERE p.action_id = p_action
                     ORDER BY p.seq DESC LIMIT 1) AND public.receipt_publishable(p_action), false)
+$$;
+--> statement-breakpoint
+-- Whether the public view of an action may hold its signatures (ADR-037 §4, `host_private`; ADR-034 §3.2). A
+-- receipt that rests on a connector read signs `target.host`. Unless that is one of the providers' own
+-- hosts (PUBLIC_PROVIDER_HOSTS in packages/contracts), it names the owner, and then neither the receipt's
+-- JWS nor a confirmation's (which holds the hash of that payload) nor an anchor of either is public. The
+-- builder of the public pack asks this same function.
+CREATE FUNCTION receipt_signatures_public(p_action uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT NOT EXISTS (SELECT 1 FROM public.verification_results r
+                      WHERE r.action_id = p_action AND r."check" = 'connector_read')
+      OR NOT EXISTS (
+        SELECT 1 FROM public.receipt_signatures s
+         WHERE s.action_id = p_action
+           AND (pg_catalog.convert_from(s.payload, 'UTF8')::jsonb->'target'->>'host' = ANY (ARRAY[
+                 'api.mailchimp.com', 'api.notion.com', 'api.stripe.com', 'api.webflow.com', 'discord.com',
+                 'graph.microsoft.com', 'searchconsole.googleapis.com', 'slack.com'])) IS NOT TRUE)
 $$;
 --> statement-breakpoint
 -- The `files` of a manifest.json in its exact v1 form, or null. A re-check has no rows yet, so its code is
@@ -88,6 +106,7 @@ DECLARE
   kind text := CASE WHEN p_job.action_id IS NULL THEN 'verification' ELSE 'action' END;
   receipt uuid := coalesce(p_job.action_id, p_job.verification_id);
   files jsonb := public.evidence_pack_files(p_manifest, kind, receipt, p_job.audience);
+  shown boolean := p_job.audience <> 'public' OR public.receipt_signatures_public(p_job.action_id);
 BEGIN
   IF files IS NULL
      OR (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(f->'size', f->'sha256'))
@@ -98,6 +117,8 @@ BEGIN
     RAISE EXCEPTION 'evidence_pack: malformed list' USING ERRCODE = 'check_violation';
   END IF;
   IF (p_job.audience = 'public' AND NOT public.evidence_pack_is_public(p_job.action_id))
+     OR (NOT shown AND EXISTS (SELECT 1 FROM pg_catalog.jsonb_array_elements(files) f
+                                WHERE f->>'meaning' IN ('merkle_inclusion', 'merkle_root', 'timestamp_token')))
      OR (SELECT pg_catalog.array_agg(f->>'path' ORDER BY f->>'path' COLLATE "C")
            FROM pg_catalog.jsonb_array_elements(files) f WHERE f->>'meaning' IN ('confirmation', 'receipt_signature'))
         IS DISTINCT FROM
@@ -107,7 +128,7 @@ BEGIN
               AND EXISTS (SELECT 1 FROM public.confirmation_signatures s WHERE s.confirmation_id = c.id)
            UNION ALL
            SELECT 'receipt.jws' WHERE EXISTS (SELECT 1 FROM public.receipt_signatures s WHERE s.action_id = p_job.action_id)
-              OR EXISTS (SELECT 1 FROM public.verification_signatures s WHERE s.verification_id = p_job.verification_id)) p) THEN
+              OR EXISTS (SELECT 1 FROM public.verification_signatures s WHERE s.verification_id = p_job.verification_id)) p WHERE shown) THEN
     RAISE EXCEPTION 'receipt_content_changed' USING ERRCODE = 'LRR03';
   END IF;
   RETURN pg_catalog.jsonb_build_object(
@@ -155,7 +176,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp 
 DECLARE
   j public.evidence_pack_sign_jobs%ROWTYPE;
   k public.receipt_signing_keys%ROWTYPE;
-  last public.evidence_packs%ROWTYPE;
+  last record;
   st timestamptz := pg_catalog.statement_timestamp();
   fresh boolean;
 BEGIN
@@ -173,9 +194,14 @@ BEGIN
        || pg_catalog.jsonb_build_object('iss', k.issuer)), 'UTF8') THEN
     RAISE EXCEPTION 'receipt_content_changed' USING ERRCODE = 'LRR03';
   END IF;
-  SELECT * INTO last FROM public.evidence_packs p
-   WHERE p.audience = j.audience AND (p.action_id = j.action_id OR p.verification_id = j.verification_id)
-   ORDER BY p.seq DESC LIMIT 1;
+  -- one branch per kind, so that each reads its own index; never the old list or its PDF
+  IF j.action_id IS NOT NULL THEN
+    SELECT p.id, p.payload, p.kid INTO last FROM public.evidence_packs p
+     WHERE p.audience = j.audience AND p.action_id = j.action_id ORDER BY p.seq DESC LIMIT 1;
+  ELSE
+    SELECT p.id, p.payload, p.kid INTO last FROM public.evidence_packs p
+     WHERE p.audience = j.audience AND p.verification_id = j.verification_id ORDER BY p.seq DESC LIMIT 1;
+  END IF;
   fresh := (last.payload = p_payload AND last.kid = p_kid) IS NOT TRUE;
   IF fresh THEN
     BEGIN
@@ -216,10 +242,12 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION evidence_pack_is_public(uuid), evidence_pack_files(bytea, text, uuid, text),
+REVOKE ALL ON FUNCTION evidence_pack_is_public(uuid), receipt_signatures_public(uuid), evidence_pack_files(bytea, text, uuid, text),
   evidence_pack_payload_core(evidence_pack_sign_jobs, bytea, bytea), evidence_pack_sign_claim(uuid, uuid),
   evidence_pack_sign_input(uuid, uuid, bytea, bytea),
   record_evidence_pack(uuid, uuid, bytea, bytea, bytea, text, bytea), end_evidence_pack_sign_job(uuid, uuid) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION receipt_signatures_public(uuid) TO levyrail_app;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION evidence_pack_sign_input(uuid, uuid, bytea, bytea),
   record_evidence_pack(uuid, uuid, bytea, bytea, bytea, text, bytea), end_evidence_pack_sign_job(uuid, uuid)
