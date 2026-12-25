@@ -148,11 +148,11 @@ describePg("the anchor entries of a receipt (real Postgres)", () => {
     await x.verificationLeaf({ org: x.ten.A.org, signature: s.id, verification: s.verification, batch: b }, { leafIndex: 2 }); // prettier-ignore
     const c = await confirm("A", b, 3, s.verification);
     await confirm("A", b, 4); // the action's
-    const got = await read("A", { kind: "verification", receiptId: s.verification });
+    const got = await read("A", { kind: "verification", receiptId: s.verification, forPack: true });
     expect(got.receipt.map((e) => Object.keys(e))).toEqual([["schema", "kid", "period", "tree_size", "leaf_index", "salt", "path", "root", "chains"]]); // prettier-ignore
     expect(got.receipt[0]?.schema).toBe("levyrail.verification_anchor.v1");
     expect(got.confirmations.map((e) => e.confirmation_id)).toEqual([c]);
-    expect(await read("B", { kind: "verification", receiptId: s.verification })).toMatchObject({ receipt: [], confirmations: [] }); // prettier-ignore
+    expect(await read("B", { kind: "verification", receiptId: s.verification, forPack: true })).toMatchObject({ receipt: [], confirmations: [] }); // prettier-ignore
   });
 
   it("a verification signed again under a second key: a pack gets both entries, the API that of the key it serves", async () => {
@@ -175,13 +175,19 @@ describePg("the anchor entries of a receipt (real Postgres)", () => {
     await x.verificationLeaf({ org, signature: first.id, verification, batch: one }, { leafIndex: 2 }); // prettier-ignore
     await x.verificationLeaf({ org, signature: second, verification, batch: two }, { leafIndex: 3 }); // prettier-ignore
     const c = await confirm("A", one, 4, verification);
-    const of: AnchorsOf = { kind: "verification", receiptId: verification };
-    expect((await read("A", of)).receipt.map((e) => e.kid)).toEqual([x.kid, kid]);
+    const of = { kind: "verification", receiptId: verification } as const;
+    expect((await read("A", { ...of, forPack: true })).receipt.map((e) => e.kid)).toEqual([
+      x.kid,
+      kid,
+    ]);
     const served = await withOrg(pgx.app, org, (tx) => verificationSignature(tx, verification));
     expect(served?.kid).toBe(kid);
     const got = await read("A", { ...of, servedKid: served?.kid ?? null });
     expect(got.receipt.map((e) => [e.kid, e.leaf_index])).toEqual([[kid, 3]]);
     expect(got.confirmations.map((e) => e.confirmation_id)).toEqual([c]);
+    // @ts-expect-error a route that names no key does not compile
+    const forgets: AnchorsOf = of;
+    expect(forgets).not.toHaveProperty("servedKid");
     // not signed: nothing is served, so nothing of it is anchored
     expect((await read("A", { ...of, servedKid: null })).receipt).toEqual([]);
   });
@@ -276,7 +282,9 @@ describePg("the anchor entries of a receipt (real Postgres)", () => {
       return rows.filter((r) => got.includes(r.salt)).map((r) => r.i);
     };
     expect(await saltsIn("A", action("A"))).toEqual([0, 3]);
-    expect(await saltsIn("A", { kind: "verification", receiptId: s.verification })).toEqual([2, 4]);
+    expect(
+      await saltsIn("A", { kind: "verification", receiptId: s.verification, forPack: true }),
+    ).toEqual([2, 4]);
     expect(await saltsIn("B", action("B"))).toEqual([1, 5]);
     // what the function itself answers, for any batch, holds none
     const all = JSON.stringify((await x.q("select to_jsonb(r) as r from anchor_records(array[$1]::uuid[]) r", [b])).rows); // prettier-ignore
