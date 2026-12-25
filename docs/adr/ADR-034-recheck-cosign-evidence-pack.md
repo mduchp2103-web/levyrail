@@ -15,6 +15,10 @@
 - Amends, once accepted (§7): ADR-032 §3.3, §3.4, §3.6 and §3.9; ADR-018 §2 (a third payload
   schema); ADR-018a §2.5 (two builders); ADR-023 §2.1 and §4.1 (a third leaf source); api-spec §6.6
   (the pack's public route); ADR-017 §2.2 (the new routes' rows).
+- Amended: 24/12/2026, §4.2: the exact form of `manifest.json` (four meaning codes added for the
+  files §4.2 lists without one) and of the `levyrail.evidence_pack.v1` payload, a third signed
+  list, `private_withheld`, and the verifier's steps and results. No route changes; the manifest
+  store (C1, §7 item 3) holds three audience values.
 - Owners:
   - **C3:** this spec, the contracts, the OpenAPI, the pack's manifest format, the verifiers' checks
     of the new schemas, and the SDK, MCP and n8n methods;
@@ -492,41 +496,166 @@ No name, address, user id or org id is in it (ADR-018 §2).
 
 ### 4.2 Contents, and the signed manifest
 
-| File                                        | What                                                                                                              | Private | Public    |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------- | --------- |
-| `manifest.json`, `manifest.jws`             | The manifest (below) and its signature                                                                            | yes     | yes       |
-| `README.txt`                                | How to check each file: the open verifiers' commands and the DSS steps (§4.4)                                     | yes     | yes       |
-| `receipt.json`                              | The receipt as the API returns it: private, or as `GET /public/receipts/{id}`                                     | yes     | yes       |
-| `receipt.jws`                               | Each signature of the receipt, one per line                                                                       | yes     | yes       |
-| `jwks.json`                                 | Every public key that a JWS in the pack names, retired ones included, with its status as served (ADR-018 §5)      | yes     | yes       |
-| `anchors/<period>.json`                     | The `anchors[]` entries of every JWS in the pack whose leaf is in that period (ADR-023 §4.1)                      | yes     | yes       |
-| `anchors/<period>.root`                     | The period's Merkle root as 32 raw bytes, one root per period (ADR-023 §6)                                        | yes     | yes       |
-| `anchors/<period>.tst`                      | The RFC 3161 `TimeStampToken` (not the whole `TimeStampResp`) over that root, from must-have 4; absent until then | yes     | yes       |
-| `evidence/<check>.json`                     | Each check's stored evidence (the judge's fields, hashes only)                                                    | yes     | no        |
-| `snapshot/<check>.json`                     | The object as read, only where the org opted in (ADR-032 §3.7 part 3), and only for a session                     | yes     | no        |
-| `rechecks/<id>/receipt.json`, `receipt.jws` | Each re-check's receipt and signatures; their anchors are in `anchors/`                                           | yes     | no (§2.6) |
-| `confirmations/<id>.jws`                    | Each confirmation and withdrawal (§3.3); their anchors are in `anchors/`                                          | yes     | yes       |
-| `summary.pdf`                               | A readable copy (§4.3)                                                                                            | yes     | yes       |
+| File                                        | What                                                                                                                                              | Private | Public    |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------- |
+| `manifest.json`, `manifest.jws`             | The manifest (below) and its signature                                                                                                            | yes     | yes       |
+| `README.txt`                                | How to check each file: the open verifiers' commands and the DSS steps (§4.4)                                                                     | yes     | yes       |
+| `receipt.json`                              | The receipt as the API returns it: private, or as `GET /public/receipts/{id}`                                                                     | yes     | yes       |
+| `receipt.jws`                               | Each signature of the receipt, one per line                                                                                                       | yes     | yes       |
+| `jwks.json`                                 | Every public key that a JWS in the pack names, retired ones included, with its status as served (ADR-018 §5)                                      | yes     | yes       |
+| `anchors/<period>.json`                     | The `anchors[]` entries of every JWS in the pack whose leaf is in that period (ADR-023 §4.1)                                                      | yes     | yes       |
+| `anchors/<period>.root`                     | The period's Merkle root as 32 raw bytes, one root per period (ADR-023 §6)                                                                        | yes     | yes       |
+| `anchors/<period>.tst`                      | The RFC 3161 `TimeStampToken` (not the whole `TimeStampResp`) over that root, from must-have 4; absent until then                                 | yes     | yes       |
+| `evidence/<check>.json`                     | Each check's stored evidence (the judge's fields, hashes only)                                                                                    | yes     | no        |
+| `snapshot/<check>.json`                     | The object as read, only where the org opted in (ADR-032 §3.7 part 3), and only for a session                                                     | yes     | no        |
+| `rechecks/<id>/receipt.json`, `receipt.jws` | Each re-check's receipt and signatures; their anchors are in `anchors/`                                                                           | yes     | no (§2.6) |
+| `confirmations/<id>.jws`                    | Each confirmation and withdrawal (§3.3), its signatures one per line as in `receipt.jws` (a re-signing adds one); their anchors are in `anchors/` | yes     | yes       |
+| `summary.pdf`                               | A readable copy (§4.3)                                                                                                                            | yes     | yes       |
 
 **Two files: the list, and a signed statement over it.** ADR-018 §2 caps a signed payload at
 16 KiB, which holds only about 85 file entries. So the list is not signed itself:
 
 - **`manifest.json`** lists every file: its path, its size (a string), its sha256 and its meaning, a
-  closed code (`receipt_signature`, `merkle_inclusion`, `timestamp_token`, `recheck_receipt`,
-  `confirmation`, `evidence`, `snapshot`, `summary`), or `withheld`. It has no size limit of its
-  own; the pack's 25 MiB limit applies.
+  closed code, or marks it `withheld`. Its exact form (amended 24/12/2026, so that the verifiers
+  share one format):
+  - **The object** has exactly these keys: `schema` (`levyrail.evidence_pack_manifest.v1`),
+    `receipt_kind`, `receipt_id`, `audience` (each as in `manifest.jws` below) and `files`, the
+    list. Every value but `files` is a string. The file is ASCII and its bytes are exactly the JCS
+    (RFC 8785) of the object, at most 25 MiB.
+  - **Each entry** has exactly `path`, `meaning`, `size` and `sha256`:
+    - `path`: `README.txt`, or 1 to 255 characters of
+      `^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$`;
+    - `meaning`, a closed code, each with the only paths it may name: `readme` (`README.txt`),
+      `receipt` (`receipt.json`), `receipt_signature` (`receipt.jws`), `public_keys`
+      (`jwks.json`), `merkle_inclusion` (`anchors/<period>.json`), `merkle_root`
+      (`anchors/<period>.root`), `timestamp_token` (`anchors/<period>.tst`), `evidence`
+      (`evidence/<check>.json`), `snapshot` (`snapshot/<check>.json`), `recheck_receipt`
+      (`rechecks/<id>/receipt.json` and `receipt.jws`), `confirmation` (`confirmations/<id>.jws`)
+      and `summary` (`summary.pdf`). `<period>` is ADR-023's, `<check>` a check label
+      (`^[a-z][a-z0-9_]{0,63}$`) and `<id>` a lower-case UUID. v1 is closed: any other code, or a
+      path its code does not allow, is refused. `recheck_receipt` is in the list so that re-checks,
+      after the debut, need no new schema; it promises nothing for the debut;
+    - `size`: the file's length in bytes, `^(0|[1-9][0-9]{0,7})$`, at most 25 MiB (26214400);
+      `sha256`: 64 lower-case hex of its bytes;
+    - **a withheld file** (§4.1: a `snapshot/` file for a caller below `approver`) has `meaning`
+      `snapshot`, a `snapshot/` path, and `size` and `sha256` both `null`; it is not in the ZIP.
+      Nothing else may be withheld, and `size` and `sha256` are both `null` or both strings.
+  - **Order:** `files` is sorted by `path`, byte-wise, with no path twice.
+  - **By audience:** a `public` list has no `evidence`, `snapshot` or `recheck_receipt` entry
+    (§2.6, the table above). A `private_withheld` list has every `snapshot` entry withheld; a
+    `private` list has none withheld. v1 allows a `public` list for either kind; the job signs one
+    for a verification only once its public page ships (ADR-032 §9 point 5, a separate amendment).
+- **The ZIP:** `manifest.json` first, then `manifest.jws` when there is one, then the listed files
+  in the list's order, with fixed entry times. A verifier refuses, as `malformed`:
+  - a duplicate name, a directory, encrypted or link entry, or a name that differs between the
+    central directory and its local header;
+  - a name that is not byte for byte a `path` of the grammar above, or `manifest.json` or
+    `manifest.jws` (no `./`, no backslash, no trailing `/`); such a name is never merely "not
+    listed";
+  - a general-purpose flag other than bits 1, 2 and 11 (amended 25/12/2026);
+  - a compression method other than stored (0) or deflate (8), any ZIP64 record, flag bit 3
+    (a data descriptor, in either of its forms: Levyrail writes the sizes up front, so nothing
+    honest sets it), and an archive comment or any byte after the
+    end-of-central-directory record;
+  - **one reading of the archive** (so every parser reads the same files): the
+    end-of-central-directory record is the last 22 bytes, its disk numbers are 0, both entry
+    counts equal the entries in the central directory, and `cd_offset + cd_size` is the length
+    minus 22; the local entries (header, name, extra, data) tile bytes 0 to
+    `cd_offset` in the central directory's order, with no byte before, between or after them;
+  - **a local header that says otherwise:** its flags, method, CRC and sizes equal the central
+    directory's, and each refusal above applies to it too; also a directory attribute (`0x10`) or flag bit 13;
+  - **an extra field** that is not whole records, or that holds a ZIP64 (`0x0001`) or Info-ZIP
+    Unicode path or comment (`0x7075`, `0x6375`) record, in the directory or the local header;
+  - **an entry whose data is not exactly what its sizes say:** a stored entry whose compressed and
+    uncompressed sizes differ; a deflate stream that ends before or after its compressed size, or
+    that does not inflate to exactly its uncompressed size with the directory's CRC;
+  - an extra field over 256 bytes, a file comment, or a "version needed" other than 10 or 20, or
+    not the same in both headers;
+  - a deflate entry whose compressed size is over its uncompressed size plus a hundredth plus
+    1024 bytes (more is padding of empty blocks, whose work is in the input, not the output);
+  - **more than 10 000 entries,** or listed sizes that add up to more than 10 times 25 MiB.
+    The central directory's entry count and `manifest.json`'s byte length are checked before it
+    is parsed, and the listed totals right after.
+
+  Names are compared as raw bytes, never decoded first, so a NUL or another encoding cannot turn a
+  name into a listed one. `manifest.jws` is exactly the compact JWS, ASCII, with no other byte: a
+  trailing line feed is `malformed`.
+
+  It does not require the order. It never inflates an entry past its listed `size` plus one byte,
+  nor past 25 MiB: an entry that would is `file_mismatch` (a listed file) or `malformed`
+  (`manifest.json`, `manifest.jws`).
+
 - **`manifest.jws`** signs a small payload, schema `levyrail.evidence_pack.v1`, header `typ`
-  `levyrail-pack+jws`, which follows ADR-018 §2:
-  - `iss`, `schema`, `receipt_kind`, `receipt_id`, `audience` (`private` or `public`);
-  - `files_sha256`: the sha256 of the JCS of `manifest.json`'s file list;
-  - `file_count`, as a string;
+  `levyrail-pack+jws`, which follows ADR-018 §2 (ASCII, strings only, no tenant, no free text, no
+  signing time, at most 16 KiB, the same `alg`, `kid` and issuer). Its keys are exactly:
+  - `iss`; `schema`;
+  - `receipt_kind`: `action` or `verification`; `receipt_id`: that receipt's id (UUID, lower case);
+  - `audience`: `private` (a session of `approver` or above, §4.1), `private_withheld` (any other
+    private caller, whose pack withholds the `snapshot/` files) or `public`. Each is its own
+    signed list, so a withheld file's hash is never shown to a caller who may not read it;
+  - `files_sha256`: the sha256, 64 lower-case hex, of the JCS of `manifest.json`'s `files` array;
+  - `file_count`: the number of entries in `files`, withheld ones included, as `size`'s pattern;
   - no time of its own: the pack's time is in the ZIP and the README, outside the signature.
+- **The verifier** takes the pack, the trusted keys of §4.4 (never the pack's `jwks.json`), the
+  expected issuer, and the receipt it expects: its kind and id. It runs these steps in order; the
+  first failure is the result:
+  1. the ZIP (above) and `manifest.json`: present, its bytes, keys, entries, codes and paths, order
+     and audience rules, and its `receipt_kind` and `receipt_id` equal to the expected receipt (as
+     ADR-032 §3.6); any failure is `malformed`;
+  2. `manifest.jws`: when there is none, the pack is unsigned, step 3 is skipped and step 4 still
+     runs. Otherwise the JWS as ADR-018 §6, with its results there (`malformed` includes a JWS over
+     22025 characters, a 16 KiB payload with this header and the signature): `unknown_kid`,
+     `invalid_signature`, `wrong_issuer`, `key_revoked`;
+  3. the payload against `manifest.json`: the same `receipt_kind`, `receipt_id` and `audience`, and
+     its `files` gives `files_sha256` and `file_count`, else `manifest_mismatch`;
+  4. each file against its entry, and no file beyond the list: a different size or hash, an entry
+     not in the ZIP and not withheld, a withheld entry that is in the ZIP, or a ZIP entry not
+     listed, is `file_mismatch`. Reading stops at the listed `size` plus one byte (above). A file is
+     read only if it is listed and its header size is the listed size; any other file is
+     `file_mismatch`, whether or not its data is damaged, and is never inflated. A listed file of
+     the listed size whose data is damaged is `malformed` (amended 25/12/2026);
+  5. otherwise `unsigned` (no `manifest.jws`: the files match an unauthenticated list, never a
+     pass), `valid` or `valid_key_retired` (ADR-018 §6).
+
+  The answer names the `audience` of the list it checked. A pass says only what §4.4 says the
+  manifest proves.
+
+  **The anchor files** list entries of each kind (ADR-023 §4.1 as amended with the
+  confirmation signing: receipt, verification, confirmation). Each entry is checked, by its own schema, against the JWS in the pack whose kind
+  and labels it names (ADR-023 §4.2). An entry that names no JWS in the pack is `malformed`, since
+  the file lists only the entries of the pack's own JWS. A verifier version that cannot check a
+  kind yet answers `not_checked` for that entry alone, says so per entry, and never counts it as
+  anchored. A file with more than 1000 entries (the cap of a receipt's `anchors[]`) is
+  `too_many`, a result of its own, never a pass.
+
+  Amended 25/12/2026 (C16, C13, C11 and C14 on #2255):
+  - **A verification entry beside re-checks.** A `levyrail.verification_anchor.v1` entry is parsed
+    by its schema first; a garbled one is `malformed`. A well-formed one that **proves** none of
+    the lines of `receipt.jws` is `not_checked` when the pack holds a `rechecks/<id>/receipt.jws`, in a
+    pack of either kind, since its only label is `kid` and a re-check signed with the same key
+    names the same line. Without such a file it has its usual result: `not_included` when it names a line of `receipt.jws` that it does not prove (ADR-023 §4.2), `malformed` when it names none. A receipt or confirmation entry
+    has its own id labels, so one that names no JWS of the pack stays `malformed` in every pack.
+  - **Bounds.** All bounds count over one pack. JWS files: 4 MiB and 2000 lines, `receipt.jws`
+    first, then the confirmations by name. Anchor files, by name: 4 MiB and 2000 entries, and in
+    one file 1000 entries and 10 000 `{` and `[` bytes. Proofs tried: 2000; an entry past that is
+    `too_many`. A file that does not fit in what is left is refused whole, and a smaller file after
+    it is still read. A file refused for its bytes uses up nothing; one refused for its lines or
+    entries uses up its bytes. A JWS file over a bound is one `malformed` line, and a well-formed entry that may
+    belong to it is `not_checked`. An anchor file over a bound is one `too_many` entry. A JWS file
+    that is not ASCII is one `malformed` line.
+  - **Results** are listed by file name, byte-wise, then by line or entry. An anchor entry's
+    result is one of `included`, `not_included`, `no_root`, `root_mismatch`, `period_mismatch`,
+    `signature_not_valid`, `malformed`, `not_checked` or `too_many`, as the shared vectors pin each;
+    only `included` counts as anchored.
+
+  Each JWS in the pack (the receipt, each confirmation) keeps its own verifier and
+  its own result, whatever the pack's.
 
 **It is signed by the worker,** not by a request; ADR-018a §2.5 says the API never signs.
 
 - **When:** whenever the rows the list covers change (a new signature, anchor, re-check or
-  confirmation), a job builds the list and signs it. The private and public lists are signed
-  separately.
+  confirmation), a job builds the list and signs it. Each list (`private`, `private_withheld` and `public`)
+  is signed separately; a verification has no `public` list until its public page ships.
 - **What a pack serves:** the latest stored list and JWS. If the rows changed after the last
   signature, the pack carries the new list unsigned, with no `manifest.jws`, and `README.txt` says
   the signature is pending. The next job run signs it; no list is too large to sign.
@@ -534,7 +663,10 @@ No name, address, user id or org id is in it (ADR-018 §2).
 audience)`.
 - **What the manifest proves:** only that Levyrail's key signed this list of files. It is re-signed
   when rows change and is not a leaf, so it does not date the list. Each item's proof stays its own
-  JWS and its own leaf. §4.4 and the README say so.
+  JWS and its own leaf. §4.4 and the README say so. **A valid manifest does not show that the list
+  is the latest:** the payload has no time and no sequence, so an older pack, without a later
+  confirmation or withdrawal (§3.3) or a later re-signature, still verifies. A reader who needs the
+  current state reads the live receipt. `README.txt` says this in those words.
 - **What the codes mean** is written in `README.txt`, never more than the file shows. For example:
   "`timestamp_token`: a timestamp authority dated this root; DSS reports whether that authority is
   qualified."
@@ -554,6 +686,25 @@ audience)`.
   beyond the public receipt's allowlist (no client name).
 - **Its first line:** "This summary is a copy. The proof is in the signed files of this pack."
 - **Signing the PDF** (PAdES) is left to must-have 4's ADR (§8).
+- **Its bytes are stored** (amended 25/12/2026, C12's template #2216): the worker stores the PDF's
+  bytes with the list it signs, and a pack serves those stored bytes, never a new rendering. A
+  renderer, library or font change after signing therefore cannot make the served PDF differ from
+  the hash in the list.
+- **One PDF per list.** Each of the three lists (`private`, `private_withheld`, `public`) has its
+  own PDF, built with it. The `private_withheld` one shows each `snapshot/` file as withheld,
+  without its hash, so a withheld file's hash never reaches a caller who may not read it.
+- **Between a change and the next signing** (§4.2, "What a pack serves"), the unsigned new list has
+  no `summary.pdf` entry and the pack no PDF: a stored PDF of the older rows would show what is no
+  longer true (a withdrawn confirmation, the QR of a withdrawn publication). `README.txt` says the
+  summary comes with the signature. No verifier needs the file.
+- **The PDF's `/ID`** is the sha256 of the JCS of
+  `{ "audience", "files", "receipt_id", "receipt_kind" }`, where `files` is the list's `files`
+  without the `summary.pdf` entry, so the same rows give the same PDF.
+- **The QR** shows whenever the receipt is public, in the private packs too. Publishing,
+  withdrawing or republishing the receipt changes the rows, so each list and its PDF are rebuilt
+  and signed again.
+- **Erasure:** the org's erasure deletes its stored lists, their JWS and their PDFs, as it does the
+  confirmation address and the salt.
 
 ### 4.4 The EU DSS validator: what it checks and what it does not
 
@@ -720,12 +871,36 @@ audience)`.
     - a pack whose copy says `active` for a key the live set has revoked, with a signature after
       `untrusted_from`, never verifies as `valid`;
     - a key's pack and a `viewer`'s pack have no `snapshot/`.
+    - a key's or a `viewer`'s pack verifies with `audience` `private_withheld`, its `snapshot`
+      entries with `null` size and hash; a `private` signature over a withheld list is refused;
+    - a pack signed before a confirmation's withdrawal still verifies `valid`, and its README says
+      that a valid manifest does not show that the list is the latest;
+    - a `private_withheld` signature over a list with a `snapshot` hash is refused, as is the
+      reverse;
+    - the `private_withheld` PDF's text holds no `snapshot/` hash; a pack served between a change
+      and the next signing has no `summary.pdf` entry and no PDF; after the org's erasure no stored
+      list, JWS or PDF of it remains;
+    - shared vectors pin each ZIP refusal of §4.2 (method, ZIP64, bit 3 with a 12-byte and with a
+      16-byte descriptor, trailing bytes, a stored entry with two sizes, a deflate stream that ends
+      early or late, an extra over 256 bytes, a file comment, a version needed of 45, an over-padded deflate stream,
+      a name outside the grammar, an entry inflating past its `size`; bytes before the archive, a
+      hidden local entry, a local header that differs, each refused extra, a NUL in a name, the
+      totals, a line feed after `manifest.jws`), and each anchor-entry result (`malformed`,
+      `not_checked`, `too_many`), under `tests/contract/fixtures/evidence-packs/`, run by both SDKs;
+    - shared vectors give each result of §4.2's verifier, `unsigned`, `manifest_mismatch` and
+      `file_mismatch` included, and an unsigned pack with a changed file gives `file_mismatch`.
+    - the amended lines of §4.2: an unlisted or wrongly sized file, damaged or not, is
+      `file_mismatch`, and a listed file of the listed size with damaged data is `malformed`; a
+      garbled verification entry beside `rechecks/` is `malformed`, a well-formed one proving no
+      line is `not_checked`, the same entry with no `rechecks/<id>/receipt.jws` (no folder, or an empty one) is `not_included` in a verification's pack and `malformed` in an action's; a
+      JWS file over a bound or not ASCII is one `malformed` line;
 15. **The public pack:**
     - it has no `evidence/`, `snapshot/` or `rechecks/` and no client name;
     - a withdrawn public id is the generic `404`;
     - the public route is rate-limited.
 16. **Pending signature:** a confirmation added after the last manifest signature gives a pack with
-    no `manifest.jws` and a README that says so. The next job run signs it.
+    no `manifest.jws` and a README that says so; the verifier answers `unsigned`. The next job
+    run signs it.
 17. **Deterministic:** two packs from the same rows have identical files.
 18. **DSS** (a CI job of its own, with a pinned DSS version, once must-have 4 ships): a pack's
     `.root` and `.tst` from a test timestamp authority validate as a valid timestamp. A test
@@ -762,7 +937,7 @@ audience)`.
    - `client_confirmation_emails` (the address, `confirmation_email_checked_at`, the code's HMAC),
      `address_changed_since_confirmation` on confirmations, and `confirmation_events`;
    - the leaf table;
-   - the manifest store.
+   - the manifest store (the three lists, their JWS and their PDFs, deleted by the org's erasure).
 4. **C1:** the re-check scheduler, the confirmation and manifest signer jobs, and the pack builder.
 5. **C2:** the routes and the link page's API.
 6. **C3 (specs) and C16 (code, from 25/12/2026):** the verifiers' new schemas with shared vectors,

@@ -36,7 +36,8 @@
       confirmation as `status_not_checked` beside its result, so it is never read as "still
       confirmed";
     - `levyrail.evidence_pack.v1`, header `typ` `levyrail-pack+jws`: an evidence pack's list of
-      files, with no integer. The longest JWS is 22025 characters.
+      files, with no integer. The longest JWS is 22025 characters. Its three results beyond §6
+      (`unsigned`, `manifest_mismatch`, `file_mismatch`) are ADR-034 §4.2's.
 
     Each kind has its own verifier entry point (`verifyConfirmation` / `verify_confirmation`,
     `verifyEvidencePack` / `verify_evidence_pack`), and each refuses another kind's JWS as
