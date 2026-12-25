@@ -1,7 +1,9 @@
 import { inflateSync } from "node:zlib";
 
 /** What a reader sees of a PDF that pdfkit wrote: each page's lines, through the fonts' own Unicode maps. */
-export const readPdf = (pdf: Buffer): { readonly raw: string; readonly pages: string[][] } => {
+export const readPdf = (
+  pdf: Buffer,
+): { readonly raw: string; readonly pages: string[][]; readonly lowest: number[] } => {
   const raw = pdf.toString("latin1");
   const objects = new Map<string, { dict: string; body: string }>();
   for (const m of raw.matchAll(/(\d+) 0 obj\n([\s\S]*?)\nendobj/g)) {
@@ -48,7 +50,15 @@ export const readPdf = (pdf: Buffer): { readonly raw: string; readonly pages: st
       }
       return lines;
     });
-  return { raw, pages };
+  // Per page, how far down its text goes but the last line's (the footer), in points from the top.
+  const lowest = [...objects.values()]
+    .filter((o) => /\/Type \/Page\n/.test(o.dict))
+    .map((page) => {
+      const body = objects.get(ref(page.dict, "Contents"))?.body ?? "";
+      const ys = [...body.matchAll(/1 0 0 1 [\d.]+ ([\d.]+) Tm/g)].map((m) => Number(m[1]));
+      return 842 - Math.min(...ys.slice(0, -1));
+    });
+  return { raw, pages, lowest };
 };
 
 /** The squares of the first page's QR, as pixels for a scanner. */

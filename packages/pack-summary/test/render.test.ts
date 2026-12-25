@@ -134,12 +134,19 @@ describe("summary.pdf", () => {
     expect(raw.match(/\/S \/TH\n/g)).toHaveLength(8);
   });
 
-  it("a heading never ends a page", async () => {
-    for (let n = 0; n < 40; n++) {
-      const receipt = Array.from({ length: n }, () => ({ label: "Row", value: "v" }));
-      const { pages } = await read({ receipt });
-      const heads = ["Receipt", "Checks", "Confirmations", "Files in this pack", "What this summary does not show"]; // prettier-ignore
+  it("a heading, or a table's head, never ends a page, and nothing but the footer is in the bottom margin", async () => {
+    const heads = ["Receipt", "Checks", "Confirmations", "Files in this pack", "What this summary does not show", "Checked at", "State", "sha256"]; // prettier-ignore
+    for (let n = 0; n < 60; n++) {
+      // rows of 17 and 20 points, so that each heading meets the end of a page at many heights
+      const receipt = Array.from({ length: n % 20 }, () => ({ label: "Row", value: "v" }));
+      const lines = Array.from({ length: 12 + (n % 7) }, () => "Confirmed by the agency");
+      const { pages, lowest } = await read({
+        receipt,
+        confirmations: [{ party: "Agency", lines }],
+      });
       for (const p of pages) expect(heads).not.toContain(p.at(-2));
+      expect(Math.max(...lowest)).toBeLessThan(842 - 72);
+      expect(Math.max(...lowest)).toBeGreaterThan(600);
     }
   }, 60_000);
 
