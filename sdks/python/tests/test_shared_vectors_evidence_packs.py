@@ -73,3 +73,15 @@ def answer(case: dict[str, Any]) -> dict[str, Any]:
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
 def test_the_answer_is_the_shared_one(case: dict[str, Any]) -> None:
     assert answer(case) == case["expected"]
+
+
+@pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
+def test_the_files_nobody_checked_are_the_shared_ones(case: dict[str, Any]) -> None:
+    v = verify_evidence_pack_proofs(
+        base64.b64decode(case["pack"]),
+        DATA["jwks"][case["jwks"]],
+        expected_kind=case["expected_kind"],
+        expected_receipt_id=case["expected_receipt_id"],
+        expected_issuer=case["expected_issuer"],
+    )
+    assert v.not_checked == case["not_checked"]
