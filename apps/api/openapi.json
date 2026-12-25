@@ -18555,7 +18555,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, session_required or account_locked",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -18599,7 +18599,7 @@
             }
           },
           "409": {
-            "description": "not_publishable (not VERIFIED, a re-check, not yet signed, or its key revoked), or session_changed (Levyrail-Expected-Session is not the session's tag)",
+            "description": "not_publishable (not done, not VERIFIED, a re-check, not yet signed, its key revoked, or the org's content erased), or session_changed (Levyrail-Expected-Session is not the session's tag)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -26890,7 +26890,6 @@
           },
           "checks": {
             "minItems": 1,
-            "maxItems": 50,
             "type": "array",
             "items": {
               "type": "object",

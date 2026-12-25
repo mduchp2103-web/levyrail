@@ -2302,9 +2302,12 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     params: [pathParam("id", undefined, "The verification_id.")],
     request: "VerificationPublicationRequest",
+    forbiddenCodes:
+      "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
     ok: [["200", "Recorded", "VerificationPublicationResponse"]],
     errors: {
-      "409": "not_publishable (not VERIFIED, a re-check, not yet signed, or its key revoked)",
+      "409":
+        "not_publishable (not done, not VERIFIED, a re-check, not yet signed, its key revoked, or the org's content erased)",
     },
   },
   {

@@ -55,6 +55,11 @@ describe("PublicVerificationV1 (ADR-032 §3.6a)", () => {
     expect(PublicVerificationV1.safeParse({ ...body(), verdict: v }).success).toBe(false);
   });
 
+  it("takes as many checks as were signed (no cap of its own)", () => {
+    const checks = Array.from({ length: 80 }, () => body().checks[0]);
+    expect(PublicVerificationV1.safeParse({ ...body(), checks }).success).toBe(true);
+  });
+
   it("refuses an empty list of checks and another schema", () => {
     expect(PublicVerificationV1.safeParse({ ...body(), checks: [] }).success).toBe(false);
     expect(

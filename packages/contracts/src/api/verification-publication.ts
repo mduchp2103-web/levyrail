@@ -53,7 +53,7 @@ export const PublicVerificationV1 = z
     provider: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/),
     verdict: z.literal("VERIFIED"),
     since: Since,
-    checks: z.array(PublicVerificationCheck).min(1).max(50),
+    checks: z.array(PublicVerificationCheck).min(1),
     tier: z.enum(["lite", "full"]),
     /** Plain sha256 of `<provider>:<id>`: it binds the object, it does not hide it (§3.6). */
     object_sha256: Sha256Hex,

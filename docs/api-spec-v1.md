@@ -3362,7 +3362,7 @@ another tenant's: the **same generic `404`**. The body `PublicVerificationV1` is
 | `schema`                                               | `levyrail.public_verification.v1`                                                                                            |
 | `verification_id`, `type`, `provider`, `since`, `tier` | As signed (ADR-032 §3.6)                                                                                                     |
 | `verdict`                                              | Always `VERIFIED`                                                                                                            |
-| `checks`                                               | `[{ "check", "result", "checked_at" }]` as signed, 1 to 50                                                                   |
+| `checks`                                               | `[{ "check", "result", "checked_at" }]` as signed, at least one                                                              |
 | `object_sha256`                                        | Plain sha256 of `<provider>:<id>`: it binds the object and does not hide a short id                                          |
 | `signature`                                            | `{ "kid", "jws" }`: the newest stored signature whose `kid` is not revoked, checked offline with `verifyVerificationReceipt` |
 | `published_at`                                         | The `occurred_at` of the publishing row that stands (never `since`)                                                          |
