@@ -26,11 +26,12 @@
 - **The surfaces:**
   - the MCP server (`@levyrail/mcp-server`, unpublished as an npm package), also served at the
     remote endpoint `https://mcp.levyrail.com/mcp` (`examples/claude-mcp/README.md`);
-  - the n8n package (`integrations/n8n`, `private: true`, unpublished), with the `Levyrail` node
-    (seven operations) and the `LevyrailConnector` node;
+  - the n8n package (`integrations/n8n`, unpublished), with the `Levyrail` node
+    (nine operations: seven of the propose-first flow, plus `Verify` and `Get Verification`) and the `LevyrailConnector` node;
   - the TS and Python SDKs.
 
-  All of them propose first. None has `verify`.
+  All of them propose first. Since this section was written, `verify` is on `main` (25/12/2026) in
+  both SDKs, the MCP server (`verify`, `get_verification`) and the n8n node, all unpublished.
 
 - **The examples:** `examples/` holds `notion-agent`, `claude-mcp`, `typescript-sdk` and others,
   tested by `examples/examples.test.js` and `examples/test_python_examples.py`. `examples/` is in no
@@ -249,17 +250,17 @@ The SDK makes the `Idempotency-Key` that the route requires (ADR-032 §3.2). The
 
 ### 3.6 What the reader needs that does not exist yet
 
-| Need                                                        | Owner and source                                   |
-| ----------------------------------------------------------- | -------------------------------------------------- |
-| `POST /v1/verifications` live                               | ADR-032 plan, C1, C2, C3                           |
-| `verify()` in both SDKs                                     | ADR-032 §5, C3                                     |
-| `verify` in the MCP server, deployed at the remote endpoint | agent-discovery §10 step 1, C3; the deploy is C2's |
-| n8n "Verify" operation                                      | ADR-032 §5, C3                                     |
-| An agent key calls the route with `actions:write`           | C2 (route)                                         |
-| The owner's verification page `<app>/v/<id>`                | ADR-032, C5/C8                                     |
-| The ADR-033 Claude Agent SDK package                        | ADR-033 §5, C3                                     |
-| The free-tier number of verifications                       | ADR-032 §9 point 4, maintainer                     |
-| Notion connect, read-only                                   | exists                                             |
+| Need                                                        | Owner and source                                                           |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `POST /v1/verifications` live                               | ADR-032 plan, C1, C2, C3                                                   |
+| `verify()` in both SDKs                                     | ADR-032 §5, C3: on `main` (25/12/2026)                                     |
+| `verify` in the MCP server, deployed at the remote endpoint | agent-discovery §10 step 1, C3: on `main` (25/12/2026); the deploy is C2's |
+| n8n "Verify" operation                                      | ADR-032 §5, C3: on `main` (25/12/2026)                                     |
+| An agent key calls the route with `actions:write`           | C2 (route)                                                                 |
+| The owner's verification page `<app>/v/<id>`                | ADR-032, C5/C8                                                             |
+| The ADR-033 Claude Agent SDK package                        | ADR-033 §5, C3                                                             |
+| The free-tier number of verifications                       | ADR-032 §9 point 4, maintainer                                             |
+| Notion connect, read-only                                   | exists                                                                     |
 
 ## 4. Without a Notion account: a demo source (maintainer decision)
 

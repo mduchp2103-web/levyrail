@@ -1,7 +1,6 @@
 # Templates (LEV-017)
 
-- [`langchain`](langchain): LangChain tools for an agent that asks Levyrail before it acts, the same
-  three as the MCP server. Needs the `levyrail` Python SDK ([`sdks/python`](../sdks/python)) and
+- [`langchain`](langchain): LangChain tools for an agent that asks Levyrail before it acts, three of the MCP server's tools (`propose_action`, `check_budget`, `get_receipt`). Needs the `levyrail` Python SDK ([`sdks/python`](../sdks/python)) and
   `langchain-core`.
 - [`make`](make) and [`zapier`](zapier): the calls of the sample workflow, step by step, for an HTTP
   module; no file to import.
