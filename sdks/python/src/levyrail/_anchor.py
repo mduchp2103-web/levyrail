@@ -217,7 +217,8 @@ def _is_chain_entry(x: Any) -> bool:
 
 def _is_timestamp(x: Any) -> bool:
     """`AnchorTimestamp` of the contract: `gen_time`, `tsa` and `token_sha256` are set exactly when
-    `status` is `stamped`; `tsa` is printable ASCII, 1 to 256 characters."""
+    `status` is `stamped`; `tsa` is printable ASCII, 1 to 256 characters. A `gen_time` in the year
+    0000 is refused here, as in the TypeScript verifier, though the contract's schema takes it."""
     if not isinstance(x, dict) or set(x) != _TIMESTAMP_KEYS:
         return False
     status, gen_time, tsa, token = x["status"], x["gen_time"], x["tsa"], x["token_sha256"]

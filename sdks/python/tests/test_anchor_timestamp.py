@@ -6,17 +6,26 @@ a proof is `included`. Checking the token itself (`matches_receipt`) is a later 
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from levyrail import verify_anchor_proof
+from levyrail import verify_anchor_proof, verify_receipt_anchors
 from test_anchor_other_kinds import (
     C_ENTRY,
     CONFIRMATION,
     V_ENTRY,
     VERIFICATION,
 )
+from test_receipt_anchors import MAIN, REVOKED, anchored
+
+_SHARED = json.loads(
+    (
+        Path(__file__).resolve().parents[3] / "tests/contract/fixtures/receipt-anchors/anchors.json"
+    ).read_text("utf-8")
+)["cases"][0]
 
 TOKEN = "ab" * 32
 PENDING: dict[str, Any] = {"status": "pending", "gen_time": None, "tsa": None, "token_sha256": None}
@@ -29,6 +38,7 @@ STAMPED: dict[str, Any] = {
 FAILED: dict[str, Any] = {"status": "failed", "gen_time": None, "tsa": None, "token_sha256": None}
 
 CASES: list[tuple[str, str, dict[str, Any]]] = [
+    ("receipt", _SHARED["jws"], _SHARED["anchor"]),
     ("verification", VERIFICATION, V_ENTRY),
     ("confirmation", CONFIRMATION, C_ENTRY),
 ]
@@ -95,3 +105,16 @@ def test_the_longest_tsa_name_of_256_characters_is_one_form() -> None:
 def test_a_stamp_never_makes_a_bad_proof_good() -> None:
     bad = {**V_ENTRY, "root": "00" * 32, "timestamp": STAMPED}
     assert result("verification", VERIFICATION, bad) == "not_included"
+
+
+def test_a_stamped_entry_goes_through_verify_receipt_anchors_and_a_bad_one_is_malformed() -> None:
+    receipt = anchored(REVOKED, [0])
+    (entry,) = receipt["anchors"]
+    for stamp, want in (
+        (PENDING, "included"),
+        (STAMPED, "included"),
+        ({**PENDING, "tsa": "x"}, "malformed"),
+    ):
+        stamped = {**receipt, "anchors": [{**entry, "timestamp": stamp}]}
+        proof = verify_receipt_anchors(stamped, MAIN).signatures[0].proof
+        assert proof is not None and proof.result == want, stamp
