@@ -123,6 +123,37 @@ describe("a sandbox action's pack (ADR-018a §2.5)", () => {
   });
 });
 
+describe("a pack whose list has nothing final to sign yet (ADR-034 §4.2, test 16)", () => {
+  const bare = { ...content, signatures: [], keys: null, anchors: [], confirmations: [] };
+  const VERIFICATION: PackOf = { ...OF, kind: "verification" };
+  const open = { ...bare, receipt: { id: ID, sandbox: false, execution: { status: "QUEUED" } } };
+  const reading = { ...bare, receipt: { id: ID, state: "reading" } };
+  it.each([
+    ["an open action", OF, open, "signs an action's list only after its execution has ended"],
+    [
+      "a verification still reading",
+      VERIFICATION,
+      reading,
+      "signs a verification's list only after",
+    ],
+  ])("%s: README.txt gives the reason and promises nothing", (_, of, c, reason) => {
+    const t = text(packFiles(of, c, false), "README.txt");
+    expect(t).toContain(reason);
+    for (const promise of ["NOT SIGNED YET", "The summary comes", "summary.pdf", "pending"])
+      expect(t).not.toContain(promise);
+    expect(() => signedPackList(of, c, PDF)).toThrow("is not signed");
+  });
+  it.each(["SUCCEEDED", "FAILED", "UNKNOWN"])("an action that ended %s is signed", (status) => {
+    const c = { ...bare, receipt: { id: ID, sandbox: false, execution: { status } } };
+    expect(() => signedPackList(OF, c, PDF)).not.toThrow();
+    expect(text(packFiles(OF, c, false), "README.txt")).toContain("NOT SIGNED YET");
+  });
+  it("a verification that is done is signed", () => {
+    const done = { ...bare, receipt: { id: ID, state: "done" } };
+    expect(() => signedPackList(VERIFICATION, done, PDF)).not.toThrow();
+  });
+});
+
 describe("a public pack whose signature names the owner's host (ADR-037 §4)", () => {
   const hidden = { ...content, signatures: [], anchors: [], confirmations: [], signaturesWithheld: true }; // prettier-ignore
   it("holds no signature, no anchor and no confirmation, and README.txt says why", () => {
