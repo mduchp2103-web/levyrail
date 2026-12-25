@@ -3,7 +3,6 @@
 // from outside the pack: its own `jwks.json` could hold anyone's key and is never read here. No
 // network. The steps run in the ADR's order, and the first failure is the result, never an
 // exception.
-import { copyOf } from "../anchor/receipt-anchors.js";
 import { canonicalBytes } from "../receipt/canonicalize.js";
 import { LEVYRAIL_ISSUER, verifyCompact, type KindVerdict } from "../receipt/verify.js";
 import {
@@ -96,6 +95,15 @@ const bytesOf = (x: unknown): Uint8Array | string => {
   return "the pack is not bytes";
 };
 
+/** A copy of the key set as the JSON it is, so of any realm or class; `null` when it is not JSON. */
+export const keysOf = (jwks: unknown): unknown => {
+  try {
+    return JSON.parse(JSON.stringify(jwks)) as unknown;
+  } catch {
+    return null;
+  }
+};
+
 export interface CheckedPack {
   readonly verdict: EvidencePackVerdict;
   /** The opened ZIP, only when the list holds: `valid`, `valid_key_retired` or `unsigned`. */
@@ -115,7 +123,7 @@ export const checkPack = async (
   // Private copies: the caller's bytes or keys changing while this awaits cannot reach the verdict.
   const bytes = bytesOf(pack);
   if (typeof bytes === "string") return malformed(bytes);
-  const keys = copyOf(jwks);
+  const keys = keysOf(jwks);
   const zip = openPack(bytes);
   if (typeof zip === "string") return malformed(zip);
   const raw = zip.read("manifest.json", MAX_PACK_BYTES);
