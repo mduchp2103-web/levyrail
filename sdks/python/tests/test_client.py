@@ -190,6 +190,7 @@ PUBLIC = {
         "getActionEvidencePack",
         "getVerificationEvidencePack",
         "getPublicEvidencePack",
+        "getPublicVerification",
         "getOpenApi",
         "health",
     )
