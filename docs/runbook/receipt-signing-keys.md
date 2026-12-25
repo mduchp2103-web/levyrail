@@ -4,14 +4,12 @@ For the maintainer. A receipt signing key signs the public receipt (ADR-018). Th
 worker service and in the password manager. The public key lives in the database table `receipt_signing_keys` and is published at
 `/.well-known/levyrail-receipt-keys.json`. This runbook covers the first key, a planned rotation and a revocation.
 
-**Status of the code (15/12):** on `main`: the tables and the three owner functions (migration 0114), the reader and the public key
-list `/.well-known/levyrail-receipt-keys.json`, and the ops script (§6). Not on `main` yet: the worker signer that reads the two
-secrets below (ADR-018a PR 3), so §3 steps 3 and 4 cannot be done yet. ADR-018 and ADR-018a are both still Proposed; this runbook
-follows them as written and is updated if they change. Steps that need the ops script are marked
-**(ops script)**: it is `infra/ops/receipt-keys.sh` (§6); the owner functions are in migration 0114.
-The verifier library or tool that checks a signature (ADR-018 §6) is C3's and is not shipped yet either.
-`render.yaml` does not declare the two secrets yet; a later `core` PR adds them as `sync: false`, worker only, with a test that
-pins their absence on the API, migrate and web services.
+**Status of the code (25/12):** on `main`: the tables and the three owner functions (migration 0114), the reader and the public key
+list `/.well-known/levyrail-receipt-keys.json`, the worker signer that reads the two secrets below (`apps/worker/src/receipt-signing.ts`),
+the two secrets and the issuer declared in `render.yaml` (`sync: false`, worker only for the two secrets), and the ops script (§6).
+ADR-018 and ADR-018a are both still Proposed; this runbook follows them as written and is updated if they change. Steps that need the ops
+script are marked **(ops script)**: it is `infra/ops/receipt-keys.sh` (§6); the owner functions are in migration 0114.
+The verifier library or tool that checks a signature (ADR-018 §6) is C3's and is not shipped yet.
 
 Rules for every step: a value is entered by hand in the Render dashboard, **Save only**, then _Deploy a specific commit_: the
 commit that is currently live, because changing a secret needs no new code (never _Deploy latest commit_, never Blueprint Sync). The private key goes only into the Render environment of the worker and the password
