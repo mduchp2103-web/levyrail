@@ -65,11 +65,16 @@ export interface ClaimedSignJob extends SignClaim {
   readonly claims: number;
   readonly orgId: string;
 }
+const count = (fn: string, v: unknown): number => {
+  if (typeof v !== "number" || !Number.isSafeInteger(v))
+    throw new Error(`${fn}: unexpected answer`);
+  return v;
+};
 export const claimOf = (fn: string, r: Record<string, unknown>): ClaimedSignJob => ({
   jobId: text(fn, r["job_id"]),
   claimToken: text(fn, r["claim_token"]),
   leaseUntil: instant(fn, r["lease_until"]),
-  claims: Number(r["claims"]),
+  claims: count(fn, r["claims"]),
   orgId: text(fn, r["org_id"]),
 });
 export const claimArgs = (c: SignClaim): SQL => sql`${c.jobId}::uuid, ${c.claimToken}::uuid`;
