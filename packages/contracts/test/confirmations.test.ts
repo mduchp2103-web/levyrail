@@ -201,7 +201,7 @@ describe("each rule refuses on its own (review at 22e69dff)", () => {
       false,
     );
 
-    const done = { as: "client", withdraws: null, confirmed_at: "2026-12-24T23:00:00.000Z" };
+    const done = { as: "client", withdrawn: false, confirmed_at: "2026-12-24T23:00:00.000Z" };
     expect(ConfirmationConfirmedV1.safeParse(done).success).toBe(true);
     expect(ConfirmationConfirmedV1.safeParse({ ...done, receipt_id: ID }).success).toBe(false);
 

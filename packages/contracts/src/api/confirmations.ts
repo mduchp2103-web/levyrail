@@ -3,7 +3,7 @@ import { EmailIn } from "./auth.js";
 import { ActionTypeName } from "./delegated.js";
 import { OutRfc3339, Uuid, freeText } from "./common.js";
 import { ConfirmationAnchor } from "./receipt-anchor.js";
-import { ReceiptIssuer } from "./signed-receipt.js";
+import { ReceiptIssuer, ReceiptKid } from "./signed-receipt.js";
 
 /**
  * Confirmations by agency and client (ADR-034 §3; docs/api-spec-v1.md §6.6j): a person's statement
@@ -100,39 +100,90 @@ export const ConfirmationV1 = z
   .refine(roleChannel, { path: ["channel"], message: "agency is session, client is email_link" });
 export type ConfirmationV1 = z.infer<typeof ConfirmationV1>;
 
-/** A row on the list: the same row, its JWS once signed, and its anchor entries (`[]` until then). */
+/** One signature of a confirmation; a re-signing after a revocation adds one (ADR-018a §2.7). */
+const ConfirmationSignature = z
+  .object({
+    kid: ReceiptKid,
+    jws: z
+      .string()
+      .max(MAX_CONFIRMATION_JWS)
+      .regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/),
+    signed_at: OutRfc3339,
+  })
+  .strict();
+
+/**
+ * A row on the list: the row, its signatures once signed (`[]` while `pending`), and the
+ * `levyrail.confirmation_anchor.v1` entries of those signatures (`[]` until anchored).
+ */
 export const ListedConfirmation = z
   .object({
     ...ConfirmationV1Fields,
-    jws: z.string().max(MAX_CONFIRMATION_JWS).nullable(),
-    anchors: z.array(ConfirmationAnchor).max(100),
+    signatures: z.array(ConfirmationSignature).max(16),
+    anchors: z.array(ConfirmationAnchor).max(16),
   })
   .strict()
-  .refine(roleChannel, { path: ["channel"], message: "agency is session, client is email_link" });
+  .superRefine((c, ctx) => {
+    const fail = (path: string, message: string) => {
+      ctx.addIssue({ code: "custom", path: [path], message });
+    };
+    if (!roleChannel(c)) fail("channel", "agency is session, client is email_link");
+    if (c.signatures.length > 0 !== (c.signature_status === "signed"))
+      fail("signatures", "signatures exactly when signature_status is signed");
+    const kids = c.signatures.map((x) => x.kid);
+    if (new Set(kids).size !== kids.length) fail("signatures", "one signature per kid");
+    const anchored = c.anchors.map((x) => x.kid);
+    if (new Set(anchored).size !== anchored.length) fail("anchors", "a signature is anchored once");
+    for (const x of c.anchors) {
+      if (x.confirmation_id !== c.id.toLowerCase())
+        fail("anchors", "an entry names this row's confirmation");
+      if (!kids.includes(x.kid)) fail("anchors", "an entry names one of this row's signatures");
+    }
+  });
 
+const State = z.enum(["active", "withdrawn"]);
 const ConfirmationState = z
-  .object({
-    confirmation_id: Uuid,
-    as: ConfirmationAs,
-    status: z.enum(["active", "withdrawn"]),
-  })
+  .object({ confirmation_id: Uuid, as: ConfirmationAs, status: State })
   .strict();
 
 /**
  * `GET /v1/{actions|verifications}/{id}/confirmations` (ADR-034 §3.2, the signing amendment): every
- * row, oldest first, and each confirmation's latest state by `confirmation_id`. No person, no address.
+ * row, oldest first, and one state per confirmation (not per withdrawal): `withdrawn` exactly when a
+ * row's `withdraws` names it. No person, no address.
  */
 export const ConfirmationList = z
-  .object({ data: z.array(ListedConfirmation).max(1000), state: z.array(ConfirmationState) })
-  .strict();
+  .object({
+    data: z.array(ListedConfirmation).max(1000),
+    state: z.array(ConfirmationState).max(1000),
+  })
+  .strict()
+  .superRefine((l, ctx) => {
+    const fail = (message: string) => {
+      ctx.addIssue({ code: "custom", path: ["state"], message });
+    };
+    for (let i = 1; i < l.data.length; i++)
+      if ((l.data[i]?.confirmed_at ?? "") < (l.data[i - 1]?.confirmed_at ?? ""))
+        ctx.addIssue({ code: "custom", path: ["data", i], message: "oldest first" });
+    const confirmations = l.data.filter((d) => d.withdraws === null);
+    const withdrawn = new Set(l.data.map((d) => d.withdraws).filter((w) => w !== null));
+    if (l.state.length !== confirmations.length) fail("one state per confirmation");
+    for (const c of confirmations) {
+      const [st, ...more] = l.state.filter((x) => x.confirmation_id === c.id);
+      if (st === undefined || more.length > 0) fail("one state per confirmation");
+      else if (st.as !== c.as) fail("the state's side is the row's");
+      else if ((st.status === "withdrawn") !== withdrawn.has(c.id))
+        fail("withdrawn exactly when a withdrawal names it");
+    }
+  });
 export type ConfirmationList = z.infer<typeof ConfirmationList>;
 
 /**
- * One confirmation on a public receipt whose `signatures` is `[]` (`host_private`, ADR-037 §4):
- * its state only, never a JWS or an anchor entry.
+ * One confirmation on a public receipt whose `signatures` is `[]` (`host_private`, ADR-037 §4): its
+ * state only, never a JWS or an anchor entry. Not on `PublicReceiptV1` yet: the public receipt's
+ * `confirmations` field comes with its own contract.
  */
 export const PublicConfirmation = z
-  .object({ as: ConfirmationAs, confirmed_at: OutRfc3339, status: z.enum(["active", "withdrawn"]) })
+  .object({ as: ConfirmationAs, confirmed_at: OutRfc3339, status: State })
   .strict();
 
 /** `POST …/confirmations`: confirm as the agency, or withdraw an agency confirmation. */
@@ -207,15 +258,15 @@ export const ConfirmationViewV1 = z
     signature_status: z.enum(["signed", "unsigned"]),
     agency_display_name: freeText(200),
     /** The version of the receipt's active client confirmation, or `null` (§3.2 step 5). */
-    client_confirmed_version: z.number().int().min(1).nullable(),
+    client_confirmed_version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).nullable(),
   })
   .strict();
 export type ConfirmationViewV1 = z.infer<typeof ConfirmationViewV1>;
 
 /**
- * `POST /public/confirmations/confirm`: what was recorded, a confirmation or (`withdraws` set) a
- * withdrawal; the JWS follows from the worker.
+ * `POST /public/confirmations/confirm`: what was recorded, a confirmation or (`withdrawn`) a
+ * withdrawal, with no id, as every answer of the link page; the JWS follows from the worker.
  */
 export const ConfirmationConfirmedV1 = z
-  .object({ as: z.literal("client"), withdraws: Uuid.nullable(), confirmed_at: OutRfc3339 })
+  .object({ as: z.literal("client"), withdrawn: z.boolean(), confirmed_at: OutRfc3339 })
   .strict();

@@ -129,12 +129,6 @@ const sortedChains = (chains: readonly { chain: string }[]): boolean =>
 /** The length of an RFC 9162 inclusion path in a tree whose size is a power of two. */
 const pathLength = (treeSize: number): number => Math.log2(treeSize);
 
-/**
- * One signature's place in a batch (ADR-023 §4.1), `levyrail.receipt_anchor.v1`. `receipt_version`
- * and `kid` are labels that point at the matching entry of `signatures[]`; a verifier refuses an
- * entry whose labels differ from its JWS. `period` is a label, never a time claim: only a block's
- * time is one.
- */
 /** The keys every anchor entry schema shares after its labels (ADR-023 §4.1). */
 const entryShape = {
   period: Period,
@@ -144,7 +138,7 @@ const entryShape = {
     .int()
     .min(0)
     .max(MAX_ANCHOR_TREE_SIZE - 1),
-  /** The leaf's secret 32-byte salt (§2.1), served only in this receipt's own entry. */
+  /** The leaf's secret 32-byte salt (§2.1), served only in its own receipt's or confirmation's entry. */
   salt: Hex32,
   path: z.array(Hex32).max(20),
   root: Hex32,
@@ -172,6 +166,12 @@ const checkEntry = (a: AnchorEntryFields, ctx: z.RefinementCtx): void => {
   if (!realDate(a.period)) fail("period", "a date that exists");
 };
 
+/**
+ * One signature's place in a batch (ADR-023 §4.1), `levyrail.receipt_anchor.v1`. `receipt_version`
+ * and `kid` are labels that point at the matching entry of `signatures[]`; a verifier refuses an
+ * entry whose labels differ from its JWS. `period` is a label, never a time claim: only a block's
+ * time is one.
+ */
 export const ReceiptAnchor = z
   .object({
     schema: z.literal("levyrail.receipt_anchor.v1"),

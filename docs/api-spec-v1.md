@@ -285,10 +285,10 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /health`                                       | none    | –                                                   | `implemented` | C2                                   |
 | `GET /v1/actions/{id}`                              | any     | `actions:read`                                      | `implemented` | C1 · lev-002 §2.3                    |
 | `GET /v1/actions/{id}/receipt`                      | any     | `receipts:read`                                     | `implemented` | C1 · lev-002 §2.4, §4                |
-| `GET /v1/actions/{id}/confirmations`                | any     | receipts:read                                       | `planned`     | C2 · ADR-034 §3.2 (§6.6j)            |
+| `GET /v1/actions/{id}/confirmations`                | any     | `receipts:read`                                     | `planned`     | C2 · ADR-034 §3.2 (§6.6j)            |
 | `POST /v1/actions/{id}/confirmations`               | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)   |
 | `POST /v1/actions/{id}/confirmation-requests`       | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)   |
-| `GET /v1/verifications/{id}/confirmations`          | any     | receipts:read                                       | `planned`     | C2 · ADR-034 §3.2 (§6.6j)            |
+| `GET /v1/verifications/{id}/confirmations`          | any     | `receipts:read`                                     | `planned`     | C2 · ADR-034 §3.2 (§6.6j)            |
 | `POST /v1/verifications/{id}/confirmations`         | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)   |
 | `POST /v1/verifications/{id}/confirmation-requests` | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)   |
 | `PUT /v1/client-org/confirmation-email`             | session | admin, and a row in the account org                 | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)   |
@@ -3270,7 +3270,8 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   address. It also gives `client_confirmed_version`: the version of the client's active
   confirmation, or `null`. Opening the link never confirms. `POST /public/confirmations/confirm`
   takes `{ "token" }` only: with an active client confirmation it records its withdrawal, else a
-  confirmation of the current version, and consumes the token. The page then reads "Withdraw the
+  confirmation of the current version, and consumes the token. Its answer says `withdrawn` and
+  carries no id. The view's `client_confirmed_version` decides the button: "Withdraw the
   confirmation" or "Confirm as the client". A foreign, used, expired or voided token, or a receipt with a
   newer version, is the same `404`. Both are rate-limited per IP.
 - **The signed record,** `levyrail.confirmation.v1` (header `typ` `levyrail-confirmation+jws`,
@@ -3281,15 +3282,17 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   `signature_status: "pending"` until then.
 - **The list,** `GET /v1/{actions|verifications}/{id}/confirmations` (any credential with
   `receipts:read`, under the receipt's visibility, else the generic `404`): every row oldest first,
-  each with its JWS once signed and its `levyrail.confirmation_anchor.v1` entries (`[]` until
+  each with its signatures once signed (one per `kid`; `[]` while pending) and their
+  `levyrail.confirmation_anchor.v1` entries (`[]` until
   confirmation leaves are anchored), and each confirmation's state, `active` or `withdrawn`.
 - **The words** are "Confirmed by the agency" and "Confirmed through a link sent to the address the
   agency registered for the client", and for a withdrawal "Withdrawn by the agency" and "Withdrawn
   through a link sent to the address the agency registered for the client", and no more (rule 10). A JWS once handed out cannot be
   recalled: a reader learns of a withdrawal only from the page or a newer pack.
-- **Not here yet:** the `confirmations` field of the public receipt, which holds `PublicConfirmation`
-  (state only) on a `host_private` receipt. It comes with the public receipt's contract. The new
-  codes join the problem codes with the routes.
+- **Not here yet:** the public receipt's `confirmations` field. A published action receipt gains the
+  same list; on a `host_private` receipt (`signatures: []`) each item is `PublicConfirmation`, its
+  state only. It comes with the public receipt's contract. The new codes join the problem codes
+  with the routes.
 - These follow ADR-034 §3.2 as amended by the signing amendment, which is under review.
 
 ### 6.7 Problem codes of ADR-005

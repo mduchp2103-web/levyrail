@@ -930,7 +930,7 @@ const DEFS: readonly Def[] = [
     params: [pathParam("id", undefined, "The action id.")],
     ok: [["200", "The list", "ConfirmationList"]],
     errors: {
-      "404": "not_found (generic: not visible to the credential, another org's, or no such id)",
+      "404": "not_found (generic body: other tenant, other agent or no such id)",
     },
   },
   {
@@ -986,7 +986,7 @@ const DEFS: readonly Def[] = [
     params: [pathParam("id", undefined, "The verification id.")],
     ok: [["200", "The list", "ConfirmationList"]],
     errors: {
-      "404": "not_found (generic: not visible to the credential, another org's, or no such id)",
+      "404": "not_found (generic body: other tenant, other agent or no such id)",
     },
   },
   {

@@ -2026,7 +2026,7 @@
             }
           },
           "404": {
-            "description": "not_found (generic: not visible to the credential, another org's, or no such id)",
+            "description": "not_found (generic body: other tenant, other agent or no such id)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2750,7 +2750,7 @@
             }
           },
           "404": {
-            "description": "not_found (generic: not visible to the credential, another org's, or no such id)",
+            "description": "not_found (generic body: other tenant, other agent or no such id)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -28269,19 +28269,32 @@
                   "type": "string",
                   "enum": ["pending", "signed"]
                 },
-                "jws": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "maxLength": 22036
+                "signatures": {
+                  "maxItems": 16,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kid": {
+                        "type": "string",
+                        "pattern": "^lr-[0-9]{4}(0[1-9]|1[0-2])-[0-9a-f]{8}$"
+                      },
+                      "jws": {
+                        "type": "string",
+                        "maxLength": 22036,
+                        "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+                      },
+                      "signed_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      }
                     },
-                    {
-                      "type": "null"
-                    }
-                  ]
+                    "required": ["kid", "jws", "signed_at"]
+                  }
                 },
                 "anchors": {
-                  "maxItems": 100,
+                  "maxItems": 16,
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -28448,12 +28461,13 @@
                 "withdraws",
                 "confirmed_at",
                 "signature_status",
-                "jws",
+                "signatures",
                 "anchors"
               ]
             }
           },
           "state": {
+            "maxItems": 1000,
             "type": "array",
             "items": {
               "type": "object",
@@ -28605,17 +28619,8 @@
             "type": "string",
             "const": "client"
           },
-          "withdraws": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "withdrawn": {
+            "type": "boolean"
           },
           "confirmed_at": {
             "type": "string",
@@ -28623,7 +28628,7 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           }
         },
-        "required": ["as", "withdraws", "confirmed_at"]
+        "required": ["as", "withdrawn", "confirmed_at"]
       },
       "ReceiptSignature": {
         "type": "object",
