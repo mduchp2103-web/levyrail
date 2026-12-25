@@ -1,4 +1,4 @@
-// REAL POSTGRES, ADR-034 §4.1: a pack over a limit is `413 pack_too_large` on the two private routes
+// REAL POSTGRES, ADR-034 §4.1: a pack over a limit is `413 pack_too_large` on the private route of an action
 // too (the public one is in evidence-pack-public-limits.test.ts), never a partial file, never stored.
 // The builder is the only stub: it throws what a pack over 25 MiB throws. Two tenants (A, B): the
 // other tenant's id is still the 404, not the 413 (the size of a receipt of another org is not shown).
@@ -71,6 +71,7 @@ describePg("a pack over its limit on the private routes (ADR-034 §4.1, real Pos
       expect(r.status).toBe(413);
       expect(r.headers.get("Content-Type")).toContain("application/problem+json");
       expect(r.headers.get("Content-Disposition")).toBeNull();
+      expect(r.headers.get("Cache-Control")).toBe("no-store");
       expect(await r.json()).toMatchObject({
         code: "pack_too_large",
         status: 413,

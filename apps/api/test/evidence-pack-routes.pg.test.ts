@@ -142,12 +142,6 @@ describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
     expect(manifestOf(asViewer).audience).toBe("private_withheld");
     const asKey = await zipOf(await get(path, { Authorization: `Bearer ${await agentKey(a)}` }));
     expect(manifestOf(asKey).audience).toBe("private_withheld");
-    // A person's key, even of an owner, is a key and not a session: the snapshot is withheld too.
-    const personKey = (
-      await createApiKey(pgx.admin, a.org, ["receipts:read"], { pepper: PEPPER, userId: a.user })
-    ).key;
-    const asPersonKey = await zipOf(await get(path, { Authorization: `Bearer ${personKey}` }));
-    expect(manifestOf(asPersonKey).audience).toBe("private_withheld");
     // A withheld list never names more files than the full one.
     for (const n of asViewer.names.filter((x) => x.startsWith("snapshot/")))
       expect(asApprover.names).toContain(n);
@@ -161,6 +155,51 @@ describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
     expect(await jobsOf(b.org)).toBe(0);
   });
 
+  it("a person's key, even of an owner who has a person, is a key and not a session: the snapshot is withheld", async () => {
+    // `personOwner`: the user has a person, so a session of it would read as an owner (0109).
+    const p = await delegatedTenant(pgx, "EpP", 1_000_000n, { personOwner: true });
+    const q = await delegatedTenant(pgx, "EpQ", 1_000_000n, { personOwner: true });
+    const idp = await verifiedAction(pgx, app, p, KID);
+    await verifiedAction(pgx, app, q, KID);
+    const path = `/v1/actions/${idp}/evidence-pack`;
+    const personKey = (
+      await createApiKey(pgx.admin, p.org, ["receipts:read"], { pepper: PEPPER, userId: p.user })
+    ).key;
+    const asPersonKey = await zipOf(await get(path, { Authorization: `Bearer ${personKey}` }));
+    expect(manifestOf(asPersonKey).audience).toBe("private_withheld");
+    // The other org's person, with the same scope, reads nothing of this org's action.
+    const otherKey = (
+      await createApiKey(pgx.admin, q.org, ["receipts:read"], { pepper: PEPPER, userId: q.user })
+    ).key;
+    expect((await get(path, { Authorization: `Bearer ${otherKey}` })).status).toBe(404);
+  });
+
+  it("an agent's key reads only its own agent's actions, though another agent of the same org has one", async () => {
+    const a = await delegatedTenant(pgx, "EpG", 1_000_000n);
+    const ida = await verifiedAction(pgx, app, a, KID);
+    // A second agent of the same org, with its own key.
+    const [other] = (
+      await queryRows<{ id: string }>(
+        pgx.admin,
+        sql`insert into action_agents (id, org_id, name) values (${randomUUID()}::uuid, ${a.org}::uuid, 'second') returning id`,
+      )
+    ).map((r) => r);
+    const second = (
+      await createApiKey(pgx.admin, a.org, ["receipts:read"], {
+        pepper: PEPPER,
+        agentId: other?.id ?? "",
+      })
+    ).key;
+    const path = `/v1/actions/${ida}/evidence-pack`;
+    const own = await get(path, { Authorization: `Bearer ${await agentKey(a)}` });
+    expect(own.status).toBe(200);
+    const foreign = await get(path, { Authorization: `Bearer ${second}` });
+    expect(foreign.status).toBe(404);
+    expect(await foreign.text()).toBe(
+      await (await get(`/v1/actions/${randomUUID()}/evidence-pack`, { Authorization: `Bearer ${second}` })).text(), // prettier-ignore
+    );
+  });
+
   it("no credential, or a key without the scope, is refused; B reads only its own", async () => {
     const { a, b, ida, idb } = await tenants();
     const path = `/v1/actions/${ida}/evidence-pack`;
@@ -172,7 +211,7 @@ describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
     expect((await get(`/v1/actions/${idb}/evidence-pack`, { Authorization: `Bearer ${kb}` })).status).toBe(200); // prettier-ignore
   });
 
-  it("a sandbox action's list is never signed: its pack is served unsigned and no job is queued, in either tenant", async () => {
+  it("a sandbox action's list is never signed: its pack is served unsigned and no job is queued, in A's org or in B's", async () => {
     // Receipts that were never signed, as a sandbox action's is (ADR-018a §2.5).
     const a = await delegatedTenant(pgx, "EpNA", 1_000_000n);
     const b = await delegatedTenant(pgx, "EpNB", 1_000_000n);
@@ -191,7 +230,7 @@ describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
   });
 
   it("the public route: a published action gives the public list; every refusal is one 404 with no instance", async () => {
-    const { a, ida } = await tenants();
+    const { a, b, ida, idb } = await tenants();
     const notPublished = await get(`/public/receipts/${"b".repeat(22)}/evidence-pack`);
     expect(notPublished.status).toBe(404);
     const body = await notPublished.text();
@@ -207,6 +246,23 @@ describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
     expect(zip.names.some((n) => n.startsWith("snapshot/") || n.startsWith("evidence/"))).toBe(
       false,
     );
+    // No credential is read: a session of A and a key of B change nothing, byte for byte (B's own
+    // receipt is published too, so a lookup by the key's org would give a different answer).
+    const publicPath = `/public/receipts/${made.publicId ?? ""}/evidence-pack`;
+    const idbPublic = await withOrg(pgx.app, b.org, (tx) =>
+      setReceiptPublication(tx, { actionId: idb, userId: b.user, public: true }),
+    );
+    expect(idbPublic.publicId).not.toBeNull();
+    const plain = await get(publicPath);
+    const withCreds = await get(publicPath, {
+      Cookie: (await session(a.org, "owner")).Cookie,
+      Authorization: `Bearer ${await agentKey(b)}`,
+    });
+    expect([withCreds.status, withCreds.headers.get("Content-Type")]).toEqual([
+      plain.status,
+      plain.headers.get("Content-Type"),
+    ]);
+    expect(manifestOf(await zipOf(withCreds)).audience).toBe("public");
     // The same refusal for a malformed id, a wrong length and an unknown one, byte for byte.
     const refusals = await Promise.all(
       [encodeURIComponent("x y"), "short", "c".repeat(22), "\0".repeat(22)].map(async (id) => {
@@ -223,7 +279,7 @@ describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
     expect((await get(`/public/receipts/${made.publicId ?? ""}/evidence-pack`)).status).toBe(404);
   });
 
-  it("without an issuer the routes are 503, never an unsigned guess, and no tenant is read", async () => {
+  it("without an issuer the private route is 503, never an unsigned guess, and no tenant is read", async () => {
     const { a, ida } = await tenants();
     const noIssuer = createApp({
       db: pgx.app,

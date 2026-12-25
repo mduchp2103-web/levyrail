@@ -1,6 +1,6 @@
 // The evidence pack routes (ADR-034 §4.1, docs/api-spec-v1.md §6.6i):
-//   GET /v1/actions/{id}/evidence-pack, GET /v1/verifications/{id}/evidence-pack,
-//   GET /public/receipts/{public_id}/evidence-pack.
+//   GET /v1/actions/{id}/evidence-pack and GET /public/receipts/{public_id}/evidence-pack
+// (the verification's route follows the reader of a verification's files).
 // The API assembles the ZIP from stored rows and stored signatures only: it signs nothing and calls no
 // provider (hard rule 5). A list that is stale or missing is served unsigned and the worker is asked
 // for a new signature. The tenant is the credential's, or, on the public route, the database's own
@@ -46,12 +46,12 @@ const zipResponse = (zip: Uint8Array, name: string): Response =>
   });
 
 /** The 413 of a pack over a limit of its list (ADR-034 §4.1): never built in part. */
-const tooLarge = (c: Context): Response => problemResponse(c, "pack_too_large");
+const tooLarge = (c: Context): Response => problemResponse(c, "pack_too_large", {}, NO_STORE);
 
 /**
  * A key the pack names is revoked: the contract cannot list one before its `untrusted_from` (#1401),
- * so the pack cannot be built; the same wait as the public key list's (runbook `receipt-signing-keys.md`
- * §5). Nothing about the receipt is said, and the fixed line holds no id.
+ * so the pack cannot be built, and the public key list waits for the same fix (runbook
+ * `receipt-signing-keys.md` §5). Nothing about the receipt is said, and the fixed line holds no id.
  */
 const keyRevoked = (deps: ApiDeps): Response => {
   deps.logger?.error("evidence pack: a signing key is revoked and cannot be listed yet");
@@ -165,7 +165,7 @@ export function registerEvidencePackRoutes(app: Hono<Env>, deps: ApiDeps): void 
         await requestSigning(deps, orgId, "action", actionId, "public evidence pack");
       return zipResponse(served.zip, `levyrail-evidence-${publicId}.zip`);
     } catch (e) {
-      if (e instanceof PackTooLargeError) return problemResponse(c, "pack_too_large");
+      if (e instanceof PackTooLargeError) return tooLarge(c);
       if (e instanceof RevokedKeyError) return keyRevoked(deps);
       // The driver's error names the query and its parameters, the public id among them: neither the
       // error nor its message is logged or passed on.
