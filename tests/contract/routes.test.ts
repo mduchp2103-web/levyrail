@@ -161,6 +161,7 @@ describe("the routes of the app, every dependency wired", () => {
         "setActionPublication",
         "setWalletLimit",
         "verifyMagicLink",
+        "verifySignInCode",
         "listAuthProviders",
         "startOAuthSignIn",
         "completeOAuthSignIn",
