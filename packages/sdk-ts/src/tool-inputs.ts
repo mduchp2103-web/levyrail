@@ -89,7 +89,7 @@ const oneReceipt: ToolInputCheck = (v) =>
 // eslint-disable-next-line no-control-regex -- refusing control characters is the point
 const ONE_LINE = /^[^\x00-\x1F\x7F\u2028\u2029]+$/;
 
-/** The nine tools' inputs, by tool name, each an object that refuses fields it does not name. */
+/** The ten tools' inputs, by tool name, each an object that refuses fields it does not name. */
 export const TOOL_INPUTS = {
   propose_action: {
     type: "object",
