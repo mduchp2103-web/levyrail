@@ -168,6 +168,10 @@ export function createHttpHandler(
     } catch {
       return rpcError(400, -32700, "parse error");
     }
+    // one request is one message: the limits above counted one, so an array (a JSON-RPC batch, which
+    // MCP dropped in 2025-06-18) is refused whole
+    if (Array.isArray(parsed))
+      return rpcError(400, -32600, "send one JSON-RPC message per request, not a batch");
 
     try {
       // built per request, from this request's key, and dropped below: no cache anywhere
