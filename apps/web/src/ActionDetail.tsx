@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import { isDefiniteRefusal } from "./api.js";
 import {
   approverLabel,
@@ -302,9 +303,10 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   return (
     <article>
       <h1>
-        {receipt.type}
+        {actionTypeWords(receipt.type)}
         {sandbox && ` · ${SANDBOX}`}
       </h1>
+      {hasTypeWords(receipt.type) && <p className="action-type-raw">{receipt.type}</p>}
       {sandbox && <SandboxNote />}
       {notice !== null && (
         <p role="status" ref={noticeRef} tabIndex={-1}>
