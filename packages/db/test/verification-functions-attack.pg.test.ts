@@ -73,7 +73,7 @@ describePg("verify-only functions: attack cases (0153, 0154, real Postgres)", ()
           tx,
           sql`select * from create_verification(gen_random_uuid(), ${a.org}::uuid, ${a.agent}::uuid, ${a.keys[0]}::uuid,
                 null, 'notion.create_page', 'notion', ${a.notion}::uuid, 'o', now() - interval '1 minute', 'lite', 'sync',
-                '{}'::jsonb, 'k-x', ${"a".repeat(64)}, ${H2}, '{}'::jsonb)`,
+                '{}'::jsonb, 'k-x', ${"a".repeat(64)}, ${H2}, '{}'::jsonb, 1000000)`,
         ),
       ),
       /not found/,

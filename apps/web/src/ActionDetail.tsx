@@ -37,12 +37,16 @@ type State =
 /** The server refused the decision because the action is no longer what was shown. */
 const CHANGED = new Set(["snapshot_mismatch", "not_pending", "action_expired"]);
 
-/** Proposal content is shown as text, never as markup (dashboard-screens.md). */
+/**
+ * Proposal content is shown as text, never as markup (dashboard-screens.md). A long field
+ * scrolls, so its block is focusable and named; it is a group, not a region, so each content key
+ * does not add a landmark (walk 21).
+ */
 function Content({ value }: { value: unknown }) {
   const base = useId();
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return (
-      <pre role="region" tabIndex={0} aria-label="Proposed content">
+      <pre role="group" tabIndex={0} aria-label="Proposed content">
         {JSON.stringify(value, null, 2)}
       </pre>
     );
@@ -52,7 +56,7 @@ function Content({ value }: { value: unknown }) {
         <div key={name}>
           <dt id={`${base}-${String(i)}`}>{name}</dt>
           <dd>
-            <pre role="region" tabIndex={0} aria-labelledby={`${base}-${String(i)}`}>
+            <pre role="group" tabIndex={0} aria-labelledby={`${base}-${String(i)}`}>
               {typeof v === "string" ? v : JSON.stringify(v, null, 2)}
             </pre>
           </dd>
@@ -86,6 +90,10 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   const deciding = useRef(false);
   // The cancel confirmation is open (docs/lev-005/screen-cancel.md); one request per confirmation.
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  // Reject asks first, as Cancel does (walk 6, W6-1): a final decision is never one tap.
+  const [confirmingReject, setConfirmingReject] = useState(false);
+  const rejectButton = useRef<HTMLButtonElement>(null);
+  const backToReject = useRef(false);
   // What the person has typed to settle an UNKNOWN: kept across a refusal or a lost answer.
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   // Keyboard focus (WCAG 2.4.3): a decision reloads the whole page, so the button that was pressed
@@ -104,6 +112,12 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       cancelButton.current?.focus();
     }
   }, [confirmingCancel]);
+  useLayoutEffect(() => {
+    if (!confirmingReject && backToReject.current) {
+      backToReject.current = false;
+      rejectButton.current?.focus();
+    }
+  }, [confirmingReject]);
 
   const load = useCallback(() => {
     const mine = ++latest.current;
@@ -253,6 +267,8 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   // The flag comes from the receipt of the same load (ADR-014 §2.6).
   const sandbox = isSandboxFlag(receipt.sandbox);
   // Only a delegated action can be left UNKNOWN for a person to settle here (ADR-007 §2.4).
+  // Read as unknown: an older answer may carry no mode at all (W6-6's hint then names no one).
+  const approveMode: unknown = more.execution_mode;
   const settleable =
     api.resolveAction !== undefined &&
     consistent &&
@@ -336,7 +352,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         {/* Only while the offer is open: once decided or lapsed, nothing is left to end (walk 4). */}
         {authorization.status === "PENDING" && (
           <>
-            <dt>Offer ends</dt>
+            <dt title="After this time the approval request expires and the action will not run.">
+              Offer ends
+            </dt>
             <dd>
               <Time at={authorization.expires_at} />
             </dd>
@@ -346,8 +364,8 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           <>
             <dt>Decision</dt>
             <dd>
-              {approval.decision} by {approverLabel(approval.approver.display_name)} at{" "}
-              <Time at={approval.decided_at} />
+              {approval.decision === "approve" ? "Approved" : "Rejected"} by{" "}
+              {approverLabel(approval.approver.display_name)}, <Time at={approval.decided_at} />
             </dd>
           </>
         )}
@@ -382,20 +400,74 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         </p>
       )}
       {reviewable && targetKnown(target) && (
+        // What the two buttons do, right above them (walk 6, W6-6; C12 8025648459). Who runs the
+        // action after Approve depends on its mode; an unknown mode names no one.
+        <p className="lr-stat-hint approve-what">
+          {approveMode === "managed"
+            ? "Approve lets Levyrail run this version."
+            : approveMode === "delegated"
+              ? "Approve lets your agent run this version."
+              : "Approve lets this version run."}{" "}
+          Reject stops it: it will not run.
+        </p>
+      )}
+      {reviewable && targetKnown(target) && (
         <p>
           <button
             type="button"
-            disabled={confirmingCancel}
+            disabled={confirmingCancel || confirmingReject}
             onClick={() => void decide("approve", snapshot.hash)}
           >
             Approve this version
           </button>
           <button
             type="button"
-            disabled={confirmingCancel}
-            onClick={() => void decide("reject", snapshot.hash)}
+            ref={rejectButton}
+            disabled={confirmingCancel || confirmingReject}
+            onClick={() => {
+              setConfirmingReject(true);
+            }}
           >
             Reject
+          </button>
+        </p>
+      )}
+      {reviewable && targetKnown(target) && confirmingReject && (
+        // Away from the first button, so the second click of a double click cannot confirm.
+        <p
+          role="alertdialog"
+          aria-label="Confirm reject"
+          aria-describedby="reject-question"
+          // Escape is "Keep reviewing", as in any alert dialog (C12 on #2132).
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            backToReject.current = true;
+            setConfirmingReject(false);
+          }}
+        >
+          <span id="reject-question">
+            Reject this version? The action will not run. This cannot be undone.
+          </span>{" "}
+          <button
+            type="button"
+            data-variant="danger"
+            onClick={() => {
+              setConfirmingReject(false);
+              void decide("reject", snapshot.hash);
+            }}
+          >
+            Confirm: reject
+          </button>{" "}
+          <button
+            type="button"
+            autoFocus // the safe default takes the focus the disabled button had
+            onClick={() => {
+              backToReject.current = true;
+              setConfirmingReject(false);
+            }}
+          >
+            Keep reviewing
           </button>
         </p>
       )}
@@ -406,7 +478,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           onConfirm={(resolution, note) => void resolve(resolution, note)}
         />
       )}
-      {cancellable && !confirmingCancel && (
+      {cancellable && !confirmingCancel && !confirmingReject && (
         <p>
           <button
             type="button"
@@ -421,7 +493,18 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       )}
       {cancellable && confirmingCancel && (
         // Away from the first button, so the second click of a double click cannot confirm.
-        <p role="alertdialog" aria-label="Confirm cancel" aria-describedby="cancel-question">
+        <p
+          role="alertdialog"
+          aria-label="Confirm cancel"
+          aria-describedby="cancel-question"
+          // Escape is "Keep the action", as in any alert dialog (C12 on #2132).
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            backToCancel.current = true;
+            setConfirmingCancel(false);
+          }}
+        >
           <span id="cancel-question">
             Cancel this action? It will not run. This cannot be undone.
           </span>{" "}

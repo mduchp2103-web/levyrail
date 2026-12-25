@@ -1333,6 +1333,16 @@
       }
     },
     {
+      "name": "typ levyrail-verification+jws (a verification receipt)",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXZlcmlmaWNhdGlvbitqd3MifQ.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.qBd7NMLSVaeB4abFTW3hhjNafWYlxAGjjePAiT6UaNK1K3a4edtLvaPV07XoyFTlkUYvhjiTbItZodGcEfT_Bw",
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "malformed",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
       "name": "alg none",
       "jws": "eyJhbGciOiJub25lIiwia2lkIjoibHItMjAyNjEyLTFhNjFlOGJjIiwidHlwIjoibGV2eXJhaWwtcmVjZWlwdCtqd3MifQ.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.",
       "jwks": "main",

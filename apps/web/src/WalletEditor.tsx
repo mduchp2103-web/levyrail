@@ -1,4 +1,5 @@
 import { type SyntheticEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { networkName } from "./network-name.js";
 import { isDefiniteRefusal } from "./api.js";
 import {
   ADDRESS,
@@ -308,7 +309,7 @@ export function WalletEditor({
               const a = findAsset(assets, w.network, w.asset);
               return (
                 <option key={keyOf(w)} value={keyOf(w)}>
-                  {`${w.wallet} (${a?.symbol ?? w.asset} on ${w.network})`}
+                  {`${w.wallet} (${a?.symbol ?? w.asset} on ${networkName(w.network)})`}
                 </option>
               );
             })}
@@ -327,7 +328,7 @@ export function WalletEditor({
           >
             {assets.map((a) => (
               <option key={tokenOf(a)} value={tokenOf(a)}>
-                {`${a.symbol} on ${a.network}${a.testnet ? " (test network: not real money)" : ""}`}
+                {`${a.symbol} on ${networkName(a.network)}${a.testnet ? " (test network: not real money)" : ""}`}
               </option>
             ))}
           </select>

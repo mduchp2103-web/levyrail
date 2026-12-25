@@ -352,7 +352,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/connectors/accounts`                     | session | –                                                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `POST /v1/connectors/accounts`                    | session | –                                                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `DELETE /v1/connectors/accounts/{id}`             | session | –                                                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
-| `GET /v1/connectors/accounts/{id}/public-links`   | session | –                                                   | `planned`     | C3 · ADR-037 §2 (§6.6a, dashboard)   |
+| `GET /v1/connectors/accounts/{id}/public-links`   | session | –                                                   | `implemented` | C3 · ADR-037 §2 (§6.6a, dashboard)   |
 | `POST /v1/connectors/oauth/{provider}/start`      | session | –                                                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `GET /v1/connectors/oauth/{provider}/callback`    | none    | –                                                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `POST /v1/connectors/woocommerce/start`           | session | –                                                   | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
@@ -2160,12 +2160,14 @@ The **body** is at most 4 KiB, with these fields and no others:
   second of two concurrent resends.
 - `409 endpoint_inactive`: a test of a switched-off endpoint.
 
-### 4.20 Verify only (ADR-032, `planned`)
+### 4.20 Verify only (ADR-032, `implemented`)
 
 The caller acted with its own tools; Levyrail reads the source with the org's read-only connector
 account and answers a **verdict**, signed within seconds. A verification is its own record, never
 an action: it has no policy, approval, execution or cost hold (ADR-032 §3.1). The tenant (org,
-client, agent) comes from the credential (hard rule 2).
+client, agent) comes from the credential (hard rule 2). Both routes are always registered; a
+deployment without `LEVYRAIL_VERIFY_HASH_KEY` (ADR-032 §3.5) answers `POST` with
+`503 service_unavailable` and stores nothing.
 
 **`POST /v1/verifications`.** An agent key with `actions:write`, a human key (`approvals:decide`) or
 a session, the person's role being `approver` or above, read at each call (§1.3, §6.3b; CSRF as
@@ -2517,16 +2519,15 @@ key. A human key with it, or any other value, is `400 validation_failed`.
 ### 6.5 Usage, daily quota and rate-limit headers
 
 `GET /v1/usage` — session or any key with `actions:read`:
-`{ "plan": "free", "day": "2026-12-10", "actions": { "limit", "used", "remaining", "resets_at" } }`;
+`{ "plan": "free", "day": "2026-12-10", "actions": { "limit", "used", "remaining", "resets_at" }, "verifications": { … } }`;
 `plan` is an open label (`^[a-z][a-z0-9_]{0,63}$`) whose only value today is `free`.
 These are counts, not money: plain non-negative integers, with `remaining` equal to what is left of
 `limit` (never below 0) and `resets_at` the next UTC midnight after `day`. An action is counted when it is **created**, a replay or a refused
 body costs nothing, and a `DENY` decision counts. Over the limit, propose answers
 `429 quota_exceeded` with `Retry-After` (seconds to UTC midnight); nothing is written.
 
-Once `POST /v1/verifications` (§4.20) ships, the answer also has `verifications` with the same
-four fields (`planned`; absent before). A verification counts when it is created (`201` or `202`),
-whatever its verdict; a replay or a re-check Levyrail made itself does not. The free plan's daily
+The answer also has `verifications` with the same four fields (§4.20). A verification counts when
+it is created (`201` or `202`), whatever its verdict; a replay or a re-check Levyrail made itself does not. The free plan's daily
 number is 20, a configuration value (`LEVYRAIL_FREE_VERIFICATIONS_PER_DAY`, ADR-032 §9). Over it,
 `POST /v1/verifications` answers `429 quota_exceeded`; actions and verifications are counted
 apart.
@@ -2643,14 +2644,14 @@ call needs a session of a person of the org and the CSRF header; an agent key is
 wrong_principal_kind` and a human key `403 session_required`. The org comes from the session, never
 from the body.
 
-| Route                                           | Answer                                                                                                                                                                                                                                 |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/connectors/accounts`                   | `{ "data": [ConnectorAccount], "more" }`: the org's accounts, live and revoked, newest first, at most 100 (`more` says rows exist beyond them).                                                                                        |
-| `POST /v1/connectors/accounts`                  | Body below. `201` the `ConnectorAccount`. No `Idempotency-Key`: a second `POST` of a live provider is `409 connector_exists`.                                                                                                          |
-| `DELETE /v1/connectors/accounts/{id}`           | `200` the `ConnectorAccount` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. The ciphertext is deleted. With `?withdraw_public_links=true`, see below.                                    |
-| `GET /v1/connectors/accounts/{id}/public-links` | `planned` (ADR-037 §2). `200 { "account_id", "count" }`: the number of the org's public links that rest on the account now, live or revoked account; another org's id → the generic `404`. Role: see below. `Cache-Control: no-store`. |
+| Route                                           | Answer                                                                                                                                                                                                                                                           |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/connectors/accounts`                   | `{ "data": [ConnectorAccount], "more" }`: the org's accounts, live and revoked, newest first, at most 100 (`more` says rows exist beyond them).                                                                                                                  |
+| `POST /v1/connectors/accounts`                  | Body below. `201` the `ConnectorAccount`. No `Idempotency-Key`: a second `POST` of a live provider is `409 connector_exists`.                                                                                                                                    |
+| `DELETE /v1/connectors/accounts/{id}`           | `200` the `ConnectorAccount` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. The ciphertext is deleted. With `?withdraw_public_links=true`, see below.                                                              |
+| `GET /v1/connectors/accounts/{id}/public-links` | ADR-037 §2. `200 { "account_id", "count" }`: the number of the org's public links that rest on the account now, live or revoked account; another org's id → the generic `404`. Any query is `400 validation_failed`. Role: see below. `Cache-Control: no-store`. |
 
-**Public links that rest on an account (ADR-037 §2, `planned`).** A link **rests on** an account
+**Public links that rest on an account (ADR-037 §2).** A link **rests on** an account
 when the action is public now (§6.6) and its latest verification cites a passing `connector_read`
 whose reading account is that account: the row's `verification_results.connector_account_id`, or,
 for a row written before that column, the account ADR-037 §2 derives (the one account of the org
@@ -2672,10 +2673,8 @@ end such a page. Revoking can end them too, if the person asks:
   account (another org's id is the generic `404`). Any refusal writes nothing, the revoke included.
 - **The answer** is the `ConnectorAccount` plus `withdrawn_public_links`, the number withdrawn
   (`0` without the query). Absent or `false`, nothing is withdrawn and the revoke is as today.
-- **Until the withdrawal ships,** the query is `planned`: today's route reads no query, so it would
-  revoke without withdrawing. No client sends it before then, and the route that ships it answers
-  `400` to an unknown query. The dashboard's reader of this answer accepts `withdrawn_public_links`
-  before the route sends it.
+- **Every revoke answer carries `withdrawn_public_links`,** with or without the query. The contract
+  keeps the field optional so that an answer of an API older than ADR-037 still parses.
 - **`GET …/public-links`** needs `admin` (ADR-017 §2.2), the role of the revoke it comes before: an
   admin sees the count, and may then be offered the withdrawal. Below `admin` is
   `403 insufficient_role`.

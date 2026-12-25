@@ -14,6 +14,7 @@ import {
 } from "../schema.js";
 import { withOrg } from "../tenancy.js";
 import { ActionError } from "./errors.js";
+import { RECEIPT_PUBLICATION_ERROR_CODES, ReceiptPublicationError } from "./receipt-publication.js";
 
 const rowsOf = async <T>(db: Db, query: ReturnType<typeof sql>): Promise<T[]> => {
   const result: unknown = await db.execute(query);
@@ -215,24 +216,74 @@ export async function connectConnectorBinding(
 /**
  * Revokes an account of `orgId` as `userId` and deletes its secret (own transaction). Revoking
  * a revoked account changes nothing; an account of another org is `not_found`.
+ *
+ * ADR-037 §2: the public links resting on the account stay public unless `withdrawLinks` is true;
+ * then they are withdrawn in the same transaction as the revoke (migration 0159), by an owner or
+ * admin only (anyone else is `forbidden` and nothing is revoked). `withdrawn` is how many were
+ * withdrawn: 0 when not asked.
  */
 export async function revokeConnectorAccount(
   db: Db,
   orgId: string,
-  input: { readonly userId: string; readonly accountId: string },
-): Promise<ConnectorAccount> {
+  input: { readonly userId: string; readonly accountId: string; readonly withdrawLinks?: boolean },
+): Promise<ConnectorAccount & { readonly withdrawn: number }> {
   try {
     return await withOrg(db, orgId, async (tx) => {
+      // The withdrawal first: it locks action rows and then the revoke locks the account, the
+      // order a verifier's insert takes them in (action, then account), so the two cannot
+      // deadlock. The result is the same, since a page rests on an account live at its read.
+      let withdrawn = 0;
+      if (input.withdrawLinks === true) {
+        const [w] = await rowsOf<{ n: number }>(
+          tx,
+          sql`select withdraw_connector_account_links(${input.userId}::uuid, ${input.accountId}::uuid) as n`,
+        );
+        withdrawn = w?.n ?? 0;
+      }
       const [r] = await rowsOf<AccountRow>(
         tx,
         sql`select * from revoke_connector_account(${input.userId}::uuid, ${input.accountId}::uuid)`,
       );
       if (r === undefined) throw new Error("revoke_connector_account returned no row");
-      return accountOf(r);
+      return { ...accountOf(r), withdrawn };
     });
   } catch (e) {
-    throw mapped(e);
+    throw withdrawalMapped(e) ?? mapped(e);
   }
+}
+
+/**
+ * A refusal of withdraw_connector_account_links, by its message: the role refusal is `forbidden`
+ * with its own reason; a refusal of set_receipt_publication under it (`<code>: …`, none expected
+ * for a withdrawal) is that module's `ReceiptPublicationError`, never `ConnectorAccountInvalid`.
+ */
+const withdrawalMapped = (e: unknown): Error | undefined => {
+  for (let x: unknown = e, depth = 0; x instanceof Error && depth < 8; x = x.cause, depth++) {
+    if (x.message.startsWith("receipt publication: only an owner or admin"))
+      return new ActionError(
+        "forbidden",
+        "connector account: only an owner or admin may withdraw public receipts",
+      );
+    const code = RECEIPT_PUBLICATION_ERROR_CODES.find((c) => x.message.startsWith(`${c}:`));
+    if (code !== undefined)
+      return new ReceiptPublicationError(code, x.message.slice(code.length + 1).trim(), {
+        cause: e,
+      });
+  }
+  return undefined;
+};
+
+/**
+ * ADR-037 §2: how many public links of the session's org rest on `accountId` (the number the
+ * dashboard shows before a revoke). Call it inside `withOrg`; another org's account and an unknown
+ * id are 0.
+ */
+export async function connectorAccountPublicLinks(tx: Db, accountId: string): Promise<number> {
+  const [r] = await rowsOf<{ n: number }>(
+    tx,
+    sql`select connector_account_public_links(${accountId}::uuid) as n`,
+  );
+  return r?.n ?? 0;
 }
 
 const accountColumns = {

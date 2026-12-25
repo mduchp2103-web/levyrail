@@ -73,6 +73,9 @@ interface View {
   readonly confirming: string | null; // the account whose revoke is asked first
   readonly message: string; // the answer to the last start or revoke
   readonly result: ConnectResult | null; // what the address said after a connect
+  /** The public links resting on the account being confirmed (ADR-037 §2), once asked. */
+  readonly links: { readonly id: string; readonly count: number | "loading" | "failed" } | null;
+  readonly withdraw: boolean; // "Also withdraw these links", off by default
 }
 const fresh = (api: ConnectorsApi, result: ConnectResult | null): View => ({
   api,
@@ -83,7 +86,23 @@ const fresh = (api: ConnectorsApi, result: ConnectResult | null): View => ({
   confirming: null,
   message: "",
   result,
+  links: null,
+  withdraw: false,
 });
+
+/** The public links resting on an account, before a revoke (ADR-037 §2; C9 8042939517). */
+const linksRest = (n: number): string =>
+  n === 1
+    ? "1 public receipt link rests on this account. Revoking it leaves it up unless you withdraw it too."
+    : `${n} public receipt links rest on this account. Revoking it leaves them up unless you withdraw them too.`;
+const alsoWithdraw = (n: number): string =>
+  n === 1 ? "Also withdraw this public link" : `Also withdraw these ${n} public links`;
+const linksWithdrawn = (n: number): string =>
+  n === 0
+    ? "No public links were left to withdraw." // they went between the question and the revoke
+    : n === 1
+      ? "1 public link withdrawn."
+      : `${n} public links withdrawn.`;
 
 /** Opens a provider's page: a real navigation, away from the dashboard. */
 const openPage = (url: string) => {
@@ -148,6 +167,23 @@ export function Connectors({
   useEffect(() => {
     if (asking !== null) dialog.current?.focus();
   }, [asking]);
+  // Before a revoke, the number of public links resting on the account (ADR-037 §2): read from the
+  // server each time the question opens; a failed read guesses nothing.
+  useEffect(() => {
+    const ask = api.countPublicLinks;
+    if (asking === null || ask === undefined) return;
+    update((s) => ({ ...s, links: { id: asking, count: "loading" }, withdraw: false }));
+    ask(asking).then(
+      (n) => {
+        update((s) => (s.links?.id === asking ? { ...s, links: { id: asking, count: n } } : s));
+      },
+      () => {
+        update((s) =>
+          s.links?.id === asking ? { ...s, links: { id: asking, count: "failed" } } : s,
+        );
+      },
+    );
+  }, [asking, api]);
 
   async function start(begin: () => Promise<string>, sentence: (err: unknown) => string) {
     update((s) => ({ ...s, busy: true, message: "", result: null }));
@@ -181,11 +217,26 @@ export function Connectors({
   }
 
   async function revoke(account: ConnectorAccount) {
-    update((s) => ({ ...s, busy: true, confirming: null, message: "", result: null }));
+    // What the question showed: a number of links, and whether the person asked to withdraw them.
+    const shown = v.links?.id === account.id ? v.links.count : null;
+    const withdrawAsked =
+      v.withdraw &&
+      typeof shown === "number" &&
+      shown > 0 &&
+      api.revokeAndWithdrawLinks !== undefined;
+    update((s) => ({ ...s, busy: true, confirming: null, message: "", result: null, links: null }));
     let message = "";
     let saved: ConnectorAccount | null = null;
     try {
-      saved = await api.revokeConnectorAccount(account.id);
+      if (withdrawAsked && api.revokeAndWithdrawLinks !== undefined) {
+        const done = await api.revokeAndWithdrawLinks(account.id);
+        saved = done.account;
+        message = `Account revoked. ${linksWithdrawn(done.withdrawn)}`;
+      } else {
+        saved = await api.revokeConnectorAccount(account.id);
+        if (typeof shown === "number" && shown > 0)
+          message = "Account revoked. Its public links stay up.";
+      }
     } catch (err) {
       message = !isDefiniteRefusal(err)
         ? UNCLEAR_REVOKE
@@ -261,7 +312,7 @@ export function Connectors({
   return (
     <section className="connectors-page">
       <h1 ref={title} tabIndex={-1} id="connectors-title">
-        Connectors
+        Connections
       </h1>
       <p className="connectors-lede">
         A connector lets Levyrail read what an agent did in another service, so it can check the
@@ -330,6 +381,10 @@ export function Connectors({
           />
         )}
       </div>
+      <p className="connectors-note">
+        WordPress needs no connection here: Levyrail checks the public page your agent names, such
+        as the published post.
+      </p>
       <h2>Connected accounts</h2>
       {toConfirm !== undefined && (
         // Away from the Revoke button, so the second click of a double click cannot confirm.
@@ -344,11 +399,40 @@ export function Connectors({
             Revoke {toConfirm.label}? Levyrail stops reading from it at once, and its key is
             deleted.
           </p>
+          {/* ADR-037 §2; words: C9 8042939517. No line and no box for 0 links. */}
+          {v.links?.id === toConfirm.id &&
+            typeof v.links.count === "number" &&
+            v.links.count > 0 && (
+              <>
+                <p>{linksRest(v.links.count)}</p>
+                <label className="connectors-withdraw">
+                  <input
+                    type="checkbox"
+                    checked={v.withdraw}
+                    disabled={v.busy}
+                    onChange={(e) => {
+                      const on = e.currentTarget.checked;
+                      update((s) => ({ ...s, withdraw: on }));
+                    }}
+                  />{" "}
+                  {alsoWithdraw(v.links.count)}
+                </label>
+              </>
+            )}
+          {v.links?.id === toConfirm.id && v.links.count === "loading" && (
+            <p className="connectors-counting" role="status">
+              Counting public links…
+            </p>
+          )}
+          {v.links?.id === toConfirm.id && v.links.count === "failed" && (
+            <p>The number of public links could not be read. Revoking leaves any links up.</p>
+          )}
           <div className="connectors-confirm-actions">
             <button
               type="button"
               className={buttonClass("danger")}
-              disabled={v.busy}
+              // Not before the count is in: the question exists to warn before links are left up.
+              disabled={v.busy || v.links?.count === "loading"}
               onClick={() => void revoke(toConfirm)}
             >
               Confirm: revoke {toConfirm.label}
@@ -357,7 +441,7 @@ export function Connectors({
               type="button"
               className={buttonClass("secondary")}
               onClick={() => {
-                update((s) => ({ ...s, confirming: null }));
+                update((s) => ({ ...s, confirming: null, links: null, withdraw: false }));
                 title.current?.focus(); // this button goes away
               }}
             >

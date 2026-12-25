@@ -78,8 +78,8 @@ describe("home page: verify only (#connect)", () => {
     const page = text(
       readFileSync(resolve(import.meta.dirname, "../landing/public/integrations.html"), "utf8"),
     );
-    const row = /n8n Verify step[^.]*\.[^.]*\./.exec(page)?.[0] ?? "";
+    const row = /n8n At launch A Levyrail Verify step[^.]*\.[^.]*\./.exec(page)?.[0] ?? "";
     expect(row).toMatch(/Planned for launch and not released yet/);
-    expect(page).toMatch(/planned for launch and says so in its row/);
+    expect(page).toMatch(/only Live has run in production with a real account/);
   });
 });

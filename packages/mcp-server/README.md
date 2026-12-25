@@ -1,8 +1,9 @@
 # Levyrail MCP server (`@levyrail/mcp-server`)
 
-A Model Context Protocol server over stdio that gives an MCP client seven tools of the public v1
-API, through [`@levyrail/sdk`](../sdk-ts/README.md): `propose_action`, `check_budget`,
-`get_receipt`, `get_action`, `list_actions`, `report_result` and `undo_action`. The contract is [`docs/integrations/mcp-server.md`](../../docs/integrations/mcp-server.md);
+A Model Context Protocol server, over stdio or HTTP, that gives an MCP client seven tools of the
+public v1 API, through [`@levyrail/sdk`](../sdk-ts/README.md): `propose_action`, `check_budget`,
+`get_receipt`, `get_action`, `list_actions`, `report_result` and `undo_action`, plus `verify` and
+`get_verification` where the API serves verifications (`LEVYRAIL_MCP_VERIFY` below). The contract is [`docs/integrations/mcp-server.md`](../../docs/integrations/mcp-server.md);
 the API's is [`docs/api-spec-v1.md`](../../docs/api-spec-v1.md). Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to npm as
 `@levyrail/mcp-server` (command `levyrail-mcp`) once the founder approves the first release; until
 then use it from this repository. Tested with the MCP TypeScript SDK's own client over stdio; other MCP clients are
@@ -10,7 +11,8 @@ expected to work through the same protocol, but have not been tested here.
 
 ## Configuration
 
-Environment variables only. Two are required:
+For the stdio entry, environment variables only. Two are required (the HTTP entry reads no key:
+it takes the caller's `Authorization: Bearer` key; see docs/integrations/mcp-server.md):
 
 - `LEVYRAIL_API_URL`: an https address (or http to `localhost` / `127.0.0.1` / `[::1]`), with no
   user name, query or fragment.
@@ -57,9 +59,10 @@ units). When the outcome of a proposal is unknown, repeat the same call with the
 
 ## What it does not do
 
-No approving or denying (a person does that), no execution token, no result report, no kill switch,
-no policy and no usage: they are in the SDK and the API. No HTTP transport, resources or prompts.
-It executes nothing.
+No approving or denying (a person does that), no kill switch, no policy and no usage: they are in
+the SDK and the API. No resources or prompts. It executes nothing: `report_result` asks the API for the execution token and uses it inside the same call, so the agent never holds one, and only reports
+what the agent did with its own tools. The HTTP entry (`src/http-main.ts`) is described in
+[`docs/integrations/mcp-server.md`](../../docs/integrations/mcp-server.md).
 
 ## Try it against the mock
 

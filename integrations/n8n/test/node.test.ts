@@ -149,16 +149,18 @@ describe("(e) the description", () => {
     ]);
   const names = (props: readonly INodeProperties[]) => fields(props).map((f) => f.name);
 
-  it("has exactly the seven operations, none of them a decision or the kill switch", () => {
+  it("has exactly the nine operations, none of them a decision or the kill switch", () => {
     const values = (operation?.options ?? []).map((o) => (o as { value: string }).value);
     expect(values.sort()).toEqual([
       "get",
       "getBudget",
       "getReceipt",
+      "getVerification",
       "issueExecutionToken",
       "list",
       "propose",
       "reportResult",
+      "verify",
     ]);
     expect(JSON.stringify(operation)).not.toMatch(/approv|deny|decide|kill/i);
   });
@@ -166,7 +168,9 @@ describe("(e) the description", () => {
   it("has no field named like a tenant, and the credential holds the key as a password", () => {
     const all = [...names(node.description.properties), ...names(new LevyrailApi().properties)];
     expect(all.filter((n) => /org|client|agent|tenant/i.test(n))).toEqual([]);
-    expect(node.description.credentials).toEqual([{ name: "levyrailApi", required: true }]);
+    expect(node.description.credentials).toEqual([
+      { name: "levyrailApi", required: true, testedBy: "levyrailApiTest" },
+    ]);
     const key = new LevyrailApi().properties.find((p) => p.name === "apiKey");
     expect(key?.typeOptions?.password).toBe(true);
   });
@@ -417,6 +421,8 @@ describe("(c) what is resent and what is not", () => {
         outcome_unknown: false,
         attempts: 1,
         idempotency_key: null,
+        title: "Not found",
+        detail: "The resource does not exist or is not visible to this key.",
       },
     });
     const err = await fails([{ operation: "getReceipt", actionId: MISSING }]);

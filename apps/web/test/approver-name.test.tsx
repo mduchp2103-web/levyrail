@@ -34,13 +34,13 @@ describe("an approver without a display name (api-spec §4.9)", () => {
   it("the receipt says the name is not on record, not 'by null' or 'by  at'", async () => {
     render(<ReceiptPage api={await approvedWithoutName()} id={ACTION_A1} />);
     await screen.findByRole("region", { name: "Execution" });
-    expect(document.body.textContent).toContain(`approve by ${NO_NAME} at `);
+    expect(document.body.textContent).toContain(`Approved by ${NO_NAME} at `);
     expect(document.body.textContent).not.toMatch(/by null|by {2}at/);
   });
 
   it("the action page says so too", async () => {
     render(<ActionDetail api={await approvedWithoutName()} id={ACTION_A1} />);
     const decision = (await screen.findByText("Decision", { selector: "dt" })).nextElementSibling;
-    expect(decision?.textContent).toMatch(new RegExp(`^approve by ${NO_NAME} at `));
+    expect(decision?.textContent).toMatch(new RegExp(`^Approved by ${NO_NAME}, `));
   });
 });

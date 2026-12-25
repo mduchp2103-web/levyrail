@@ -40,6 +40,11 @@ The key decides whose actions these are. The node has no field for an org, a cli
 A wrong key shape or an address that is not https (or that holds a user name) stops the node with a
 message that does not repeat the value.
 
+"Test" on the credential runs one `GET /v1/usage` with the key (no body, one attempt, 10 seconds). It
+checks the key's shape and the base URL (https, or http to `localhost`) first and sends nothing when
+either is wrong. A refused key reads "The API refused the key (401)". No message repeats the key or the
+address.
+
 ## Operations
 
 | Operation             | Call                                                              |
@@ -51,6 +56,16 @@ message that does not repeat the value.
 | Get Receipt           | `GET /v1/actions/{id}/receipt`                                    |
 | Issue Execution Token | `POST /v1/actions/{id}/execution-token` with an `Idempotency-Key` |
 | Report Result         | `POST /v1/actions/{id}/result` with an `Idempotency-Key`          |
+| Verify                | `POST /v1/verifications` with an `Idempotency-Key`                |
+| Get Verification      | `GET /v1/verifications/{id}`                                      |
+
+**Verify** goes after the node that did the work: Levyrail reads the source with your org's
+connected read-only account and answers a verdict. A verdict other than `VERIFIED` is an output
+item, never an error, so the workflow decides (an IF node on `verdict`). With no connected account
+for that source the verdict is `UNVERIFIABLE` with `code: no_credential`. **Async** answers at once
+with `state: reading` (Sync does too when the source takes longer than its wait); read it again
+with **Get Verification**. A sandbox key cannot verify: the API answers `422 sandbox_not_verifiable`. See
+[docs/integrations/templates.md](../../docs/integrations/templates.md).
 
 It does not approve, deny or touch the kill switch. **The approval step is a person's**: they
 decide in the dashboard with their own key, never with the agent's key, and never from a workflow.

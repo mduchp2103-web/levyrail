@@ -210,7 +210,7 @@ export const UsageResponse = z
     actions: z
       .object({ limit: Count, used: Count, remaining: Count, resets_at: OutRfc3339 })
       .strict(),
-    /** Verifications created today (ADR-032 §3.8). Absent until `POST /v1/verifications` ships. */
+    /** Verifications created today (ADR-032 §3.8). Absent only from an API older than ADR-032. */
     verifications: z
       .object({ limit: Count, used: Count, remaining: Count, resets_at: OutRfc3339 })
       .strict()

@@ -81,8 +81,8 @@ describePg("monthly report route (F3 §4, real Postgres)", () => {
   };
   const pair = async () => {
     const k = String(++n);
-    const a = await delegatedTenant(pgx, `MrA${k}`, 100_000_000n);
-    const b = await delegatedTenant(pgx, `MrB${k}`, 100_000_000n);
+    const a = await delegatedTenant(pgx, `MrA${k}`, 100_000_000n, { personOwner: true });
+    const b = await delegatedTenant(pgx, `MrB${k}`, 100_000_000n, { personOwner: true });
     return { a, b, pa: await signIn(a), pb: await signIn(b) };
   };
   const key = async (t: DelegatedTenant, scopes: ApiKeyScope[], agent: boolean) =>

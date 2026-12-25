@@ -193,6 +193,12 @@ function Confirm({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // The reason is the one thing to fill, so it takes the focus once the Sheet has opened (its
+  // showModal runs in the child's effect, before this one), not the Close button (walk 11, 7).
+  const reasonField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    reasonField.current?.focus();
+  }, []);
   // null while counting; "failed" when the keys could not be listed (pausing still works).
   const [keys, setKeys] = useState<readonly ApiKey[] | "failed" | null>(null);
   useEffect(() => {
@@ -274,6 +280,7 @@ function Confirm({
         <label>
           Reason (required)
           <input
+            ref={reasonField}
             value={reason}
             required
             maxLength={500}
