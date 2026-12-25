@@ -390,21 +390,21 @@ No name, address, user id or org id is in it (ADR-018 §2).
 
 ### 4.2 Contents, and the signed manifest
 
-| File                                        | What                                                                                                              | Private | Public    |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------- | --------- |
-| `manifest.json`, `manifest.jws`             | The manifest (below) and its signature                                                                            | yes     | yes       |
-| `README.txt`                                | How to check each file: the open verifiers' commands and the DSS steps (§4.4)                                     | yes     | yes       |
-| `receipt.json`                              | The receipt as the API returns it: private, or as `GET /public/receipts/{id}`                                     | yes     | yes       |
-| `receipt.jws`                               | Each signature of the receipt, one per line                                                                       | yes     | yes       |
-| `jwks.json`                                 | Every public key that a JWS in the pack names, retired ones included, with its status as served (ADR-018 §5)      | yes     | yes       |
-| `anchors/<period>.json`                     | The `anchors[]` entries of every JWS in the pack whose leaf is in that period (ADR-023 §4.1)                      | yes     | yes       |
-| `anchors/<period>.root`                     | The period's Merkle root as 32 raw bytes, one root per period (ADR-023 §6)                                        | yes     | yes       |
-| `anchors/<period>.tst`                      | The RFC 3161 `TimeStampToken` (not the whole `TimeStampResp`) over that root, from must-have 4; absent until then | yes     | yes       |
-| `evidence/<check>.json`                     | Each check's stored evidence (the judge's fields, hashes only)                                                    | yes     | no        |
-| `snapshot/<check>.json`                     | The object as read, only where the org opted in (ADR-032 §3.7 part 3), and only for a session                     | yes     | no        |
-| `rechecks/<id>/receipt.json`, `receipt.jws` | Each re-check's receipt and signatures; their anchors are in `anchors/`                                           | yes     | no (§2.6) |
-| `confirmations/<id>.jws`                    | Each confirmation and withdrawal (§3.3); their anchors are in `anchors/`                                          | yes     | yes       |
-| `summary.pdf`                               | A readable copy (§4.3)                                                                                            | yes     | yes       |
+| File                                        | What                                                                                                                                              | Private | Public    |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------- |
+| `manifest.json`, `manifest.jws`             | The manifest (below) and its signature                                                                                                            | yes     | yes       |
+| `README.txt`                                | How to check each file: the open verifiers' commands and the DSS steps (§4.4)                                                                     | yes     | yes       |
+| `receipt.json`                              | The receipt as the API returns it: private, or as `GET /public/receipts/{id}`                                                                     | yes     | yes       |
+| `receipt.jws`                               | Each signature of the receipt, one per line                                                                                                       | yes     | yes       |
+| `jwks.json`                                 | Every public key that a JWS in the pack names, retired ones included, with its status as served (ADR-018 §5)                                      | yes     | yes       |
+| `anchors/<period>.json`                     | The `anchors[]` entries of every JWS in the pack whose leaf is in that period (ADR-023 §4.1)                                                      | yes     | yes       |
+| `anchors/<period>.root`                     | The period's Merkle root as 32 raw bytes, one root per period (ADR-023 §6)                                                                        | yes     | yes       |
+| `anchors/<period>.tst`                      | The RFC 3161 `TimeStampToken` (not the whole `TimeStampResp`) over that root, from must-have 4; absent until then                                 | yes     | yes       |
+| `evidence/<check>.json`                     | Each check's stored evidence (the judge's fields, hashes only)                                                                                    | yes     | no        |
+| `snapshot/<check>.json`                     | The object as read, only where the org opted in (ADR-032 §3.7 part 3), and only for a session                                                     | yes     | no        |
+| `rechecks/<id>/receipt.json`, `receipt.jws` | Each re-check's receipt and signatures; their anchors are in `anchors/`                                                                           | yes     | no (§2.6) |
+| `confirmations/<id>.jws`                    | Each confirmation and withdrawal (§3.3), its signatures one per line as in `receipt.jws` (a re-signing adds one); their anchors are in `anchors/` | yes     | yes       |
+| `summary.pdf`                               | A readable copy (§4.3)                                                                                                                            | yes     | yes       |
 
 **Two files: the list, and a signed statement over it.** ADR-018 §2 caps a signed payload at
 16 KiB, which holds only about 85 file entries. So the list is not signed itself:
