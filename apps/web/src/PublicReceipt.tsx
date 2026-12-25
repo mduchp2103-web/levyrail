@@ -265,7 +265,20 @@ export function PublicReceiptPage({
   const limit = connectorLimit(receipt, signatureCheck !== undefined && passedFor === receipt);
   return (
     <main>
-      <h1>Levyrail receipt</h1>
+      {/* The pack button beside the title, as on /v and the owner's receipt (C12 8050227041);
+          with the pack off, the title stands alone. */}
+      {pack === undefined ? (
+        <h1>Levyrail receipt</h1>
+      ) : (
+        <div className="lr-page-header-row">
+          <div className="lr-page-header-text">
+            <h1>Levyrail receipt</h1>
+          </div>
+          <div className="lr-page-header-actions">
+            <EvidencePackButton pack={pack} target={{ kind: "public", publicId }} />
+          </div>
+        </div>
+      )}
       {/* C5 walk 15, W15-5 and W15-6; words: C9 8037728945. */}
       <p className="public-receipt-lead">
         A record of one action an AI agent took: who allowed it, what happened, and how it was
@@ -277,10 +290,6 @@ export function PublicReceiptPage({
           Anyone can check this receipt&apos;s signature with Levyrail&apos;s{" "}
           <a href={PUBLIC_KEYS_URL}>public keys</a>. <a href={STANDARD_URL}>How to check it</a>
         </p>
-      )}
-      {/* Under the lines that say what this is (the lead stays right after the title). */}
-      {pack !== undefined && (
-        <EvidencePackButton pack={pack} target={{ kind: "public", publicId }} />
       )}
       <VerifiedBadge publicId={publicId} checks={passed} copy={copy} />
 

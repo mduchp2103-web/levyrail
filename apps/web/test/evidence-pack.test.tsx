@@ -332,7 +332,11 @@ describe("where the button is", () => {
         calls,
       );
       render(<PublicReceiptPage client={c} publicId={publicId} />);
-      fireEvent.click(await screen.findByRole("button", { name: /Download evidence pack/ }));
+      const button = await screen.findByRole("button", { name: /Download evidence pack/ });
+      // Beside the title, as on /v (C12 8050227041): one header row holds both.
+      const row = button.closest(".lr-page-header-row");
+      expect(row?.querySelector("h1")?.textContent).toBe("Levyrail receipt");
+      fireEvent.click(button);
       await waitFor(() => {
         expect(calls).toContain(`/public/receipts/${publicId}/evidence-pack`);
       });
@@ -355,8 +359,11 @@ describe("where the button is", () => {
       calls,
     );
     render(<PublicReceiptPage client={c} publicId={publicId} />);
-    await screen.findByRole("heading", { level: 1, name: "Levyrail receipt" });
+    const h1 = await screen.findByRole("heading", { level: 1, name: "Levyrail receipt" });
     expect(screen.queryByRole("button", { name: /Download evidence pack/ })).toBeNull();
+    // With the pack off the title stands alone, and the lead follows it as before.
+    expect(h1.parentElement?.tagName).toBe("MAIN");
+    expect(h1.nextElementSibling?.className).toBe("public-receipt-lead");
     expect(createPackApi).toBeTypeOf("function");
     expect(calls.filter((u) => u.endsWith("/evidence-pack"))).toEqual([]);
   });
