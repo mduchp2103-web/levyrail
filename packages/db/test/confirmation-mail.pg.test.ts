@@ -188,8 +188,10 @@ describePg("the e-mail of a client's link (real Postgres)", () => {
     let late: ReturnType<typeof claim> = Promise.resolve(null);
     await pgx.admin.transaction(async (tx) => {
       await tx.execute(sql`select erasure_lock(${org ?? ""}::uuid)`);
-      late = claim();
+      let settled = false;
+      late = claim().finally(() => (settled = true));
       await new Promise((r) => setTimeout(r, 300));
+      expect(settled).toBe(false); // no address leaves while the account is being erased
       await tx.execute(sql`set local lock_timeout = '500ms'`);
       await tx.execute(
         sql`select 1 from confirmation_requests where id = ${c.id}::uuid for update`,
