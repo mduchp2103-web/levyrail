@@ -6,8 +6,8 @@ Each image is 2540×1520 on the page background, with the card captured at 3× a
 wide, centred, with one 2px accent outline and no device frame. The dev notice, the account line
 and ids are hidden; no text is changed. Thumbnail: 480×480.
 
-Visual OK for the set (images 0, 1, 3–7). Image 2 is posted only once the approvals row baseline
-fix (#2261) is on main, or after a recapture from the release build. Recapture image 3 when the
+Visual OK for the whole set. Image 2's condition is met: the approvals row baseline fix (#2261)
+is on main (ba105820), so the captured row matches the release build. Recapture image 3 when the
 action page's own cards and plain words are on main.
 
 | Order     | File            | Outline           | Caption                                                                                                                |
