@@ -31,12 +31,12 @@ describe("the docs menu on a phone", () => {
       const details = /<details class="docs-menu">([\s\S]*?)<\/details>/.exec(nav)?.[1] ?? "";
       expect(details, "a <details> that is closed (no open attribute)").not.toBe("");
       expect(nav).not.toMatch(/<details[^>]*\bopen\b/);
-      // the row names the current page, and both lists hold the same seven links
+      // the row names the current page, and both lists hold the same nine links
       const current = /aria-current="page">([^<]+)</.exec(nav)?.[1] ?? "";
       expect(current).not.toBe("");
       expect(details).toMatch(new RegExp(`<summary>Docs: ${current}</summary>`));
       const listLinks = links(/<ul class="docs-nav-list">([\s\S]*?)<\/ul>/.exec(nav)?.[1] ?? "");
-      expect(listLinks).toHaveLength(7);
+      expect(listLinks).toHaveLength(9);
       expect(links(details)).toEqual(listLinks);
       expect(details.match(/aria-current="page"/g)).toHaveLength(1);
       expect(html).not.toMatch(/<script/); // no script: the CSP and the page stay as they are
