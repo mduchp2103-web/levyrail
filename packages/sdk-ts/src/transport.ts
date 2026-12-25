@@ -158,6 +158,17 @@ export function checkBaseUrl(value: string): string {
   return value.replace(/\/+$/, "");
 }
 
+/**
+ * The codings every `fetch` decodes on its own. At any other one in the list, `identity` included, it
+ * leaves the bytes encoded, with no error, and those are not the file.
+ */
+const DECODED = new Set(["gzip", "x-gzip", "deflate", "br"]);
+const isDecoded = (res: Response): boolean => {
+  const codings = (res.headers.get("Content-Encoding") ?? "").trim().toLowerCase();
+  if (codings === "" || codings === "identity") return true;
+  return codings.split(",").every((coding) => DECODED.has(coding.trim()));
+};
+
 /** The bytes of an answer, or `undefined` once it is over the limit (the rest is never read). */
 async function readLimited(res: Response, limit: number): Promise<Uint8Array | undefined> {
   if (res.body === null) return new Uint8Array(0);
@@ -330,9 +341,10 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
       );
     if (bytes === undefined) return invalid(); // over the limit
     if (req.file !== undefined && res.ok) {
-      // a whole file of the type asked for, or an error: never a page of a proxy, never a part
+      // a whole file of the type asked for, or an error: never a page of a proxy, never a part, never
+      // bytes that are still encoded
       const type = (res.headers.get("Content-Type") ?? "").split(";")[0]?.trim().toLowerCase();
-      return res.status === 200 && type === req.file && bytes.byteLength > 0
+      return res.status === 200 && type === req.file && isDecoded(res) && bytes.byteLength > 0
         ? { ok: true, value: bytes as T }
         : invalid();
     }
