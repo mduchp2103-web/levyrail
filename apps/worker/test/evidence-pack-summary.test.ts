@@ -292,7 +292,7 @@ it("a fingerprint on Base is named only when the version shown is in one that is
   // the authority is named as the entry names it; whether the stamp is qualified is not ours to say
   const timestamp = { status: "stamped", tsa: "CN=An Authority" };
   const stamped = anchored([entry(BASE, "anchored", { timestamp })], new Uint8Array(1));
-  expect(stamped).toContain("a daily fingerprint on Base and a time stamp on that fingerprint from CN=An Authority."); // prettier-ignore
+  expect(stamped).toContain("a daily fingerprint on Base and a time stamp on that fingerprint from An Authority."); // prettier-ignore
   expect(stamped).not.toMatch(/\bEU\b|qualified/i);
   expect(anchored([entry(BASE, "anchored", { timestamp: { status: "pending", tsa: null } })])).not.toContain("time stamp"); // prettier-ignore
 });
@@ -304,4 +304,27 @@ it("a verification's one version is in a day's tree by its own entry", () => {
   const c: PackContent = { issuer: "https://x.example", receipt: v, signatures: [JWS], keys: { keys: [] }, anchors: [{ period: "2026-12-24", entries: [entry], root: new Uint8Array(32), token: null }], evidence: [], snapshots: [], confirmations: [], signaturesWithheld: false, stateAsOf: AT }; // prettier-ignore
   const s = verificationSummary(of, { ...c, facts: { publicUrl: null, confirmations: [] } }, packList(of, packFiles(of, c, true))); // prettier-ignore
   expect(s.proof).toContain("the receipt's place in a daily fingerprint on Base.");
+});
+
+it("the stamp's authority reads as its common name, else its organisation, else the whole name (C9)", () => {
+  const from = (tsa: string) => {
+    const entry = { schema: "levyrail.receipt_anchor.v1", receipt_version: 3, chains: [{ chain: "eip155:8453", status: "anchored" }], timestamp: { status: "stamped", tsa } }; // prettier-ignore
+    const { proof } = summary(receipt, { anchors: [{ period: "2026-12-24", entries: [entry], root: new Uint8Array(32), token: new Uint8Array(1) }] }); // prettier-ignore
+    return / from (.*)\.$/.exec(proof)?.[1];
+  };
+  for (const [tsa, name] of [
+    ["CN=Example TSA 2025,O=Example,C=PL", "Example TSA 2025"],
+    ["C=PL,O=Example+CN=Second in its set", "Second in its set"],
+    ["O=Example\\, Inc.,C=PL", "Example, Inc."],
+    // an escaped separator is no separator, and an escaped name in a value is no name
+    ["O=A\\,CN=B,C=PL", "A,CN=B"],
+    // RFC 4514 writes each UTF-8 byte in hex
+    ["CN=Za\\C5\\BC\\C3\\B3\\C5\\82\\C4\\87 \\\\ \\2B,C=PL", "Zażółć \\ +"],
+    // no readable name: the whole string, as it is stored
+    ["OU=Unit,C=PL", "OU=Unit,C=PL"],
+    ["CN=#0c0141,C=PL", "CN=#0c0141,C=PL"],
+    ["CN=,C=PL", "CN=,C=PL"],
+    ["CN=\\FF,C=PL", "CN=\\FF,C=PL"],
+  ] as const)
+    expect(from(tsa)).toBe(name);
 });

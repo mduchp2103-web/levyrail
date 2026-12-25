@@ -219,6 +219,29 @@ const signatureOf = (
 const joined = (parts: readonly string[]): string =>
   parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}`;
 
+/**
+ * The readable name in an RFC 4514 subject (ADR-035 §3.4): its CN, else its O, else the string as it is, also
+ * when the value is hex, empty or not UTF-8. The whole subject is in the `.tst` file.
+ */
+const authorityName = (subject: string): string => {
+  const parts = subject.match(/(?:\\.|[^\\,+])+/g) ?? [];
+  for (const type of ["CN=", "O="]) {
+    const value = parts.find((p) => p.startsWith(type))?.slice(type.length);
+    if (value === undefined || value === "" || value.startsWith("#")) continue;
+    const bytes = (value.match(/\\[0-9A-Fa-f]{2}|\\.|[^\\]+/g) ?? []).map((x) =>
+      /^\\[0-9A-Fa-f]{2}$/.test(x)
+        ? Buffer.from(x.slice(1), "hex")
+        : Buffer.from(x.replace(/^\\/, "")),
+    );
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(bytes));
+    } catch {
+      continue;
+    }
+  }
+  return subject;
+};
+
 /** The networks a pack's line names (template §2, item 8). A deployment anchors on one kind only. */
 const NETWORKS: ReadonlyMap<string, string> = new Map([
   ["eip155:8453", "Base"],
@@ -251,7 +274,7 @@ const summaryOf = (
     const tsa = on.findLast((e) => e.timestamp?.status === "stamped")?.timestamp?.tsa;
     return on.length === 0
       ? []
-      : [`the receipt's place in a daily fingerprint on ${name}`, ...(tsa == null ? [] : [`a time stamp on that fingerprint from ${tsa}`])]; // prettier-ignore
+      : [`the receipt's place in a daily fingerprint on ${name}`, ...(tsa == null ? [] : [`a time stamp on that fingerprint from ${authorityName(tsa)}`])]; // prettier-ignore
   });
   const proofs = [
     ...(has(/^receipt\.jws$/) ? ["Levyrail's signature on the receipt"] : []),

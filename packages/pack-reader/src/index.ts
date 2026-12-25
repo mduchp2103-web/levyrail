@@ -63,7 +63,12 @@ const signedParts = async (
   // Where the signatures are withheld, so is what says where they are (ADR-037 §4).
   const { receipt, confirmations, days } = signed.withheld
     ? { receipt: [], confirmations: [], days: [] }
-    : await anchorEntries(tx, of);
+    : await anchorEntries(
+        tx,
+        of.kind === "action"
+          ? { kind: of.kind, receiptId: of.receiptId }
+          : { kind: of.kind, receiptId: of.receiptId, forPack: true },
+      );
   const entries = [...receipt, ...confirmations];
   const anchored = entries.flatMap((e) => [...e.chains.map((c) => c.block_time), e.timestamp?.gen_time]).filter((t) => typeof t === "string"); // prettier-ignore
   // Not signed yet is a fact of the receipt too, and the summary shows it.
