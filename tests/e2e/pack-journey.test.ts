@@ -6,7 +6,9 @@
 //
 // Runs only with E2E_BASE_URL, E2E_OUTBOX_SECRET, E2E_VERIFY_URL, E2E_DATABASE_URL (a local
 // throwaway database; see public-receipt-attack.test.ts for why a read is moved to `public`) and
-// E2E_PACK=1; otherwise it is skipped. The stack must have receipt signing on.
+// E2E_PACK=1; otherwise it is skipped. The stack must have receipt signing on. One run makes 2 sign-ups and
+// 2 verify calls: with the default limits (10 e-mails and 30 verifications an hour per address) a stack
+// takes only a few runs an hour; restart it or clear its buckets between runs.
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { verifyEvidencePack } from "../../packages/sdk-ts/src/index.js";
@@ -133,14 +135,16 @@ async function waitFor<T>(
   }
 }
 
-/** The text of every file, and of the payload of every compact JWS (base64url inside), for a search. */
+/**
+ * The text of every file, and of the payload of every compact JWS found anywhere in a file (the
+ * list's own `manifest.jws`, and the `signatures[].jws` fields inside `receipt.json`), for a search.
+ */
 const textOf = (zip: Uint8Array): { text: string; files: Map<string, string> } => {
   const files = filesOf(zip);
   const parts = [...files.values()];
-  for (const body of files.values()) {
-    const m = /^([\w-]+)\.([\w-]+)\.([\w-]+)$/.exec(body.trim());
-    if (m !== null) parts.push(Buffer.from(m[2] ?? "", "base64url").toString("latin1"));
-  }
+  for (const body of files.values())
+    for (const m of body.matchAll(/([\w-]{10,})\.([\w-]{10,})\.([\w-]{10,})/g))
+      parts.push(Buffer.from(m[2] ?? "", "base64url").toString("latin1"));
   return { text: parts.join("\n"), files };
 };
 
@@ -299,6 +303,8 @@ describePack("the evidence pack of an action receipt, two tenants", () => {
     // The private pack of the same action does hold what the public one must not (a positive
     // control: the search below can see these values).
     expect(textOf(need(t.privateBody)).text.includes("tester flow"), "the control").toBe(true);
+    // The search sees inside the signed payloads: this string is only in the payload of a receipt JWS.
+    expect(all.includes("levyrail.signed_receipt.v1"), "the control: a decoded payload").toBe(true);
     // Booleans, so a failure never prints a value. A's own and B's, in the files and in the decoded JWS.
     const forbidden = {
       "A's address": a.email,

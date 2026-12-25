@@ -4,7 +4,9 @@
 // in like the link, one wrong answer for every refusal, and a spent code never works again.
 //
 // Runs only with E2E_BASE_URL, E2E_OUTBOX_SECRET and E2E_SIGNIN_CODE=on|off, which must say how the
-// stack was started (LEVYRAIL_SIGNIN_CODE_ENABLED); otherwise it is skipped.
+// stack was started (LEVYRAIL_SIGNIN_CODE_ENABLED); otherwise it is skipped. A run with the switch on
+// sends 4 e-mails and makes about 12 counted verifications: with the default limits (10 e-mails and 30
+// verifications an hour per address) a stack takes two or three runs an hour.
 import { describe, expect, it } from "vitest";
 import { json } from "./client.js";
 import { humanToken, outboxSecret, stack, target } from "./support.js";
@@ -92,9 +94,8 @@ describeOn("the sign-in code, switch on", () => {
     const a = `e2e-code-pa-${run}@example.com`;
     const b = `e2e-code-pb-${run}@example.com`;
     const codeA = CODE.exec(await mail(a))?.[1] ?? "";
-    let codeB = CODE.exec(await mail(b))?.[1] ?? "";
-    // Two six-digit codes can be equal: ask again so that the cross attempt is a real one.
-    for (let i = 0; codeA === codeB && i < 5; i += 1) codeB = CODE.exec(await mail(b))?.[1] ?? "";
+    const codeB = CODE.exec(await mail(b))?.[1] ?? "";
+    // Two six-digit codes are equal about once in a million: then the cross attempt would sign B in.
     expect(codeA).not.toBe(codeB);
     const cross = await verify(b, codeA);
     expect(cross.status).toBe(400);
