@@ -2297,7 +2297,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/public/confirmations/view",
     id: "viewConfirmation",
-    status: "planned",
+    status: "implemented",
     summary:
       "What the client's link page shows: its own allowlist, never the payload, cost, policy, ids or the address (spec §6.6j; ADR-034 §3.2)",
     credential: "none",
@@ -2314,7 +2314,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/public/confirmations/confirm",
     id: "confirmConfirmation",
-    status: "planned",
+    status: "implemented",
     summary:
       "Confirm as the client: records the confirmation and consumes the token in one transaction (spec §6.6j; ADR-034 §3.2)",
     credential: "none",
