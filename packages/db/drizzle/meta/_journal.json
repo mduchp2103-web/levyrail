@@ -1275,6 +1275,13 @@
       "when": 1798196859021,
       "tag": "0181_confirmation_anchor_leaves",
       "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "7",
+      "when": 1798196859022,
+      "tag": "0182_confirmation_anchor_kinds",
+      "breakpoints": true
     }
   ]
 }
