@@ -1,7 +1,7 @@
 """verify_evidence_pack_proofs: what an anchor file may cost, and how it is read (review of #2204).
 The labels of the pack's lines are read once, before any entry (an entry that names nothing costs a
 lookup, not a decode of every line); two equal lines are one leaf; a file is read as JSON.parse
-reads it; and the bounds of a file and of a whole pack are the TypeScript verifier's. TEST KEYS."""
+reads it; and the bounds of a file and of a whole pack are this library's. TEST KEYS."""
 
 from __future__ import annotations
 
@@ -118,7 +118,7 @@ def test_a_root_file_longer_than_the_root_does_not_match_it() -> None:
 
 def test_a_receipt_file_over_64_lines_of_the_longest_jws_is_one_malformed_line() -> None:
     # a blank line, then one line: 64 of the longest JWS with their line feeds is the bound (the
-    # TypeScript verifier's, in the shared vectors); over it is one `malformed`, not two
+    # library's own, not a shared vector); over it is one `malformed`, not two
     bound = 64 * (22036 + 1)
 
     def signatures(size: int) -> list[str]:
