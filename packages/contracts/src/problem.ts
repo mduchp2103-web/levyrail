@@ -326,6 +326,43 @@ export const PROBLEMS = {
     title: "The evidence pack is larger than the limit",
     retryable: false,
   },
+  // ADR-034 §3 (spec §6.6j): confirmations by agency and client.
+  not_agency_member: {
+    status: 403,
+    title: "Only a member of the agency's own account may do this",
+    retryable: false,
+  },
+  not_confirmable: {
+    status: 409,
+    title: "Only a verified, signed receipt can be confirmed",
+    retryable: false,
+  },
+  already_confirmed: {
+    status: 409,
+    title: "The agency has already confirmed this receipt",
+    retryable: false,
+  },
+  not_withdrawable: {
+    status: 409,
+    title: "There is no active agency confirmation with this id",
+    retryable: false,
+  },
+  confirmation_email_unchecked: {
+    status: 409,
+    title: "The client's confirmation address is not checked yet",
+    retryable: false,
+  },
+  confirmation_request_open: {
+    status: 409,
+    title: "A confirmation request for this receipt is still open",
+    retryable: false,
+  },
+  // the code of the client's confirmation address; the sign-in code's is `invalid_code`
+  code_invalid: {
+    status: 409,
+    title: "The code for the confirmation address is not valid",
+    retryable: false,
+  },
   // ADR-028 §2.6 (spec §4.19): outbound webhook endpoints. Nothing is written by any of them, and
   // none is retryable: the same request fails the same way until a person changes something.
   // a sixth active endpoint (created or switched on) or a 51st row of the org
