@@ -151,9 +151,27 @@ const decode = (s: string) =>
     .replace(/&amp;/g, "&");
 
 /**
+ * One spelling for the forms in which WordPress shows a title (the filters `wptexturize` and
+ * `capital_P_dangit`): dashes, `…`, `™`, `×`, and one mark for every quote, apostrophe and prime,
+ * since a site language can show a single quote as a double one. Both sides are folded, so a title
+ * shown as it was written is found too. Not covered: Burmese, which puts plain spaces in its quotes.
+ */
+export const foldTitle = (s: string) =>
+  s
+    .replace(/«\u00a0?|\u00a0?»/g, '"')
+    .replace(/``|''/g, '"')
+    .replace(/[“”„″‘’‚′']/g, '"')
+    .replace(/[-–—]+/g, "-")
+    .replace(/…/g, "...")
+    .replace(/™/g, "(tm)")
+    .replace(/×/g, "x")
+    .replace(/Wordpress/g, "WordPress");
+
+/**
  * V2 `public_url` (ADR-001 §8, ADR-001b, ADR-001c §3–§4): the bounded anonymous read of the
  * link (`boundedGet`), then the markers of the page.
- * pass = the page marks this post id and shows the title; fail = it marks another post id;
+ * pass = the page marks this post id and shows the title (`foldTitle`); fail = it marks another
+ * post id;
  * unknown = anything that could not decide (no marker, error status, blocked, timeout, size).
  */
 export async function checkPublicPage(
@@ -212,9 +230,10 @@ export async function checkPublicPage(
     : ids.length > 0
       ? ("other" as const)
       : false;
-  const title = decode(expected.title).trim();
+  const title = foldTitle(decode(expected.title).trim());
   // The outer headings hold the text of every nested one, so each part of the page is read once.
-  const titleOk = title !== "" && markers.outerHeadings.some((t) => containsText(t, title));
+  const titleOk =
+    title !== "" && markers.outerHeadings.some((t) => containsText(foldTitle(t), title));
   const result = postidClass === "other" ? "fail" : postidClass && titleOk ? "pass" : "unknown";
   return {
     check: "public_url",

@@ -1,6 +1,6 @@
 # ADR-017 — Roles in a client org: who may do what
 
-- Status: **Proposed** (wave 2, coordinator 10/12/2026, issue #278 comment 7602694652: "nhóm + vai
+- Status: **Accepted** on 25/12/2026, as written (levyrail-ops #5, 8062655440). Proposed in wave 2 (coordinator 10/12/2026, issue #278 comment 7602694652: "nhóm + vai
   trò (mời người, ai duyệt gì)"; the founder asked for an ADR first because it touches auth and
   RLS, 7604715563)
 - Date: 2026-12-11
@@ -9,6 +9,7 @@
   create and revoke keys) and §12 item 9 (who may add a client); ADR-001 §2 and §10 and migrations
   0021/0036 (a user of the parent agency may approve for a client); ADR-008 §2.1 and §2.5 (who may
   write a policy or set a kill switch)
+- Amended by ADR-032 §3.6a (25/12/2026): `POST /v1/verifications/:id/publication` needs `admin`; the route joins the `admin` row of §2.2 with its own PR.
 - Followed by: **ADR-017a** (inviting people, the sign-in that accepts an invitation, removing a
   member, erasure of a shared org). Nothing of the invitation or removal code starts before
   ADR-017a is accepted (§3 item 6).
