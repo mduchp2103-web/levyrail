@@ -598,7 +598,9 @@ export async function runLoop(
     }
     // ADR-032 §3.6, ADR-034 §3.3: the signing queues, only while the signing gate is on.
     let signed = 0;
-    for (const signPass of [runVerificationSignPass, runConfirmationSignPass]) {
+    const signPasses =
+      deps.signing?.gate.on === true ? [runVerificationSignPass, runConfirmationSignPass] : [];
+    for (const signPass of signPasses) {
       if (stopped()) break;
       try {
         signed += await signPass(
