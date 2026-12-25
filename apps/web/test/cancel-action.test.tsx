@@ -48,12 +48,12 @@ describe("cancel from the action page (docs/lev-005/screen-cancel.md)", () => {
   it("is offered for a pending action and for an authorized one that is only queued", async () => {
     const { api } = setup();
     render(<ActionDetail api={api} id={ACTION_A1} />);
-    await screen.findByText("PENDING");
+    await screen.findByText("Pending");
     expect(cancelButton()).not.toBeNull();
     cleanup();
     // ACTION_A2 is AUTHORIZED and QUEUED in the fixtures.
     render(<ActionDetail api={api} id={ACTION_A2} />);
-    await screen.findByText("QUEUED");
+    await screen.findByText("Queued");
     expect(cancelButton()).not.toBeNull();
   });
 
@@ -61,11 +61,11 @@ describe("cancel from the action page (docs/lev-005/screen-cancel.md)", () => {
     const { api, fake } = setup();
     const view = render(<ActionDetail api={api} id={ACTION_A2} />);
     expect(cancelButton()).toBeNull(); // loading
-    await screen.findByText("QUEUED");
+    await screen.findByText("Queued");
     view.unmount();
     for (const execution of ["DISPATCHING", "SUCCEEDED"] as const) {
       render(<ActionDetail api={{ ...api, ...withExecution(api, execution) }} id={ACTION_A2} />);
-      await screen.findByText(execution);
+      await screen.findByText({ DISPATCHING: "Sending", SUCCEEDED: "Succeeded" }[execution]);
       expect(cancelButton()).toBeNull();
       cleanup();
     }
@@ -87,7 +87,7 @@ describe("cancel from the action page (docs/lev-005/screen-cancel.md)", () => {
       snapshot_hash: (await fake.getAction(ACTION_A1)).snapshot_hash,
     });
     render(<ActionDetail api={api} id={ACTION_A1} />);
-    await screen.findByText("REJECTED");
+    await screen.findByText("Rejected");
     expect(cancelButton()).toBeNull();
   });
 
@@ -106,7 +106,7 @@ describe("cancel from the action page (docs/lev-005/screen-cancel.md)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keep the action" }));
     expect(confirm()).toBeNull();
     expect(sent).toEqual([]);
-    expect(term("Authorization")).toBe("PENDING");
+    expect(term("Authorization")).toBe("Pending");
   });
 
   it("a confirmed cancel sends one request for the action on screen, then reloads; a double click sends one", async () => {
@@ -121,7 +121,7 @@ describe("cancel from the action page (docs/lev-005/screen-cancel.md)", () => {
     });
     await screen.findByText("Cancelled.");
     expect(sent).toEqual([ACTION_A1]);
-    expect(term("Authorization")).toBe("CANCELLED");
+    expect(term("Authorization")).toBe("Cancelled");
     expect(cancelButton()).toBeNull();
     expect(screen.queryByRole("button", { name: "Approve this version" })).toBeNull();
   });
@@ -143,7 +143,7 @@ describe("cancel from the action page (docs/lev-005/screen-cancel.md)", () => {
       "Too late to cancel: the action already started or ended (too_late). Its current state is shown below.",
     );
     expect(sent).toEqual([ACTION_A2]);
-    expect(term("Authorization")).toBe("AUTHORIZED");
+    expect(term("Authorization")).toBe("Authorized");
   });
 
   it("a 404 for the cancel with the API's code: the reload is the API's 404 too, and says 'Not found'", async () => {
@@ -174,7 +174,7 @@ describe("cancel from the action page (docs/lev-005/screen-cancel.md)", () => {
     const { api, fake } = setup();
     await fake.cancelAction(ACTION_A1);
     render(<ActionDetail api={api} id={ACTION_A1} />);
-    await screen.findByText("CANCELLED");
+    await screen.findByText("Cancelled");
     expect(cancelButton()).toBeNull();
   });
 
@@ -211,7 +211,7 @@ describe("cancel from the action page (docs/lev-005/screen-cancel.md)", () => {
       "Your cancel could not be confirmed. The current state of the action is shown below.",
     );
     await waitFor(() => {
-      expect(term("Authorization")).toBe("PENDING");
+      expect(term("Authorization")).toBe("Pending");
     });
     expect(document.body.textContent).not.toMatch(
       /not cancelled|was not cancelled|did not take effect/i,

@@ -47,6 +47,32 @@ export type {
   VerificationVerdict,
   VerifyVerificationOptions,
 } from "./receipt/verification.js";
+export {
+  CONFIRMATION_V1,
+  verifyConfirmation,
+  checkConfirmationPayload,
+} from "./receipt/confirmation.js";
+export type {
+  ConfirmationPayload,
+  ConfirmationVerdict,
+  VerifyConfirmationOptions,
+} from "./receipt/confirmation.js";
+export {
+  EVIDENCE_PACK_MANIFEST_V1,
+  EVIDENCE_PACK_V1,
+  checkEvidencePackPayload,
+} from "./pack/manifest.js";
+export type {
+  EvidencePackAudience,
+  EvidencePackKind,
+  EvidencePackPayload,
+} from "./pack/manifest.js";
+export { verifyEvidencePack } from "./pack/verify.js";
+export type {
+  EvidencePackResult,
+  EvidencePackVerdict,
+  VerifyEvidencePackOptions,
+} from "./pack/verify.js";
 export { compareReceipt, instantMs } from "./receipt/compare.js";
 export type { CompareOptions, ComparedField, Comparison } from "./receipt/compare.js";
 export { verifyReceiptSignatures } from "./receipt/verdict.js";
