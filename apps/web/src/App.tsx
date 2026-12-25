@@ -64,6 +64,11 @@ import { REPORT_PATH, Report } from "./Report.js";
 import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
 import { VerificationPage } from "./VerificationPage.js";
 import { createVerificationApi, verificationIdOf, type VerificationApi } from "./verification.js";
+import {
+  createVerificationPublicationApi,
+  verificationPublicationOn,
+  type VerificationPublicationApi,
+} from "./verification-publication.js";
 import { Overview } from "./Overview.js";
 import { OVERVIEW_PATH } from "./overview.js";
 import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
@@ -300,6 +305,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createWebhookDeliveriesApi(api),
       ...createVerifiedRateApi(api),
       ...createVerificationApi(api),
+      ...createVerificationPublicationApi(api),
       ...createReportExportApi(api),
       // The owner's check of a verification's signature: none when the build names no issuer.
       verificationSignature: createVerificationSignatureApi(api),
@@ -760,6 +766,7 @@ function route(
     WebhookDeliveriesApi &
     VerifiedRateApi &
     VerificationApi &
+    VerificationPublicationApi &
     ReportExportApi &
     OnboardingApi & { readonly verificationSignature: VerificationSignatureApi | undefined },
   session: SignedIn,
@@ -826,6 +833,7 @@ function route(
         api={api}
         id={verification}
         signatureCheck={api.verificationSignature}
+        publication={verificationPublicationOn() ? api : undefined}
       />
     );
   if (path === NOTIFICATIONS_PATH)

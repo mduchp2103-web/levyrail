@@ -332,6 +332,8 @@ const PATHS = {
       <path d="M8 16H3v5" />
     </>
   ),
+  // Lucide's check, added with C12's OK (#2231, 8053038178) for "Make public".
+  check: <path d="M20 6 9 17l-5-5" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

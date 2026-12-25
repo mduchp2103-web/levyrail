@@ -8,6 +8,8 @@ import { Time } from "./ui/Time.js";
 import type { Verdict, Verification, VerificationApi } from "./verification.js";
 import type { VerificationSignatureApi } from "./verification-check.js";
 import { VerificationSignatureLine } from "./VerificationSignatureLine.js";
+import type { VerificationPublicationApi } from "./verification-publication.js";
+import { VerificationPublicLink } from "./VerificationPublicLink.js";
 import "./verification-page.css";
 
 /** Each verdict in words (ADR-032 §3.3). Only `VERIFIED` is a pass; nothing else reads as one. */
@@ -113,6 +115,7 @@ export function VerificationPage({
   now = Date.now(),
   signWaits = SIGN_WAITS,
   signatureCheck,
+  publication,
 }: {
   api: VerificationApi;
   /** The browser's check of the signature; none (no issuer in this build): no line. */
@@ -120,6 +123,8 @@ export function VerificationPage({
   id: string;
   now?: number;
   signWaits?: readonly number[];
+  /** Given only under `VITE_PUBLIC_VERIFICATIONS` (App.tsx); absent, no public link is offered. */
+  publication?: VerificationPublicationApi | undefined;
 }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const asked = useRef(0);
@@ -206,6 +211,7 @@ export function VerificationPage({
             signing={wait !== undefined}
             check={signatureCheck}
             id={id}
+            publication={publication}
           />
         )}
       </div>
@@ -220,6 +226,7 @@ function Shown({
   signing,
   check,
   id,
+  publication,
 }: {
   v: Verification;
   now: number;
@@ -229,8 +236,15 @@ function Shown({
   check: VerificationSignatureApi | undefined;
   /** The id the owner asked for (`/v/<id>`): the JWS must be this record's (C13). */
   id: string;
+  publication: VerificationPublicationApi | undefined;
 }) {
   const verdict = v.verdict === null ? null : VERDICT[v.verdict];
+  // Only a finished check that passed and is signed can be made public; nothing else offers it.
+  const publishable =
+    v.state === "done" &&
+    v.verdict === "VERIFIED" &&
+    v.signature !== null &&
+    v.signature !== "pending";
   const counts = Object.entries(v.counts);
   return (
     <>
@@ -374,6 +388,13 @@ function Shown({
         )}
       </dl>
       <p className="verification-who">Checked by Levyrail. Not run or approved by Levyrail.</p>
+      {publication !== undefined && publishable && (
+        <VerificationPublicLink
+          key={v.verification_id}
+          api={publication}
+          verificationId={v.verification_id}
+        />
+      )}
     </>
   );
 }
