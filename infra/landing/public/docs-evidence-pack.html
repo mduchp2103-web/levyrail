@@ -84,8 +84,9 @@
             and you hand over one file that anyone can check without Levyrail.
           </p>
           <p>
-            Both are planned for January 2027. The calls on this page are the planned version 1 and
-            can still change before they open; until then they answer <code>404</code>.
+            The evidence pack is available now. Confirmations are planned for January 2027: their
+            calls on this page are the planned version 1 and can still change before they open;
+            until then they answer <code>404</code>.
           </p>
           <h2 id="confirm">Confirmations</h2>
           <p>
@@ -129,7 +130,10 @@
           <p>
             One ZIP file per receipt: <code>GET /v1/actions/{id}/evidence-pack</code> or
             <code>GET /v1/verifications/{id}/evidence-pack</code>, with a session or a key that may
-            read receipts. A public action receipt has its own download for anyone with the link.
+            read receipts. An agent key sees only its own agent's receipts. A public action receipt
+            has its own download for anyone with the link. The file is called
+            <code>levyrail-evidence-&lt;id&gt;.zip</code>. A pack is at most 25 MiB; a larger one is
+            refused with <code>413 pack_too_large</code> and is never built in part.
           </p>
           <div class="table-wrap" tabindex="0" role="group" aria-labelledby="pack">
             <table>
@@ -149,11 +153,14 @@
                 </tr>
                 <tr>
                   <th scope="row"><code>confirmations/</code></th>
-                  <td>Each signed confirmation, if there are any.</td>
+                  <td>Each confirmation and withdrawal, with its signatures, if there are any.</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>evidence/</code></th>
-                  <td>What Levyrail read for each check (not in a public pack).</td>
+                  <td>
+                    One file per check: what Levyrail read for it. For a verification's check that
+                    did not pass, only the fields the check used. Not in a public pack.
+                  </td>
                 </tr>
                 <tr>
                   <th scope="row"><code>anchors/</code></th>
@@ -173,19 +180,21 @@
                 <tr>
                   <th scope="row"><code>snapshot/</code></th>
                   <td>
-                    What the action sent, only for a person signed in with the approver role or
-                    above. Anyone else gets it listed as withheld.
+                    The object as Levyrail read it at the source, only if your workspace turned this
+                    on, and only for a person signed in with the approver role or above. Any API
+                    key, and any lower role, gets these files listed as withheld. Not in a public
+                    pack.
                   </td>
                 </tr>
                 <tr>
                   <th scope="row"><code>README.txt</code></th>
-                  <td>How to check the pack.</td>
+                  <td>How to check the pack, and why a pack may not be signed yet.</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>summary.pdf</code></th>
                   <td>
-                    A readable copy for people. Its hash is in the signed manifest, but the proof is
-                    in the signed files, not in this copy.
+                    A readable copy for people, in a signed pack only. Its hash is in the signed
+                    manifest, but the proof is in the signed files, not in this copy.
                   </td>
                 </tr>
               </tbody>
@@ -206,9 +215,11 @@
           <p>
             A signed pack shows that Levyrail signed this receipt and these confirmations, and that
             nothing in the pack changed since. A pack can come before its list is signed; until then
-            it shows nothing about its files, and a check answers that it is unsigned. A pack is a
-            copy of one moment: it does not show that the work was good, that no other receipt
-            exists, or that a confirmation in it was not withdrawn later.
+            it shows nothing about its files, and a check answers that it is unsigned. A sandbox
+            action's pack is never signed; an action that has not finished, or a verification still
+            being read, is signed once it closes. A pack is a copy of one moment: it does not show
+            that the work was good, that no other receipt exists, or that a confirmation in it was
+            not withdrawn later.
           </p>
         </article>
       </div>
