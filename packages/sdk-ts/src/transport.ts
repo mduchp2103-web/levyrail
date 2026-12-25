@@ -158,6 +158,13 @@ export function checkBaseUrl(value: string): string {
   return value.replace(/\/+$/, "");
 }
 
+/**
+ * Is the answer sent as it is, with no `Content-Encoding`? What `fetch` does with an encoded one depends
+ * on the runtime: it may hand over the encoded bytes, or a part of the file, with no error.
+ */
+const isPlain = (res: Response): boolean =>
+  /^(identity)?$/i.test((res.headers.get("Content-Encoding") ?? "").trim());
+
 /** The bytes of an answer, or `undefined` once it is over the limit (the rest is never read). */
 async function readLimited(res: Response, limit: number): Promise<Uint8Array | undefined> {
   if (res.body === null) return new Uint8Array(0);
@@ -227,6 +234,8 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
       Accept:
         call.file === undefined ? "application/json" : `${call.file}, application/problem+json`,
     };
+    // (a browser does not let a page set this one and ignores it)
+    if (call.file !== undefined) headers["Accept-Encoding"] = "identity";
     if (call.body !== undefined) headers["Content-Type"] = "application/json";
     // An RFC 9651 string: a quote and a backslash inside are escaped with a backslash.
     if (key !== undefined) headers["Idempotency-Key"] = `"${key.replace(/[\\"]/g, "\\$&")}"`;
@@ -330,9 +339,10 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
       );
     if (bytes === undefined) return invalid(); // over the limit
     if (req.file !== undefined && res.ok) {
-      // a whole file of the type asked for, or an error: never a page of a proxy, never a part
+      // a whole file of the type asked for, or an error: never a page of a proxy, never a part, never
+      // an encoded answer
       const type = (res.headers.get("Content-Type") ?? "").split(";")[0]?.trim().toLowerCase();
-      return res.status === 200 && type === req.file && bytes.byteLength > 0
+      return res.status === 200 && type === req.file && isPlain(res) && bytes.byteLength > 0
         ? { ok: true, value: bytes as T }
         : invalid();
     }
