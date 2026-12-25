@@ -33,6 +33,10 @@ import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { ClientPicker } from "./ClientPicker.js";
 import { createClientsApi } from "./clients.js";
+import {
+  createVerificationSignatureApi,
+  type VerificationSignatureApi,
+} from "./verification-check.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
 import {
   EMAIL_CHECK_PATH,
@@ -303,6 +307,8 @@ export function App({ client, humanCheck }: AppProps) {
       ...createVerificationApi(api),
       ...createVerificationPublicationApi(api),
       ...createReportExportApi(api),
+      // The owner's check of a verification's signature: none when the build names no issuer.
+      verificationSignature: createVerificationSignatureApi(api),
     }),
     [api, planned],
   );
@@ -762,7 +768,7 @@ function route(
     VerificationApi &
     VerificationPublicationApi &
     ReportExportApi &
-    OnboardingApi,
+    OnboardingApi & { readonly verificationSignature: VerificationSignatureApi | undefined },
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -826,6 +832,7 @@ function route(
         key={verification}
         api={api}
         id={verification}
+        signatureCheck={api.verificationSignature}
         publication={verificationPublicationOn() ? api : undefined}
       />
     );
