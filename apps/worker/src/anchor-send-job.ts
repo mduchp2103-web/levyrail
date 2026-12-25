@@ -196,6 +196,11 @@ export async function runAnchorSend(
     nonce = await anchorNextNonce(db, claim, sender.address, finalized);
   }
   const record = { period: input.period, treeSize: input.treeSize, root: input.root };
+  if (stopped()) {
+    // nothing signed or recorded yet: the job is handed out again
+    line("anchor_send_stopped");
+    return "stopped";
+  }
   let signed: SignedAnchorAttempt;
   try {
     signed = await sender.sign(record, nonce);

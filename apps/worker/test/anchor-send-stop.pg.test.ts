@@ -9,6 +9,9 @@ import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
 import { CDP_SIGN_TIMEOUT_MS } from "../src/anchor-cdp.js";
+import type { AnchorChainReader } from "../src/anchor-check-job.js";
+import { anchorPassDeps, runAnchorPass } from "../src/anchor-pass.js";
+import { CHAIN_RPC_TIMEOUT_MS } from "../src/chain-rpc.js";
 import {
   type AnchorChainSender,
   type SignedAnchorAttempt,
@@ -52,8 +55,11 @@ class SlowSigner implements AnchorChainSender {
   }
 }
 
-describe("the CDP sign ends well inside the loop's stop wait", () => {
-  it("leaves at least 5 s of the stop wait after the longest sign", () => {
+describe("after the stop check, the work left fits inside the loop's stop wait", () => {
+  it("the one send (one bounded RPC) leaves at least 5 s of the stop wait for the record and the state", () => {
+    expect(ANCHOR_STOP_WAIT_MS - CHAIN_RPC_TIMEOUT_MS).toBeGreaterThanOrEqual(5_000);
+  });
+  it("a CDP sign ends well inside the stop wait", () => {
     expect(ANCHOR_STOP_WAIT_MS - CDP_SIGN_TIMEOUT_MS).toBeGreaterThanOrEqual(5_000);
   });
 });
@@ -128,7 +134,6 @@ describePg("anchor send job when the loop stops during the sign (real Postgres)"
   it("the next claim of the same batch signs anew and sends once", async () => {
     const b = await batch();
     const first = new SlowSigner();
-    first.duringSign = () => undefined;
     let stopping = false;
     first.duringSign = () => {
       stopping = true;
@@ -148,5 +153,27 @@ describePg("anchor send job when the loop stops during the sign (real Postgres)"
     expect(await runAnchorSend(pgx.worker, deps(s), job, () => new Date())).toBe("sent");
     expect(s.calls).toEqual(["sign", "send"]);
     expect(await counts(b, job.jobId)).toEqual({ attempts: 1, events: 1, status: "done" });
+  });
+
+  it("the anchor pass hands its stop to the send job: a stop during the sign records nothing", async () => {
+    const b = await batch();
+    await q("update receipt_anchor_jobs set status = 'done' where batch_id = $1", [b]);
+    await q("insert into receipt_anchor_jobs (id, kind, batch_id, chain, status, run_after) values (gen_random_uuid(), 'anchor_send', $1, $2, 'queued', now() - interval '1 second')", [b, BASE]); // prettier-ignore
+    const s = new SlowSigner();
+    let stopping = false;
+    s.duringSign = () => {
+      stopping = true;
+    };
+    const reader: AnchorChainReader = { chain: BASE, family: "evm", read: () => Promise.resolve({ outcome: "not_found" }) }; // prettier-ignore
+    const d = anchorPassDeps({ chains: [BASE], senders: new Map([[BASE, s]]), readers: new Map([[BASE, reader]]), notes: [] }, () => undefined); // prettier-ignore
+    if (d === null) throw new Error("no deps");
+    await runAnchorPass(pgx.worker, d, () => stopping);
+    expect(s.calls).toEqual(["sign"]);
+    const r = await q<{ attempts: number; status: string }>(
+      `select (select count(*)::int from receipt_anchor_attempts where batch_id = $1) as attempts,
+              (select status from receipt_anchor_jobs where batch_id = $1 and kind = 'anchor_send') as status`,
+      [b],
+    );
+    expect(r.rows[0]).toEqual({ attempts: 0, status: "claimed" });
   });
 });
