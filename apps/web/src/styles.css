@@ -2090,3 +2090,10 @@ table.action-queue td {
 .action-card dd > .content-field {
   margin-block: 0;
 }
+
+/* The API's code after a receipt state's pill in words (C12 8067116765). */
+.receipt-state-code {
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-xs);
+  color: var(--lr-color-text-muted);
+}
