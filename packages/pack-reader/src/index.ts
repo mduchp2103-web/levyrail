@@ -7,6 +7,7 @@ import {
   evidencePackSignatures,
   listConfirmations,
   listReceiptSigningKeys,
+  publishedReceiptId,
   type ReceiptSigningKeyRow,
   type VerificationReader,
   verificationOf,
@@ -113,8 +114,8 @@ const signedParts = async (
 
 /**
  * The files of an action receipt's pack but its summary, or null when there is no such pack: a public
- * one of a receipt that is not public. `tx` is a `withOrgSnapshot` of `orgId`, so that every file is of
- * one moment; the caller has checked who may ask (§4.1). `listKid` is the key that signs the list, or
+ * one of a receipt that is not published now, or may not be public. `tx` is a `withOrgSnapshot` of
+ * `orgId`, so that every file is of one moment; the caller has checked who may ask (§4.1). `listKid` is the key that signs the list, or
  * the one that signed the stored list.
  */
 export async function readActionPack(
@@ -124,13 +125,14 @@ export async function readActionPack(
   { issuer, currency }: PackSettings,
   listKid: string | null,
 ): Promise<PackContent | null> {
+  const isPublic = of.audience === "public";
+  if (isPublic && (await publishedReceiptId(tx, of.receiptId)) === null) return null;
   let unread = 0;
   const receipt = await buildReceipt(tx, orgId, of.receiptId, currency, issuer, () => {
     unread++;
   });
   // The page can do without its signatures; a pack that lists a receipt without them would be wrong.
   if (unread > 0) throw new Error("evidence pack: the receipt's signatures could not be read");
-  const isPublic = of.audience === "public";
   const shown = isPublic ? projectPublicReceipt(receipt) : receipt;
   if (shown === null) return null;
   const { results } = receipt.verification;
