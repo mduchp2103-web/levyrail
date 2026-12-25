@@ -2480,3 +2480,24 @@ pre code {
     column-gap: 32px;
   }
 }
+/* Reading width: paragraphs and plain list items stop at about 68 characters on a wide screen
+   (C12's pre-walk measured 170 on the home page). List items with a class are cards and keep their
+   grid's width. */
+main p,
+main li:not([class]) {
+  max-width: 68ch;
+}
+/* 44px tap targets with the same look (C12's pre-walk): the header's section links on a wide
+   screen, and the foot link of each home card. */
+.nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.guard .card-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-block: 0;
+  margin-block: -8px; /* the card's spacing stays as it was */
+}
