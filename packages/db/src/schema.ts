@@ -105,16 +105,28 @@ export const determinationStatus = pgEnum("determination_status", [
 ]);
 
 // ---------- Customers and tax registrations ----------
-export const organizations = pgTable("organizations", {
-  id: pk(),
-  kind: orgKind("kind").notNull(),
-  parentOrgId: uuid("parent_org_id").references((): AnyPgColumn => organizations.id),
-  name: text("name").notNull(),
-  createdAt: createdAt(),
-  // ADR-022 §2.4: Levyrail's own demo account and staging seeds, left out of the public numbers.
-  // Set only by the table owner (guard trigger, 0131).
-  internal: boolean("internal").notNull().default(false),
-});
+export const organizations = pgTable(
+  "organizations",
+  {
+    id: pk(),
+    kind: orgKind("kind").notNull(),
+    parentOrgId: uuid("parent_org_id").references((): AnyPgColumn => organizations.id),
+    name: text("name").notNull(),
+    createdAt: createdAt(),
+    // ADR-022 §2.4: Levyrail's own demo account and staging seeds, left out of the public numbers.
+    // Set only by the table owner (guard trigger, 0131).
+    internal: boolean("internal").notNull().default(false),
+    // ADR-017 §2.5: the person who holds an account (kind `platform`); null on a client org, and on an
+    // account whose holder is not known. Set only by the table owner (guard trigger).
+    holderPersonId: uuid("holder_person_id").references((): AnyPgColumn => people.id),
+  },
+  (t) => [
+    check(
+      "organizations_holder_of_account",
+      sql`${t.holderPersonId} IS NULL OR ${t.kind} = 'platform'`,
+    ),
+  ],
+);
 
 export const jurisdictions = pgTable("jurisdictions", {
   code: text("code").primaryKey(),
