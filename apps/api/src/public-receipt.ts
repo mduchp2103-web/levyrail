@@ -69,6 +69,17 @@ function totalOf(t: Total): Total {
 }
 
 /**
+ * The checks the public page can show beside the two page reads: `rest_readback` of a CMS post and
+ * nothing else (ADR-005 §2.11). The publication route asks the same question before it mints a
+ * link (finding C4-F6), so the two cannot drift: a check this does not name is never shown.
+ */
+export function isProjectedCheck(check: string, cms: boolean): boolean {
+  return check === "http_check" || check === "public_url" || (cms && check === "rest_readback");
+}
+
+export const CMS_TYPE = CMS;
+
+/**
  * The public receipt of `r`, or null. The caller (the public route) has found the action through
  * `public_receipt_action`, which already holds the gates; they are checked again here on what the
  * receipt says, so a receipt that does not hold them is never shown.
@@ -92,7 +103,7 @@ export function projectPublicReceipt(r: ActionReceiptV1): PublicReceiptV1 | null
     if (x.result !== "pass" || x.evidence === null) return null;
     if (check === "http_check" || check === "public_url") {
       if (field(record(x.evidence), "address_class") !== "public") return null;
-    } else if (!(cms && check === "rest_readback")) return null;
+    } else if (!isProjectedCheck(check, cms)) return null;
   }
 
   const checks: Check[] = [];
