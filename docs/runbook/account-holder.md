@@ -13,7 +13,7 @@ when `psql` asks for it. The address itself holds the password, so never paste i
 command line.
 
 ```sh
-PGHOST='<host>' PGUSER='<owner>' PGDATABASE='<database>' PGSSLMODE=require psql
+PGHOST='<host>' PGPORT='<port>' PGUSER='<owner>' PGDATABASE='<database>' PGSSLMODE=require psql -X
 ```
 
 ## 1. List them
@@ -44,7 +44,7 @@ is meant to hold one account (ADR-017a), and `set_account_holder` cannot take a 
 One statement, and so one transaction, per row. Never several accounts in one transaction.
 
 **First read the holder the account has now.** The rows of step 1 have none. For any other account the
-command replaces the holder, and the database keeps no record of the old one until #2310 is closed.
+command may replace a holder, and the database keeps no record of the old one until #2310 is closed.
 
 ```sql
 select holder_person_id from organizations where id = '<account_id>';
@@ -83,4 +83,5 @@ These stay as they are, and nothing here guesses for them:
 
 - one live owner: a row you stopped at in step 1, and it waits for the answer;
 - several live owners: the holder is a decision of the account's people;
-- none: there is nobody to name until the account has an active owner. An erased account stays here.
+- none: there is nobody to name until the account has an active owner. An account
+  erased before the migration stays here; one erased later keeps its holder and is not listed.
