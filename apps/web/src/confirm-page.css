@@ -45,6 +45,13 @@
 .confirm-checks td:first-child code {
   overflow-wrap: normal;
 }
+/* Below 360 px whole names would make the table wider than the card, and 320 px must not scroll
+   sideways (WCAG 1.4.10, C7 S1): there a name may break again. */
+@media (max-width: 22.5em) {
+  .confirm-checks td:first-child code {
+    overflow-wrap: anywhere;
+  }
+}
 .confirm-checks th,
 .confirm-checks td {
   padding: var(--lr-space-2);

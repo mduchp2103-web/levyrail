@@ -31,6 +31,13 @@ describe("the Checks table of /confirm", () => {
   it("keeps a check name whole rather than breaking it mid-word", () => {
     expect(rule(".confirm-checks td:first-child code")).toMatch(/overflow-wrap:\s*normal\s*;/);
   });
+  it("lets a check name break again only on the narrowest screens, so 320 px never scrolls", () => {
+    // C7 S1 (#2477 8076924724): whole names made the table wider than a 320 px card (WCAG 1.4.10).
+    const narrow = /@media\s*\(max-width:\s*22\.5em\)\s*\{([^]*?)\}\s*\}/.exec(css)?.[1] ?? "";
+    expect(narrow).toMatch(
+      /\.confirm-checks td:first-child code\s*\{[^}]*overflow-wrap:\s*anywhere\s*;/,
+    );
+  });
   it("starts its caption at the start, as the other tables do", () => {
     expect(rule(".confirm-checks caption")).toMatch(/text-align:\s*start\s*;/);
   });
