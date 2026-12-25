@@ -64,7 +64,7 @@ export function remembered(
   let last: { until: number; readonly answer: Promise<boolean | null> } | undefined;
   return async () => {
     if (last === undefined || now() >= last.until) {
-      const mine = { until: now() + OFFER_TTL_MS, answer: ask() };
+      const mine = { until: now() + OFFER_TTL_MS, answer: ask().catch(() => null) };
       last = mine;
       if ((await mine.answer) === null) mine.until = now() + OFFER_RETRY_MS;
     }

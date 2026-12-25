@@ -70,8 +70,8 @@ const CONFIRMATION_PATHS = [
 
 /**
  * Whether the API serves the confirmation lists: its public OpenAPI document names both (spec §6.6h:
- * only what is implemented is in it). No key is sent. `null` when it is not
- * known: any other answer, or none in time. Only `true` offers the tool. `baseUrl` is one that `createClient` took.
+ * only what is implemented is in it). No key is sent. `null` when it is not known: any other answer,
+ * or none in time. Only `true` offers the tool. `baseUrl` is one that `createClient` took.
  */
 export async function confirmationsOffered(
   baseUrl: string,
@@ -83,7 +83,7 @@ export async function confirmationsOffered(
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (res.status !== 200) {
-      void res.body?.cancel();
+      void res.body?.cancel().catch(() => undefined);
       return null;
     }
     const doc: unknown = await res.json();

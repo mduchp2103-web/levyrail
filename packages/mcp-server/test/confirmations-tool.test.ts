@@ -161,6 +161,34 @@ describe("whether the API serves the route", () => {
     silent.close();
   });
 
+  it("a body that fails while it is dropped rejects nothing (it would stop the process)", async () => {
+    const unhandled: unknown[] = [];
+    const note = (e: unknown) => unhandled.push(e);
+    process.on("unhandledRejection", note);
+    const realFetch = globalThis.fetch;
+    const body = new ReadableStream({ cancel: () => Promise.reject(new Error("gone")) });
+    globalThis.fetch = () => Promise.resolve(new Response(body, { status: 503 }));
+    try {
+      expect(await confirmationsOffered(baseUrl)).toBeNull();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).toEqual([]);
+    } finally {
+      globalThis.fetch = realFetch;
+      process.off("unhandledRejection", note);
+    }
+  });
+
+  it("a look that throws is a no, asked again after fifteen seconds", async () => {
+    let [asked, at] = [0, 0];
+    const offer = remembered(
+      () => (++asked === 1 ? Promise.reject(new Error("down")) : Promise.resolve(true)),
+      () => at,
+    );
+    expect(await offer()).toBe(false);
+    at = OFFER_RETRY_MS;
+    expect(await offer()).toBe(true);
+  });
+
   it("is asked once per five minutes, and once for calls at the same time", async () => {
     let [asked, at] = [0, 0];
     const offer = remembered(
