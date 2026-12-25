@@ -61,13 +61,15 @@ describePg("GET /v1/verifications/{id} and a sandbox key (real Postgres)", () =>
     expect(sandbox.status).toBe(404);
     const unknown = await get(await key(a, true), randomUUID());
     expect(unknown.status).toBe(404);
-    // The same answer, byte for byte, as for an id that does not exist.
+    // The same status, headers and body as for an id that does not exist.
     // A problem body names the requested path (`instance`); everything else is equal.
     const strip = async (r: Response) => {
       const body = (await r.json()) as Record<string, unknown>;
       return { ...body, instance: undefined };
     };
     expect(await strip(sandbox)).toEqual(await strip(unknown));
+    for (const h of ["Content-Type", "Cache-Control"])
+      expect(sandbox.headers.get(h)).toBe(unknown.headers.get(h));
     // Org B: its sandbox key is refused for its own real record, and cannot see A's either.
     expect((await get(await key(b, true), idB)).status).toBe(404);
     expect((await get(await key(b, true), idA)).status).toBe(404);
