@@ -242,6 +242,11 @@ describePg("a confirmation's signature (real Postgres)", () => {
     const unusable = /receipt_key_unusable/;
     for (const kid of [kids.other, kids.future, kids.revoked, "lr-202612-00000000"])
       await expectDbError(record(j, good, kid), unusable);
+    const retire = (at: SQL) =>
+      w.raw(sql`update receipt_signing_keys set retired_at = ${at} where kid = ${kids.second}`);
+    await retire(sql`now()`);
+    await expectDbError(record(j, good, kids.second), unusable);
+    await retire(sql`null`);
     await expectDbError(record(j, await jcs(p, "https://other.test")), unusable);
     await expectDbError(record(j, good, w.kid, "22".repeat(63)), malformed);
     expect(await jobs(id)).toMatchObject([{ status: "claimed" }]);
@@ -283,6 +288,8 @@ describePg("a confirmation's signature (real Postgres)", () => {
       sql`update confirmation_sign_jobs set lease_until = now() - interval '1 second' where id = ${k.job}::uuid`,
     );
     await expectDbError(input(k), no);
+    expect(await end(k)).toBe(false);
+    expect(await release(k)).toBe(false);
     const l = await claimed(id);
     expect(await jobs(id)).toMatchObject([{ status: "claimed", lapses: 1 }]);
     await w.raw(
