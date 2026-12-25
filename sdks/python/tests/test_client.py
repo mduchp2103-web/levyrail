@@ -184,6 +184,9 @@ PUBLIC = {
         "getPublicAnchorRoot",
         "listActionConfirmations",
         "listVerificationConfirmations",
+        "getActionEvidencePack",
+        "getVerificationEvidencePack",
+        "getPublicEvidencePack",
         "getOpenApi",
         "health",
     )

@@ -14,8 +14,39 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const pad = (n: number) => String(n).padStart(2, "0");
 // What the API sends (RFC 3339, as in packages/contracts/src/events.ts). Date.parse alone also
 // takes "1", "Dec 18" or a time with no zone, and would show them as confident wrong dates.
-const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
-const readable = (iso: string) => RFC3339.test(iso) && !Number.isNaN(Date.parse(iso));
+const RFC3339 =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+// Date.parse rolls a day that does not exist into the next month ("2026-02-30" reads 2 Mar), and
+// T24:00 into the next day (T18, ops #2 8053643508), so each field is checked against its range.
+// An offset is kept, so no round-trip through UTC: that would refuse a valid "+02:00" near midnight.
+const leap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+const daysIn = (y: number, m: number) =>
+  m === 2 ? (leap(y) ? 29 : 28) : [4, 6, 9, 11].includes(m) ? 30 : 31;
+const readable = (iso: string): boolean => {
+  const f = RFC3339.exec(iso);
+  if (f === null || Number.isNaN(Date.parse(iso))) return false;
+  const [y, mo, d, h, mi, sec, oh, om] = [1, 2, 3, 4, 5, 6, 8, 9].map((i) => Number(f[i] ?? 0)) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  return (
+    mo >= 1 &&
+    mo <= 12 &&
+    d >= 1 &&
+    d <= daysIn(y, mo) &&
+    h <= 23 &&
+    mi <= 59 &&
+    sec <= 59 &&
+    oh <= 23 &&
+    om <= 59
+  );
+};
 
 const day = (d: Date) => `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 

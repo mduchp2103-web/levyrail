@@ -26,6 +26,7 @@ export * from "./agents-verified-rate.js";
 export * from "./signed-receipt.js";
 export * from "./receipt-anchor.js";
 export * from "./confirmations.js";
+export * from "./evidence-pack.js";
 export * from "./policy-text.js";
 export * from "./policy-templates.js";
 export * from "./undo.js";

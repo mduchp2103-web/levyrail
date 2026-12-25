@@ -1,4 +1,14 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import { isDefiniteRefusal } from "./api.js";
 import {
   approverLabel,
@@ -19,6 +29,8 @@ import type { Resolution, ResolutionApi } from "./resolution.js";
 import { refocus } from "./focus.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
+import { buttonClass } from "./ui/Button.js";
+import { Icon } from "./ui/Icon.js";
 import { Time } from "./ui/Time.js";
 import { VerificationBadge } from "./StateBadge.js";
 import { APPROVALS_PATH } from "./routes.js";
@@ -46,7 +58,7 @@ function Content({ value }: { value: unknown }) {
   const base = useId();
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return (
-      <pre role="group" tabIndex={0} aria-label="Proposed content">
+      <pre role="group" tabIndex={0} aria-label="Proposed content" className="content-field">
         {JSON.stringify(value, null, 2)}
       </pre>
     );
@@ -56,7 +68,16 @@ function Content({ value }: { value: unknown }) {
         <div key={name}>
           <dt id={`${base}-${String(i)}`}>{name}</dt>
           <dd>
-            <pre role="group" tabIndex={0} aria-labelledby={`${base}-${String(i)}`}>
+            {/* Text reads as text: it wraps in the body font, never runs off the card (C12 on #2215).
+                Structured values keep the mono font, wrapped too. */}
+            <pre
+              role="group"
+              tabIndex={0}
+              aria-labelledby={`${base}-${String(i)}`}
+              className={
+                typeof v === "string" ? "content-field content-field--text" : "content-field"
+              }
+            >
               {typeof v === "string" ? v : JSON.stringify(v, null, 2)}
             </pre>
           </dd>
@@ -293,9 +314,10 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   return (
     <article>
       <h1>
-        {receipt.type}
+        {actionTypeWords(receipt.type)}
         {sandbox && ` · ${SANDBOX}`}
       </h1>
+      {hasTypeWords(receipt.type) && <p className="action-type-raw">{receipt.type}</p>}
       {sandbox && <SandboxNote />}
       {notice !== null && (
         <p role="status" ref={noticeRef} tabIndex={-1}>
@@ -303,75 +325,80 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         </p>
       )}
       {waitingLine !== null && <p>{waitingLine}</p>}
-      <dl>
-        {targetRows(target, snapshot.content, status.status.authorization === "AUTHORIZED").map(
-          ([label, text]) => (
-            <Fragment key={label}>
-              <dt>{label}</dt>
-              <dd>{text}</dd>
-            </Fragment>
-          ),
-        )}
-        <dt>Snapshot hash</dt>
-        <dd data-testid="snapshot-hash">{snapshot.hash}</dd>
-        {/* The API's word as given; the tone never carries the meaning alone. */}
-        <dt>Authorization</dt>
-        <dd>
-          <StatusBadge status={status.status.authorization} label={status.status.authorization} />
-        </dd>
-        <dt>Execution</dt>
-        <dd>
-          <StatusBadge status={status.status.execution} label={status.status.execution} />
-        </dd>
-        <dt>Verification</dt>
-        <dd>
-          <VerificationBadge
-            label={verificationLabel(
-              status.status.verification,
-              receipt.verification.results,
-              erasedAtOf(receipt.snapshot),
-            )}
-            status={status.status.verification}
-          />
-        </dd>
-        <dt>Execution mode</dt>
-        <dd>{modeLabel(more.execution_mode)}</dd>
-        <dt>Evidence level</dt>
-        <dd>
-          {evidenceLabel(
-            more.evidence_level,
-            // The receipt of the same load carries the evidence; without it "verified" does not hold.
-            verifiedHolds(
-              status.status.execution,
-              status.status.verification,
-              receipt.verification.results,
-              erasedAtOf(receipt.snapshot),
+      {/* Two cards, as on the receipt page (C12 8054523014); the decision stays outside them. */}
+      <PlainCard title="Action">
+        <dl>
+          {targetRows(target, snapshot.content, status.status.authorization === "AUTHORIZED").map(
+            ([label, text]) => (
+              <Fragment key={label}>
+                <dt>{label}</dt>
+                <dd>{text}</dd>
+              </Fragment>
             ),
           )}
-        </dd>
-        {/* Only while the offer is open: once decided or lapsed, nothing is left to end (walk 4). */}
-        {authorization.status === "PENDING" && (
-          <>
-            <dt title="After this time the approval request expires and the action will not run.">
-              Offer ends
-            </dt>
-            <dd>
-              <Time at={authorization.expires_at} />
-            </dd>
-          </>
-        )}
-        {approval !== null && (
-          <>
-            <dt>Decision</dt>
-            <dd>
-              {approval.decision === "approve" ? "Approved" : "Rejected"} by{" "}
-              {approverLabel(approval.approver.display_name)}, <Time at={approval.decided_at} />
-            </dd>
-          </>
-        )}
-      </dl>
-      <h2>Proposed content</h2>
-      <Content value={snapshot.content} />
+          <dt>Snapshot hash</dt>
+          <dd data-testid="snapshot-hash">{snapshot.hash}</dd>
+          {/* The state in words, as the Approvals table shows it (C9); the tone never carries the meaning alone. */}
+          <dt>Authorization</dt>
+          <dd data-status={status.status.authorization}>
+            <StatusBadge status={status.status.authorization} />
+          </dd>
+          <dt>Execution</dt>
+          <dd data-status={status.status.execution}>
+            <StatusBadge status={status.status.execution} />
+          </dd>
+          <dt>Verification</dt>
+          <dd data-status={status.status.verification}>
+            <VerificationBadge
+              words
+              label={verificationLabel(
+                status.status.verification,
+                receipt.verification.results,
+                erasedAtOf(receipt.snapshot),
+              )}
+              status={status.status.verification}
+            />
+          </dd>
+          <dt>Execution mode</dt>
+          <dd>{modeLabel(more.execution_mode)}</dd>
+          <dt>Evidence level</dt>
+          <dd>
+            {evidenceLabel(
+              more.evidence_level,
+              // The receipt of the same load carries the evidence; without it "verified" does not hold.
+              verifiedHolds(
+                status.status.execution,
+                status.status.verification,
+                receipt.verification.results,
+                erasedAtOf(receipt.snapshot),
+              ),
+            )}
+          </dd>
+          {/* Only while the offer is open: once decided or lapsed, nothing is left to end (walk 4). */}
+          {authorization.status === "PENDING" && (
+            <>
+              <dt title="After this time the approval request expires and the action will not run.">
+                Offer ends
+              </dt>
+              <dd>
+                <Time at={authorization.expires_at} />
+              </dd>
+            </>
+          )}
+          {approval !== null && (
+            <>
+              <dt>Decision</dt>
+              <dd>
+                {approval.decision === "approve" ? "Approved" : "Rejected"} by{" "}
+                {approverLabel(approval.approver.display_name)}, <Time at={approval.decided_at} />
+              </dd>
+            </>
+          )}
+        </dl>
+      </PlainCard>
+      <PlainCard title="Proposed content">
+        <Content value={snapshot.content} />
+      </PlainCard>
       <p>
         <Link className="go" to={`/actions/${encodeURIComponent(id)}/receipt`}>
           Receipt
@@ -415,19 +442,27 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         <p>
           <button
             type="button"
+            className={buttonClass("primary")}
             disabled={confirmingCancel || confirmingReject}
             onClick={() => void decide("approve", snapshot.hash)}
           >
+            <span className="lr-btn-icon" aria-hidden="true">
+              <Icon name="check" />
+            </span>
             Approve this version
           </button>
           <button
             type="button"
             ref={rejectButton}
+            className={buttonClass("secondary")}
             disabled={confirmingCancel || confirmingReject}
             onClick={() => {
               setConfirmingReject(true);
             }}
           >
+            <span className="lr-btn-icon" aria-hidden="true">
+              <Icon name="x" />
+            </span>
             Reject
           </button>
         </p>
@@ -452,11 +487,15 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           <button
             type="button"
             data-variant="danger"
+            className={buttonClass("danger")}
             onClick={() => {
               setConfirmingReject(false);
               void decide("reject", snapshot.hash);
             }}
           >
+            <span className="lr-btn-icon" aria-hidden="true">
+              <Icon name="x" />
+            </span>
             Confirm: reject
           </button>{" "}
           <button
@@ -483,10 +522,14 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           <button
             type="button"
             ref={cancelButton}
+            className={buttonClass("ghost")}
             onClick={() => {
               setConfirmingCancel(true);
             }}
           >
+            <span className="lr-btn-icon" aria-hidden="true">
+              <Icon name="ban" />
+            </span>
             Cancel this action
           </button>
         </p>
@@ -508,7 +551,15 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           <span id="cancel-question">
             Cancel this action? It will not run. This cannot be undone.
           </span>{" "}
-          <button type="button" data-variant="danger" onClick={() => void cancel()}>
+          <button
+            type="button"
+            data-variant="danger"
+            className={buttonClass("danger")}
+            onClick={() => void cancel()}
+          >
+            <span className="lr-btn-icon" aria-hidden="true">
+              <Icon name="ban" />
+            </span>
             Confirm: cancel
           </button>{" "}
           <button
@@ -524,5 +575,20 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         </p>
       )}
     </article>
+  );
+}
+
+/**
+ * The card look of ui/Card without its named section: a named section is a landmark, and the
+ * content must not become one (walk 21, action-content-not-landmark). The h2 keeps the outline.
+ */
+function PlainCard({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="lr-card action-card">
+      <div className="lr-card-head">
+        <h2 className="lr-card-title">{title}</h2>
+      </div>
+      <div className="lr-card-body">{children}</div>
+    </div>
   );
 }
