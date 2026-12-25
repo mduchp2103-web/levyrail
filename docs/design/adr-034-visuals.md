@@ -37,13 +37,22 @@ org (§3.2). Anyone else sees the states and lines with no button.
 
 **Rules:**
 
-- **Latest state per confirmation** (§3.3): the badge shows the latest; earlier rows are one muted
-  history line under it, never a second badge.
+- **Latest state of each confirmation** (§3.3): the party's badge comes from any active
+  confirmation. Each other confirmation of that party is one muted history line, newest first, never
+  a second badge. Two agency people can both confirm; one withdrawing leaves the other active.
+- **History words** are #2209's, word for word: "Withdrawn by the agency", "Withdrawn through a link
+  sent to the address the agency registered for the client", and with
+  `address_changed_since_confirmation` also "The agency changed that address after the
+  confirmation."
+- **Version (hard rule 4):** a confirmation of an earlier `receipt_version` adds "for an earlier
+  version (v<n>)" (words to C9). Its badge is neutral, not success, because it does not confirm what
+  the page shows.
 - **No primary button in this card.** The receipt page keeps its one primary; both actions are
   secondary.
 - **Withdraw asks first** with the existing confirm dialog (C9's title, body, "Withdraw" and "Keep
   it"). "Withdraw" uses the danger variant there, and "Keep it" is the default focus.
-- **After an action** the result is a `Toast` (success), and the row's badge changes in place. Errors
+- **After an action** the result is a polite status line in the card (C5 #2220), and the row's
+  badge changes in place. Errors
   stay on the card as one line under the row, not as a toast.
 - **Words never** say that a person signed, "approved", or anything legal (rule 10). "Confirmed"
   only. "Signed by Levyrail" is about Levyrail's own signature and stays.
