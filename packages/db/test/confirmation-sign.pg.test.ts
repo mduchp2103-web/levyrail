@@ -396,6 +396,17 @@ describePg("a confirmation's signature (real Postgres)", () => {
     ])
       await expectDbError(queryRows(pgx.app, q), /permission denied/);
     await expectDbError(queryRows(pgx.admin, row(B.org)), /organization|same org|cross/i);
+    // a row with no open job, so that nothing but the tenant check can refuse this one
+    const done = await agency(A, a, "verification", await w.verification(A));
+    await w.raw(sql`delete from confirmation_sign_jobs where confirmation_id = ${done}::uuid`);
+    await expectDbError(
+      queryRows(
+        pgx.admin,
+        sql`insert into confirmation_sign_jobs (id, org_id, confirmation_id, run_after, created_at)
+            values (gen_random_uuid(), ${B.org}::uuid, ${done}::uuid, now(), now())`,
+      ),
+      /organization|same org|cross/i,
+    );
     await queryRows(pgx.admin, row(A.org));
     await expectDbError(
       queryRows(

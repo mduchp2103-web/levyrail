@@ -109,6 +109,16 @@ describePg("a request to the client (real Postgres)", () => {
     expect(await outcome(B, b, "verification", await w.verification(A))).toBe("not_found");
   });
 
+  it("a call without the session's org is refused", async () => {
+    await expectDbError(
+      queryRows(
+        pgx.app,
+        sql`select * from request_client_confirmation(${randomUUID()}::uuid, 'action', ${randomUUID()}::uuid)`,
+      ),
+      /one org, in a READ COMMITTED transaction/,
+    );
+  });
+
   it("four requests at once leave one; a link that ran out is closed and frees the place", async () => {
     const { A, a } = await ready();
     const x = await w.action(A);
