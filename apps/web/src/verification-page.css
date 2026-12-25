@@ -49,3 +49,8 @@
 .verification-verdict:not([data-verdict="VERIFIED"]) .verification-mark {
   color: var(--lr-color-danger);
 }
+
+/* Takes the focus while the page reads again; it is not a control, so no ring. */
+.verification-body:focus {
+  outline: none;
+}
