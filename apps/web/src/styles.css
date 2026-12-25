@@ -203,6 +203,13 @@ header .account {
   align-items: center;
   gap: 8px;
 }
+/* The Clients toggle: its icon and word on one line, as the kit's buttons lay them (C12). */
+.client-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lr-space-2);
+}
 /* In the drawer's foot the Clients toggle is as wide as Sign out under it, not a pill at the
    end of the row (C12 nit on #1711). */
 .lr-sidebar-foot .client-picker > :first-child {
@@ -2029,4 +2036,35 @@ code.lr-secret {
 /* Approvals: a decided row has no offer left to end; its dash reads as empty (walk 20, C12). */
 .lr-offer-none {
   color: var(--lr-color-text-muted);
+}
+
+/* Proposed content on the action page: a person reads all of it before deciding (hard rule 4),
+   so it wraps and is never cut off at the card's edge; text in the body font (C12 on #2215). */
+.content-field {
+  overflow-x: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.content-field--text {
+  font-family: var(--lr-font-sans);
+  font-size: var(--lr-text-md);
+}
+
+/* Approvals: text, links and pills sit on one line across the row, not text at the top and the
+   pills lower down (C12, gallery round 2). Only this table: the other "cards" tables keep top. */
+table.action-queue td {
+  vertical-align: middle;
+}
+
+/* The action's raw type, under the title in words (C9 8054380053). */
+.action-type-raw {
+  margin: calc(-1 * var(--lr-space-2)) 0 var(--lr-space-3);
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-sm);
+  color: var(--lr-color-text-muted);
+}
+
+/* The action page's two cards: the receipt page's gap between cards (C12 8054523014). */
+.action-card {
+  margin-block-end: var(--lr-space-6);
 }

@@ -74,7 +74,7 @@
                 "name": "Where is my data?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The API, workers and database run in Frankfurt, Germany. API keys are stored only as keyed hashes. WordPress access uses a dedicated Author-only account you can revoke at any time. At launch, you can ask for your account and its data to be deleted."
+                  "text": "The API, workers and database run in Frankfurt, Germany. API keys are stored only as keyed hashes. During the beta, Levyrail does not sign in to your WordPress site or hold its password. At launch, you can ask for your account to be closed and its personal data deleted or redacted."
                 }
               },
               {
@@ -106,7 +106,7 @@
                 "name": "Is it hard to build something like this?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The hard parts are the ones users never see: making approvals impossible to bypass, keeping each customer's data isolated at the database level, handling payments and spending limits safely, and verifying results instead of trusting them. Levyrail has hundreds of tests that try to break these protections, including tests written by an independent tester."
+                  "text": "The hard parts are the ones users never see: making approvals hard to get around for every action that goes through Levyrail, keeping each customer's data isolated at the database level, handling payments and spending limits safely, and verifying results instead of trusting them. Levyrail has hundreds of tests that try to break these protections, including tests written by an independent tester."
                 }
               }
             ]
@@ -164,8 +164,9 @@
         <h2 id="q5">Where is my data?</h2>
         <p>
           The API, workers and database run in Frankfurt, Germany. API keys are stored only as keyed
-          hashes. WordPress access uses a dedicated Author-only account you can revoke at any time.
-          At launch, you can ask for your account and its data to be deleted.
+          hashes. During the beta, Levyrail does not sign in to your WordPress site or hold its
+          password. At launch, you can ask for your account to be closed and its personal data
+          deleted or redacted.
         </p>
         <h2 id="q6">How much does it cost?</h2>
         <p>Free during launch, with a daily action limit. Paid plans follow after launch.</p>
@@ -180,11 +181,11 @@
         </p>
         <h2 id="q9">Is it hard to build something like this?</h2>
         <p>
-          The hard parts are the ones users never see: making approvals impossible to bypass,
-          keeping each customer's data isolated at the database level, handling payments and
-          spending limits safely, and verifying results instead of trusting them. Levyrail has
-          hundreds of tests that try to break these protections, including tests written by an
-          independent tester.
+          The hard parts are the ones users never see: making approvals hard to get around for every
+          action that goes through Levyrail, keeping each customer's data isolated at the database
+          level, handling payments and spending limits safely, and verifying results instead of
+          trusting them. Levyrail has hundreds of tests that try to break these protections,
+          including tests written by an independent tester.
         </p>
         <div class="actions">
           <a class="btn btn-p" href="/early-access">Get early access</a>

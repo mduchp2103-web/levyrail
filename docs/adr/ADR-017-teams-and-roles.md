@@ -1,6 +1,6 @@
 # ADR-017 — Roles in a client org: who may do what
 
-- Status: **Proposed** (wave 2, coordinator 10/12/2026, issue #278 comment 7602694652: "nhóm + vai
+- Status: **Accepted** on 25/12/2026, as written (levyrail-ops #5, 8062655440). Proposed in wave 2 (coordinator 10/12/2026, issue #278 comment 7602694652: "nhóm + vai
   trò (mời người, ai duyệt gì)"; the founder asked for an ADR first because it touches auth and
   RLS, 7604715563)
 - Date: 2026-12-11
