@@ -223,3 +223,77 @@ export async function requestClientConfirmation(
     expiresAt: timeOf(fn, row?.["expires_at"]),
   };
 }
+
+/** A link e-mail taken by the worker; its attempt and its token's hash are already recorded. */
+export interface ClaimedConfirmationMail {
+  readonly requestId: string;
+  readonly orgId: string;
+  /** 1 to 5: hand it back to `finishConfirmationMail`. */
+  readonly attempt: number;
+  readonly email: string;
+  readonly agencyName: string;
+  /** The link withdraws the client's active confirmation instead of confirming. */
+  readonly withdraws: boolean;
+  readonly expiresAt: Date;
+}
+
+/**
+ * Takes one due e-mail, across orgs (worker role, no org context), for the token whose SHA-256 is
+ * given. Commit it before the mail call: a claimed e-mail is never claimed again unless
+ * `finishConfirmationMail` says that it was provably not sent.
+ */
+export async function claimConfirmationMail(
+  tx: Db,
+  tokenHash: string,
+): Promise<ClaimedConfirmationMail | null> {
+  const fn = "claim_confirmation_mail";
+  const row = await one(tx, fn, sql`select * from claim_confirmation_mail(${tokenHash})`);
+  if (row === undefined) return null;
+  const {
+    request_id: requestId,
+    org_id: orgId,
+    attempt,
+    email,
+    agency_name: agencyName,
+    withdraws,
+  } = row;
+  if (
+    typeof requestId !== "string" ||
+    typeof orgId !== "string" ||
+    typeof attempt !== "number" ||
+    typeof email !== "string" ||
+    typeof agencyName !== "string" ||
+    typeof withdraws !== "boolean"
+  )
+    throw new Error(`${fn}: unexpected answer`);
+  const expiresAt = timeOf(fn, row["expires_at"]);
+  return { requestId, orgId, attempt, email, agencyName, withdraws, expiresAt };
+}
+
+/** What is known of a send. `retry` only for one that provably did not happen (hard rule 5). */
+export type ConfirmationMailVerdict =
+  | { readonly result: "sent" }
+  | { readonly result: "unknown" | "failed"; readonly reason: string }
+  | { readonly result: "retry"; readonly reason: string; readonly retryAfterSeconds?: number };
+
+/** Records the verdict on exactly this attempt, once. `stale`: nothing changed. */
+export async function finishConfirmationMail(
+  tx: Db,
+  f: {
+    readonly requestId: string;
+    readonly attempt: number;
+    readonly verdict: ConfirmationMailVerdict;
+  },
+): Promise<"recorded" | "stale"> {
+  const fn = "finish_confirmation_mail";
+  const v = f.verdict;
+  const reason = v.result === "sent" ? null : v.reason;
+  const after = v.result === "retry" ? (v.retryAfterSeconds ?? null) : null;
+  const row = await one(
+    tx,
+    fn,
+    sql`select finish_confirmation_mail(${f.requestId}::uuid, ${f.attempt}::integer, ${v.result},
+                                        ${reason}::text, ${after}::integer) as outcome`,
+  );
+  return oneOf(fn, ["recorded", "stale"] as const, row?.["outcome"]);
+}
