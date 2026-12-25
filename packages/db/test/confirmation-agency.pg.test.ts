@@ -252,6 +252,45 @@ describePg("agency confirmations (real Postgres)", () => {
     });
   });
 
+  it("a change of role, account row or holder in flight is waited for, and then counts", async () => {
+    const [one] = await w.clients();
+    const person = (user: string) => sql`(select person_id from users where id = ${user}::uuid)`;
+    const [demoted, removed, replaced] = [
+      await w.agent(one),
+      await w.agent(one),
+      await w.holder(one),
+    ];
+    for (const [user, change, want] of [
+      [
+        demoted,
+        sql`update users set role = 'viewer' where id = ${demoted}::uuid`,
+        "insufficient_role",
+      ],
+      [
+        removed,
+        sql`delete from users where org_id = ${one.agency}::uuid and person_id = ${person(removed)}`,
+        "not_agency_member",
+      ],
+      [
+        replaced,
+        sql`update organizations set holder_person_id = null where id = ${one.agency}::uuid`,
+        "not_agency_member",
+      ],
+    ] as const) {
+      const x = await w.verification(one);
+      let settled = false;
+      let late: Promise<string> = Promise.resolve("");
+      await pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`); // setup only
+        await tx.execute(change);
+        late = outcome(one, user, "verification", x).finally(() => (settled = true));
+        await new Promise((r) => setTimeout(r, 200));
+        expect(settled).toBe(false);
+      });
+      expect(await late).toBe(want);
+    }
+  });
+
   it("waits at the erasure's gate without a lock the erasure needs", async () => {
     const [one] = await w.clients();
     const user = await w.agent(one);

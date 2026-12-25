@@ -240,15 +240,17 @@ export interface ClaimedConfirmationMail {
 /**
  * Takes one due e-mail, across orgs (worker role, no org context), for the token whose SHA-256 is
  * given. Commit it before the mail call: a claimed e-mail is never claimed again unless
- * `finishConfirmationMail` says that it was provably not sent.
+ * `finishConfirmationMail` says that it was provably not sent. Null: nothing is due. `"ended"`: the due
+ * one will never be sent; commit, then claim again in a new transaction.
  */
 export async function claimConfirmationMail(
   tx: Db,
   tokenHash: string,
-): Promise<ClaimedConfirmationMail | null> {
+): Promise<ClaimedConfirmationMail | "ended" | null> {
   const fn = "claim_confirmation_mail";
   const row = await one(tx, fn, sql`select * from claim_confirmation_mail(${tokenHash})`);
   if (row === undefined) return null;
+  if (oneOf(fn, ["claimed", "ended"] as const, row["outcome"]) === "ended") return "ended";
   const {
     request_id: requestId,
     org_id: orgId,

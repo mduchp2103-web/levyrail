@@ -41,7 +41,8 @@ describePg("the client's link (real Postgres)", () => {
     if (r.outcome !== "requested") throw new Error(r.outcome);
     const h = hash();
     const m = await claimConfirmationMail(pgx.worker, h);
-    if (m?.requestId !== r.requestId) throw new Error("another e-mail was claimed");
+    if (m === null || m === "ended" || m.requestId !== r.requestId)
+      throw new Error("another e-mail was claimed");
     return h;
   };
   const ready = async () => {
