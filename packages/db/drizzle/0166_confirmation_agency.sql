@@ -17,13 +17,14 @@ $$;
 --> statement-breakpoint
 -- Who is an agency person, in one place: the holder of the account (the client org's parent, ADR-017
 -- §2.5), or a person with a row of their own in the account org. Nobody has such a row today: sign-in
--- and add_client_org make people only in client orgs. Read at each call, the rows it rests on under
--- FOR SHARE, so a change of role or holder waits for the write or the write for it (ADR-017 §2.6).
+-- and add_client_org make people only in client orgs. Decided at each call. A function that
+-- writes first holds the rows it rests on (confirmation_agency_hold), so a change of role or holder waits
+-- for the write or the write for it (ADR-017 §2.6).
 -- 'ok', or:
 --   insufficient_role   not a signed-in person of exactly this org with at least p_role
 --   not_agency_member   neither of the two
 CREATE FUNCTION confirmation_agency_person(p_org uuid, p_user uuid, p_role text) RETURNS text
-LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   u public.users%ROWTYPE;
   roles CONSTANT text[] := ARRAY['viewer', 'approver', 'admin', 'owner'];
@@ -32,25 +33,39 @@ BEGIN
     RAISE EXCEPTION 'confirmation_agency_person: an org and a role of approver or admin'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
-  SELECT * INTO u FROM public.users x WHERE x.id = p_user AND x.org_id = p_org FOR SHARE;
+  SELECT * INTO u FROM public.users x WHERE x.id = p_user AND x.org_id = p_org;
   IF NOT FOUND OR u.person_id IS NULL
      OR (pg_catalog.array_position(roles, u.role) >= pg_catalog.array_position(roles, p_role)) IS NOT TRUE
      OR EXISTS (SELECT 1 FROM public.people p WHERE p.id = u.person_id AND p.deleted_at IS NOT NULL) THEN
     RETURN 'insufficient_role';
   END IF;
-  PERFORM 1 FROM public.organizations o
-    JOIN public.organizations a ON a.id = o.parent_org_id AND a.holder_person_id = u.person_id
-   WHERE o.id = p_org AND o.kind = 'seller' FOR SHARE OF a;
-  IF FOUND THEN
+  IF EXISTS (SELECT 1 FROM public.organizations o
+              JOIN public.organizations a ON a.id = o.parent_org_id AND a.holder_person_id = u.person_id
+             WHERE o.id = p_org AND o.kind = 'seller')
+     OR EXISTS (SELECT 1 FROM public.organizations o
+                  JOIN public.users a ON a.org_id = o.parent_org_id AND a.person_id = u.person_id
+                 WHERE o.id = p_org AND o.kind = 'seller') THEN
     RETURN 'ok';
   END IF;
+  RETURN 'not_agency_member';
+END
+$$;
+--> statement-breakpoint
+-- A function that writes calls this after the gate and before the decision: the rows the decision reads
+-- stay as they are until its commit, so a person who is being removed is either in or out. A read
+-- decides without it.
+CREATE FUNCTION confirmation_agency_hold(p_org uuid, p_user uuid) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  who uuid;
+BEGIN
+  SELECT x.person_id INTO who FROM public.users x WHERE x.id = p_user AND x.org_id = p_org FOR SHARE;
   PERFORM 1 FROM public.organizations o
-    JOIN public.users a ON a.org_id = o.parent_org_id AND a.person_id = u.person_id
-   WHERE o.id = p_org AND o.kind = 'seller' FOR SHARE OF a;
-  IF NOT FOUND THEN
-    RETURN 'not_agency_member';
-  END IF;
-  RETURN 'ok';
+    JOIN public.organizations a ON a.id = o.parent_org_id AND a.holder_person_id = who
+   WHERE o.id = p_org FOR SHARE OF a;
+  PERFORM 1 FROM public.organizations o
+    JOIN public.users a ON a.org_id = o.parent_org_id AND a.person_id = who
+   WHERE o.id = p_org FOR SHARE OF a;
 END
 $$;
 --> statement-breakpoint
@@ -139,6 +154,7 @@ DECLARE
   c public.receipt_confirmations%ROWTYPE;
 BEGIN
   PERFORM public.confirmation_enter(o, p_receipt);
+  PERFORM public.confirmation_agency_hold(o, p_user);
   who := public.confirmation_agency_person(o, p_user, 'approver');
   IF who <> 'ok' THEN
     RETURN QUERY SELECT who, NULL::uuid, NULL::integer, NULL::timestamptz;
@@ -171,7 +187,8 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION confirmation_enter(uuid, uuid), confirmation_agency_person(uuid, uuid, text),
+REVOKE ALL ON FUNCTION confirmation_enter(uuid, uuid), confirmation_agency_hold(uuid, uuid),
+  confirmation_agency_person(uuid, uuid, text),
   confirmation_receipt(uuid, text, uuid), confirmation_active(uuid, uuid, text),
   confirmation_write(uuid, text, uuid, integer, bytea, text, uuid, uuid, uuid),
   confirm_receipt_as_agency(uuid, text, uuid, uuid) FROM PUBLIC;

@@ -54,6 +54,7 @@ DECLARE
 BEGIN
   PERFORM public.confirmation_org_lock(o);
   PERFORM public.erasure_pass(o);
+  PERFORM public.confirmation_agency_hold(o, p_user);
   who := public.confirmation_agency_person(o, p_user, 'admin');
   IF who <> 'ok' THEN
     RETURN who;
@@ -94,6 +95,7 @@ DECLARE
 BEGIN
   PERFORM public.confirmation_org_lock(o);
   PERFORM public.erasure_pass(o);
+  PERFORM public.confirmation_agency_hold(o, p_user);
   who := public.confirmation_agency_person(o, p_user, 'admin');
   IF who <> 'ok' THEN
     RETURN who;
@@ -118,7 +120,7 @@ $$;
 -- insufficient_role; `status` is none, unchecked or checked.
 CREATE FUNCTION client_confirmation_email(p_user uuid)
 RETURNS TABLE (outcome text, email text, status text)
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 #variable_conflict use_column
 DECLARE
   o uuid := public.app_current_org_id();
