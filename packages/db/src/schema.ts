@@ -5624,3 +5624,397 @@ export const verificationSignJobs = pgTable(
     index("verification_sign_jobs_due_idx").on(t.status, t.runAfter),
   ],
 );
+
+/** ADR-034 §3: who confirms a receipt. */
+export const CONFIRMATION_PARTIES = ["agency", "client"] as const;
+export type ConfirmationParty = (typeof CONFIRMATION_PARTIES)[number];
+export const CONFIRMATION_REQUEST_STATUSES = ["open", "used", "expired", "voided"] as const;
+export type ConfirmationRequestStatus = (typeof CONFIRMATION_REQUEST_STATUSES)[number];
+export const CONFIRMATION_EVENT_TYPES = [
+  "confirmation.requested",
+  "confirmation.request_expired",
+  "confirmation.request_voided",
+  "confirmation.confirmed",
+  "confirmation.withdrawn",
+  // the client org's address (§3.2): set, and checked with its code; the event names no address
+  "confirmation.email_set",
+  "confirmation.email_checked",
+] as const;
+export type ConfirmationEventType = (typeof CONFIRMATION_EVENT_TYPES)[number];
+
+/**
+ * ADR-034 §3.2: a request to the client org's checked address to confirm one receipt, with the hash
+ * of its single-use link token (set by the worker that sends it). The address is here and in no
+ * append-only table; the org's erasure clears it. No tenant role reads or writes the table.
+ */
+export const confirmationRequests = pgTable(
+  "confirmation_requests",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id").references(() => actions.id),
+    verificationId: uuid("verification_id").references(() => verifications.id),
+    /** The receipt's version when it was asked; a newer version ends the link. */
+    receiptVersion: integer("receipt_version").notNull(),
+    requestedByUserId: uuid("requested_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    /** Null only once the org is erased. */
+    email: text("email"),
+    /** When that address was checked with its code (§3.3, "Except through the address"). */
+    emailCheckedAt: tstz("email_checked_at").notNull(),
+    /** SHA-256 of the token's 22 characters, hex; null until the link is sent. */
+    tokenHash: text("token_hash"),
+    status: text("status").notNull().default("open"),
+    createdAt: tstz("created_at").notNull(),
+    expiresAt: tstz("expires_at").notNull(),
+    closedAt: tstz("closed_at"),
+  },
+  (t) => [
+    unique("confirmation_requests_token_hash_key").on(t.tokenHash),
+    uniqueIndex("confirmation_requests_one_open_action")
+      .on(t.actionId)
+      .where(sql`${t.status} = 'open'`),
+    uniqueIndex("confirmation_requests_one_open_verification")
+      .on(t.verificationId)
+      .where(sql`${t.status} = 'open'`),
+    index("confirmation_requests_org_idx").on(t.orgId, t.createdAt),
+    oneOf("confirmation_requests", t.status, "status", CONFIRMATION_REQUEST_STATUSES),
+    check(
+      "confirmation_requests_receipt",
+      sql`num_nonnulls(${t.actionId}, ${t.verificationId}) = 1 AND ${t.receiptVersion} >= 1 AND (${t.verificationId} IS NULL OR ${t.receiptVersion} = 1)`,
+    ),
+    check(
+      "confirmation_requests_shape",
+      sql`(${t.tokenHash} IS NULL OR ${t.tokenHash} ~ '^[0-9a-f]{64}$')
+        AND (${t.email} IS NULL OR (${t.email} = lower(${t.email}) AND ${t.email} ~ '^[!-~]{3,254}$' AND position('@' in ${t.email}) > 1))
+        AND ${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '7 days'
+        AND (${t.status} = 'open') = (${t.closedAt} IS NULL)`,
+    ),
+  ],
+);
+
+export const CONFIRMATION_MAIL_STATUSES = [
+  "pending",
+  "retry",
+  "unknown",
+  "sent",
+  "failed",
+] as const;
+/**
+ * ADR-034 §3.2: the outbox row of a confirmation request's e-mail; it commits with the request
+ * (rule 3). The worker records its attempt as `unknown` before the call (rule 5): no answer stays
+ * `unknown` and is never sent again. No address and no token here; no tenant role reads it.
+ */
+export const confirmationRequestMails = pgTable(
+  "confirmation_request_mails",
+  {
+    requestId: uuid("request_id")
+      .primaryKey()
+      .references(() => confirmationRequests.id),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    status: text("status").notNull().default("pending"),
+    attempt: integer("attempt").notNull().default(0),
+    nextAttemptAt: tstz("next_attempt_at").notNull(),
+    claimedAt: tstz("claimed_at"),
+    /** A closed word, never the provider's text. */
+    reason: text("reason"),
+    finishedAt: tstz("finished_at"),
+  },
+  (t) => [
+    index("confirmation_request_mails_due_idx")
+      .on(t.nextAttemptAt)
+      .where(sql`${t.status} IN ('pending', 'retry')`),
+    index("confirmation_request_mails_org_idx").on(t.orgId),
+    oneOf("confirmation_request_mails", t.status, "status", CONFIRMATION_MAIL_STATUSES),
+    check(
+      "confirmation_request_mails_shape",
+      sql`${t.attempt} BETWEEN 0 AND 5 AND (${t.status} = 'pending') = (${t.attempt} = 0 AND ${t.finishedAt} IS NULL)
+        AND (${t.claimedAt} IS NULL) = (${t.attempt} = 0)
+        AND (${t.status} NOT IN ('sent', 'failed') OR ${t.finishedAt} IS NOT NULL)
+        AND (${t.status} NOT IN ('pending', 'retry') OR ${t.finishedAt} IS NULL)
+        AND (${t.reason} IS NULL OR ${t.reason} ~ '^[a-z][a-z0-9_]{0,63}$')`,
+    ),
+  ],
+);
+
+/**
+ * ADR-034 §3.3: a confirmation's signature (levyrail.confirmation.v1), by the action receipts' keys
+ * (ADR-018a). Written only by the owner writer. The org's erasure deletes it: its payload holds the
+ * receipt's hash, which the erasure also takes out of the ledger.
+ */
+export const confirmationSignatures = pgTable(
+  "confirmation_signatures",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    confirmationId: uuid("confirmation_id")
+      .notNull()
+      .references(() => receiptConfirmations.id),
+    kid: text("kid")
+      .notNull()
+      .references(() => receiptSigningKeys.kid),
+    payload: bytea("payload").notNull(),
+    payloadSha256: bytea("payload_sha256").notNull(),
+    signature: bytea("signature").notNull(),
+    signedAt: tstz("signed_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("confirmation_signatures_kid_key").on(t.confirmationId, t.kid),
+    check(
+      "confirmation_signatures_payload_size",
+      sql`octet_length(${t.payload}) BETWEEN 2 AND 16384`,
+    ),
+    check("confirmation_signatures_payload_sha256", sql`${t.payloadSha256} = sha256(${t.payload})`),
+    check("confirmation_signatures_signature_length", sql`octet_length(${t.signature}) = 64`),
+    index("confirmation_signatures_org_idx").on(t.orgId),
+    index("confirmation_signatures_kid_idx").on(t.kid),
+  ],
+);
+
+/** ADR-034 §4.2: the three lists of a receipt's evidence pack, each signed on its own. */
+export const EVIDENCE_PACK_AUDIENCES = ["private", "private_withheld", "public"] as const;
+
+/**
+ * ADR-034 §4.2, §4.3: the signed lists of a receipt's evidence pack, with the payload, the signature and
+ * the PDF's bytes. The latest row (`seq`) of a receipt and an audience is the one a pack serves. Only the
+ * latest keeps its PDF; the lists and their signatures stay. The erasure deletes them.
+ */
+export const evidencePacks = pgTable(
+  "evidence_packs",
+  {
+    id: pk(),
+    seq: bigint("seq", { mode: "bigint" }).generatedAlwaysAsIdentity().unique(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id").references(() => actions.id),
+    verificationId: uuid("verification_id").references(() => verifications.id),
+    audience: text("audience").notNull(),
+    manifest: bytea("manifest").notNull(),
+    summaryPdf: bytea("summary_pdf"),
+    kid: text("kid")
+      .notNull()
+      .references(() => receiptSigningKeys.kid),
+    payload: bytea("payload").notNull(),
+    payloadSha256: bytea("payload_sha256").notNull(),
+    signature: bytea("signature").notNull(),
+    signedAt: tstz("signed_at").notNull().defaultNow(),
+  },
+  (t) => [
+    oneOf("evidence_packs", t.audience, "audience", EVIDENCE_PACK_AUDIENCES),
+    check("evidence_packs_one_receipt", sql`num_nonnulls(${t.actionId}, ${t.verificationId}) = 1`),
+    check(
+      "evidence_packs_public_action",
+      sql`${t.audience} <> 'public' OR ${t.actionId} IS NOT NULL`,
+    ),
+    check(
+      "evidence_packs_sizes",
+      sql`octet_length(${t.manifest}) BETWEEN 2 AND 26214400 AND octet_length(${t.summaryPdf}) BETWEEN 1 AND 26214400 AND octet_length(${t.payload}) BETWEEN 2 AND 16384`,
+    ),
+    check("evidence_packs_payload_sha256", sql`${t.payloadSha256} = sha256(${t.payload})`),
+    check("evidence_packs_signature_length", sql`octet_length(${t.signature}) = 64`),
+    index("evidence_packs_action_idx").on(t.actionId, t.audience, t.seq),
+    index("evidence_packs_verification_idx").on(t.verificationId, t.audience, t.seq),
+    index("evidence_packs_org_idx").on(t.orgId),
+    index("evidence_packs_kid_idx").on(t.kid),
+  ],
+);
+
+/**
+ * The queue that has those lists built and signed (ADR-034 §4.2). At most one queued and one claimed job
+ * per receipt and audience: a change that arrives while a list is being built queues the next one.
+ */
+export const evidencePackSignJobs = pgTable(
+  "evidence_pack_sign_jobs",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id").references(() => actions.id),
+    verificationId: uuid("verification_id").references(() => verifications.id),
+    audience: text("audience").notNull(),
+    status: text("status").notNull().default("queued"),
+    runAfter: tstz("run_after").notNull(),
+    leaseUntil: tstz("lease_until"),
+    claimToken: uuid("claim_token"),
+    claims: integer("claims").notNull().default(0),
+    lapses: integer("lapses").notNull().default(0),
+    createdAt: tstz("created_at").notNull(),
+  },
+  (t) => [
+    oneOf("evidence_pack_sign_jobs", t.audience, "audience", EVIDENCE_PACK_AUDIENCES),
+    oneOf("evidence_pack_sign_jobs", t.status, "status", JOB_STATUSES),
+    check(
+      "evidence_pack_sign_jobs_receipt",
+      sql`num_nonnulls(${t.actionId}, ${t.verificationId}) = 1 AND (${t.audience} <> 'public' OR ${t.actionId} IS NOT NULL)`,
+    ),
+    check(
+      "evidence_pack_sign_jobs_lease",
+      sql`(${t.status} = 'claimed') = (${t.leaseUntil} IS NOT NULL) AND (${t.status} = 'claimed') = (${t.claimToken} IS NOT NULL) AND ${t.claims} >= 0 AND ${t.lapses} >= 0 AND ${t.lapses} <= ${t.claims}`,
+    ),
+    uniqueIndex("evidence_pack_sign_jobs_one_queued")
+      .on(sql`coalesce(${t.actionId}, ${t.verificationId})`, t.audience)
+      .where(sql`${t.status} = 'queued'`),
+    uniqueIndex("evidence_pack_sign_jobs_one_claimed")
+      .on(sql`coalesce(${t.actionId}, ${t.verificationId})`, t.audience)
+      .where(sql`${t.status} = 'claimed'`),
+    index("evidence_pack_sign_jobs_due_idx").on(t.status, t.runAfter),
+  ],
+);
+
+/** One job per confirmation or withdrawal, queued in its transaction (rule 3); the worker claims it. */
+export const confirmationSignJobs = pgTable(
+  "confirmation_sign_jobs",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    confirmationId: uuid("confirmation_id")
+      .notNull()
+      .references(() => receiptConfirmations.id),
+    status: text("status").notNull().default("queued"),
+    runAfter: tstz("run_after").notNull(),
+    leaseUntil: tstz("lease_until"),
+    claimToken: uuid("claim_token"),
+    claims: integer("claims").notNull().default(0),
+    lapses: integer("lapses").notNull().default(0),
+    createdAt: tstz("created_at").notNull(),
+  },
+  (t) => [
+    oneOf("confirmation_sign_jobs", t.status, "status", JOB_STATUSES),
+    check(
+      "confirmation_sign_jobs_lease",
+      sql`(${t.status} = 'claimed') = (${t.leaseUntil} IS NOT NULL) AND (${t.status} = 'claimed') = (${t.claimToken} IS NOT NULL) AND ${t.claims} >= 0 AND ${t.lapses} >= 0 AND ${t.lapses} <= ${t.claims}`,
+    ),
+    uniqueIndex("confirmation_sign_jobs_one_open")
+      .on(t.confirmationId)
+      .where(sql`${t.status} IN ('queued', 'claimed')`),
+    index("confirmation_sign_jobs_due_idx").on(t.status, t.runAfter),
+  ],
+);
+
+/**
+ * ADR-034 §3.2: where the client org's confirmation links go. A table of its own, not a column of
+ * `organizations`, which every role of the org reads: no tenant role reads or writes this one. The
+ * agency sets the address; it takes requests once its 6-digit code came back. The erasure deletes it.
+ */
+export const clientConfirmationEmails = pgTable(
+  "client_confirmation_emails",
+  {
+    orgId: uuid("org_id")
+      .primaryKey()
+      .references(() => organizations.id),
+    email: text("email").notNull(),
+    setByUserId: uuid("set_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    setAt: tstz("set_at").notNull(),
+    /** Null while unchecked. */
+    checkedAt: tstz("checked_at"),
+    /** HMAC-SHA-256 of the code under the server's key, hex; null once it was used. */
+    codeHmac: text("code_hmac"),
+    codeExpiresAt: tstz("code_expires_at").notNull(),
+    codeAttempts: integer("code_attempts").notNull().default(0),
+  },
+  (t) => [
+    check(
+      "client_confirmation_emails_shape",
+      sql`${t.email} = lower(${t.email}) AND ${t.email} ~ '^[!-~]{3,254}$' AND position('@' in ${t.email}) > 1
+        AND (${t.codeHmac} IS NULL OR ${t.codeHmac} ~ '^[0-9a-f]{64}$')
+        AND (${t.checkedAt} IS NULL) = (${t.codeHmac} IS NOT NULL)
+        AND ${t.codeAttempts} BETWEEN 0 AND 5
+        AND ${t.codeExpiresAt} > ${t.setAt} AND ${t.codeExpiresAt} <= ${t.setAt} + interval '30 minutes'`,
+    ),
+  ],
+);
+
+/**
+ * ADR-034 §3.3: the ledger of confirmations and withdrawals, append-only. A withdrawal is a row that
+ * names the confirmation it withdraws; a confirmation is active until one does. At most one is active
+ * per receipt and party. Names no address; `user_id` is never in an answer.
+ */
+export const receiptConfirmations = pgTable(
+  "receipt_confirmations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id").references(() => actions.id),
+    verificationId: uuid("verification_id").references(() => verifications.id),
+    receiptVersion: integer("receipt_version").notNull(),
+    /** SHA-256 of the confirmed version's signed payload. Null only once the org is erased. */
+    receiptPayloadSha256: bytea("receipt_payload_sha256"),
+    party: text("party").notNull(),
+    withdraws: uuid("withdraws").references((): AnyPgColumn => receiptConfirmations.id),
+    /** The agency person's user in the client org; null for the client. */
+    userId: uuid("user_id").references(() => users.id),
+    /** The link the client used; null for the agency. */
+    requestId: uuid("request_id").references(() => confirmationRequests.id),
+    confirmedAt: tstz("confirmed_at").notNull(),
+    /**
+     * A client withdrawal through an address checked after the confirmation it withdraws (§3.3). Not
+     * signed. The guard computes it; false on every other row.
+     */
+    addressChangedSinceConfirmation: boolean("address_changed_since_confirmation")
+      .notNull()
+      .default(false),
+  },
+  (t) => [
+    unique("receipt_confirmations_withdraws_key").on(t.withdraws),
+    unique("receipt_confirmations_request_id_key").on(t.requestId),
+    index("receipt_confirmations_action_idx").on(t.actionId, t.confirmedAt),
+    index("receipt_confirmations_verification_idx").on(t.verificationId, t.confirmedAt),
+    index("receipt_confirmations_org_idx").on(t.orgId),
+    oneOf("receipt_confirmations", t.party, "party", CONFIRMATION_PARTIES),
+    check(
+      "receipt_confirmations_receipt",
+      sql`num_nonnulls(${t.actionId}, ${t.verificationId}) = 1 AND ${t.receiptVersion} >= 1 AND (${t.verificationId} IS NULL OR ${t.receiptVersion} = 1)`,
+    ),
+    check(
+      "receipt_confirmations_shape",
+      sql`(${t.party} = 'agency') = (${t.userId} IS NOT NULL) AND (${t.party} = 'client') = (${t.requestId} IS NOT NULL)
+        AND ${t.withdraws} IS DISTINCT FROM ${t.id}
+        AND (${t.receiptPayloadSha256} IS NULL OR octet_length(${t.receiptPayloadSha256}) = 32)`,
+    ),
+  ],
+);
+
+/**
+ * ADR-034 §3 (rule 3): what happened to a receipt's confirmations and requests, append-only, ids
+ * only. Its own ledger: a row in `action_events` would move the basis of a receipt's next version.
+ */
+export const confirmationEvents = pgTable(
+  "confirmation_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    type: text("type").notNull(),
+    confirmationId: uuid("confirmation_id").references(() => receiptConfirmations.id),
+    requestId: uuid("request_id").references(() => confirmationRequests.id),
+    /** The agency person who did it; null for the client and for the system. */
+    actorUserId: uuid("actor_user_id").references(() => users.id),
+    occurredAt: tstz("occurred_at").notNull(),
+  },
+  (t) => [
+    index("confirmation_events_org_idx").on(t.orgId, t.occurredAt),
+    oneOf("confirmation_events", t.type, "type", CONFIRMATION_EVENT_TYPES),
+    check(
+      "confirmation_events_refs",
+      sql`(${t.type} IN ('confirmation.confirmed', 'confirmation.withdrawn')) = (${t.confirmationId} IS NOT NULL)
+        AND (${t.type} IN ('confirmation.email_set', 'confirmation.email_checked'))
+          = (num_nonnulls(${t.confirmationId}, ${t.requestId}) = 0)`,
+    ),
+  ],
+);
