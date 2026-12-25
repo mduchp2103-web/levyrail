@@ -41,7 +41,7 @@ describe("home page: proof demo", () => {
     expect(two).toContain("Done: Notion page updated.");
     expect(two).toContain("no change found.");
     expect(two).toContain("MISMATCH");
-    expect(two).toContain("Expected: Status = Published · Found: Status = Draft");
+    expect(two).toContain("What differed: the properties.");
     expect(text(demo)).toContain("Illustration with sample data, not a real receipt.");
     expect(text(demo)).not.toMatch(/certified|compliant|partner|official/i);
     expect(demo).not.toMatch(/<img|<video|<script|style=/);
