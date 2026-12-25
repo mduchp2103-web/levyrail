@@ -23,6 +23,7 @@ import {
 import type { ActionStatus } from "../levyrail-api.js";
 import type { ResolveRequest } from "../resolution.js";
 import type { NewApiKey, KillSwitchRequest } from "../planned-account.js";
+import { GALLERY_USER, GALLERY_WORKSPACE, galleryActions, galleryBudget } from "./gallery-set.js";
 
 const USER = { id: "00000000-0000-4000-8000-0000000000aa", display_name: "dev" };
 const USER_B = { id: "00000000-0000-4000-8000-0000000000bb", display_name: "dev-b" };
@@ -87,35 +88,54 @@ type Route = [
   answer: (id: string, body: unknown) => Promise<unknown>,
 ];
 
-export function createFakeClient(orgId: (typeof FAKE_ORGS)[number] = ORG): ApiClient {
+/**
+ * Which sample data answers: the default set, or the gallery set for the launch images
+ * (`VITE_LEVYRAIL_FAKE_SET=gallery`, gallery-set.ts). Only the first workspace changes.
+ */
+export type FakeSet = "default" | "gallery";
+
+export function createFakeClient(
+  orgId: (typeof FAKE_ORGS)[number] = ORG,
+  set: FakeSet = "default",
+): ApiClient {
+  const gallery = set === "gallery";
   const actions = createFakeApi(
     [
       {
-        session: {
-          user: { ...USER, email: "dev@example.test" },
-          org: { id: ORG, name: "Sample workspace (fake data)" },
-          expires_at: "2099-01-01T00:00:00Z",
-          locked: false,
-        },
-        actions: [
-          sample(1, "PENDING", "NOT_STARTED", {}),
-          sample(2, "AUTHORIZED", "QUEUED", {}),
-          delegatedUnknown(),
-          sample(3, "AUTHORIZED", "SUCCEEDED", {
-            cost: {
-              currency: "USD",
-              lines: [
-                {
-                  kind: "generation",
-                  operation_id: "op-1",
-                  cost_status: "PENDING",
-                  amount: { state: "pending", reserved_micros: "250000" },
-                },
-              ],
-              total: { state: "pending", known_micros: "0" },
+        session: gallery
+          ? {
+              user: { ...GALLERY_USER, email: "maya@northwind-studio.example.test" },
+              org: { id: ORG, name: GALLERY_WORKSPACE },
+              expires_at: "2027-01-20T17:00:00Z",
+              locked: false,
+            }
+          : {
+              user: { ...USER, email: "dev@example.test" },
+              org: { id: ORG, name: "Sample workspace (fake data)" },
+              expires_at: "2099-01-01T00:00:00Z",
+              locked: false,
             },
-          }),
-        ],
+        actions: gallery
+          ? galleryActions()
+          : [
+              sample(1, "PENDING", "NOT_STARTED", {}),
+              sample(2, "AUTHORIZED", "QUEUED", {}),
+              delegatedUnknown(),
+              sample(3, "AUTHORIZED", "SUCCEEDED", {
+                cost: {
+                  currency: "USD",
+                  lines: [
+                    {
+                      kind: "generation",
+                      operation_id: "op-1",
+                      cost_status: "PENDING",
+                      amount: { state: "pending", reserved_micros: "250000" },
+                    },
+                  ],
+                  total: { state: "pending", known_micros: "0" },
+                },
+              }),
+            ],
       },
       {
         session: {
@@ -232,7 +252,11 @@ export function createFakeClient(orgId: (typeof FAKE_ORGS)[number] = ORG): ApiCl
       (_, body) => account.setAnomalySettings(body as SetAnomalySettings),
     ],
     ...fakeScreenRoutes(
-      SAMPLE_SCREENS,
+      gallery
+        ? SAMPLE_SCREENS.map((o) =>
+            o.orgId === ORG ? { ...o, budget: galleryBudget(o.budget) } : o,
+          )
+        : SAMPLE_SCREENS,
       () => signedIn,
       () => new Date(),
     ),
