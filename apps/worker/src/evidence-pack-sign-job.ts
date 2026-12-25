@@ -8,6 +8,7 @@ import {
   latestEvidencePack,
   recordEvidencePack,
   releaseEvidencePackSignJob,
+  sqlStateOf,
   withOrg,
 } from "@levyrail/db";
 import {
@@ -23,6 +24,7 @@ import {
   signedPackList,
 } from "@levyrail/evidence-pack";
 import { verifyEvidencePack } from "@levyrail/sdk";
+import { DrizzleQueryError } from "drizzle-orm";
 import {
   type JwsSignOutcome,
   type JwsSubject,
@@ -65,6 +67,15 @@ export const buildPack = async (
   return { list: signedPackList(of, content, summaryPdf), summaryPdf };
 };
 
+/** The database failed or did not answer, which is no fault of the pack: the claim lapses and the job runs again. */
+const databaseFailed = (e: unknown): boolean =>
+  e instanceof DrizzleQueryError ||
+  e instanceof ReceiptSignerDbError ||
+  sqlStateOf(e) !== undefined ||
+  (e instanceof Error &&
+    (/^E[A-Z]+$/.test(String((e as { code?: unknown }).code)) ||
+      /^Connection terminated|^timeout exceeded when trying to connect/.test(e.message)));
+
 /** The database says "still signable" as a check violation: the job is not over. */
 const endIfVoid = async (db: Db, job: EvidencePackSignJob): Promise<boolean> => {
   try {
@@ -90,8 +101,13 @@ export const runEvidencePackSign = async (
 ): Promise<JwsSignOutcome> => {
   const label = `evidence_pack=${job.kind}/${job.receiptId}/${job.audience}`;
   let built: Promise<BuiltPack> | undefined;
+  let notBuilt: unknown;
   // Built once, at the first read: only when signing is on, and the same list for every later step.
-  const pack = () => (built ??= buildPack(db, builder, job));
+  const pack = () =>
+    (built ??= buildPack(db, builder, job).catch((e: unknown) => {
+      notBuilt = e;
+      throw e;
+    }));
   const list = async () => {
     const p = await pack();
     return { manifest: p.list.manifest, summaryPdf: p.summaryPdf };
@@ -121,27 +137,34 @@ export const runEvidencePackSign = async (
       ...over,
     });
   } catch (e) {
+    // The job waits an hour and says why. A claim that is gone is another worker's: nothing is said of it.
+    const hold = async (o: JwsSignOutcome, reason: string): Promise<JwsSignOutcome> => {
+      if (!(await releaseEvidencePackSignJob(db, job, SIGNING_OFF_DEFER_MS / 1000)))
+        return "unknown_left";
+      signing.log(`signing_held_for_review ${label} ${reason}`);
+      return o;
+    };
     // Never signed: the receipt changed, or its org was erased, since the claim.
-    if (e instanceof NeverSignedError) {
-      if (await endIfVoid(db, job)) return "ended_void";
-      signing.log(`signing_held_for_review ${label} reason=no_pack`);
-      await releaseEvidencePackSignJob(db, job, SIGNING_OFF_DEFER_MS / 1000);
-      return "held_no_pack";
-    }
+    if (e instanceof NeverSignedError)
+      return (await endIfVoid(db, job)) ? "ended_void" : hold("held_no_pack", "reason=no_pack");
     if (e instanceof KeyUnusableError) {
       // The signer's own key: as when the database refuses it (ADR-018a §2.4). The job waits, never ends.
-      const own = e.kid === signing.gate.key?.kid;
-      if (own) signing.gate.turnOff(now(), "key_unusable");
-      else signing.log(`signing_held_for_review ${label} kid=${e.kid} reason=listed_key_unusable`);
-      const live = await releaseEvidencePackSignJob(db, job, SIGNING_OFF_DEFER_MS / 1000);
-      if (!live) return "unknown_left";
-      return own ? "released" : "held_key_unusable";
+      if (e.kid !== signing.gate.key?.kid)
+        return hold("held_key_unusable", `kid=${e.kid} reason=listed_key_unusable`);
+      signing.gate.turnOff(now(), "key_unusable");
+      return (await releaseEvidencePackSignJob(db, job, SIGNING_OFF_DEFER_MS / 1000))
+        ? "released"
+        : "unknown_left";
     }
     // Over 25 MiB: a download answers `413 pack_too_large`, so there is no pack to sign (§4.1).
-    if (!(e instanceof PackTooLargeError)) throw e;
-    signing.log(`signing_held_for_review ${label} reason=pack_too_large`);
-    await releaseEvidencePackSignJob(db, job, SIGNING_OFF_DEFER_MS / 1000);
-    return "held_too_large";
+    if (e instanceof PackTooLargeError) return hold("held_too_large", "reason=pack_too_large");
+    // What cannot be built now cannot be built at the next claim either: never ten times and then dropped.
+    const refused = e instanceof ReceiptSignerDbError && e.code === "23514";
+    if (!refused && (e !== notBuilt || databaseFailed(e))) throw e;
+    if (await endIfVoid(db, job)) return "ended_void";
+    // The error's class only: its text may quote the receipt.
+    const kind = refused ? "refused" : e instanceof Error ? e.constructor.name : "other";
+    return hold("held_not_built", `reason=not_built error=${kind}`);
   }
 };
 

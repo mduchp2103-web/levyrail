@@ -10,9 +10,9 @@ import {
   recordEvidencePack,
   withOrg,
 } from "@levyrail/db";
-import { type PackContent, servePack } from "@levyrail/evidence-pack";
+import { type PackContent, PackTooLargeError, servePack } from "@levyrail/evidence-pack";
 import { verifyEvidencePack } from "@levyrail/sdk";
-import { sql } from "drizzle-orm";
+import { DrizzleQueryError, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { type Client, confirmationWorld } from "../../../packages/db/test/confirmation-fixtures.js";
 import {
@@ -270,6 +270,91 @@ describePg("the evidence-pack signing job (real Postgres)", () => {
     expect(lines.filter((l) => l.startsWith("signing_held_for_review"))).toHaveLength(2);
     expect(lines.join("\n")).not.toContain(CANARY);
   }, 60_000);
+
+  it("a pack that cannot be built is held for an hour with its reason, not built ten times and dropped", async () => {
+    const [A, B] = await w.clients();
+    const signing = await signer();
+    const cases: [PackBuilder, string][] = [
+      [{ ...builder, read: () => Promise.reject(new Error(CANARY)) }, "error=Error"],
+      [{ ...builder, read: async (_, q) => ({ ...(await read(q)), stateAsOf: "now" }) }, "error=Error"], // prettier-ignore
+      [{ ...builder, summary: () => Promise.reject(new TypeError(CANARY)) }, "error=TypeError"],
+      // the database refuses the list itself: an empty summary
+      [{ ...builder, summary: () => Promise.resolve(new Uint8Array()) }, "error=refused"],
+    ];
+    for (const [i, [b, reason]] of cases.entries()) {
+      const j = await one(i % 2 === 0 ? A : B);
+      expect(await run(j, {}, signing, b)).toBe("held_not_built");
+      expect(await status(j)).toMatchObject({ status: "queued", n: 0 });
+      expect((await status(j))?.wait).toBeGreaterThan(3500);
+      expect(lines.at(-1)).toBe(
+        `signing_held_for_review evidence_pack=${j.kind}/${j.receiptId}/private reason=not_built ${reason}`,
+      );
+    }
+    expect(signing.gate.on).toBe(true);
+    expect(lines.join("\n")).not.toContain(CANARY);
+    // a database that does not answer is no fault of the pack: the claim lapses and it runs again
+    const j = await one(A);
+    const downs = [
+      new DrizzleQueryError("select 1", [], new Error("connection refused")),
+      Object.assign(new Error("x"), { code: "ECONNREFUSED" }),
+      Object.assign(new Error("x"), { code: "57P01" }),
+      new Error("Connection terminated unexpectedly"),
+      new Error("timeout exceeded when trying to connect"),
+    ];
+    for (const down of downs)
+    await expect(run(j, {}, signing, { ...builder, read: () => Promise.reject(down) })).rejects.toBe(down); // prettier-ignore
+    expect(await status(j)).toMatchObject({ status: "claimed", n: 0 });
+  });
+
+  it("a signer that throws is not a pack that cannot be built", async () => {
+    const [A] = await w.clients();
+    const j = await one(A);
+    const broken = new Error("signer");
+    const signing = await signer({
+      sign: () => {
+        throw broken;
+      },
+    });
+    await expect(run(j, {}, signing)).rejects.toBe(broken);
+    expect(await status(j)).toMatchObject({ status: "claimed", n: 0 });
+  });
+
+  it("a job that is no longer ours is not said to be held", async () => {
+    const [A] = await w.clients();
+    const signing = await signer();
+    const release = () => Promise.reject(new KeyUnusableError("lr-202601-0badc0de"));
+    for (const [e, by] of [
+      [new PackTooLargeError("x"), "summary"],
+      [new Error("x"), "summary"],
+      [null, "read"],
+    ] as const) {
+      const j = await one(A);
+      const gone = async () => {
+        await w.raw(sql`update evidence_pack_sign_jobs set claim_token = gen_random_uuid() where id = ${j.jobId}::uuid`); // prettier-ignore
+        return e === null ? release() : Promise.reject(e);
+      };
+      expect(await run(j, {}, signing, { ...builder, [by]: gone })).toBe("unknown_left");
+      expect(await status(j)).toMatchObject({ status: "claimed", n: 0 });
+    }
+  });
+
+  it("the summary is drawn for the very list that is signed", async () => {
+    const [A] = await w.clients();
+    const j = await one(A);
+    let given: readonly unknown[] = [];
+    const spy: PackBuilder = {
+      ...builder,
+      summary: (of, c, l) => {
+        given = l.listed;
+        return builder.summary(of, c, l);
+      },
+    };
+    expect(await run(j, {}, undefined, spy)).toBe("signed");
+    const stored = await withOrg(pgx.app, A.org, (tx) => latestEvidencePack(tx, j));
+    const { files } = JSON.parse(Buffer.from(stored?.manifest ?? []).toString("utf8")) as { files: { path: string }[] }; // prettier-ignore
+    expect(given).toEqual(files.filter((f) => f.path !== "summary.pdf"));
+    expect(given).not.toHaveLength(files.length);
+  });
 
   it("a key that cannot be listed: the signer's own turns signing off, another holds this list only", async () => {
     const [A, B] = await w.clients();
