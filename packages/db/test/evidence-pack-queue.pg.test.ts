@@ -11,7 +11,7 @@ import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows
 describePg("the queue of the evidence packs (real Postgres)", () => {
   let pgx: FreshPostgres;
   let w: Awaited<ReturnType<typeof confirmationWorld>>;
-  const TABLES = ["receipt_signatures", "verification_signatures", "confirmation_signatures", "receipt_publications"]; // prettier-ignore
+  const TABLES = ["receipt_signatures", "verification_signatures", "receipt_confirmations", "confirmation_signatures", "receipt_publications"]; // prettier-ignore
   beforeAll(async () => {
     pgx = await freshPostgres();
     w = await confirmationWorld(pgx, "Eq");
@@ -97,6 +97,9 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
             values (gen_random_uuid(), ${t.org}::uuid, ${kind === "action" ? x : null}::uuid, ${kind === "action" ? null : v}::uuid,
               1, sha256('x'), 'agency', ${await w.agent(t)}::uuid, now()) returning id)
           select 1 from c`);
+        // at once, before it is signed: the PDF shows its state
+        expect(await jobs(receipt)).toEqual(two);
+        await clear(receipt);
         await w.raw(sql`insert into confirmation_signatures (id, org_id, confirmation_id, kid, payload, payload_sha256, signature)
           select gen_random_uuid(), c.org_id, c.id, ${w.kid}, '{}', sha256('{}'), decode(repeat('22', 64), 'hex')
             from receipt_confirmations c where ${receipt}::uuid in (c.action_id, c.verification_id)`);
@@ -242,6 +245,52 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
     await pack(sql`now()`);
     expect(await request(A.org, "action", x)).toBe(false);
     expect(await request(A.org, "verification", v)).toBe(true);
+  });
+
+  const pending = async (org: string, kind: string, receipt: string, audience = "private") =>
+    (
+      await withOrg(pgx.app, org, (tx) =>
+        queryRows<{ r: boolean }>(
+          tx,
+          sql`select evidence_pack_pending(${kind}, ${receipt}::uuid, ${audience}) as r`,
+        ),
+      )
+    )[0]?.r;
+  const waits = async (receipt: string) =>
+    (
+      await queryRows<{ s: number }>(
+        pgx.admin,
+        sql`select extract(epoch from run_after - now())::int as s from evidence_pack_sign_jobs
+             where ${receipt}::uuid in (action_id, verification_id) and status = 'queued'`,
+      )
+    ).map((r) => r.s);
+
+  it("a list reads pending from the change to the end of its job, for its own org and audience only", async () => {
+    const [A, B] = await w.clients();
+    const x = await w.action(A);
+    expect([await pending(A.org, "action", x), await pending(A.org, "action", x, "public")]).toEqual([true, false]); // prettier-ignore
+    expect([await pending(B.org, "action", x), await pending(A.agency, "action", x)]).toEqual([false, false]); // prettier-ignore
+    expect(await pending(A.org, "verification", x)).toBe(false);
+    const got = await claim(x);
+    expect(await pending(A.org, "action", x)).toBe(true); // claimed
+    for (const j of got)
+      await w.raw(sql`update evidence_pack_sign_jobs set status = 'done', lease_until = null, claim_token = null where id = ${j.job}::uuid`); // prettier-ignore
+    expect(await pending(A.org, "action", x)).toBe(false);
+    await publish(A, x, true);
+    await clear(x);
+    await publish(A, x, false); // only the PDF's QR changes
+    expect(await pending(A.org, "action", x)).toBe(true);
+  });
+
+  it("a download never shortens a job's wait; a change does", async () => {
+    const [A] = await w.clients();
+    const x = await w.action(A);
+    for (const j of await claim(x)) expect(await release(j, 3600)).toBe(true);
+    expect(await request(A.org, "action", x)).toBe(true);
+    for (const s of await waits(x)) expect(s).toBeGreaterThan(3500);
+    await w.signAction(A, x, 2);
+    for (const s of await waits(x)) expect(s).toBeLessThanOrEqual(0);
+    expect(await waits(x)).toHaveLength(2);
   });
 
   it("a job of an erased org, or one that lapsed ten times, ends and is not handed out", async () => {
