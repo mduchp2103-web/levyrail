@@ -8,6 +8,7 @@ export interface ReadmeOf {
   readonly stateAsOf: string;
   /** False when the rows changed after the last signed list: the pack then has no `manifest.jws`. */
   readonly signed: boolean;
+  readonly signaturesWithheld: boolean;
   readonly meanings: ReadonlySet<PackMeaning>;
 }
 
@@ -68,6 +69,12 @@ export const readmeText = (r: ReadmeOf): string => {
           "The summary comes with the signature. Download the pack again later.",
           "An unsigned list is not a pass. Each signed file inside keeps its own signature.",
         ])),
+    ...(r.signaturesWithheld
+      ? section("THE RECEIPT'S SIGNATURE IS NOT IN THIS PACK", [
+          "It names the owner's own address, so it is not public. Neither are the signed confirmations,",
+          "  which hold its hash. The owner can show you the private pack.",
+        ])
+      : []),
     ...section("CHECK IT WITH THE OPEN VERIFIER", [
       "Get the keys from this address, or use a key set you saved before:",
       `  ${r.issuer}/.well-known/levyrail-receipt-keys.json`,

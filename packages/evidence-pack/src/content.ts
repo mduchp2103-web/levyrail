@@ -23,7 +23,7 @@ export interface PackContent {
   readonly receipt: unknown;
   /** Each signature of the receipt, in the order they are listed. */
   readonly signatures: readonly string[];
-  /** Every public key that a JWS in the pack names; null when no JWS is in it. */
+  /** Every public key that a JWS in the pack names, the list's own included; null when it has none. */
   readonly keys: unknown;
   readonly anchors: readonly PackAnchors[];
   readonly evidence: readonly { readonly check: string; readonly value: unknown }[];
@@ -32,6 +32,11 @@ export interface PackContent {
     readonly id: string;
     readonly signatures: readonly string[];
   }[];
+  /**
+   * A public pack of a receipt whose signature names the owner's host (`host_private`, ADR-037 §4):
+   * `signatures`, `anchors` and `confirmations` are then empty, and `README.txt` says why.
+   */
+  readonly signaturesWithheld: boolean;
   /** The newest time among those rows, RFC 3339 UTC. */
   readonly stateAsOf: string;
 }
@@ -89,7 +94,22 @@ export const packFiles = (of: PackOf, c: PackContent, signed: boolean): PackFile
   const meanings = new Set<PackMeaning>(files.map((f) => f.meaning));
   // The summary comes with the signature: a signed list always has one.
   if (signed) meanings.add("summary");
-  const readme = readmeText({ of, issuer: c.issuer, stateAsOf: c.stateAsOf, signed, meanings });
+  if (
+    c.signaturesWithheld &&
+    (!isPublic ||
+      c.anchors.length > 0 ||
+      meanings.has("receipt_signature") ||
+      meanings.has("confirmation"))
+  )
+    throw new Error("signatures are withheld from a public pack only, and all of them");
+  const readme = readmeText({
+    signaturesWithheld: c.signaturesWithheld,
+    of,
+    issuer: c.issuer,
+    stateAsOf: c.stateAsOf,
+    signed,
+    meanings,
+  });
   return [{ path: "README.txt", meaning: "readme", data: utf8(readme) }, ...files];
 };
 
@@ -104,6 +124,8 @@ export interface StoredPack {
   readonly manifest: Uint8Array;
   readonly jws: string;
   readonly summaryPdf: Uint8Array | null;
+  /** A change since then waits to be built: the PDF may be out of date though no other file is (§4.3). */
+  readonly pending: boolean;
 }
 
 /**
@@ -116,7 +138,7 @@ export const servePack = (
   c: PackContent,
   stored: StoredPack | null,
 ): { readonly zip: Uint8Array; readonly current: boolean } => {
-  if (stored !== null && stored.summaryPdf !== null) {
+  if (stored !== null && !stored.pending && stored.summaryPdf !== null) {
     const list = signedPackList(of, c, stored.summaryPdf);
     if (Buffer.from(list.manifest).equals(stored.manifest))
       return { zip: packZip(list, stored.jws), current: true };

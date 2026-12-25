@@ -31,6 +31,7 @@ const content: PackContent = {
     { id: C1, signatures: ["h.c1.s", "h.c1b.s"] },
     { id: C2, signatures: [] },
   ],
+  signaturesWithheld: false,
   stateAsOf: "2026-12-25T03:00:00.000Z",
 };
 const text = (files: readonly { path: string; data: Uint8Array }[], path: string) =>
@@ -95,10 +96,29 @@ describe("README.txt", () => {
   });
 });
 
+describe("a public pack whose signature names the owner's host (ADR-037 §4)", () => {
+  const hidden = { ...content, signatures: [], anchors: [], confirmations: [], signaturesWithheld: true }; // prettier-ignore
+  it("holds no signature, no anchor and no confirmation, and README.txt says why", () => {
+    expect(paths(PUBLIC, hidden)).toEqual(["README.txt", "jwks.json", "receipt.json"]);
+    const t = text(packFiles(PUBLIC, hidden, true), "README.txt");
+    expect(t).toContain("It names the owner's own address, so it is not public.");
+    expect(text(packFiles(PUBLIC, content, true), "README.txt")).not.toContain("owner's own");
+  });
+  it("refuses content that still holds one, and a private pack that withholds", () => {
+    for (const left of [
+      { signatures: content.signatures },
+      { anchors: content.anchors },
+      { confirmations: content.confirmations },
+    ])
+      expect(() => packFiles(PUBLIC, { ...hidden, ...left }, true)).toThrow("all of them");
+    expect(() => packFiles(OF, hidden, true)).toThrow("a public pack only");
+  });
+});
+
 describe("what is served", () => {
   const stored = (of: PackOf, c = content) => {
     const l = signedPackList(of, c, PDF);
-    return { manifest: l.manifest, jws: signed(of, l), summaryPdf: PDF };
+    return { manifest: l.manifest, jws: signed(of, l), summaryPdf: PDF, pending: false };
   };
   it("the stored signed list while the rows still give it, for each audience", async () => {
     for (const of of [OF, WITHHELD, PUBLIC]) {
@@ -112,7 +132,7 @@ describe("what is served", () => {
   it("after a change, or with nothing stored: the new list, unsigned and without the old summary", async () => {
     const withdrawn = { ...content, confirmations: [{ id: C1, signatures: ["h.c1.s"] }, { id: C2, signatures: ["h.c2.s"] }] }; // prettier-ignore
     const old = stored(OF);
-    for (const s of [old, null, { ...old, summaryPdf: null }]) {
+    for (const s of [old, null, { ...old, summaryPdf: null }, { ...old, pending: true }]) {
       const c = s === old ? withdrawn : content;
       const r = servePack(OF, c, s);
       expect(r.current).toBe(false);
