@@ -128,7 +128,7 @@ Each mapped call goes through three steps.
 1. **`before(call)`**, just before the tool runs:
    - records `since` = now − `sinceMarginMs` (default 60 000 ms), in RFC 3339 UTC with three
      fraction digits;
-   - records the call's id: the framework's tool-call id when it is 1–255 printable ASCII,
+   - records the call's id: the framework's tool-call id when it is 1–255 printable ASCII characters with no space (`!` to `~`),
      otherwise a random UUID;
    - makes no network call.
 
@@ -351,7 +351,7 @@ framework package then runs the same cases through its wrapping.
 14. **`since` and the key:** `since` is `before`'s time minus `sinceMarginMs`, with three fraction
     digits in UTC. The key is `lr-va-` plus 64 hex characters, and a new attempt changes it.
 15. **The fields:** `external.source` matches the package. `external.action_id` is the framework's
-    tool-call id, or a UUID when that id is not 1–255 printable ASCII.
+    tool-call id, or a UUID when that id is not 1–255 printable ASCII characters with no space (`!` to `~`).
 16. **No content:** the model's line holds no tool argument or result content (a canary title never
     appears). No request carries an org, client or agent id.
 17. **Streaming:** with streamed output, `required` ends with `LevyrailGateError` after the text.

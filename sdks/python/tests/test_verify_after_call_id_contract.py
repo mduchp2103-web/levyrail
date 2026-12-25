@@ -28,3 +28,8 @@ def test_an_id_with_a_space_gets_a_fresh_uuid() -> None:
 def test_still_keeps_1_and_255_characters() -> None:
     for value in ("x", "x" * 255):
         assert t.call_id_for(value) == value
+
+
+def test_keeps_the_edges_of_the_range() -> None:
+    for value in ("!", "~", "!~"):
+        assert t.call_id_for(value) == value

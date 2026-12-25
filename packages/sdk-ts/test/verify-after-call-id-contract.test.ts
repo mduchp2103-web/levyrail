@@ -28,4 +28,8 @@ describe("callIdFor keeps only what external.action_id accepts (T11)", () => {
   it("still keeps 1 and 255 characters", () => {
     for (const id of ["x", "x".repeat(255)]) expect(callIdFor(id)).toBe(id);
   });
+
+  it("keeps the edges of the range, ! and ~", () => {
+    for (const id of ["!", "~", "!~"]) expect(callIdFor(id)).toBe(id);
+  });
 });
