@@ -2055,6 +2055,12 @@ code.lr-secret {
 .lr-confirm-row p {
   margin: var(--lr-space-1) 0 0;
 }
+/* The history is a list for screen readers, not bullets: one muted line each, flush left. */
+.lr-confirm-history {
+  list-style: none;
+  margin: var(--lr-space-1) 0 0;
+  padding: 0;
+}
 .lr-confirm-line,
 .lr-confirm-history {
   color: var(--lr-color-text-muted);
