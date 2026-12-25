@@ -11,6 +11,7 @@
 -- GUARD: receipts of a day x 0.16 ms (measured at 200,000: 32 s) must stay far below ANCHOR_LEASE_SECONDS
 -- (300 s, apps/worker/src/anchor-pass.ts), the lease these events are written under. The batch's cap of 2^20
 -- leaves would take about 170 s. Whoever raises the cap or shortens the lease does issue #2292 first.
+--
 -- What a reader is told of an event's state, as anchor_records (0182) says it.
 CREATE FUNCTION anchor_state_shown(p_table text, p_state text) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
