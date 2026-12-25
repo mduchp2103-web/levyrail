@@ -29,6 +29,7 @@ import { editPassLogged, telegramEditor } from "./chat-edit.js";
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
 import { anchorSetup } from "./anchor-config.js";
 import { ANCHOR_PASS_EVERY_MS, anchorPassDeps, runAnchorPass } from "./anchor-pass.js";
+import { type TsaSetup, tsaSetup } from "./anchor-tsa.js";
 import { resendMailSender } from "./resend-mail.js";
 import {
   type AnchorLoopSettings,
@@ -215,7 +216,7 @@ export async function main(
         killSwitchEvents: killSwitchEventsSettings(),
         // ...and the weekly report is queued (ADR-027 §2.3) only when its e-mail can be sent.
         ...optional("weekly", weeklyQueueSettings(config)),
-        ...anchorLoopSettings(env),
+        ...anchorLoopSettings(env, undefined, anchorTimestampSetup(env)),
         // ...and the verify-only reads (ADR-032 §3.4): always on, because a job exists only once
         // the API stored a verification; each read uses the org's own pinned account.
         verify: verifyLoopSettings(db, publicCheck, connector, config.leaseSeconds),
@@ -248,6 +249,22 @@ export function verifyLoopSettings(
 }
 
 /**
+ * The timestamp authority (ADR-035 §3.2), from the environment only. Its note goes to the log once
+ * at start (`anchor_tsa_off …` or `anchor_tsa_on`, never the URL or the credential); null when off,
+ * and the build then enqueues no timestamp job.
+ */
+export function anchorTimestampSetup(
+  env: Record<string, string | undefined>,
+  log: (line: string) => void = (l) => {
+    console.error(l);
+  },
+): TsaSetup | null {
+  const { tsa, notes } = tsaSetup(env);
+  for (const note of notes) log(note);
+  return tsa;
+}
+
+/**
  * Anchoring (ADR-023), from the environment only. Its notes go to the log at start (never a key,
  * an address or a URL); with no chain configured the loop runs no anchor pass. The transport gets
  * no `ca`: production keeps the system's trust store (C4 on #1571).
@@ -257,10 +274,11 @@ export function anchorLoopSettings(
   log: (line: string) => void = (l) => {
     console.error(l);
   },
+  tsa: TsaSetup | null = null,
 ): { anchor?: AnchorLoopSettings } {
   const setup = anchorSetup(env);
   for (const note of setup.notes) log(note);
-  const deps = anchorPassDeps(setup, log);
+  const deps = anchorPassDeps(setup, log, undefined, tsa);
   if (deps === null) return {};
   return {
     anchor: {
