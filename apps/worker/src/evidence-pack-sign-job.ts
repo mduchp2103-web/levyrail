@@ -34,6 +34,11 @@ import {
 } from "./jws-sign-job.js";
 import { SIGNING_OFF_DEFER_MS, type SigningDeps } from "./receipt-sign-job.js";
 
+/** There is no such pack now, such as a public one of a receipt that is not public any more. */
+export class NoPackError extends Error {
+  override readonly name = "NoPackError";
+}
+
 /** A key that a JWS of the pack names cannot be listed: it is revoked (ADR-018a §2.7, #1401). */
 export class KeyUnusableError extends Error {
   override readonly name = "KeyUnusableError";
@@ -43,14 +48,14 @@ export class KeyUnusableError extends Error {
 }
 
 /** Reads what a pack is made of and draws its summary; the signer depends on neither how. */
-export interface PackBuilder {
+export interface PackBuilder<C extends PackContent = PackContent> {
   /**
    * Everything the audience may see, in one snapshot of the job's org. `kid` will sign the list, so
    * `jwks.json` names it beside the keys of the pack's own JWS.
    */
-  readonly read: (db: Db, job: EvidencePackSignJob, kid: string) => Promise<PackContent>;
+  readonly read: (db: Db, job: EvidencePackSignJob, kid: string) => Promise<C>;
   /** `summary.pdf` for exactly these files (`list` is the signed list without it). */
-  readonly summary: (of: PackOf, content: PackContent, list: PackList) => Promise<Uint8Array>;
+  readonly summary: (of: PackOf, content: C, list: PackList) => Promise<Uint8Array>;
 }
 
 export interface BuiltPack {
@@ -59,9 +64,9 @@ export interface BuiltPack {
 }
 
 /** The list the worker signs, with the summary drawn for it (ADR-034 §4.2, §4.3). */
-export const buildPack = async (
+export const buildPack = async <C extends PackContent>(
   db: Db,
-  builder: PackBuilder,
+  builder: PackBuilder<C>,
   job: EvidencePackSignJob,
   kid: string,
 ): Promise<BuiltPack> => {
@@ -105,12 +110,12 @@ const endIfVoid = async (db: Db, job: EvidencePackSignJob): Promise<boolean> => 
  * Builds and signs one list of an evidence pack (`levyrail.evidence_pack.v1`). The self-check opens the
  * very ZIP a download would get, with the SDK's verifier: the list, its signature and every file.
  */
-export const runEvidencePackSign = async (
+export const runEvidencePackSign = async <C extends PackContent>(
   db: Db,
   signing: SigningDeps,
   job: EvidencePackSignJob,
   now: () => Date,
-  builder: PackBuilder,
+  builder: PackBuilder<C>,
   /** Tests only. */
   over: Partial<JwsSubject> = {},
 ): Promise<JwsSignOutcome> => {
@@ -170,8 +175,8 @@ export const runEvidencePackSign = async (
       signing.log(`signing_held_for_review ${label} ${reason}`);
       return o;
     };
-    // Never signed: the receipt changed, or its org was erased, since the claim.
-    if (e instanceof NeverSignedError)
+    // No pack, or one that is never signed: the receipt changed, or its org was erased, since the claim.
+    if (e instanceof NoPackError || e instanceof NeverSignedError)
       return (await endIfVoid(db, job)) ? "ended_void" : hold("held_no_pack", "reason=no_pack");
     if (e instanceof KeyUnusableError) {
       // The signer's own key: as when the database refuses it (ADR-018a §2.4). The job waits, never ends.
@@ -195,9 +200,9 @@ export const runEvidencePackSign = async (
 };
 
 /** One pass over the queue, in the worker loop's cadence. */
-export const runEvidencePackSignPass = (
+export const runEvidencePackSignPass = <C extends PackContent>(
   deps: { readonly db: Db; readonly signing?: SigningDeps | undefined; readonly now: () => Date },
-  builder: PackBuilder,
+  builder: PackBuilder<C>,
   leaseSeconds: number,
   batch: number,
   onError: (e: unknown) => void,

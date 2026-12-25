@@ -8,6 +8,7 @@ import { clientIp, keyedHash, newToken, normalizeEmail, tokenHash } from "./iden
 import { newSignInCode, signInCodeHmac, signInMessageWithCode } from "./sign-in-code.js";
 import { emailFailureReason } from "./resend-sender.js";
 import { createCounter, ipSubject, positiveInt, refusal, tooMany } from "./rate-limit.js";
+import { sqlState } from "../sql-state.js";
 
 /**
  * What the verify route needs on top of `AuthDeps` (ADR-005 §2.1–§2.3, §2.5). Absent → the
@@ -97,20 +98,6 @@ const problemJson = (code: "validation_failed" | "service_unavailable", detail: 
 const nodeSocketAddress = (c: Context): string | undefined =>
   (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket
     ?.remoteAddress;
-
-/**
- * The SQLSTATE of a database error, looking through driver wrappers (a bounded number of them:
- * a `cause` chain may be a cycle). Never its message.
- */
-function sqlState(e: unknown): string | undefined {
-  let x: unknown = e;
-  for (let depth = 0; depth < 8 && typeof x === "object" && x !== null; depth++) {
-    const code = (x as { code?: unknown }).code;
-    if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
-    x = (x as { cause?: unknown }).cause;
-  }
-  return undefined;
-}
 
 /**
  * `POST /v1/auth/magic-link` (ADR-005 §2.1). Sign-up and sign-in are one request. After the
