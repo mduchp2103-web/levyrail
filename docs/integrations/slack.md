@@ -11,10 +11,12 @@
 > - The install routes of api-spec §4.15 (`implemented`): an org can install the Levyrail Slack app
 >   in one workspace, on a server that has sign-in, the connector key and the Slack app's pair
 >   (see [Installing the app in a workspace](#installing-the-app-in-a-workspace)).
+> - Linking a Slack account by sending a link code to the app in a direct message (see
+>   [Linking a Slack account](#linking-a-slack-account)).
 >
-> Coming: linking a Slack account from Slack, sending the approval message to Slack, and the
-> dashboard's Slack screens (an install button included). Until linking ships, every press is
-> answered "This button cannot be used by you." The design is [docs/debut/f2-chat-approval-spec.md](../debut/f2-chat-approval-spec.md)
+> Coming: sending the approval message to Slack, and the dashboard's Slack screens (an install
+> button included). The worker ends every Slack delivery as `channel_not_available`. Until
+> Levyrail sends the message to Slack, there is no button to press. The design is [docs/debut/f2-chat-approval-spec.md](../debut/f2-chat-approval-spec.md)
 > (F2).
 
 A person who approves agent actions will be able to do it from Slack instead of the dashboard.
@@ -64,17 +66,21 @@ check, the route answers Slack's `url_verification` challenge. A request Slack r
 ## Which identity is trusted
 
 Identity comes only from Slack's own fields in the signed payload, never from text a person typed.
-Every parser (button press, Connect press, code submission) reads it the same way:
+A button press is read this way:
 
 - `team.id`: the workspace, `T` and 2 to 20 upper-case letters or digits;
 - `user.id`: the person, `U` or `W` and 2 to 20 upper-case letters or digits;
 - `user.team_id` (the person's home workspace) must equal `team.id`.
 
 So a Slack Connect guest, an Enterprise Grid user homed in another workspace, and an org-wide Grid
-install (`team: null`) are refused: an installation is per workspace (F2 §6). The body must be a
-form with exactly one field, `payload`, holding a JSON object. A button press must be
+install (`team: null`) are refused: an installation is per workspace (F2 §6). The body of a press
+must be a form with exactly one field, `payload`, holding a JSON object. A button press must be
 `type: "block_actions"` with exactly one action, one of our two action ids, and a well-formed
 prompt id. Anything else answers `null`, and the route acknowledges it and does nothing.
+
+A link code (see [Linking a Slack account](#linking-a-slack-account)) arrives as a JSON event
+instead, with the workspace in its `team_id`. The person's home workspace is compared with it only
+when Slack sends it.
 
 `response_url` is used only if it is on `https://hooks.slack.com/actions/`. The route posts the
 answer there once, after its `200`, with redirects refused, a 2.5-second limit and no retry.
@@ -89,7 +95,9 @@ link code counts only from the org's own live installation.
 
 The four routes are `POST /v1/chat/slack/install` (session, CSRF; answers Slack's `authorize_url`),
 its callback `GET /v1/chat/slack/install/callback`, and `GET` and `DELETE`
-`/v1/chat/slack/installation` (session, CSRF). They exist only on a server that has all of:
+`/v1/chat/slack/installation` (session, CSRF). Installing and removing (`POST` install and `DELETE`)
+need the `admin` role or above (ADR-017 §2.2); a lower role gets `403 insufficient_role`. Reading
+the installation is open to every role. They exist only on a server that has all of:
 
 - sign-in configured (its dashboard origin, `LEVYRAIL_APP_ORIGIN`);
 - the connector key, `LEVYRAIL_CONNECTOR_SECRET_KEY`;
