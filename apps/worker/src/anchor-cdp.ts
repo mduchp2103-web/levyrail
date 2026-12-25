@@ -23,7 +23,11 @@ import type { BaseAnchorSigner } from "./anchor-base.js";
 import { AnchorSignerError } from "./anchor-send-job.js";
 
 export const CDP_API_ORIGIN = "https://api.cdp.coinbase.com";
-export const CDP_SIGN_TIMEOUT_MS = 15_000;
+/**
+ * Well below the loop's stop wait (`ANCHOR_STOP_WAIT_MS`, 15 s): a sign that is still running when
+ * the loop is told to stop ends in time, and the send job then records nothing (rule 5).
+ */
+export const CDP_SIGN_TIMEOUT_MS = 8_000;
 /** An answer is a signed transaction of a few hundred bytes; an error body is small. */
 export const CDP_MAX_BYTES = 16_384;
 const JWT_SECONDS = 120;

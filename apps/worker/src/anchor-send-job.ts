@@ -124,18 +124,28 @@ export type AnchorSendOutcome =
   | "address_busy"
   | "nonce_stale"
   | "sent"
-  | "sent_unknown";
+  | "sent_unknown"
+  | "stopped";
 
 export const ANCHOR_CHAIN_OFF_RETRY_MS = 6 * 3_600_000;
 export const ANCHOR_KEY_ALERT_RETRY_MS = 3_600_000;
 export const ANCHOR_ADDRESS_BUSY_RETRY_MS = 5 * 60_000;
 export const ANCHOR_NONCE_STALE_RETRY_MS = 60_000;
 
+/**
+ * `stopped()` turns true once the loop is told to stop. It is checked again after the sign, which
+ * can take seconds with a remote signer (ADR-023a): a signature that is not recorded commits to
+ * nothing and is free to make again, but one recorded during the stop wait could be cut between
+ * its record and its send, and on Base such an attempt needs a person (rule 5). So nothing is
+ * recorded once the loop is stopping; the job stays claimed and is handed out again when its
+ * lease ends.
+ */
 export async function runAnchorSend(
   db: Db,
   deps: AnchorSendDeps,
   job: AnchorJob,
   now: () => Date,
+  stopped: () => boolean = () => false,
 ): Promise<AnchorSendOutcome> {
   if (job.kind !== "anchor_send") throw new Error("runAnchorSend: not an anchor_send job");
   const claim = { jobId: job.jobId, claimToken: job.claimToken };
@@ -195,6 +205,11 @@ export async function runAnchorSend(
     line(`anchor_alert reason=anchor_${err.code}`);
     await later(signerRetryMs(job.claims));
     return err.code;
+  }
+  if (stopped()) {
+    // signed but not recorded: nothing is committed; the job is handed out again (rule 5)
+    line("anchor_send_stopped");
+    return "stopped";
   }
   let attemptId: string;
   try {
