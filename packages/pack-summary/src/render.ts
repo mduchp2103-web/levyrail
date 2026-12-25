@@ -39,6 +39,9 @@ const NOT_SHOWN = [
 export const MAX_FILE_ROWS = 500;
 /** A longer value is cut, and says so: the value itself is in `receipt.json`. */
 const MAX_TEXT = 2_000;
+/** Nor is a text ever taller than this, so that a row always fits on a page of its own. */
+const MAX_LINES = 40;
+const MAX_TITLE_LINES = 4;
 
 const [PAGE_W, PAGE_H] = [595, 842];
 const LEFT = 48;
@@ -100,6 +103,18 @@ interface Column {
   readonly right?: boolean;
 }
 
+/** What has one form, and is drawn on one line without a limit, is refused in any other. */
+const refuse = (s: PackSummary): void => {
+  const bad = (what: string) => new RangeError(what);
+  if (!/^[0-9a-f]{64}$/.test(s.documentId)) throw bad("documentId is 64 hex");
+  if (!/^[0-9a-f-]{36}$/.test(s.receiptId)) throw bad("receiptId is an id");
+  if (!/^[A-Z_]{1,20}$/.test(s.status)) throw bad("status is one word");
+  if ((s.publicUrl ?? "").length > 300) throw bad("publicUrl is too long");
+  for (const f of s.files)
+    if ((f.sha256 !== null && !/^[0-9a-f]{64}$/.test(f.sha256)) || (f.size ?? "").length > 9)
+      throw bad("a file's hash or size is not one");
+};
+
 class Page {
   readonly doc: PDFKit.PDFDocument;
   readonly root: Element;
@@ -108,7 +123,7 @@ class Page {
   private readonly done: Promise<Buffer>;
 
   constructor(private readonly s: PackSummary) {
-    if (!/^[0-9a-f]{64}$/.test(s.documentId)) throw new RangeError("documentId is 64 hex");
+    refuse(s);
     this.doc = new PDFDocument({
       size: [PAGE_W, PAGE_H],
       margin: 0,
@@ -147,7 +162,12 @@ class Page {
   clean(text: string, t: Type): string {
     this.use(t);
     const has = (this.doc as unknown as Tagged)._font.font;
-    const all = Array.from(text.replace(/[ \t\r\n]+/gu, " ").trim());
+    // Two marks on a letter are writing; a stack of them would be drawn over the lines above.
+    const one = text
+      .replace(/[ \t\r\n]+/gu, " ")
+      .trim()
+      .replace(/(\p{M}{2})\p{M}+/gu, "$1\uFFFD");
+    const all = Array.from(one);
     const kept = all.length > MAX_TEXT ? [...all.slice(0, MAX_TEXT), "…"] : all;
     return kept
       .map((c) =>
@@ -159,7 +179,7 @@ class Page {
   }
 
   /** Lines of at most `width`: broken at spaces, and inside a word only when it is longer than a line. */
-  wrap(raw: string, t: Type, width: number): string[] {
+  wrap(raw: string, t: Type, width: number, max = MAX_LINES): string[] {
     const text = this.clean(raw, t);
     const fits = (x: string): boolean => this.doc.widthOfString(x) <= width;
     const lines: string[] = [];
@@ -180,7 +200,11 @@ class Page {
         line += c;
       }
     }
-    return [...lines, line];
+    lines.push(line);
+    if (lines.length <= max) return lines;
+    let last = lines[max - 1] ?? "";
+    while (!fits(`${last}…`)) last = Array.from(last).slice(0, -1).join("");
+    return [...lines.slice(0, max - 1), `${last}…`];
   }
 
   private lines(c: Cell, y: number): void {
@@ -256,12 +280,12 @@ class Page {
     tag: string,
     raw: string,
     t: Type,
-    o: { x?: number; width?: number; center?: boolean } = {},
+    o: { x?: number; width?: number; center?: boolean; max?: number } = {},
   ): void {
     // prettier-ignore
     const x = o.x ?? 0;
     const width = o.width ?? WIDTH - x;
-    const text = this.wrap(raw, t, width);
+    const text = this.wrap(raw, t, width, o.max);
     this.room(text.length * t.line);
     this.mark(parent, tag, () => {
       this.lines({ text, type: t, x, width, center: o.center === true }, this.y);
@@ -365,7 +389,7 @@ const drawTop = (p: Page, s: PackSummary): void => {
   p.y += 8 + 16;
   const top = p.y;
   const width = s.publicUrl === null ? WIDTH : WIDTH - QR - 16;
-  p.block(p.root, "H1", s.title, H1, { width });
+  p.block(p.root, "H1", s.title, H1, { width, max: MAX_TITLE_LINES });
   p.y += 6;
   p.use(LABEL);
   const status = p.clean(s.status, LABEL);
@@ -389,9 +413,15 @@ const drawTop = (p: Page, s: PackSummary): void => {
 const drawReceipt = (p: Page, s: PackSummary): void => {
   const rows = s.receipt.map((r) => {
     const type = r.mono === true ? { ...MONO, line: BODY.line } : BODY;
-    return { r, type, text: p.wrap(r.value, type, WIDTH - 150) };
+    return {
+      r,
+      type,
+      text: p.wrap(r.value, type, WIDTH - 150),
+      label: p.wrap(r.label, LABEL, 144),
+    };
   });
-  const height = (r: (typeof rows)[number]) => Math.max(BODY.line, r.text.length * r.type.line) + 4;
+  const height = (r: (typeof rows)[number]) =>
+    Math.max(r.label.length, r.text.length) * BODY.line + 4;
   p.heading("Receipt", rows.slice(0, 2).reduce((n, r) => n + height(r), 0)); // prettier-ignore
   for (const r of rows) {
     p.room(height(r));
@@ -478,7 +508,7 @@ const drawLimits = (p: Page, s: PackSummary): void => {
 };
 
 /** `summary.pdf` (docs/design/pdf/summary-pdf.md). The same summary gives the same bytes. */
-export const renderSummary = (s: PackSummary): Promise<Buffer> => {
+export const renderSummary = async (s: PackSummary): Promise<Buffer> => {
   const p = new Page(s);
   drawTop(p, s);
   drawReceipt(p, s);
