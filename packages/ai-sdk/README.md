@@ -43,6 +43,9 @@ if (gate === null) {
 }
 ```
 
+[`examples/`](examples/) has this as one script. It runs with no account, against the contract mock and
+a fake Notion, or with your own agent key and connector.
+
 ## What it does
 
 - **`levyrail.wrap(tools)` wraps each mapped tool.** It records the call, runs your `execute` once and
