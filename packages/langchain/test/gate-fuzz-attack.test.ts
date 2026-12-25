@@ -1,13 +1,18 @@
-// Attack tests for the gate of @levyrail/langchain (ADR-033 §2.4, rules 5 and 6), by
+// Attack tests for the gate of @levyrail/langchain (ADR-033 §2.4, CLAUDE.md rules 5 and 6), by
 // seeded random runs through LangChain's own fake model, a hand-written loop and a LangGraph agent
 // with several parallel tool calls per turn, a tool that throws, repeated calls, and a fake
 // Levyrail that answers VERIFIED, MISMATCH, NOT_FOUND, a refusal or no answer at all. The judge is
-// what the fake itself served and what the tools actually ran, never the package's own state:
-//   1. a write is never run twice for the same call or the same arguments;
-//   2. a line "VERIFIED" reaches the model only for a call whose verification came back VERIFIED;
-//   3. a passed gate holds only VERIFIED calls; a failed tool or a refused repeat is never one;
-//   4. a key is never shared by two calls; a VERIFIED call is never asked again;
-//   5. a call whose tool threw sends nothing to Levyrail.
+// what the fake itself served, what the tools actually ran and what the model was given in each
+// call's messages (failed runs included); the package's own gate result is read only where a rule
+// is about it (3 and 6), and a pass is also checked against what the fake served:
+//   1. no write runs twice for the same arguments (a repeat after VERIFIED would be allowed by the
+//      ADR; it does not arise here because later rounds use new titles);
+//   2. a line "VERIFIED" reaches the model only for a call whose first verification came back
+//      VERIFIED; a repeat is refused with status "error" and "Do not call it again";
+//   3. a passed gate holds only VERIFIED calls, and every written title ends VERIFIED on the fake;
+//   4. a key is never shared by two calls or two attempts; a VERIFIED call is never asked again;
+//   5. a call whose tool threw sends nothing to Levyrail;
+//   6. the gate names each call whose tool threw, and no other, as a failed tool.
 import { randomUUID } from "node:crypto";
 import { AIMessage, type BaseMessage, ToolMessage } from "@langchain/core/messages";
 import { fakeModel } from "@langchain/core/testing";
@@ -244,7 +249,7 @@ async function check(seed: number, useGraph: boolean) {
 
 describe("the gate under random runs (real LangChain and LangGraph, a fake Levyrail)", () => {
   it.each([false, true])(
-    "graph %s: 100 seeded runs keep the five rules",
+    "graph %s: 100 seeded runs keep the six rules",
     async (useGraph) => {
       const seen: Record<string, number> = {};
       tally.lines = {};
