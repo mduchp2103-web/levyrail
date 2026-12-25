@@ -45,7 +45,7 @@ export class ConfirmationDbError extends Error {
 async function one(tx: Db, fn: string, query: SQL): Promise<Record<string, unknown> | undefined> {
   try {
     const r = await tx.execute(query);
-    return (r as unknown as { rows: Record<string, unknown>[] }).rows[0];
+    return (r as { rows: Record<string, unknown>[] }).rows[0];
   } catch (err) {
     if (err instanceof DrizzleQueryError || sqlStateOf(err) !== undefined)
       throw new ConfirmationDbError(fn, sqlStateOf(err));
