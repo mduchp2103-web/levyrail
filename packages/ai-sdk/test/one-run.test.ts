@@ -57,6 +57,29 @@ describe("one handle is one run", () => {
     await expect(streamed.runWithGate(s.go, "go")).rejects.toThrow(ended);
   });
 
+  it("a second stream's finish() never passes on the first one's write", async () => {
+    const lr = handle(port([v("VERIFIED", 1)]).p);
+    const w = lr.wrap({ create_page: pageTool().t }) as unknown as {
+      create_page: { execute(input: object, o: object): Promise<unknown> };
+    };
+    await w.create_page.execute({ title: "A" }, { toolCallId: "c1" });
+    expect((await lr.finish()).passed).toBe(true);
+    // the second stream wrote nothing
+    await expect(lr.finish()).rejects.toThrow(ended);
+    const failed = handle(port([]).p);
+    await expect(failed.finish()).rejects.toBeInstanceOf(LevyrailGateError);
+    await expect(failed.finish()).rejects.toThrow(ended);
+  });
+
+  it("finish() is refused during runWithGate and after it, and does not end the running one", async () => {
+    const lr = handle(port([v("VERIFIED", 1)]).p);
+    const s = setup(lr, [[write("A", "c1")]], { create_page: pageTool().t });
+    const first = lr.runWithGate(s.go, "go");
+    await expect(lr.finish()).rejects.toThrow(/already running/);
+    expect((await first).gate?.passed).toBe(true);
+    await expect(lr.finish()).rejects.toThrow(ended);
+  });
+
   it("nor while the first is still running", async () => {
     const lr = handle(port([v("VERIFIED", 1)]).p);
     const s = setup(lr, [[write("A", "c1")]], { create_page: pageTool().t });

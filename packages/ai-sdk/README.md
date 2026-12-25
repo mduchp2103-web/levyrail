@@ -97,7 +97,7 @@ if (gate === null) {
 - **The repeat guard compares exact arguments.** A model that changes one argument (a title's case)
   gets past it.
 - **One handle is one run.** Make a new one, and wrap your tools again, for each run. Once a run has
-  ended, `wrap` and `runWithGate` throw: its writes must not count for the next one. The run options
+  ended, `wrap`, `runWithGate` and `finish` throw: its writes must not count for the next one. The run options
   (`runId`, `apiKey`, `context`) are read when you make it. `context` is not copied: give each handle
   its own object, and do not change it during the run.
 - **Nothing is guessed from a tool's name:** only the tools you map are verified.

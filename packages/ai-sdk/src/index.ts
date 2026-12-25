@@ -76,7 +76,10 @@ export interface LevyrailTools {
     runner: (messages: M[]) => PromiseLike<R>,
     input: string | readonly M[],
   ): Promise<GatedResult<R, M>>;
-  /** The end of a streamed run: one gate, `LevyrailGateError` if `required` did not pass. */
+  /**
+   * The end of a streamed run: one gate, `LevyrailGateError` if `required` did not pass. It ends
+   * the handle: a second call throws, as does one during `runWithGate`.
+   */
   finish(): Promise<GateResult>;
 }
 
@@ -184,6 +187,11 @@ export function levyrailTools(
   const open = (): void => {
     if (state === "ended")
       throw new Error("this run has ended: make a new handle for the next one");
+  };
+  const claim = (to: "running" | "ended"): void => {
+    open();
+    if (state === "running") throw new Error("this handle is already running");
+    state = to;
   };
 
   const done = async (
@@ -318,9 +326,7 @@ export function levyrailTools(
       runner: (messages: M[]) => PromiseLike<R>,
       input: string | readonly M[],
     ): Promise<GatedResult<R, M>> {
-      open();
-      if (state === "running") throw new Error("this handle is already running");
-      state = "running";
+      claim("running");
       const user = (content: string) => ({ role: "user", content }) as M;
       let messages: M[] = typeof input === "string" ? [user(input)] : [...input];
       try {
@@ -347,8 +353,8 @@ export function levyrailTools(
         if (state === "running") state = "open";
       }
     },
-    finish: () => {
-      state = "ended";
+    async finish() {
+      claim("ended");
       return run.finish();
     },
   };
