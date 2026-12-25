@@ -34,6 +34,8 @@ export type ActionsPage = Reply<"listActions">;
 
 export function createClient(options: ClientOptions) {
   const { send } = createSender(options);
+  const pack = (path: string, id: string) =>
+    send<Uint8Array>({ method: "GET", path, id, file: "application/zip" });
   /** A route: `creates` marks the three that take an `Idempotency-Key`. */
   const get = <T>(path: string, query?: object, id?: string) =>
     send<T>({
@@ -88,6 +90,11 @@ export function createClient(options: ClientOptions) {
       },
       receipt: (actionId: string) =>
         get<Reply<"getActionReceipt">>("/v1/actions/{id}/receipt", undefined, actionId),
+      /**
+       * The receipt's evidence pack (spec §6.6i, ADR-034 §4; `planned`): the ZIP's bytes, at most
+       * 25 MiB, as the API sent them. Nothing in it is checked here.
+       */
+      evidencePack: (actionId: string) => pack("/v1/actions/{id}/evidence-pack", actionId),
       /** No key (cancel is idempotent by its action): so no automatic resend. */
       cancel: (actionId: string, body?: Body<"cancelAction">) =>
         post<Reply<"cancelAction">>("/v1/actions/{id}/cancel", body, actionId),
@@ -170,6 +177,9 @@ export function createClient(options: ClientOptions) {
       ),
     getVerification: (verificationId: string) =>
       get<Reply<"getVerification">>("/v1/verifications/{id}", undefined, verificationId),
+    /** A verification's evidence pack, as `actions.evidencePack` (`planned`). */
+    getVerificationEvidencePack: (verificationId: string) =>
+      pack("/v1/verifications/{id}/evidence-pack", verificationId),
     /** The same two calls as one port, for the verify-after core (ADR-033 §2.1). */
     verifications: {
       create: (body: Body<"createVerification">, options: CallOptions = {}) =>
