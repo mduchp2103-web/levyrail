@@ -6,6 +6,8 @@ import { Icon, type IconName } from "./ui/Icon.js";
 import { PageHeader } from "./ui/PageHeader.js";
 import { Time } from "./ui/Time.js";
 import type { Verdict, Verification, VerificationApi } from "./verification.js";
+import type { VerificationSignatureApi } from "./verification-check.js";
+import { VerificationSignatureLine } from "./VerificationSignatureLine.js";
 import type { VerificationPublicationApi } from "./verification-publication.js";
 import { VerificationPublicLink } from "./VerificationPublicLink.js";
 import "./verification-page.css";
@@ -112,9 +114,12 @@ export function VerificationPage({
   id,
   now = Date.now(),
   signWaits = SIGN_WAITS,
+  signatureCheck,
   publication,
 }: {
   api: VerificationApi;
+  /** The browser's check of the signature; none (no issuer in this build): no line. */
+  signatureCheck?: VerificationSignatureApi | undefined;
   id: string;
   now?: number;
   signWaits?: readonly number[];
@@ -204,6 +209,8 @@ export function VerificationPage({
             now={now}
             onAgain={again}
             signing={wait !== undefined}
+            check={signatureCheck}
+            id={id}
             publication={publication}
           />
         )}
@@ -217,6 +224,8 @@ function Shown({
   now,
   onAgain,
   signing,
+  check,
+  id,
   publication,
 }: {
   v: Verification;
@@ -224,6 +233,9 @@ function Shown({
   onAgain: () => void;
   /** The page is still reading again by itself for the signature. */
   signing: boolean;
+  check: VerificationSignatureApi | undefined;
+  /** The id the owner asked for (`/v/<id>`): the JWS must be this record's (C13). */
+  id: string;
   publication: VerificationPublicationApi | undefined;
 }) {
   const verdict = v.verdict === null ? null : VERDICT[v.verdict];
@@ -332,6 +344,17 @@ function Shown({
                   </>
                 )}
               </span>
+              {v.signature !== "pending" && check !== undefined && (
+                <>
+                  {" "}
+                  <VerificationSignatureLine
+                    check={check}
+                    jws={v.signature.jws}
+                    id={id}
+                    shown={v}
+                  />
+                </>
+              )}
               {v.signature === "pending" && !signing && (
                 <>
                   {" "}
