@@ -365,8 +365,9 @@ class Transport:
         res = conn.getresponse()
         if 300 <= res.status < 400:
             return res.status, res, b""  # never read, never followed
-        # Several Content-Length values that differ are no framing (RFC 9110 section 8.6, RFC 9112 section 6.3):
-        # ``http.client`` would read the first one and hand a cut or too long body as the answer.
+        # Several Content-Length values that differ are no framing (RFC 9110 section 8.6, RFC 9112
+        # section 6.3): ``http.client`` would read the first one and hand a cut or too long body as
+        # the answer.
         lengths = {
             v.strip() for h in res.headers.get_all("Content-Length", []) for v in h.split(",")
         }
