@@ -151,16 +151,16 @@ const decode = (s: string) =>
     .replace(/&amp;/g, "&");
 
 /**
- * One spelling for the forms in which WordPress shows a title (`wptexturize` and
- * `capital_P_dangit`, both on `the_title`): quotes of any site language, primes, dashes, `…`, `™`
- * and `×`. Both sides are folded, so a title shown as it was written is found too.
+ * One spelling for the forms in which WordPress shows a title (the filters `wptexturize` and
+ * `capital_P_dangit`): dashes, `…`, `™`, `×`, and one mark for every quote, apostrophe and prime,
+ * since a site language can show a single quote as a double one. Both sides are folded, so a title
+ * shown as it was written is found too.
  */
 export const foldTitle = (s: string) =>
   s
-    .replace(/«[ \u00a0\u202f]?|[ \u00a0\u202f]?»/g, '"')
-    .replace(/[“”„‟″]/g, '"')
-    .replace(/``|''/g, '"') // before the single ones: `’''` is an apostrophe and a quote
-    .replace(/[‘’‚‛′]/g, "'")
+    .replace(/«\u00a0?|\u00a0?»/g, '"')
+    .replace(/``|''/g, '"')
+    .replace(/[“”„″‘’‚′']/g, '"')
     .replace(/[-–—]+/g, "-")
     .replace(/…/g, "...")
     .replace(/™/g, "(tm)")
