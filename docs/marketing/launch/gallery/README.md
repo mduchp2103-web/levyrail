@@ -1,20 +1,27 @@
-# Product Hunt gallery: raw screens (draft, for review)
+# Product Hunt gallery
 
 Captured from the dashboard with the gallery sample set (`VITE_LEVYRAIL_FAKE_API=1
-VITE_LEVYRAIL_FAKE_SET=gallery`, dev only). Every value is sample data; each caption says so.
-1270×760 at 2× on the page background, one 2px accent outline each, no device frame, the dev
-notice and the account line cropped out. Thumbnail: 240×240 at 2×.
+VITE_LEVYRAIL_FAKE_SET=gallery`, dev only). Every value is sample data, and each caption says so.
+Each image is 2540×1520 on the page background, with the card captured at 3× and 760–872 CSS px
+wide, centred, with one 2px accent outline and no device frame. The dev notice, the account line
+and ids are hidden; no text is changed. Thumbnail: 480×480.
 
-| File | Screen | Outline |
-|---|---|---|
-| 0-thumbnail.png | Receipt, Verification card | VERIFIED |
-| 1-verified.png | Receipt, Verification card with the read-back evidence | VERIFIED |
-| 2-approvals.png | Approvals table, one post waiting (Site column hidden) | Pending |
-| 3-approve.png | The action before approval | Snapshot hash (the exact version) |
-| 4-receipt.png | Receipt, the Steps card alone | the card |
-| 5-unknown.png | An action whose outcome is unknown | Execution UNKNOWN |
-| 6-budget.png | Budget, about 40% spent | Held (reserved, not spent) |
-| 7-report.png | Monthly report, the three summary cards | Actions card |
+Visual OK for the set (images 0, 1, 3–7). Image 2 is posted only once the approvals row baseline
+fix (#2261) is on main, or after a recapture from the release build. Recapture image 3 when the
+action page's own cards and plain words are on main.
 
-Order and captions: C12's order 3, 1, 2, 4, 6, 5, 7 and C9's captions are kept in the
-coordination tracker. Not for the public site.
+| Order     | File            | Outline           | Caption                                                                                                                |
+| --------- | --------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| thumbnail | 0-thumbnail.png | VERIFIED          | (none)                                                                                                                 |
+| 1st       | 3-approve.png   | Snapshot hash     | A person approves this exact version before the agent acts. Sample data.                                               |
+| 2nd       | 1-verified.png  | VERIFIED          | Verified means Levyrail read the result back from the source itself. Sample data.                                      |
+| 3rd       | 2-approvals.png | Pending           | Actions that need a person wait here until someone approves them. Sample data.                                         |
+| 4th       | 4-receipt.png   | the Steps card    | One receipt per action: what was approved, what ran and what was checked. Sample data.                                 |
+| 5th       | 6-budget.png    | Held amount       | The cost is held against the budget before the action runs. A pending cost is never shown as zero. Sample data.        |
+| 6th       | 5-unknown.png   | Execution UNKNOWN | When Levyrail cannot tell what happened, it says so and asks you. It never repeats the action on its own. Sample data. |
+| 7th       | 7-report.png    | Metered card      | A month of your agents' work in one report. Sample data.                                                               |
+
+Conditions on the day:
+
+- 4th: add "signed" only if signed receipts are live on production.
+- 7th: say "per client" only if the agency report is on main.
