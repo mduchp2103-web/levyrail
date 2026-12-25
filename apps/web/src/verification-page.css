@@ -60,3 +60,8 @@
 .verification-signature-check svg {
   vertical-align: -0.125em;
 }
+
+/* Takes the focus while the page reads again; it is not a control, so no ring. */
+.verification-body:focus {
+  outline: none;
+}
