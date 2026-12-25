@@ -250,7 +250,7 @@ the receipt verdict; anchors made for another receipt or JWKS, or a copy of the 
 
 ## Checks
 
-The tools are not in any extra; CI installs these versions (`.github/workflows/ci.yml`, the Python
+The check tools (pytest, coverage, mypy, ruff) are not in any extra; CI installs these versions (`.github/workflows/ci.yml`, the Python
 job), and a newer `mypy` can report errors that CI does not:
 
 ```sh
