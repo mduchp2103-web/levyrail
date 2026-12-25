@@ -48,40 +48,6 @@ export const PROBLEMS = {
   // ADR-017 §2.2, spec §6.3b: the caller's role is below the route's minimum; the problem has
   // `required_role`. A 403 of the same kind as `forbidden_scope`. Not retryable: the role must change.
   insufficient_role: { status: 403, title: "Your role does not allow this", retryable: false },
-  // ADR-034 §3.2 (confirmations): the person has a role in the client org but is not the agency, and
-  // no role of the client org fixes that, so the problem has no `required_role`.
-  not_agency_member: {
-    status: 403,
-    title: "Only the agency of this client can do this",
-    retryable: false,
-  },
-  not_confirmable: {
-    status: 409,
-    title: "This receipt cannot be confirmed: it is not verified and signed",
-    retryable: false,
-  },
-  already_confirmed: {
-    status: 409,
-    title: "The agency has already confirmed this receipt",
-    retryable: false,
-  },
-  not_withdrawable: {
-    status: 409,
-    title: "The withdrawal names no active agency confirmation of this receipt",
-    retryable: false,
-  },
-  confirmation_email_unchecked: {
-    status: 409,
-    title: "The client has no checked confirmation address",
-    retryable: false,
-  },
-  confirmation_request_open: {
-    status: 409,
-    title: "A confirmation request for this receipt is already open",
-    retryable: false,
-  },
-  // One body for a wrong, an expired and an exhausted code, so that it never tells which (ADR-034 §3.2).
-  code_invalid: { status: 409, title: "The code is not valid", retryable: false },
   rate_limited: { status: 429, title: "Too many requests", retryable: true },
   // ADR-005 §2.10, ADR-032 §3.8: the org's daily quota of actions, or of verifications, is used;
   // `Retry-After` says when it resets.
@@ -358,6 +324,43 @@ export const PROBLEMS = {
   pack_too_large: {
     status: 413,
     title: "The evidence pack is larger than the limit",
+    retryable: false,
+  },
+  // ADR-034 §3 (spec §6.6j): confirmations by agency and client.
+  not_agency_member: {
+    status: 403,
+    title: "Only a member of the agency's own account may do this",
+    retryable: false,
+  },
+  not_confirmable: {
+    status: 409,
+    title: "Only a verified, signed receipt can be confirmed",
+    retryable: false,
+  },
+  already_confirmed: {
+    status: 409,
+    title: "The agency has already confirmed this receipt",
+    retryable: false,
+  },
+  not_withdrawable: {
+    status: 409,
+    title: "There is no active agency confirmation with this id",
+    retryable: false,
+  },
+  confirmation_email_unchecked: {
+    status: 409,
+    title: "The client's confirmation address is not checked yet",
+    retryable: false,
+  },
+  confirmation_request_open: {
+    status: 409,
+    title: "A confirmation request for this receipt is still open",
+    retryable: false,
+  },
+  // the code of the client's confirmation address; the sign-in code's is `invalid_code`
+  code_invalid: {
+    status: 409,
+    title: "The code for the confirmation address is not valid",
     retryable: false,
   },
   // ADR-028 §2.6 (spec §4.19): outbound webhook endpoints. Nothing is written by any of them, and
