@@ -6,6 +6,8 @@ import { Icon, type IconName } from "./ui/Icon.js";
 import { PageHeader } from "./ui/PageHeader.js";
 import { Time } from "./ui/Time.js";
 import type { Verdict, Verification, VerificationApi } from "./verification.js";
+import { EvidencePackButton } from "./EvidencePackButton.js";
+import type { PackApi } from "./evidence-pack.js";
 import type { VerificationSignatureApi } from "./verification-check.js";
 import { VerificationSignatureLine } from "./VerificationSignatureLine.js";
 import type { VerificationPublicationApi } from "./verification-publication.js";
@@ -114,10 +116,13 @@ export function VerificationPage({
   id,
   now = Date.now(),
   signWaits = SIGN_WAITS,
+  pack,
   signatureCheck,
   publication,
 }: {
   api: VerificationApi;
+  /** The evidence pack download (ADR-034 §4.1, planned): only when its build flag is on. */
+  pack?: PackApi | undefined;
   /** The browser's check of the signature; none (no issuer in this build): no line. */
   signatureCheck?: VerificationSignatureApi | undefined;
   id: string;
@@ -193,6 +198,13 @@ export function VerificationPage({
           state.kind === "ready"
             ? [state.value.type, state.value.object_id].filter((x) => x !== null).join(" · ")
             : undefined
+        }
+        actions={
+          // The receipt's own export, in the top actions row on every receipt page (C12 S2),
+          // offered once there is a verdict to prove.
+          pack !== undefined && state.kind === "ready" && state.value.verdict !== null ? (
+            <EvidencePackButton pack={pack} target={{ kind: "verification", id }} />
+          ) : undefined
         }
       />
       <div ref={body} tabIndex={-1} className="verification-body">

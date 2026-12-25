@@ -184,6 +184,23 @@ export function boundedPostJson(
 }
 
 /**
+ * One bounded `POST` of raw bytes (ADR-035 §3.2: a DER `TimeStampReq` as
+ * `application/timestamp-query`), under the checks of `boundedGet`: allowed host, checked and pinned
+ * address, verified certificate, one deadline, the size cap. It never follows a redirect
+ * (`redirect_limit`), so the caller's credential header reaches one URL only. A final answer of any
+ * status is a `response` with its status and body. Never retried here.
+ */
+export function boundedPostBytes(
+  link: string,
+  opts: Omit<BoundedGetOptions, "maxRedirects" | "errorBodyBytes">,
+  body: Uint8Array,
+  contentType: string,
+  accept: string,
+): Promise<BoundedRead> {
+  return bounded(link, { ...opts, maxRedirects: 0 }, accept, body, contentType);
+}
+
+/**
  * One bounded `DELETE` with no body (ADR-011c §2 item 5: the refused-write probe of a WooCommerce
  * key, at connect only), under the checks of `boundedGet`: allowed host, checked and pinned
  * address, verified certificate, one deadline, the size cap. It never follows a redirect
@@ -204,7 +221,7 @@ async function bounded(
   link: string,
   opts: BoundedGetOptions,
   accept: string,
-  form: string | null,
+  form: string | Uint8Array | null,
   bodyType = "application/x-www-form-urlencoded",
   method: "GET" | "POST" | "DELETE" = form === null ? "GET" : "POST",
 ): Promise<BoundedRead> {
