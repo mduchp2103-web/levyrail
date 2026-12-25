@@ -50,6 +50,23 @@ const keysOf = (
 const newest = (times: readonly string[]): string =>
   new Date(Math.max(...times.map((t) => Date.parse(t)))).toISOString();
 
+/**
+ * A receipt whose signatures the pack withholds: they are not in `receipt.json` either, as its README says.
+ * The contract has the fields together or not at all; one that says why it has none keeps its reason.
+ */
+const withoutSignatures = <
+  T extends { signatures?: readonly unknown[] | undefined; unsigned_reason?: unknown; anchors?: unknown }, // prettier-ignore
+>(
+  receipt: T,
+): T => {
+  if ((receipt.signatures?.length ?? 0) === 0) return receipt;
+  const rest = { ...receipt };
+  delete rest.signatures;
+  delete rest.unsigned_reason;
+  delete rest.anchors;
+  return rest;
+};
+
 /** One file per check: its result, or the list of them where a check has more than one. */
 const evidenceOf = (results: readonly { readonly check: string }[]): PackContent["evidence"] => {
   const byCheck = new Map<string, unknown[]>();
@@ -78,9 +95,10 @@ export async function readActionPack(
   });
   // The page can do without its signatures; a pack that lists a receipt without them would be wrong.
   if (unread > 0) throw new Error("evidence pack: the receipt's signatures could not be read");
-  const shown = isPublic ? projectPublicReceipt(receipt) : receipt;
-  if (shown === null) return null;
+  const page = isPublic ? projectPublicReceipt(receipt) : receipt;
+  if (page === null) return null;
   const signed = await evidencePackSignatures(tx, of);
+  const shown = signed.withheld ? withoutSignatures(page) : page;
   const kids = new Set([...signed.kids, ...(listKid === null ? [] : [listKid])]);
   // Not signed yet is a fact of the receipt too, and the summary shows it.
   const confirmed = (await listConfirmations(tx, of)).map((c) => c.confirmedAt.toISOString());
