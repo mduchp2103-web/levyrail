@@ -9,12 +9,12 @@ notice and the account line cropped out. Thumbnail: 240×240 at 2×.
 |---|---|---|
 | 0-thumbnail.png | Receipt, Verification card | VERIFIED |
 | 1-verified.png | Receipt, Verification card with the read-back evidence | VERIFIED |
-| 2-approvals.png | Approvals, one post waiting | Pending |
+| 2-approvals.png | Approvals table, one post waiting (Site column hidden) | Pending |
 | 3-approve.png | The action before approval | Snapshot hash (the exact version) |
-| 4-receipt.png | Receipt, the steps | Steps |
+| 4-receipt.png | Receipt, the Steps card alone | the card |
 | 5-unknown.png | An action whose outcome is unknown | Execution UNKNOWN |
 | 6-budget.png | Budget, about 40% spent | Held (reserved, not spent) |
-| 7-report.png | Monthly report | Verified |
+| 7-report.png | Monthly report, the three summary cards | Actions card |
 
 Order and captions: C12's order 3, 1, 2, 4, 6, 5, 7 and C9's captions are kept in the
 coordination tracker. Not for the public site.
