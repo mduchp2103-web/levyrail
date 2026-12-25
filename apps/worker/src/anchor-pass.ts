@@ -20,9 +20,11 @@ export const ANCHOR_PASS_BATCH = 5;
  * timestamp is one request, whose deadline the lease must exceed (ADR-035 §4).
  */
 export const ANCHOR_LEASE_SECONDS = 300;
-if (ANCHOR_LEASE_SECONDS * 1000 <= 2 * TSA_TIMEOUT_MS) throw new Error("anchor lease too short for a timestamp request"); // prettier-ignore
 /** A job starts only with this much of its lease left. */
 export const ANCHOR_JOB_BUDGET_MS = 120_000;
+// a job may start with only the budget left, so the budget (not the lease) must outlast a
+// timestamp request: otherwise a second claim could settle it unknown and pay for a second one
+if (ANCHOR_JOB_BUDGET_MS <= 2 * TSA_TIMEOUT_MS || ANCHOR_LEASE_SECONDS * 1000 < ANCHOR_JOB_BUDGET_MS) throw new Error("anchor job budget too short for a timestamp request"); // prettier-ignore
 
 export interface AnchorPassDeps {
   readonly build: AnchorBuildDeps;
