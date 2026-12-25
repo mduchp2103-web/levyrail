@@ -2,8 +2,8 @@
 
 > **Status: archived with the tax routes (LEV-005a).** Not published to npm, not open source (see
 > [LICENSING.md](../../LICENSING.md)), and no Levyrail endpoint receives its events today: the
-> routes it sends to and quotes from answer `404` (spec §5.3). The page below is kept as a record of
-> what the package does. For x402 payments under a wallet limit, see
+> routes it sends to and quotes from answer `404` ([docs/api-spec-v1.md](../../docs/api-spec-v1.md) §5.3 and the API's route tests). The page below is kept as a record of
+> what the package does (the install line below no longer works). For x402 payments under a wallet limit, see
 > [docs/integrations/x402.md](../../docs/integrations/x402.md).
 
 Records every **settled** [x402](https://github.com/coinbase/x402) payment on your server, with
