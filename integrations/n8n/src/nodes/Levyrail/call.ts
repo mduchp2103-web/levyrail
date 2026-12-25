@@ -299,7 +299,7 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
           of.kind === "action"
             ? client.actions.evidencePack(of.id)
             : client.getVerificationEvidencePack(of.id),
-        file: { of, name: `levyrail-evidence-${of.id.toLowerCase()}.zip` },
+        file: { of, name: `levyrail-evidence-${of.id}.zip` },
       };
     }
     default:
@@ -401,7 +401,8 @@ export async function runItem(
       return { json: clean(reply) as IDataObject, pairedItem: { item: i } };
     // a signed file: its bytes are never changed, so nothing in it is redacted
     const { of, name } = call.file;
-    const bytes = Buffer.from(reply as Uint8Array);
+    const u8 = reply as Uint8Array;
+    const bytes = Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength); // a view, not a copy
     return {
       json: { receipt_of: of.kind, id: of.id, file_name: name, bytes: bytes.byteLength },
       binary: { data: await ctx.helpers.prepareBinaryData(bytes, name, "application/zip") },
