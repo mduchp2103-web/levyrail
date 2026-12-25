@@ -5,6 +5,7 @@
 -- every org, and is public once the batch is on chain.
 -- * chains: per chain its latest event. Anchored is final (nothing is recorded after it, 0129), and only
 --   then are the transaction, the block and its time given; every other state is pending or unknown.
+--   A batch with no chain yet gives no row: an entry names at least one.
 -- * stamp: null while the batch has neither a timestamp job nor an attempt: the authority is off, and the
 --   entry then has no timestamp key at all.
 CREATE FUNCTION anchor_records(p_batches uuid[])
@@ -38,7 +39,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
     LEFT JOIN LATERAL (
       SELECT t.state FROM public.receipt_anchor_timestamp_events t
        WHERE t.batch_id = b.id ORDER BY t.seq DESC LIMIT 1) last ON true
-   WHERE b.id = ANY (p_batches)
+   WHERE b.id = ANY (p_batches) AND ch.chains IS NOT NULL
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION anchor_records(uuid[]) FROM PUBLIC;
