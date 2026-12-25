@@ -1,4 +1,4 @@
-// REAL POSTGRES, ADR-032 §3.6a / api-spec §6.6j:
+// REAL POSTGRES, ADR-032 §3.6a / api-spec §6.6k:
 // `POST /v1/verifications/{id}/publication` under role levyrail_app. Two tenants (A, B), each with
 // its own agent, connector accounts, people and sessions. What may be public is decided and tested in
 // the database (C1's `verification_publishable`); here: who may call, the answer, the mapping of the

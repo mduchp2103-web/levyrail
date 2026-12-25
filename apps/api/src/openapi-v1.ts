@@ -2295,7 +2295,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/verifications/{id}/publication",
     id: "setVerificationPublication",
-    status: "planned",
+    status: "implemented",
     summary:
       "Publish or withdraw the public page of a VERIFIED, signed verification that is not a re-check (spec §6.6k; ADR-032 §3.6a)",
     credential: "session",

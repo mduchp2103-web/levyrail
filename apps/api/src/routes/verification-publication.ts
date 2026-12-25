@@ -1,4 +1,4 @@
-// `POST /v1/verifications/{id}/publication` (ADR-032 §3.6a; api-spec §6.6j): a
+// `POST /v1/verifications/{id}/publication` (ADR-032 §3.6a; api-spec §6.6k): a
 // signed-in person makes a verification of their own org public, or withdraws it. Session only, and
 // the CSRF header is needed. The org and the user come from the session, never from the request
 // (hard rule 2). The database decides what may be public (C1's `verification_publishable`: done
