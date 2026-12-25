@@ -333,11 +333,23 @@ export function ConfirmPage({
 }
 
 /**
- * `/confirm` as Root mounts it: the token is taken from the fragment once, on the first render,
- * and the calls go through the anonymous client (no cookie).
+ * `/confirm` as Root mounts it: the token is taken from the fragment on the first render, and the
+ * calls go through the anonymous client (no cookie). A second link opened in the same tab changes
+ * only the fragment, so no new render comes by itself: on `hashchange` the new token is taken (and
+ * the address cleaned) at once, and the page starts again from nothing for it (`key`), so the
+ * first receipt, its button and any open ask go away (C10, levyrail-ops #5 8078293231).
  */
 export function ConfirmRoute({ client }: { client: ApiClient }) {
-  const [token] = useState(() => takeToken());
+  const [token, setToken] = useState(() => takeToken());
   const api = useMemo(() => createConfirmLinkApi(client), [client]);
-  return <ConfirmPage api={api} token={token} />;
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash.length > 1) setToken(takeToken());
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => {
+      window.removeEventListener("hashchange", onHash);
+    };
+  }, []);
+  return <ConfirmPage key={token ?? ""} api={api} token={token} />;
 }
