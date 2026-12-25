@@ -112,7 +112,7 @@ DECLARE
   files jsonb := public.evidence_pack_files(p_manifest, kind, receipt, p_job.audience);
   shown boolean := p_job.audience <> 'public' OR public.receipt_signatures_public(p_job.action_id);
 BEGIN
-  IF files IS NULL
+  IF files IS NULL OR pg_catalog.octet_length(p_summary) = 0
      OR (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(f->'size', f->'sha256'))
            FROM pg_catalog.jsonb_array_elements(files) f WHERE f->>'path' = 'summary.pdf')
         IS DISTINCT FROM pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_array(
@@ -145,7 +145,7 @@ END
 $$;
 --> statement-breakpoint
 -- The claim a signing call holds, as confirmation_sign_claim, and no job of an erased org. No job is ever
--- queued for a sandbox action, refused here too (defence in depth, as 0117).
+-- queued for a receipt that has no signed list, refused here too (defence in depth, as 0117).
 CREATE FUNCTION evidence_pack_sign_claim(p_job uuid, p_claim uuid) RETURNS evidence_pack_sign_jobs
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -159,9 +159,8 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = j.org_id) THEN
     RAISE EXCEPTION 'receipt_org_erased' USING ERRCODE = 'LRR02';
   END IF;
-  IF j.action_id IS NOT NULL
-     AND (SELECT a.sandbox FROM public.actions a WHERE a.id = j.action_id) IS NOT FALSE THEN
-    RAISE EXCEPTION 'evidence_pack: this action is not signed' USING ERRCODE = 'check_violation';
+  IF NOT public.evidence_pack_signable(j.action_id, j.verification_id) THEN
+    RAISE EXCEPTION 'evidence_pack: this receipt is not signed' USING ERRCODE = 'check_violation';
   END IF;
   RETURN j;
 END
@@ -185,7 +184,7 @@ DECLARE
   j public.evidence_pack_sign_jobs%ROWTYPE;
   k public.receipt_signing_keys%ROWTYPE;
   last record;
-  iss text;
+  doc jsonb;
   st timestamptz := pg_catalog.statement_timestamp();
   fresh boolean;
 BEGIN
@@ -194,14 +193,17 @@ BEGIN
     RAISE EXCEPTION 'record_evidence_pack: malformed input' USING ERRCODE = 'check_violation';
   END IF;
   BEGIN
-    iss := pg_catalog.convert_from(p_payload, 'UTF8')::jsonb->>'iss';
+    doc := pg_catalog.convert_from(p_payload, 'UTF8')::jsonb;
   EXCEPTION WHEN OTHERS THEN
     RAISE EXCEPTION 'record_evidence_pack: malformed input' USING ERRCODE = 'check_violation';
   END;
+  IF pg_catalog.jsonb_typeof(doc->'iss') IS DISTINCT FROM 'string' THEN
+    RAISE EXCEPTION 'record_evidence_pack: malformed input' USING ERRCODE = 'check_violation';
+  END IF;
   -- the key at the statement time; FOR SHARE: a revocation waits for a signer in flight
   SELECT * INTO k FROM public.receipt_signing_keys WHERE kid = p_kid FOR SHARE;
   IF NOT FOUND OR k.activated_at > st OR k.retired_at IS NOT NULL OR k.revoked_at IS NOT NULL
-     OR iss IS DISTINCT FROM k.issuer THEN
+     OR doc->>'iss' IS DISTINCT FROM k.issuer THEN
     RAISE EXCEPTION 'receipt_key_unusable' USING ERRCODE = 'LRR04';
   END IF;
   IF p_payload IS DISTINCT FROM pg_catalog.convert_to(public.receipt_jcs(
@@ -235,8 +237,9 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
--- The claim holder ends a job that has nothing to sign: the org is erased, the action is a sandbox one, or
--- the public list's receipt is no longer public. Any other job is still signable (an error); a stale claim changes nothing (false).
+-- The claim holder ends a job that has nothing to sign: the org is erased, the receipt has no
+-- signed list, or the public list's receipt is no longer public. Any other job is still signable (an error);
+-- a stale claim changes nothing (false).
 CREATE FUNCTION end_evidence_pack_sign_job(p_job uuid, p_claim uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -248,7 +251,7 @@ BEGIN
     RETURN false;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = j.org_id)
-     AND NOT EXISTS (SELECT 1 FROM public.actions a WHERE a.id = j.action_id AND a.sandbox)
+     AND public.evidence_pack_signable(j.action_id, j.verification_id)
      AND (j.audience <> 'public' OR public.evidence_pack_is_public(j.action_id)) THEN
     RAISE EXCEPTION 'job %: still signable, not ended', p_job USING ERRCODE = 'check_violation';
   END IF;
