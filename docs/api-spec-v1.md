@@ -3297,7 +3297,7 @@ filename="levyrail-evidence-<id>.zip"` (`<id>` is the action or verification id;
   other id is the generic `404`.
 - `pack_too_large` is added to the problem codes with the routes.
 
-### 6.6j Confirmations by agency and client (ADR-034 §3; `planned`)
+### 6.6j Confirmations by agency and client (ADR-034 §3; the client's part is `planned`)
 
 A confirmation is a person's statement that they have seen a receipt and confirm it. Levyrail
 records it and signs it with the receipt keys. It is not that person's signature, and it adds no
