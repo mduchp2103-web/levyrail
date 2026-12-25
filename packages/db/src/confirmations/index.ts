@@ -5,7 +5,8 @@ import { sqlStateOf } from "../receipt-signer.js";
 /**
  * Confirmations of a receipt (ADR-034 §3): the TypeScript side of the
  * database functions. They run inside `withOrg(db, orgId, …)` with the org of the session, never of
- * the request (rule 2). A refusal is an outcome, not an error, and stored nothing.
+ * the request (rule 2). A refusal is an outcome, not an error, and stored nothing, with one exception:
+ * a refused request to the client may have closed one that no longer works. So commit on a refusal too.
  */
 export type ConfirmationReceiptKind = "action" | "verification";
 
