@@ -33,7 +33,18 @@ const good = {
   confirmed_at: "2026-12-24T23:00:00.000Z",
 };
 const ok = (o: Record<string, unknown>) => ConfirmationPayload.safeParse(o).success;
-const with_ = (k: string, v: unknown) => ({ ...good, [k]: v });
+/**
+ * The base for a change of one key. `as` and `channel` are tied by a rule between keys, so a bad
+ * value of one is built beside a partner that satisfies that rule: the refusal is then the closed
+ * set's own and not the rule's.
+ */
+const baseFor = (k: string): Record<string, unknown> =>
+  k === "as"
+    ? { ...good, channel: "email_link" }
+    : k === "channel"
+      ? { ...good, as: "client" }
+      : good;
+const with_ = (k: string, v: unknown) => ({ ...baseFor(k), [k]: v });
 
 /** Values that are not any key's real form, whatever the key. */
 const HOSTILE: unknown[] = [
@@ -42,8 +53,10 @@ const HOSTILE: unknown[] = [
 ]; // prettier-ignore
 
 describe("every key of the signed payload takes only its own form", () => {
-  it("the original passes", () => {
+  it("the original passes, and so does each base used below", () => {
     expect(ok(good)).toBe(true);
+    expect(ok({ ...baseFor("as"), as: "client" })).toBe(true);
+    expect(ok({ ...baseFor("channel"), channel: "email_link" })).toBe(true);
   });
 
   it.each(Object.keys(good))("%s: no other kind of value passes", (key) => {
@@ -54,7 +67,7 @@ describe("every key of the signed payload takes only its own form", () => {
   });
 
   it.each(Object.keys(good))("%s: removed, it is refused", (key) => {
-    const rest = Object.fromEntries(Object.entries(good).filter(([k]) => k !== key));
+    const rest = Object.fromEntries(Object.entries(baseFor(key)).filter(([k]) => k !== key));
     expect(ok(rest)).toBe(false);
   });
 
@@ -78,6 +91,27 @@ describe("every key of the signed payload takes only its own form", () => {
     }
     expect(ok(with_("withdraws", `${ID2}\n`))).toBe(false);
     expect(ok(with_("withdraws", ID2.toUpperCase()))).toBe(false);
+  });
+
+  it("the issuer is an origin: no path, query, user, upper case, newline or other scheme", () => {
+    expect(ok(with_("iss", "http://localhost:8080"))).toBe(true);
+    for (const v of [
+      "https://api.levyrail.com/",
+      "https://api.levyrail.com\n",
+      "https://API.levyrail.com",
+      "http://api.levyrail.com",
+      "https://x@api.levyrail.com",
+      "https://api.levyrail.com?x=1",
+      "https://api.levyrail.com#x",
+      "https://api.levyrail.com/v1",
+      "https://api.levyrail.com:99999999",
+      "https://-api.levyrail.com",
+      "ftp://api.levyrail.com",
+      "api.levyrail.com",
+      "https://",
+    ])
+      // prettier-ignore
+      expect(ok(with_("iss", v)), v).toBe(false);
   });
 
   it("the payload hash is 64 lower-case hex digits and nothing around them", () => {
@@ -121,7 +155,7 @@ describe("every key of the signed payload takes only its own form", () => {
       "1735084800",
       "２０２６-12-24T23:00:00.000Z",
       "2026-12-24T23:00:00,000Z",
-      "0000-01-01T00:00:00.000Z", // year 0: the verifiers refuse it, so the contract does too (C14, 8052436166)
+      "0000-01-01T00:00:00.000Z", // year 0: the verifiers refuse it, so the contract does too
       "0000-12-31T23:59:59.999Z",
     ])
       // prettier-ignore
@@ -175,6 +209,8 @@ describe("every key of the signed payload takes only its own form", () => {
     for (const extra of ["name", "email", "org_id", "user_id", "agent_id", "key_id", "address", "__proto__x", "constructor", ""])
       expect(ok({ ...good, [extra]: "x" }), extra).toBe(false); // prettier-ignore
     expect(ok({ ...good, schema: "levyrail.verification_receipt.v1" })).toBe(false);
+    // a payload of another kind with every key of this one: only its schema tells them apart
+    expect(ok({ ...good, schema: "levyrail.receipt.v1" })).toBe(false);
     expect(ok({ iss: good.iss, schema: "levyrail.receipt.v1", action_id: ID })).toBe(false);
   });
 
@@ -267,11 +303,16 @@ describe("the requests and the link view admit no key beyond their allowlist", (
 
   it("the e-mail code is six digits: no sign, space, letter, full-width digit or newline", () => {
     expect(CheckConfirmationEmailRequest.safeParse({ code: "012345" }).success).toBe(true);
+    for (const k of strangers)
+      expect(CheckConfirmationEmailRequest.safeParse({ code: "012345", [k]: 1 }).success, k).toBe(
+        false,
+      );
     for (const c of ["12345", "1234567", "12345a", "+12345", "-12345", " 12345", "12345 ", "123456\n", "１２３４５６", "1e5555", "0x1234", 123456, null])
       expect(CheckConfirmationEmailRequest.safeParse({ code: c }).success, String(c)).toBe(false); // prettier-ignore
   });
 
   it("the address request names no other field, and a header-style address is not an address", () => {
+    expect(PutConfirmationEmailRequest.safeParse({ email: "a@b.test" }).success).toBe(true);
     for (const email of ["a@b.test\r\nBcc: x@y.test", "a b@c.test", "@b.test", ""])
       expect(PutConfirmationEmailRequest.safeParse({ email }).success, JSON.stringify(email)).toBe(false); // prettier-ignore
     for (const k of strangers)
@@ -295,6 +336,20 @@ describe("the requests and the link view admit no key beyond their allowlist", (
       expect(ConfirmationViewV1.safeParse({ ...view, [extra]: "x" }).success, extra).toBe(false); // prettier-ignore
     for (const verdict of ["MISMATCH", "NOT_FOUND", "PENDING", "UNVERIFIABLE", "verified", "UNKNOWN", null])
       expect(ConfirmationViewV1.safeParse({ ...view, verdict }).success, String(verdict)).toBe(false); // prettier-ignore
+    // The version the page acts on: null or a safe positive integer, and always present.
+    for (const v of [1, 7, Number.MAX_SAFE_INTEGER])
+      expect(ConfirmationViewV1.safeParse({ ...view, client_confirmed_version: v }).success).toBe(
+        true,
+      );
+    for (const v of [0, -1, 1.5, 2 ** 53, "3", true, [3], {}, Number.NaN])
+      expect(
+        ConfirmationViewV1.safeParse({ ...view, client_confirmed_version: v }).success,
+        JSON.stringify(v),
+      ).toBe(false);
+    const noVersion = Object.fromEntries(
+      Object.entries(view).filter(([k]) => k !== "client_confirmed_version"),
+    );
+    expect(ConfirmationViewV1.safeParse(noVersion).success).toBe(false);
     expect(ConfirmationViewV1.safeParse({ ...view, checks: [] }).success).toBe(false);
     expect(
       ConfirmationViewV1.safeParse({ ...view, checks: Array(65).fill(view.checks[0]) }).success,
