@@ -28,7 +28,13 @@ import type { TsaAnswer, TsaSetup } from "./anchor-tsa.js";
  * - **A stamp the database refuses for its `gen_time`** (§3.3 6 to the microsecond; 0164's LRA14,
  *   `AnchorRefused("anchor_timestamp_time_out_of_range")`): the same attempt is settled `rejected`,
  *   `time_out_of_range`. Any other refusal, any check_violation included, is thrown.
- * - **Any other error** is thrown: the claim lapses and the job comes back to the open attempt.
+ * - **Any other error** is thrown: the claim lapses and the job comes back to the open attempt. A
+ *   database error after a granted answer loses that token: the next claim settles the attempt
+ *   `unknown`, `timeout`, and asks afresh (§4 allows it; the attempt is never resent).
+ * - **An answer of any HTTP status** is checked as a `TimeStampResp`: the status is logged
+ *   (`anchor_timestamp_http`), the body decides (§3.3 1 reads its `PKIStatus`); a body that is not
+ *   one is `malformed_token`.
+ * - **`db` is not an open transaction:** the attempt must be committed before the call (rule 5).
  * Lines carry the attempt, the outcome and closed codes only: never the URL, the credential, the
  * nonce or the token.
  */
@@ -93,6 +99,12 @@ export async function runAnchorTimestamp(
   }
 
   const nonce = (deps.random ?? ((k: number) => new Uint8Array(randomBytes(k))))(8);
+  // built before the attempt is recorded: a throw here leaves no open attempt behind
+  const request = buildTimestampRequest({
+    root: input.root,
+    nonce,
+    ...(tsa.policyOid === undefined ? {} : { policyOid: tsa.policyOid }),
+  });
   let attempt: number;
   try {
     attempt = await recordAnchorTimestampAttempt(db, claim, nonce);
@@ -109,14 +121,11 @@ export async function runAnchorTimestamp(
     throw err;
   }
 
-  const request = buildTimestampRequest({
-    root: input.root,
-    nonce,
-    ...(tsa.policyOid === undefined ? {} : { policyOid: tsa.policyOid }),
-  });
   const answer: TsaAnswer = await tsa.port(request);
   let outcome: AnchorTimestampOutcome;
   if (answer.kind === "unknown") {
+    if (answer.error !== undefined)
+      deps.log(`anchor_timestamp_network attempt=${String(attempt)} error=${answer.error}`);
     outcome = { outcome: "unknown", reason: answer.reason };
   } else if (answer.kind === "refused") {
     deps.log(`anchor_timestamp_answer_refused attempt=${String(attempt)} error=${answer.error}`);
