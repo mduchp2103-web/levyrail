@@ -48,6 +48,27 @@ describe("the bounds of a pack (ADR-034 §4.2)", () => {
     ).toBe("malformed");
   });
 
+  it("names the audience and unpacks nothing for a manifest.jws over its cap", async () => {
+    const held = openPack(packOf([]));
+    if (typeof held === "string") throw new Error(held);
+    const list = held.read("manifest.json", MAX_PACK_BYTES) as Uint8Array;
+    // The data is not deflate at all: a verifier that unpacked it would call the ZIP itself bad.
+    const jws = new Uint8Array(22026).fill(0x41);
+    const pack = zip(
+      [
+        ["manifest.json", list],
+        ["manifest.jws", jws],
+      ],
+      { "manifest.jws": new Uint8Array(40).fill(0xff) },
+    );
+    const v = await verifyEvidencePack(pack, jwks, options);
+    expect([v.result, v.audience, v.signature?.result]).toEqual([
+      "malformed",
+      "private",
+      "malformed",
+    ]);
+  });
+
   it("reads a listed file of exactly 25 MiB, and stops at a listed size", async () => {
     const zeros = new Uint8Array(MAX_PACK_BYTES);
     expect(await resultOf(packOf([["evidence/a.json", zeros]]))).toBe("unsigned");

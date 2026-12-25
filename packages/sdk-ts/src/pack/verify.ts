@@ -1,8 +1,8 @@
 // Off-line verification of an evidence pack (ADR-034 §4.2, §4.4): the ZIP, its list `manifest.json`,
 // the signature over that list in `manifest.jws`, and every file against its entry. The keys come
 // from outside the pack: its own `jwks.json` could hold anyone's key and is never read here. No
-// network. The steps run in the ADR's order, and the first failure is the result, never an
-// exception.
+// network. The steps run in the ADR's order, and the first failure is the result: never an
+// exception for a bad pack.
 import { canonicalBytes } from "../receipt/canonicalize.js";
 import { LEVYRAIL_ISSUER, verifyCompact, type KindVerdict } from "../receipt/verify.js";
 import {
@@ -40,9 +40,16 @@ export interface EvidencePackVerdict {
    * a list that nobody signed.
    */
   readonly result: EvidencePackResult;
-  /** Whose list was checked; `null` when the ZIP, its list or an entry's data failed. */
+  /**
+   * Who the list says it is for; signed only for `valid` and `valid_key_retired`. `null` when the
+   * ZIP, its list or an entry's data failed.
+   */
   readonly audience: EvidencePackAudience | null;
-  /** What `manifest.jws` gave; `null` when there is none, or the pack failed before it. */
+  /**
+   * What `manifest.jws` gave alone, so `valid` here can sign another list or stand beside a changed
+   * file: only `result` says whether the pack holds. `null` when there is none, or the pack failed
+   * before it.
+   */
   readonly signature: KindVerdict<EvidencePackPayload> | null;
   /** The signed payload: only for `valid` and `valid_key_retired`. */
   readonly payload?: EvidencePackPayload;
@@ -117,9 +124,9 @@ export const checkPack = async (
   const zip = openPack(bytes);
   if (typeof zip === "string") return malformed(zip);
   const raw = zip.read("manifest.json", MAX_PACK_BYTES);
-  const jws = zip.read("manifest.jws", MAX_PACK_BYTES);
+  const jws = zip.read("manifest.jws", MAX_JWS);
   if (!(raw instanceof Uint8Array)) return malformed("manifest.json is missing or unreadable");
-  if (typeof jws === "string") return malformed("manifest.jws is unreadable");
+  if (jws === "broken") return malformed("manifest.jws is unreadable");
   const manifest = readManifest(raw);
   if (typeof manifest === "string") return malformed(`manifest.json: ${manifest}`);
   if (manifest.receipt_kind !== expected.kind || manifest.receipt_id !== expected.id)
@@ -142,9 +149,10 @@ export const checkPack = async (
     verdict: { result, audience, signature, ...(problem === undefined ? {} : { problem }) },
   });
   if (jws !== undefined) {
-    // Step 2: ADR-018 §6. Each byte is one character: any but a compact JWS's is `malformed`.
+    // Step 2: ADR-018 §6. Each byte is one character: any but a compact JWS's is `malformed`, as
+    // is one over the cap, which is not even unpacked.
     signature = await verifyCompact(
-      jws.length > MAX_JWS ? "" : String.fromCharCode(...jws),
+      jws === "long" ? "" : String.fromCharCode(...jws),
       jwks,
       expected.issuer,
       { typ: TYP, maxJws: MAX_JWS, asciiOnly: true, check: checkEvidencePackPayload },
