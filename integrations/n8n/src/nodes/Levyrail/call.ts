@@ -291,6 +291,14 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
       const id = verificationId();
       return read(() => client.getVerification(id));
     }
+    case "getConfirmations": {
+      const of = receipt();
+      return read(() =>
+        of.kind === "action"
+          ? client.actions.confirmations(of.id)
+          : client.getVerificationConfirmations(of.id),
+      );
+    }
     case "getEvidencePack": {
       const of = receipt();
       return {

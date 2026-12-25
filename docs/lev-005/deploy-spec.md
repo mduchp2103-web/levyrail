@@ -91,7 +91,7 @@ lists each one). Non-secret values are plain `value:` entries.
 | `VITE_TURNSTILE_SITE_KEY` (ADR-005 §2.13)                                                   | web build                   | no                                       | **not in `render.yaml`**: entered by hand on `levyrail-web`, read at build time                                                                                     |
 | `LEVYRAIL_TRUSTED_PROXY_HOPS`                                                               | api                         | no                                       | measured on staging (§8 check W); `0` until measured (fail safe: socket address)                                                                                    |
 | `LEVYRAIL_DB_POOL_MAX`                                                                      | api, worker                 | no                                       | see §10                                                                                                                                                             |
-| `LEVYRAIL_FREE_DAILY_ACTIONS`, `LEVYRAIL_FREE_MAX_KEYS`, `LEVYRAIL_SIGNUPS_PER_IP_DAY`      | api                         | no                                       | first-week values `20`, `3`, `3` (ADR-005 defaults 100, 10, 5); one-line edit                                                                                       |
+| `LEVYRAIL_FREE_DAILY_ACTIONS`, `LEVYRAIL_FREE_MAX_KEYS`, `LEVYRAIL_SIGNUPS_PER_IP_DAY`      | api                         | no                                       | launch values `100`, `3`, `3` (ADR-005 defaults 100, 10, 5; the daily number is the maintainer's launch value of 25/12); one-line edit                              |
 | `LEVYRAIL_FREE_BUDGET_MICROS`, `LEVYRAIL_RL_VERIFY_IP_PER_HOUR`                             | api                         | no                                       | not set: ADR-005 defaults `5000000` (bigint, micro-units) and `30` (#512)                                                                                           |
 | `LEVYRAIL_MODEL_ID`, `LEVYRAIL_GEN_*`, `LEVYRAIL_COST_CURRENCY`, worker timings             | as LEV-005 §1.4             | no                                       | as in LEV-005 §1.4                                                                                                                                                  |
 
@@ -203,6 +203,13 @@ signal into a failed cron run:
     more than one instance the probe sees the instance that answered; the second look of a
     breach (10 s later) can fall in the next minute, where the oldest slot has left the window, so
     a count just above the threshold whose errors sit in that slot may not be confirmed;
+  - **Refused sign-in codes (ADR-005b §8, #2235):** the API counts the six-digit codes it refused
+    in the last hour (a ring of sixty-one one-minute slots, per process, nothing stored but the
+    number) and shows it on `/ready` in the header `Levyrail-Signin-Code-Wrong-1h`, next to the 5xx
+    count. The probe reads it (source `api.counters.signin_code_wrong_1h`) and the rule
+    `signin_code_wrong_1h` (warning) fails the run above 100 in an hour; a missing or garbled header
+    fails closed. It is 0 until the sign-in code route is switched on. Because the probe reads the
+    header, a probe of this version needs an API of this version: roll both back together.
   - verifier queue age and number of `UNKNOWN` outcomes, and reserved/metered cost against budgets
     → C1 `need-migration`: `ops_snapshot()` returning aggregates only (no tenant data), executable
     by one new login role `levyrail_ops` (ADR-005a pattern);

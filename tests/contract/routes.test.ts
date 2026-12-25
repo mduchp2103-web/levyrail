@@ -159,6 +159,7 @@ describe("the routes of the app, every dependency wired", () => {
         "revokeApiKey",
         "revokeConnectorAccount",
         "setActionPublication",
+        "setVerificationPublication",
         "setWalletLimit",
         "verifyMagicLink",
         "verifySignInCode",

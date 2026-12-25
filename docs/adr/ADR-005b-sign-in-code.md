@@ -94,8 +94,10 @@ is higher, because an attacker can cause codes to exist:
 - **The system's bound is per address, not per IP.** Whatever the number of IPs, each address faces
   at most 1 in 100,000 a day; across _k_ addresses that have a live code, the expected hits a day
   are at most _k_ × 10⁻⁵. The per-IP figure above is only what one IP can do.
-- **Alarm:** the operator metric `signin_code_wrong_total` is exported (ADR-022); a rate above
-  100 an hour across all addresses is an alert (the reviewer-set number may change in the PR).
+- **Alarm:** the API counts the codes it refused in the last hour, per process, and shows the
+  number on `/ready` (header `Levyrail-Signin-Code-Wrong-1h`, issue #2235); the probe alerts above
+  100 an hour across all addresses. It is a health gauge for the alarm, not a public metric of
+  ADR-022: nothing is exported and nothing but the number is stored.
 - **What a failed attack costs the victim:** five wrong tries by anyone void the victim's code, and
   the daily budget can make the code unusable for the day. **The link and a new e-mail still work**
   (a new e-mail is subject to ADR-005 §2.5, 3 an hour; an attacker who has used that quota can make
