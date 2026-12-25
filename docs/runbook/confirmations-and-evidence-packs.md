@@ -7,9 +7,9 @@ the daily anchoring is in [anchor-wallets.md](anchor-wallets.md).
 **The rule for all three: a job that waits does no harm.** A pack is served without a signature while its list waits, and says so in its
 `README.txt`. Nobody signs, sends or edits a row by hand.
 
-**Status (25/12):** on `main` are the tables (migrations 0168 to 0178), the worker's signing of confirmations and the e-mail. The
-evidence packs come with the open pull requests of ADR-034 steps 3 and 4, and so do the routes that serve a pack, set a client's address or ask for a
-confirmation: what is said here of a download, and of what an agency does, holds once those are deployed.
+**Status (26/12):** on `main` are the tables (migrations 0168 to 0184), the worker's signing of confirmations, the e-mail, and the worker's
+evidence packs. The routes that serve a pack, set a client's address or ask for a confirmation come with their own pull requests: what is said here
+of a download, and of what an agency does, holds once those are deployed.
 
 ## 1. What switches each one on
 
