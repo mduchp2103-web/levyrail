@@ -315,6 +315,7 @@ STREAMS = [
     ("a byte after a deflate stream's end", deflated(FILES[R], fixed(FILES[R]) + b"\x00")),
     ("a deflate stream longer than its size", deflated(FILES[R], fixed(FILES[R] + b"tail"))),
     ("a deflate stream shorter than its size", deflated(FILES[R], fixed(FILES[R][:-1]))),
+    ("a deflate stream shorter than its size, with the CRC of its bytes", deflated(FILES[R][:-1], usize=len(FILES[R]))),
     ("a deflate stream of a reserved block type", deflated(FILES[R], b"\x07" + bytes(8))),
     ("a deflate entry of no bytes at all", deflated(FILES[R], b"")),
 ]
