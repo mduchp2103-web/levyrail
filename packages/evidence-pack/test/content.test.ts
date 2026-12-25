@@ -126,7 +126,7 @@ describe("a sandbox action's pack (ADR-018a §2.5)", () => {
 describe("a pack whose list has nothing final to sign yet (ADR-034 §4.2, test 16)", () => {
   const bare = { ...content, signatures: [], keys: null, anchors: [], confirmations: [] };
   const VERIFICATION: PackOf = { ...OF, kind: "verification" };
-  const open = { ...bare, receipt: { id: ID, sandbox: false, execution: { status: "RUNNING" } } };
+  const open = { ...bare, receipt: { id: ID, sandbox: false, execution: { status: "QUEUED" } } };
   const reading = { ...bare, receipt: { id: ID, state: "reading" } };
   it.each([
     ["an open action", OF, open, "signs an action's list only after its execution has ended"],
