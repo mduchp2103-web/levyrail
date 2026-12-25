@@ -1553,8 +1553,8 @@ caller gets:
 - _On the receipt:_ the last authorization event is `AUTHORIZED → INVALIDATED`, actor `system`,
   source `wallet_recheck`, reason `wallet_limit_changed`, and `x402.state` is `released`.
 
-**The report** (`POST /v1/actions/{id}/result`, §4.3) of an `x402.payment` action may carry
-`x402`: `{ "network", "asset", "payer", "pay_to", "amount", "transaction" }`. It is checked for
+**The report** (`POST /v1/actions/{id}/result`, §4.3) of an `x402.payment` action carries
+`x402`, always when it is `succeeded` (else `400 validation_failed`), optionally otherwise: `{ "network", "asset", "payer", "pay_to", "amount", "transaction" }`. It is checked for
 form only (CAIP-2 id, addresses, atomic string, `transaction` 1–255 printable ASCII characters)
 and stored as reported, even when it names an asset or a network Levyrail does not list;
 `transaction` is also the `external_action_id` (a report that also sends `external_action_id` sends
@@ -1684,7 +1684,8 @@ action's nonce, never with the report. Only a read can set the result: a report 
 
 The reasons are an open set for a client (§1.9): one it does not know reads as "not confirmed".
 When several apply, the order of ADR-019a §3a.5 decides. When a check is planned and the
-`succeeded` report names no transaction (no `x402` block), the check ends at once as `unknown`
+`succeeded` report names no transaction (no `x402` block; only a report stored before migration
+0071 required the block), the check ends at once as `unknown`
 `not_found` (terminal) with nothing read: `transaction`, every read field and `sources` empty or
 `null` (ADR-019a §3a.9).
 
