@@ -106,49 +106,34 @@ print(json.dumps([[i.filename,list(i.date_time),z.read(i).hex(),i.compress_type]
     }
   });
 
-  const big = (n: number): PackFile => ({ path: "summary.pdf", meaning: "summary", data: randomBytes(n) }); // prettier-ignore
   const many = (n: number) => Array.from({ length: n }, (_, i) => file(`evidence/c${String(i)}.json`, "evidence", "")); // prettier-ignore
+  const big = (path: string, meaning: PackFile["meaning"], n: number): PackFile => ({ path, meaning, data: new Uint8Array(n) }); // prettier-ignore
 
-  it("the largest list, of one file or of the most files, still fits the ZIP with its signature", async () => {
-    for (const rest of [[], many(9_997)]) {
-      // the most data the last file may have, found by the function itself
-      const fits = (n: number) => {
-        try {
-          packList(OF, [...rest, { ...big(0), data: new Uint8Array(n) }]);
-          return true;
-        } catch (e) {
-          expect(e).toBeInstanceOf(PackTooLargeError);
-          return false;
-        }
-      };
-      let [lo, hi] = [0, MAX_PACK_BYTES];
-      while (hi - lo > 1) {
-        const mid = (lo + hi) >> 1;
-        if (fits(mid)) lo = mid;
-        else hi = mid;
-      }
-      const l = packList(OF, [...rest, big(lo)]);
-      expect((await verify(packZip(l, signed(OF, l)))).result).toBe("valid");
-      // with the list and the longest JWS a verifier takes stored as they are, there is still room, and not
-      // much more
-      const entry = (path: string, size: number) => 30 + 46 + 2 * path.length + size;
-      const worst =
-        [...rest, { path: "summary.pdf", data: new Uint8Array(lo) }].reduce((n, f) => n + entry(f.path, f.data.length), 22) + // prettier-ignore
-        entry("manifest.json", l.manifest.length) + entry("manifest.jws", 22_036); // prettier-ignore
-      expect(worst).toBeLessThanOrEqual(MAX_PACK_BYTES);
-      expect(worst).toBeGreaterThan(MAX_PACK_BYTES - 12_000);
-    }
+  it("the files add up to at most 25 MiB, however well they compress, and there are at most 9998", async () => {
+    const pdf = big("summary.pdf", "summary", 1024 * 1024);
+    const rest = (n: number) => big("evidence/title.json", "evidence", MAX_PACK_BYTES - pdf.data.length + n); // prettier-ignore
+    const l = packList(OF, [pdf, rest(0)]);
+    const zip = packZip(l, signed(OF, l));
+    expect((await verify(zip)).result).toBe("valid");
+    expect(zip.length).toBeLessThan(1024 * 1024);
+    expect(() => packList(OF, [pdf, rest(1)])).toThrow(PackTooLargeError);
+    expect(packList(OF, many(9_998)).files).toHaveLength(9_998);
     expect(() => packList(OF, many(9_999))).toThrow(PackTooLargeError);
   }, 60_000);
 
-  it("the sum counts, however well the files compress, and also when they are withheld", () => {
-    const zeros = { data: new Uint8Array(13 * 1024 * 1024), meaning: "evidence" as const };
-    const two = Array.from({ length: 2 }, (_, i) => ({ ...zeros, path: `evidence/z${String(i)}.json` })); // prettier-ignore
-    expect(() => packList(OF, two)).toThrow(PackTooLargeError);
-    const kept = two.map((f, i) => ({ ...f, meaning: "snapshot" as const, path: `snapshot/z${String(i)}.json` })); // prettier-ignore
-    expect(() => packList({ ...OF, audience: "private_withheld" }, kept)).toThrow(
-      PackTooLargeError,
-    );
+  it("a snapshot over the limit stops the pack of who may see it, never the one that withholds it", async () => {
+    const files = [README, RECEIPT, big("snapshot/title.json", "snapshot", MAX_PACK_BYTES)];
+    const of: PackOf = { ...OF, audience: "private_withheld" };
+    const l = packList(of, files);
+    expect((await verify(packZip(l, signed(of, l)))).result).toBe("valid");
+    expect(() => packList(OF, files)).toThrow(PackTooLargeError);
+  });
+
+  it("files within the limit that do not compress can still be over it as a ZIP, which is refused", () => {
+    const l = packList(OF, [
+      { path: "summary.pdf", meaning: "summary", data: randomBytes(MAX_PACK_BYTES) },
+    ]);
+    expect(() => packZip(l, null)).toThrow(PackTooLargeError);
   });
 
   it("the ZIP itself has at most 25 MiB, every header counted, and 10000 entries", () => {
