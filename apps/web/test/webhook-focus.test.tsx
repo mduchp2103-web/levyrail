@@ -85,11 +85,12 @@ describe.each(TENANTS)("workspace $org: the focus after Send again", (t) => {
     });
     button.focus();
     fireEvent.click(button);
+    // Wait on the focus itself: <body> already holds the note's text before the effect runs.
     await waitFor(() => {
-      expect(document.activeElement?.textContent).toContain("Queued again");
+      expect(document.activeElement?.classList.contains("webhook-again-note")).toBe(true);
     });
     const note = document.activeElement;
-    expect(note?.classList.contains("webhook-again-note")).toBe(true);
+    expect(note?.textContent).toContain("Queued again");
     expect(note?.closest("tr")?.textContent).toContain(stuck.event_id);
     expect(api.resendWebhookDelivery.mock.calls).toEqual([[stuck.event_id, t.endpoint.id]]);
   });
