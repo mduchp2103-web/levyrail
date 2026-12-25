@@ -1,5 +1,21 @@
 import type { PackMeaning, PackOf } from "./list.js";
 
+/** A receipt whose signers refuse to sign it as it is now (ADR-034 §4.2, ADR-018a §2.5, ADR-032 §3.6). */
+export type NeverSigned = "sandbox" | "not_ended" | "reading";
+
+/** The reason, without a promise: nobody can tell when, or whether, the receipt will be final. */
+const NEVER_SIGNED: Record<NeverSigned, readonly string[]> = {
+  sandbox: ["This is a sandbox action. Levyrail signs neither its receipt nor this list."],
+  not_ended: [
+    "The receipt shows no ended execution of this action.",
+    "Levyrail signs an action's list only after its execution has ended.",
+  ],
+  reading: [
+    "Levyrail was still reading the source for this verification.",
+    "Levyrail signs a verification's list only after its result is final.",
+  ],
+};
+
 /** What `README.txt` depends on; nothing here is a build time (ADR-034 §4.2, deterministic). */
 export interface ReadmeOf {
   readonly of: PackOf;
@@ -9,8 +25,8 @@ export interface ReadmeOf {
   /** False when the rows changed after the last signed list: the pack then has no `manifest.jws`. */
   readonly signed: boolean;
   readonly signaturesWithheld: boolean;
-  /** A sandbox action's pack is never signed (ADR-018a §2.5). */
-  readonly sandbox: boolean;
+  /** Why this list is not signed, now or ever; null: only its signature is not there yet (§4.2). */
+  readonly neverSigned: NeverSigned | null;
   readonly meanings: ReadonlySet<PackMeaning>;
 }
 
@@ -67,14 +83,13 @@ export const readmeText = (r: ReadmeOf): string => {
     ]),
     ...(r.signed
       ? []
-      : r.sandbox
+      : r.neverSigned !== null
         ? section("THE LIST IS NOT SIGNED", [
-            "This is a sandbox action. Levyrail signs neither its receipt nor this list.",
+            ...NEVER_SIGNED[r.neverSigned],
             "An unsigned list is not a pass.",
           ])
         : section("THE LIST IS NOT SIGNED YET", [
             "Either no list of this pack was signed yet, or the receipt's records changed since.",
-            "An action's list is signed only once its execution has ended.",
             "The summary comes with the signature. A pack downloaded later may have both.",
             "An unsigned list is not a pass. Each signed file inside keeps its own signature.",
           ])),
