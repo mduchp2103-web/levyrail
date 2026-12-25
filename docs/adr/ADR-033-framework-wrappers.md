@@ -2,6 +2,8 @@
 
 - Status: **Accepted** on 23/12/2026 (levyrail-ops #4, 7987562826); §8 records the maintainer's
   decisions. Proposed on 23/12/2026. This is pre-debut must-have 2 (levyrail-ops #4, 7886360251).
+- Amended 25/12/2026: §2.4, a framework pause (LangGraph's `interrupt()`) is not a failure
+  (levyrail-ops #4, C16 8053621536, C14 8053667378, C11 8053388405).
 - Date: 2026-12-23
 - Ticket: pre-Product-Hunt item 2, framework wrappers · hard rules 2, 5, 6, 8, 10 and 16
 - Depends on: **ADR-032** (verify only, #1845). Every wrapper calls only `POST /v1/verifications`
@@ -163,7 +165,7 @@ Each mapped call goes through three steps.
 | State         | Set when                                                                                                                                                                                                                            |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | a verdict     | the server answered with one of ADR-032's five verdicts                                                                                                                                                                             |
-| `READING`     | the server answered `202`, or the wait ran out; the verification id is kept                                                                                                                                                         |
+| `READING`     | the server answered `202`, or the wait ran out; the verification id is kept, or a framework pause, which has no verification id (§2.4); the gate does not read it                                                                   |
 | `NOT_CHECKED` | no verdict could be had, with a reason: `tool_failed`, `map_error`, `levyrail_unavailable` (network, or retries spent), `unauthorized` (`401`, `403`), `rejected` (a `422`, with its code), `quota_exceeded` (`429 quota_exceeded`) |
 
 **The table is closed.** Any answer that is not one of ADR-032's verdicts and not named above
@@ -199,7 +201,7 @@ shown as a server verdict.
 
 ### 2.4 The completion gate
 
-`gate()` runs when the agent is about to finish. It first reads each `READING` call once with
+`gate()` runs when the agent is about to finish. It first reads each `READING` call that has a verification id once with
 `GET /v1/verifications/{id}`; an answer counts only if it is a verdict and its `verification_id` is
 the one asked for. A `GET` that fails, or answers about another id, leaves the call `READING`, which
 does not pass; a `READING` call is only read again, never attempted again.
@@ -225,6 +227,26 @@ Then, for each mapped call of the run, the **latest attempt** decides (below).
 **Streaming.** With streamed output, the model's last text may reach the user before the gate runs.
 In that mode `required` can only end the stream with `LevyrailGateError` after the text. Each
 README says so, and recommends buffered output where "never shown as done" matters (rule 10).
+
+**A framework pause** (amended 25/12/2026). A pause raised inside a mapped tool by the framework
+itself (LangGraph's `interrupt()`, recognized by the framework's own error name: `GraphInterrupt`,
+`NodeInterrupt`, `GraphDrained`; any other exception stays `tool_failed`) is not a failure:
+
+- **The entry stays without an outcome.** The run handle shows it as `READING` with no
+  `verification_id`, the state of a call still running, and the gate does not pass while it is
+  there. A run that ends paused, or whose pause is cancelled, ends with that entry; the gate's
+  result lists it as `READING`, as it lists every call with its state.
+- **Only the identical call takes its place:** the same tool, call id and exact arguments, compared
+  as the repeat guard compares them (below). That call replaces the entry and the repeat guard does
+  not refuse it; any other call meets the repeat guard as before. A resume with edited arguments
+  is another call, so the paused entry stays and the gate keeps failing for that run.
+- **A write before the pause happens twice.** On resume LangGraph runs the tool again from its
+  start, so a write the tool made before `interrupt()` runs a second time, and the wrapper cannot
+  tell. Rule 5 concerns Levyrail's own resends, but the risk is the same, so each README says:
+  call `interrupt()` before any write in the tool.
+
+A name alone can be copied: the paused entry still never passes the gate, but the identical call
+may run again.
 
 **Fixing a `MISMATCH`, and later attempts.** A verification's verdict is written once (ADR-032
 §3.3), so the same attempt can never change. When the gate does not pass, it verifies each

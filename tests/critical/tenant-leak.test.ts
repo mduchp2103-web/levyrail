@@ -131,6 +131,11 @@ const notServed = [
   "GET /public/anchors/{period}",
   "GET /public/anchors/{period}.tst",
   "GET /public/anchors/{period}.root",
+  // ADR-034 §4 (spec §6.6i): the evidence packs, planned by C3 in #2206; the route PR moves them
+  // to a sweep (the public one to `publicById`).
+  "GET /v1/actions/{id}/evidence-pack",
+  "GET /v1/verifications/{id}/evidence-pack",
+  "GET /public/receipts/{public_id}/evidence-pack",
 ] as const;
 
 const spec = JSON.parse(
@@ -821,7 +826,14 @@ describePg("tenant leak — planned routes are not served yet", () => {
         const served = await ask(target, bearer);
         // Served now: add it to a sweep table above (tests/critical is C4's area).
         expect(served.status, route).toBe(404);
-        expect(await served.json(), route).toEqual({ ...nowhere, instance: target });
+        // Under /public/receipts/ the id is the capability, so the 404 does not echo the path.
+        const hidden = path.startsWith("/public/receipts/");
+        if (hidden) expect(served.headers.get("cache-control"), route).toBe("no-store");
+        expect(await served.json(), route).toEqual(
+          hidden
+            ? Object.fromEntries(Object.entries(nowhere).filter(([k]) => k !== "instance"))
+            : { ...nowhere, instance: target },
+        );
       }
     },
   );
