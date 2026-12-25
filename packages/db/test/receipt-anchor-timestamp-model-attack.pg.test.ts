@@ -7,6 +7,10 @@
 // series, and use a claim that is no longer live. A small model of the rules in the header of 0164 predicts
 // every answer; the database must agree, and a refused call must write nothing (a snapshot of every row of
 // the batches is equal before and after).
+// Not here (see receipt-anchor-timestamps.pg.test.ts): LRA11 and the takeover by another job after 60 s, the
+// lost-reply record, LRA13 no_batch, a dead claim on settle. The walk revives `done` jobs with a fresh claim
+// (the real queue never does) only to reach the refusals that come after the claim check. A genTime is taken
+// from the database clock, so the window is not shifted by a clock difference.
 // After every step: at most one stamped row per batch, events counted 1..k without a gap, the
 // batch's latest event is the model's state, and a failure (five attempts of a series settled
 // without a token) is never turned into success except by a new ops series.
@@ -82,7 +86,23 @@ type Model = {
 
 describePg("ADR-035 timestamp state machine, random walk against a model (real Postgres)", () => {
   let pgx: FreshPostgres;
-  const total = { failed: 0, manual: 0, stamped: 0 };
+  const total = {
+    failed: 0,
+    manual: 0,
+    stamped: 0,
+    lra08: 0, // record on a stamped batch
+    lra09: 0, // record with an attempt open
+    lra10: 0, // record after five attempts of a series
+    lra13: 0, // manual without a failure
+    lra14: 0, // settle outside the genTime window
+    imprint: 0, // settle without this batch's imprint
+    notOpen: 0, // settle of an attempt that is not the open one
+    staleOk: 0, // accepted stamp whose genTime is the window's lower end of a skewed batch
+    opsSettle: 0, // accepted settle inside an ops series
+    opsStamp: 0, // accepted stamp inside an ops series
+    pending: 0,
+    ended: 0,
+  };
   const q = <T extends Record<string, unknown>>(text: string, values: unknown[] = []) =>
     pgx.adminPool.query<T>(text, values);
 
@@ -170,19 +190,26 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
     stamped_exact_early: "",
     stamped_stale_ok: "",
     stamped_stale_early: "",
+    now: "",
+    future: "",
   };
-  const settle = (m: Model, token: string, n: number, kind: string) => {
+  /** What the last settle sent, to compare with the stored row. */
+  let sent: { token: Buffer | null; gen: string | null; reason: string | null } = {
+    token: null,
+    gen: null,
+    reason: null,
+  };
+  const settle = (m: Model, token: string, n: number, kind: string, rej: number) => {
     const stamped = kind.startsWith("stamped");
     const outcome = stamped ? "stamped" : kind === "rejected" ? "rejected" : "unknown";
-    const reason = kind === "rejected" ? REJECTED[Math.floor(Math.random() * REJECTED.length)] : kind === "unknown" ? "network" : null; // prettier-ignore
-    const now = Date.now();
+    const reason = kind === "rejected" ? REJECTED[rej % REJECTED.length] : kind === "unknown" ? "network" : null; // prettier-ignore
     const gen =
       kind === "stamped" || kind === "stamped_no_imprint" || kind === "stamped_other_imprint"
-        ? new Date(now).toISOString()
+        ? edge.now
         : kind === "stamped_early"
           ? "2000-01-01T00:00:00Z"
           : kind === "stamped_future"
-            ? new Date(now + 11 * 60_000).toISOString()
+            ? edge.future
             : kind.startsWith("stamped_")
               ? edge[kind as keyof typeof edge]
               : null;
@@ -194,6 +221,7 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
       : kind === "stamped_no_imprint"
         ? randomBytes(300)
         : Buffer.concat([randomBytes(130), imprint, randomBytes(130)]);
+    sent = { token: tokenBytes, gen: gen ?? null, reason: reason ?? null };
     return queryRows<{ s: string }>(
       pgx.worker,
       sql`select settle_anchor_timestamp(${m.job}::uuid, ${token}::uuid, ${n}::integer, ${outcome},
@@ -216,7 +244,9 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
       `select to_char(date_trunc('second', built_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as floor_ok,
               to_char((date_trunc('second', built_at) - interval '1 second') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as floor_early,
               to_char(built_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as exact_ok,
-              to_char((built_at - interval '1 microsecond') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as exact_early,
+              to_char((built_at - (case when (extract(microseconds from built_at)::bigint % 1000000) = 1 then 2 else 1 end) * interval '1 microsecond') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as exact_early,
+              to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as db_now,
+              to_char((clock_timestamp() + interval '11 minutes') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as db_future,
               to_char((coalesce(a.requested_at, now()) - interval '9 minutes') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as stale_ok,
               to_char((coalesce(a.requested_at, now()) - interval '11 minutes') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as stale_early
          from receipt_anchor_batches b
@@ -232,6 +262,8 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
       stamped_exact_early: x.exact_early ?? "",
       stamped_stale_ok: x.stale_ok ?? "",
       stamped_stale_early: x.stale_early ?? "",
+      now: x.db_now ?? "",
+      future: x.db_future ?? "",
     };
   };
   /**
@@ -241,12 +273,15 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
    */
   const skew = async (m: Model) => {
     await q("alter table receipt_anchor_timestamps disable trigger user");
-    await q(
-      `update receipt_anchor_timestamps set requested_at = requested_at + interval '15 minutes'
-        where batch_id = $1 and outcome is null`,
-      [m.id],
-    );
-    await q("alter table receipt_anchor_timestamps enable trigger user");
+    try {
+      await q(
+        `update receipt_anchor_timestamps set requested_at = requested_at + interval '15 minutes'
+          where batch_id = $1 and outcome is null`,
+        [m.id],
+      );
+    } finally {
+      await q("alter table receipt_anchor_timestamps enable trigger user");
+    }
   };
   const inSeries = (m: Model) => m.attempts.length - m.seriesStart;
   const open = (m: Model) => m.attempts.at(-1)?.outcome === null;
@@ -258,9 +293,8 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
     await pgx.close();
   });
 
-  it.each([20261225, 7, 1234567])(
-    "random walk, seed %i: the database agrees with the model and a refusal writes nothing",
-    async (seed) => {
+  const walk = async (seed: number) => {
+    {
       const rand = rng(seed);
       const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)] as T;
       const ms = [
@@ -318,6 +352,9 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
             const expectCode = model === "stamped" ? "LRA08" : model === "open" ? "LRA09" : "LRA10";
             const code = await answer(record(m, m.token));
             expect(code, at).toBe(expectCode);
+            if (expectCode === "LRA08") total.lra08++;
+            if (expectCode === "LRA09") total.lra09++;
+            if (expectCode === "LRA10") total.lra10++;
             refused = true;
           }
         } else if (op === "manual") {
@@ -332,6 +369,7 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
             await claimExisting(m);
           } else {
             expect(res, at).toBe("LRA13");
+            total.lra13++;
             refused = true;
           }
         } else {
@@ -363,7 +401,7 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
           const legit = !wrong && open(m);
           stats.settle++;
           edge = await edges(m.id);
-          const res = await answer(settle(m, m.token, n, kind));
+          const res = await answer(settle(m, m.token, n, kind, Math.floor(rand() * 1000)));
           if (legit && !refusedKind(m, kind)) {
             const att = m.attempts.at(-1);
             if (!att) throw new Error("no attempt");
@@ -373,6 +411,7 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
                 ? "failed"
                 : "pending";
             expect(res, at).toBe(state);
+            const inOps = m.events.some((e) => e.by === "ops");
             att.outcome = kind.startsWith("stamped")
               ? "stamped"
               : kind === "rejected"
@@ -396,7 +435,44 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
               );
               expect(secs, `${at}: the retry is ${want} minutes away`).toBeLessThan(want * 60 + 5);
             }
+            // the stored row and the job are what was sent and what the state says
+            const row = await q<{
+              outcome: string;
+              reason: string | null;
+              token_sha256: Buffer | null;
+              tsa: string | null;
+              same_gen: boolean | null;
+            }>(
+              `select outcome, reason, token_sha256, tsa, (gen_time = $3::timestamptz) as same_gen
+                 from receipt_anchor_timestamps where batch_id = $1 and attempt = $2`,
+              [m.id, att.n, sent.gen],
+            );
+            const r0 = row.rows[0];
+            expect(r0?.outcome, `${at}: stored outcome`).toBe(att.outcome);
+            expect(r0?.reason ?? null, `${at}: stored reason`).toBe(sent.reason);
+            if (att.outcome === "stamped") {
+              expect(r0?.token_sha256?.toString("hex"), `${at}: stored token hash`).toBe(
+                sent.token ? sha256(sent.token).toString("hex") : undefined,
+              );
+              expect(r0?.tsa, `${at}: stored tsa`).toBe(TSA);
+              expect(r0?.same_gen, `${at}: stored gen_time`).toBe(true);
+            } else {
+              expect(r0?.token_sha256 ?? null, `${at}: no token stored`).toBeNull();
+              expect(r0?.same_gen ?? null, `${at}: no gen_time stored`).toBeNull();
+            }
+            const job = await q<{ status: string }>(
+              "select status from receipt_anchor_jobs where id = $1",
+              [m.job],
+            );
+            expect(job.rows[0]?.status, `${at}: the job after a ${state} settle`).toBe(
+              state === "pending" ? "queued" : "done",
+            );
+            if (state === "pending") total.pending++;
+            else total.ended++;
+            if (inOps) total.opsSettle++;
             if (state === "stamped") {
+              if (inOps) total.opsStamp++;
+              if (kind === "stamped_stale_ok") total.staleOk++;
               m.stamped = true;
               stats.stamped++;
             }
@@ -410,6 +486,9 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
                 ? "23514"
                 : "LRA14";
             expect(res, `${at}: ${op} ${kind} n=${n}`).toBe(code);
+            if (code === "LRA14") total.lra14++;
+            else if (!legit) total.notOpen++;
+            else total.imprint++;
             refused = true;
           }
         }
@@ -419,7 +498,6 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
         }
         await check(ms, at);
       }
-      // the walk reached the interesting places
       total.failed += stats.failed;
       total.manual += stats.manual;
       total.stamped += stats.stamped;
@@ -431,15 +509,14 @@ describePg("ADR-035 timestamp state machine, random walk against a model (real P
         "select count(*)::int as n from (select batch_id from receipt_anchor_timestamps where outcome = 'stamped' group by 1 having count(*) > 1) x",
       );
       expect(stamped.rows[0]?.n).toBe(0);
-    },
-    240_000,
-  );
+    }
+  };
 
-  it("the three walks together reached a failure, an ops series after it, and a stamp", () => {
-    expect(total.failed).toBeGreaterThan(0);
-    expect(total.manual).toBeGreaterThan(0);
-    expect(total.stamped).toBeGreaterThan(0);
-  });
+  it("three seeded walks: the database agrees with the model, a refusal writes nothing, and every branch was reached", async () => {
+    for (const seed of [20261225, 7, 1234567]) await walk(seed);
+    // every branch the model names was reached, not only the walk's length (a seed that no longer reaches one fails here)
+    for (const [name, n] of Object.entries(total)) expect(n, name).toBeGreaterThan(0);
+  }, 900_000);
 
   /** After an ops series the new job is queued, not claimed: claim it as the worker's pass would. */
   const claimExisting = async (m: Model) => {
