@@ -59,6 +59,8 @@ export class SessionTagMismatch extends Error {
 const SESSION_ASK = (method: string, path: string) =>
   (method === "GET" && /^\/v1\/session(\?|$)/.test(path)) ||
   (method === "POST" && path === "/v1/auth/magic-link/verify") ||
+  // The code of the sign-in e-mail starts a session as its link does (ADR-005b §2.2).
+  (method === "POST" && path === "/v1/auth/sign-in-code/verify") ||
   // The client switch (ADR-005 §12 item 5) answers as a sign-in does: a new session, a new tag.
   (method === "POST" && path === "/v1/session/client");
 
