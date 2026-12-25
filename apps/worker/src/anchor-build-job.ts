@@ -14,7 +14,7 @@ import { buildAnchorTree } from "./anchor-tree.js";
  * The build job (ADR-023 §3, §6.1): read `anchor_batch_input`, build the tree (§2.2), and hand it
  * to `record_anchor_batch`, which rebuilds every leaf and path before it stores anything. Missed
  * days are built one batch per day, oldest first, under the same claim, until the input is empty.
- * One tree holds the day's leaves of every kind (receipt and verification signatures, 0167), and
+ * One tree holds the day's leaves of every kind (receipt and verification signatures, 0180), and
  * each leaf is sent with its kind.
  *
  * - **Nothing to build** (the input is empty): the job is deferred to the next 00:15 UTC. This is

@@ -1,4 +1,4 @@
-// REAL POSTGRES: the worker's anchor build over leaves of both kinds (0167; ADR-023 §2.1 amended,
+// REAL POSTGRES: the worker's anchor build over leaves of both kinds (0180; ADR-023 §2.1 amended,
 // §2.2, §6.1; C13's design note v2 §2 to §4). The job reads anchor_batch_input as levyrail_worker,
 // builds one tree over receipt and verification leaves, and sends each leaf with its kind;
 // record_anchor_batch rebuilds every leaf with that kind's header, so a stored batch is itself the
@@ -19,7 +19,7 @@ import { type AnchorBuildDeps, runAnchorBuild } from "../src/anchor-build-job.js
 type Kind = "receipt" | "verification";
 type Sent = { kind?: unknown; signature_id: string; leaf_index: number };
 
-describePg("anchor build job over receipt and verification leaves (0167, real Postgres)", () => {
+describePg("anchor build job over receipt and verification leaves (0180, real Postgres)", () => {
   let pgx: FreshPostgres;
   let x: AnchorLeafWorld;
   /** The leaf arrays the worker handed to record_anchor_batch, as they went over the wire. */

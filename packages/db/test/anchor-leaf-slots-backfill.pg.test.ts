@@ -1,5 +1,5 @@
-// REAL POSTGRES: the slot backfill of migration 0166 (ADR-023 §2.1 amended; C13's design note v2
-// §1). Receipt leaves stored before 0166 have no slot; the migration gives each one its
+// REAL POSTGRES: the slot backfill of migration 0179 (ADR-023 §2.1 amended; C13's design note v2
+// §1). Receipt leaves stored before 0179 have no slot; the migration gives each one its
 // (batch_id, leaf_index, 'receipt') slot. The test plays that state: receipt leaves of two orgs in
 // two batches are written with the slot trigger disabled, any slot is removed, and the backfill
 // statement is read from the migration file and run as written, so the test follows the file.
@@ -10,20 +10,20 @@ import { MIGRATIONS_FOLDER } from "../src/index.js";
 import { type AnchorLeafWorld, anchorLeafWorld } from "./anchor-leaf-fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "./pg.js";
 
-/** The one statement of 0166 that writes the slots of the receipt leaves already stored. */
+/** The one statement of 0179 that writes the slots of the receipt leaves already stored. */
 const backfill = (): string => {
-  const file = readFileSync(join(MIGRATIONS_FOLDER, "0166_verification_anchor_leaves.sql"), "utf8");
+  const file = readFileSync(join(MIGRATIONS_FOLDER, "0179_verification_anchor_leaves.sql"), "utf8");
   const found = file
     .split("--> statement-breakpoint")
     .map((s) => s.trim())
     .filter(
       (s) => /^INSERT INTO anchor_leaf_slots\b/.test(s) && /FROM receipt_anchor_leaves/.test(s),
     );
-  if (found.length !== 1) throw new Error("0166: expected exactly one slot backfill statement");
+  if (found.length !== 1) throw new Error("0179: expected exactly one slot backfill statement");
   return found[0] as string;
 };
 
-describePg("0166's slot backfill for the receipt leaves already stored (real Postgres)", () => {
+describePg("0179's slot backfill for the receipt leaves already stored (real Postgres)", () => {
   let pgx: FreshPostgres;
   let x: AnchorLeafWorld;
 
@@ -52,7 +52,7 @@ describePg("0166's slot backfill for the receipt leaves already stored (real Pos
       { org: "A", batch: b2, index: 1 },
       { org: "B", batch: b2, index: 5 },
     ];
-    // The state before 0166: receipt leaves with no slot.
+    // The state before 0179: receipt leaves with no slot.
     await x.q("alter table receipt_anchor_leaves disable trigger receipt_anchor_leaves_slot");
     try {
       for (const l of leaves) {

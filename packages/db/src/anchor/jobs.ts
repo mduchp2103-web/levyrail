@@ -31,7 +31,8 @@ export type AnchorRefusal =
   | "anchor_timestamp_open"
   | "anchor_timestamp_series_done"
   | "anchor_timestamp_not_yours"
-  | "anchor_timestamp_enqueue_refused";
+  | "anchor_timestamp_enqueue_refused"
+  | "anchor_timestamp_time_out_of_range";
 
 const REFUSALS: Readonly<Record<string, AnchorRefusal>> = {
   LRA01: "anchor_attempt_live",
@@ -46,6 +47,7 @@ const REFUSALS: Readonly<Record<string, AnchorRefusal>> = {
   LRA10: "anchor_timestamp_series_done",
   LRA11: "anchor_timestamp_not_yours",
   LRA12: "anchor_timestamp_enqueue_refused",
+  LRA14: "anchor_timestamp_time_out_of_range",
 };
 
 /** A refusal of ADR-023 §6.1: the database answered and nothing was stored. */
@@ -235,7 +237,7 @@ export async function deferAnchorJob(
 }
 
 /**
- * The kind of a leaf (0167; ADR-023 §2.1 amended): the signature of a receipt, a verification or a
+ * The kind of a leaf (0180; ADR-023 §2.1 amended): the signature of a receipt, a verification or a
  * confirmation. Each kind's JWS carries its own header (`levyrail-receipt+jws`,
  * `levyrail-verification+jws`, `levyrail-confirmation+jws`), so the leaves of two kinds never hash the
  * same bytes. Code that knows a kind is deployed before the migration that hands it out.
@@ -262,7 +264,7 @@ export interface AnchorBatchInput {
 }
 
 /**
- * `anchor_batch_input` (0126, 0167): the next cut and its eligible signatures of every kind, in
+ * `anchor_batch_input` (0126, 0180): the next cut and its eligible signatures of every kind, in
  * the database's order (signed_at, id), or null when nothing is to be built now. More than the cap
  * raises `AnchorRefused("anchor_batch_too_large")`. A kind this code does not know is an error.
  */
@@ -321,7 +323,7 @@ export interface AnchorBatchRecord {
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 
 /**
- * `record_anchor_batch` (0126, 0167): stores the batch after rebuilding every leaf (with its own
+ * `record_anchor_batch` (0126, 0180): stores the batch after rebuilding every leaf (with its own
  * kind's header) and path, with its events and one send job per chain, in one statement. Returns
  * the batch id. Every leaf is sent with its `kind`, never without one. A tree that does not check
  * raises `AnchorRefused("anchor_batch_mismatch")`; nothing is stored then.
@@ -604,9 +606,10 @@ export async function recordAnchorState(
 /**
  * `record_anchor_timestamp_attempt` (0164, ADR-035 §3.2, §4): the request to the timestamp
  * authority, recorded before it is sent, as the claimed `anchor_timestamp` job's batch. `nonce` is
- * the request's fresh 8 bytes. Returns the attempt's number. Refusals: `anchor_timestamp_stamped`
- * (nothing more to ask), `anchor_timestamp_open` (settle the open attempt, `AnchorRefused.attempt`,
- * first) and
+ * the request's fresh 8 bytes. Returns the attempt's number; called again after a lost reply with
+ * the same claim's job and the same nonce, it returns the open attempt's number and records
+ * nothing. Refusals: `anchor_timestamp_stamped` (nothing more to ask), `anchor_timestamp_open`
+ * (another nonce or job while an attempt is open: settle it, `AnchorRefused.attempt`, first) and
  * `anchor_timestamp_series_done` (5 in the series: the job ends).
  */
 export async function recordAnchorTimestampAttempt(
@@ -679,9 +682,12 @@ export type AnchorTimestampState = "pending" | "stamped" | "failed";
 /**
  * `settle_anchor_timestamp` (0164): the outcome of the claimed job's open attempt, its state event
  * and the job (done, or deferred 5, 15, 60 or 240 minutes) in one transaction (rule 3). Anything
- * outside §4's closed sets, or a `genTime` before the batch was built, is `AnchorDbError` 23514
- * and writes nothing. Such a refusal leaves the attempt open: a stamped settle refused for its
- * `genTime` is settled again as `rejected`, `time_out_of_range`. Only the job that recorded the
+ * outside §4's closed sets, or a stamped `token` that does not hold sha256 of the batch's root, is
+ * `AnchorDbError` 23514 and writes nothing. A `genTime` before the batch was built, more than 10
+ * minutes after the database's clock or more than 10 minutes before the attempt was recorded is
+ * `AnchorRefused("anchor_timestamp_time_out_of_range")` (LRA14, checked after every input check)
+ * and writes nothing either. Either refusal leaves the attempt open: a stamped settle
+ * refused for its `genTime` is settled again as `rejected`, `time_out_of_range`. Only the job that recorded the
  * attempt settles it freely; another job of the batch may settle it only as `unknown`, `timeout`,
  * 60 s after it was recorded (else `AnchorRefused("anchor_timestamp_not_yours")`). A `genTime`
  * that is not RFC 3339 UTC with at most 6 fraction digits, or not a calendar time, is a

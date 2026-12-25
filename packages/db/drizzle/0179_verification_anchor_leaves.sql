@@ -189,7 +189,7 @@ CREATE TRIGGER verification_anchor_leaves_same_org BEFORE INSERT ON "verificatio
 CREATE TRIGGER zz_erasure_guard BEFORE INSERT ON "verification_anchor_leaves"
   FOR EACH ROW EXECUTE FUNCTION erasure_guard('refuse');
 --> statement-breakpoint
--- erasure_apply (body of 0151) with one addition (ADR-023 §6, ADR-032 §3.9): the orgs'
+-- erasure_apply (body of 0168, which carries 0151's) with one addition (ADR-023 §6, ADR-032 §3.9): the orgs'
 -- verification leaves and their salts, in the levyrail.erasure pass; their slots go with them.
 CREATE OR REPLACE FUNCTION erasure_apply(p_person uuid, p_orgs uuid[], p_by text, p_reason text, p_counts jsonb)
 RETURNS jsonb
@@ -330,7 +330,7 @@ BEGIN
   DELETE FROM public.receipt_anchor_leaves l WHERE l.org_id = ANY (p_orgs);
   GET DIAGNOSTICS n = ROW_COUNT;
   c := c || jsonb_build_object('receipt_anchor_leaves_deleted', n);
-  -- 0166 (ADR-023 §2.1 and §6, ADR-032 §3.9): the orgs' verification leaves and their salts (and,
+  -- 0179 (ADR-023 §2.1 and §6, ADR-032 §3.9): the orgs' verification leaves and their salts (and,
   -- by the leaves' own trigger, their slots); the verification signatures stay.
   DELETE FROM public.verification_anchor_leaves l WHERE l.org_id = ANY (p_orgs);
   GET DIAGNOSTICS n = ROW_COUNT;
@@ -345,6 +345,8 @@ BEGIN
            OR v.external IS DISTINCT FROM CASE WHEN v.external IS NULL THEN NULL ELSE '{"erased":true}'::jsonb END);
   GET DIAGNOSTICS n = ROW_COUNT;
   c := c || jsonb_build_object('verifications_redacted', n);
+  -- ADR-034 §3: the clients' addresses, link tokens and payload hashes of confirmations.
+  c := c || public.confirmation_erase(p_orgs);
   -- 0128 (ADR-027 §2.7): the orgs' audit export records.
   DELETE FROM public.report_export_events x WHERE x.org_id = ANY (p_orgs);
   GET DIAGNOSTICS n = ROW_COUNT;
