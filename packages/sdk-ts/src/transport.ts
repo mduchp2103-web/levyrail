@@ -276,7 +276,7 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
         // Not read past the limit, whatever the answer declares: a gateway may stream without end.
         const limit = req.file !== undefined && res.ok ? MAX_FILE_BYTES : MAX_ANSWER_BYTES;
         const declared = Number(res.headers.get("Content-Length") ?? "0");
-        if (declared > limit) void res.body?.cancel();
+        if (declared > limit) void res.body?.cancel().catch(() => undefined);
         else bytes = await readLimited(res, limit);
       }
     } catch {
