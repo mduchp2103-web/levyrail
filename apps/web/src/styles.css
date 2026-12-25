@@ -595,6 +595,11 @@ table.lr-scroll-cue {
   margin-block: -12px;
   color: inherit;
 }
+/* The same take-back for a link in a card's hint (Spent: "Set one in Budgets"), so the hint keeps
+   one line's height beside the other cards (C12 on #2350). */
+.lr-stat-hint > a.go {
+  margin-block: -12px;
+}
 dl {
   display: grid;
   /* minmax(0, …): a long value (a hash, an id) wraps instead of widening the page. The label
