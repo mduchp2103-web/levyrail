@@ -65,7 +65,7 @@ it("runs at start-up and once per interval; logs counts only when an e-mail was 
 });
 
 it("after an e-mail the provider did not take the next pass waits a minute, once", async () => {
-  for (const bad of [{ unknown: 1 }, { retry: 1 }]) {
+  for (const bad of [{ unknown: 1 }, { retry: 1 }, { unrecorded: 1 }]) {
     const run = vi.fn<Mail["run"]>().mockResolvedValueOnce({ ...quiet, ...bad }).mockResolvedValue(quiet); // prettier-ignore
     await drive([1, CHAT_SEND_EVERY_MS, CONFIRMATION_MAIL_PAUSE_MS - CHAT_SEND_EVERY_MS - 9, 1], { run }); // prettier-ignore
     expect(run).toHaveBeenCalledTimes(1);

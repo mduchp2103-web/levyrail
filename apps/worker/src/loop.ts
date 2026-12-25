@@ -417,7 +417,10 @@ export async function runLoop(
         mailing = cm
           .run(deps.db, stopped)
           .then((r) => {
-            mailWait = r.unknown + r.retry > 0 ? CONFIRMATION_MAIL_PAUSE_MS : CHAT_SEND_EVERY_MS;
+            mailWait =
+              r.unknown + r.retry + r.unrecorded > 0
+                ? CONFIRMATION_MAIL_PAUSE_MS
+                : CHAT_SEND_EVERY_MS;
             if (r.sent + r.retry + r.unknown + r.failed + r.unrecorded > 0)
               console.log(
                 `worker confirmation mail: sent=${String(r.sent)} retry=${String(r.retry)} unknown=${String(r.unknown)} failed=${String(r.failed)} unrecorded=${String(r.unrecorded)}`,

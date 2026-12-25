@@ -31,14 +31,25 @@ export interface ConfirmationMailDeps {
 /** One pass takes at most this many, so that a long queue never holds a stop back. */
 export const CONFIRMATION_MAIL_BATCH = 20;
 
-/** The provider refused the platform (its key, its domain), not the address: a person has to mend it. */
-const REFUSED_US_RETRY_SECONDS = 3600;
+/** The fault is the platform's (its key, its domain, its configuration): a person has to mend it. */
+const OURS_RETRY_SECONDS = 3600;
+const ours = (reason: string): ConfirmationMailVerdict => ({ result: "retry", reason, retryAfterSeconds: OURS_RETRY_SECONDS }); // prettier-ignore
+
+/** Whether a refusal names the recipient's field. Any other wording is taken as a fault of ours. */
+const namesRecipient = (a: DeliveryAttempt): boolean =>
+  a.outcome === "response" &&
+  (a.status === 400 || a.status === 422) &&
+  typeof a.body === "object" &&
+  a.body !== null &&
+  "message" in a.body &&
+  typeof a.body.message === "string" &&
+  a.body.message.includes("`to`");
 
 const verdictOf = (a: DeliveryAttempt): ConfirmationMailVerdict => {
-  // Provably not sent, and no fault of the request: it is not voided (§3.2 voids for a refused address).
-  if (a.outcome === "response" && (a.status === 401 || a.status === 403))
-    return { result: "retry", reason: "sender_refused", retryAfterSeconds: REFUSED_US_RETRY_SECONDS }; // prettier-ignore
   const v = classifyDelivery(a);
+  // Provably not sent. Only a refused address voids the request at once (§3.2): a fault of ours would
+  // void every client's. The database voids it after the fifth attempt that sent nothing.
+  if (v.result === "failed" && !namesRecipient(a)) return ours("sender_refused");
   if (v.result === "sent") return { result: "sent" };
   if (v.result === "retry" && v.retryAfterSeconds !== undefined)
     return { result: "retry", reason: v.reason, retryAfterSeconds: v.retryAfterSeconds };
@@ -54,7 +65,7 @@ async function send(
   try {
     message = buildConfirmationLinkEmail({ ...mail, appOrigin: deps.appOrigin, token });
   } catch {
-    return { result: "failed", reason: "not_built" }; // no call was made
+    return ours("not_built"); // no call was made
   }
   try {
     return verdictOf(
@@ -67,6 +78,29 @@ async function send(
     );
   } catch {
     return { result: "unknown", reason: "no_answer" };
+  }
+}
+
+/**
+ * Writes the verdict, once more when the answer was lost: it is a write of this attempt only, which the
+ * database takes once. False: the row stays `unknown`, and is not sent again.
+ */
+async function recorded(
+  db: Db,
+  mail: ClaimedConfirmationMail,
+  verdict: ConfirmationMailVerdict,
+): Promise<boolean> {
+  const finish = () =>
+    finishConfirmationMail(db, { requestId: mail.requestId, attempt: mail.attempt, verdict });
+  try {
+    return (await finish()) === "recorded";
+  } catch {
+    try {
+      await finish(); // `stale`: the first one was written, since nothing else finishes this attempt
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -87,17 +121,7 @@ export async function sendConfirmationMails(deps: ConfirmationMailDeps): Promise
       continue;
     }
     const verdict = await send(deps, mail, token);
-    try {
-      const done = await finishConfirmationMail(deps.db, {
-        requestId: mail.requestId,
-        attempt: mail.attempt,
-        verdict,
-      });
-      if (done === "recorded") report[verdict.result]++;
-      else report.unrecorded++;
-    } catch {
-      report.unrecorded++; // the row stays `unknown`, and is not sent again
-    }
+    report[(await recorded(deps.db, mail, verdict)) ? verdict.result : "unrecorded"]++;
     if (verdict.result === "unknown" || verdict.result === "retry") break;
   }
   return report;

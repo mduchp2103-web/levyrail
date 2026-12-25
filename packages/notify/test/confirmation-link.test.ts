@@ -56,11 +56,13 @@ it("a name that a mail reader would turn into a link or an address is not printe
     "a@b",
     "żółw.pl",
     "ftp://1",
+    "Call +48 600 700 800",
+    "Help (22) 555-01-23",
   ])
     expect(first(n)).toBe(
       "An agency that uses Levyrail asks you to confirm a receipt of work done for you.",
     );
-  for (const n of ["Studio S.A.", "Smith & Co.", "No. 7 Design", "Agency 2.0"])
+  for (const n of ["Studio S.A.", "Smith & Co.", "No. 7 Design", "Agency 2.0", "Studio 1998-2026"])
     expect(first(n).startsWith(`${n} asks you`)).toBe(true);
 });
 
