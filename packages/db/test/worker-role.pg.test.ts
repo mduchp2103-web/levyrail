@@ -356,7 +356,9 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
       { what: "defer_anchor_job(uuid,uuid,timestamp with time zone)", privilege: "EXECUTE" },
       { what: "defer_job(uuid,uuid,timestamp with time zone)", privilege: "EXECUTE" },
       { what: "end_confirmation_sign_job(uuid,uuid)", privilege: "EXECUTE" },
+      { what: "end_evidence_pack_sign_job(uuid,uuid)", privilege: "EXECUTE" },
       { what: "end_verification_sign_job(uuid,uuid)", privilege: "EXECUTE" },
+      { what: "evidence_pack_sign_input(uuid,uuid,bytea,bytea)", privilege: "EXECUTE" },
       { what: "finish_anchor_job(uuid,uuid)", privilege: "EXECUTE" },
       {
         what: "finish_confirmation_mail(uuid,integer,text,text,integer)",
@@ -379,6 +381,10 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
       },
       {
         what: "record_confirmation_signature(uuid,uuid,bytea,bytea,text,bytea)",
+        privilege: "EXECUTE",
+      },
+      {
+        what: "record_evidence_pack(uuid,uuid,bytea,bytea,bytea,text,bytea)",
         privilege: "EXECUTE",
       },
       {
