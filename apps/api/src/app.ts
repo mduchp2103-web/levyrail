@@ -16,6 +16,7 @@ import {
 import { registerSessionRoutes, sessionTagOnAnswers } from "./auth/session.js";
 import { registerMagicLinkRequest, registerSignInDisabled } from "./auth/magic-link.js";
 import { registerMagicLinkVerify } from "./auth/magic-link-verify.js";
+import { registerSignInCodeVerify } from "./auth/sign-in-code-verify.js";
 import { type ApiDeps, killSwitchBudgetMs } from "./deps.js";
 import { problemResponse } from "./problems.js";
 import { ERRORS_HEADER, ErrorCounter } from "./error-counter.js";
@@ -181,7 +182,11 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   if (deps.auth !== undefined) {
     if ("disabled" in deps.auth) registerSignInDisabled(app as unknown as Hono);
     else {
-      registerMagicLinkRequest(app as unknown as Hono, deps.auth);
+      registerMagicLinkRequest(app as unknown as Hono, {
+        ...deps.auth,
+        // The key of the sign-in code is derived from the session secret (ADR-005b §2.1).
+        ...(deps.session === undefined ? {} : { signInCodeSecret: deps.session.sessionSecret }),
+      });
       const verify = deps.auth.verify;
       if (verify !== undefined) {
         // The session secret signs the cookie the route sets: no secret, no route (ADR-005 §2.3).
@@ -189,7 +194,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
           throw new RangeError(
             "the verify route needs the session secret (LEVYRAIL_SESSION_SECRET)",
           );
-        registerMagicLinkVerify(app as unknown as Hono, {
+        const verifyDeps = {
           authDb: deps.auth.authDb,
           db: deps.db,
           sessionSecret: deps.session.sessionSecret,
@@ -208,7 +213,10 @@ export function createApp(deps: ApiDeps): Hono<Env> {
           ...(deps.auth.socketAddress === undefined
             ? {}
             : { socketAddress: deps.auth.socketAddress }),
-        });
+        };
+        registerMagicLinkVerify(app as unknown as Hono, verifyDeps);
+        // The six-digit code of the same e-mail (ADR-005b): the same settings, the same IP bucket.
+        registerSignInCodeVerify(app as unknown as Hono, verifyDeps);
       }
     }
   }
