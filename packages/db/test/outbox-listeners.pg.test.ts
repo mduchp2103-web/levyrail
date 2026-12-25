@@ -74,12 +74,12 @@ describePg("enqueueEvent stores an event only for an endpoint that lists its typ
     expect(await rows(o.B)).toEqual({ events: [], deliveries: [] });
   });
 
-  it("an endpoint that lists the type gets one delivery; the other org stores nothing; a repeat is duplicate", async () => {
+  it("an endpoint that lists the type gets one delivery, never the other org's endpoint for the same type; a repeat is duplicate", async () => {
     const ep = await withOrg(app, o.A, (tx) =>
       registerWebhookEndpoint(tx, kek, o.A, "https://mine.example/h", [TYPE], o.uA),
     );
-    await withOrg(app, o.B, (tx) =>
-      registerWebhookEndpoint(tx, kek, o.B, "https://b.example/h", ["action.execution"], o.uB),
+    const epB = await withOrg(app, o.B, (tx) =>
+      registerWebhookEndpoint(tx, kek, o.B, "https://b.example/h", [TYPE], o.uB),
     );
     const e = ev();
     expect(await withOrg(app, o.A, (tx) => enqueueEvent(tx, o.A, e, now))).toEqual({
@@ -90,13 +90,18 @@ describePg("enqueueEvent stores an event only for an endpoint that lists its typ
       status: "duplicate",
       deliveries: 0,
     });
-    expect(await withOrg(app, o.B, (tx) => enqueueEvent(tx, o.B, ev(), now))).toEqual({
+    // Org B listens to the same type: A's event never reaches B's endpoint, and B's own reaches only B's.
+    expect((await rows(o.B)).deliveries).toEqual([]);
+    const eB = ev();
+    expect(await withOrg(app, o.B, (tx) => enqueueEvent(tx, o.B, eB, now))).toEqual({
       status: "queued",
-      deliveries: 0,
+      deliveries: 1,
     });
     const a = await rows(o.A);
     expect(a.events.map((r) => (r.event as { id: string }).id)).toEqual([e.id]);
     expect(a.deliveries.map((d) => d.endpointId)).toEqual([ep.id]);
-    expect(await rows(o.B)).toEqual({ events: [], deliveries: [] });
+    const b = await rows(o.B);
+    expect(b.events.map((r) => (r.event as { id: string }).id)).toEqual([eB.id]);
+    expect(b.deliveries.map((d) => d.endpointId)).toEqual([epB.id]);
   });
 });
