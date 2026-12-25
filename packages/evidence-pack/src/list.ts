@@ -112,7 +112,7 @@ export const packList = (of: PackOf, files: readonly PackFile[]): PackList => {
   if (!UUID.test(of.receiptId)) throw new Error("a receipt id is a lower-case UUID");
   const sorted = [...files].sort(byPath);
   sorted.forEach((f, i) => {
-    // The path is not in the error: it could be a tenant's text.
+    // Not in this error, for it could be a tenant's text; past its pattern it is one of ours.
     if (!PATHS[f.meaning].test(f.path) || (f.path.startsWith("anchors/") && !onADay(f.path)))
       throw new Error(`not a path of ${f.meaning}`);
     if (f.path === sorted[i - 1]?.path) throw new Error(`${f.path} is in the pack twice`);
