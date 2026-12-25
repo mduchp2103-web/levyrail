@@ -66,6 +66,8 @@ if (gate === null) {
 
 ## Limits
 
+- **What the gate checks:** that the writes you mapped landed at the source as your map describes
+  them. It does not check that the agent did the whole task, or did it well.
 - **Only VERIFIED is a pass.** Every other verdict, and every call that got no verdict, is shown to
   the model as not confirmed, and is never a reason to call the tool again.
 - **Not under Levyrail, even with `unmapped: "block"`:** hosted tools (web search, file search,
@@ -78,8 +80,11 @@ if (gate === null) {
   mapped name with `levyrail.execute`.
 - **A tool with an output schema:** use `levyrail.execute(name, fn, { structured: true })`. Its
   result goes to the SDK as it is, so the model does not see the line; the verdict is on
-  `levyrail.run` and counts in the gate. A refusal is thrown as `LevyrailRefusal`, which the SDK's
-  `errorFunction` turns into text.
+  `levyrail.run` and counts in the gate. A refusal is thrown as `LevyrailRefusal`. The SDK gives a
+  tool with an output schema no default `errorFunction`, so the refusal ends the run with the SDK's
+  `ToolCallError` and no gate runs. To let the model read the reason and go on, give the tool an
+  `errorFunction` that returns a value of your schema, for example
+  `(_ctx, e) => { if (e instanceof LevyrailRefusal) return { id: null, error: e.message }; throw e; }`.
 - **`timeoutMs`:** when the SDK times a tool out, the model gets the SDK's timeout text, and the
   write may still finish. Levyrail verifies it when it does; until then the gate counts it as not
   verified.
@@ -89,8 +94,9 @@ if (gate === null) {
   pick `result.lastAgent`, and with a `session` or `conversationId` the history is sent again. In
   those cases write your own loop with `levyrail.run.gate()`.
 - **Streaming:** with `run(agent, input, { stream: true })` the model's last text can reach the user
-  before the gate. Call `levyrail.finish()` when the stream ends; where "never shown as done"
-  matters, show the text only after it.
+  before the gate. For one streamed run, call `levyrail.finish()` after `await result.completed`.
+  `runWithGate` also takes a streamed run and waits for `result.completed` before each gate. Where
+  "never shown as done" matters, show the text only after the gate.
 - **The repeat guard compares exact arguments.** A model that changes one argument (a title's case)
   gets past it.
 - **One handle is one run.** Every agent that gets these tools shares it; open a new one for the

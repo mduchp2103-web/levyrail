@@ -40,6 +40,8 @@ export interface FunctionToolLike {
 export interface RunResultLike {
   readonly history: readonly unknown[];
   readonly interruptions?: readonly unknown[];
+  /** A streamed run only: settles when the run has ended. The gate waits for it. */
+  readonly completed?: PromiseLike<unknown>;
 }
 
 export interface RunOptions {
@@ -51,7 +53,10 @@ export interface RunOptions {
   readonly context?: unknown;
 }
 
-/** Thrown by a `structured` tool's `execute` when the core refuses the call before it runs. */
+/**
+ * Thrown by a `structured` tool's `execute` when the core refuses the call before it runs. The SDK
+ * gives such a tool no default `errorFunction`, so without one of yours it ends the run.
+ */
 export class LevyrailRefusal extends Error {
   override readonly name = "LevyrailRefusal";
 }
@@ -82,7 +87,7 @@ export interface LevyrailAgents {
    * history with the gate's message as a user turn, until it passes or `maxGateRounds` is spent
    * (`LevyrailGateError`). A run that stops at an interruption (a tool needing approval) is
    * returned with `gate: null`: approve or reject on `result.state`, then call this again with
-   * that state as the input.
+   * that state as the input. A streamed run is waited for (`result.completed`) before each gate.
    */
   runWithGate<R extends RunResultLike, I>(
     runner: (input: I | unknown[]) => Promise<R>,
@@ -177,7 +182,7 @@ export function levyrailAgents(
       } catch {
         args = input;
       }
-      // an unmapped tool under "block" that is not readOnly: the core refuses it, it never runs
+      // an unmapped tool under "block" that is not readOnly: the core always refuses it
       const started = run.start(tool.name, args, { callId: callIdOf(details) });
       if (started !== null && "kind" in started) return Promise.resolve(started.message);
       return tool.invoke(ctx, input, details);
@@ -207,6 +212,8 @@ export function levyrailAgents(
         let result;
         try {
           result = await runner(next);
+          // a streamed result comes back while its tools still run: no gate before it has ended
+          await result.completed;
         } catch (e) {
           // only the SDK's own turn limit is the gate's to answer; any other error is the SDK's
           if ((e as { name?: unknown } | null)?.name !== "MaxTurnsExceededError") throw e;
