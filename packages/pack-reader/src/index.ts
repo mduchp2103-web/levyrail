@@ -1,0 +1,76 @@
+import { ReceiptKeysResponse } from "@levyrail/contracts/api";
+import {
+  type Db,
+  type EvidencePackOf,
+  evidencePackSignatures,
+  listReceiptSigningKeys,
+  type ReceiptSigningKeyRow,
+} from "@levyrail/db";
+import type { PackContent } from "@levyrail/evidence-pack";
+import { buildReceipt, projectPublicReceipt, publicKeyJwk } from "@levyrail/receipt";
+
+/** This deployment's settings, the same in the API and the worker or no stored list ever matches. */
+export interface PackSettings {
+  readonly issuer: string;
+  readonly currency: string;
+}
+
+/** The keys the pack's JWS name, as `/.well-known/levyrail-receipt-keys.json` lists them, or an error. */
+const keysOf = (
+  issuer: string,
+  rows: readonly ReceiptSigningKeyRow[],
+  kids: ReadonlySet<string>,
+) => {
+  const keys = rows.filter((k) => kids.has(k.kid));
+  if (keys.length !== kids.size) throw new Error("evidence pack: a signature names a key that is not listed"); // prettier-ignore
+  const body = ReceiptKeysResponse.safeParse({ issuer, keys: keys.map(publicKeyJwk) });
+  if (!body.success) throw new Error("evidence pack: a key does not meet the contract");
+  return body.data;
+};
+
+const newest = (times: readonly string[]): string =>
+  new Date(Math.max(...times.map((t) => Date.parse(t)))).toISOString();
+
+/**
+ * The files of an action receipt's pack but its summary, or null when there is no such pack: a public
+ * one of a receipt that is not public. `tx` is a `withOrgSnapshot` of `orgId`, so that every file is of
+ * one moment; the caller has checked who may ask (§4.1). `listKid` is the key that signs the list, or
+ * the one that signed the stored list.
+ */
+export async function readActionPack(
+  tx: Db,
+  orgId: string,
+  of: EvidencePackOf & { readonly kind: "action" },
+  { issuer, currency }: PackSettings,
+  listKid: string | null,
+): Promise<PackContent | null> {
+  let unread = 0;
+  const receipt = await buildReceipt(tx, orgId, of.receiptId, currency, issuer, () => {
+    unread++;
+  });
+  // The page can do without its signatures; a pack that lists a receipt without them would be wrong.
+  if (unread > 0) throw new Error("evidence pack: the receipt's signatures could not be read");
+  const isPublic = of.audience === "public";
+  const shown = isPublic ? projectPublicReceipt(receipt) : receipt;
+  if (shown === null) return null;
+  const signed = await evidencePackSignatures(tx, of);
+  const kids = new Set([...signed.kids, ...(listKid === null ? [] : [listKid])]);
+  const { results } = receipt.verification;
+  // With no check yet, the newest time the receipt itself shows.
+  const state = results.length > 0 ? results.map((r) => r.checked_at) : receipt.events.map((e) => e.occurred_at); // prettier-ignore
+  return {
+    issuer,
+    receipt: shown,
+    signatures: signed.receipt,
+    keys: kids.size === 0 ? null : keysOf(issuer, await listReceiptSigningKeys(tx, issuer), kids),
+    // No contract for a pack's anchors yet: a period's files come with their reader (ADR-034 §7).
+    anchors: [],
+    // The contract's own fields, never the stored row.
+    evidence: isPublic ? [] : results.map((r) => ({ check: r.check, value: r })),
+    // An action has no opted-in read of the object (ADR-032 §3.7 part 3 is of verifications).
+    snapshots: [],
+    confirmations: signed.confirmations,
+    signaturesWithheld: signed.withheld,
+    stateAsOf: newest([...state, ...(signed.newest === null ? [] : [signed.newest.toISOString()])]),
+  };
+}

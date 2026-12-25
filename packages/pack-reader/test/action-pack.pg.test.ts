@@ -1,0 +1,132 @@
+// REAL POSTGRES: the files of an action receipt's pack (ADR-034 §4.2), read as the API and as the worker,
+// in two tenants. The receipt file is the API's own answer, and nothing comes from a row unmapped.
+import { type EvidencePackAudience, createApiKey, withOrgSnapshot } from "@levyrail/db";
+import { packFiles } from "@levyrail/evidence-pack";
+import { buildReceipt, projectPublicReceipt } from "@levyrail/receipt";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { PEPPER, call } from "../../../apps/api/test/actions-harness.js";
+import { verifiedAction } from "../../../apps/api/test/verified-action.js";
+import { createApp } from "../../../apps/api/src/index.js";
+import { type DelegatedTenant, delegatedTenant } from "../../db/test/delegated-fixtures.js";
+import { type FreshPostgres, describePg, freshPostgres } from "../../db/test/pg.js";
+import { readActionPack } from "../src/index.js";
+
+const ISS = "https://api.pack-reader.example";
+const SETTINGS = { issuer: ISS, currency: "USD" };
+const [KID, LIST_KID] = ["lr-202612-02d449a3", "lr-202612-9f72ea0c"] as const;
+const CANARY = "never a field of the contract";
+const text = (files: ReturnType<typeof packFiles>) =>
+  Object.fromEntries(files.map((f) => [f.path, Buffer.from(f.data).toString("utf8")]));
+
+describePg("the files of an action receipt's pack (real Postgres)", () => {
+  let pgx: FreshPostgres;
+  let app: ReturnType<typeof createApp>;
+  const orgs: { t: DelegatedTenant; id: string }[] = [];
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    for (const [kid, byte, wait] of [[KID, 0x11, null], [LIST_KID, 0x22, "25 hours"]] as const) // prettier-ignore
+      await pgx.adminPool.query("select add_receipt_signing_key($1, $2, $3, now() + $4::interval)", [kid, Buffer.alloc(32, byte), ISS, wait]); // prettier-ignore
+    app = createApp({ db: pgx.app, apiKey: { pepper: PEPPER }, receiptIssuer: ISS });
+    for (const label of ["Pr one", "Pr two"]) {
+      const t = await delegatedTenant(pgx, label, 1_000_000n);
+      orgs.push({ t, id: await verifiedAction(pgx, app, t, KID) });
+    }
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+  const raw = (q: ReturnType<typeof sql>) =>
+    pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(q);
+    });
+  const read = (
+    org: string,
+    receiptId: string,
+    audience: EvidencePackAudience,
+    listKid: string | null = LIST_KID,
+    db = pgx.app,
+  ) =>
+    // prettier-ignore
+    withOrgSnapshot(db, org, (tx) =>
+      readActionPack(tx, org, { kind: "action", receiptId, audience }, SETTINGS, listKid),
+    );
+  const files = async (
+    org: string,
+    receiptId: string,
+    audience: EvidencePackAudience,
+    db = pgx.app,
+  ) => {
+    // prettier-ignore
+    const c = await read(org, receiptId, audience, LIST_KID, db);
+    if (c === null) throw new Error("no pack");
+    return text(packFiles({ kind: "action", receiptId, audience }, c, true));
+  };
+
+  it("holds the API's own answer, the evidence of the contract and the keys, the same for both readers", async () => {
+    for (const { t, id } of orgs) {
+      await raw(sql`update verification_results set evidence = evidence || jsonb_build_object('note', ${CANARY}::text)
+                     where action_id = ${id}::uuid`);
+      const f = await files(t.org, id, "private");
+      expect(Object.keys(f)).toEqual(["README.txt", "receipt.json", "receipt.jws", "jwks.json", "evidence/http_check.json"]); // prettier-ignore
+      expect(await files(t.org, id, "private", pgx.worker)).toEqual(f);
+      const { key } = await createApiKey(pgx.admin, t.org, ["actions:read", "receipts:read"], { pepper: PEPPER, agentId: t.agent }); // prettier-ignore
+      const answer: unknown = await (
+        await call(app, "GET", `/v1/actions/${id}/receipt`, key)
+      ).json();
+      expect(JSON.parse(f["receipt.json"] ?? "")).toEqual(answer);
+      const { results } = (answer as { verification: { results: unknown[] } }).verification;
+      expect(JSON.parse(f["evidence/http_check.json"] ?? "")).toEqual(results[0]);
+      expect(JSON.stringify(f)).not.toContain(CANARY);
+      const jwks: unknown = await (
+        await app.request("/.well-known/levyrail-receipt-keys.json")
+      ).json();
+      expect(JSON.parse(f["jwks.json"] ?? "")).toEqual(jwks);
+    }
+  });
+
+  it("in public it is the public receipt without evidence; the state is that of the newest row", async () => {
+    const [{ t, id } = orgs[0]!, other] = orgs; // eslint-disable-line @typescript-eslint/no-non-null-assertion
+    const f = await files(t.org, id, "public");
+    expect(Object.keys(f)).toEqual(["README.txt", "receipt.json", "receipt.jws", "jwks.json"]);
+    const own = await withOrgSnapshot(pgx.app, t.org, (tx) => buildReceipt(tx, t.org, id, "USD", ISS)); // prettier-ignore
+    expect(JSON.parse(f["receipt.json"] ?? "")).toEqual(projectPublicReceipt(own));
+    for (const at of ["2099-01-01T00:00:00.000Z", "2000-01-01T00:00:00.000Z"]) {
+      await raw(
+        sql`update receipt_signatures set signed_at = ${at}::timestamptz where action_id = ${id}::uuid`,
+      );
+      const checked = own.verification.results[0]?.checked_at ?? "";
+      expect((await read(t.org, id, "public"))?.stateAsOf).toBe(at > checked ? at : checked);
+    }
+    // the other tenant's receipt is not found, whoever reads
+    for (const db of [pgx.app, pgx.worker])
+      await expect(read(t.org, other?.id ?? "", "private", null, db)).rejects.toThrow("action not found"); // prettier-ignore
+  });
+
+  it("names only the keys of its own JWS; a key that is not listed is an error, never a gap", async () => {
+    const { t, id } = orgs[0] ?? { t: { org: "" }, id: "" };
+    const kids = async (listKid: string | null) =>
+      ((await read(t.org, id, "private", listKid))?.keys as { keys: { kid: string }[] }).keys.map((k) => k.kid); // prettier-ignore
+    expect(await kids(null)).toEqual([KID]);
+    expect((await kids(LIST_KID)).sort()).toEqual([KID, LIST_KID]);
+    await expect(read(t.org, id, "private", "lr-202612-00000000")).rejects.toThrow("not listed");
+    await raw(sql`delete from receipt_signatures where action_id = ${id}::uuid`);
+    expect(await read(t.org, id, "private", null)).toMatchObject({ keys: null, signatures: [] });
+  });
+
+  it("a receipt that is not public has no public pack, and one with no check yet still has its time", async () => {
+    const { t, id } = orgs[1] ?? { t: { org: "" }, id: "" };
+    expect(await read(t.org, id, "public")).not.toBeNull();
+    await raw(
+      sql`delete from action_events where action_id = ${id}::uuid and axis = 'verification'`,
+    );
+    await raw(sql`update actions set verification_status = 'NOT_CHECKED', evidence_level = 'self_reported' where id = ${id}::uuid`); // prettier-ignore
+    await raw(sql`delete from receipt_signatures where action_id = ${id}::uuid`);
+    expect(await read(t.org, id, "public")).toBeNull();
+    const c = await read(t.org, id, "private", null);
+    const { events } = c?.receipt as { events: { occurred_at: string }[] };
+    expect(c?.evidence).toEqual([]);
+    expect(c?.stateAsOf).toBe(events.map((e) => e.occurred_at).sort().at(-1)); // prettier-ignore
+  });
+});

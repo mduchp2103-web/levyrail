@@ -1,0 +1,21 @@
+{
+  "name": "@levyrail/pack-reader",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What an evidence pack is made of, read from the stored rows (ADR-034 §4.2). The worker signs the list of these files and the API serves them, so both read them here. Read only.",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@levyrail/contracts": "workspace:*",
+    "@levyrail/db": "workspace:*",
+    "@levyrail/evidence-pack": "workspace:*",
+    "@levyrail/receipt": "workspace:*"
+  },
+  "devDependencies": {
+    "drizzle-orm": "^0.45.4"
+  }
+}

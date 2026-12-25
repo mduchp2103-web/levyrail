@@ -541,6 +541,25 @@ importers:
 
   packages/oauth-core: {}
 
+  packages/pack-reader:
+    dependencies:
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@levyrail/db':
+        specifier: workspace:*
+        version: link:../db
+      '@levyrail/evidence-pack':
+        specifier: workspace:*
+        version: link:../evidence-pack
+      '@levyrail/receipt':
+        specifier: workspace:*
+        version: link:../receipt
+    devDependencies:
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@electric-sql/pglite@0.3.16)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
+
   packages/quote-service:
     dependencies:
       '@levyrail/assets':
