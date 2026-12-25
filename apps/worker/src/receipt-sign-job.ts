@@ -130,7 +130,10 @@ export async function runReceiptSign(
       return end("ended_org_erased");
     // The claim is gone before anything was signed (another run of this job ended it, or its lease
     // passed): nothing is stored by this run; the job is left, as at the record (#2358).
-    if (claimGone(err)) return "unknown_left";
+    if (claimGone(err)) {
+      signing.log(`receipt_claim_gone action=${job.actionId} step=input`);
+      return "unknown_left";
+    }
     throw err;
   }
   if (read === "nothing_to_sign") return end("nothing_to_sign");

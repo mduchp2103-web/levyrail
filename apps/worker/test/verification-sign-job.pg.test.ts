@@ -201,6 +201,9 @@ describePg("verification signing job (real Postgres)", () => {
       expect(await run(s, j)).toBe("signed");
       expect(await jobStatus(j.jobId)).toBe("done");
       expect(await run(s, j)).toBe("unknown_left");
+      expect(lines.at(-1)).toBe(
+        `verification_claim_gone verification=${j.verificationId} step=input`,
+      );
       expect(await jobStatus(j.jobId)).toBe("done");
       expect(await storedRows(j.verificationId)).toHaveLength(1);
     }

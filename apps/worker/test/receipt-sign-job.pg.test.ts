@@ -249,6 +249,7 @@ describePg("receipt signing job (real Postgres)", () => {
       expect(await runReceiptSign(pgx.worker, s, j, () => new Date())).toBe("signed");
       expect((await jobRow(j.jobId))?.status).toBe("done");
       expect(await runReceiptSign(pgx.worker, s, j, () => new Date())).toBe("unknown_left");
+      expect(lines.at(-1)).toBe(`receipt_claim_gone action=${a} step=input`);
       expect((await jobRow(j.jobId))?.status).toBe("done");
       expect(await stored(k, a)).toHaveLength(1);
     }
