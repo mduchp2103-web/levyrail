@@ -239,9 +239,9 @@ const labelsOf = (header: Loose, payload: Loose): JwsLabels => ({
   receipt_version: own(payload, "receipt_version"),
   confirmation_id: own(payload, "confirmation_id"),
 });
-/** The labels of a compact JWS (three parts of base64url), or `null`: no other line has any. */
-export const jwsLabels = (jws: string): JwsLabels | null => {
-  if (!JWS.test(jws)) return null;
+/** The labels of a compact JWS that `verifyAnchorProof` reads for `kind`; `null` for another line. */
+export const jwsLabels = (jws: string, kind: AnchorKind): JwsLabels | null => {
+  if (jws.length > (FORMS.get(kind) as Form).maxJws || !JWS.test(jws)) return null;
   const [header, payload] = jwsParts(jws);
   return header === null || payload === null ? null : labelsOf(header, payload);
 };

@@ -193,9 +193,10 @@ Both read the key set while they run: pass plain JSON, and do not change it befo
 
 The proofs step reads at most 4 MiB and 2000 lines of JWS files over a pack, 4 MiB and 2000 entries of
 anchor files (1000 entries, and 10 000 `{` and `[` characters, in one file), and tries at most 2000 proofs.
-A JWS file past that is one `malformed` line, and an anchor file or entry one `too_many`; `not_checked`
-names every such file. Within these bounds, and the 25 MiB of a pack, a hostile one can still take ten to
-fifteen seconds of CPU, so check packs from strangers in a worker, away from a thread that must answer.
+A JWS file past that, or not ASCII, is one `malformed` line, and an anchor file or entry past it one
+`too_many`; `not_checked` names every such file. Within these bounds, and the 25 MiB of a pack, a
+hostile one can still take ten to fifteen seconds of CPU, so check packs from strangers in a worker,
+away from a thread that must answer.
 
 ## Checking a webhook
 

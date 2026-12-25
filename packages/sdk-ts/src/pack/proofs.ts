@@ -47,7 +47,8 @@ const RECHECK = /^rechecks\/[^/]+\/receipt\.jws$/;
  * `signature_not_valid`: the same leaf, but its signature does not hold; its line's own result says
  * why, a revoked key included. `malformed`: not an entry, or one that names no JWS in the pack.
  * `not_checked`: it may belong to a JWS that was not read here: a verification's entry beside
- * re-check receipts, or a JWS file over a bound. `too_many`: over a bound. Only `included` counts.
+ * re-check receipts, or a JWS file over a bound or not ASCII. `too_many`: over a bound. Only
+ * `included` counts.
  */
 export type PackAnchorResult =
   | "included"
@@ -99,7 +100,7 @@ export interface EvidencePackProofs {
   /**
    * The files that match the list but whose content was not checked here, or not all of it: `receipt.json` against
    * the signatures (`verifyReceiptSignatures` does that), `jwks.json`, timestamp tokens, evidence,
-   * re-checks, the summary, and what is over a bound.
+   * re-checks, the summary, what is over a bound, and a JWS file that is not ASCII.
    */
   readonly not_checked: readonly string[] | null;
 }
@@ -110,14 +111,14 @@ interface Budget {
 }
 const budget = (): Budget => ({ bytes: MAX_BYTES, work: MAX_WORK });
 
-/** One entry per line; `null` for a blank line, and for a file that is not ASCII. */
-const linesOf = (raw: Uint8Array, left: Budget): readonly (string | null)[] | "too_many" => {
+/** A JWS file's lines, `null` for a blank one; `unread` for a file over a bound or not ASCII. */
+const linesOf = (raw: Uint8Array, left: Budget): readonly (string | null)[] | "unread" => {
   if (raw.length === 0) return [];
   let count = raw.at(-1) === 0x0a ? 0 : 1;
   for (const b of raw) if (b === 0x0a) count++;
-  if (count > left.work) return "too_many";
+  if (count > left.work) return "unread";
   left.work -= count;
-  if (raw.some((b) => b > 0x7f)) return [null];
+  if (raw.some((b) => b > 0x7f)) return "unread";
   const lines = new TextDecoder().decode(raw).split("\n");
   return lines.slice(0, count).map((line) => (line === "" ? null : line));
 };
@@ -225,17 +226,18 @@ interface Leaf {
 const leavesOf = (
   lines: readonly (string | null)[],
   verdicts: readonly { readonly payload?: unknown }[],
+  kind: AnchorKind,
 ): Leaf[] =>
   lines.flatMap((jws, index): Leaf[] => {
     if (jws === null || lines.indexOf(jws) !== index) return [];
-    const labels = jwsLabels(jws);
+    const labels = jwsLabels(jws, kind);
     // only `valid` and `valid_key_retired` carry a payload
     return labels === null
       ? []
       : [{ jws, index, labels, holds: verdicts[index]?.payload !== undefined }];
   });
 
-/** The leaves of one JWS file; `null` when it was not read, since it is over a bound. */
+/** The leaves of one JWS file; `null` when it was not read: over a bound, or not ASCII. */
 type FileLeaves = readonly Leaf[] | null;
 /** The pack's JWS, by where they are. */
 interface Leaves {
@@ -333,15 +335,15 @@ export const verifyEvidencePackProofs = async (
     return body;
   };
   const jwsLeft = budget();
-  const jwsLines = (name: string): readonly (string | null)[] | "too_many" => {
+  const jwsLines = (name: string): readonly (string | null)[] | "unread" => {
     const raw = bytes(name, jwsLeft) ?? new Uint8Array();
-    const read = raw === "too_many" ? raw : linesOf(raw, jwsLeft);
-    if (read !== "too_many") checked.add(name);
+    const read = raw === "too_many" ? "unread" : linesOf(raw, jwsLeft);
+    if (read !== "unread") checked.add(name);
     return read;
   };
 
   const own = jwsLines("receipt.jws");
-  const lines = own === "too_many" ? [null] : own;
+  const lines = own === "unread" ? [null] : own;
   const signatures: (SignatureVerdict | VerificationVerdict)[] = [];
   for (const line of lines) signatures.push(await signatureOf(line, jwks, expected));
   const contents = new Set<string>();
@@ -356,17 +358,20 @@ export const verifyEvidencePackProofs = async (
     if (id === undefined) continue;
     const read = jwsLines(name);
     const checks: PackConfirmationCheck[] = [];
-    // an empty file, or one over a bound, is one bad line
-    const own = read === "too_many" || read.length === 0 ? [null] : read;
+    // an empty file, or one not read, is one bad line
+    const own = read === "unread" || read.length === 0 ? [null] : read;
     for (const [line, jws] of own.entries())
       checks.push(await confirmationOf(id, line, jws, jwks, expected, contents));
     confirmations.push(...checks);
     const verdicts = checks.map((c) => c.verdict);
-    confirmationLeaves.set(id, read === "too_many" ? null : leavesOf(read, verdicts));
+    confirmationLeaves.set(id, read === "unread" ? null : leavesOf(read, verdicts, "confirmation"));
   }
   const all: Leaves = {
     kind: expected.kind,
-    receipt: own === "too_many" ? null : leavesOf(own, signatures),
+    receipt:
+      own === "unread"
+        ? null
+        : leavesOf(own, signatures, expected.kind === "action" ? "receipt" : "verification"),
     confirmations: confirmationLeaves,
     rechecks: names.some((name) => RECHECK.test(name)),
   };

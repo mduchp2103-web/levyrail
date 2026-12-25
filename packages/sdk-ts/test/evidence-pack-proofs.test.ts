@@ -28,6 +28,16 @@ describe("the bounds of the proofs in a pack", () => {
   const cid = (i: number): string =>
     `confirmations/0c3f0a1e-6a0e-4c3e-9a51-${String(i).padStart(12, "0")}.jws`;
 
+  /** The JWS, its entry and the root file of the vector whose anchor holds. */
+  const included = () => {
+    const pack = openPack(vector("anchor: included, up to the root file"));
+    if (typeof pack === "string") throw new Error(pack);
+    const bytes = (name: string) => pack.read(name, MAX_PACK_BYTES) as Uint8Array;
+    const read = (name: string) => new TextDecoder().decode(bytes(name));
+    const [entry] = JSON.parse(read("anchors/2026-12-16.json")) as [{ path: string[] }];
+    return { entry, jws: read("receipt.jws").trim(), root: bytes("anchors/2026-12-16.root") };
+  };
+
   it("reads 2000 anchor entries over a pack, and gives one result for a file past them", async () => {
     const list = (n: number) => text(JSON.stringify(Array.from({ length: n }, () => 0)));
     const { anchors, not_checked } = await proofs([
@@ -178,6 +188,32 @@ describe("the bounds of the proofs in a pack", () => {
     expect(anchors?.map((a) => [a.result, a.signature_index])).toEqual(
       Array.from({ length: 5 }, () => ["included", 0]),
     );
+  });
+
+  it("tries no proof against a line longer than a receipt's JWS can be", async () => {
+    const { entry, jws, root } = included();
+    const long = Array.from({ length: 150 }, (_, i) => `${jws}${"A".repeat(24_000)}${String(i)}`);
+    const lines = [jws, ...long];
+    const { anchors } = await proofs([
+      ["anchors/2026-12-16.json", text(JSON.stringify(Array.from({ length: 20 }, () => entry)))],
+      ["anchors/2026-12-16.root", root],
+      ["receipt.jws", text(lines.join("\n"))],
+    ]);
+    expect(anchors?.map((a) => a.result)).toEqual(Array.from({ length: 20 }, () => "included"));
+  });
+
+  it("does not check an entry of a JWS file that is not ASCII, and says so", async () => {
+    const { entry, jws, root } = included();
+    const v = await proofs([
+      ["anchors/2026-12-16.json", text(JSON.stringify([entry]))],
+      ["anchors/2026-12-16.root", root],
+      [cid(0), text("é")],
+      ["receipt.jws", text(`${jws}\né`)],
+    ]);
+    expect(v.signatures?.map((x) => x.result)).toEqual(["malformed"]);
+    expect(v.confirmations?.map((x) => x.verdict.result)).toEqual(["malformed"]);
+    expect(v.anchors?.map((x) => x.result)).toEqual(["not_checked"]);
+    expect(v.not_checked).toEqual(expect.arrayContaining(["receipt.jws", cid(0)]));
   });
 
   it("does not build what a small pack inflates to", async () => {
