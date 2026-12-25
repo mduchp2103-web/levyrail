@@ -4,7 +4,7 @@ dist
 *.log
 .knowledge-data
 
-# local settings with keys; only the examples with empty values are tracked
+# local settings with keys; only the .env.example files, which hold no secret, are tracked
 .env
 .env.*
 !.env.example

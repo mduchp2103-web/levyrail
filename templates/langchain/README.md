@@ -23,7 +23,7 @@ agent = create_agent(model, tools)  # whichever LangChain agent constructor you 
 ```
 
 The `payload` of an `http.request` needs `method`, `url` and a `summary` for the person who approves; the
-[quickstart](../../docs/integrations/quickstart.md) has every field. Say so in your prompt: without the
+[quickstart](../../docs/integrations/quickstart.md) shows these and the optional `verification`. Say so in your prompt: without the
 `summary` the tool answers `invalid_payload` and names the field.
 
 ## What the tools do not do
