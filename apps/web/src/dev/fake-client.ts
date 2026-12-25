@@ -23,7 +23,13 @@ import {
 import type { ActionStatus } from "../levyrail-api.js";
 import type { ResolveRequest } from "../resolution.js";
 import type { NewApiKey, KillSwitchRequest } from "../planned-account.js";
-import { GALLERY_USER, GALLERY_WORKSPACE, galleryActions, galleryBudget } from "./gallery-set.js";
+import {
+  GALLERY_EXPIRES,
+  GALLERY_USER,
+  GALLERY_WORKSPACE,
+  galleryActions,
+  galleryBudget,
+} from "./gallery-set.js";
 
 const USER = { id: "00000000-0000-4000-8000-0000000000aa", display_name: "dev" };
 const USER_B = { id: "00000000-0000-4000-8000-0000000000bb", display_name: "dev-b" };
@@ -106,7 +112,7 @@ export function createFakeClient(
           ? {
               user: { ...GALLERY_USER, email: "maya@northwind-studio.example.test" },
               org: { id: ORG, name: GALLERY_WORKSPACE },
-              expires_at: "2027-01-20T17:00:00Z",
+              expires_at: GALLERY_EXPIRES,
               locked: false,
             }
           : {
