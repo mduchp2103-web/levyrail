@@ -1,6 +1,6 @@
 import type { ActionReceiptV1, PublicReceiptV1, VerificationV1 } from "@levyrail/contracts/api";
 import type { VerificationCheck } from "@levyrail/pack-reader";
-import type { ListedConfirmationRow } from "@levyrail/db";
+import type { AnchorEntry, ListedConfirmationRow } from "@levyrail/db";
 import { type PackContent, type PackList, type PackOf, summaryId } from "@levyrail/evidence-pack";
 import { rational, toDecimalString } from "@levyrail/money";
 import { type PackSummary, formatTime } from "@levyrail/pack-summary";
@@ -211,6 +211,35 @@ const signatureOf = (
 const joined = (parts: readonly string[]): string =>
   parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}`;
 
+/**
+ * The readable name in an RFC 4514 subject (ADR-035 §3.4): its CN, else its O, else the string as it is, also
+ * when the value is hex, empty or not UTF-8. The whole subject is in the `.tst` file.
+ */
+const authorityName = (subject: string): string => {
+  const parts = subject.match(/(?:\\.|[^\\,+])+/g) ?? [];
+  for (const type of ["CN=", "O="]) {
+    const value = parts.find((p) => p.startsWith(type))?.slice(type.length);
+    if (value === undefined || value === "" || value.startsWith("#")) continue;
+    const bytes = (value.match(/\\[0-9A-Fa-f]{2}|\\.|[^\\]+/g) ?? []).map((x) =>
+      /^\\[0-9A-Fa-f]{2}$/.test(x)
+        ? Buffer.from(x.slice(1), "hex")
+        : Buffer.from(x.replace(/^\\/, "")),
+    );
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(bytes));
+    } catch {
+      continue;
+    }
+  }
+  return subject;
+};
+
+/** The networks a pack's line names (template §2, item 8). A deployment anchors on one kind only. */
+const NETWORKS: ReadonlyMap<string, string> = new Map([
+  ["eip155:8453", "Base"],
+  ["eip155:84532", "Base Sepolia (test network)"],
+]);
+
 type Content = PackContent & { readonly facts: SummaryFacts };
 
 /** The parts of `summary.pdf` that every receipt has (docs/design/pdf/summary-pdf.md §2). */
@@ -225,13 +254,26 @@ const summaryOf = (
   },
 ): PackSummary => {
   const has = (path: RegExp) => list.files.some((f) => path.test(f.path));
+  // The networks that finally hold a day with the version shown: not one that is still pending, or a day of
+  // an older version or of a confirmation alone.
+  const shownIn = (c.anchors.flatMap((d) => d.entries) as readonly AnchorEntry[]).filter(
+    (e) =>
+      e.schema !== "levyrail.confirmation_anchor.v1" &&
+      ("receipt_version" in e ? e.receipt_version : 1) === own.current,
+  );
+  const held = [...NETWORKS].flatMap(([chain, name]) => {
+    const on = shownIn.filter((e) => e.chains.some((x) => x.chain === chain && x.status === "anchored")); // prettier-ignore
+    const tsa = on.findLast((e) => e.timestamp?.status === "stamped")?.timestamp?.tsa;
+    return on.length === 0
+      ? []
+      : [`the receipt's place in a daily fingerprint on ${name}`, ...(tsa == null ? [] : [`a time stamp on that fingerprint from ${authorityName(tsa)}`])]; // prettier-ignore
+  });
   const proofs = [
     ...(has(/^receipt\.jws$/) ? ["Levyrail's signature on the receipt"] : []),
     ...(has(/^confirmations\//) ? ["the signed confirmations"] : []),
     // The summary is only ever drawn for a list that is signed next.
     "the signed list of files",
-    ...(has(/^anchors\/.*\.root$/) ? ["the receipt's place in a daily fingerprint on Base"] : []),
-    ...(has(/^anchors\/.*\.tst$/) ? ["an EU time stamp on that fingerprint"] : []),
+    ...held,
   ];
   const { checks, current, ...shown } = own;
   return {
