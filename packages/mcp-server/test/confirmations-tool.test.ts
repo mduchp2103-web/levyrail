@@ -92,6 +92,27 @@ describe("get_confirmations", () => {
     expect(CONFIRMATIONS_NOTE).toContain("verifies nothing");
   });
 
+  it("has the words of spec §6.6j for each side, and for an address changed since", () => {
+    const link = "through a link sent to the address the agency registered for the client";
+    for (const words of [
+      '"Confirmed by the agency"',
+      `"Confirmed ${link}"`,
+      "whose `withdraws` is not null is a withdrawal",
+      '"Withdrawn by the agency"',
+      `"Withdrawn ${link}"`,
+      '`address_changed_since_confirmation: true`, add "The address was changed after the confirmation."',
+    ])
+      expect(CONFIRMATIONS_NOTE).toContain(words);
+  });
+
+  it("the description says which side, never who", async () => {
+    const tool = (await (await connect(KEY_A)).listTools()).tools.find(
+      (t) => t.name === "get_confirmations",
+    );
+    expect(tool?.description).toContain("which side");
+    expect(tool?.description).not.toMatch(/\bwho\b/i);
+  });
+
   it("another tenant's key gets the API's 404, with no list and no key in it", async () => {
     const r = await call(await connect(KEY_B), { action_id: ID });
     expect(r.isError).toBe(true);

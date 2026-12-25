@@ -333,7 +333,9 @@ Rules:
 2. **A confirmation verifies nothing.** Every answer says so: it is a person's statement that they
    have seen the receipt and confirm it, and only the receipt's own verdict says whether the action
    was done. It also says that `active` means not withdrawn, and that `receipt_version` may not be
-   the current version.
+   the current version. For each side it gives the words of spec §6.6j: `as: "client"` means
+   "Confirmed through a link sent to the address the agency registered for the client", and no more;
+   with `address_changed_since_confirmation: true`, "The address was changed after the confirmation."
 3. **Read only.** No tool confirms, withdraws or asks for a confirmation: a person does that.
 4. **No evidence-pack tool.** A pack is a ZIP of up to 25 MiB, which a model cannot read. The SDKs
    download it.
