@@ -204,7 +204,7 @@ describePg("the anchor entries of a receipt (real Postgres)", () => {
         c.query(
           `insert into receipt_anchor_timestamps (id, batch_id, attempt, nonce, job_id, outcome, reason, token, token_sha256, gen_time, tsa, made_by)
            values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, sha256($7), $8, $9, 'worker')`,
-          [b, n, randomBytes(8), job, outcome, outcome === "unknown" ? "timeout" : null, ...(outcome === "stamped" ? [token, "2026-12-17T00:16:31.123456Z", "CN=Test TSA"] : [null, null, null])], // prettier-ignore
+          [b, n, randomBytes(8), job, outcome, outcome === "unknown" ? "timeout" : null, ...(outcome === "stamped" ? [token, "2026-12-17T00:16:31.123999Z", "CN=Test TSA"] : [null, null, null])], // prettier-ignore
         ),
       );
     const state = (n: number, s: string, attempt: number) =>
@@ -222,6 +222,53 @@ describePg("the anchor entries of a receipt (real Postgres)", () => {
     expect(Buffer.from(day?.token ?? []).equals(token)).toBe(true);
   });
 
+  it("a salt is in the entry of its own signature only, though a batch holds every org's", async () => {
+    const b = await x.ownerBatch();
+    await event(b, BASE, "pending");
+    await receipt("A", b, 0);
+    await receipt("B", b, 1);
+    const s = await x.signVerification("A", 2);
+    await x.verificationLeaf({ org: x.ten.A.org, signature: s.id, verification: s.verification, batch: b }, { leafIndex: 2 }); // prettier-ignore
+    await confirm("A", b, 3);
+    await confirm("A", b, 4, s.verification);
+    await confirm("B", b, 5);
+    const { rows } = await x.q<{ i: number; salt: string }>(
+      `select leaf_index as i, encode(salt, 'hex') as salt from receipt_anchor_leaves where batch_id = $1
+       union all select leaf_index, encode(salt, 'hex') from verification_anchor_leaves where batch_id = $1
+       union all select leaf_index, encode(salt, 'hex') from confirmation_anchor_leaves where batch_id = $1 order by 1`,
+      [b],
+    );
+    expect(rows).toHaveLength(6);
+    const saltsIn = async (k: K, of: AnchorsOf) => {
+      const got = JSON.stringify(await read(k, of));
+      return rows.filter((r) => got.includes(r.salt)).map((r) => r.i);
+    };
+    expect(await saltsIn("A", action("A"))).toEqual([0, 3]);
+    expect(await saltsIn("A", { kind: "verification", receiptId: s.verification })).toEqual([2, 4]);
+    expect(await saltsIn("B", action("B"))).toEqual([1, 5]);
+    // what the function itself answers, for any batch, holds none
+    const all = JSON.stringify((await x.q("select to_jsonb(r) as r from anchor_records(array[$1]::uuid[]) r", [b])).rows); // prettier-ignore
+    expect(rows.filter((r) => all.includes(r.salt))).toEqual([]);
+  });
+
+  it("a batch without a chain's record gives no entry; a day says whether a main network holds it", async () => {
+    const b = await x.ownerBatch();
+    await receipt("A", b, 0);
+    expect(await read("A", action("A"))).toEqual({ receipt: [], confirmations: [], days: [] });
+    const day = async () => (await read("A", action("A"))).days.map((d) => d.mainnet);
+    for (const [chain, state, mainnet] of [
+      [BASE, "pending", false],
+      [BASE, "unknown", false],
+      [BASE, "anchored", true],
+    ] as const) {
+      await event(b, chain, state);
+      expect([state, await day()]).toEqual([state, [mainnet]]);
+    }
+    await x.raw((c) => c.query("delete from receipt_anchor_events where batch_id = $1", [b]));
+    await event(b, "eip155:84532", "anchored");
+    expect(await day()).toEqual([false]);
+  });
+
   it("only the app role calls anchor_records; the tables behind it stay closed", async () => {
     const { rows } = await x.q<{ may: string }>(
       `select r || ' ' || o as may from unnest(array['levyrail_app', 'levyrail_auth', 'levyrail_ops', 'levyrail_worker', 'public']) r,
@@ -231,5 +278,20 @@ describePg("the anchor entries of a receipt (real Postgres)", () => {
     );
     // the worker is a member of levyrail_app (0107), and builds the packs
     expect(rows.map((r) => r.may)).toEqual(["levyrail_app calls", "levyrail_worker calls"]);
+  });
+
+  // Last: A is erased for good.
+  it("an erased org's receipt has no entry; the other org's in the same batch is as it was", async () => {
+    const b = await x.ownerBatch();
+    await event(b, BASE, "pending");
+    await receipt("A", b, 0);
+    await confirm("A", b, 1);
+    await receipt("B", b, 2);
+    const before = await read("B", action("B"));
+    expect(before.receipt).toHaveLength(1);
+    expect((await read("A", action("A"))).confirmations).toHaveLength(1);
+    await x.erase("A");
+    expect(await read("A", action("A"))).toEqual({ receipt: [], confirmations: [], days: [] });
+    expect(await read("B", action("B"))).toEqual(before);
   });
 });
