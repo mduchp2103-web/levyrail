@@ -1,6 +1,7 @@
 // The list and the signature of an evidence pack (ADR-034 §4.2), where the shared vectors do not
 // reach: the bounds that need a large input, and hostile or changing arguments.
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { checkEvidencePackPayload, verifyEvidencePack } from "../src/index.js";
 import { MAX_PACK_BYTES, openPack } from "../src/pack/zip.js";
@@ -56,13 +57,37 @@ describe("the bounds of a pack (ADR-034 §4.2)", () => {
     expect(opened.read("evidence/b.json", 10)).toBeUndefined();
   });
 
-  it("refuses a list of a million objects or arrays before parsing it", async () => {
-    for (const x of ["[],", "{},", "0,"]) {
-      const raw = text(`{"audience":"private","files":[${x.repeat(1_000_000)}0]}`);
-      const started = performance.now();
-      expect(await resultOf(zip([["manifest.json", raw]]))).toBe("malformed");
-      expect(performance.now() - started).toBeLessThan(5000);
+  it("refuses a list with too many arrays, objects or members before parsing it", async () => {
+    // Each breaks one bound alone. None is a list, so a parse would name another problem.
+    const objects = 10_002;
+    for (const raw of [
+      `{"files":[[]]}`,
+      `{"files":[${'{"a":'.repeat(objects - 1)}0${"}".repeat(objects - 1)}]}`,
+      `{"files":[${"0,".repeat(40_005)}0]}`,
+    ]) {
+      const v = await verifyEvidencePack(zip([["manifest.json", text(raw)]]), jwks, options);
+      expect([v.result, v.problem]).toEqual(["malformed", "manifest.json: not a list of files"]);
     }
+  });
+});
+
+describe("the forms no shared vector pins", () => {
+  const withPath = (path: string) => resultOf(packOf([[path, text("{}")]]));
+  const label = "a".repeat(64);
+
+  it("takes a check label of 64 characters and no more, and only a re-check's own two files", async () => {
+    expect(await withPath(`evidence/${label}.json`)).toBe("unsigned");
+    expect(await withPath(`evidence/${label}a.json`)).toBe("malformed");
+    expect(await withPath(`rechecks/${RID}/receipt.json`)).toBe("unsigned");
+    expect(await withPath(`rechecks/${RID}/other.json`)).toBe("malformed");
+  });
+
+  it("leaves a withheld snapshot out of the files it names", async () => {
+    const pack = vector("valid: the snapshot withheld, null size and hash, not in the ZIP");
+    const v = await verifyEvidencePack(pack, jwks, options);
+    expect([v.result, v.audience]).toEqual(["valid", "private_withheld"]);
+    expect(v.files?.length).toBeGreaterThan(0);
+    expect(v.files?.filter((p) => p.startsWith("snapshot/"))).toEqual([]);
   });
 });
 
@@ -91,6 +116,41 @@ describe("hostile bytes and arguments", () => {
     const pending = verifyEvidencePack(bytes, jwks, options);
     bytes.fill(0);
     expect((await pending).result).toBe("valid");
+  });
+
+  it("reads the keys and the options once: a change while it awaits changes nothing", async () => {
+    const keys = structuredClone(jwks) as { issuer: string; keys: unknown[] };
+    const given: { expectedKind: "action"; expectedReceiptId: string } = { ...options };
+    const pending = verifyEvidencePack(good, keys, given);
+    keys.keys.length = 0;
+    keys.issuer = "https://other.example";
+    given.expectedReceiptId = "other";
+    expect((await pending).result).toBe("valid");
+    const late = structuredClone(jwks) as { keys: unknown[] };
+    const all = late.keys.splice(0);
+    const early = verifyEvidencePack(good, late, options);
+    late.keys.push(...all);
+    expect((await early).result).toBe("unknown_kid");
+  });
+
+  it("reads bytes made in another realm, and never throws for a pack it cannot copy", async () => {
+    const foreign = runInNewContext(`new Uint8Array(${String(good.length)})`) as Uint8Array;
+    foreign.set(good);
+    expect(foreign instanceof Uint8Array).toBe(false);
+    expect(await resultOf(foreign)).toBe("valid");
+    expect(await resultOf(Buffer.from(good))).toBe("valid");
+    class Throwing extends Uint8Array {
+      override get byteLength(): number {
+        throw new Error("no length");
+      }
+    }
+    for (const x of [
+      new Proxy(good, {}),
+      new Throwing(8),
+      new Uint16Array(8),
+      new DataView(good.buffer),
+    ])
+      expect(await resultOf(x as Uint8Array)).toBe("malformed");
   });
 
   it("reads a view into a larger buffer, and refuses what is not bytes", async () => {

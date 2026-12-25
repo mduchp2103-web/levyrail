@@ -146,7 +146,8 @@ the list (ADR-034 §4.2), for the receipt you expect. `jwks` is the issuer's key
 the pack's own `jwks.json`. The first step that fails is the `result`: `malformed`, a signature
 result as above, `manifest_mismatch` or `file_mismatch`; then `unsigned` (nobody signed the list:
 never a pass), `valid` or `valid_key_retired`. A pass says only that Levyrail's key signed this list
-of files: it does not date the list or show that it is the latest, and says nothing of the receipt.
+of files: it does not date the list or show that it is the latest, and says nothing of the receipt. The
+answer names the `audience` of the list.
 
 `await verifyEvidencePackProofs(…)`, with the same arguments, then checks what is inside, each with a
 result of its own: `signatures` (one per line of `receipt.jws`), `confirmations` (one per line) and
@@ -154,7 +155,10 @@ result of its own: `signatures` (one per line of `receipt.jws`), `confirmations`
 it did not check, `receipt.json` and the timestamp token among them. An anchor entry is checked against
 the signature it names, of the receipt or of a confirmation: `included` needs both the proof and that
 signature to hold. An entry that may belong to a JWS not read here, such as a re-check's, is
-`not_checked`. Neither function throws for a bad pack.
+`not_checked`.
+
+Neither function throws for a bad pack; without `expectedKind` and `expectedReceiptId` (lower case, as
+in the list) both throw a `TypeError`.
 
 The proofs step reads at most 4 MiB and 2000 lines of JWS files over a pack, 4 MiB and 2000 entries of
 anchor files (1000 entries, and 10 000 objects and arrays, in one file), and tries at most 2000 proofs.
