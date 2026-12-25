@@ -18,6 +18,7 @@ import {
   requestClientConfirmation,
   withOrg,
 } from "@levyrail/db";
+import { randomUUID } from "node:crypto";
 import type { Context, Hono } from "hono";
 import { type Env, credentialLimit } from "../auth.js";
 import { requireRole } from "../auth/member-role.js";
@@ -37,6 +38,49 @@ export const REQUEST_RETRY_AFTER_SECONDS = 3600;
 /** A lock or statement timeout, or a serialisation failure: nothing was written, try again. */
 const BUSY = new Set(["55P03", "57014", "40001", "40P01"]);
 
+type Asked = Awaited<ReturnType<typeof requestClientConfirmation>>;
+
+/** One call of the database function in its own transaction (committed on a refusal too, as it says). */
+async function ask(
+  c: Context<Env>,
+  deps: ApiDeps,
+  orgId: string,
+  userId: string,
+  kind: ConfirmationReceiptKind,
+  receiptId: string,
+): Promise<Asked | Response> {
+  try {
+    // Committed on a refusal too: a refused request may have closed one that no longer works.
+    return await withOrg(deps.db, orgId, (tx) =>
+      requestClientConfirmation(tx, { userId, kind, receiptId }),
+    );
+  } catch (e) {
+    if (e instanceof ConfirmationDbError && e.code !== undefined && BUSY.has(e.code))
+      return problemResponse(c, "service_unavailable", {}, { "Retry-After": "1" });
+    throw e;
+  }
+}
+
+/** The answer of every outcome but `requested`; `not_found` is the generic 404 of every other id. */
+function refuse(c: Context<Env>, why: Exclude<Asked["outcome"], "requested">): Response {
+  switch (why) {
+    case "insufficient_role":
+      // The role changed after the session was read: the same answer as the route's own.
+      return problemResponse(c, "insufficient_role", { required_role: "approver" });
+    case "not_found":
+      return notFound();
+    case "rate_limited":
+      return problemResponse(
+        c,
+        "rate_limited",
+        {},
+        { "Retry-After": String(REQUEST_RETRY_AFTER_SECONDS) },
+      );
+    default:
+      return problemResponse(c, why);
+  }
+}
+
 export function registerConfirmationRequestRoutes(app: Hono<Env>, deps: ApiDeps): void {
   const route = (kind: ConfirmationReceiptKind, path: string) => {
     app.post(path, async (c: Context<Env>) => {
@@ -50,56 +94,37 @@ export function registerConfirmationRequestRoutes(app: Hono<Env>, deps: ApiDeps)
       if (refused !== null) return refused;
       const { orgId, userId } = state.session;
 
+      // Who is not of the agency is told so before the body and the id are read (ADR-034 §3.2). The
+      // function decides the person before it looks for a receipt, so it is asked about an id that no
+      // receipt has (the same question C16's list route asks): `not_found` is "the person may go on".
+      const person = await ask(c, deps, orgId, userId, kind, randomUUID());
+      if (person instanceof Response) return person;
+      if (person.outcome === "requested")
+        throw new Error("a request for a receipt that no org has");
+      if (person.outcome !== "not_found") return refuse(c, person.outcome);
+
       // An empty body is `{}`; anything in it is `400`: the client is the receipt's own org.
       const body = await parseBody(c, CreateConfirmationLinkRequest, {});
       if (body instanceof Response) return body;
       const id = c.req.param("id");
       if (id === undefined || !UUID.test(id)) return notFound();
 
-      let result: Awaited<ReturnType<typeof requestClientConfirmation>>;
-      try {
-        // Committed on a refusal too: a refused request may have closed one that no longer works.
-        result = await withOrg(deps.db, orgId, (tx) =>
-          requestClientConfirmation(tx, { userId, kind, receiptId: id }),
-        );
-      } catch (e) {
-        if (e instanceof ConfirmationDbError && e.code !== undefined && BUSY.has(e.code))
-          return problemResponse(c, "service_unavailable", {}, { "Retry-After": "1" });
-        throw e;
-      }
+      // The role and the membership are read again here, in the transaction that writes.
+      const result = await ask(c, deps, orgId, userId, kind, id);
+      if (result instanceof Response) return result;
 
-      switch (result.outcome) {
-        case "requested": {
-          const out = ConfirmationLinkRequestV1.safeParse({
-            id: result.requestId,
-            receipt_kind: kind,
-            receipt_id: id,
-            status: "open",
-            created_at: result.createdAt.toISOString(),
-            expires_at: result.expiresAt.toISOString(),
-          });
-          // The answer must match its contract: a mismatch is an error, never a wrong body.
-          if (!out.success) throw new Error("the confirmation request does not match its contract");
-          return c.json(out.data, 201, { "Cache-Control": "no-store" });
-        }
-        case "insufficient_role":
-          // The role changed after the session was read: the same answer as the route's own.
-          return problemResponse(c, "insufficient_role", { required_role: "approver" });
-        case "not_found":
-          return notFound();
-        case "rate_limited":
-          return problemResponse(
-            c,
-            "rate_limited",
-            {},
-            { "Retry-After": String(REQUEST_RETRY_AFTER_SECONDS) },
-          );
-        case "not_agency_member":
-        case "not_confirmable":
-        case "confirmation_email_unchecked":
-        case "confirmation_request_open":
-          return problemResponse(c, result.outcome);
-      }
+      if (result.outcome !== "requested") return refuse(c, result.outcome);
+      const out = ConfirmationLinkRequestV1.safeParse({
+        id: result.requestId,
+        receipt_kind: kind,
+        receipt_id: id,
+        status: "open",
+        created_at: result.createdAt.toISOString(),
+        expires_at: result.expiresAt.toISOString(),
+      });
+      // The answer must match its contract: a mismatch is an error, never a wrong body.
+      if (!out.success) throw new Error("the confirmation request does not match its contract");
+      return c.json(out.data, 201, { "Cache-Control": "no-store" });
     });
   };
   route("action", "/v1/actions/:id/confirmation-requests");

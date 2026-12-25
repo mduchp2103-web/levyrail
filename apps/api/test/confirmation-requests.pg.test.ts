@@ -185,6 +185,10 @@ describePg("the request to the client (ADR-034 §3.2, real Postgres)", () => {
       const vb = await problem(v1);
       expect(vb).toMatchObject({ code: "insufficient_role", required_role: "approver" });
       expect(await problem(v2)).toEqual(vb);
+      // The membership is read before the body too: the client's own staff with a bad body is still 403.
+      const staffBad = await post(kind, real, staff, { body: JSON.stringify({ org_id: A.org }) });
+      expect(staffBad.status).toBe(403);
+      expect(await problem(staffBad)).toEqual(sb);
       // The role is read before the body: a viewer's bad body is still the refusal of the role.
       const badBody = await post(kind, real, viewer, { body: JSON.stringify({ org_id: A.org }) });
       expect(await problem(badBody)).toEqual(vb);
