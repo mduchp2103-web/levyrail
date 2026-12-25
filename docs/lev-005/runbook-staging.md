@@ -75,6 +75,7 @@ Một release là **một SHA của `main` có CI xanh**. Không dịch vụ nà
 Đưa **cả bảy dịch vụ** (migrate, api, worker, web, probe, backup, seo-check) về SHA tốt trước đó bằng cùng các bước §2 (bước 2–3 cho migrate là tuỳ chọn nếu bản cũ không cần migration khác). Render cũng có nút _Rollback_ ở trang _Deploys_ (dùng lại build cũ, nhanh hơn).
 
 - **API và probe đi cùng nhau:** probe từ bản có luật `api_5xx_rate` (#302) cần API từ `0057c99` trở đi (header `Levyrail-Errors-5m` trên `/ready`). Rollback riêng `levyrail-api` về bản cũ hơn mà để probe mới thì probe báo `api_5xx_rate` mỗi 5 phút: rollback cả probe.
+- **API and probe go together (second rule):** the probe with the rule `signin_code_wrong_1h` (#2235) needs an API that sends the header `Levyrail-Signin-Code-Wrong-1h` on `/ready`. Rolling back only `levyrail-api` to an older version, with the new probe left in place, makes the probe report `signin_code_wrong_1h` every 5 minutes: roll the probe back too.
 - Migration chỉ đi **tiến**; mỗi migration phải tương thích với bản release ngay trước (thêm trước, bỏ sau ở release sau nữa).
 - **Chặn cũ đã gỡ (issue #273, PR #279 đã merge 1/12):** `/ready` nay chấp nhận database **đi trước** bản build khi migration cuối của bản build nằm trong lịch sử của database (header `Levyrail-Schema: ahead`; spec LEV-005 §1.6). Vì vậy rollback về SHA cũ sau khi migration mới đã áp là khả thi, miễn migration đó tương thích với bản cũ (dòng trên). Database có lịch sử khác, hoặc **đi sau** bản build, vẫn không khoẻ. **Chưa thử trên Render thật**: lần rollback đầu ở staging là lần kiểm; nếu `/ready` vẫn 503, đọc body (nó nêu `current`, `ahead` hay lý do khác) và mở issue cho C2.
 
@@ -117,7 +118,7 @@ Mọi cờ là biến môi trường đọc lúc khởi động: **sửa trong D
 | Biến                                                        | Giá trị tuần đầu | Mặc định ADR-005 | Ý nghĩa                                        |
 | ----------------------------------------------------------- | ---------------- | ---------------- | ---------------------------------------------- |
 | `LEVYRAIL_FREE_DAILY_ACTIONS` (api)                         | 100              | 100              | số action tối đa mỗi org Free mỗi ngày UTC     |
-| `LEVYRAIL_FREE_MAX_KEYS` (api)                              | 3                | 10               | số API key còn hiệu lực tối đa mỗi org         |
+| `LEVYRAIL_FREE_MAX_KEYS` (api)                              | 10               | 10               | số API key còn hiệu lực tối đa mỗi org         |
 | `LEVYRAIL_SIGNUPS_PER_IP_DAY` (api)                         | 3                | 5                | số tài khoản mới tối đa mỗi IP mỗi ngày        |
 | `LEVYRAIL_DB_POOL_MAX`, `LEVYRAIL_REQUEST_TIMEOUT_MS` (api) | 10, 10000        | 10, 10000        | giới hạn pool kết nối và thời gian một request |
 | `LEVYRAIL_SEED_DEMO` (migrate)                              | true             | —                | có seed EuroVN + workspace demo hay không      |

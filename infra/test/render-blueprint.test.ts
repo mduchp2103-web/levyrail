@@ -457,6 +457,19 @@ describe("limits and first-week values (ADR-005 §2.5, §2.10, spec §10)", () =
     expect(api("LEVYRAIL_FREE_DAILY_ACTIONS")).toMatch(/^[0-9]{1,6}$/);
   });
 
+  it("LEVYRAIL_COST_CURRENCY is USD on the worker, the same value as on the API (maintainer, levyrail-ops #5 8071361791)", () => {
+    // One currency per org (hard rule 1): the two services must not name two currencies for one org.
+    // A value, not a secret: no `sync: false`. The worker's evidence-pack builder reads it once that
+    // code is on main; until then it has no effect.
+    expect(valueOf("levyrail-worker", "LEVYRAIL_COST_CURRENCY")).toBe("USD");
+    expect(valueOf("levyrail-worker", "LEVYRAIL_COST_CURRENCY")).toBe(
+      api("LEVYRAIL_COST_CURRENCY"),
+    );
+    // The other services do not carry it: the API and the worker are the two that read it.
+    for (const name of ["levyrail-mcp", "levyrail-migrate", "levyrail-probe"])
+      expect([name, valueOf(name, "LEVYRAIL_COST_CURRENCY")]).toEqual([name, undefined]);
+  });
+
   it("LEVYRAIL_SANDBOX_BUDGET_MICROS is set on the API only, as whole micro-units the API accepts (ADR-014 §2.2)", () => {
     // A bigint of micro-units (hard rule 1), 1 to 1e15 as `micros` of loadAuthConfig reads it; the
     // API gives it to the propose call as the limit of the sandbox budget. The worker never reads it.
@@ -466,10 +479,10 @@ describe("limits and first-week values (ADR-005 §2.5, §2.10, spec §10)", () =
     expect(valueOf("levyrail-worker", "LEVYRAIL_SANDBOX_BUDGET_MICROS")).toBeUndefined();
   });
 
-  it("the launch values are inside what the API accepts, and the keys and sign-ups stay below their defaults", () => {
+  it("the launch values are inside what the API accepts, and the sign-ups stay below their default", () => {
     expect(Number(api("LEVYRAIL_FREE_DAILY_ACTIONS"))).toBeGreaterThan(0);
     expect(Number(api("LEVYRAIL_FREE_DAILY_ACTIONS"))).toBe(100); // the maintainer's launch value of 25/12 (levyrail-ops #5 8065777461)
-    expect(Number(api("LEVYRAIL_FREE_MAX_KEYS"))).toBeLessThan(10); // default 10
+    expect(Number(api("LEVYRAIL_FREE_MAX_KEYS"))).toBe(10); // the maintainer's launch value of 25/12 (levyrail-ops #5 8068763527)
     expect(Number(api("LEVYRAIL_SIGNUPS_PER_IP_DAY"))).toBeLessThan(5); // default 5
     expect(api("LEVYRAIL_COST_CURRENCY")).toMatch(/^[A-Z]{3}$/);
     // Measured on staging (check W, issue #871): X-Forwarded-For is [client, Render edge], so the

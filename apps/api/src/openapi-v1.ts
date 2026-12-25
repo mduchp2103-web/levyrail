@@ -167,6 +167,7 @@ const REQUESTS = {
   SetAnomalySettingsRequest: api.SetAnomalySettingsRequest,
   MagicLinkRequest: api.MagicLinkRequest,
   VerifyRequest: api.VerifyRequest,
+  SignInCodeVerifyRequest: api.SignInCodeVerifyRequest,
   CreateApiKeyRequest: api.CreateApiKeyRequest,
   SwitchClientRequest: api.SwitchClientRequest,
   CreateClientRequest: api.CreateClientRequest,
@@ -1067,7 +1068,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/actions/{id}/evidence-pack",
     id: "getActionEvidencePack",
-    status: "planned",
+    status: "implemented",
     summary:
       "An action receipt's evidence pack (spec §6.6i; ADR-034 §4): `snapshot/` only for a session of approver or above, else listed as withheld",
     credential: "any",
@@ -1094,6 +1095,8 @@ const DEFS: readonly Def[] = [
     errors: {
       "404": "not_found (outside the receipt's visibility, spec §1.4)",
       "413": "pack_too_large (over 25 MiB; never built in part)",
+      "503":
+        "service_unavailable (a key that signed the receipt is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
     },
   },
   {
@@ -1871,6 +1874,37 @@ const DEFS: readonly Def[] = [
     },
   },
   {
+    method: "post",
+    path: "/v1/auth/sign-in-code/verify",
+    id: "verifySignInCode",
+    setsSession: true,
+    status: "implemented",
+    summary:
+      "Exchange the six-digit code of the sign-in e-mail for a session (spec §6.2; ADR-005b §2.2)",
+    credential: "none",
+    audience: "dashboard",
+    request: "SignInCodeVerifyRequest",
+    ok: [
+      [
+        "200",
+        "Signed in; cookies set",
+        "VerifyResponse",
+        {
+          "Set-Cookie": {
+            description:
+              "The session cookie `__Host-levyrail_session` (HttpOnly, Secure, SameSite=Strict, 8 hours) and the second cookie of spec §6.2; one header for each.",
+            schema: { type: "string" },
+          },
+        },
+      ],
+    ],
+    errors: {
+      "400":
+        "invalid_code (one answer for every refusal of a well-formed code) or validation_failed",
+      "403": "account_locked",
+    },
+  },
+  {
     method: "get",
     path: "/v1/session",
     id: "getSession",
@@ -2337,7 +2371,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/public/receipts/{public_id}/evidence-pack",
     id: "getPublicEvidencePack",
-    status: "planned",
+    status: "implemented",
     summary:
       "The public evidence pack of a public action receipt, with the public files only (spec §6.6i; ADR-034 §4.1); the same 404 for anything else",
     credential: "none",
@@ -2363,6 +2397,8 @@ const DEFS: readonly Def[] = [
     errors: {
       "404": "not_found (the same answer for anything that is not a public action receipt)",
       "413": "pack_too_large (over 25 MiB; never built in part)",
+      "503":
+        "service_unavailable (a key that signed the receipt is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
       "429": "rate_limited",
     },
   },

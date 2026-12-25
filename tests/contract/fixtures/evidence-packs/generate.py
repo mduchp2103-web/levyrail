@@ -15,8 +15,10 @@ can break exactly one rule.
 import base64
 import hashlib
 import importlib.util
+import io
 import json
 import struct
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -180,6 +182,38 @@ def entries(files, listing=None, key=ACTIVE, signed=None, raw=None, over=None, *
     return {**out, **{p: b for p, b in files.items() if b is not None}}
 
 
+def not_checked_of(pack, proofs):
+    """The files whose content no proof step checked, said from the pack's bytes and the case's own
+    expected rows: a JWS file is checked when it is ASCII and within the 4 MiB and 2000 lines of all
+    of them; an anchor file when none of its entries is `not_checked` or `too_many`; a root when a
+    proof was compared with it. Every other file is never checked."""
+    with zipfile.ZipFile(io.BytesIO(pack)) as z:
+        files = {n: z.read(n) for n in z.namelist() if n not in ("manifest.json", "manifest.jws")}
+    checked = set()
+    size, count = 4 * 1024 * 1024, 2000
+    confirmations = sorted(n for n in files if n.startswith("confirmations/"))
+    for name in ["receipt.jws", *confirmations]:
+        body = files.get(name)
+        if body is None or len(body) > size:
+            continue
+        size -= len(body)
+        n = body.count(b"\n") + (0 if body.endswith(b"\n") or body == b"" else 1)
+        if n > count:
+            continue
+        count -= n
+        if body.isascii():
+            checked.add(name)
+    for name in (n for n in files if n.startswith("anchors/") and n.endswith(".json")):
+        period = name.removeprefix("anchors/").removesuffix(".json")
+        # an empty list has no row, and nothing in it is left unread
+        results = {a["result"] for a in proofs["anchors"] if a["period"] == period}
+        if not results & {"not_checked", "too_many"}:
+            checked.add(name)
+        if results & {"included", "signature_not_valid", "root_mismatch"}:
+            checked.add(f"anchors/{period}.root")
+    return sorted(set(files) - checked)
+
+
 def case(name, pack, result, audience="private", signature="valid", proofs=None, **how):
     """`audience` and `signature` as the verdict gives them; `proofs` only when the list holds."""
     if result == "malformed" and signature == "valid":
@@ -190,17 +224,20 @@ def case(name, pack, result, audience="private", signature="valid", proofs=None,
     if held and signature is not None:
         signature = result
     none = {"signatures": [], "anchors": [], "confirmations": []}
+    proofs = {**none, **(proofs or {})} if held else None
+    body = pack if isinstance(pack, bytes) else zip_of(pack)
     CASES.append({
         "name": name,
-        "pack": base64.b64encode(pack if isinstance(pack, bytes) else zip_of(pack)).decode(),
+        "pack": base64.b64encode(body).decode(),
         "jwks": how.get("jwks", "main"),
         "expected_issuer": how.get("issuer", ISSUER),
         "expected_kind": how.get("kind", "action"),
         "expected_receipt_id": how.get("id", RID),
         "expected": {
             "result": result, "audience": audience, "signature": signature,
-            "proofs": {**none, **(proofs or {})} if held else None,
+            "proofs": proofs,
         },
+        "not_checked": not_checked_of(body, proofs) if held else None,
     })  # fmt: skip
 
 
@@ -226,6 +263,89 @@ WITHHELD = {**SNAPSHOT, "snapshot/post_status.json": None}
 PW = {"audience": "private_withheld"}
 case("valid: the snapshot withheld, null size and hash, not in the ZIP", entries(WITHHELD, over=PW), "valid", "private_withheld")
 case("unsigned: no manifest.jws, never a pass", entries(FILES, key=None), "unsigned")
+
+# --- evidence/<check>.json, in the forms of ADR-034 §4.2 (#2426) -------------------------------------
+# One read of a check is an object and more are an array. The verifiers check the file's name, size and
+# hash, never what it says; packages/sdk-ts/test/evidence-pack-evidence-form.test.ts pins the forms.
+
+READ_AT = ["2026-12-16T14:00:05.120Z", "2026-12-16T14:01:05.480Z"]
+
+
+def with_evidence(receipt, reads):
+    """The files of `receipt` with one evidence file per check label of `reads`, as JCS."""
+    checks = {}
+    for r in reads:
+        checks.setdefault(r["check"], []).append(r)
+    return {
+        "README.txt": FILES["README.txt"],
+        "receipt.json": jcs(receipt),
+        **{f"evidence/{c}.json": jcs(all_[0] if len(all_) == 1 else all_) for c, all_ in checks.items()},
+    }
+
+
+def readback(i, result):
+    """An action's `rest_readback` entry: the first read finds another text, the second the approved one."""
+    ok, approved = result == "pass", sha(b"the approved text")
+    return {
+        "result_id": f"0d3f0a1e-6a0e-4c3e-9a51-6b1d2f6e1d0{i}", "check": "rest_readback",
+        "result": result, "checked_at": READ_AT[i],
+        "evidence": {
+            "fetched_at": READ_AT[i], "post_id": "101", "status": "publish",
+            "modified_gmt": "2026-12-16T14:00:00",
+            "content_hash": approved if ok else sha(b"another text"), "expected_content_hash": approved,
+            "checks": {"post_id": True, "published": True, "content": ok},
+            "link": "https://shop-a.example.com/launch/", "error": None,
+        },
+    }  # fmt: skip
+
+
+PAGE = {
+    "result_id": "0d3f0a1e-6a0e-4c3e-9a51-6b1d2f6e1d02", "check": "public_url", "result": "pass",
+    "checked_at": READ_AT[1],
+    "evidence": {
+        "fetched_at": READ_AT[1], "url": "https://shop-a.example.com/launch/",
+        "final_url": "https://shop-a.example.com/launch/", "redirects": [], "http_status": 200,
+        "address_class": "public", "body_bytes": 9, "body_sha256": sha(b"some page"),
+        "markers": {"postid_class": True, "title": True}, "error": None,
+    },
+}  # fmt: skip
+RESULTS = [PAGE, readback(0, "fail"), readback(1, "pass")]  # by check, then result id, as a receipt has them
+ACTION = {"id": RID, "verification": {"status": "VERIFIED", "results": RESULTS}}
+case("valid: an action's evidence, a check read once and one read twice", entries(with_evidence(ACTION, RESULTS)), "valid")
+
+JUDGED = ["error", "failed", "fetched_at", "matched_by", "provider", "verdict"]
+
+
+def source_read(i, result, code, **stored):
+    """A verification's `connector_read`: of a read that did not pass only the judge's own fields are
+    shown, and the others are named, sorted by code unit."""
+    kept = [k for k in stored if result == "pass" or k in JUDGED]
+    return {
+        "check": "connector_read", "result": result, "code": code, "checked_at": READ_AT[i],
+        "evidence": {k: stored[k] for k in kept},
+        "withheld": sorted(k for k in stored if k not in kept),
+    }  # fmt: skip
+
+
+def refund(i, verdict, failed=None, **stored):
+    return {
+        "fetched_at": READ_AT[i], "provider": "stripe", "verdict": verdict, "failed": failed,
+        "matched_by": "reported", "error": None, "object_id": "re_1", "amount_minor": "1200",
+        "currency": "EUR", "created_at": "2026-12-16T13:59:58.000Z", **stored,
+    }  # fmt: skip
+
+
+FAIL = source_read(0, "fail", "amount", **refund(0, "mismatch", "amount", object_status="succeeded", amount_minor="987654"))
+WAITING = source_read(0, "unknown", "pending", **refund(0, "pending", object_status="pending"))
+FOUND = source_read(1, "pass", None, **refund(1, "match", object_status="succeeded"))
+for name, verdict, reads in [
+    ("one read that did not pass", "MISMATCH", [FAIL]),
+    ("one read that passed", "VERIFIED", [FOUND]),
+    ("two reads, the oldest first", "VERIFIED", [WAITING, FOUND]),
+]:
+    OF = {"receipt_kind": "verification", "receipt_id": VID}
+    files = with_evidence({"verification_id": VID, "state": "done", "verdict": verdict}, reads)
+    case(f"valid: a verification's evidence, {name}", entries(files, over=OF), "valid", kind="verification", id=VID)
 
 # --- step 1: the ZIP -------------------------------------------------------------------------------
 
@@ -670,13 +790,50 @@ TWO = entries({**BASE, IN: json.dumps([ENTRY]).encode(), ROOT_AT: ROOT, f"anchor
 TWO_ROWS = anchored(("included", 0)) + anchored(("period_mismatch", None), period=LATER)
 case("anchor: two periods, in the order of their dates, not of the ZIP", dict(reversed(TWO.items())), "valid", proofs={**OK, "anchors": TWO_ROWS})
 
+# --- a timestamp token, which no step here reads ----------------------------------------------------
+
+case("anchor: a timestamp token beside a proof that holds is not checked", entries({**BASE, IN: json.dumps([ENTRY]).encode(), ROOT_AT: ROOT, f"anchors/{DAY}.tst": b"not a token"}), "valid", proofs={**OK, "anchors": anchored(("included", 0))})
+
+# --- the bounds of all JWS files together: receipt.jws first, then the confirmations by name --------
+
+AT, AT2 = f"confirmations/{CID}.jws", f"confirmations/{CID2}.jws"
+MANY = {**FILES, "receipt.jws": lines(RECEIPT) + b"\n" * 1997}
+MANY_SIGNATURES = ["valid"] + ["malformed"] * 1997
+BAD = ("malformed", None)
+case("bounds: with two of the 2000 lines left, a file of three is not read and the next of two is", entries({**MANY, AT: b"\n\nx", AT2: lines(CONFIRMED_2) + b"x"}), "valid", proofs={"signatures": MANY_SIGNATURES, "confirmations": confirmed(CID, BAD) + confirmed(CID2, ("valid", True), BAD)})
+case("bounds: the 2000 lines go to the receipt, then to the first confirmation by name", dict(reversed(entries({**MANY, AT: lines(CONFIRMED, "x"), AT2: lines(CONFIRMED_2)}).items())), "valid", proofs={"signatures": MANY_SIGNATURES, "confirmations": confirmed(CID, ("valid", True), BAD) + confirmed(CID2, BAD)})
+
+
+def spaces(n, head=b""):
+    """`head` and then spaces, `n` bytes in all, and a small deflate stream of them."""
+    rest = n - len(head)
+    return head + b" " * rest, fixed(head + b" " * (rest % 258 + 258), rest // 258 - 1)
+
+
+MIB = 1024 * 1024
+
+
+def long_pack(**files):
+    """BASE's files with the long `files` (receipt, first, second) in place, each deflated small."""
+    at = {{"receipt": "receipt.jws", "first": AT, "second": AT2}[k]: v for k, v in files.items()}
+    return {**entries({**BASE, **{p: b for p, (b, _) in at.items()}}), **{p: deflated(*v) for p, v in at.items()}}
+
+
+LONG_PACK = long_pack(receipt=spaces(3 * MIB), first=spaces(MIB + 1), second=spaces(MIB))
+case("bounds: a file one byte past the 4 MiB of all is not read, one that fills them is", LONG_PACK, "valid", proofs={"signatures": ["malformed"], "confirmations": confirmed(CID, BAD) + confirmed(CID2, BAD)})
+LEFT = MIB - len(BASE["receipt.jws"])
+case("bounds: a file refused for its lines still uses up its bytes", long_pack(first=spaces(3 * MIB, b"\n" * 2001), second=spaces(LEFT + 1)), "valid", proofs={**OK, "confirmations": confirmed(CID, BAD) + confirmed(CID2, BAD)})
+
+anchor_case("a list of no entries", [], [])
+
 doc = {
     "_about": "Evidence packs (ADR-034 §4.2): each case gives a ZIP in base64, the trusted JWKS (from "
     "`jwks`), the issuer, kind and receipt id the caller expects, and what the verifiers answer: the "
     "pack's `result` (the first step that fails), the `audience` of the list it checked and the "
     "result of manifest.jws as `signature` (null when that step was not reached), and `proofs`, one "
     "result per line of receipt.jws, per anchor entry and per line of each confirmation (null when "
-    "the list does not hold). Every key is a TEST KEY from a fixed public seed, never a Levyrail "
+    "the list does not hold). `not_checked`, beside `expected`, names the files whose content the "
+    "proofs step did not check, sorted (null when the list does not hold). Every key is a TEST KEY from a fixed public seed, never a Levyrail "
     "signing key. Written by generate.py.",
     "jwks": {k: jws.JWKS[k] for k in ("main", "other_issuer")},
     "cases": CASES,

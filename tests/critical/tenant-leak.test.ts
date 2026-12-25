@@ -62,6 +62,7 @@ const get =
 const swept: Record<string, Call> = {
   "GET /v1/actions/{id}": get((id) => `/v1/actions/${id}`),
   "GET /v1/actions/{id}/receipt": get((id) => `/v1/actions/${id}/receipt`),
+  "GET /v1/actions/{id}/evidence-pack": get((id) => `/v1/actions/${id}/evidence-pack`),
   "POST /v1/actions/{id}/cancel": (f, bearer, id) => Promise.resolve(f.cancel(bearer, id)),
   "POST /v1/approvals/{action_id}/decision": (f, bearer, id, hash) =>
     Promise.resolve(f.decide(bearer, id, hash)),
@@ -116,7 +117,11 @@ const sweptVerifications = new Set([
  * was never published, a malformed id (an action id among them) and a sandbox or ineligible
  * action's id all give the answer of an unknown id, byte for byte, and B's id shows only B's action.
  */
-const publicById = new Set(["GET /public/receipts/{public_id}"]);
+// The public evidence pack (ADR-034 §4.1): apps/api/test/evidence-pack-routes.pg.test.ts.
+const publicById = new Set([
+  "GET /public/receipts/{public_id}",
+  "GET /public/receipts/{public_id}/evidence-pack",
+]);
 /**
  * Planned routes the API does not serve yet: no answer, so nothing to leak. The block below fails
  * as soon as one is served; it then moves to a sweep table (tests/critical is C4's: ask C4).
@@ -139,11 +144,9 @@ const notServed = [
   "GET /public/anchors/{period}",
   "GET /public/anchors/{period}.tst",
   "GET /public/anchors/{period}.root",
-  // ADR-034 §4 (spec §6.6i): the evidence packs, planned by C3 in #2206; the route PR moves them
-  // to a sweep (the public one to `publicById`).
-  "GET /v1/actions/{id}/evidence-pack",
+  // ADR-034 §4 (spec §6.6i): the evidence pack of a verification, planned by C3 in #2206; its route
+  // PR moves it to `sweptVerifications`. The action's and the public one are swept above.
   "GET /v1/verifications/{id}/evidence-pack",
-  "GET /public/receipts/{public_id}/evidence-pack",
   // ADR-034 §3: the confirmations, planned by C3 in #2210; the route PR moves them to a sweep.
   "GET /v1/actions/{id}/confirmations",
   "POST /v1/actions/{id}/confirmations",

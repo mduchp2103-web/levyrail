@@ -96,6 +96,9 @@ const FORMS: ReadonlyMap<unknown, Form> = new Map<AnchorKind, Form>([
 ]);
 const BODY_KEYS = ["period", "tree_size", "leaf_index", "salt", "path", "root", "chains"] as const;
 const CHAIN_KEYS = ["chain", "tx", "status", "block", "block_time"] as const;
+const TIMESTAMP_KEYS = ["status", "gen_time", "tsa", "token_sha256"] as const;
+/** The authority's name: printable ASCII, 1 to 256 characters (ADR-035 §3.4). */
+const TSA = /^[\x20-\x7e]{1,256}$/;
 
 /** A date that exists, year 0001 or later, written as `toISOString` writes it. */
 export const isDate = (p: string): boolean => isTime(`${p}T00:00:00.000Z`);
@@ -126,6 +129,28 @@ export const isChainEntry = (x: unknown): boolean => {
   );
 };
 
+/**
+ * The day's timestamp as an entry states it (ADR-035 §3.4). Only its form is checked: it is outside
+ * every signature, so it proves nothing here and changes no result.
+ */
+const isTimestamp = (x: unknown): boolean => {
+  const t = obj(x);
+  if (t === null || !exactKeys(t, TIMESTAMP_KEYS)) return false;
+  const [status, time, tsa, token] = [t["status"], t["gen_time"], t["tsa"], t["token_sha256"]];
+  if (status === "pending" || status === "failed")
+    return time === null && tsa === null && token === null;
+  return (
+    status === "stamped" &&
+    typeof time === "string" &&
+    TIME.test(time) &&
+    isTime(time) &&
+    typeof tsa === "string" &&
+    TSA.test(tsa) &&
+    typeof token === "string" &&
+    HEX32.test(token)
+  );
+};
+
 interface EntryBody {
   readonly kid: string;
   readonly period: string;
@@ -149,7 +174,11 @@ export interface AnyEntry extends EntryBody {
 /** ADR-023 §4.2 step 1: the entry is exactly the schema of `form`, or `null`. */
 const parseEntry = (x: unknown, form: Form): AnyEntry | null => {
   const a = obj(x);
-  if (a === null || !exactKeys(a, ["schema", ...form.labels, ...BODY_KEYS])) return null;
+  if (a === null) return null;
+  // `timestamp` is there only while the authority is on (ADR-035 §3.4)
+  const stamp = Object.hasOwn(a, "timestamp") ? ["timestamp"] : [];
+  if (!exactKeys(a, ["schema", ...form.labels, ...BODY_KEYS, ...stamp])) return null;
+  if (stamp.length > 0 && !isTimestamp(a["timestamp"])) return null;
   if (a["schema"] !== form.schema) return null;
   const [kid, period, size, index] = [a["kid"], a["period"], a["tree_size"], a["leaf_index"]];
   const labels: { receipt_version?: number; confirmation_id?: string } = {};
