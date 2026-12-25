@@ -8,6 +8,8 @@ import {
   claimEvidencePackSignJobs,
   latestEvidencePack,
   recordAnchorBatch,
+  setReceiptPublication,
+  withOrg,
   withOrgSnapshot,
 } from "@levyrail/db";
 import { servePack } from "@levyrail/evidence-pack";
@@ -187,6 +189,10 @@ describePg("the anchors of an evidence pack (real Postgres)", () => {
       select (jsonb_populate_record(null::verification_results, to_jsonb(r)
               || jsonb_build_object('id', gen_random_uuid(), 'check', 'connector_read'))).*
         from verification_results r where action_id = ${mine.id}::uuid`);
+    for (const o of [mine, other])
+      await withOrg(pgx.app, o.t.org, (tx) =>
+        setReceiptPublication(tx, { actionId: o.id, userId: o.t.user, public: true }),
+      );
     const days = (o: typeof mine, audience: "private" | "public") =>
       withOrgSnapshot(pgx.app, o.t.org, async (tx) => {
         const c = await readActionPack(tx, o.t.org, { kind: "action", receiptId: o.id, audience }, SETTINGS, null); // prettier-ignore
