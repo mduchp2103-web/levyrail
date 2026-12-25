@@ -58,6 +58,23 @@ const NOT_PUBLIC: readonly PackMeaning[] = ["evidence", "snapshot"];
 const byPath = (a: PackFile, b: PackFile): number =>
   a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
 
+const DAY = "\\d{4}-\\d{2}-\\d{2}";
+const CHECK = "[a-z][a-z0-9_]{0,63}";
+/** The only paths each code may name (ADR-034 §4.2): a verifier calls a pack with another one malformed. */
+const PATHS: Readonly<Record<PackMeaning, RegExp>> = {
+  readme: /^README\.txt$/,
+  receipt: /^receipt\.json$/,
+  receipt_signature: /^receipt\.jws$/,
+  public_keys: /^jwks\.json$/,
+  merkle_inclusion: new RegExp(`^anchors/${DAY}\\.json$`),
+  merkle_root: new RegExp(`^anchors/${DAY}\\.root$`),
+  timestamp_token: new RegExp(`^anchors/${DAY}\\.tst$`),
+  evidence: new RegExp(`^evidence/${CHECK}\\.json$`),
+  snapshot: new RegExp(`^snapshot/${CHECK}\\.json$`),
+  confirmation: /^confirmations\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jws$/,
+  summary: /^summary\.pdf$/,
+};
+
 /** The entries of the list. A `private_withheld` list withholds every snapshot, whoever built it. */
 const listFiles = (of: PackOf, files: readonly PackFile[]): ListedFile[] =>
   files.map(({ path, meaning, data }) => {
@@ -75,11 +92,14 @@ const listFiles = (of: PackOf, files: readonly PackFile[]): ListedFile[] =>
 
 /**
  * The list of these files, in any order: `manifest.json` (ADR-034 §4.2), the RFC 8785 form of the
- * object. The same files give the same bytes. A path twice, or a file the audience may not have, throws.
+ * object. The same files give the same bytes. A path twice, one its
+ * code may not name, or a file the audience may not have, throws.
  */
 export const packList = (of: PackOf, files: readonly PackFile[]): PackList => {
   const sorted = [...files].sort(byPath);
   sorted.forEach((f, i) => {
+    // The path is not in the error: it could be a tenant's text.
+    if (!PATHS[f.meaning].test(f.path)) throw new Error(`not a path of ${f.meaning}`);
     if (f.path === sorted[i - 1]?.path) throw new Error(`${f.path} is in the pack twice`);
   });
   const listed = listFiles(of, sorted);
