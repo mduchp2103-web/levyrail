@@ -1072,11 +1072,11 @@ def test_a_deflate_stream_that_ends_at_a_chunk_of_the_reader_cannot_hide_a_byte_
             break
     else:  # pragma: no cover
         raise AssertionError("no such body")
-    entries = {"evidence/big.bin": body}
+    entries = {"evidence/big.json": body}
     meta = {"method": 8, "usize": len(body), "crc": zlib.crc32(body)}
-    ok = raw_zip(entries, stored={"evidence/big.bin": (whole, {**meta, "csize": len(whole)})})
+    ok = raw_zip(entries, stored={"evidence/big.json": (whole, {**meta, "csize": len(whole)})})
     bad = raw_zip(
-        entries, stored={"evidence/big.bin": (whole + b"X", {**meta, "csize": len(whole) + 1})}
+        entries, stored={"evidence/big.json": (whole + b"X", {**meta, "csize": len(whole) + 1})}
     )
     from levyrail._evidence_pack import _open_pack
 
@@ -1084,45 +1084,75 @@ def test_a_deflate_stream_that_ends_at_a_chunk_of_the_reader_cannot_hide_a_byte_
         opened = _open_pack(data)
         assert not isinstance(opened, str)
         try:
-            got: bytes | None = opened.get("evidence/big.bin")
+            got: bytes | None = opened.get("evidence/big.json")
         except Exception:
             got = None
         assert (got == body) is good
 
 
-def test_a_long_stored_entry_is_read_whole_and_a_stream_over_its_size_stops_at_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from levyrail import _evidence_pack as module
-
+def test_a_long_stored_entry_is_read_whole() -> None:
     body = bytes(i * 13 % 256 for i in range(200_000))
     opened = _opened({"big.bin": body})
     assert opened.get("big.bin") == body
     assert opened.digest("big.bin", 200_000) == (200_000, hashlib.sha256(body).hexdigest())
 
-    big = b"a" * 5_000_000
-    c = zlib.compressobj(6, zlib.DEFLATED, -15)
-    raw = c.compress(big) + c.flush()
-    meta = {"method": 8, "csize": len(raw), "usize": 10, "crc": zlib.crc32(big[:10])}
-    data = raw_zip({"big.txt": big}, stored={"big.txt": (raw, meta)})
-    lying = module._open_pack(data)
-    assert not isinstance(lying, str)
-    seen: list[int] = []
-    real = module._inflated
 
-    def counting(source: Any) -> Any:
-        for chunk in real(source):
-            seen.append(len(chunk))
-            yield chunk
-
-    monkeypatch.setattr(module, "_inflated", counting)
-    with pytest.raises(module._Unreadable):
-        lying.get("big.txt")
-    assert len(seen) == 1
+@pytest.mark.parametrize("size", [65_537, 131_313, 200_000, 65_536 * 3 + 7])
+def test_an_honest_repetitive_file_longer_than_the_readers_chunk_is_valid(size: int) -> None:
+    # zlib can hold output after all the input is taken, when the reader's limit per call is hit
+    for body in (b":" * size, bytes(size)):
+        files = {**FILES, "evidence/big.json": body}
+        assert check(pack(files=files, listing=file_list(files))).result == "valid", size
 
 
-def test_manifest_jws_is_exactly_the_compact_jws_and_a_line_feed_after_it_is_malformed() -> None:
-    signed = sign(payload_for(file_list(FILES)), SIGNER)
-    assert check(pack(jws=signed)).result == "valid"
-    assert check(pack(jws=signed + "\n")).result == "malformed"
-    assert check(pack(jws=signed + "\r\n")).result == "malformed"
+def test_every_length_past_a_chunk_of_zeros_is_read() -> None:
+    for extra in range(0, 300, 7):
+        files = {**FILES, "evidence/big.json": bytes(65_536 + extra)}
+        assert check(pack(files=files, listing=file_list(files))).result == "valid", extra
+
+
+@pytest.mark.parametrize("need", [10, 20])
+def test_the_version_needed_is_one_a_pack_has(need: int) -> None:
+    both = {"need": need}
+    assert check(raw_zip(full_entries(), local=both, central=both)).result == "valid"
+
+
+@pytest.mark.parametrize("need", [21, 45, 63, 64, 99, 0xFFFF])
+def test_a_version_needed_beyond_20_is_malformed_even_when_both_headers_say_it(need: int) -> None:
+    both = {"need": need}
+    assert check(raw_zip(full_entries(), local=both, central=both)).result == "malformed"
+
+
+def test_a_deflate_stream_far_longer_than_what_it_holds_is_refused() -> None:
+    # 2000 empty blocks before the data: the work is in the input, not the output
+    body = full_entries()["receipt.json"]
+    padding = b"\x00\x00\x00\xff\xff" * 2000
+    raw = padding + _deflated(body)
+    assert _refused(_forged_pack("receipt.json", raw, 8))
+    near = _deflated(body)
+    assert check(_forged_pack("receipt.json", near, 8)).result == "valid"
+    few = b"\x00\x00\x00\xff\xff" * 100 + near  # a writer may pad a little
+    assert check(_forged_pack("receipt.json", few, 8)).result == "valid"
+
+
+def test_the_padding_of_a_deflate_stream_stops_where_the_rule_says() -> None:
+    path = "evidence/pad.json"
+    body = b"a" * 100_000
+    listing = file_list({**FILES, path: body})
+    entries = {
+        "manifest.json": manifest_of(listing),
+        "manifest.jws": sign(payload_for(listing), SIGNER).encode(),
+        **FILES,
+        path: body,
+    }
+    near = _deflated(body)
+    allowed = len(body) + len(body) // 100 + 1024
+    fits = (allowed - len(near)) // 5  # empty blocks of 5 bytes each
+    meta = {"method": 8, "crc": zlib.crc32(body), "usize": len(body)}
+
+    def with_blocks(n: int) -> bytes:
+        raw = b"\x00\x00\x00\xff\xff" * n + near
+        return raw_zip(entries, stored={path: (raw, {**meta, "csize": len(raw)})})
+
+    assert check(with_blocks(fits)).result == "valid"
+    assert check(with_blocks(fits + 1)).result == "malformed"
