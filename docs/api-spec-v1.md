@@ -3266,7 +3266,7 @@ filename="levyrail-evidence-<id>.zip"` (`<id>` is the action or verification id;
 ### 6.6j Publishing a verification (ADR-032 §3.6a; `planned`)
 
 `POST /v1/verifications/{id}/publication` — session only, CSRF, minimum role `admin` (ADR-017
-§2.2); a key is `403 session_required`. Body `VerificationPublicationRequest`,
+§2.2); an agent key is `403 wrong_principal_kind` and a person's key `403 session_required`. Body `VerificationPublicationRequest`,
 `{ "public": true | false }`, closed (an unknown field or a body over 1 KiB is
 `400 validation_failed`). `200 VerificationPublicationResponse`,
 `{ "verification_id", "public", "public_id", "occurred_at" }`, with `Cache-Control: no-store`;
@@ -3275,26 +3275,28 @@ without its sandbox row (a sandbox key makes no verification, §4.20). Another o
 an unknown one and a malformed id are the generic `404`.
 
 **Eligible** (read again at every public read): `done`, verdict `VERIFIED`, not a re-check
-(`rechecks_of` is `null`), signed by a key that is not revoked, and the org's content not erased.
+(`rechecks_of` is `null`), signed by a key that is not revoked (with every key revoked the page is the `404`, and the same
+`public_id` answers again once the verification is signed again), and the org's content not erased.
 Otherwise `"public": true` is `409 not_publishable`, a signature still `"pending"` included. A later
 re-check does not end a page. Each publication or withdrawal records `verify_only.published` or
 `verify_only.unpublished` in the ledger; neither is sent as a webhook. `planned`:
-`GET /v1/verifications/{id}` (§4.20) gains `public` and `public_id`, and a connector revoke's
+`GET /v1/verifications/{id}` (§4.20) gains `public` and `public_id`, `true` and the id only while
+the public read answers that id, else `false` and `null` (agent keys read them too); and a connector revoke's
 count and `withdraw_public_links` (§6.6a) include verification pages on that account.
 
 `GET /public/verifications/{public_id}` — no credential, `Cache-Control: no-store`, the per-IP
 class of `GET /public/receipts/{public_id}`. Unknown, withdrawn, replaced, no longer eligible or
 another tenant's: the **same generic `404`**. The body `PublicVerificationV1` is an allowlist copy:
 
-| Field                                                  | Notes                                                                                |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| `schema`                                               | `levyrail.public_verification.v1`                                                    |
-| `verification_id`, `type`, `provider`, `since`, `tier` | As signed (ADR-032 §3.6)                                                             |
-| `verdict`                                              | Always `VERIFIED`                                                                    |
-| `checks`                                               | `[{ "check", "result", "checked_at" }]` as signed, 1 to 50                           |
-| `object_sha256`                                        | Plain sha256 of `<provider>:<id>`: it binds the object and does not hide a short id  |
-| `signature`                                            | `{ "kid", "jws" }`, the stored JWS, checked offline with `verifyVerificationReceipt` |
-| `published_at`                                         | The time of the publication that stands                                              |
+| Field                                                  | Notes                                                                                                                        |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `schema`                                               | `levyrail.public_verification.v1`                                                                                            |
+| `verification_id`, `type`, `provider`, `since`, `tier` | As signed (ADR-032 §3.6)                                                                                                     |
+| `verdict`                                              | Always `VERIFIED`                                                                                                            |
+| `checks`                                               | `[{ "check", "result", "checked_at" }]` as signed, 1 to 50                                                                   |
+| `object_sha256`                                        | Plain sha256 of `<provider>:<id>`: it binds the object and does not hide a short id                                          |
+| `signature`                                            | `{ "kid", "jws" }`: the newest stored signature whose `kid` is not revoked, checked offline with `verifyVerificationReceipt` |
+| `published_at`                                         | The `occurred_at` of the publishing row that stands (never `since`)                                                          |
 
 Never: `external`, `expected`, the object's id or URL, the account, or any tenant, client, user,
 agent, key or site id. Not in this version: `anchors` (none before January 2027), `confirmations`
