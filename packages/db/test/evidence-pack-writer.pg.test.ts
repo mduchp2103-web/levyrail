@@ -411,7 +411,7 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
         await w.raw(sql`update receipt_signatures set payload = ${p}::bytea, payload_sha256 = sha256(${p}::bytea)
                          where action_id = ${x}::uuid`);
         await w.raw(sql`insert into verification_results (id, org_id, action_id, job_id, "check", result, evidence, checked_at, recorded_at)
-            values (gen_random_uuid(), ${t.org}::uuid, ${x}::uuid, gen_random_uuid(), ${connector ? "connector_read" : "public_url"}, 'pass', '{}', now(), now())`);
+            values (gen_random_uuid(), ${t.org}::uuid, ${x}::uuid, gen_random_uuid(), ${connector ? "connector_read" : "rest_readback"}, 'pass', '{}', now(), now())`);
         await w.raw(sql`insert into receipt_publications (id, org_id, action_id, public, public_id, actor_user_id)
           values (gen_random_uuid(), ${t.org}::uuid, ${x}::uuid, true, ${randomUUID().replaceAll("-", "").slice(0, 21) + "A"}, ${user}::uuid)`);
         return x;
