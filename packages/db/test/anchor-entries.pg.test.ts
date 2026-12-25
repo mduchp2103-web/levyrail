@@ -3,10 +3,11 @@
 // A and B, a site each (anchor-leaf-fixtures).
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { ReceiptAnchors } from "@levyrail/contracts/api";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { anchorEntries, type AnchorsOf, verificationSignature, withOrg } from "../src/index.js";
 import { type AnchorLeafWorld, anchorLeafWorld } from "./anchor-leaf-fixtures.js";
-import { type FreshPostgres, describePg, freshPostgres } from "./pg.js";
+import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
 
 const BASE = "eip155:8453";
 const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
@@ -290,6 +291,40 @@ describePg("the anchor entries of a receipt (real Postgres)", () => {
     // what the function itself answers, for any batch, holds none
     const all = JSON.stringify((await x.q("select to_jsonb(r) as r from anchor_records(array[$1]::uuid[]) r", [b])).rows); // prettier-ignore
     expect(rows.filter((r) => all.includes(r.salt))).toEqual([]);
+  });
+
+  it("an agency's session gets no entry and no salt of its client: only the receipt's own org does", async () => {
+    const b = await x.ownerBatch();
+    await event(b, BASE, "pending");
+    await receipt("B", b, 0);
+    const s = await x.signVerification("B", 2);
+    await x.verificationLeaf({ org: x.ten.B.org, signature: s.id, verification: s.verification, batch: b }, { leafIndex: 1 }); // prettier-ignore
+    await confirm("B", b, 2);
+    await confirm("B", b, 3, s.verification);
+    const verification: AnchorsOf = {
+      kind: "verification",
+      receiptId: s.verification,
+      forPack: true,
+    };
+    const parent = (of: string | null) =>
+      x.raw((c) => c.query("update organizations set parent_org_id = $2 where id = $1", [x.ten.B.org, of])); // prettier-ignore
+    await parent(x.ten.A.org);
+    try {
+      // the policies let it see all three tables of its client
+      for (const t of ["receipt", "verification", "confirmation"]) {
+        const seen = await withOrg(pgx.app, x.ten.A.org, (tx) => queryRows<{ org: string }>(tx, sql.raw(`select org_id as org from ${t}_anchor_leaves`))); // prettier-ignore
+        expect([t, new Set(seen.map((r) => r.org))]).toEqual([t, new Set([x.ten.B.org])]);
+      }
+      const none = { receipt: [], confirmations: [], days: [] };
+      expect(await read("A", action("B"))).toEqual(none);
+      expect(await read("A", verification)).toEqual(none);
+      for (const of of [action("B"), verification]) {
+        const own = await read("B", of);
+        expect([own.receipt.length, own.confirmations.length]).toEqual([1, 1]);
+      }
+    } finally {
+      await parent(null);
+    }
   });
 
   it("a batch without a chain's record gives no entry; a day says whether a main network holds it", async () => {

@@ -1,9 +1,9 @@
 -- The daily batch takes confirmation signatures as a third kind (ADR-023 §2.1, third source; ADR-034
 -- §3.3). The leaf is the same SHA-256(0x00 ‖ salt ‖ jws_ascii) over the confirmation's own JWS, whose
 -- header's typ is levyrail-confirmation+jws, so no two kinds hash the same bytes.
--- * anchor_eligible_leaves() gains the confirmation signatures with no leaf, the org not erased. No
---   sandbox filter: a confirmation needs its receipt's stored signature (confirmation_receipt, 0169), and
---   a sandbox receipt has none. If 0169 ever lets one through, this branch needs the filter of the others.
+-- * anchor_eligible_leaves() gains the confirmation signatures with no leaf, the org not erased,
+--   and its receipt no sandbox one: the action's own flag, or that of the verification's key, as in the
+--   branches of the receipts. A sandbox receipt has no signature to confirm today (0169): a second lock.
 -- * record_anchor_batch is 0180's with one branch more at each place that names a kind: the leaves given
 --   must be every eligible confirmation before the cut, each rebuilt with its own header.
 -- * A worker that does not know the kind builds no batch on a day with a confirmation signature: its read
@@ -35,9 +35,13 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT 'confirmation'::text, s.id, s.org_id, s.signed_at,
          public.anchor_confirmation_jws(s.kid, s.payload, s.signature)
     FROM public.confirmation_signatures s
+    JOIN public.receipt_confirmations c ON c.id = s.confirmation_id AND c.org_id = s.org_id
    WHERE NOT EXISTS (SELECT 1 FROM public.confirmation_anchor_leaves l
                       WHERE l.confirmation_signature_id = s.id)
      AND NOT EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = s.org_id)
+     AND NOT EXISTS (SELECT 1 FROM public.actions a WHERE a.id = c.action_id AND a.sandbox)
+     AND NOT EXISTS (SELECT 1 FROM public.verifications v JOIN public.api_keys k ON k.id = v.api_key_id
+                      WHERE v.id = c.verification_id AND k.sandbox)
 $$;
 --> statement-breakpoint
 -- 0180's, with the leaves of the three kinds; every other check is unchanged.
