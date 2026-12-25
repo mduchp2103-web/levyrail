@@ -73,6 +73,10 @@ ALTER TABLE "receipt_anchor_jobs" ADD CONSTRAINT "receipt_anchor_jobs_key" CHECK
 --                                   may start one more series;
 --   LRA11 anchor_timestamp_not_yours  settle by a job other than the one that recorded the attempt,
 --                                   other than unknown/timeout after STALE_AFTER (below).
+--   LRA14 anchor_timestamp_before_build  a stamped settle whose gen_time is before the batch's
+--                                   built_at (§3.3 6); the attempt stays open and the worker
+--                                   settles it rejected, time_out_of_range. (LRA12 and LRA13 are
+--                                   part 2's.)
 --   Bad input is check_violation; a claim that is not live is 55P03 (anchor_job_claim, 0123).
 -- * Only the batch's last attempt is ever open, so settle names it; a settled row is refused.
 -- * An attempt names the job that recorded it (job_id, never changed). That job settles it with
@@ -306,14 +310,15 @@ BEGIN
        OR a.requested_at >= pg_catalog.clock_timestamp() - interval '60 seconds') THEN
     RAISE EXCEPTION 'anchor_timestamp_not_yours' USING ERRCODE = 'LRA11';
   END IF;
-  -- §3.3 6: not before built_at, to the second for a gen_time without a fraction. Refused, the
-  -- attempt stays open: the worker settles it rejected, time_out_of_range.
+  -- §3.3 6: not before built_at, to the second for a gen_time without a fraction. Refused with its
+  -- own code (LRA14), after every input check, so bad input is never taken for the TSA's fault;
+  -- the attempt stays open and the worker settles it rejected, time_out_of_range. The upper bound
+  -- (10 minutes of the worker's clock) is the checker's (packages/rfc3161).
   SELECT b.built_at INTO built FROM public.receipt_anchor_batches b WHERE b.id = j.batch_id;
   IF p_outcome = 'stamped' AND p_gen_time < (CASE
        WHEN p_gen_time = pg_catalog.date_trunc('second', p_gen_time)
          THEN pg_catalog.date_trunc('second', built) ELSE built END) THEN
-    RAISE EXCEPTION 'settle_anchor_timestamp: gen_time is before the batch was built'
-      USING ERRCODE = 'check_violation';
+    RAISE EXCEPTION 'anchor_timestamp_before_build' USING ERRCODE = 'LRA14';
   END IF;
   UPDATE public.receipt_anchor_timestamps
      SET outcome = p_outcome, reason = p_reason, token = p_token,
