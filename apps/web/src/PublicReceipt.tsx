@@ -7,6 +7,8 @@ import { RECEIPT_KEYS_PATH, type SignatureCheck } from "./receipt-verdict.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { absoluteUtc } from "./ui/Time.js";
 import { VerifiedBadge } from "./VerifiedBadge.js";
+import { EvidencePackButton } from "./EvidencePackButton.js";
+import { createPackApi, packDownloadOn, type PackApi } from "./evidence-pack.js";
 import "./public-receipt.css";
 
 /**
@@ -174,9 +176,12 @@ export function PublicReceiptPage({
   publicId,
   copy,
   signatureCheck,
+  pack = packDownloadOn() ? createPackApi(client) : undefined,
 }: {
   client: ApiClient;
   publicId: string;
+  /** The public evidence pack (ADR-034 §4.1, planned): by default only when its flag is on. */
+  pack?: PackApi | undefined;
   /**
    * The verifier of ADR-018 §6 (`verifyReceiptSignatures`, C3's PR 2c) and the issuer it must
    * accept. Without it, present signatures show no line: this page never says "signed" on its own.
@@ -263,7 +268,20 @@ export function PublicReceiptPage({
   const limit = connectorLimit(receipt, signatureCheck !== undefined && passedFor === receipt);
   return (
     <main>
-      <h1>Levyrail receipt</h1>
+      {/* The pack button beside the title, as on /v and the owner's receipt (C12 8050227041);
+          with the pack off, the title stands alone. */}
+      {pack === undefined ? (
+        <h1>Levyrail receipt</h1>
+      ) : (
+        <div className="lr-page-header-row">
+          <div className="lr-page-header-text">
+            <h1>Levyrail receipt</h1>
+          </div>
+          <div className="lr-page-header-actions">
+            <EvidencePackButton pack={pack} target={{ kind: "public", publicId }} />
+          </div>
+        </div>
+      )}
       {/* C5 walk 15, W15-5 and W15-6; words: C9 8037728945. */}
       <p className="public-receipt-lead">
         A record of one action an AI agent took: who allowed it, what happened, and how it was
@@ -277,6 +295,7 @@ export function PublicReceiptPage({
         </p>
       )}
       <VerifiedBadge publicId={publicId} checks={passed} copy={copy} />
+
       <dl>
         <dt>Action</dt>
         <dd>{receipt.action_id}</dd>

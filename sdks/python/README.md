@@ -12,7 +12,8 @@ Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to PyPI as `levyrail`
 
 ```sh
 pnpm install
-pnpm exec tsx tests/contract/mock/cli.ts      # prints the URL and an agent key and a human key
+pnpm exec tsx tests/contract/mock/cli.ts      # keeps this terminal; prints the URL and two keys
+# in a second terminal:
 LEVYRAIL_BASE_URL=<url> LEVYRAIL_API_KEY=<agent key> LEVYRAIL_HUMAN_KEY=<human key> \
   PYTHONPATH=sdks/python/src python3 sdks/python/examples/quickstart.py
 ```
@@ -268,6 +269,12 @@ the receipt verdict; anchors made for another receipt or JWKS, or a copy of the 
 `verifyReceiptAnchors` gives the same results.
 
 ## Checks
+
+There is no `dev` extra. Install the tools CI uses first (versions as in `.github/workflows/ci.yml`):
+
+```sh
+python -m pip install pytest==9.2.0 coverage==7.16.2 mypy==2.4.1 ruff==0.17.6 cryptography==50.0.1
+```
 
 ```sh
 cd sdks/python && ruff check . && ruff format --check . && mypy && coverage run -m pytest -q && coverage report

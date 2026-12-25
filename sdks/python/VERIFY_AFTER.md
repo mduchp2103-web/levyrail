@@ -28,7 +28,7 @@ verify = create_verify_after(
     },
 )
 
-run = verify.run(run_id="thread-1")  # one run, one ledger: never shared
+run = verify.run(run_id="thread-1")  # one run, one ledger: never shared; one per user turn
 step = run.start("create_notion_page", args)  # the guard and the record, one step
 if isinstance(step, Refusal):
     reply = step.message  # do not run the tool; give the model this line
@@ -56,6 +56,14 @@ result.raise_if_exhausted()  # no round left: LevyrailGateError, never the model
 - **The end of a run is yours to check.** `run.gate()` never raises: it returns a result. Under
   `required`, loop while `result.must_continue`, then call `result.raise_if_exhausted()` (or use
   `run.finish()`, which does both for streamed output), or the run ends with the model's "done".
+- **Make a new run for each user turn.** A run that has passed its gate would pass again on the same
+  write. `run_with_gate` of `openai_agents` and `langchain` raises `RuntimeError` on a run that has
+  passed its gate, ended with `LevyrailGateError` (a turn limit that ends a run after a verified
+  write included) or had `finish()` called. That is the only place the rule is enforced: calling
+  `run.gate()` or `run.finish()` again yourself, a reused `ClaudeAgentHooks` and your own graph or
+  loop are not stopped. A run paused for an approval, or stopped by the framework's own error
+  before its gate was evaluated, may go on, and the writes it already made still count: end it with
+  `finish()` when you are done with it.
 - **The key** comes from your configuration. The tenant comes from the key on the server.
   `verify.run(api_key=...)` gives one run its own key (a host with several orgs); the runs share
   nothing. A missing per-run key (`None`) is an error, never the configured key: a host with
