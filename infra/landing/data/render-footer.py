@@ -13,6 +13,7 @@ PRODUCT = [
     ("/integrations", "Integrations"),
     ("/docs", "Docs"),
     ("/faq", "FAQ"),
+    ("https://app.levyrail.com", "Sign in"),
     ("https://app.levyrail.com", "Sign up"),
 ]
 COMPANY = [("/about", "About"), ("/contact", "Contact")]
@@ -75,7 +76,7 @@ BLOCK = f"""    <footer>
           <p class="fine">
             Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
           </p>
-          <p class="fine">© 2026 Levyrail</p>
+          <p class="fine">© 2027 Levyrail</p>
         </div>
       </div>
     </footer>"""

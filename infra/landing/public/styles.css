@@ -2454,3 +2454,16 @@ pre code {
   display: flex;
   gap: 0 20px;
 }
+/* Debut header: under 400px there is no room for the wordmark and both buttons, so Sign in moves
+   into the home page's menu and stays in every footer; Sign up stays as the one primary. */
+.top .nav a.nav-signin {
+  display: none;
+}
+@media (max-width: 399px) {
+  .top-end .top-signin {
+    display: none;
+  }
+  .top.menu-open .nav a.nav-signin {
+    display: block;
+  }
+}

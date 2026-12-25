@@ -2,7 +2,7 @@
 
 > Levyrail puts every agent action through the same steps: policy, approval, execution, an independent check and cost.
 
-How Levyrail works at launch: your agent does the work itself. Levyrail decides, checks and records, but never carries out the action for you. An agent key can never approve.
+How Levyrail works today: your agent does the work itself. Levyrail decides, checks and records, but never carries out the action for you. An agent key can never approve.
 
 ## Product
 
