@@ -100,13 +100,34 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
             ${s.outcome}, ${s.reason ?? null}, ${s.token ?? null}::bytea,
             ${s.genTime ?? null}::timestamptz, ${s.tsa ?? null}) as state`,
     ).then((r) => r[0]?.state);
-  /** A stamped settle, its gen_time after any test batch (the worker checks the clock, §3.3 6). */
-  const STAMPED = (token = randomBytes(600)): Settle => ({
-    outcome: "stamped",
-    token,
-    genTime: "2099-01-01T00:00:00Z",
-    tsa: TSA,
-  });
+  /** sha256 of batch `b`'s root, read as the owner: the imprint a token for `b` holds (§3.3 3). */
+  const imprint = async (b: string): Promise<Buffer> => {
+    const r = await q<{ i: Buffer }>("select sha256(root) as i from receipt_anchor_batches where id = $1", [b]); // prettier-ignore
+    const i = r.rows[0]?.i;
+    if (i === undefined) throw new Error(`no batch ${b}`);
+    return i;
+  };
+  /**
+   * A stamped settle for batch `b`: a `size`-byte token holding `b`'s imprint, and a gen_time a
+   * minute from now (after any batch built so far, inside the 10-minute window of §3.3 6).
+   */
+  const STAMPED = async (b: string, size = 600): Promise<Settle> => {
+    const token = randomBytes(size);
+    if (size >= 32) (await imprint(b)).copy(token, Math.min(100, size - 32));
+    return { outcome: "stamped", token, genTime: new Date(Date.now() + 60_000).toISOString(), tsa: TSA }; // prettier-ignore
+  };
+  /** Batch `b`'s attempts recorded at `at` (the owner, triggers off): a past gen_time in its window. */
+  const requestedAt = async (b: string, at: string) => {
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local session_replication_role = replica");
+      await c.query("update receipt_anchor_timestamps set requested_at = $2 where batch_id = $1", [b, at]); // prettier-ignore
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+  };
   const rows = async (b: string) =>
     (
       await q<Record<string, unknown>>(
@@ -278,8 +299,9 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
     const b = await batch();
     const j = await claimed(b);
     expect(await attempt(j)).toBe(1);
-    const token = randomBytes(1200);
-    expect(await settle(j, 1, STAMPED(token))).toBe("stamped");
+    const s = await STAMPED(b, 1200);
+    const token = s.token as Buffer;
+    expect(await settle(j, 1, s)).toBe("stamped");
     const [r] = (
       await q<{ sha: Buffer; tsa: string }>(
         "select token_sha256 as sha, tsa from receipt_anchor_timestamps where batch_id = $1",
@@ -371,10 +393,10 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
       { outcome: "unknown" },
       { outcome: "unknown", reason: "tsa_refused" },
       { outcome: "unknown", reason: "dns" },
-      { ...STAMPED(), reason: "timeout" },
-      { ...STAMPED(), token: null },
-      { ...STAMPED(), genTime: null },
-      { ...STAMPED(), tsa: null },
+      { ...(await STAMPED(b)), reason: "timeout" },
+      { ...(await STAMPED(b)), token: null },
+      { ...(await STAMPED(b)), genTime: null },
+      { ...(await STAMPED(b)), tsa: null },
       { outcome: "rejected", reason: "bad_eku", token: randomBytes(10) },
       { outcome: "rejected", reason: "bad_eku", tsa: TSA },
       { outcome: "unknown", reason: "timeout", genTime: new Date().toISOString() },
@@ -420,25 +442,26 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
   });
 
   it("the token is 1 byte to 16 KiB; tsa is 1 to 256 printable ASCII characters", async () => {
-    const ok = async (s: Settle) => {
+    /** A settle of a new batch's first attempt with `s`, a stamped settle for that batch. */
+    const ok = async (size: number, change: Partial<Settle> = {}) => {
       const b = await batch();
       const j = await claimed(b);
       expect(await attempt(j)).toBe(1);
-      return settle(j, 1, s);
+      return settle(j, 1, { ...(await STAMPED(b, size)), ...change });
     };
-    expect(await ok(STAMPED(randomBytes(16384)))).toBe("stamped");
-    expect(await ok({ ...STAMPED(), tsa: `${"A".repeat(250)} ~!\\2C` })).toBe("stamped");
-    for (const s of [
-      STAMPED(randomBytes(16385)),
-      STAMPED(Buffer.alloc(0)),
-      { ...STAMPED(), tsa: "A".repeat(257) },
-      { ...STAMPED(), tsa: "" },
-      { ...STAMPED(), tsa: "CN=Example\nTSA" },
-      { ...STAMPED(), tsa: "CN=Example\u001b" },
-      { ...STAMPED(), tsa: "CN=Exämple" },
-      { ...STAMPED(), tsa: "CN=Example\u007f" },
-    ])
-      await expectDbError(ok(s), /not an outcome with these values/);
+    expect(await ok(16384)).toBe("stamped");
+    expect(await ok(600, { tsa: `${"A".repeat(250)} ~!\\2C` })).toBe("stamped");
+    for (const [size, change] of [
+      [16385, {}],
+      [0, {}],
+      [600, { tsa: "A".repeat(257) }],
+      [600, { tsa: "" }],
+      [600, { tsa: "CN=Example\nTSA" }],
+      [600, { tsa: "CN=Example\u001b" }],
+      [600, { tsa: "CN=Exämple" }],
+      [600, { tsa: "CN=Example\u007f" }],
+    ] as const)
+      await expectDbError(ok(size, change), /not an outcome with these values/);
     // The table checks the nonce too, whatever writes it.
     await expectDbError(
       q("insert into receipt_anchor_timestamps (id, batch_id, attempt, nonce, job_id, made_by) values (gen_random_uuid(), $1, 1, $2, (select build_job_id from receipt_anchor_batches where id = $1), 'worker')", [await batch(), randomBytes(7)]), // prettier-ignore
@@ -512,7 +535,10 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
       const b = await batch("2026-12-24T00:16:30Z");
       const j = await claimed(b);
       expect(await attempt(j)).toBe(1);
-      const got = await sqlstate(settle(j, 1, { ...STAMPED(), genTime: early, ...change }));
+      await requestedAt(b, "2026-12-24T00:16:30Z");
+      const got = await sqlstate(
+        settle(j, 1, { ...(await STAMPED(b)), genTime: early, ...change }),
+      );
       expect([Object.keys(change)[0], got]).toEqual([Object.keys(change)[0], "23514"]);
       expect(await rows(b)).toMatchObject([{ outcome: null }]);
     }
@@ -520,7 +546,8 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
     const b = await batch("2026-12-24T00:16:30Z");
     const j = await claimed(b);
     expect(await attempt(j)).toBe(1);
-    expect(await sqlstate(settle(j, 1, { ...STAMPED(), genTime: early }))).toBe("LRA14");
+    await requestedAt(b, "2026-12-24T00:16:30Z");
+    expect(await sqlstate(settle(j, 1, { ...(await STAMPED(b)), genTime: early }))).toBe("LRA14");
   });
 
   it("gen_time against built_at (§3.3 6): to the second without a fraction, exactly with one", async () => {
@@ -539,7 +566,9 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
       const b = await batch(built);
       const j = await claimed(b);
       expect(await attempt(j)).toBe(1);
-      const call = settle(j, 1, { ...STAMPED(), genTime });
+      // Recorded when the batch was built: only built_at bounds these gen_times.
+      await requestedAt(b, built);
+      const call = settle(j, 1, { ...(await STAMPED(b)), genTime });
       const got = want === "stamped" ? await call : await sqlstate(call);
       expect([genTime, got]).toEqual([genTime, want]);
       if (want !== "stamped") expect(await rows(b)).toMatchObject([{ outcome: null }]);
@@ -553,7 +582,8 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
       const b = await batch("2026-12-24T00:16:30Z");
       const j = await claimed(b);
       expect(await attempt(j)).toBe(1);
-      const call = settle(j, 1, { ...STAMPED(), genTime });
+      await requestedAt(b, "2026-12-24T00:16:30Z");
+      const call = settle(j, 1, { ...(await STAMPED(b)), genTime });
       expect([genTime, want === "stamped" ? await call : await sqlstate(call)]).toEqual([genTime, want]); // prettier-ignore
     }
     // Not finite: refused by the function, and by the table whatever writes it.
@@ -561,7 +591,7 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
       const b = await batch();
       const j = await claimed(b);
       expect(await attempt(j)).toBe(1);
-      await expectDbError(settle(j, 1, { ...STAMPED(), genTime }), /not an outcome with these values/); // prettier-ignore
+      await expectDbError(settle(j, 1, { ...(await STAMPED(b)), genTime }), /not an outcome with these values/); // prettier-ignore
       await expectDbError(
         q("update receipt_anchor_timestamps set outcome = 'stamped', token = '\\x01', token_sha256 = sha256('\\x01'), gen_time = $2, tsa = 'CN=x' where batch_id = $1", [b, genTime]), // prettier-ignore
         /receipt_anchor_timestamps_gen_time/,
@@ -591,7 +621,7 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
     const j1 = await claimed(b);
     expect(await attempt(j1)).toBe(1);
     const j2 = await claimed(b);
-    for (const s of [{ outcome: "unknown", reason: "timeout" }, STAMPED()])
+    for (const s of [{ outcome: "unknown", reason: "timeout" }, await STAMPED(b)])
       expect(await sqlstate(settle(j2, 1, s))).toBe("LRA11");
     // Older than 60 s (the owner, triggers off, ages it).
     const c = await pgx.adminPool.connect();
@@ -604,7 +634,7 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
       c.release();
     }
     for (const s of [
-      STAMPED(),
+      await STAMPED(b),
       { outcome: "rejected", reason: "bad_eku" },
       { outcome: "unknown", reason: "network" },
     ])
@@ -614,9 +644,10 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
     expect(await settle(j2, 1, { outcome: "unknown", reason: "timeout" })).toBe("pending");
     expect(await rows(b)).toMatchObject([{ attempt: 1, outcome: "unknown", reason: "timeout" }]);
     // The recording job, at any age, settles with any outcome.
-    const j3 = await claimed(await batch());
+    const b3 = await batch();
+    const j3 = await claimed(b3);
     expect(await attempt(j3)).toBe(1);
-    expect(await settle(j3, 1, STAMPED())).toBe("stamped");
+    expect(await settle(j3, 1, await STAMPED(b3))).toBe("stamped");
     // The attempt's job never changes.
     await expectDbError(q("update receipt_anchor_timestamps set job_id = $2 where batch_id = $1", [b, j2.job]), /append-only|set once/); // prettier-ignore
   });
@@ -701,7 +732,8 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
     const b = await batch("2026-12-24T00:16:30.400Z");
     const j = await claimed(b);
     expect(await attempt(j)).toBe(1);
-    expect(await sqlstate(settle(j, 1, { ...STAMPED(), genTime: "2026-12-24T00:16:29Z" }))).toBe("LRA14"); // prettier-ignore
+    await requestedAt(b, "2026-12-24T00:16:30.400Z");
+    expect(await sqlstate(settle(j, 1, { ...(await STAMPED(b)), genTime: "2026-12-24T00:16:29Z" }))).toBe("LRA14"); // prettier-ignore
     expect(await rows(b)).toMatchObject([{ attempt: 1, outcome: null }]);
     expect(await settle(j, 1, { outcome: "rejected", reason: "time_out_of_range" })).toBe(
       "pending",
@@ -709,6 +741,85 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
     expect(await rows(b)).toMatchObject([{ attempt: 1, outcome: "rejected", reason: "time_out_of_range" }]); // prettier-ignore
     expect(await events(b)).toEqual([[1, "pending", 1, "worker"]]);
     expect(await jobs(b)).toEqual([["queued", 5]]);
+  });
+
+  it("a stamped token holds this batch's imprint: another batch's token is bad input (23514), the attempt stays open", async () => {
+    const x = await batch();
+    const y = await batch();
+    const j = await claimed(x);
+    expect(await attempt(j)).toBe(1);
+    // A token for batch Y (its imprint, not X's), and one with no imprint at all.
+    for (const s of [await STAMPED(y), { ...(await STAMPED(x)), token: randomBytes(600) }]) {
+      expect(await sqlstate(settle(j, 1, s))).toBe("23514");
+      await expectDbError(settle(j, 1, s), /does not hold the imprint of this batch's root/);
+      expect(await rows(x)).toMatchObject([{ attempt: 1, outcome: null }]);
+    }
+    expect(await events(x)).toEqual([]);
+    // Bad input before the time: an imprint-less token with a gen_time out of range is 23514.
+    expect(await sqlstate(settle(j, 1, { ...(await STAMPED(y)), genTime: "2000-01-01T00:00:00Z" }))).toBe("23514"); // prettier-ignore
+    // X's own imprint, here the whole 32-byte token: stamped.
+    const own = await STAMPED(x, 32);
+    expect(await settle(j, 1, own)).toBe("stamped");
+    expect(await rows(x)).toMatchObject([{ attempt: 1, outcome: "stamped", sha_ok: true }]);
+  });
+
+  it("gen_time's window (LRA14): not after the database's clock + 10 minutes, not before requested_at - 10 minutes", async () => {
+    /** An open first attempt of a batch built an hour ago (built_at bounds none of these times). */
+    const open = async () => {
+      const b = await batch(new Date(Date.now() - 3_600_000).toISOString());
+      const j = await claimed(b);
+      expect(await attempt(j)).toBe(1);
+      return { b, j };
+    };
+    /** The database's time `expr` as RFC 3339 UTC with microseconds. */
+    const at = async (expr: string, b: string) =>
+      (
+        await q<{ t: string }>(
+          `select to_char((${expr}) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as t
+             from receipt_anchor_timestamps where batch_id = $1 and attempt = 1`,
+          [b],
+        )
+      ).rows[0]?.t ?? "";
+    const cases: [string, string][] = [
+      ["clock_timestamp() + interval '10 minutes 1 second'", "LRA14"], // after the ceiling
+      ["requested_at - interval '10 minutes 1 second'", "LRA14"], // before the floor
+      ["clock_timestamp() + interval '9 minutes 50 seconds'", "stamped"], // inside both
+      ["requested_at - interval '9 minutes 59 seconds'", "stamped"],
+      ["requested_at", "stamped"],
+    ];
+    for (const [expr, want] of cases) {
+      const { b, j } = await open();
+      const genTime = await at(expr, b);
+      const call = settle(j, 1, { ...(await STAMPED(b)), genTime });
+      expect([expr, want === "stamped" ? await call : await sqlstate(call)]).toEqual([expr, want]);
+      expect(await rows(b)).toMatchObject([{ attempt: 1, outcome: want === "stamped" ? "stamped" : null }]); // prettier-ignore
+      if (want !== "stamped") {
+        await expectDbError(settle(j, 1, { ...(await STAMPED(b)), genTime }), /anchor_timestamp_time_out_of_range/); // prettier-ignore
+        // The attempt stays open; the worker settles it as the TSA's time_out_of_range.
+        expect(await settle(j, 1, { outcome: "rejected", reason: "time_out_of_range" })).toBe("pending"); // prettier-ignore
+      }
+    }
+  });
+
+  it("a lost reply: the same job and nonce get the open attempt's number back, nothing new; another nonce or job is LRA09", async () => {
+    const b = await batch();
+    const j = await claimed(b);
+    const nonce = randomBytes(8);
+    expect(await attempt(j, nonce)).toBe(1);
+    expect(await attempt(j, nonce)).toBe(1);
+    expect(await attempt(j, Buffer.from(nonce))).toBe(1);
+    expect(await rows(b)).toMatchObject([{ attempt: 1, outcome: null }]);
+    // The same job, another nonce: refused as open.
+    expect(await sqlstate(attempt(j, randomBytes(8)))).toBe("LRA09");
+    // Another job of the batch, the same nonce: refused as open.
+    expect(await sqlstate(attempt(await claimed(b), nonce))).toBe("LRA09");
+    expect((await rows(b)).length).toBe(1);
+    expect(await events(b)).toEqual([]);
+    // Once settled, the same nonce is a new request's: refused (23505), never the settled attempt.
+    expect(await settle(j, 1, { outcome: "unknown", reason: "timeout" })).toBe("pending");
+    const again = await reclaim(j);
+    expect(await sqlstate(attempt(again, nonce))).toBe("23505");
+    expect(await attempt(again)).toBe(2);
   });
 
   it("a series started by ops counts from there, and its rows say made_by ops", async () => {
@@ -730,7 +841,7 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
     expect(await jobs(b)).toContainEqual(["queued", 5]);
     j = await reclaim(j);
     expect(await attempt(j)).toBe(7);
-    expect(await settle(j, 7, STAMPED())).toBe("stamped");
+    expect(await settle(j, 7, await STAMPED(b))).toBe("stamped");
     expect((await rows(b)).map((r) => r.made_by)).toEqual(["worker", "worker", "worker", "worker", "worker", "ops", "ops"]); // prettier-ignore
     // An event's state, made_by and attempt are closed and consistent.
     for (const [state, made, attempt_] of [
