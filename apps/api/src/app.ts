@@ -56,6 +56,7 @@ import { registerReportExportRoutes } from "./routes/report-export.js";
 import { registerClientRoutes } from "./routes/clients.js";
 import { registerReportRoutes } from "./routes/report.js";
 import { registerPlanReservationRoute } from "./routes/plan-reservations.js";
+import { registerConfirmationLinkRoutes } from "./routes/confirmation-link.js";
 import { registerPublicReceiptRoute } from "./routes/public-receipt.js";
 import { registerAnchorAddressesRoute } from "./routes/anchor-addresses.js";
 import { registerPublicOpenApiRoute } from "./routes/openapi-public.js";
@@ -349,6 +350,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerOnboardingRoutes(app, deps);
   registerAgentVerifiedRateRoutes(app, deps);
   registerPublicReceiptRoute(app, deps);
+  registerConfirmationLinkRoutes(app, deps);
   registerReceiptKeysRoute(app, deps);
   registerAnchorAddressesRoute(app, deps);
   registerPublicOpenApiRoute(app);
