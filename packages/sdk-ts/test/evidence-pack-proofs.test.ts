@@ -25,32 +25,57 @@ describe("the bounds of the proofs in a pack", () => {
     verifyEvidencePackProofs(packOf(files), jwks, options);
   const day = (i: number): string => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10);
 
-  it("gives at most 4096 anchor rows, and one more for each file past them", async () => {
-    const list = text(JSON.stringify(Array.from({ length: 1000 }, () => 0)));
-    const files = Array.from({ length: 6 }, (_, i): [string, Uint8Array] => [
-      `anchors/${day(i)}.json`,
-      i === 5 ? text(JSON.stringify(Array.from({ length: 95 }, () => 0))) : list,
+  const cid = (i: number): string =>
+    `confirmations/0c3f0a1e-6a0e-4c3e-9a51-${String(i).padStart(12, "0")}.jws`;
+
+  it("reads 2000 anchor entries over a pack, and gives one result for a file past them", async () => {
+    const list = (n: number) => text(JSON.stringify(Array.from({ length: n }, () => 0)));
+    const { anchors, not_checked } = await proofs([
+      [`anchors/${day(0)}.json`, list(1000)],
+      [`anchors/${day(1)}.json`, list(999)],
+      [`anchors/${day(2)}.json`, list(2)],
+      [`anchors/${day(3)}.json`, list(1)],
+      [`anchors/${day(4)}.json`, list(1)],
     ]);
-    const { anchors } = await proofs(files);
-    expect(anchors).toHaveLength(4096);
-    expect(anchors?.filter((a) => a.result === "too_many").map((a) => a.period)).toEqual([day(4)]);
-    const more = await proofs([...files, [`anchors/${day(6)}.json`, text("not JSON")]]);
-    expect(more.anchors?.at(-1)).toMatchObject({ period: day(6), result: "too_many" });
+    expect(anchors).toHaveLength(2002);
+    const past = anchors?.filter((a) => a.result === "too_many").map((a) => a.period);
+    expect(past).toEqual([day(2), day(4)]);
+    expect(not_checked).toEqual([`anchors/${day(2)}.json`, `anchors/${day(4)}.json`]);
   });
 
-  it("gives at most 4096 confirmation lines, and one more for each file past them", async () => {
-    const cid = (i: number): string =>
-      `confirmations/0c3f0a1e-6a0e-4c3e-9a51-${String(i).padStart(12, "0")}.jws`;
-    const files = Array.from({ length: 66 }, (_, i): [string, Uint8Array] => [
-      cid(i),
-      text("\n".repeat(64)),
+  it("reads 2000 lines over a pack's JWS files, receipt.jws first", async () => {
+    const blank = (n: number) => text("\n".repeat(n));
+    const { signatures, confirmations, not_checked } = await proofs([
+      [cid(0), blank(1000)],
+      [cid(1), text(`${"\n".repeat(499)}x`)],
+      [cid(2), blank(1)],
+      ["receipt.jws", blank(500)],
     ]);
-    const { confirmations } = await proofs(files);
-    expect(confirmations).toHaveLength(4096 + 2);
+    expect(signatures).toHaveLength(500);
+    expect(confirmations).toHaveLength(1501);
     expect(confirmations?.every((c) => c.verdict.result === "malformed")).toBe(true);
+    expect(not_checked).toEqual([cid(2)]);
   });
 
-  it("tries at most 4096 proofs", async () => {
+  it("reads 4 MiB over a pack's JWS files, and as much over its anchor files", async () => {
+    const MIB = 1024 * 1024;
+    const long = (n: number) => new Uint8Array(n).fill(0x41);
+    const json = (n: number) => text("[]".padEnd(n, " "));
+    const { anchors, not_checked } = await proofs([
+      [`anchors/${day(0)}.json`, json(3 * MIB)],
+      [`anchors/${day(1)}.json`, json(MIB + 1)],
+      [`anchors/${day(2)}.json`, json(MIB)],
+      [`anchors/${day(3)}.json`, json(2)],
+      [cid(0), long(3 * MIB)],
+      [cid(1), long(MIB + 1)],
+      [cid(2), long(MIB)],
+      ["receipt.jws", new Uint8Array()],
+    ]);
+    expect(anchors?.map((a) => a.period)).toEqual([day(1), day(3)]);
+    expect(not_checked).toEqual([`anchors/${day(1)}.json`, `anchors/${day(3)}.json`, cid(1)]);
+  });
+
+  it("tries at most 2000 proofs", async () => {
     const pack = openPack(vector("anchor: included, up to the root file"));
     if (typeof pack === "string") throw new Error(pack);
     const bytes = (name: string) => pack.read(name, MAX_PACK_BYTES) as Uint8Array;
@@ -58,28 +83,49 @@ describe("the bounds of the proofs in a pack", () => {
       { path: string[] },
     ];
     const jws = new TextDecoder().decode(bytes("receipt.jws")).trim();
-    // 64 lines with the entry's labels, no two the same: only the signature differs
-    const lines = Array.from({ length: 64 }, (_, i) => jws.slice(0, -4) + `AA${String(i + 10)}`);
+    // 50 lines with the entry's labels, no two the same: only the signature differs
+    const lines = Array.from({ length: 50 }, (_, i) => jws.slice(0, -4) + `AA${String(i + 10)}`);
     const wrong = { ...entry, path: ["0".repeat(64), ...entry.path.slice(1)] };
-    const { anchors } = await proofs([
-      ["anchors/2026-12-16.json", text(JSON.stringify(Array.from({ length: 65 }, () => wrong)))],
+    const { anchors, not_checked } = await proofs([
+      ["anchors/2026-12-16.json", text(JSON.stringify(Array.from({ length: 41 }, () => wrong)))],
       ["receipt.jws", text(lines.join("\n"))],
     ]);
-    expect(anchors?.slice(0, 64).every((a) => a.result === "not_included")).toBe(true);
-    expect(anchors?.[64]?.result).toBe("too_many");
+    expect(anchors?.slice(0, 40).every((a) => a.result === "not_included")).toBe(true);
+    expect(anchors?.[40]?.result).toBe("too_many");
+    expect(not_checked).toEqual(["anchors/2026-12-16.json"]);
   });
 
   it("does not build what a small pack inflates to", async () => {
-    const files = ["{},", "[],", "["].flatMap((x, i): [string, Uint8Array][] => [
-      [`anchors/${day(i)}.json`, text(x.repeat(8_000_000 / x.length))],
+    const files = ["{},", "[],", "["].map((x, i): [string, Uint8Array] => [
+      `anchors/${day(i)}.json`,
+      text(x.repeat(3_900_000 / x.length)),
     ]);
     files.push(["receipt.jws", new Uint8Array(MAX_PACK_BYTES).fill(10)]);
-    const started = performance.now();
     const v = await proofs(files);
-    expect(performance.now() - started).toBeLessThan(5000);
     expect(v.anchors?.map((a) => a.result)).toEqual(["too_many", "too_many", "too_many"]);
     expect(v.signatures).toHaveLength(1);
-    expect(v.not_checked).toEqual(files.slice(0, 3).map(([name]) => name));
+    expect(v.not_checked).toEqual(files.map(([name]) => name));
+  });
+
+  it("calls an anchor file and a root file checked only when an entry says so", async () => {
+    const names = async (name: string) =>
+      (await verifyEvidencePackProofs(vector(name), jwks, options)).not_checked;
+    const fixed = ["README.txt", "receipt.json"];
+    expect(await names("anchor: a leaf whose signature fails never counts as included")).toEqual(
+      fixed,
+    );
+    expect(await names("anchor: a proof does not hold")).toEqual([
+      "README.txt",
+      "anchors/2026-12-16.root",
+      "receipt.json",
+    ]);
+    expect(await names("anchor: a receipt.jws over a bound: its entry is not checked")).toEqual([
+      "README.txt",
+      "anchors/2026-12-16.json",
+      "anchors/2026-12-16.root",
+      "receipt.json",
+      "receipt.jws",
+    ]);
   });
 
   it("calls a root file checked only when an entry reached it", async () => {

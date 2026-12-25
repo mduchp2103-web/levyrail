@@ -22,25 +22,21 @@ import {
   type Expected,
   type VerifyEvidencePackOptions,
 } from "./verify.js";
-import { MAX_PACK_BYTES } from "./zip.js";
 
-// This library's bounds, beside the ADR's 1000 entries: a few kilobytes of ZIP can inflate to
-// millions of lines or objects, each of which would cost work and a result.
-const MAX_LINES = 64;
-/** That many of the longest JWS (a confirmation's, 22036 characters), each with its line feed. */
-const MAX_LINES_BYTES = MAX_LINES * (22036 + 1);
-/** More than 1000 of the largest entries. */
-const MAX_ANCHORS_BYTES = 4 * 1024 * 1024;
+// This library's bounds over one pack: a few kilobytes of ZIP can inflate to millions of lines or
+// objects, each of which would cost work and a result. What is past a bound is never called checked.
+/** The bytes of all JWS files read, and of all anchor files read. */
+const MAX_BYTES = 4 * 1024 * 1024;
+/** The lines of all JWS files, the entries of all anchor files, and the proofs tried. */
+const MAX_WORK = 2000;
 /** Objects and arrays in one anchor file: 1000 entries, each with its path and four chains, fit. */
-const MAX_ANCHORS_NODES = 10_000;
-/** Anchor results, and confirmation lines, over a whole pack; a file past it is one result. */
-const MAX_ROWS = 4096;
+const MAX_FILE_NODES = 10_000;
 /** The cap of a receipt's `anchors[]`: a file with more is `too_many` (ADR-034 §4.2). */
 const MAX_FILE_ENTRIES = 1000;
-/** Proofs tried over a whole pack, a bound of this library's: what is left is `too_many` too. */
-const MAX_TRIES = 4096;
 /** The results that say something of the period's root file. */
 const USES_ROOT: readonly PackAnchorResult[] = ["included", "signature_not_valid", "root_mismatch"];
+/** The results of an entry that nothing here checked. */
+const UNCHECKED: readonly PackAnchorResult[] = ["not_checked", "too_many"];
 const ANCHORS = /^anchors\/(.+)\.json$/;
 const CONFIRMATION = /^confirmations\/(.+)\.jws$/;
 const RECHECK = /^rechecks\/[^/]+\/receipt\.jws$/;
@@ -48,9 +44,10 @@ const RECHECK = /^rechecks\/[^/]+\/receipt\.jws$/;
 /**
  * One anchor entry's result. `included`: the JWS on line `signature_index` is a leaf of the tree
  * whose root is the pack's root file, which dates nothing by itself, and its signature holds.
- * `signature_not_valid`: the same leaf, but its signature does not hold. `malformed`: not an entry,
- * or one that names no JWS in the pack. `not_checked`: a verification's entry beside re-check
- * receipts, which are not read here. `too_many`: over a bound, not checked. Only `included` counts.
+ * `signature_not_valid`: the same leaf, but its signature does not hold; its line's own result says
+ * why, a revoked key included. `malformed`: not an entry, or one that names no JWS in the pack.
+ * `not_checked`: it may belong to a JWS that was not read here: a verification's entry beside
+ * re-check receipts, or a JWS file over a bound. `too_many`: over a bound. Only `included` counts.
  */
 export type PackAnchorResult =
   | "included"
@@ -94,25 +91,35 @@ export interface PackConfirmationCheck {
 export interface EvidencePackProofs {
   /** The list's verdict. The other fields are `null` when it does not hold. */
   readonly pack: EvidencePackVerdict;
-  /** One result per line of `receipt.jws`; empty, which is no pass, when the pack has none. */
+  /** One result per line of `receipt.jws`; empty, which is no pass, when the pack has none. A file over
+   * a bound is one `malformed` line, and is in `not_checked`. */
   readonly signatures: readonly (SignatureVerdict | VerificationVerdict)[] | null;
   readonly anchors: readonly PackAnchorCheck[] | null;
   readonly confirmations: readonly PackConfirmationCheck[] | null;
   /**
-   * The files that match the list but whose content nothing here checked: `receipt.json` against
+   * The files that match the list but whose content was not checked here, or not all of it: `receipt.json` against
    * the signatures (`verifyReceiptSignatures` does that), `jwks.json`, timestamp tokens, evidence,
-   * re-checks, the summary.
+   * re-checks, the summary, and what is over a bound.
    */
   readonly not_checked: readonly string[] | null;
 }
 
-/** One entry per line; `null` for a blank line. Not ASCII, or over a bound, is one bad line. */
-const linesOf = (raw: Uint8Array | undefined): readonly (string | null)[] => {
-  if (raw === undefined || raw.length === 0) return [];
-  if (raw.length > MAX_LINES_BYTES || raw.some((b) => b > 0x7f)) return [null];
+interface Budget {
+  bytes: number;
+  work: number;
+}
+const budget = (): Budget => ({ bytes: MAX_BYTES, work: MAX_WORK });
+
+/** One entry per line; `null` for a blank line, and for a file that is not ASCII. */
+const linesOf = (raw: Uint8Array, left: Budget): readonly (string | null)[] | "too_many" => {
+  if (raw.length === 0) return [];
+  let count = raw.at(-1) === 0x0a ? 0 : 1;
+  for (const b of raw) if (b === 0x0a) count++;
+  if (count > left.work) return "too_many";
+  left.work -= count;
+  if (raw.some((b) => b > 0x7f)) return [null];
   const lines = new TextDecoder().decode(raw).split("\n");
-  if (lines.at(-1) === "") lines.pop();
-  return lines.length > MAX_LINES ? [null] : lines.map((line) => (line === "" ? null : line));
+  return lines.slice(0, count).map((line) => (line === "" ? null : line));
 };
 
 const signatureOf = async (
@@ -132,12 +139,15 @@ const signatureOf = async (
   return said !== undefined && said.action_id !== id ? { result: "malformed", kid: v.kid } : v;
 };
 
+const hexOf = (b: Uint8Array): string =>
+  Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+
 /** The version and payload hash, as a confirmation names them (ADR-034 §3.3). */
 const contentOf = async (payload: object): Promise<string> => {
   const bytes = canonicalBytes(payload) as Uint8Array<ArrayBuffer>;
   const hash = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
   const version = "receipt_version" in payload ? String(payload.receipt_version) : "1";
-  return `${version}:${Array.from(hash, (x) => x.toString(16).padStart(2, "0")).join("")}`;
+  return `${version}:${hexOf(hash)}`;
 };
 
 const confirmationOf = async (
@@ -166,18 +176,22 @@ const confirmationOf = async (
   return { confirmation_id: id, line, verdict, receipt_match };
 };
 
-/** The JSON array in these bytes, or `null`; one with a repeated key, which JSON.parse would merge,
- * is refused: outside strings, the text has one colon for each member. */
-const arrayOf = (raw: Uint8Array): unknown[] | null => {
+/** The entries of an anchor file, or the one result of the whole file. One with a repeated key, which
+ * JSON.parse would merge, is refused: outside strings, the text has one colon for each member. */
+const entriesOf = (raw: Uint8Array, left: Budget): unknown[] | "malformed" | "too_many" => {
+  let nodes = 0;
+  for (const b of raw) if (b === 0x5b || b === 0x7b) nodes++;
+  if (nodes > MAX_FILE_NODES) return "too_many";
   let text: string;
   let value: unknown;
   try {
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw);
     value = JSON.parse(text);
   } catch {
-    return null;
+    return "malformed";
   }
-  if (!Array.isArray(value)) return null;
+  if (!Array.isArray(value)) return "malformed";
+  if (value.length > MAX_FILE_ENTRIES || value.length > left.work) return "too_many";
   let members = 0;
   const rest: unknown[] = [value];
   while (rest.length > 0) {
@@ -195,18 +209,9 @@ const arrayOf = (raw: Uint8Array): unknown[] | null => {
     else if (quoted && c === "\\") i++;
     else if (!quoted && c === ":") colons++;
   }
-  return colons === members ? (value as unknown[]) : null;
-};
-
-/** The entries of an anchor file, or the one result of the whole file. */
-const entriesOf = (raw: Uint8Array): unknown[] | "malformed" | "too_many" => {
-  if (raw.length > MAX_ANCHORS_BYTES) return "too_many";
-  let nodes = 0;
-  for (const b of raw) if (b === 0x5b || b === 0x7b) nodes++;
-  if (nodes > MAX_ANCHORS_NODES) return "too_many";
-  const entries = arrayOf(raw);
-  if (entries === null) return "malformed";
-  return entries.length > MAX_FILE_ENTRIES ? "too_many" : entries;
+  if (colons !== members) return "malformed";
+  left.work -= value.length;
+  return value as unknown[];
 };
 
 /** One JWS of the pack an anchor entry can name: its line and labels, and whether it verifies. */
@@ -230,43 +235,51 @@ const leavesOf = (
       : [{ jws, index, labels, holds: verdicts[index]?.payload !== undefined }];
   });
 
+/** The leaves of one JWS file; `null` when it was not read, since it is over a bound. */
+type FileLeaves = readonly Leaf[] | null;
 /** The pack's JWS, by where they are. */
 interface Leaves {
   readonly kind: Expected["kind"];
-  readonly receipt: readonly Leaf[];
-  readonly confirmations: ReadonlyMap<string, readonly Leaf[]>;
+  readonly receipt: FileLeaves;
+  readonly confirmations: ReadonlyMap<string, FileLeaves>;
   readonly rechecks: boolean;
 }
-/** Those of the entry's kind, with the confirmation's id for one; none, for a kind not in the pack. */
-const poolOf = (
-  kind: AnchorKind,
-  entry: unknown,
-  all: Leaves,
-): [readonly Leaf[], string | null] => {
-  if (kind !== "confirmation")
-    return [(kind === "receipt") === (all.kind === "action") ? all.receipt : [], null];
-  const id = (entry as { confirmation_id?: unknown }).confirmation_id;
-  const own = typeof id === "string" ? all.confirmations.get(id) : undefined;
-  return own === undefined ? [[], null] : [own, id as string];
+interface Pool {
+  readonly leaves: readonly Leaf[];
+  /** The entry may belong to a JWS of the pack that was not read. */
+  readonly unread: boolean;
+  /** For a confirmation in the pack: its id. */
+  readonly confirmation_id: string | null;
+}
+/** The JWS of the entry's kind; none, for a kind not in the pack. */
+const poolOf = (kind: AnchorKind, entry: unknown, all: Leaves): Pool => {
+  if (kind === "confirmation") {
+    const { confirmation_id: id } = entry as { confirmation_id: string };
+    const own = all.confirmations.get(id);
+    if (own === undefined) return { leaves: [], unread: false, confirmation_id: null };
+    return { leaves: own ?? [], unread: own === null, confirmation_id: id };
+  }
+  const own = (kind === "receipt") === (all.kind === "action") ? all.receipt : [];
+  const unread = own === null || (kind === "verification" && all.rechecks);
+  return { leaves: own ?? [], unread, confirmation_id: null };
 };
 
 const anchorOf = async (
   entry: unknown,
   period: string,
   all: Leaves,
-  root: Uint8Array | undefined,
-  tries: { left: number },
+  root: string | undefined,
+  tries: Budget,
 ): Promise<Omit<PackAnchorCheck, "period" | "index">> => {
   const kind = kindOfSchema((entry as { schema?: unknown } | null)?.schema);
-  const [pool, confirmation_id] = kind === null ? [[], null] : poolOf(kind, entry, all);
-  const not = (result: PackAnchorResult) => ({ result, signature_index: null, confirmation_id });
-  if (kind === "verification" && all.kind === "action" && all.rechecks) return not("not_checked");
   const a = kind === null ? null : parseEntryOf(entry, kind);
-  if (kind === null || a === null) return not("malformed");
-  const named = pool.filter((l) => namesLabels(a, l.labels));
-  if (named.length === 0) return not("malformed");
-  if (named.length > tries.left) return not("too_many");
-  tries.left -= named.length;
+  if (kind === null || a === null)
+    return { result: "malformed", signature_index: null, confirmation_id: null };
+  const { leaves, unread, confirmation_id } = poolOf(kind, entry, all);
+  const not = (result: PackAnchorResult) => ({ result, signature_index: null, confirmation_id });
+  const named = leaves.filter((l) => namesLabels(a, l.labels));
+  if (named.length > tries.work) return not("too_many");
+  tries.work -= named.length;
   let result: PackAnchorResult = "malformed";
   for (const { jws, index, holds } of named) {
     const proof = await verifyAnchorProof(jws, entry, { kind });
@@ -274,13 +287,13 @@ const anchorOf = async (
     if (proof.result !== "included") continue;
     if (proof.period !== period) return not("period_mismatch");
     if (root === undefined) return not("no_root");
-    const hex = Array.from(root.subarray(0, 33), (b) => b.toString(16).padStart(2, "0")).join("");
-    if (hex !== proof.root) return not("root_mismatch");
+    if (root !== proof.root) return not("root_mismatch");
     // a caller checks both (ADR-023 §4.2): an anchor never makes up for a signature that fails
     const included = holds ? "included" : "signature_not_valid";
     return { result: included, signature_index: index, confirmation_id };
   }
-  return not(result);
+  // none of the JWS read here is its leaf, but one that was not read may be
+  return not(unread ? "not_checked" : result);
 };
 
 /**
@@ -307,18 +320,27 @@ export const verifyEvidencePackProofs = async (
       not_checked: null,
     };
   const checked = new Set<string>();
-  /** A file's bytes: `checkPack` has read each one whole, so it is here or it is not in the pack. */
-  const bytes = (name: string): Uint8Array | undefined => {
-    const body = zip.read(name, MAX_PACK_BYTES);
-    return body instanceof Uint8Array ? body : undefined;
-  };
-  const file = (name: string): Uint8Array | undefined => {
-    const body = bytes(name);
-    if (body !== undefined) checked.add(name);
+  /**
+   * A file's bytes, `undefined` when it is not in the pack, `too_many` when it is over what is left.
+   * `checkPack` has read each one whole, so none is broken.
+   */
+  const bytes = (name: string, left: Budget): Uint8Array | "too_many" | undefined => {
+    const body = zip.read(name, left.bytes);
+    if (body === undefined) return undefined;
+    if (typeof body === "string") return "too_many";
+    left.bytes -= body.length;
     return body;
   };
+  const jwsLeft = budget();
+  const jwsLines = (name: string): readonly (string | null)[] | "too_many" => {
+    const raw = bytes(name, jwsLeft) ?? new Uint8Array();
+    const read = raw === "too_many" ? raw : linesOf(raw, jwsLeft);
+    if (read !== "too_many") checked.add(name);
+    return read;
+  };
 
-  const lines = linesOf(file("receipt.jws"));
+  const own = jwsLines("receipt.jws");
+  const lines = own === "too_many" ? [null] : own;
   const signatures: (SignatureVerdict | VerificationVerdict)[] = [];
   for (const line of lines) signatures.push(await signatureOf(line, jwks, expected));
   const contents = new Set<string>();
@@ -327,47 +349,51 @@ export const verifyEvidencePackProofs = async (
 
   const names = [...zip.names].sort();
   const confirmations: PackConfirmationCheck[] = [];
-  const confirmationLeaves = new Map<string, readonly Leaf[]>();
+  const confirmationLeaves = new Map<string, FileLeaves>();
   for (const name of names) {
     const id = CONFIRMATION.exec(name)?.[1];
     if (id === undefined) continue;
-    const read = linesOf(file(name));
-    const own = confirmations.length + read.length > MAX_ROWS ? [null] : read;
+    const read = jwsLines(name);
     const checks: PackConfirmationCheck[] = [];
-    for (const [line, jws] of (own.length === 0 ? [null] : own).entries())
+    // an empty file, or one over a bound, is one bad line
+    const own = read === "too_many" || read.length === 0 ? [null] : read;
+    for (const [line, jws] of own.entries())
       checks.push(await confirmationOf(id, line, jws, jwks, expected, contents));
     confirmations.push(...checks);
     const verdicts = checks.map((c) => c.verdict);
-    confirmationLeaves.set(id, leavesOf(own, verdicts));
+    confirmationLeaves.set(id, read === "too_many" ? null : leavesOf(read, verdicts));
   }
   const all: Leaves = {
     kind: expected.kind,
-    receipt: leavesOf(lines, signatures),
+    receipt: own === "too_many" ? null : leavesOf(own, signatures),
     confirmations: confirmationLeaves,
     rechecks: names.some((name) => RECHECK.test(name)),
   };
   const anchors: PackAnchorCheck[] = [];
-  const tries = { left: MAX_TRIES };
+  const anchorsLeft = budget();
+  const tries = budget();
   for (const name of names) {
     const period = ANCHORS.exec(name)?.[1];
     if (period === undefined) continue;
-    const read =
-      anchors.length < MAX_ROWS ? entriesOf(bytes(name) ?? new Uint8Array()) : "too_many";
-    const entries =
-      typeof read !== "string" && anchors.length + read.length > MAX_ROWS ? "too_many" : read;
-    if (entries !== "too_many") checked.add(name);
+    const raw = bytes(name, anchorsLeft);
+    const entries = raw instanceof Uint8Array ? entriesOf(raw, anchorsLeft) : "too_many";
     if (typeof entries === "string") {
+      if (entries !== "too_many") checked.add(name);
       const none = { signature_index: null, confirmation_id: null };
       anchors.push({ period, index: 0, result: entries, ...none });
       continue;
     }
     const rootName = `anchors/${period}.root`;
-    const root = bytes(rootName);
-    for (const [index, entry] of entries.entries()) {
-      const check = await anchorOf(entry, period, all, root, tries);
-      if (USES_ROOT.includes(check.result)) checked.add(rootName);
-      anchors.push({ period, index, ...check });
-    }
+    const rootBytes = zip.read(rootName, 32);
+    // a root file that is not 32 bytes is no root: "" equals none
+    const root =
+      rootBytes instanceof Uint8Array ? hexOf(rootBytes) : rootBytes === undefined ? undefined : "";
+    const checks: PackAnchorCheck[] = [];
+    for (const [index, entry] of entries.entries())
+      checks.push({ period, index, ...(await anchorOf(entry, period, all, root, tries)) });
+    if (checks.some((c) => USES_ROOT.includes(c.result))) checked.add(rootName);
+    if (!checks.some((c) => UNCHECKED.includes(c.result))) checked.add(name);
+    anchors.push(...checks);
   }
   const not_checked = (verdict.files ?? []).filter((path) => !checked.has(path));
   return { pack: verdict, signatures, anchors, confirmations, not_checked };
