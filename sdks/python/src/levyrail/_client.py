@@ -89,6 +89,16 @@ class Actions(_Routes):
     def receipt(self, action_id: str) -> s.ActionReceiptV1:
         return cast("s.ActionReceiptV1", self._get("/v1/actions/{id}/receipt", None, action_id))
 
+    def confirmations(self, action_id: str) -> s.ConfirmationList:
+        """Which side confirmed the receipt (spec 6.6j, ADR-034 section 3; planned): every
+        confirmation and withdrawal, oldest first, and the state of each confirmation. A
+        confirmation is a person's statement that Levyrail recorded; it adds no verification.
+        ``active`` means not withdrawn: it is of the row's ``receipt_version``, which may not be the
+        receipt's current one (the README says how to compare). A withdrawn one still has a valid
+        signature. No API key can make one."""
+        path = "/v1/actions/{id}/confirmations"
+        return cast("s.ConfirmationList", self._get(path, None, check_id(action_id)))
+
     def evidence_pack(self, action_id: str) -> bytes:
         """The receipt's evidence pack (spec 6.6i, ADR-034 section 4; planned): the ZIP's bytes, at
         most 25 MiB, as the API sent them. Nothing in it is checked here."""
@@ -276,6 +286,13 @@ class Client:
 
     def get_verification(self, verification_id: str) -> s.VerificationV1:
         return self.verifications.get(verification_id)
+
+    def get_verification_confirmations(self, verification_id: str) -> s.ConfirmationList:
+        """A verification's confirmations, as ``actions.confirmations`` (planned)."""
+        path = "/v1/verifications/{id}/confirmations"
+        return cast(
+            "s.ConfirmationList", self.verifications._get(path, None, check_id(verification_id))
+        )
 
     def get_verification_evidence_pack(self, verification_id: str) -> bytes:
         """A verification's evidence pack, as ``actions.evidence_pack`` (planned)."""
