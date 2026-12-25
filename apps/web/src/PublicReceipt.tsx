@@ -86,7 +86,10 @@ function checkLine(check: string, at: string): string {
 
 /** A strict UTC instant that `absoluteUtc()` can write for people; anything else shows as given. */
 function isInstant(t: string): boolean {
-  return INSTANT.test(t) && !Number.isNaN(Date.parse(t));
+  if (!INSTANT.test(t) || Number.isNaN(Date.parse(t))) return false;
+  // A date the calendar does not have (30 Feb, 31 Apr, T24:00) is rolled over by `Date.parse`,
+  // not refused: it must read back as itself (C10 T18), as in receipt-verdict.ts.
+  return new Date(Date.parse(t)).toISOString().slice(0, 19) === t.slice(0, 19);
 }
 function closedAtOf(r: PublicReceipt): string | null {
   const t = field(r.execution, "closed_at");
@@ -95,15 +98,18 @@ function closedAtOf(r: PublicReceipt): string | null {
 
 /**
  * ADR-037 §2: a page whose checks are all connector reads says, in one fixed sentence, what the
- * reader cannot repeat, and what stands in for it. The sentence about the signature is said only
- * when there is one to show, or when `host_private` says why there is none.
+ * reader cannot repeat, and what stands in for it. "The signature shows Levyrail made it" is said
+ * only once this page's own check of the signature has passed (`signaturePassed`): a present but
+ * unchecked, forged or still-checking signature gets the plain sentence (C7, levyrail-ops #4
+ * 8052412117). `host_private` says why there is none.
  */
 const CONNECTOR_LIMIT =
   "Checked by Levyrail at the source with the owner's read-only access. You cannot repeat this check yourself";
-function connectorLimit(r: PublicReceipt): string | null {
+function connectorLimit(r: PublicReceipt, signaturePassed: boolean): string | null {
   if (!r.verification.checks.every((c) => c.check === "connector_read")) return null;
   const signed = Array.isArray(r.signatures) && r.signatures.length > 0;
-  if (signed) return `${CONNECTOR_LIMIT}; the signature shows Levyrail made it.`;
+  if (signed && signaturePassed) return `${CONNECTOR_LIMIT}; the signature shows Levyrail made it.`;
+  if (signed) return `${CONNECTOR_LIMIT}.`;
   if (Array.isArray(r.signatures) && r.unsigned_reason === "host_private")
     return `${CONNECTOR_LIMIT}. The signature is held privately by the owner.`;
   return `${CONNECTOR_LIMIT}.`;
@@ -180,6 +186,8 @@ export function PublicReceiptPage({
   copy?: ((text: string) => Promise<void>) | undefined;
 }) {
   const [state, setState] = useState<State>({ kind: "loading" });
+  // The receipt whose signature this page's check passed; another receipt has not passed.
+  const [passedFor, setPassedFor] = useState<unknown>(null);
   // A read that failed (not a 404) is read again by the button; the count restarts the effect.
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -251,7 +259,8 @@ export function PublicReceiptPage({
   const signature = unsignedNote(receipt);
   const provider = providerOf(receipt);
   const closedAt = closedAtOf(receipt);
-  const limit = connectorLimit(receipt);
+  const signed = Array.isArray(receipt.signatures) && receipt.signatures.length > 0;
+  const limit = connectorLimit(receipt, signatureCheck !== undefined && passedFor === receipt);
   return (
     <main>
       <h1>Levyrail receipt</h1>
@@ -260,10 +269,13 @@ export function PublicReceiptPage({
         A record of one action an AI agent took: who allowed it, what happened, and how it was
         checked.
       </p>
-      <p className="public-receipt-how">
-        Anyone can check this receipt&apos;s signature with Levyrail&apos;s{" "}
-        <a href={PUBLIC_KEYS_URL}>public keys</a>. <a href={STANDARD_URL}>How to check it</a>
-      </p>
+      {/* Only when there is a signature to check (C7 8052412117); `host_private` says why not. */}
+      {signed && (
+        <p className="public-receipt-how">
+          Anyone can check this receipt&apos;s signature with Levyrail&apos;s{" "}
+          <a href={PUBLIC_KEYS_URL}>public keys</a>. <a href={STANDARD_URL}>How to check it</a>
+        </p>
+      )}
       <VerifiedBadge publicId={publicId} checks={passed} copy={copy} />
       <dl>
         <dt>Action</dt>
@@ -298,24 +310,30 @@ export function PublicReceiptPage({
         )}
       </dl>
       {signature !== null && <SignatureNote verdict={signature} />}
-      {signatureCheck !== undefined &&
-        Array.isArray(receipt.signatures) &&
-        receipt.signatures.length > 0 && (
-          <ReceiptSignature
-            client={client}
-            receipt={receipt}
-            check={signatureCheck}
-            anchors={receipt.anchors}
-          />
-        )}
+      {signatureCheck !== undefined && signed && (
+        <ReceiptSignature
+          client={client}
+          receipt={receipt}
+          check={signatureCheck}
+          anchors={receipt.anchors}
+          onPassed={(p) => {
+            setPassedFor(p ? receipt : null);
+          }}
+        />
+      )}
       <h2>Checks that passed</h2>
       <ul>
         {passed.map((c, i) => (
           <li key={i}>
             {c.check === "connector_read" ? (
-              <>
-                Read at the source, <UtcTime at={c.checked_at} />
-              </>
+              // A time that is not a real instant is shown as given, never as "NaN" (C7 nit).
+              isInstant(c.checked_at) ? (
+                <>
+                  Read at the source, <UtcTime at={c.checked_at} />
+                </>
+              ) : (
+                `Read at the source, ${c.checked_at}`
+              )
             ) : isInstant(c.checked_at) ? (
               // One element holds the whole line, so it reads (and matches) as one sentence.
               <time dateTime={c.checked_at}>{checkLine(c.check, absoluteUtc(c.checked_at))}</time>
