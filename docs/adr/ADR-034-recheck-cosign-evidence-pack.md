@@ -269,6 +269,7 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
 | A request while the client org has no checked address                                                                          | `409 confirmation_email_unchecked`         |
 | A request while one is open for the receipt                                                                                    | `409 confirmation_request_open`            |
 | More than 20 requests per org in an hour                                                                                       | `429 rate_limited`                         |
+| A `PUT` of the address over 5 code e-mails per client org, or 3 per address, in an hour                                        | `429 rate_limited`                         |
 | A wrong code, a code after 30 minutes, or a sixth attempt (`check`)                                                            | `409 code_invalid`, the same body for each |
 
 - **Order of the checks** (spec §6.3b: credential → lock → `session_changed` → CSRF → limits →
@@ -292,9 +293,18 @@ rule, and no confirmation builder can copy it.
   code is stored only as its HMAC, expires in 30 minutes and allows 5 attempts; the `check` route
   takes it. Only a checked address can receive a request.
 - **Who sees it:** `admin`s. It is not shown to `viewer`s or `approver`s.
-- **A `PUT` of the same address changes nothing** (amended 25/12/2026): the same address after
-  normalisation (trimmed, the domain in lower case) sends no code and keeps its check and its time.
-  So the check's time moves only with the address; an address changed away and back still moves it.
+- **A `PUT` of the same address** (amended 25/12/2026), the same after the sign-in's
+  normalisation (ADR-005 §2.1 step 3):
+  - **when it is checked,** changes nothing: it sends no code, voids nothing, and keeps the check
+    and its time (`set_client_confirmation_email` answers `unchanged`). So the check's time moves
+    only with the address; an address changed away and back still moves it;
+  - **when it is not checked,** sends a new code, which replaces the old one and starts its 30
+    minutes and 5 attempts again. Otherwise an address whose code expired could never be checked.
+- **The code e-mails are limited:** at most 5 per client org an hour, and 3 per address an hour
+  across all orgs, each in its own buckets (not the sign-in's, so that no `admin` can use up a
+  stranger's sign-in e-mails). Above that, `429 rate_limited`. The route counts it with
+  `rate_limit_hit` (ADR-005 §2.5), after the role and the membership and before the function is
+  called, so a refused `viewer` uses up nothing; a `PUT` that ends `unchanged` counts too.
 - **A change voids** every open request. Each check of an address is recorded with its time
   (`confirmation_email_checked_at`), so a withdrawal can tell whether the address changed after the
   confirmation it withdraws.
@@ -818,7 +828,11 @@ audience)`.
     - two orgs: the account's holder, an `admin` of client org A, changes A's address, checks it and withdraws A's
       confirmation through the link; the withdrawal carries `address_changed_since_confirmation`
       and the page shows the added line; a withdrawal through an address unchanged since the
-      confirmation does not, nor one after the same address was entered again; nothing of client org B changes;
+      confirmation does not, nor one after the same checked address was entered again; nothing of client org B changes;
+    - the same address `PUT` again while checked sends no code, voids no open request and keeps the
+      check's time; while unchecked (its code expired) it sends a new code with 30 minutes and 5
+      attempts; a sixth code e-mail for one client org in an hour, or a fourth to one address from
+      any orgs, is `429 rate_limited`, and a `viewer`'s refused `PUT` counts toward neither;
     - a person with the client-org role and no account-org row gets `403 not_agency_member`, and a
       client-staff `viewer` with no account-org row gets `403 insufficient_role`, both for a receipt
       that exists and one that does not;
