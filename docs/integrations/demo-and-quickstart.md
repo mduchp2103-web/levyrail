@@ -15,12 +15,13 @@
   - **C1:** the demo source of §4, if the maintainer picks it.
 - Gate: C9 (spec only).
 - Depends on ADR-032 (verify only), ADR-033 (framework wrappers) and the agent-discovery spec
-  (`docs/integrations/agent-discovery.md`), all Proposed. Nothing here can be built before ADR-032's
-  route is live. The route is written `POST /v1/verifications` (ADR-032 §9 point 1).
+  (`docs/integrations/agent-discovery.md`). ADR-032 and ADR-033 are Accepted (23/12/2026) and the
+  spec is approved. The route is `POST /v1/verifications` (ADR-032 §9 point 1), `implemented` on
+  `main` (api-spec §2).
 
 ## 1. What exists today
 
-- **The quickstart:** `docs/integrations/quickstart.md`, 165 lines of `curl`, propose first: the
+- **The quickstart:** `docs/integrations/quickstart.md`, `curl` calls, propose first: the
   proposal, the approval, the token, the report, the receipt. It is the page `/docs-quickstart`.
   Nothing in it verifies without a proposal.
 - **The surfaces:**
@@ -128,8 +129,8 @@ and the receipt carries a signature within seconds (a `201` answers `signature: 
       passes;
     - that the tool was invoked exactly once in each case, and that the fake Notion's create count
       is 1, 0 and 1 for `wrong_title`, `no_page` and `off`. Nothing is resent (rule 5).
-  - **What the mock and the fake need:** the mock at `tests/contract/mock` gains the verification
-    routes (C3, with ADR-032's build). The fake Notion is either exported from
+  - **What the mock and the fake need:** the mock at `tests/contract/mock` serves the verification
+    routes. The fake Notion is either exported from
     `packages/connectors-verified/test/support` for test use by its owner (C1), or the example ships
     its own minimal fake (C3). That choice is made in the first PR of §7.
 
@@ -181,7 +182,7 @@ claude mcp add --transport http levyrail https://mcp.levyrail.com/mcp --header "
   which the server requires:
 
   ```sh
-  claude mcp add --transport stdio --env LEVYRAIL_API_URL=https://api.levyrail.com --env LEVYRAIL_API_KEY=$LEVYRAIL_API_KEY levyrail -- npx -y @levyrail/mcp-server
+  claude mcp add levyrail --transport stdio --env LEVYRAIL_API_URL=https://api.levyrail.com --env LEVYRAIL_API_KEY=$LEVYRAIL_API_KEY -- npx -y @levyrail/mcp-server
   ```
 
 - **The key** comes from the environment, never pasted into the line. The shell expands it when
@@ -240,6 +241,8 @@ const v = await levyrail.verify({
   expected: { parent: { page_id: parentId }, title },
   object: { id: page.id },
   since,
+  tier: "lite",
+  wait: "sync",
 });
 if (v.state === "reading") console.log(`still reading; read it again: ${v.verification_id}`);
 else console.log(v.verdict); // VERIFIED, or MISMATCH, NOT_FOUND, PENDING, UNVERIFIABLE
@@ -252,11 +255,11 @@ The SDK makes the `Idempotency-Key` that the route requires (ADR-032 §3.2). The
 
 | Need                                                        | Owner and source                                                           |
 | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `POST /v1/verifications` live                               | ADR-032 plan, C1, C2, C3                                                   |
+| `POST /v1/verifications` live                               | ADR-032 plan, C1, C2, C3: `implemented` on `main`; live once deployed      |
 | `verify()` in both SDKs                                     | ADR-032 §5, C3: on `main` (25/12/2026)                                     |
 | `verify` in the MCP server, deployed at the remote endpoint | agent-discovery §10 step 1, C3: on `main` (25/12/2026); the deploy is C2's |
 | n8n "Verify" operation                                      | ADR-032 §5, C3: on `main` (25/12/2026)                                     |
-| An agent key calls the route with `actions:write`           | C2 (route)                                                                 |
+| An agent key calls the route with `actions:write`           | C2 (route): on `main`                                                      |
 | The owner's verification page `<app>/v/<id>`                | ADR-032, C5/C8                                                             |
 | The ADR-033 Claude Agent SDK package                        | ADR-033 §5, C3                                                             |
 | The free-tier number of verifications                       | ADR-032 §9 point 4, maintainer                                             |
