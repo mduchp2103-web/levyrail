@@ -108,8 +108,10 @@ or `withdrawn`. No person and no address is in the answer.
 - **A confirmation is a person's statement that they have seen the receipt.** It is not that person's
   signature, and it verifies nothing: the receipt's own verdict does.
 - **Read `state`, not the signature.** A withdrawn confirmation still has a valid signature.
-- **`active` means not withdrawn, not current.** A confirmation is of the `receipt_version` on its row:
-  compare that with the receipt's version before you show the receipt as confirmed.
+- **`active` means not withdrawn, not current.** A confirmation is of the `receipt_version` on its row.
+  Show an action's receipt as confirmed only when that equals the receipt's
+  `signatures[0].receipt_version` and the receipt's `unsigned_reason` is `null`: with any other reason,
+  or neither field, the content shown is not the signed version. A verification has one version, `1`.
 - **`as: "client"` means** "Confirmed through a link sent to the address the agency registered for the
   client", and no more. When a withdrawal has `address_changed_since_confirmation: true`, the agency
   changed that address after the confirmation: show that too.

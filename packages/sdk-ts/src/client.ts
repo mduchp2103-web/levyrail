@@ -92,7 +92,8 @@ export function createClient(options: ClientOptions) {
        * Which side confirmed the receipt (spec §6.6j, ADR-034 §3; `planned`): every confirmation and
        * withdrawal, oldest first, and the state of each confirmation. A confirmation is a person's
        * statement that Levyrail recorded; it adds no verification. `active` means not withdrawn: it
-       * is of the row's `receipt_version`, which may not be the receipt's current one. A withdrawn
+       * is of the row's `receipt_version`, which may not be the receipt's current one (the README
+       * says how to compare). A withdrawn
        * one still has a valid signature. No API key can make one.
        */
       confirmations: (actionId: string) =>
