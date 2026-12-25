@@ -72,7 +72,7 @@ describe("the settle form", () => {
     await screen.findByRole("heading", { name: "Settle the unknown outcome" });
     cleanup();
     open(api, MANAGED_A); // managed: the form is not offered here
-    await screen.findByText("Unknown");
+    await screen.findByText("Outcome unknown");
     expect(screen.queryByRole("form", { name: "Settle the unknown outcome" })).toBeNull();
     cleanup();
     const without = {
@@ -82,7 +82,7 @@ describe("the settle form", () => {
         api.decideApproval(id, body),
     };
     open(without); // a caller that cannot settle does not get the form
-    await screen.findByText("Unknown");
+    await screen.findByText("Outcome unknown");
     expect(screen.queryByRole("form", { name: "Settle the unknown outcome" })).toBeNull();
   });
 
