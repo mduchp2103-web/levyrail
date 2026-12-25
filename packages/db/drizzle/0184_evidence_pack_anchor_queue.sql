@@ -6,13 +6,13 @@
 -- The timestamp's first job has no event: it is queued in the build's own transaction (0165), and reads as
 -- pending from there, so the build has asked already.
 -- One statement per event, however many leaves, in the event's own transaction (rule 3). It takes the job
--- rows by receipt and then by audience in the order of queue_evidence_packs (0178), so two of them, or one
+-- rows by receipt and then by audience in the order of queue_evidence_packs (0177), so two of them, or one
 -- and a change of a single receipt, never wait for each other in a circle. An erased org has no leaf.
 -- GUARD: receipts of a day x 0.16 ms (measured at 200,000: 32 s) must stay far below ANCHOR_LEASE_SECONDS
 -- (300 s, apps/worker/src/anchor-pass.ts), the lease these events are written under. The batch's cap of 2^20
 -- leaves would take about 170 s. Whoever raises the cap or shortens the lease does issue #2292 first.
 --
--- What a reader is told of an event's state, as anchor_records (0182) says it.
+-- What a reader is told of an event's state, as anchor_records (0183) says it.
 CREATE FUNCTION anchor_state_shown(p_table text, p_state text) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT CASE WHEN p_table = 'receipt_anchor_events' AND p_state NOT IN ('anchored', 'unknown') THEN 'pending'
