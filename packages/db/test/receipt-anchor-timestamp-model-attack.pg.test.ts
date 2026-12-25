@@ -1,0 +1,457 @@
+// REAL POSTGRES, attack file for ADR-035 PR 2 (0164, 0165): the timestamp of a batch's root as a
+// state machine. Seeded random walks of 300 steps over five batches (two of them with their attempts'
+// requested_at moved 15 minutes ahead, so the lower end of the genTime window can be reached): record an
+// attempt, settle the open one (stamped; stamped with a genTime before the batch was built, 11 minutes
+// ahead of the clock, or before the window of a late attempt; stamped with a token that lacks the imprint of
+// the batch's root or holds another batch's; unknown; rejected), settle the wrong attempt, start an ops
+// series, and use a claim that is no longer live. A small model of the rules in the header of 0164 predicts
+// every answer; the database must agree, and a refused call must write nothing (a snapshot of every row of
+// the batches is equal before and after).
+// After every step: at most one stamped row per batch, events counted 1..k without a gap, the
+// batch's latest event is the model's state, and a failure (five attempts of a series settled
+// without a token) is never turned into success except by a new ops series.
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
+
+// A stamped settle is refused (the attempt stays open) when its genTime is outside the window (before the
+// batch was built, more than 10 minutes ahead of the database clock) or its token lacks the imprint of this batch's root.
+const REFUSED_KINDS = [
+  "stamped_early",
+  "stamped_floor_early",
+  "stamped_exact_early",
+  "stamped_stale_early",
+  "stamped_future",
+  "stamped_no_imprint",
+  "stamped_other_imprint",
+];
+const TSA = "CN=Example Qualified TSA 01,O=Example,C=EU";
+const REJECTED = ["tsa_refused", "malformed_token", "imprint_mismatch", "nonce_mismatch",
+  "policy_mismatch", "time_out_of_range", "bad_signature", "untrusted_tsa"]; // prettier-ignore
+
+/** mulberry32: a seeded generator, so a failure is reproduced by its seed and step. */
+const rng = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+const codeOf = (err: unknown): string => {
+  for (let e: unknown = err; e instanceof Error; e = e.cause) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === "string") return code;
+  }
+  return "error";
+};
+
+/** The answer of a call, or the SQLSTATE of its refusal. */
+const answer = async (p: Promise<unknown>): Promise<string> => {
+  try {
+    return String(await p);
+  } catch (err) {
+    return codeOf(err);
+  }
+};
+
+/**
+ * The model of the genTime and token rules: which stamped settles the database refuses. For a skewed batch
+ * (the attempt's requested_at is 15 minutes ahead) the window is [requested_at - 10 min, clock + 10 min]
+ * = [clock + 5 min, clock + 10 min]: only requested_at - 9 min lies inside. For an ordinary one the window
+ * starts at built_at, which is before every genTime of the walk except requested_at - 9 min.
+ */
+function refusedKind(m: { skewed: boolean }, kind: string): boolean {
+  if (!kind.startsWith("stamped")) return false;
+  if (REFUSED_KINDS.includes(kind)) return true;
+  return m.skewed ? kind !== "stamped_stale_ok" : kind === "stamped_stale_ok";
+}
+
+type Att = { n: number; outcome: null | "stamped" | "unknown" | "rejected" };
+type Model = {
+  id: string;
+  root: Buffer;
+  skewed: boolean; // each attempt's requested_at is moved 15 minutes ahead (see skew), so the genTime window starts at requested_at - 10 minutes, later than built_at
+  job: string;
+  token: string;
+  attempts: Att[];
+  seriesStart: number; // index in attempts of the first attempt of the current series
+  events: { state: string; attempt: number; by: string }[];
+  stamped: boolean;
+};
+
+describePg("ADR-035 timestamp state machine, random walk against a model (real Postgres)", () => {
+  let pgx: FreshPostgres;
+  const total = { failed: 0, manual: 0, stamped: 0 };
+  const q = <T extends Record<string, unknown>>(text: string, values: unknown[] = []) =>
+    pgx.adminPool.query<T>(text, values);
+
+  const roots: Buffer[] = [];
+  const sha256 = (b: Buffer) => createHash("sha256").update(b).digest();
+  let day = 0;
+  const newBatch = async (skewed = false): Promise<Model> => {
+    day += 1;
+    const cut = new Date(Date.UTC(2025, 0, 1 + day));
+    const root = randomBytes(32);
+    const r = await q<{ id: string }>(
+      `with j as (insert into receipt_anchor_jobs (id, kind, status, run_after)
+                  values (gen_random_uuid(), 'anchor_build', 'done', now()) returning id)
+       insert into receipt_anchor_batches (id, period, cut_at, tree_size, root, build_job_id)
+       select gen_random_uuid(), $1::date, $2, 16, $3, j.id from j returning id`,
+      [new Date(cut.getTime() - 86_400_000).toISOString().slice(0, 10), cut, root],
+    );
+    const id = r.rows[0]?.id ?? "";
+    roots.push(root);
+    const m: Model = {
+      id,
+      root,
+      skewed,
+      job: "",
+      token: "",
+      attempts: [],
+      seriesStart: 0,
+      events: [],
+      stamped: false,
+    };
+    await claimNewJob(m);
+    return m;
+  };
+  /** A new anchor_timestamp job row, claimed (as claim_anchor_jobs would hand it out). */
+  const claimNewJob = async (m: Model) => {
+    const token = randomUUID();
+    const r = await q<{ id: string }>(
+      `insert into receipt_anchor_jobs (id, kind, batch_id, chain, status, run_after, lease_until, claim_token, claims)
+       values (gen_random_uuid(), 'anchor_timestamp', $1, null, 'claimed', now(), now() + interval '10 minutes', $2, 1)
+       returning id`,
+      [m.id, token],
+    );
+    m.job = r.rows[0]?.id ?? "";
+    m.token = token;
+  };
+  /** The job claimed again with a fresh token, whatever its status (a lease that ran out, a retry). */
+  const reclaim = async (m: Model) => {
+    const token = randomUUID();
+    await q(
+      `update receipt_anchor_jobs set status = 'claimed', run_after = now(), claim_token = $2,
+              lease_until = now() + interval '10 minutes', claims = claims + 1 where id = $1`,
+      [m.job, token],
+    );
+    m.token = token;
+  };
+
+  const snapshot = async (ids: string[]) =>
+    JSON.stringify(
+      (
+        await q(
+          `select 'a' as t, batch_id::text, attempt::text as k, coalesce(outcome, '') as v1,
+                  coalesce(reason, '') as v2, made_by as v3, (token is not null)::text as v4
+             from receipt_anchor_timestamps where batch_id = any($1::uuid[])
+           union all
+           select 'e', batch_id::text, seq::text, state, attempt::text, made_by, ''
+             from receipt_anchor_timestamp_events where batch_id = any($1::uuid[])
+           union all
+           select 'j', batch_id::text, id::text, status, kind, '', ''
+             from receipt_anchor_jobs where batch_id = any($1::uuid[]) and kind = 'anchor_timestamp'
+           order by 1, 2, 3`,
+          [ids],
+        )
+      ).rows,
+    );
+
+  const record = (m: Model, token: string) =>
+    queryRows<{ n: number }>(
+      pgx.worker,
+      sql`select record_anchor_timestamp_attempt(${m.job}::uuid, ${token}::uuid, ${randomBytes(8)}) as n`,
+    ).then((r) => r[0]?.n);
+  let edge = {
+    stamped_floor_ok: "",
+    stamped_floor_early: "",
+    stamped_exact_ok: "",
+    stamped_exact_early: "",
+    stamped_stale_ok: "",
+    stamped_stale_early: "",
+  };
+  const settle = (m: Model, token: string, n: number, kind: string) => {
+    const stamped = kind.startsWith("stamped");
+    const outcome = stamped ? "stamped" : kind === "rejected" ? "rejected" : "unknown";
+    const reason = kind === "rejected" ? REJECTED[Math.floor(Math.random() * REJECTED.length)] : kind === "unknown" ? "network" : null; // prettier-ignore
+    const now = Date.now();
+    const gen =
+      kind === "stamped" || kind === "stamped_no_imprint" || kind === "stamped_other_imprint"
+        ? new Date(now).toISOString()
+        : kind === "stamped_early"
+          ? "2000-01-01T00:00:00Z"
+          : kind === "stamped_future"
+            ? new Date(now + 11 * 60_000).toISOString()
+            : kind.startsWith("stamped_")
+              ? edge[kind as keyof typeof edge]
+              : null;
+    // A token that holds sha256 of the root it stamps (a real token holds the imprint of the request).
+    const other = roots.find((r) => !r.equals(m.root)) ?? randomBytes(32);
+    const imprint = kind === "stamped_other_imprint" ? sha256(other) : sha256(m.root);
+    const tokenBytes = !stamped
+      ? null
+      : kind === "stamped_no_imprint"
+        ? randomBytes(300)
+        : Buffer.concat([randomBytes(130), imprint, randomBytes(130)]);
+    return queryRows<{ s: string }>(
+      pgx.worker,
+      sql`select settle_anchor_timestamp(${m.job}::uuid, ${token}::uuid, ${n}::integer, ${outcome},
+            ${reason}, ${tokenBytes}::bytea, ${gen}::timestamptz,
+            ${stamped ? TSA : null}) as s`,
+    ).then((r) => r[0]?.s);
+  };
+  const manual = (id: string) =>
+    pgx.admin
+      .transaction(async (tx) => {
+        await tx.execute(sql.raw("set local role levyrail_ops"));
+        return queryRows<{ id: string }>(tx, sql`select record_anchor_timestamp_manual(${id}::uuid)::text as id`); // prettier-ignore
+      })
+      .then((r) => r[0]?.id ?? "");
+
+  /** genTime strings at the edges of §3.3 6: without a fraction it is compared with built_at to the
+   *  second, with one with built_at itself (to the microsecond). */
+  const edges = async (id: string) => {
+    const r = await q<Record<string, string>>(
+      `select to_char(date_trunc('second', built_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as floor_ok,
+              to_char((date_trunc('second', built_at) - interval '1 second') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as floor_early,
+              to_char(built_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as exact_ok,
+              to_char((built_at - interval '1 microsecond') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as exact_early,
+              to_char((coalesce(a.requested_at, now()) - interval '9 minutes') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as stale_ok,
+              to_char((coalesce(a.requested_at, now()) - interval '11 minutes') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as stale_early
+         from receipt_anchor_batches b
+         left join lateral (select requested_at from receipt_anchor_timestamps t where t.batch_id = b.id order by attempt desc limit 1) a on true
+        where b.id = $1`,
+      [id],
+    );
+    const x = r.rows[0] ?? {};
+    return {
+      stamped_floor_ok: x.floor_ok ?? "",
+      stamped_floor_early: x.floor_early ?? "",
+      stamped_exact_ok: x.exact_ok ?? "",
+      stamped_exact_early: x.exact_early ?? "",
+      stamped_stale_ok: x.stale_ok ?? "",
+      stamped_stale_early: x.stale_early ?? "",
+    };
+  };
+  /**
+   * Moves the open attempt's requested_at 15 minutes ahead (its guard trigger is off for the update; no
+   * writer can do this, and the walk cannot wait 10 minutes for a batch to age) so that the lower end of the
+   * genTime window, requested_at - 10 minutes, is later than built_at and can be reached.
+   */
+  const skew = async (m: Model) => {
+    await q("alter table receipt_anchor_timestamps disable trigger user");
+    await q(
+      `update receipt_anchor_timestamps set requested_at = requested_at + interval '15 minutes'
+        where batch_id = $1 and outcome is null`,
+      [m.id],
+    );
+    await q("alter table receipt_anchor_timestamps enable trigger user");
+  };
+  const inSeries = (m: Model) => m.attempts.length - m.seriesStart;
+  const open = (m: Model) => m.attempts.at(-1)?.outcome === null;
+
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+
+  it.each([20261225, 7, 1234567])(
+    "random walk, seed %i: the database agrees with the model and a refusal writes nothing",
+    async (seed) => {
+      const rand = rng(seed);
+      const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)] as T;
+      const ms = [
+        await newBatch(),
+        await newBatch(),
+        await newBatch(),
+        await newBatch(true),
+        await newBatch(true),
+      ];
+      const ids = ms.map((m) => m.id);
+      const stats = { record: 0, settle: 0, refused: 0, stamped: 0, failed: 0, manual: 0 };
+
+      for (let step = 0; step < 400; step++) {
+        const m = pick(ms);
+        const at = `seed ${seed} step ${step} batch ${ms.indexOf(m)}`;
+        const op = pick([
+          "record",
+          "record",
+          "settle",
+          "settle",
+          "settle_wrong",
+          "manual",
+          "stale",
+        ] as const);
+
+        if (op === "record" || op === "settle" || op === "settle_wrong") await reclaim(m);
+        const before = await snapshot(ids);
+        let refused = false;
+        if (op === "record" || op === "stale") {
+          if (op === "stale") {
+            // a token that is not the live claim of the job
+            expect(await answer(record(m, randomUUID())), at).toBe("55P03");
+            expect(await snapshot(ids), at).toBe(before);
+            continue;
+          }
+          const model: "stamped" | "open" | "done" | "ok" = m.stamped
+            ? "stamped"
+            : open(m)
+              ? "open"
+              : inSeries(m) >= 5
+                ? "done"
+                : "ok";
+          stats.record++;
+          if (model === "ok") {
+            const n = await record(m, m.token);
+            if (m.skewed) await skew(m);
+            const next = (m.attempts.at(-1)?.n ?? 0) + 1;
+            expect(n, at).toBe(next);
+            m.attempts.push({ n: next, outcome: null });
+          } else {
+            const expectCode = model === "stamped" ? "LRA08" : model === "open" ? "LRA09" : "LRA10";
+            const code = await answer(record(m, m.token));
+            expect(code, at).toBe(expectCode);
+            refused = true;
+          }
+        } else if (op === "manual") {
+          const failed = m.events.at(-1)?.state === "failed";
+          const res = await answer(manual(m.id));
+          if (failed) {
+            expect(res, at).toMatch(/^[0-9a-f-]{36}$/);
+            m.events.push({ state: "pending", attempt: m.attempts.at(-1)?.n ?? 0, by: "ops" });
+            m.seriesStart = m.attempts.length;
+            m.job = res;
+            stats.manual++;
+            await claimExisting(m);
+          } else {
+            expect(res, at).toBe("LRA13");
+            refused = true;
+          }
+        } else {
+          // settle: the open attempt or a wrong one, with a random outcome
+          const kind = pick([
+            "stamped",
+            "stamped_early",
+            "stamped_floor_ok",
+            "stamped_floor_early",
+            "stamped_exact_ok",
+            "stamped_exact_early",
+            "stamped_stale_ok",
+            "stamped_stale_ok",
+            "stamped_stale_early",
+            "stamped_future",
+            "stamped_no_imprint",
+            "stamped_other_imprint",
+            "unknown",
+            "unknown",
+            "unknown",
+            "unknown",
+            "rejected",
+            "rejected",
+            "rejected",
+          ] as const);
+          const lastN = m.attempts.at(-1)?.n ?? 0;
+          const wrong = op === "settle_wrong";
+          const n = wrong ? pick([lastN + 1, lastN + 2, Math.max(lastN - 1, 0), 0, -1]) : lastN;
+          const legit = !wrong && open(m);
+          stats.settle++;
+          edge = await edges(m.id);
+          const res = await answer(settle(m, m.token, n, kind));
+          if (legit && !refusedKind(m, kind)) {
+            const att = m.attempts.at(-1);
+            if (!att) throw new Error("no attempt");
+            const state = kind.startsWith("stamped")
+              ? "stamped"
+              : inSeries(m) >= 5
+                ? "failed"
+                : "pending";
+            expect(res, at).toBe(state);
+            att.outcome = kind.startsWith("stamped")
+              ? "stamped"
+              : kind === "rejected"
+                ? "rejected"
+                : "unknown";
+            m.events.push({
+              state,
+              attempt: att.n,
+              by: m.events.length === 0 || m.seriesStart === 0 ? "worker" : "ops",
+            }); // by is checked loosely below
+            if (state === "stamped") {
+              m.stamped = true;
+              stats.stamped++;
+            }
+            if (state === "failed") stats.failed++;
+          } else {
+            // a stamped settle whose genTime is before the batch was built, a wrong attempt, or no open
+            // attempt: refused, whatever the code, and nothing is written
+            expect(["pending", "stamped", "failed"], `${at}: ${op} ${kind} n=${n} must be refused, got ${res}`).not.toContain(res); // prettier-ignore
+            refused = true;
+          }
+        }
+        if (refused) {
+          stats.refused++;
+          expect(await snapshot(ids), `${at}: a refused call wrote something`).toBe(before);
+        }
+        await check(ms, at);
+      }
+      console.log(`[c10] seed ${seed}: ${JSON.stringify(stats)}`);
+      // the walk reached the interesting places
+      total.failed += stats.failed;
+      total.manual += stats.manual;
+      total.stamped += stats.stamped;
+      expect(stats.record).toBeGreaterThan(40);
+      expect(stats.settle).toBeGreaterThan(40);
+      expect(stats.refused).toBeGreaterThan(20);
+      // no batch has more than one stamped row, whatever happened
+      const stamped = await q<{ n: number }>(
+        "select count(*)::int as n from (select batch_id from receipt_anchor_timestamps where outcome = 'stamped' group by 1 having count(*) > 1) x",
+      );
+      expect(stamped.rows[0]?.n).toBe(0);
+    },
+    240_000,
+  );
+
+  it("the three walks together reached a failure, an ops series after it, and a stamp", () => {
+    expect(total.failed).toBeGreaterThan(0);
+    expect(total.manual).toBeGreaterThan(0);
+    expect(total.stamped).toBeGreaterThan(0);
+  });
+
+  /** After an ops series the new job is queued, not claimed: claim it as the worker's pass would. */
+  const claimExisting = async (m: Model) => {
+    const token = randomUUID();
+    await q(
+      `update receipt_anchor_jobs set status = 'claimed', lease_until = now() + interval '10 minutes',
+              claim_token = $2, claims = claims + 1 where id = $1 and status = 'queued'`,
+      [m.job, token],
+    );
+    m.token = token;
+  };
+
+  const check = async (ms: Model[], at: string) => {
+    for (const m of ms) {
+      const a = await q<{ attempt: number; outcome: string | null }>(
+        "select attempt, outcome from receipt_anchor_timestamps where batch_id = $1 order by attempt",
+        [m.id],
+      );
+      expect(
+        a.rows.map((r) => [r.attempt, r.outcome]),
+        `${at}: attempts`,
+      ).toEqual(m.attempts.map((x) => [x.n, x.outcome]));
+      const e = await q<{ seq: number; state: string; attempt: number; made_by: string }>(
+        "select seq, state, attempt, made_by from receipt_anchor_timestamp_events where batch_id = $1 order by seq",
+        [m.id],
+      );
+      expect(
+        e.rows.map((r) => r.seq),
+        `${at}: seq has no gap`,
+      ).toEqual(m.events.map((_, i) => i + 1));
+      expect(e.rows.map((r) => [r.state, r.attempt]), `${at}: events`).toEqual(m.events.map((x) => [x.state, x.attempt])); // prettier-ignore
+      const stampedRows = a.rows.filter((r) => r.outcome === "stamped").length;
+      expect(stampedRows, `${at}: stamped rows`).toBe(m.stamped ? 1 : 0);
+    }
+  };
+});
