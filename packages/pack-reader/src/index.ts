@@ -8,6 +8,7 @@ import {
   listConfirmations,
   listReceiptSigningKeys,
   publishedReceiptId,
+  sessionOrgId,
   type ReceiptSigningKeyRow,
 } from "@levyrail/db";
 import type { PackContent } from "@levyrail/evidence-pack";
@@ -20,7 +21,10 @@ export interface PackSettings {
   readonly currency: string;
 }
 
-/** A key the pack needs is revoked: the contract cannot list one before `untrusted_from` (#1401). */
+/**
+ * A key the pack needs is revoked: the contract cannot list one before `untrusted_from` (#1401). There is
+ * then no pack of this receipt at all, not even an unsigned one: a route answers that it is unavailable.
+ */
 export class RevokedKeyError extends Error {
   override readonly name = "RevokedKeyError";
   constructor(readonly kid: string) {
@@ -56,16 +60,16 @@ const evidenceOf = (results: readonly { readonly check: string }[]): PackContent
 /**
  * The files of an action receipt's pack but its summary, or null when there is no such pack: a public
  * one of a receipt that is not published now, or may not be public. `tx` is a `withOrgSnapshot` of
- * `orgId`, so that every file is of one moment; the caller has checked who may ask (§4.1). `listKid` is the key that signs the list, or
+ * the receipt's own org, so that every file is of one moment; the caller has checked who may ask (§4.1). `listKid` is the key that signs the list, or
  * the one that signed the stored list.
  */
 export async function readActionPack(
   tx: Db,
-  orgId: string,
   of: EvidencePackOf & { readonly kind: "action" },
   { issuer, currency }: PackSettings,
   listKid: string | null,
 ): Promise<PackContent | null> {
+  const orgId = await sessionOrgId(tx);
   const isPublic = of.audience === "public";
   if (isPublic && (await publishedReceiptId(tx, of.receiptId)) === null) return null;
   let unread = 0;
@@ -81,8 +85,8 @@ export async function readActionPack(
   // Not signed yet is a fact of the receipt too, and the summary shows it.
   const confirmed = (await listConfirmations(tx, of)).map((c) => c.confirmedAt.toISOString());
   const { results } = receipt.verification;
-  // With no check yet, the newest time the receipt itself shows.
-  const state = results.length > 0 ? results.map((r) => r.checked_at) : receipt.events.map((e) => e.occurred_at); // prettier-ignore
+  // The times this pack's receipt shows; a public one has its events only where its page shows them.
+  const state = [...results.map((r) => r.checked_at), ...(shown.events ?? []).map((e) => e.occurred_at)]; // prettier-ignore
   // Before its first event a receipt shows no time of its own: the row has one.
   const [row] = await tx
     .select({ at: actions.createdAt })
