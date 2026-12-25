@@ -73,26 +73,32 @@ export function levyrailHooks(
   for (const k of Object.keys(runOptions))
     if (!RUN_OPTION_NAMES.has(k)) throw new TypeError(`unknown run option: ${k.slice(0, 40)}`);
   const verify: VerifyAfter = createVerifyAfter({ ...options, source: SOURCE });
+  const blocking = options.unmapped === "block";
+  // the run options are read here, once: runs open later (at the first hook, and per subagent), and
+  // a host that reuses one options object for its next tenant must not change this handle's key or
+  // context (rules 2 and 16). A key that was given is never replaced by the configured one.
+  const { runId: givenRunId, context } = runOptions;
+  const perRunKey = "apiKey" in runOptions ? { apiKey: runOptions.apiKey } : {};
   // a bad per-run key fails here, at once, not inside the first hook: the core checks it when a
   // run opens, and this run is never used
-  if (Object.prototype.hasOwnProperty.call(runOptions, "apiKey"))
-    verify.run({ ...runOptions, runId: "key-check" });
+  verify.run({ ...perRunKey, runId: "key-check" });
 
   let main: Run | null = null;
   const subagents = new Map<string, Run>();
+  /** The tool uses whose end was seen: a second post hook for one changes nothing. */
+  const ended = new Set<string>();
   /** Each started call by the SDK's `tool_use_id`, so the post hook finds its own call. */
   const started = new Map<string, { run: Run; call: Parameters<Run["after"]>[0] }>();
 
   const open = (runId: string | undefined): Run =>
     verify.run({
       ...(runId === undefined ? {} : { runId }),
-      ...(runOptions.apiKey === undefined ? {} : { apiKey: runOptions.apiKey }),
-      ...(runOptions.context === undefined ? {} : { context: runOptions.context }),
+      ...perRunKey,
+      ...(context === undefined ? {} : { context }),
     });
   const mainRun = (sessionId: unknown): Run =>
     (main ??= open(
-      runOptions.runId ??
-        (typeof sessionId === "string" && sessionId !== "" ? sessionId : undefined),
+      givenRunId ?? (typeof sessionId === "string" && sessionId !== "" ? sessionId : undefined),
     ));
   const runFor = (i: HookInput): Run => {
     if (typeof i.agent_id !== "string" || i.agent_id === "") return mainRun(i.session_id);
@@ -104,22 +110,26 @@ export function levyrailHooks(
     return r;
   };
 
+  const deny = (reason: string): HookJSONOutput => ({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: reason,
+    },
+  });
+
   const pre: HookCallback = (i) => {
+    // the SDK always sends both; without them the call cannot be recorded or matched to its end
     if (typeof i.tool_name !== "string" || typeof i.tool_use_id !== "string")
-      return Promise.resolve(NOTHING);
+      return Promise.resolve(
+        blocking ? deny("[levyrail] a tool call without a name or an id: blocked.") : NOTHING,
+      );
     // the same tool use presented again (a deferred permission, a retry): its entry stands
     if (started.has(i.tool_use_id)) return Promise.resolve(NOTHING);
     const run = runFor(i);
     const r = run.start(i.tool_name, i.tool_input, { callId: i.tool_use_id });
     if (r === null) return Promise.resolve(NOTHING);
-    if ("kind" in r)
-      return Promise.resolve({
-        hookSpecificOutput: {
-          hookEventName: "PreToolUse",
-          permissionDecision: "deny",
-          permissionDecisionReason: r.message,
-        },
-      });
+    if ("kind" in r) return Promise.resolve(deny(r.message));
     started.set(i.tool_use_id, { run, call: r });
     return Promise.resolve(NOTHING);
   };
@@ -129,33 +139,52 @@ export function levyrailHooks(
     if (typeof i.tool_use_id !== "string") return undefined;
     const s = started.get(i.tool_use_id);
     started.delete(i.tool_use_id);
+    if (s !== undefined) ended.add(i.tool_use_id);
     return s;
+  };
+
+  /**
+   * A mapped tool ended and its pre hook was never seen (it failed, or the hooks were added late).
+   * There is no `since` from before the write, so nothing is sent. The call is on the ledger with
+   * no outcome, so the gate does not pass over it.
+   */
+  const unrecorded = (i: HookInput) => {
+    if (typeof i.tool_name !== "string" || typeof i.tool_use_id !== "string") return undefined;
+    if (ended.has(i.tool_use_id)) return undefined;
+    const run = runFor(i);
+    const call = run.before(i.tool_name, i.tool_input, { callId: i.tool_use_id });
+    if (call === null) return undefined;
+    ended.add(i.tool_use_id);
+    return { run, call };
   };
 
   const post: HookCallback = async (i) => {
     const s = take(i);
-    if (s === undefined) return NOTHING;
-    await s.run.after(s.call, i.tool_response);
+    if (s !== undefined) await s.run.after(s.call, i.tool_response);
+    const c = s ?? unrecorded(i);
+    if (c === undefined) return NOTHING;
     return {
-      hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: s.run.line(s.call) },
+      hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: c.run.line(c.call) },
     };
   };
 
   const failed: HookCallback = (i) => {
-    const s = take(i);
-    if (s === undefined) return Promise.resolve(NOTHING);
-    s.run.toolFailed(s.call);
+    const c = take(i) ?? unrecorded(i);
+    if (c === undefined) return Promise.resolve(NOTHING);
+    c.run.toolFailed(c.call);
     return Promise.resolve({
       hookSpecificOutput: {
         hookEventName: "PostToolUseFailure",
-        additionalContext: s.run.line(s.call),
+        additionalContext: c.run.line(c.call),
       },
     });
   };
 
   /**
-   * A call denied after the pre hook (by the permission system or another hook) never ran. The core
-   * has no "never ran" state, so it ends as `tool_failed`: not confirmed, and not sent.
+   * A call the SDK reports as denied after the pre hook never ran. The core has no "never ran"
+   * state, so it ends as `tool_failed`: not confirmed, and not sent. The SDK does not fire this
+   * hook for every denial (0.3.358: not for `canUseTool` or `dontAsk`); such a call keeps no
+   * outcome, which the gate lists as `READING` and does not pass.
    */
   const denied: HookCallback = (i) => {
     const s = take(i);
@@ -176,9 +205,7 @@ export function levyrailHooks(
   return {
     hooks: {
       // under unmapped "block" a failing pre hook blocks the tool instead of letting it run
-      PreToolUse: [
-        options.unmapped === "block" ? { hooks: [pre], onFailure: "block" } : { hooks: [pre] },
-      ],
+      PreToolUse: [blocking ? { hooks: [pre], onFailure: "block" } : { hooks: [pre] }],
       PostToolUse: [{ hooks: [post] }],
       PostToolUseFailure: [{ hooks: [failed] }],
       PermissionDenied: [{ hooks: [denied] }],
