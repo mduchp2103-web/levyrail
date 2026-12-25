@@ -3325,7 +3325,7 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   `200` with `{ email, status }`: the `PUT` `unchecked` (or `checked` when it was the checked
   address already: nothing is sent and nothing changes), the `check` `checked`. The address is
   stored as typed after the sign-in's normalisation (NFC, trimmed, lower case) and must be printable
-  ASCII, 3 to 254 characters, else `400 validation_failed`. The code is e-mailed once, after the
+  ASCII, 3 to 254 characters, with none of `< > ( ) [ ] \ , ; : "` (no display-name or list syntax), else `400 validation_failed`. The code is e-mailed once, after the
   commit, to the address only, naming no agency, org or person; a mail that fails is not sent again,
   and the same `PUT` sends a new code. The person (`not_agency_member`, `insufficient_role`) is
   decided before the body and before any limit counts. The limits are 5 code e-mails per client org
