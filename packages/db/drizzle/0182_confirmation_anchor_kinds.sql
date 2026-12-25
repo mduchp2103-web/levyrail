@@ -3,7 +3,7 @@
 -- header's typ is levyrail-confirmation+jws, so no two kinds hash the same bytes.
 -- * anchor_eligible_leaves() gains the confirmation signatures with no leaf, the org not erased. A sandbox
 --   receipt is never signed, so never confirmed: nothing to leave out here.
--- * record_anchor_batch is 0167's with one branch more at each place that names a kind: the leaves given
+-- * record_anchor_batch is 0180's with one branch more at each place that names a kind: the leaves given
 --   must be every eligible confirmation before the cut, each rebuilt with its own header.
 -- * A worker that does not know the kind builds no batch on a day with a confirmation signature: its read
 --   of the input refuses the unknown kind, and nothing is stored. So the worker that knows it goes first.
@@ -39,7 +39,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
      AND NOT EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = s.org_id)
 $$;
 --> statement-breakpoint
--- 0167's, with the leaves of the three kinds; every other check is unchanged.
+-- 0180's, with the leaves of the three kinds; every other check is unchanged.
 CREATE OR REPLACE FUNCTION record_anchor_batch(p_job uuid, p_claim uuid, p_cut_at timestamptz,
   p_tree_size integer, p_root bytea, p_leaves jsonb, p_chains text[]) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
