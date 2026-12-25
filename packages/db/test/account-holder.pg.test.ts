@@ -152,6 +152,78 @@ describePg("the account's holder (real Postgres)", () => {
     }
   });
 
+  it("a session of one account reads its own holder and never another account's", async () => {
+    const [a, b] = [await account(pgx.admin, "RA"), await account(pgx.admin, "RB")];
+    for (const t of [a, b]) {
+      const who = await person(pgx.admin);
+      await enter(pgx.admin, t.clients[0], who);
+      await set(t.org, who);
+    }
+    for (const [own, other] of [
+      [a, b],
+      [b, a],
+    ] as const)
+      for (const db of [pgx.app, pgx.worker]) {
+        const seen = (session: string, org: string) =>
+          withOrg(db, session, (tx) =>
+            queryRows<{ h: string | null }>(
+              tx,
+              sql`select holder_person_id as h from organizations where id = ${org}::uuid`,
+            ),
+          );
+        expect(await seen(own.org, own.org)).toEqual([{ h: await holder(pgx.admin, own.org) }]);
+        expect(await seen(own.org, other.org)).toEqual([]);
+        // a client's session sees neither account
+        for (const org of [own.org, other.org]) expect(await seen(own.clients[0], org)).toEqual([]);
+      }
+  });
+
+  it("an erased person stays named: a reader of the holder checks that the person is live", async () => {
+    const t = await account(pgx.admin, "X");
+    const who = await person(pgx.admin);
+    await enter(pgx.admin, t.clients[0], who);
+    await set(t.org, who);
+    await queryRows(pgx.admin, sql`update people set deleted_at = now() where id = ${who}::uuid`);
+    expect(await holder(pgx.admin, t.org)).toBe(who);
+    await expectDbError(set(t.org, who), /not an active owner in a client of this account/);
+  });
+
+  it("the runbook's query lists an account with no holder and one live owner, and only that", async () => {
+    const [list] =
+      /```sql\n(select a\.id[\s\S]*?);\n```/
+        .exec(
+          readFileSync(
+            join(import.meta.dirname, "../../../docs/runbook/account-holder.md"),
+            "utf8",
+          ),
+        )
+        ?.slice(1) ?? [];
+    if (list === undefined) throw new Error("the runbook has no query");
+    const [one, two, gone, admin] = [
+      await account(pgx.admin, "one", 2),
+      await account(pgx.admin, "two"),
+      await account(pgx.admin, "gone"),
+      await account(pgx.admin, "admin"),
+    ];
+    const who = await person(pgx.admin);
+    for (const c of one.clients) await enter(pgx.admin, c, who);
+    await enter(pgx.admin, one.clients[0], await person(pgx.admin), "viewer");
+    for (let i = 0; i < 2; i++) await enter(pgx.admin, two.clients[0], await person(pgx.admin));
+    await enter(pgx.admin, gone.clients[0], await person(pgx.admin, true));
+    await enter(pgx.admin, admin.clients[0], await person(pgx.admin), "admin");
+    const listed = async () => {
+      const rows = await queryRows<{ account_id: string; person_id: string }>(
+        pgx.admin,
+        sql.raw(list),
+      );
+      const mine = new Set([one, two, gone, admin].map((t) => t.org));
+      return rows.filter((r) => mine.has(r.account_id));
+    };
+    expect(await listed()).toEqual([{ account_id: one.org, person_id: who }]);
+    await set(one.org, who);
+    expect(await listed()).toEqual([]);
+  });
+
   it("no runtime role may call the operator's command or the guard", async () => {
     const rows = await queryRows<{ role: string; run: boolean }>(
       pgx.admin,

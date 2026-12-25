@@ -202,6 +202,12 @@ describePg("agency confirmations (real Postgres)", () => {
       sql`update people set deleted_at = now() where id = ${await w.personOf(user)}::uuid`,
     );
     expect(await outcome(one, user, "verification", x)).toBe("insufficient_role");
+    // the same for the account's holder, whom an erasure leaves named (ADR-017 §2.5)
+    const boss = await w.holder(one);
+    await w.raw(
+      sql`update people set deleted_at = now() where id = ${await w.personOf(boss)}::uuid`,
+    );
+    expect(await outcome(one, boss, "verification", x)).toBe("insufficient_role");
     await w.markErased(two.org);
     expect(await outcome(two, other, "action", y)).toBe("not_confirmable");
     expect([...(await rows(x)), ...(await rows(y))]).toEqual([]);
