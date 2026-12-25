@@ -22,6 +22,7 @@ import {
   queryRows,
 } from "../../../packages/db/test/pg.js";
 import {
+  KeyUnusableError,
   type PackBuilder,
   runEvidencePackSign,
   runEvidencePackSignPass,
@@ -253,6 +254,24 @@ describePg("the evidence-pack signing job (real Postgres)", () => {
     expect(lines.filter((l) => l.startsWith("signing_held_for_review"))).toHaveLength(2);
     expect(lines.join("\n")).not.toContain(CANARY);
   }, 60_000);
+
+  it("a key that cannot be listed: the signer's own turns signing off, another holds this list only", async () => {
+    const [A, B] = await w.clients();
+    const without = (k: string) => ({
+      ...builder,
+      read: () => Promise.reject(new KeyUnusableError(k)),
+    });
+    const signing = await signer();
+    const j = await one(A);
+    expect(await run(j, {}, signing, without("lr-202601-0badc0de"))).toBe("held_key_unusable");
+    expect(await status(j)).toMatchObject({ status: "queued", n: 0 });
+    expect((await status(j))?.wait).toBeGreaterThan(3500);
+    expect(signing.gate.on).toBe(true);
+    const k = await one(B);
+    expect(await run(k, {}, signing, without(kid))).toBe("released");
+    expect(await status(k)).toMatchObject({ status: "queued", n: 0 });
+    expect(signing.gate.on).toBe(false);
+  });
 
   it("a garbage signature is never stored and turns signing off", async () => {
     const [A] = await w.clients();
