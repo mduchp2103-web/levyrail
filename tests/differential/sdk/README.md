@@ -21,7 +21,7 @@ PY=/tmp/sdk-diff/bin/python OUT=/tmp/sdk-diff-out bash tests/differential/sdk/ru
 - **One run at a time in a checkout.** A run restores `tests/contract/fixtures` from git, so commit your own
   changes there first.
 
-Everything is signed with the public test keys of the fixtures. Nothing goes over the network.
+Everything is signed with the public test keys of the fixtures. `run.sh` sends nothing over the network.
 
 ## Read the result
 
@@ -32,10 +32,31 @@ compared refusals.
 **Known, and not a wrong pass:** a damaged `manifest.jws` over the size limit is `malformed` in both, but the
 TypeScript SDK also fills in `audience` and `signature`. It shows up in a few of 10,000 proof cases.
 
+## Against the real API
+
+This needs a PostgreSQL whose user may create databases (tried on 16). Each run makes its own databases.
+
+```bash
+PY=/tmp/sdk-diff/bin/python OUT=/tmp/sdk-diff-out DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres \
+  bash tests/differential/sdk/api.sh
+```
+
+It starts the API on a local port. Both SDKs then read the same receipts of two orgs:
+
+- **Evidence packs,** private and public, before and after the worker signs the lists. The bytes and every
+  result must be equal, and so must the refusals: a foreign id, an unknown public id and a damaged key.
+- **Confirmation lists** of an action and a verification, and the refusal of a foreign id.
+
+Right: vitest prints `1 passed` twice, and the `RESULT after signing` lines say `"pack":"valid"`,
+`"sig":["valid"]`, `"anchors":["included","included"]` and `"conf":["valid"]`.
+If it does not start after a change of the database helpers, compare the two files in `api/` with
+`apps/worker/test/evidence-pack-anchors.pg.test.ts` and `apps/api/test/confirmation-routes.pg.test.ts`,
+whose set-up they copy.
+
 ## What it cannot find
 
 - **A mistake both SDKs share.** The fixed vectors in `tests/contract/fixtures` are for that.
 - **A wrong text for a person:** the field `problem` is left out of the comparison.
 - **An error of a different kind:** for on-chain reads and webhooks, two errors count as the same.
 - **A node address with a space:** TypeScript refuses it before the call and Python tries it, so no case has one.
-- **Anything in a browser,** and the calls to the API.
+- **Anything in a browser,** and the API calls that `api.sh` does not make.

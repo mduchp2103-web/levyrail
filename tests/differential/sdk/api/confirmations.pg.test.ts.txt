@@ -1,0 +1,124 @@
+// The confirmation lists of an action and a verification, through the real API over HTTP to both SDKs.
+// Copied into place by ../api.sh.
+import { randomUUID } from "node:crypto";
+import { ConfirmationList, ConfirmationV1 } from "@levyrail/contracts/api";
+import { anchorBatchInput, createApiKey, recordAnchorBatch } from "@levyrail/db";
+import { sql } from "drizzle-orm";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { serve } from "@hono/node-server";
+import { createClient } from "../../../packages/sdk-ts/src/index.js";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { type Client, confirmationWorld } from "../../../packages/db/test/confirmation-fixtures.js";
+import {
+  type FreshPostgres,
+  describePg,
+  freshPostgres,
+  queryRows,
+} from "../../../packages/db/test/pg.js";
+import {
+  SESSION_COOKIE,
+  csrfToken,
+  newSessionSecret,
+  sealSession,
+} from "../src/auth/session-cookie.js";
+import { buildAnchorTree } from "../../worker/src/anchor-tree.js";
+import { createApp } from "../src/index.js";
+import { PEPPER } from "./actions-harness.js";
+
+const SECRET = "s".repeat(40);
+type Headers = Record<string, string>;
+type Kind = "actions" | "verifications";
+
+describePg("the confirmations of a receipt (ADR-034 §3, real Postgres)", () => {
+  let pgx: FreshPostgres;
+  let app: ReturnType<typeof createApp>;
+  let w: Awaited<ReturnType<typeof confirmationWorld>>;
+  let a: Client;
+  let b: Client;
+
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    w = await confirmationWorld(pgx, "CfR");
+    [a, b] = await w.clients();
+    app = createApp({
+      db: pgx.app,
+      apiKey: { pepper: PEPPER },
+      session: { sessionSecret: SECRET },
+      verifyHashKey: new Uint8Array(32).fill(7),
+    });
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+
+  /** The headers of a live session of `user` in `c`, CSRF header included. */
+  const session = async (c: Client, user: string): Promise<Headers> => {
+    const id = randomUUID();
+    const { secret, secretHash } = newSessionSecret();
+    await pgx.admin.execute(sql`
+      insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
+      select ${id}::uuid, ${c.org}::uuid, ${user}::uuid, ${await w.personOf(user)}::uuid, ${secretHash},
+             ${"0".repeat(64)}, x.c, x.c + interval '8 hours' from (select clock_timestamp() as c) x`);
+    return {
+      Cookie: `${SESSION_COOKIE}=${sealSession(SECRET, id, secret)}`,
+      "X-CSRF-Token": csrfToken(SECRET, id),
+    };
+  };
+  const agency = async (c: Client, role = "approver") => session(c, await w.agent(c, role));
+  const bearer = async (
+    c: Client,
+    of: { agentId: string } | { userId: string },
+    scopes: ("receipts:read" | "actions:read")[] = ["receipts:read"],
+  ): Promise<Headers> => ({
+    Authorization: `Bearer ${(await createApiKey(pgx.admin, c.org, scopes, { pepper: PEPPER, ...of })).key}`,
+  });
+  const receipt = (kind: Kind, c: Client) => (kind === "actions" ? w.action(c) : w.verification(c));
+  const at = (kind: Kind, id: string) => `/v1/${kind}/${id}/confirmations`;
+  const list = (kind: Kind, id: string, headers: Headers) => app.request(at(kind, id), { headers });
+  const post = (kind: Kind, id: string, headers: Headers, body: unknown = { as: "agency" }) =>
+    app.request(at(kind, id), {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  const codeOf = async (r: Response) => {
+    const p = (await r.json()) as { code: string; required_role?: string };
+    return [r.status, p.code, ...(p.required_role === undefined ? [] : [p.required_role])];
+  };
+  /** Status, headers and the body without `instance`, which names the path that was asked for. */
+  const bodyOf = async (r: Response) => {
+    const body = (await r.json()) as Record<string, unknown>;
+    delete body["instance"];
+    const headers = Object.fromEntries(r.headers);
+    // the caller's own session, which differs between callers and never between ids
+    delete headers["levyrail-session"];
+    return { status: r.status, headers, ...body };
+  };
+  const rows = async () =>
+    (
+      await queryRows<{ n: string }>(
+        pgx.admin,
+        sql`select count(*)::text as n from receipt_confirmations`,
+      )
+    )[0]?.n;
+
+  it("both SDKs read the same confirmation lists", async () => {
+    const [x, v, fo] = [await w.action(a), await w.verification(a), await w.action(b)];
+    const who = await agency(a);
+    for (const [k, id] of [["actions", x], ["verifications", v]] as const) {
+      const one: any = await (await post(k, id, who)).json();
+      await post(k, id, who, { withdraws: one.id }); await post(k, id, who);
+    }
+    const key = (await bearer(a, { agentId: a.agent })).Authorization!.slice(7);
+    const server: any = await new Promise((r) => { const y = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, () => r(y)); });
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const c = createClient({ apiKey: key, baseUrl: base });
+    const err = async (f: () => Promise<unknown>) => { try { await f(); return "no error"; } catch (e: any) { return [e.status, e.code]; } };
+    const ts = { action: await c.actions.confirmations(x), verification: await c.getVerificationConfirmations(v), foreign: await err(() => c.actions.confirmations(fo)) };
+    const { stdout } = await promisify(execFile)(process.env.PY!, [process.env.CFPY!, base, key, x, v, fo]);
+    server.close();
+    expect(JSON.parse(stdout)).toEqual(ts);
+    expect(ts.action.data.length).toBe(3); expect(ts.verification.state.length).toBe(2); expect(ts.foreign).toEqual([404, "not_found"]);
+  });
+});

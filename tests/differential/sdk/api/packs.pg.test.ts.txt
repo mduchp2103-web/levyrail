@@ -1,0 +1,144 @@
+// Two orgs, one receipt each, signed, confirmed and in a day's anchor batch. Their packs come through the real
+// API over HTTP to both SDKs, before and after the worker signs the lists. Copied into place by ../api.sh.
+import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import {
+  anchorBatchInput,
+  claimEvidencePackSignJobs,
+  recordAnchorBatch,
+  setReceiptPublication,
+  withOrg,
+} from "@levyrail/db";
+import { verifyEvidencePackProofs } from "@levyrail/sdk";
+import { sql } from "drizzle-orm";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { appendFileSync } from "node:fs";
+import { serve } from "../../api/node_modules/@hono/node-server/dist/index.mjs";
+import { createApiKey } from "@levyrail/db";
+import { createClient, getPublicEvidencePack } from "@levyrail/sdk";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { createApp } from "../../api/src/index.js";
+import { PEPPER } from "../../api/test/actions-harness.js";
+import { verifiedAction } from "../../api/test/verified-action.js";
+import { type DelegatedTenant, delegatedTenant } from "../../../packages/db/test/delegated-fixtures.js"; // prettier-ignore
+import { type FreshPostgres, describePg, freshPostgres, queryRows } from "../../../packages/db/test/pg.js"; // prettier-ignore
+import { buildAnchorTree } from "../src/anchor-tree.js";
+import { packBuilder } from "../src/evidence-pack-builder.js";
+import { runEvidencePackSign } from "../src/evidence-pack-sign-job.js";
+import { SigningGate, readSigningConfig } from "../src/receipt-signing.js";
+
+const ISS = "https://api.pack-anchors.example";
+const BASE = "eip155:8453";
+const SETTINGS = { issuer: ISS, currency: "USD" };
+const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+const raw = Buffer.from(publicKey.export({ format: "jwk" }).x ?? "", "base64url");
+const kid = `lr-202612-${createHash("sha256").update(raw).digest("hex").slice(0, 8)}`;
+const jwks = { issuer: ISS, keys: [{ kty: "OKP", crv: "Ed25519", alg: "EdDSA", kid, x: raw.toString("base64url"), status: "active" }] }; // prettier-ignore
+const pkcs8 = privateKey.export({ format: "der", type: "pkcs8" });
+/** The stored signature of `payload` under the header of `typ` (ADR-018 §4), as the signer makes it. */
+const signed = (typ: string, payload: Buffer): Buffer => {
+  const header = Buffer.from(`{"alg":"EdDSA","kid":"${kid}","typ":"${typ}"}`);
+  return sign(null, Buffer.from(`${header.toString("base64url")}.${payload.toString("base64url")}`), privateKey); // prettier-ignore
+};
+
+describePg("the anchors of an evidence pack (real Postgres)", () => {
+  let pgx: FreshPostgres;
+  let signing: { gate: SigningGate; log: (l: string) => void };
+  const orgs: { t: DelegatedTenant; id: string; confirmation: string }[] = [];
+  const daysAgo = (n: number) => sql`date_trunc('day', now(), 'UTC') - ${n} * interval '1 day'`;
+  const setup = (q: ReturnType<typeof sql>) =>
+    pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(q);
+    });
+
+  const bytes = async (q: ReturnType<typeof sql>) =>
+    (await queryRows<{ p: Buffer }>(pgx.admin, q))[0]?.p ?? Buffer.alloc(0);
+  /** The agency's confirmation of version 1, signed at `at`. */
+  const confirm = async (t: DelegatedTenant, id: string, at: ReturnType<typeof sql>) => {
+    const confirmation = randomUUID();
+    await setup(sql`insert into receipt_confirmations (id, org_id, action_id, receipt_version, receipt_payload_sha256, party, user_id, confirmed_at)
+      select ${confirmation}::uuid, ${t.org}::uuid, ${id}::uuid, 1, payload_sha256, 'agency', ${t.user}::uuid, ${at}
+        from receipt_signatures where action_id = ${id}::uuid`);
+    const said =
+      await bytes(sql`select convert_to(receipt_jcs(confirmation_payload_core(${confirmation}::uuid)
+        || jsonb_build_object('iss', ${ISS}::text)), 'UTF8') as p`);
+    await setup(sql`insert into confirmation_signatures (id, org_id, confirmation_id, kid, payload, payload_sha256, signature, signed_at)
+      values (gen_random_uuid(), ${t.org}::uuid, ${confirmation}::uuid, ${kid}, ${said}, sha256(${said}), ${signed("levyrail-confirmation+jws", said)}, ${at})`);
+    return confirmation;
+  };
+  /** The oldest day that has no batch yet, as the build job reads and stores it. */
+  const dayToBuild = async () => {
+    const claim = { jobId: randomUUID(), claimToken: randomUUID() };
+    await setup(sql`insert into receipt_anchor_jobs (id, kind, status, run_after, lease_until, claim_token, claims)
+      values (${claim.jobId}::uuid, 'anchor_build', 'claimed', now(), now() + interval '10 minutes', ${claim.claimToken}::uuid, 1)`);
+    const input = await anchorBatchInput(pgx.worker, claim);
+    if (input === null) throw new Error("nothing to anchor");
+    const record = () => recordAnchorBatch(pgx.worker, claim, { cutAt: input.cutAt, chains: [BASE], ...buildAnchorTree(input.rows) }); // prettier-ignore
+    return { input, record };
+  };
+
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    await pgx.adminPool.query("select add_receipt_signing_key($1, $2, $3)", [kid, raw, ISS]);
+    const config = readSigningConfig(
+      { LEVYRAIL_RECEIPT_SIGNING_KEY: pkcs8.toString("base64"), LEVYRAIL_RECEIPT_SIGNING_KID: kid, LEVYRAIL_RECEIPT_ISSUER: ISS }, // prettier-ignore
+      "production",
+    );
+    const gate = new SigningGate(config, () => undefined);
+    expect(await gate.refresh(pgx.worker, new Date())).toBe(true);
+    signing = { gate, log: () => undefined };
+    const app = createApp({ db: pgx.app, apiKey: { pepper: PEPPER }, receiptIssuer: ISS });
+    const day = daysAgo(2);
+    for (const label of ["Pa one", "Pa two"]) {
+      const t = await delegatedTenant(pgx, label, 1_000_000n);
+      const id = await verifiedAction(pgx, app, t, null);
+      const payload =
+        await bytes(sql`select convert_to(receipt_jcs(receipt_payload_core(${id}::uuid)
+        || jsonb_build_object('iss', ${ISS}::text, 'receipt_version', 1)), 'UTF8') as p`);
+      await setup(sql`insert into receipt_signatures (id, org_id, action_id, receipt_version, kid, payload, payload_sha256, signature, basis_event_seq, basis_report_count, signed_at)
+        values (gen_random_uuid(), ${t.org}::uuid, ${id}::uuid, 1, ${kid}, ${payload}, sha256(${payload}), ${signed("levyrail-receipt+jws", payload)}, 1, 0, ${day})`);
+      const confirmation = await confirm(t, id, day);
+      orgs.push({ t, id, confirmation });
+    }
+    const { input, record } = await dayToBuild();
+    expect(input.rows.map((r) => r.kind).sort()).toEqual(["confirmation", "confirmation", "receipt", "receipt"]); // prettier-ignore
+    await record();
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+
+  it("both SDKs download the same packs, with the same results", async () => {
+    const run = promisify(execFile);
+    const app = createApp({ db: pgx.app, apiKey: { pepper: PEPPER }, receiptIssuer: ISS, verifyHashKey: new Uint8Array(32).fill(7) });
+    const server: any = await new Promise((r) => { const x = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, () => r(x)); });
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const sign = async () => { const jobs = await claimEvidencePackSignJobs(pgx.worker, 100, 60);
+      const builder = packBuilder({ ...SETTINGS, appOrigin: "https://app.pack-anchors.example" });
+      const out: string[] = []; for (const j of jobs) out.push(await runEvidencePackSign(pgx.worker, signing, j, () => new Date(), builder)); return out; };
+    const w: any[] = [];
+    for (const o of orgs) {
+      const { key } = await createApiKey(pgx.admin, o.t.org, ["receipts:read"], { pepper: PEPPER, agentId: o.t.agent });
+      const p = await withOrg(pgx.app, o.t.org, (tx) => setReceiptPublication(tx, { actionId: o.id, userId: o.t.user, public: true }));
+      w.push({ key, id: o.id, pub: p.publicId });
+    }
+    for (const round of ["before signing", "after signing"]) {
+      if (round === "after signing") appendFileSync(process.env.OUT!, ["JOBS", (await sign()).join()].join(" ") + "\n");
+      for (const [i, x] of w.entries()) {
+        const other = w[1 - i];
+        const info = async (b: Uint8Array) => { const p: any = await verifyEvidencePackProofs(b, jwks as any, { expectedKind: "action", expectedReceiptId: x.id, expectedIssuer: ISS });
+          return { sha: createHash("sha256").update(b).digest("hex"), pack: p.pack.result, audience: p.pack.audience ?? null, sig: (p.signatures ?? []).map((y: any) => y.result), anchors: (p.anchors ?? []).map((y: any) => y.result), conf: (p.confirmations ?? []).map((y: any) => y.verdict.result) }; };
+        const err = async (f: () => Promise<unknown>) => { try { await f(); return "no error"; } catch (e: any) { return [e.status, e.code]; } };
+        const c = createClient({ apiKey: x.key, baseUrl: base });
+        const ts = { private: await info(await c.actions.evidencePack(x.id)), public: await info(await getPublicEvidencePack(x.pub, { baseUrl: base })),
+          foreign: await err(() => c.actions.evidencePack(other.id)), unknownPublic: await err(() => getPublicEvidencePack("A".repeat(22), { baseUrl: base })),
+          badKey: await err(() => createClient({ apiKey: x.key.slice(0, -4) + "AAAA", baseUrl: base }).actions.evidencePack(x.id)) };
+        const { stdout } = await run(process.env.PY!, [process.env.DLPY!, base, x.key, x.id, other.id, x.pub, ISS, JSON.stringify(jwks)]);
+        appendFileSync(process.env.OUT!, ["RESULT", round, i, JSON.stringify(ts)].join(" ") + "\n");
+        expect(JSON.parse(stdout)).toEqual(ts);
+      }
+    }
+    server.close();
+  });
+});
