@@ -29,10 +29,12 @@ import { editPassLogged, telegramEditor } from "./chat-edit.js";
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
 import { anchorSetup } from "./anchor-config.js";
 import { ANCHOR_PASS_EVERY_MS, anchorPassDeps, runAnchorPass } from "./anchor-pass.js";
+import { sendConfirmationMails } from "./confirmation-mail.js";
 import { resendMailSender } from "./resend-mail.js";
 import {
   type AnchorLoopSettings,
   type ChatSendSettings,
+  type ConfirmationMailSettings,
   type KillSwitchEventsSettings,
   type VerifyLoopSettings,
   type WeeklyQueueSettings,
@@ -207,6 +209,8 @@ export async function main(
         housekeeping: {},
         anomaly: {},
         chat: chatSendSettings(config),
+        // ...and so are the e-mails of a client's confirmation link (ADR-034 §3.2).
+        ...optional("confirmationMail", confirmationMailSettings(config)),
         // ...and so are the outbound webhooks (ADR-028 §2.5), once the process has the key that
         // opens the endpoints' signing secrets.
         ...optional("webhooks", webhookSendSettings(config, env)),
@@ -311,6 +315,29 @@ export function chatSendSettings(
         await editPassLogged({ db, telegram: editor });
       }
     },
+  };
+}
+
+/**
+ * The sender of the confirmation e-mails (ADR-034 §3.2). Without an e-mail sender nothing is claimed
+ * (said once): a due e-mail waits, and its request expires if none is ever set.
+ */
+export function confirmationMailSettings(
+  config: Partial<Pick<WorkerConfig, "emailSender">>,
+  fetchFn?: typeof fetch,
+): ConfirmationMailSettings | undefined {
+  const m = config.emailSender ?? null;
+  if (m === null) {
+    console.error("worker confirmation mail: off (no e-mail sender is configured)");
+    return undefined;
+  }
+  const email = resendMailSender({
+    apiKey: m.apiKey,
+    from: m.from,
+    ...(fetchFn === undefined ? {} : { fetch: fetchFn }),
+  });
+  return {
+    run: (db, stopped) => sendConfirmationMails({ db, email, appOrigin: m.appOrigin, stopped }),
   };
 }
 
