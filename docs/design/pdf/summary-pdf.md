@@ -9,8 +9,8 @@ prints to A4 from a browser with system fonts, so its line breaks are indicative
 are in `docs/design/screenshots/summary-pdf/`. Words: C9 (levyrail-ops #4, 8048539806). The ADR
 sentences are word for word.
 
-**Scope:** action receipts. A verification receipt's pack (ADR-032) uses the same frame (§1, §3 to
-§5) with its own lines, which are added here when its pack ships.
+**Scope:** action receipts, and verification receipts (ADR-032) with the variant of §2a. Both
+use the same frame (§1, §3 to §5).
 
 ## 1. Page and type
 
@@ -128,6 +128,28 @@ or less than the page.
 
 **Re-check history** (§2.6) is left out until re-checks ship after the debut (maintainer
 8048068809). It then goes between 6 and 7, in the private pack only.
+
+## 2a. A verification receipt
+
+The same order as §2, with these changes. The lines follow `/v` (`VerificationPage.tsx`), so the
+PDF and the page say the same thing.
+
+- **Title:** "Verification", as `/v`'s h1. The type is a row.
+- **Status box:** the verdict code: VERIFIED, MISMATCH, NOT_FOUND, PENDING or UNVERIFIABLE; "NO
+  VERDICT" while the check is still reading. Guard (hard rule 6): VERIFIED whose last read of
+  every check is not a pass on stored evidence prints UNVERIFIABLE.
+- **Signature line:** "Signed by Levyrail · key `<kid>`", with no version (a verification has one);
+  "Not signed yet" while it waits; the withheld line when withheld.
+- **Rows, in `/v`'s order:** Receipt (mono), Type (mono), Verdict ("`<label>`. `<line>`", exactly as
+  `/v`), Code (mono; not on VERIFIED), Provider, Object (mono; " (found by a search)" when it was),
+  Start time ("`<t>` (given by the caller)"), Tier, Asked, Decided (when decided), Same as (mono),
+  Re-check of (mono), Checked by.
+- **Checks:** one row per read, newest last. When the guard fires, a read without stored evidence
+  never shows a pass; C9 owns its word.
+- **Confirmations:** as §2, with no "(an earlier version)", because there is one version.
+- **What this summary does not show:** four lines of its own; the words are C9's. The action
+  bullet ("That the action happened at that time.") does not apply here.
+- **QR:** the public address is `<app origin>/rv/<public_id>`.
 
 ## 3. Page breaks
 
