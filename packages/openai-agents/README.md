@@ -7,13 +7,24 @@ answers a verdict, and the run does not end as done without a verified write.
 Levyrail is not affiliated with OpenAI. Tested in CI with `@openai/agents-core` 0.25.0 (the runtime
 of `@openai/agents`) and a fake model. The package itself does not depend on the SDK.
 
+Not on npm yet: until its first release is approved, build and pack it from this repository together
+with [`@levyrail/sdk`](../sdk-ts/README.md), which it needs, then install both files in your project:
+
+```sh
+pnpm install
+for p in sdk-ts openai-agents; do
+  (cd packages/$p && pnpm build && pnpm pack --pack-destination <folder outside the repository>)
+done
+npm install <folder>/levyrail-sdk-*.tgz <folder>/levyrail-openai-agents-*.tgz   # in your project
+```
+
 ```ts
 import { Agent, run, tool } from "@openai/agents";
 import { z } from "zod";
 import { levyrailAgents } from "@levyrail/openai-agents";
 
 const levyrail = levyrailAgents({
-  apiKey: process.env.LEVYRAIL_API_KEY, // from your configuration, never from the model
+  apiKey: process.env.LEVYRAIL_API_KEY!, // from your configuration, never from the model
   tools: {
     create_notion_page: {
       type: "notion.create_page",

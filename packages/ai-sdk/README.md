@@ -8,6 +8,17 @@ Levyrail is not affiliated with Vercel. Tested in CI with `ai` 7.1.20 and its mo
 itself does not depend on `ai`, but it needs a version whose results have `responseMessages` and
 `stoppedBy`: without `stoppedBy`, a run that waits for an approval would look ended.
 
+Not on npm yet: until its first release is approved, build and pack it from this repository together
+with [`@levyrail/sdk`](../sdk-ts/README.md), which it needs, then install both files in your project:
+
+```sh
+pnpm install
+for p in sdk-ts ai-sdk; do
+  (cd packages/$p && pnpm build && pnpm pack --pack-destination <folder outside the repository>)
+done
+npm install <folder>/levyrail-sdk-*.tgz <folder>/levyrail-ai-sdk-*.tgz   # in your project
+```
+
 ```ts
 import { generateText, isStepCount, tool, type ModelMessage } from "ai";
 import { z } from "zod";

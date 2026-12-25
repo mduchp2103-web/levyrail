@@ -8,6 +8,17 @@ Levyrail is not affiliated with LangChain. Tested in CI with `@langchain/core` 1
 `@langchain/langgraph` 1.8.2 and LangChain's fake chat model. `@langchain/core` is a peer
 dependency (^1.5.7); LangGraph is not needed.
 
+Not on npm yet: until its first release is approved, build and pack it from this repository together
+with [`@levyrail/sdk`](../sdk-ts/README.md), which it needs, then install both files in your project:
+
+```sh
+pnpm install
+for p in sdk-ts langchain; do
+  (cd packages/$p && pnpm build && pnpm pack --pack-destination <folder outside the repository>)
+done
+npm install <folder>/levyrail-sdk-*.tgz <folder>/levyrail-langchain-*.tgz   # in your project
+```
+
 ```ts
 import type { BaseMessageLike } from "@langchain/core/messages";
 import { tool } from "@langchain/core/tools";
