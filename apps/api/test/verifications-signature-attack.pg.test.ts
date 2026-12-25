@@ -277,7 +277,7 @@ describePg(
         },
         "sw-forged",
       );
-      expect(forged.status).toBeLessThan(500);
+      expect(forged.status).toBe(400);
       const text = await forged.text();
       expect(text).not.toContain("a.b.c");
       const rows = await queryRows<{ n: number }>(
@@ -308,12 +308,8 @@ describePg(
         "sw-conflict",
       );
       const id = VerificationV1.parse(await first.json()).verification_id;
-      const job = (await w.claim()).find((r) => r.verification_id === id);
-      await queryRows(
-        pgx.worker,
-        sql`select * from record_verification_read(${job?.job_id}::uuid, ${job?.claim_token}::uuid,
-            ${JSON.stringify(reads())}::jsonb, 'VERIFIED', null, null, 'reported', 'obj-1')`,
-      );
+      await (await decided(a, id)).finish();
+      expect(sigOf((await get(ka, id)).text)).toMatchObject({ kid: KID });
       const clash = await call(
         app,
         "POST",
@@ -365,7 +361,9 @@ describePg(
           expect((await verify(s.jws, d.id)).result).toBe("valid");
         }
       }
-      expect(sigOf((await get(ka, d.id)).text)).toMatchObject({ jws: jws ?? "" });
+      const last = sigOf((await get(ka, d.id)).text) as { jws: string };
+      expect((await verify(last.jws, d.id)).result).toBe("valid");
+      if (jws !== null) expect(last.jws).toBe(jws);
     });
 
     it("a signing key revoked afterwards changes no byte the API serves; the offline verifier does the refusing", async () => {
@@ -375,6 +373,7 @@ describePg(
       await d.finish();
       const before = (sigOf((await get(ka, d.id)).text) as { jws: string }).jws;
       expect((await verify(before, d.id)).result).toBe("valid");
+      await queryRows(pgx.admin, sql`select revoke_receipt_signing_key(${KID}, 'compromised')`);
       // the saved key list, as the key's revocation would publish it
       const revoked = jwks({
         status: "revoked",
