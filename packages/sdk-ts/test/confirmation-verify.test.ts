@@ -1,6 +1,6 @@
 // verifyConfirmation (ADR-034 §3.3, ADR-018 §2 as amended by the signing amendment) against the
 // shared vectors of tests/contract/fixtures/confirmations/ (TEST KEYS only, made by generate.py),
-// which the Python verifier is checked against too. Each kind refuses the others at the header.
+// which are the Python verifier's too. Each kind refuses the others at the header.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { verifyConfirmation, verifyReceipt, verifyVerificationReceipt } from "../src/index.js";
@@ -51,6 +51,16 @@ describe("verifyConfirmation (ADR-034 §3.3)", () => {
     const v = await verifyConfirmation(good.jws, main, id);
     expect(v.result).toBe("valid");
     expect(v.payload).toEqual(vectors.payload);
+  });
+
+  it("a withdrawal is valid as well: only payload.withdraws tells it from a confirmation", async () => {
+    const c = vectors.cases.find((x) => x.name === "valid: a withdrawal");
+    if (c === undefined) throw new Error("jws.json has no withdrawal");
+    const v = await verifyConfirmation(c.jws, main, {
+      expectedConfirmationId: c.expected_confirmation_id,
+    });
+    expect([v.result, typeof v.payload?.withdraws]).toEqual(["valid", "string"]);
+    expect((await verifyConfirmation(good.jws, main, id)).payload?.withdraws).toBeNull();
   });
 
   it("requires the expected confirmation id (as the Python verifier does)", async () => {

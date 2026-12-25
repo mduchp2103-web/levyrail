@@ -99,6 +99,20 @@ ACTION_JWS = jws.GOOD  # an action receipt (levyrail-receipt+jws)
 UNDER_ACTION_HEADER = ACTIVE.sign(BYTES)  # this payload, typ levyrail-receipt+jws
 UNDER_VERIFICATION_HEADER = sign(ACTIVE, BYTES, header(typ=VERIFICATION_TYP))
 
+
+
+def padded(size):
+    """The payload with one more key, so that it is exactly `size` bytes long."""
+    room = size - len(with_payload(pad=""))
+    raw = with_payload(pad="x" * room)
+    assert len(raw) == size
+    return raw
+
+
+LONG_ISS = "https://" + ".".join(["a" * 60] * 5)  # 312 characters, of the issuer's form
+LONGEST = sign(ACTIVE, padded(16384))
+assert len(LONGEST) == 22036
+
 CASES = [
     # the results of the signature and the key, as an action receipt's
     ("valid: an agency confirmation of an action receipt", GOOD, "main", ISSUER, CID, "valid", ACTIVE.kid),
@@ -146,7 +160,20 @@ CASES = [
     ("a duplicate key in the payload", sign(ACTIVE, BYTES[:-1] + b',"withdraws":null}'), "main", ISSUER, CID, "malformed", ACTIVE.kid),
     ("a byte order mark before the payload", sign(ACTIVE, jws.BOM + BYTES), "main", ISSUER, CID, "malformed", ACTIVE.kid),
     ("two parts", ".".join(GOOD.split(".")[:2]), "main", ISSUER, CID, "malformed", None),
-    ("a JWS one character over 22036", GOOD + "A" * (22037 - len(GOOD)), "main", ISSUER, CID, "malformed", None),
+    # The length cap: the longest JWS is read, so its kid is known; one byte more is refused before
+    # the header is read
+    ("a payload of exactly 16 KiB, with an extra key", LONGEST, "main", ISSUER, CID, "malformed", ACTIVE.kid),
+    ("a payload of 16 KiB and one byte", sign(ACTIVE, padded(16385)), "main", ISSUER, CID, "malformed", None),
+    # more forms of the payload
+    ("an upper-case receipt_id", sign(ACTIVE, with_payload(receipt_id=RID.upper())), "main", ISSUER, CID, "malformed", ACTIVE.kid),
+    ("a receipt_id that is not a UUID", sign(ACTIVE, with_payload(receipt_id="r-1")), "main", ISSUER, CID, "malformed", ACTIVE.kid),
+    ("an upper-case withdraws", sign(ACTIVE, with_payload(withdraws=OTHER_CID.upper())), "main", ISSUER, CID, "malformed", ACTIVE.kid),
+    ("an empty withdraws", sign(ACTIVE, with_payload(withdraws="")), "main", ISSUER, CID, "malformed", ACTIVE.kid),
+    ("a withdraws of false", sign(ACTIVE, with_payload(withdraws=False)), "main", ISSUER, CID, "malformed", ACTIVE.kid),
+    ("an iss of over 267 characters", sign(ACTIVE, with_payload(iss=LONG_ISS)), "main", LONG_ISS, CID, "malformed", ACTIVE.kid),
+    ("as other than agency or client", sign(ACTIVE, with_payload(**{"as": "admin", "channel": "email_link"})), "main", ISSUER, CID, "malformed", ACTIVE.kid),
+    ("channel other than session or email_link", sign(ACTIVE, with_payload(**{"as": "client", "channel": "link"})), "main", ISSUER, CID, "malformed", ACTIVE.kid),
+    ("a withdrawal, asked for by the id it withdraws", sign(ACTIVE, WITHDRAWAL), "main", ISSUER, CID, "malformed", ACTIVE.kid),
     ("a listed key with alg ES256", GOOD, "alg_es256", ISSUER, CID, "unknown_kid", ACTIVE.kid),
 ]
 
