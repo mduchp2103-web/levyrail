@@ -1119,3 +1119,10 @@ def test_a_long_stored_entry_is_read_whole_and_a_stream_over_its_size_stops_at_o
     with pytest.raises(module._Unreadable):
         lying.get("big.txt")
     assert len(seen) == 1
+
+
+def test_manifest_jws_is_exactly_the_compact_jws_and_a_line_feed_after_it_is_malformed() -> None:
+    signed = sign(payload_for(file_list(FILES)), SIGNER)
+    assert check(pack(jws=signed)).result == "valid"
+    assert check(pack(jws=signed + "\n")).result == "malformed"
+    assert check(pack(jws=signed + "\r\n")).result == "malformed"
