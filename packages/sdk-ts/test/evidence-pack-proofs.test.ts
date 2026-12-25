@@ -115,6 +115,35 @@ describe("the bounds of the proofs in a pack", () => {
     expect(not_checked).toEqual(["anchors/2026-12-16.json"]);
   });
 
+  it("tries no proof against a line that is not a compact JWS, whatever labels it holds", async () => {
+    const pack = openPack(vector("anchor: included, up to the root file"));
+    if (typeof pack === "string") throw new Error(pack);
+    const bytes = (name: string) => pack.read(name, MAX_PACK_BYTES) as Uint8Array;
+    const [entry] = JSON.parse(new TextDecoder().decode(bytes("anchors/2026-12-16.json"))) as [
+      object,
+    ];
+    const jws = new TextDecoder().decode(bytes("receipt.jws")).trim();
+    const [header = "", payload = "", signature = ""] = jws.split(".");
+    // four parts, two parts, and a character that base64url does not have
+    const lines = Array.from(
+      { length: 1500 },
+      (_, i) =>
+        [
+          `${jws}.${String(i)}`,
+          `${header}.${payload}${" ".repeat(i)}`,
+          `${header}.${payload}.${signature}~${String(i)}`,
+        ][i % 3],
+    );
+    const { anchors } = await proofs([
+      ["anchors/2026-12-16.json", text(JSON.stringify(Array.from({ length: 5 }, () => entry)))],
+      ["anchors/2026-12-16.root", bytes("anchors/2026-12-16.root")],
+      ["receipt.jws", text([jws, ...lines].join("\n"))],
+    ]);
+    expect(anchors?.map((a) => [a.result, a.signature_index])).toEqual(
+      Array.from({ length: 5 }, () => ["included", 0]),
+    );
+  });
+
   it("does not build what a small pack inflates to", async () => {
     const files = ["{},", "[],", "["].map((x, i): [string, Uint8Array] => [
       `anchors/${day(i)}.json`,
