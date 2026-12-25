@@ -37,12 +37,16 @@ type State =
 /** The server refused the decision because the action is no longer what was shown. */
 const CHANGED = new Set(["snapshot_mismatch", "not_pending", "action_expired"]);
 
-/** Proposal content is shown as text, never as markup (dashboard-screens.md). */
+/**
+ * Proposal content is shown as text, never as markup (dashboard-screens.md). A long field
+ * scrolls, so its block is focusable and named; it is a group, not a region, so each content key
+ * does not add a landmark (walk 21).
+ */
 function Content({ value }: { value: unknown }) {
   const base = useId();
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return (
-      <pre role="region" tabIndex={0} aria-label="Proposed content">
+      <pre role="group" tabIndex={0} aria-label="Proposed content">
         {JSON.stringify(value, null, 2)}
       </pre>
     );
@@ -52,7 +56,7 @@ function Content({ value }: { value: unknown }) {
         <div key={name}>
           <dt id={`${base}-${String(i)}`}>{name}</dt>
           <dd>
-            <pre role="region" tabIndex={0} aria-labelledby={`${base}-${String(i)}`}>
+            <pre role="group" tabIndex={0} aria-labelledby={`${base}-${String(i)}`}>
               {typeof v === "string" ? v : JSON.stringify(v, null, 2)}
             </pre>
           </dd>
@@ -348,7 +352,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         {/* Only while the offer is open: once decided or lapsed, nothing is left to end (walk 4). */}
         {authorization.status === "PENDING" && (
           <>
-            <dt>Offer ends</dt>
+            <dt title="After this time the approval request expires and the action will not run.">
+              Offer ends
+            </dt>
             <dd>
               <Time at={authorization.expires_at} />
             </dd>

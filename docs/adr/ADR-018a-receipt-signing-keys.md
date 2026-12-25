@@ -307,6 +307,13 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
   job is still claimed by it, it calls again; a call that had committed would otherwise fail at the
   claim check, the job being already done.
 
+**A second source (amended 24/12/2026, ADR-032 §3.6).** `verification_sign_input(verification_id)`
+(C1) is the only builder of `levyrail.verification_receipt.v1`, an allowlist copy as
+`receipt_sign_input` is. Its signatures go in `verification_signatures`, signed by the same worker
+with the same keys, `kid` and issuer, from its own queue `verification_sign_jobs`; the rules of this
+section (claim, lease, deferral on a missing key, read-only reconciliation after an unknown outcome)
+apply to it unchanged. Nothing is built or signed for an erased org.
+
 ### 2.6 Rotation
 
 1. Generate the new key off-line; add its row with `activated_at` at least 24 hours ahead. The

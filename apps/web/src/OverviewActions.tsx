@@ -18,11 +18,16 @@ type Load = readonly ActionStatus[] | "loading" | "failed" | "no-role" | "no-sco
  */
 
 export function resultOf(a: ActionStatus): string {
-  const { authorization, execution, verification } = a.status;
+  const { authorization, execution } = a.status;
   if (execution === "NOT_STARTED") return authorization;
   if (execution !== "SUCCEEDED") return execution;
-  if (verification === "VERIFIED" && a.evidence_level !== "verified") return "UNKNOWN";
-  return verification;
+  return shownVerification(a);
+}
+
+/** The verification a list shows (hard rule 6): VERIFIED without `evidence_level` "verified" is UNKNOWN. */
+export function shownVerification(a: ActionStatus): string {
+  const { verification } = a.status;
+  return verification === "VERIFIED" && a.evidence_level !== "verified" ? "UNKNOWN" : verification;
 }
 
 /**
@@ -86,7 +91,15 @@ export function OverviewActions({
       },
     },
     waiting
-      ? { key: "when", header: "Offer ends", cell: (a) => <Time at={a.expires_at} /> }
+      ? {
+          key: "when",
+          header: (
+            <span title="After this time the approval request expires and the action will not run.">
+              Offer ends
+            </span>
+          ),
+          cell: (a) => <Time at={a.expires_at} />,
+        }
       : {
           key: "when",
           header: "Closed",

@@ -20,7 +20,7 @@ import {
 import { personSession } from "./person-session-fixture.js";
 
 describePg("LEV-010 real account erasure and verified receipts", () => {
-  const fixture = useApiFixture();
+  const fixture = useApiFixture({ persons: false });
 
   it("keeps the approved hash and verification ledger, revokes A's access and preserves B's receipt", async () => {
     const f = fixture();

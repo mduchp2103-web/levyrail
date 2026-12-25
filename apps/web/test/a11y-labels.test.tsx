@@ -59,7 +59,7 @@ describe("tables are named by their visible heading", () => {
     render(<ActionDetail api={api} id={ACTION_A1} />);
     await screen.findByText("T");
     for (const field of ["title", "content"]) {
-      const block = screen.getByRole("region", { name: field });
+      const block = screen.getByRole("group", { name: field });
       expect(namer(block)).toBe(screen.getByText(field, { selector: "dt" }));
     }
   });
