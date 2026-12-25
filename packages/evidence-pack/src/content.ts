@@ -46,6 +46,21 @@ const lines = (jws: readonly string[]): Uint8Array => utf8(jws.map((j) => `${j}\
 /** As JSON carries it: an absent (`undefined`) member is left out, as in the API's answer. */
 const json = (v: unknown): Uint8Array => canonicalBytes(JSON.parse(JSON.stringify(v)) as JsonValue);
 
+/**
+ * What the audience may see of it, for the summary (ADR-034 §4.3): no value of a withheld snapshot, and in
+ * public neither evidence nor a snapshot. The list alone would leave this to whoever draws the PDF.
+ */
+export const contentFor = (of: PackOf, c: PackContent): PackContent => ({
+  ...c,
+  evidence: of.audience === "public" ? [] : c.evidence,
+  snapshots:
+    of.audience === "public"
+      ? []
+      : of.audience === "private_withheld"
+        ? c.snapshots.map(({ check }) => ({ check, value: null }))
+        : c.snapshots,
+});
+
 /** The files of a pack but its summary (ADR-034 §4.2). A confirmation nobody signed yet has no file. */
 export const packFiles = (of: PackOf, c: PackContent, signed: boolean): PackFile[] => {
   const isPublic = of.audience === "public";
