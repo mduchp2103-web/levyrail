@@ -106,6 +106,23 @@ describe("README.txt", () => {
   });
 });
 
+describe("a sandbox action's pack (ADR-018a §2.5)", () => {
+  const box = { ...content, receipt: { id: ID, sandbox: true }, signatures: [], keys: null, anchors: [], confirmations: [] }; // prettier-ignore
+  it("is never signed, and README.txt does not promise a later signature", () => {
+    const t = text(packFiles(OF, box, false), "README.txt");
+    expect(t).toContain(
+      "This is a sandbox action. Levyrail signs neither its receipt nor this list.",
+    );
+    expect(t).toContain("An unsigned list is not a pass.");
+    expect(t).not.toContain("NOT SIGNED YET");
+    expect(t).not.toContain("downloaded later");
+    expect(t).toMatch(/^[\n\x20-\x7e]+$/);
+    expect(() => signedPackList(OF, box, PDF)).toThrow("a sandbox action");
+    const real = { ...box, receipt: { id: ID, sandbox: false } };
+    expect(text(packFiles(OF, real, false), "README.txt")).toContain("NOT SIGNED YET");
+  });
+});
+
 describe("a public pack whose signature names the owner's host (ADR-037 §4)", () => {
   const hidden = { ...content, signatures: [], anchors: [], confirmations: [], signaturesWithheld: true }; // prettier-ignore
   it("holds no signature, no anchor and no confirmation, and README.txt says why", () => {

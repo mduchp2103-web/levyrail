@@ -9,6 +9,8 @@ export interface ReadmeOf {
   /** False when the rows changed after the last signed list: the pack then has no `manifest.jws`. */
   readonly signed: boolean;
   readonly signaturesWithheld: boolean;
+  /** A sandbox action's pack is never signed (ADR-018a §2.5). */
+  readonly sandbox: boolean;
   readonly meanings: ReadonlySet<PackMeaning>;
 }
 
@@ -65,11 +67,17 @@ export const readmeText = (r: ReadmeOf): string => {
     ]),
     ...(r.signed
       ? []
-      : section("THE LIST IS NOT SIGNED YET", [
-          "Either no list of this pack was signed yet, or the receipt's records changed since.",
-          "The summary comes with the signature. A pack downloaded later may have both.",
-          "An unsigned list is not a pass. Each signed file inside keeps its own signature.",
-        ])),
+      : r.sandbox
+        ? section("THE LIST IS NOT SIGNED", [
+            "This is a sandbox action. Levyrail signs neither its receipt nor this list.",
+            "An unsigned list is not a pass.",
+          ])
+        : section("THE LIST IS NOT SIGNED YET", [
+            "Either no list of this pack was signed yet, or the receipt's records changed since.",
+            "An action's list is signed only once its execution has ended.",
+            "The summary comes with the signature. A pack downloaded later may have both.",
+            "An unsigned list is not a pass. Each signed file inside keeps its own signature.",
+          ])),
     ...(r.signaturesWithheld
       ? section("THE RECEIPT'S SIGNATURE IS NOT IN THIS PACK", [
           "It names the owner's own address, so it is not public. Neither are the signed confirmations,",
