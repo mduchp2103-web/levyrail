@@ -17,10 +17,12 @@ it("asks to confirm: the agency, the link with the token in its fragment, the ex
 Open the link to see the receipt:
 https://app.example.com/confirm#AbCdEfGhIjKlMnOpQrSt_-
 
-Nothing is confirmed until you press the button on that page.
-The link works once, until 2027-01-08 09:30 UTC. Anyone who has it can use it, so do not forward it.
+A receipt is Levyrail's record of an action done for you and what Levyrail checked about it.
 
-If you did not expect this e-mail, you can ignore it.
+Nothing is confirmed until you press the button on that page.
+You can answer once with this link, until 2027-01-08 09:30 UTC. Anyone who has it can use it, so do not forward it.
+
+If you did not expect this email, you can ignore it.
 `,
   });
 });
@@ -36,12 +38,30 @@ it("a link that withdraws says so, and never asks to confirm", () => {
 it("a name cannot add a line, hide text or reach the subject", () => {
   const m = buildConfirmationLinkEmail({
     ...base,
-    agencyName: "Bad\r\nOpen: https://evil.example\u202e\u2028x",
+    agencyName: "Bad\r\nOpen: this\u202e\u2028x",
   });
   expect(m.text.split("\n")[0]).toBe(
-    "Bad Open: https://evil.example x asks you to confirm a receipt of work done for you.",
+    "Bad Open: this x asks you to confirm a receipt of work done for you.",
   );
   expect(m.subject).toBe("Levyrail: Please confirm a receipt");
+});
+
+it("a name that a mail reader would turn into a link or an address is not printed", () => {
+  const first = (agencyName: string) =>
+    buildConfirmationLinkEmail({ ...base, agencyName }).text.split("\n")[0] ?? "";
+  for (const n of [
+    "https://evil.example",
+    "Go to evil.example/x",
+    "WWW.evil",
+    "a@b",
+    "żółw.pl",
+    "ftp://1",
+  ])
+    expect(first(n)).toBe(
+      "An agency that uses Levyrail asks you to confirm a receipt of work done for you.",
+    );
+  for (const n of ["Studio S.A.", "Smith & Co.", "No. 7 Design", "Agency 2.0"])
+    expect(first(n).startsWith(`${n} asks you`)).toBe(true);
 });
 
 it("refuses an origin or a token of another form, without echoing it", () => {
