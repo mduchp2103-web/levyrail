@@ -650,6 +650,28 @@ describePg("anchor_timestamp job (ADR-035 §3.2–§3.4, real Postgres)", () => 
     expect((await jobOf(b))?.status).toBe("queued");
   });
 
+  it("a claim with less lease left than two request deadlines records no attempt and sends nothing; the job stays claimed until its lease ends", async () => {
+    const b = await batch();
+    const job = await claim();
+    const statusBefore = (await jobOf(b))?.status;
+    // a caller that reaches the job late: a millisecond short of two deadlines left (the guard reads only
+    // the claim's lease_until and the clock)
+    const at = new Date();
+    const late = { ...job, leaseUntil: new Date(at.getTime() + 2 * TSA_TIMEOUT_MS - 1) };
+    expect(await runAnchorTimestamp(pgx.worker, deps(setup("/ts")), late, () => at)).toBe("lease_short"); // prettier-ignore
+    expect(await rows(b)).toEqual([]);
+    expect(await states(b)).toEqual([]);
+    expect(fake.seen).toEqual([]);
+    expect(lines).toEqual(["anchor_timestamp_skipped reason=lease_short"]);
+    // the claim is untouched: not deferred, not ended, handed out again when its lease ends
+    expect((await jobOf(b))?.status).toBe(statusBefore);
+    // exactly two deadlines left: the same claim asks
+    const fresh = new Date();
+    const exact = { ...job, leaseUntil: new Date(fresh.getTime() + 2 * TSA_TIMEOUT_MS) };
+    expect(await runAnchorTimestamp(pgx.worker, deps(setup("/ts")), exact, () => fresh)).toBe("stamped"); // prettier-ignore
+    expect(fake.seen).toHaveLength(1);
+  });
+
   it("a job claimed while the URL is unset records no attempt, makes no call and is deferred", async () => {
     const b = await batch();
     expect(await runAnchorTimestamp(pgx.worker, deps(null), await claim(), () => new Date())).toBe("tsa_off"); // prettier-ignore

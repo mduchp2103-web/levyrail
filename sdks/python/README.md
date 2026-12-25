@@ -161,7 +161,8 @@ and, for a published receipt and with no key, `levyrail.get_public_evidence_pack
 Keep those bytes: a pack that is unzipped and zipped again is another file. **Nothing in the pack is
 checked by the download.** A pack over 25 MiB is not built (`413 pack_too_large`). An answer that is not
 an `application/zip` file is an `invalid_response` error; one that is cut off, or whose end cannot be
-known, is a `LevyrailNetworkError`: never bytes. `timeout_ms` (30 seconds by default) covers the whole
+known (an answer with two different `Content-Length` values too, as RFC 9110 §8.6 and RFC 9112 §6.3 say), is a
+`LevyrailNetworkError`: never bytes. `timeout_ms` (30 seconds by default) covers the whole
 download, and a retry starts again from the first byte: raise it for large packs or a slow line.
 
 ## The signed receipt payload (off-line)
