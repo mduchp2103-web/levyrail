@@ -51,7 +51,7 @@ const fixed = (s: string): string => {
   };
   return s
     .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, n(0, "#"))
-    .replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, "@")
+    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g, "@")
     .replace(/\b[0-9a-f]{64}\b/g, n(1, "~"));
 };
 
