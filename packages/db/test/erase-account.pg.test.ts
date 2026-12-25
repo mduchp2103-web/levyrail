@@ -101,6 +101,7 @@ const KEPT = [
   "chat_press_refusals",
   "cms_drafts",
   "confirmation_events",
+  "confirmation_request_mails",
   "connector_evidence_keys",
   "cost_entries",
   "cost_reservations",
