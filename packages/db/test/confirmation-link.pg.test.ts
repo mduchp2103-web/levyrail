@@ -111,6 +111,18 @@ describePg("the client's link (real Postgres)", () => {
     }
   });
 
+  it("shows the bytes of the version it acts on, not of an older one", async () => {
+    const { A, a } = await ready();
+    const x = await w.action(A);
+    await w.raw(sql`update receipt_signatures s set payload = n.p, payload_sha256 = sha256(n.p)
+        from (select convert_to(jsonb_set(convert_from(payload, 'UTF8')::jsonb, '{type}', '"old.type"')::text, 'UTF8') as p
+                from receipt_signatures where action_id = ${x}::uuid) n where s.action_id = ${x}::uuid`);
+    await w.signAction(A, x, 2);
+    const v = await view(await link(A, a, "action", x));
+    expect(v?.type).toBeDefined();
+    expect(v?.type).not.toBe("old.type");
+  });
+
   it("with an active client confirmation the link withdraws it, in the version confirmed, whatever the receipt says", async () => {
     const { A, a } = await ready();
     const x = await w.action(A);
@@ -157,9 +169,15 @@ describePg("the client's link (real Postgres)", () => {
     expect(await rows(A.org)).toEqual([]);
     // the other org's change and the other links did not touch this one
     expect((await click(h5))?.withdrawn).toBe(false);
-    const h6 = await link(B, b, "verification", await w.verification(B));
+    const x6 = await w.verification(B);
+    const h6 = await link(B, b, "verification", x6);
+    await click(await link(B, b, "verification", await w.verification(B)));
+    const x7 = await w.verification(B);
+    await click(await link(B, b, "verification", x7));
+    const h7 = await link(B, b, "verification", x7); // would withdraw
     await w.markErased(B.org);
     await nothing(h6);
+    await nothing(h7);
   });
 
   it("two clicks at once record one; a click waits for an address change and then finds nothing", async () => {
