@@ -24,7 +24,7 @@ describe.each([
     show(org);
     fireEvent.change(screen.getByLabelText("State"), { target: { value: "DENIED" } });
     expect(await screen.findByText("No actions.")).toBeTruthy();
-    expect(screen.getByText(/None is “Denied by policy”\./)).toBeTruthy();
+    expect(screen.getByText(/No action is “Denied by policy”\./)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show all states" }));
     expect(screen.getByLabelText<HTMLSelectElement>("State").value).toBe("");
     await screen.findAllByText(site, { selector: "td" });

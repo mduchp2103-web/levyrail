@@ -15,6 +15,8 @@ import {
 import * as schema from "@levyrail/db";
 import { type RuntimeEnv, RuntimeEnvError } from "@levyrail/contracts";
 import { RATES } from "@levyrail/vat-info";
+import { packBuilder } from "./evidence-pack-builder.js";
+import { runEvidencePackSignPass } from "./evidence-pack-sign-job.js";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
 import { SigningGate, readSigningConfig } from "./receipt-signing.js";
 import {
@@ -36,6 +38,7 @@ import {
   type AnchorLoopSettings,
   type ChatSendSettings,
   type ConfirmationMailSettings,
+  type EvidencePackSettings,
   type KillSwitchEventsSettings,
   type VerifyLoopSettings,
   type WeeklyQueueSettings,
@@ -212,6 +215,8 @@ export async function main(
         chat: chatSendSettings(config),
         // ...and so are the e-mails of a client's confirmation link (ADR-034 §3.2).
         ...optional("confirmationMail", confirmationMailSettings(config)),
+        // ...and the evidence packs are built and signed by it (ADR-034 §4.2).
+        ...optional("evidencePacks", evidencePackSettings(config, env)),
         // ...and so are the outbound webhooks (ADR-028 §2.5), once the process has the key that
         // opens the endpoints' signing secrets.
         ...optional("webhooks", webhookSendSettings(config, env)),
@@ -356,6 +361,35 @@ export function confirmationMailSettings(
   });
   return {
     run: (db, stopped) => sendConfirmationMails({ db, email, appOrigin: m.appOrigin, stopped }),
+  };
+}
+
+/** A pack is one receipt's: a few in one pass, each with time for a slow read and a long file table. */
+const EVIDENCE_PACK_BATCH = 5;
+const EVIDENCE_PACK_LEASE_SECONDS = 120;
+
+/**
+ * The evidence packs (ADR-034 §4.2). Without this deployment's issuer or its dashboard address no pack
+ * can name its keys or its public page: nothing is claimed (said once), the jobs wait, and a download is
+ * served unsigned. The currency is the API's setting, with its default: both write the same `receipt.json`.
+ */
+export function evidencePackSettings(
+  config: Partial<Pick<WorkerConfig, "appOrigin">>,
+  env: Record<string, string | undefined>,
+): EvidencePackSettings | undefined {
+  const issuer = env.LEVYRAIL_RECEIPT_ISSUER ?? "";
+  const appOrigin = config.appOrigin ?? "";
+  if (issuer === "" || !isAppOrigin(appOrigin)) {
+    console.error("worker evidence packs: off (LEVYRAIL_RECEIPT_ISSUER or a valid LEVYRAIL_APP_ORIGIN is not set)"); // prettier-ignore
+    return undefined;
+  }
+  const currency = env.LEVYRAIL_COST_CURRENCY ?? "USD";
+  if (!/^[A-Z]{3}$/.test(currency))
+    throw new ConfigError("LEVYRAIL_COST_CURRENCY must be a three-letter code");
+  const builder = packBuilder({ issuer, currency, appOrigin });
+  return {
+    run: (deps, onError, stopped) =>
+      runEvidencePackSignPass(deps, builder, EVIDENCE_PACK_LEASE_SECONDS, EVIDENCE_PACK_BATCH, onError, stopped), // prettier-ignore
   };
 }
 

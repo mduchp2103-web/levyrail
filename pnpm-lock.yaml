@@ -194,9 +194,24 @@ importers:
       '@levyrail/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@levyrail/evidence-pack':
+        specifier: workspace:*
+        version: link:../../packages/evidence-pack
+      '@levyrail/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       '@levyrail/notify':
         specifier: workspace:*
         version: link:../../packages/notify
+      '@levyrail/pack-reader':
+        specifier: workspace:*
+        version: link:../../packages/pack-reader
+      '@levyrail/pack-summary':
+        specifier: workspace:*
+        version: link:../../packages/pack-summary
+      '@levyrail/receipt':
+        specifier: workspace:*
+        version: link:../../packages/receipt
       '@levyrail/rfc3161':
         specifier: workspace:*
         version: link:../../packages/rfc3161
@@ -595,6 +610,24 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+
+  packages/pack-reader:
+    dependencies:
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@levyrail/db':
+        specifier: workspace:*
+        version: link:../db
+      '@levyrail/evidence-pack':
+        specifier: workspace:*
+        version: link:../evidence-pack
+      '@levyrail/receipt':
+        specifier: workspace:*
+        version: link:../receipt
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@electric-sql/pglite@0.3.16)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
 
   packages/pack-summary:
     dependencies:
