@@ -1,28 +1,32 @@
 // The evidence pack routes (ADR-034 §4.1, docs/api-spec-v1.md §6.6i):
-//   GET /v1/actions/{id}/evidence-pack and GET /public/receipts/{public_id}/evidence-pack
-// (the verification's route follows the reader of a verification's files).
+//   GET /v1/actions/{id}/evidence-pack, GET /v1/verifications/{id}/evidence-pack and
+//   GET /public/receipts/{public_id}/evidence-pack.
 // The API assembles the ZIP from stored rows and stored signatures only: it signs nothing and calls no
 // provider (hard rule 5). A list that is stale or missing is served unsigned and the worker is asked
 // for a new signature. The tenant is the credential's, or, on the public route, the database's own
 // lookup of the public id (never the request). The audience of the list is decided here and nowhere
 // else: a session of `approver` or above reads `private` (with `snapshot/`), every other private
 // caller `private_withheld`, the public route `public`.
-import { PackTooLargeError, type StoredPack, servePack } from "@levyrail/evidence-pack";
 import {
-  type Db,
+  type PackContent,
+  PackTooLargeError,
+  type StoredPack,
+  servePack,
+} from "@levyrail/evidence-pack";
+import {
   type EvidencePackKind,
-  type EvidencePackOf,
   type VerifiedApiKey,
   findOwnedAction,
   findPublicReceiptAction,
+  verificationOf,
   latestEvidencePack,
   requestEvidencePack,
   withOrg,
   withOrgSnapshot,
 } from "@levyrail/db";
-import { readActionPack, RevokedKeyError } from "@levyrail/pack-reader";
+import { readActionPack, readVerificationPack, RevokedKeyError } from "@levyrail/pack-reader";
 import type { Context, Hono } from "hono";
-import { type Env, requireScope } from "../auth.js";
+import { type Env, requireScope, requireScopeFor } from "../auth.js";
 import { credentialRole } from "../auth/credential-role.js";
 import { roleAtLeast } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
@@ -86,15 +90,13 @@ const privateAudience = async (
  * signature is never served. If the receipt's own key is the revoked one the reader throws again.
  */
 const readContent = async (
-  tx: Db,
-  of: EvidencePackOf & { readonly kind: "action" },
-  s: { readonly issuer: string; readonly currency: string },
   stored: Awaited<ReturnType<typeof latestEvidencePack>>,
-) => {
+  read: (listKid: string | null) => Promise<PackContent | null>,
+): Promise<PackContent | null> => {
   try {
-    return await readActionPack(tx, of, s, stored?.kid ?? null);
+    return await read(stored?.kid ?? null);
   } catch (e) {
-    if (e instanceof RevokedKeyError && stored !== null) return readActionPack(tx, of, s, null);
+    if (e instanceof RevokedKeyError && stored !== null) return read(null);
     throw e;
   }
 };
@@ -152,7 +154,7 @@ export function registerEvidencePackRoutes(app: Hono<Env>, deps: ApiDeps): void 
       const read = await withOrgSnapshot(deps.db, key.orgId, async (tx) => {
         if ((await findOwnedAction(tx, principal, id)) === undefined) return null;
         const stored = await latestEvidencePack(tx, of);
-        const content = await readContent(tx, of, s, stored);
+        const content = await readContent(stored, (kid) => readActionPack(tx, of, s, kid));
         return content === null ? null : { content, stored };
       });
       if (read === null) return notFound();
@@ -165,6 +167,54 @@ export function registerEvidencePackRoutes(app: Hono<Env>, deps: ApiDeps): void 
       throw e;
     }
   });
+
+  // A verification's pack: the reader is the credential's agent, or a person of the org (ADR-032 §3.2).
+  app.get(
+    "/v1/verifications/:id/evidence-pack",
+    requireScopeFor(deps, (k) =>
+      k.agentId !== undefined || k.userId !== undefined ? "receipts:read" : null,
+    ),
+    async (c) => {
+      const key = c.get("auth");
+      const id = c.req.param("id");
+      // A sandbox key never reads a real verification (ADR-014 §2.3), as `GET /v1/verifications/{id}`.
+      if (!UUID.test(id) || key.sandbox === true) return problemResponse(c, "not_found");
+      const reader = { agentId: key.agentId ?? null };
+      const s = settings();
+      if (s === null) {
+        // The lookup comes first, as for an action: only a verification the caller may read says that
+        // the issuer is missing; any other id is the generic 404.
+        const owned = await withOrgSnapshot(
+          deps.db,
+          key.orgId,
+          async (tx) => (await verificationOf(tx, id, reader)) !== null,
+        );
+        if (!owned) return problemResponse(c, "not_found");
+        deps.logger?.error("evidence pack: LEVYRAIL_RECEIPT_ISSUER is not configured");
+        return sendProblem(problem("service_unavailable"), { ...NO_STORE, "Retry-After": "60" });
+      }
+      const audience = await privateAudience(deps, key);
+      const of = { kind: "verification", receiptId: id, audience } as const;
+      try {
+        const read = await withOrgSnapshot(deps.db, key.orgId, async (tx) => {
+          const stored = await latestEvidencePack(tx, of);
+          const content = await readContent(stored, (kid) =>
+            readVerificationPack(tx, of, reader, s, kid),
+          );
+          return content === null ? null : { content, stored };
+        });
+        if (read === null) return problemResponse(c, "not_found");
+        const served = servePack(of, read.content, asStored(read.stored));
+        if (!served.current)
+          await requestSigning(deps, key.orgId, "verification", id, "evidence pack");
+        return zipResponse(served.zip, `levyrail-evidence-${id}.zip`);
+      } catch (e) {
+        if (e instanceof PackTooLargeError) return tooLarge(c);
+        if (e instanceof RevokedKeyError) return keyRevoked(deps);
+        throw e;
+      }
+    },
+  );
 
   // The public pack of a public action receipt. No credential, no header or cookie read; the
   // tenant is the lookup's. The per-IP limit of `/public/*` (app.ts) runs before it. Every refusal
@@ -189,7 +239,7 @@ export function registerEvidencePackRoutes(app: Hono<Env>, deps: ApiDeps): void 
       const of = { kind: "action", receiptId: actionId, audience: "public" } as const;
       const read = await withOrgSnapshot(deps.db, orgId, async (tx) => {
         const stored = await latestEvidencePack(tx, of);
-        const content = await readContent(tx, of, s, stored);
+        const content = await readContent(stored, (kid) => readActionPack(tx, of, s, kid));
         return content === null ? null : { content, stored };
       });
       if (read === null) return refused();
