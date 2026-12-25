@@ -11,7 +11,6 @@ import {
   type AnchorKind,
   type JwsLabels,
 } from "../anchor/proof.js";
-import { copyOf } from "../anchor/receipt-anchors.js";
 import { canonicalBytes } from "../receipt/canonicalize.js";
 import { verifyConfirmation, type ConfirmationVerdict } from "../receipt/confirmation.js";
 import { verifyVerificationReceipt, type VerificationVerdict } from "../receipt/verification.js";
@@ -19,6 +18,7 @@ import { verifyReceipt, type SignatureVerdict } from "../receipt/verify.js";
 import {
   checkPack,
   expectedOf,
+  keysOf,
   type EvidencePackVerdict,
   type Expected,
   type VerifyEvidencePackOptions,
@@ -311,7 +311,7 @@ export const verifyEvidencePackProofs = async (
   options: VerifyEvidencePackOptions,
 ): Promise<EvidencePackProofs> => {
   const expected = expectedOf(options);
-  const keys = copyOf(jwks); // the caller's keys changing while this awaits change nothing
+  const keys = keysOf(jwks); // the caller's keys changing while this awaits change nothing
   const { verdict, zip } = await checkPack(pack, keys, expected);
   if (zip === undefined)
     return {
