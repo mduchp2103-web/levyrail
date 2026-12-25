@@ -2048,3 +2048,16 @@ code.lr-secret {
 table.action-queue td {
   vertical-align: middle;
 }
+
+/* The action's raw type, under the title in words (C9 8054380053). */
+.action-type-raw {
+  margin: calc(-1 * var(--lr-space-2)) 0 var(--lr-space-3);
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-sm);
+  color: var(--lr-color-text-muted);
+}
+
+/* The action page's two cards: the receipt page's gap between cards (C12 8054523014). */
+.action-card {
+  margin-block-end: var(--lr-space-6);
+}
