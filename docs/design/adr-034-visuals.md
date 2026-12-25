@@ -92,23 +92,19 @@ under it one muted line saying what confirming is and is not.
 
 ## 3. `summary.pdf`
 
-**A4, one column, black on white**, system fonts, no colour needed to read it.
+**The template is `docs/design/pdf/summary-pdf.md` in #2216**, which replaces the list that was
+here. In short:
 
-1. The §4.3 first line, word for word, in a ruled box.
-2. Title (type), then verdict, signer and version on one line. The QR (public receipts only) at the
-   top right, 88px, with its URL printed under it in the real file.
-3. "Receipt": the receipt page's main lines as label and value. Amounts right-aligned with their
-   currency. In the **public** pack, only the public allowlist (no cost, no client name).
-4. "Confirmations": the latest state of each, with the earlier history in the same cell.
-   - Re-check history (§2.6) is left out until re-checks ship after the debut (maintainer
-     8048068809); the layout adds it then as its own section, private pack only.
-5. "Files in this pack": each file name (ADR-034 §4.2, such as `confirmations/<id>.jws`) and its
-   sha256 in mono, broken anywhere so it never overflows. `manifest.json`, `manifest.jws` and
-   `summary.pdf` are not listed: the manifest lists the summary, so neither can hold the other's
-   hash.
-6. Footer: "Receipt <id> · Page x of y · State as of <newest row time>", never a build time,
-   so the same rows give the same PDF (ADR-034 §4.2). The full template is #2216. A missing confirmation reads "None"; a withheld
-   `snapshot/` file reads "Withheld from this pack" in the hash column.
+- **Page:** A4, black on white, embedded fonts.
+- **First line:** the §4.3 sentence, word for word.
+- **Lines:** from the pack's own receipt answer only. The public pack takes `PublicReceiptV1`, and
+  neither pack has a client name.
+- **Status and versions:** the four statuses with the page's VERIFIED guard, and every
+  confirmation with its version.
+- **Files:** listed in manifest order.
+- **No build time:** the footer reads "State as of <time>".
+
+The mockup's PDF view below is the first sketch; #2216's pages are the reference.
 
 ## Checks for the PRs that build these
 
