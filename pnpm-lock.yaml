@@ -191,6 +191,9 @@ importers:
       '@levyrail/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@levyrail/evidence-pack':
+        specifier: workspace:*
+        version: link:../../packages/evidence-pack
       '@levyrail/notify':
         specifier: workspace:*
         version: link:../../packages/notify
