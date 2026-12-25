@@ -135,6 +135,12 @@ or less than the page.
   tagged artifact.
 - **Rows:** table rows never split, and a table's head repeats on the next page.
 - **Headings:** a heading never ends a page; it moves with its first two rows.
+- **Long values, so a row always fits on a page:**
+  - a value is cut after 2 000 characters or 40 lines, whichever comes first, and ends with "…";
+  - the title is cut after 4 lines;
+  - `receipt.json` holds every value whole.
+- **Long lists:** after 500 file rows, one line reads "And N more files: manifest.json lists them
+  all.". An empty table reads "None".
 
 ## 4. Determinism: the same rows give the same PDF
 
