@@ -63,7 +63,7 @@ describe("timestamp variables in render.yaml (ADR-035)", () => {
           expect(v.generateValue, `${s.name} ${v.key}`).toBeUndefined();
           expect(v.fromDatabase, `${s.name} ${v.key}`).toBeUndefined();
         }
-    // No PEM block and no credential-looking literal anywhere near the family in the raw text.
-    expect(text).not.toMatch(/-----BEGIN [A-Z ]+-----/);
+    // A backstop only (the exact checks above cover every value): no PEM block anywhere in the file.
+    expect(text).not.toMatch(/-----BEGIN [A-Za-z0-9 ]+-----/);
   });
 });

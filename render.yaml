@@ -368,11 +368,11 @@ services:
         sync: false
       # The RFC 3161 timestamp of each day's root and the Builder Code suffix of the Base send (ADR-035 §3.1, §3.3, §5). Typed
       # by hand on this service ONLY, with no value here: the authority, its account and its trust anchor are the maintainer's
-      # choice, they differ between staging (the authority's free test service) and production, and a Blueprint operation
-      # must never put one environment's value on the other. `LEVYRAIL_TSA_URL` unset turns the timestamp off (the anchor does
-      # not wait for it). `LEVYRAIL_TSA_AUTH` is a SECRET and is read only by the worker; the others are public data
-      # (a URL, a policy OID, a CA certificate in PEM). `LEVYRAIL_BASE_BUILDER_CODE` stays unset in every environment until
-      # ADR-035 §5's suffix rule is in the verifiers. Not read by the worker until C1's worker PRs are merged.
+      # choice (there is one live environment, ADR-035 §10: tokens of a test service are test vectors, never set here), and a
+      # Blueprint operation must not carry a value from one environment to another. `LEVYRAIL_TSA_URL` unset turns the timestamp
+      # off (the anchor does not wait for it). `LEVYRAIL_TSA_AUTH` is a SECRET and is read only by the worker; the others are
+      # public data (a URL, a policy OID, a CA certificate in PEM). `LEVYRAIL_BASE_BUILDER_CODE` stays unset until the worker's
+      # suffix PR (ADR-035 PR 4) is live. The runbook for the authority's account follows in its own PR, before the go-live.
       - key: LEVYRAIL_TSA_URL
         sync: false
       - key: LEVYRAIL_TSA_AUTH
