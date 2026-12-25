@@ -44,6 +44,11 @@ select set_account_holder('<account_id>'::uuid, '<person_id>'::uuid);
   Run step 1 again.
 - `no such account org`: the first id is not an account.
 
+**Record each run on production** in the private ops tracker, because the database keeps no record of it
+until #2310 is closed: the account's id, the old and the new holder's person id, the time and the
+reason. Ids only, no name and no e-mail address. The rows of step 1 have no old holder. For any other
+account, read it first: `select holder_person_id from organizations where id = '<account_id>';`
+
 ## 3. Check
 
 Run step 1 again: no row, but for the ones you stopped at. Then list who is still without a holder,
