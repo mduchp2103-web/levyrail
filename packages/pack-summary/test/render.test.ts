@@ -17,7 +17,11 @@ const base: PackSummary = {
   stateAsOf: new Date("2026-12-25T08:10:59Z"),
   title: "Publish a WordPress post",
   status: "VERIFIED",
-  signature: "Signed by Levyrail · key lr-202612-0a1b2c3d · Version 3",
+  signature: [
+    { text: "Signed by Levyrail · key" },
+    { text: "lr-202612-0a1b2c3d", mono: true },
+    { text: "· Version 3" },
+  ],
   publicUrl: URL_,
   receipt: [
     { label: "Receipt", value: `rcpt_${ID}`, mono: true },
@@ -42,8 +46,8 @@ describe("summary.pdf", () => {
         "This summary is a copy. The proof is in the signed files of this pack.",
         "Publish a WordPress post",
         "VERIFIED",
-        "Signed by Levyrail · key lr-202612-0a1b2c3d · Version 3",
-        ...["https://app.levyrai", "l.example/r/Ab3dEf6", "hIj9kLmN0pQrStU"],
+        ...["Signed by Levyrail · key ", "lr-202612-0a1b2c3d ", "· Version 3"],
+        ...["app.levyrail.exampl", "e/r/Ab3dEf6hIj9kLmN", "0pQrStU"],
         ...["Receipt", "Receipt", `rcpt_${ID}`, "Cost, metered (not reconciled)", "0.042118 USD"],
         ...["Checks", "Check", "Result", "Checked at"],
         ...["The post is public", "Passed", "24 Dec 2026, 21:40 UTC"],
@@ -132,6 +136,14 @@ describe("summary.pdf", () => {
     expect(pages.flat()).toContain("And 1\u2009234 more files: manifest.json lists them all.");
     // the repeated heads are no part of the reading order
     expect(raw.match(/\/S \/TH\n/g)).toHaveLength(8);
+  });
+
+  it("one rule under each party; a signature line that does not fit is one wrapped text", async () => {
+    const rules = async (lines: string[]) =>
+      (await read({ confirmations: [{ party: "Agency", lines }] })).rules;
+    expect(await rules(["a", "b", "c"])).toBe(await rules(["a"]));
+    const long = await read({ signature: [{ text: "Signed ".repeat(20) }, { text: "kid", mono: true }] }); // prettier-ignore
+    expect(long.pages.flat().filter((l) => l.startsWith("Signed")).length).toBeGreaterThan(1);
   });
 
   it("a heading, or a table's head, never ends a page, and nothing but the footer is in the bottom margin", async () => {

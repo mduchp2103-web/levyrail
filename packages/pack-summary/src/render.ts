@@ -12,13 +12,13 @@ export interface PackSummary {
   readonly stateAsOf: Date;
   readonly title: string;
   readonly status: string;
-  /** "Signed by Levyrail · key …" or "Not signed", then the version. */
-  readonly signature: string;
+  /** "Signed by Levyrail · key …" or "Not signed", then the version: pieces of one line, the kid in mono. */
+  readonly signature: readonly { readonly text: string; readonly mono?: boolean }[];
   /** The public page, when the receipt is public: a QR and its address. */
   readonly publicUrl: string | null;
   readonly receipt: readonly { readonly label: string; readonly value: string; readonly mono?: boolean }[]; // prettier-ignore
   readonly checks: readonly { readonly check: string; readonly result: string; readonly checkedAt: string }[]; // prettier-ignore
-  /** Per party its lines; none reads "None". */
+  /** Per party its lines, the newest first; none reads "None". */
   readonly confirmations: readonly { readonly party: string; readonly lines: readonly string[] }[];
   /** The list's entries but the summary, in its order; a withheld file has neither size nor hash. */
   readonly files: readonly { readonly path: string; readonly size: string | null; readonly sha256: string | null }[]; // prettier-ignore
@@ -58,6 +58,8 @@ const LABEL: Type = { ...BODY, face: "bold" };
 const CELL: Type = { face: "sans", size: 9, line: 12 };
 const HEAD: Type = { face: "bold", size: 8, line: 11 };
 const MONO: Type = { face: "mono", size: 7.5, line: 10 };
+/** How far under the top of a body line its letters stand. */
+const BASELINE = 10.2;
 const NOTES: Type = { face: "sans", size: 8, line: 11 };
 const FOOT: Type = { face: "sans", size: 7.5, line: 10 };
 const H1: Type = { face: "bold", size: 18, line: 22 };
@@ -87,6 +89,7 @@ interface Cell {
   readonly x: number;
   readonly width: number;
   readonly right?: boolean;
+  readonly center?: boolean;
 }
 
 /** One table column: where it starts in the text column, and the width its text may use. */
@@ -184,9 +187,40 @@ class Page {
     this.use(c.type);
     const lead = (c.type.line - this.doc.currentLineHeight()) / 2;
     c.text.forEach((text, i) => {
-      const x = LEFT + c.x + (c.right === true ? c.width - this.doc.widthOfString(text) : 0);
+      const free = c.width - this.doc.widthOfString(text);
+      const x = LEFT + c.x + (c.right === true ? free : c.center === true ? free / 2 : 0);
       this.doc.text(text, x, y + i * c.type.line + lead, { lineBreak: false });
     });
+  }
+
+  /** Pieces of one line, one after the other on one baseline; wrapped as one text where they do not fit. */
+  pieces(all: PackSummary["signature"], x: number, width: number): void {
+    const typed = all.map((r) => {
+      const type = r.mono === true ? MONO : BODY;
+      return { type, text: this.clean(r.text, type) };
+    });
+    this.use(BODY);
+    const gap = this.doc.widthOfString(" ");
+    const sizes = typed.map((r) => {
+      this.use(r.type);
+      return this.doc.widthOfString(r.text);
+    });
+    const total = sizes.reduce((n, w) => n + w + gap, -gap);
+    if (total > width) {
+      this.block(this.root, "P", all.map((r) => r.text).join(" "), BODY, { x, width });
+      return;
+    }
+    this.mark(this.root, "P", () => {
+      let left = LEFT + x;
+      typed.forEach((r, i) => {
+        this.use(r.type);
+        // The space belongs to the text, so that it is there when the line is copied.
+        const text = i === typed.length - 1 ? r.text : `${r.text} `;
+        this.doc.text(text, left, this.y + BASELINE, { lineBreak: false, baseline: "alphabetic" });
+        left += (sizes[i] ?? 0) + gap;
+      });
+    });
+    this.y += BODY.line;
   }
 
   /** Draws under a tag and puts it in the reading order under `parent`. */
@@ -222,7 +256,7 @@ class Page {
     tag: string,
     raw: string,
     t: Type,
-    o: { x?: number; width?: number } = {},
+    o: { x?: number; width?: number; center?: boolean } = {},
   ): void {
     // prettier-ignore
     const x = o.x ?? 0;
@@ -230,7 +264,7 @@ class Page {
     const text = this.wrap(raw, t, width);
     this.room(text.length * t.line);
     this.mark(parent, tag, () => {
-      this.lines({ text, type: t, x, width }, this.y);
+      this.lines({ text, type: t, x, width, center: o.center === true }, this.y);
     });
     this.y += text.length * t.line;
   }
@@ -242,20 +276,24 @@ class Page {
     this.y += 6;
   }
 
-  /** Rows that never split, under a head that is repeated on each page (there as an artifact). */
+  /** Rows that never split; the lines of a `joined` row and the one before it belong together. Under a head that is repeated on each page (there as an artifact). */
   table(
     title: string,
     columns: readonly Column[],
-    rows: readonly (readonly Omit<Cell, "x" | "width" | "right">[])[],
+    rows: readonly (readonly Omit<Cell, "x" | "width" | "right" | "center">[])[],
+    joined: readonly boolean[] = [],
   ): void {
-    // prettier-ignore
-    const heightOf = (r: (typeof rows)[number]) =>
-      8 + Math.max(...r.map((c) => c.text.length * c.type.line));
+    const pads = rows.map((_, i) => ({
+      top: joined[i] === true ? 0 : 4,
+      bottom: joined[i + 1] === true ? 0 : 4,
+    }));
+    const heightOf = (r: (typeof rows)[number], i: number) =>
+      (pads[i]?.top ?? 4) + Math.max(...r.map((c) => c.text.length * c.type.line)) + (pads[i]?.bottom ?? 4); // prettier-ignore
     const cells = (r: (typeof rows)[number]): Cell[] =>
       r.map((c, i) => ({ ...c, x: 0, width: 0, ...columns[i] }));
     const head = cells(columns.map((c) => ({ text: [c.head], type: HEAD })));
     const HEAD_H = HEAD.line + 6;
-    this.heading(title, HEAD_H + rows.slice(0, 2).reduce((n, r) => n + heightOf(r), 0));
+    this.heading(title, HEAD_H + rows.slice(0, 2).reduce((n, r, i) => n + heightOf(r, i), 0));
     const table = this.doc.struct("Table");
     const first = this.doc.struct("TR");
     for (const c of head)
@@ -264,8 +302,8 @@ class Page {
     table.add(first);
     this.y += HEAD_H;
     this.rule(this.y, 0.75, "#000000");
-    for (const r of rows) {
-      const height = heightOf(r);
+    for (const [i, r] of rows.entries()) {
+      const height = heightOf(r, i);
       if (this.room(height)) {
         this.artifact(() => {
           for (const c of head) this.lines(c, this.y + 3);
@@ -274,11 +312,11 @@ class Page {
         this.rule(this.y, 0.75, "#000000");
       }
       const row = this.doc.struct("TR");
-      for (const c of cells(r)) this.mark(row, "TD", () => { this.lines(c, this.y + 4); }); // prettier-ignore
+      for (const c of cells(r)) this.mark(row, "TD", () => { this.lines(c, this.y + (pads[i]?.top ?? 4)); }); // prettier-ignore
       row.end();
       table.add(row);
       this.y += height;
-      this.rule(this.y, 0.5, "#999999");
+      if (joined[i + 1] !== true) this.rule(this.y, 0.5, "#999999");
     }
     table.end();
     this.root.add(table);
@@ -336,14 +374,15 @@ const drawTop = (p: Page, s: PackSummary): void => {
   const line = p.y;
   p.block(p.root, "P", status, LABEL, { x: 4, width: box });
   p.y = line;
-  p.block(p.root, "P", s.signature, BODY, { x: box + 6, width: width - box - 6 });
+  p.pieces(s.signature, box + 6, width - box - 6);
   if (s.publicUrl === null) return;
   const url = s.publicUrl;
   const x = WIDTH - QR;
   const after = p.y;
   p.mark(p.root, "Figure", () => { drawQr(p, url, LEFT + x, top); }, { alt: url, bbox: [LEFT + x, top, LEFT + x + QR, top + QR] }); // prettier-ignore
   p.y = top + QR;
-  p.block(p.root, "P", url, MONO, { x, width: QR });
+  // The code holds the whole address; under it, without its scheme, it breaks more cleanly.
+  p.block(p.root, "P", url.replace(/^https:\/\//, ""), MONO, { x, width: QR, center: true });
   p.y = Math.max(after, p.y);
 };
 
@@ -378,19 +417,24 @@ const drawTables = (p: Page, s: PackSummary): void => {
       { text: p.wrap(c.checkedAt, BODY, 120), type: BODY },
     ]),
   );
+  const states = s.confirmations.flatMap(({ party, lines }) =>
+    (lines.length === 0 ? ["None"] : lines).map((line, i) => ({ party, line, i })),
+  );
   p.table(
     "Confirmations",
     [
       { head: "Party", x: 0, width: 74 },
       { head: "State", x: 80, width: 419 },
     ],
-    // One row per state, so that a long history still breaks between its lines.
-    s.confirmations.flatMap(({ party, lines }) =>
-      (lines.length === 0 ? ["None"] : lines).map((l, i) => [
+    // One row per state, so that a long history still breaks between its lines; one rule per party.
+    states.map(({ party, line, i }) => {
+      const type = i === 0 ? BODY : CELL;
+      return [
         { text: p.wrap(i === 0 ? party : "", BODY, 74), type: BODY },
-        { text: p.wrap(l, CELL, 419), type: CELL },
-      ]),
-    ),
+        { text: p.wrap(line, type, 419), type },
+      ];
+    }),
+    states.map(({ i }) => i > 0),
   );
   const shown = s.files.slice(0, MAX_FILE_ROWS);
   p.table(
