@@ -214,8 +214,8 @@ signal into a failed cron run:
 Numbered, in this order, every release:
 
 1. CI is green on a `main` SHA.
-2. Deploy `levyrail-migrate` at that SHA (dashboard "Deploy a specific commit", or the API
-   `commitId`), then Trigger Run. Read its one-line result (`migrated: last migration <hash>; runtime
+2. Put `levyrail-migrate` (a cron job) on that SHA by Branch (`release-<first 8 characters>` at the SHA,
+   set as the service's Branch, then Deploy latest commit; never while the Branch is `main`), then Trigger Run. Read its one-line result (`migrated: last migration <hash>; runtime
 role … ok; auth role … ok`). A failed run stops the release.
 3. Deploy `api`, `worker` and `web` at the same SHA. **This step restarts `api` and `worker`, and it
    must come after step 2**: a connection opened before the job revoked `TEMPORARY` keeps its temporary
