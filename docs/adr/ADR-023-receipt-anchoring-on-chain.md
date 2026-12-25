@@ -70,7 +70,7 @@ the grant applications (7685784813). The method:
   header's `typ` differs. Verification leaves enter the daily batch from January 2027 (coordinator
   8036305930); until then a verification receipt is signed but not anchored, and nothing public
   says otherwise.
-- **A third source (amended 24/12/2026, ADR-034 §3.3).** A leaf can also be a
+- **A third source (amended 25/12/2026, ADR-034 §3.3).** A leaf can also be a
   `confirmation_signatures` row, in exactly the verification leaf's form,
   `SHA-256(0x00 ‖ salt ‖ jws_ascii)`. Its salt is a fresh 32-byte CSPRNG value per signature, kept
   in its own leaf table under RLS and removed by the org's erasure. The three kinds cannot collide:
@@ -242,10 +242,10 @@ a JSON object of the schema `levyrail.receipt_anchor.v1`:
   receipt that is not signed. It is never an error. Sandbox and test-network actions are not
   signed (ADR-018a §2.5, ADR-019 §2.9), so they are never anchored either.
 
-**Two more entry schemas (amended 24/12/2026, ADR-034 §3.3).** Each has the keys and rules of
+**Two more entry schemas (amended 25/12/2026, ADR-034 §3.3).** Each has the keys and rules of
 `levyrail.receipt_anchor.v1` above, except its labels. A verifier refuses an entry whose `schema`
-is not the one of the JWS it is checked against, and never reads one schema's entry with another's
-keys.
+is not the one of the JWS it is checked against, as `malformed` (§4.2 step 1), and never reads one
+schema's entry with another's keys.
 
 - **`levyrail.verification_anchor.v1`**, on a verification receipt: its labels are `kid` alone.
   There is no `receipt_version`, since a verification has one version. Each entry points at the
@@ -258,7 +258,8 @@ keys.
 The keys in order of the JSON above are, for the first, `schema`, `kid`, `period`, `tree_size`,
 `leaf_index`, `salt`, `path`, `root` and `chains`; for the second, `schema`, `confirmation_id`,
 `kid` and the same seven. `confirmation_id` is a lower-case UUID. Nothing in either is signed by
-the receipt key.
+the receipt key. A confirmation's list of entries is `[]` until confirmation leaves enter the daily
+batch (§2.1).
 
 ### 4.2 What the verifier libraries do
 
@@ -271,7 +272,9 @@ Both libraries do the same thing: TypeScript in `@levyrail/sdk`, and Python behi
 2. that `0 ≤ leaf_index < tree_size`;
 3. that `path` has exactly the length RFC 9162 gives for that index and size;
 4. that the leaf hash computed from `salt ‖ jws` and `path` gives `root` (RFC 9162 §2.1.3.2);
-5. that the JWS's `kid` and `receipt_version` match the entry's labels.
+5. that the JWS's `kid` and `receipt_version` match the entry's labels. For the two schemas below
+   (amended 25/12/2026), the labels compared are `kid` alone, or `confirmation_id` and `kid`. An
+   entry whose `schema` is not the one for the JWS's kind is `malformed` at step 1.
 
 Results:
 

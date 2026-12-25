@@ -314,7 +314,7 @@ with the same keys, `kid` and issuer, from its own queue `verification_sign_jobs
 section (claim, lease, deferral on a missing key, read-only reconciliation after an unknown outcome)
 apply to it unchanged. Nothing is built or signed for an erased org.
 
-**A third and a fourth source (amended 24/12/2026, ADR-034 §3.3 and §4.2).** Two more builders (C1),
+**A third and a fourth source (amended 25/12/2026, ADR-034 §3.3 and §4.2).** Two more builders (C1),
 each an allowlist copy and the only builder of its schema, signed by the same worker with the same
 keys, `kid` and issuer, under the rules of this section unchanged:
 
@@ -326,8 +326,13 @@ keys, `kid` and issuer, under the rules of this section unchanged:
 - **A confirmation's job** is queued in the transaction that writes its row and event (rule 3).
   `receipt_payload_sha256` is read from the stored canonical bytes of the confirmed receipt version,
   never rebuilt, so a re-signature of that version leaves it the same.
-- **A pack's job** is queued whenever the rows its list covers change (ADR-034 §4.2), at most one
-  queued per `(kind, id, audience)`.
+- **A pack's job** is queued for each of its audiences (`private`, `private_withheld`, and
+  `public` when the receipt is published) in the transaction that changes a row its list covers
+  (rule 3). A change outside a tenant transaction, such as an anchor landing for a whole batch, is
+  picked up by a worker sweep that queues the jobs of the receipts in that batch. Until a job has
+  run, the pack serves its list unsigned (ADR-034 §4.2). At most one is queued per
+  `(kind, id, audience)`.
+- **Re-signing after a revocation** (§2.7) covers both kinds, as it covers receipts.
 - Nothing is built or signed for an erased org, and both builders refuse it as
   `receipt_sign_input` does.
 

@@ -235,8 +235,8 @@ The two roles come from the receipt's org, which is always a client org (§1):
   - The client is never named in a request. It is the receipt's own org, so a receipt of client A
     can never be sent to client B (rules 2 and 16).
 
-**The new session routes and their minimum roles** (each a new row of ADR-017 §2.2; every one
-session only, with CSRF; the session's org must be the receipt's org):
+**The new routes and their minimum roles** (each a new row of ADR-017 §2.2; every write session
+only, with CSRF; the session's org must be the receipt's org):
 
 | Route                                                                                                                                 | Minimum role                                                  |
 | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
@@ -244,22 +244,35 @@ session only, with CSRF; the session's org must be the receipt's org):
 | `POST /v1/actions/{id}/confirmation-requests`, `POST /v1/verifications/{id}/confirmation-requests`                                    | `approver`, and a row in the account org                      |
 | `PUT /v1/client-org/confirmation-email` (`{ "email" }`) and `POST /v1/client-org/confirmation-email/check` (`{ "code" }`)             | `admin`, and a row in the account org                         |
 | `GET /v1/actions/{id}/evidence-pack`, `GET /v1/verifications/{id}/evidence-pack`                                                      | `viewer` ("every `GET`"); `snapshot/` needs `approver` (§4.1) |
+| `GET /v1/actions/{id}/confirmations`, `GET /v1/verifications/{id}/confirmations` (amended 25/12/2026)                                 | `viewer` ("every `GET`"), or a key with `receipts:read`       |
 
 A role just below each minimum gets `403 insufficient_role` (test 11).
 
 **The answers the routes give** (amended 25/12/2026, the signing amendment; the contract is
 `packages/contracts/src/api/confirmations.ts`):
 
-| Case                                                                | Answer                                     |
-| ------------------------------------------------------------------- | ------------------------------------------ |
-| A person with the client-org role but no row in the account org     | `403 not_agency_member`                    |
-| The receipt is not `VERIFIED` and signed                            | `409 not_confirmable`                      |
-| `withdraws` names no active agency confirmation of this receipt     | `409 not_withdrawable`                     |
-| A request while the client org has no checked address               | `409 confirmation_email_unchecked`         |
-| A request while one is open for the receipt                         | `409 confirmation_request_open`            |
-| A wrong code, a code after 30 minutes, or a sixth attempt (`check`) | `409 code_invalid`, the same body for each |
+| Case                                                                                                                           | Answer                                     |
+| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| A person with the client-org role but no row in the account org                                                                | `403 not_agency_member`                    |
+| `{ "as": "agency" }`, or a request while the client has no active confirmation, on a receipt that is not `VERIFIED` and signed | `409 not_confirmable`                      |
+| `{ "as": "agency" }` while an agency confirmation of the receipt is active                                                     | `409 already_confirmed`                    |
+| `withdraws` names no active agency confirmation of this receipt                                                                | `409 not_withdrawable`                     |
+| A request while the client org has no checked address                                                                          | `409 confirmation_email_unchecked`         |
+| A request while one is open for the receipt                                                                                    | `409 confirmation_request_open`            |
+| More than 20 requests per org in an hour                                                                                       | `429 rate_limited`                         |
+| A wrong code, a code after 30 minutes, or a sixth attempt (`check`)                                                            | `409 code_invalid`, the same body for each |
 
-`not_agency_member` is a `403` without `required_role`, since no role of the client org fixes it.
+- **Order of the checks** (spec §6.3b: credential → lock → `session_changed` → CSRF → limits →
+  scope → role → body → route): `insufficient_role`, then `not_agency_member`, both before the
+  body and before the receipt is read, so neither tells whether it exists; then the body; then, in
+  the route, the generic `404` and the `409`s.
+- `not_agency_member` is a `403` without `required_role`, since no role of the client org fixes it
+  (as `not_account_holder`, spec §6.3a).
+- `code_invalid` is a `409`, not a `422`, because one body serves the three cases, so it never tells
+  a wrong code from an expired or exhausted one.
+- **At most one active confirmation per receipt and side,** in any version. A withdrawal is never
+  refused for the receipt's state: `not_confirmable` gates only what would confirm (§3.3, "Who may
+  withdraw").
 
 **The client's address.** A new field `confirmation_email` on the client org's row.
 
@@ -283,27 +296,31 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
      server. So it is in no access log of Render, Cloudflare or the API. The page reads the fragment
      and sends the token in a `POST` body, for both the view and the click.
 3. **The view** (`POST /public/confirmations/view`, `{ "token" }`) returns the receipt and the page
-   shows one button, "Confirm as the client". Opening the link never confirms, so a mail scanner
+   shows one button, "Confirm as the client" (or, by step 5, "Withdraw the confirmation"). Opening the link never confirms, so a mail scanner
    changes nothing.
    - The page is served with `Referrer-Policy: no-referrer` and `Cache-Control: no-store`, and loads
      nothing from another origin.
    - Both routes are rate-limited per IP.
-4. **The click** (`POST /public/confirmations/confirm`, `{ "token" }`) records the confirmation and
-   consumes the token in one transaction, with its event.
+4. **The click** (`POST /public/confirmations/confirm`, `{ "token" }`) records the confirmation, or
+   by step 5 the withdrawal, and consumes the token in one transaction, with its event.
    - A foreign, used, expired or voided token, or a receipt that gained a new version after the
      request, is the same generic `404`.
 5. **The client's withdrawal** (amended 25/12/2026) uses the same route, mail and link; no other
    route sends one.
-   - The view adds one boolean, `client_confirmed`: true when the receipt's client org has an
-     active client confirmation of it. The page then shows one button, "Withdraw my confirmation",
-     in place of "Confirm as the client".
+   - The view adds `client_confirmed_version`: the receipt version of the receipt's active client
+     confirmation, in any version, or `null`. When it is set, the page names that version and shows
+     one button, "Withdraw the confirmation", in place of "Confirm as the client".
    - The click keeps `{ "token" }` alone. `confirmation_confirm` reads the same state in its
-     transaction and writes a withdrawal of that confirmation, or a confirmation, never both. A
-     body cannot choose, so a link can never withdraw what its client org did not confirm.
+     transaction: with an active client confirmation it writes its withdrawal; with none, a
+     confirmation of the current version, which needs the receipt `VERIFIED` and signed. Never
+     both. A body cannot choose, so a link can never withdraw what its client org did not confirm.
+   - To confirm a newer version, the client withdraws the older confirmation through one link and
+     confirms through the next.
 6. **No session, no RLS tenant.** The two link routes reach the database only through two narrow
    `SECURITY DEFINER` functions keyed by the token's hash (C1):
    - `confirmation_view(token_hash)` returns only the allowlist below;
-   - `confirmation_confirm(token_hash)` writes the confirmation and consumes the token.
+   - `confirmation_confirm(token_hash)` writes the confirmation or the withdrawal and consumes the
+     token.
 
    The API role gains no cross-tenant `SELECT`. A wrong hash returns no row and touches no other
    org's rows.
@@ -311,7 +328,9 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
 **How a receipt lists its confirmations** (amended 25/12/2026):
 
 - `GET /v1/actions/{id}/confirmations` and `GET /v1/verifications/{id}/confirmations`, `viewer`
-  and above, and any key with `receipts:read` ("every `GET`"). The answer holds every row, oldest
+  and above, and any key with `receipts:read` ("every `GET`"), under the receipt's own visibility
+  (spec §1.4), as §4.1: another agent's key, a foreign org or no such id is the generic `404`. The
+  answer holds every row, oldest
   first, each with its JWS once signed and its `levyrail.confirmation_anchor.v1` entries (ADR-023
   §4.1), and the latest state of each confirmation by `confirmation_id`: `active` until a
   withdrawal names it, then `withdrawn`.
@@ -320,14 +339,18 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
 - The public receipt (`GET /public/receipts/{public_id}`, a published action receipt) gains the same
   list as `confirmations`, since publishing shows them (§4.1). A verification's public page shows it
   once that page ships (ADR-032 §9 point 5).
+- **A public receipt with `signatures: []`** (`host_private`, ADR-037 §4) lists each confirmation's
+  `as`, `confirmed_at` and state only, with no JWS and no anchor entry: a confirmation's JWS holds
+  `receipt_payload_sha256`, a hash of the payload that names the owner's host. Its public pack has
+  no `confirmations/` file for the same reason.
 
-**What the link page shows,** its own allowlist, since a connector-read receipt is not eligible for
-the public page:
+**What the link page shows,** its own allowlist, since the link page is not the public page and the
+receipt need not be published:
 
 - `type`, the verdict, each check's `check`, `result` and `checked_at`;
 - the receipt's signature status;
 - the agency's display name;
-- `client_confirmed` (step 6).
+- `client_confirmed_version` (step 5).
 
 It never shows the payload, cost, policy, ids of users, agents or keys, or the address.
 
@@ -379,8 +402,8 @@ No name, address, user id or org id is in it (ADR-018 §2).
 **Withdrawal.** A withdrawal is a new row and a new JWS, with `withdraws` set.
 
 - **Who may withdraw:** only the party that confirmed. An agency person withdraws an agency
-  confirmation; a client confirmation is withdrawn only through a new client link. The agency
-  cannot withdraw the client's statement.
+  confirmation; a client confirmation is withdrawn only through a new client link (§3.2, step 5),
+  sent to the address the agency registered at that time. No session route withdraws it.
 - **What it cannot do:** a JWS already handed out cannot be recalled. A reader holding only the
   first one learns of the withdrawal only from the page or a newer pack.
   - The page and every pack show each confirmation's **latest state** by `confirmation_id`.
@@ -392,6 +415,8 @@ No name, address, user id or org id is in it (ADR-018 §2).
 - "Confirmed by the agency".
 - "Confirmed through a link sent to the address the agency registered for the client". The agency
   sets that address, so this is what a client confirmation proves, and the page says no more.
+- "Withdrawn by the agency", and "Withdrawn through a link sent to the address the agency
+  registered for the client".
 
 **Anchoring (an amendment of ADR-023 §2.1 and §4.1).**
 
@@ -538,7 +563,8 @@ audience)`.
   - a client is always the receipt's own org;
   - foreign ids are the generic `404`.
 - **Rule 3:** a re-check's row, event and job commit together. So do a confirmation, its event and
-  its signing job; a request with its outbox row; and a token's use with its confirmation.
+  its signing job; a request with its outbox row; and a token's use with its confirmation or
+  withdrawal.
 - **Rule 5:** re-checks only read. The pack is built from stored rows and signatures. Nothing is
   resent.
 - **Rule 6:** a re-check's verdict comes from its own stored read. A confirmation adds no
@@ -593,32 +619,48 @@ audience)`.
     - for each new route of §3.2, the role just below its minimum gets `403 insufficient_role`, and
       ADR-017's drift test finds every route in its table;
     - an agency person cannot withdraw a client confirmation;
-    - a person with the client-org role and no account-org row gets `403 not_agency_member`;
+    - a person with the client-org role and no account-org row gets `403 not_agency_member`, and a
+      client-staff `viewer` with no account-org row gets `403 insufficient_role`, both for a receipt
+      that exists and one that does not;
+    - an agency person withdraws an agency confirmation; the list shows it `withdrawn`;
     - a withdrawal naming a withdrawn, foreign or client confirmation is `409 not_withdrawable`;
-    - a request with no checked address, or with one open, gives its own `409` of §3.2.
+    - a second `{ "as": "agency" }` while one is active is `409 already_confirmed`;
+    - a withdrawal still succeeds once the receipt is no longer confirmable;
+    - a request with no checked address, or with one open, gives its own `409` of §3.2, and the
+      21st request in an hour is `429`.
 12. **Client confirmation:**
     - the link of client A's receipt confirms it;
     - opening the link alone confirms nothing;
     - no log line of the API holds the token (it travels in the fragment and a `POST` body);
     - a wrong token hash returns no row and touches no other org's rows;
-    - the address check: a wrong code 5 times locks it, and a code after 30 minutes fails;
+    - the address check: a wrong code 5 times locks it, and a code after 30 minutes fails; a wrong,
+      an expired and an exhausted code give the same `409 code_invalid` body;
     - a second `POST` is `404`, and so is a link after 7 days;
     - a link of client A never opens a receipt of client B;
     - a change of `confirmation_email` voids open requests;
     - the page shows only its allowlist;
-    - a second link after a client confirmation shows `client_confirmed` and its click writes a
-      withdrawal; a third link confirms again; no body field changes what the click writes;
+    - a second link after a client confirmation shows `client_confirmed_version` and its click
+      writes a withdrawal; a third link confirms again; a body with any other field is
+      `400 validation_failed` and writes nothing;
+    - the client confirmed version 1 and the receipt gained version 2: a new link shows version 1,
+      and its click withdraws it;
     - the token is 22 base64url characters and only the SHA-256 of them is stored;
     - `GET …/confirmations` of client A's receipt never lists a row of client B, and names no
-      person or address.
+      person or address; another agent's key of the same org, and a foreign org, get the generic
+      `404`; rows are oldest first, and a withdrawn confirmation's state is `withdrawn`;
+    - the public receipt lists `confirmations` only when published, holds no person, address or
+      request id, and on a `host_private` receipt holds no JWS and no anchor entry; an unpublished
+      or withdrawn `public_id` is the generic `404`.
 13. **The JWS:**
     - a confirmation's JWS verifies off-line and names `receipt_payload_sha256`;
     - after a re-signature of the receipt, it still matches;
     - a withdrawal read off-line shows `withdraws`; a lone confirmation is reported with
       `status_not_checked`;
     - no name, address or id is in either;
-    - a `levyrail.confirmation_anchor.v1` entry checks against its JWS, and a verifier refuses it
-      against a receipt's JWS and a `levyrail.receipt_anchor.v1` entry against a confirmation's.
+    - a `levyrail.confirmation_anchor.v1` entry checks against its JWS; checked against a
+      receipt's JWS it is `malformed`, and so is a `levyrail.receipt_anchor.v1` entry against a
+      confirmation's, and a `levyrail.verification_anchor.v1` entry against an action receipt's;
+    - the org's erasure removes the confirmation salts, and nothing is signed for an erased org.
 14. **The private pack:**
     - every file in the manifest is present with its sha256;
     - `manifest.jws` verifies against the live key set, and its `files_sha256` matches the list;

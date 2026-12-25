@@ -28,7 +28,7 @@
     same; each kind has its own verifier entry point (`verifyVerificationReceipt` /
     `verify_verification_receipt`), and each refuses the other kind's JWS as `malformed` at the
     header. The shared vectors are `tests/contract/fixtures/verification-receipts/`.
-  - by ADR-034 §3.3 and §4.2 (24/12/2026): two more schemas under the same keys, issuer and §2
+  - by ADR-034 §3.3 and §4.2 (25/12/2026): two more schemas under the same keys, issuer and §2
     rules (ASCII, at most 16 KiB, no tenant, no name or address, no free text, no signing time):
     - `levyrail.confirmation.v1`, header `typ` `levyrail-confirmation+jws`: a person's
       confirmation of a receipt, recorded and signed by Levyrail. Its one integer is
@@ -38,8 +38,10 @@
     - `levyrail.evidence_pack.v1`, header `typ` `levyrail-pack+jws`: an evidence pack's list of
       files, with no integer. The longest JWS is 22025 characters.
 
-    Each kind has its own verifier entry point, and each refuses another kind's JWS as `malformed`
-    at the header. Their steps and results are §6's, plus those ADR-034 names. Their builders are
+    Each kind has its own verifier entry point (`verifyConfirmation` / `verify_confirmation`,
+    `verifyEvidencePack` / `verify_evidence_pack`), and each refuses another kind's JWS as
+    `malformed` at the header. The shared vectors are `tests/contract/fixtures/confirmations/` and
+    `tests/contract/fixtures/evidence-packs/`. Their steps and results are §6's, plus those ADR-034 names. Their builders are
     ADR-018a §2.5's.
 - Owner of the code that follows: the spec, the contract, the canonicalizer, the payload schema, the
   shared test vectors and both verifier libraries are C3's; the database, `receipt_sign_input` and
