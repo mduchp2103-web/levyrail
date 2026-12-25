@@ -33,7 +33,8 @@ from levyrail._verify_receipt import (
 
 _MAX_LINES = 64
 #: That many of the longest JWS (a confirmation's, 22036 characters), each with its line feed: a
-#: file longer than this is one line that is not one (a bound of this library's: the TypeScript verifier bounds the whole pack).
+#: file longer than this is one line that is not one (a bound of this library's: the TypeScript
+#: verifier bounds the whole pack).
 _MAX_LINES_BYTES = _MAX_LINES * (22036 + 1)
 #: One anchor file: at most this many bytes, and at most this many objects and arrays in it (a few
 #: kilobytes of ZIP inflate to millions of them, each costing work and a result); past either,
