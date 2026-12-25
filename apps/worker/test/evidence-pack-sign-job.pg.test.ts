@@ -87,7 +87,8 @@ describePg("the evidence-pack signing job (real Postgres)", () => {
     );
     return {
       issuer: ISS,
-      receipt: { id: q.receiptId, org: q.orgId },
+      // what a private receipt always says of itself: an ended action, a finished verification
+      receipt: { id: q.receiptId, org: q.orgId, sandbox: false, execution: { status: "SUCCEEDED" }, state: "done" },
       signatures: ["h.p.s"],
       keys: jwks,
       anchors: [],
