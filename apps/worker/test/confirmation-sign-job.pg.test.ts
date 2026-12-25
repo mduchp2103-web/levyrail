@@ -15,7 +15,7 @@ import {
 } from "@levyrail/db";
 import { verifyConfirmation } from "@levyrail/sdk";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { type Client, confirmationWorld } from "../../../packages/db/test/confirmation-fixtures.js";
 import {
   type FreshPostgres,
@@ -153,6 +153,20 @@ describePg("the confirmation signing job (real Postgres)", () => {
     expect(lines).toContain(`signing_held_for_review confirmation=${a.id} kid=${kid} reason=payload_malformed`); // prettier-ignore
   });
 
+  it("a key that is not among the published ones signs nothing, and signing stops", async () => {
+    const [A] = await w.clients();
+    const a = await confirm(A);
+    const s = await signer();
+    // the gate has read the key; its issuer publishes no such key any more
+    const key = s.gate.key;
+    vi.spyOn(s.gate, "key", "get").mockReturnValue(
+      key && { ...key, issuer: "https://other.example" },
+    );
+    expect(await runConfirmationSign(pgx.worker, s, await claimed(a.id), now)).toBe("released");
+    expect(s.gate.on).toBe(false);
+    expect(await state(a.id)).toEqual({ status: "queued", n: 0 });
+  });
+
   it("acts on each refusal of the writer", async () => {
     const [A] = await w.clients();
     const run = async (prepare: (j: ConfirmationSignJob) => Promise<unknown>) => {
@@ -213,6 +227,20 @@ describePg("the confirmation signing job (real Postgres)", () => {
     };
     expect(await runConfirmationSign(pgx.worker, await signer(), jb, now, { record: beforeCommit })).toBe("signed"); // prettier-ignore
     expect([calls, await state(b.id)]).toEqual([2, { status: "done", n: 1 }]);
+    // another key's signature of the same bytes, from before a rotation, is not this one's
+    const d = await confirm(B);
+    const jd = await claimed(d.id);
+    calls = 0;
+    const payloads: Uint8Array[] = [];
+    const rotated: JwsSubject["record"] = async (s) => {
+      payloads.push(s.payload);
+      if (++calls === 1) throw lost;
+      await recordConfirmationSignature(pgx.worker, jd, s);
+    };
+    const stored: JwsSubject["stored"] = () =>
+      Promise.resolve(payloads.map((payload) => ({ kid: "lr-202611-00000000", payload })));
+    expect(await runConfirmationSign(pgx.worker, await signer(), jd, now, { record: rotated, stored })).toBe("signed"); // prettier-ignore
+    expect([calls, await state(d.id)]).toEqual([2, { status: "done", n: 1 }]);
     // lost, and the claim taken by another meanwhile: never called again
     const c = await confirm(A);
     const jc = await claimed(c.id);
