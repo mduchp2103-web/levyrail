@@ -223,6 +223,7 @@ class Run:
         #: The latest gate result, for ``report`` (the developer shows it).
         self.gate_result: GateResult | None = None
         self._lock = threading.Lock()
+        self._pauses = 0
         self._gate_lock = threading.Lock()
         self.calls: list[Call] = []
         self._attempts: dict[str, int] = {}
@@ -360,11 +361,18 @@ class Run:
         with self._lock:
             if not call.started:
                 call.paused = True
+                self._pauses += 1
 
     def _waiting(self) -> bool:
         """Whether a call is paused: its tool was stopped to wait and has not run again."""
         with self._lock:
             return any(c.paused for c in self.calls)
+
+    def _pause_count(self) -> int:
+        """How many times a tool was stopped to wait, over the run: a turn that paused nothing
+        leaves it as it was, whatever an earlier turn left waiting."""
+        with self._lock:
+            return self._pauses
 
     def tool_failed(self, call: Call) -> Outcome:
         """The tool threw: there is no claim to check and no request is sent."""

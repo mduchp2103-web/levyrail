@@ -250,3 +250,24 @@ def test_a_graph_that_returns_with_a_call_waiting_is_returned_without_a_gate() -
     history = asyncio.run(run_with_gate(run, agent_run, [("user", "resume")]))
     assert run.gate_result is not None and run.gate_result.passed
     assert len(run.calls) == 1
+
+
+def test_a_stale_paused_call_does_not_turn_the_gate_off_for_a_later_turn() -> None:
+    # C7's S1: a call paused in turn 1 and never resumed (the graph resumed with other arguments)
+    # leaves `paused` set; a later turn that paused nothing must still meet the gate, which fails
+    # closed on the unresolved call
+    run = run_of(Port())
+    inner = PausingTool()
+    (tool,) = verify_tools(run, [inner])
+    titles = iter(["x", "y"])
+
+    async def agent_run(messages: list[Any]) -> list[Any]:
+        with contextlib.suppress(GraphInterrupt):
+            await tool.arun({"title": next(titles, "y")}, tool_call_id="c1")
+        return [*messages, ("assistant", "done")]
+
+    asyncio.run(run_with_gate(run, agent_run, [("user", "go")]))  # turn 1 pauses on x: no gate
+    assert run.gate_result is None
+    with pytest.raises(LevyrailGateError):  # resumed with y: x stays paused, the gate does not pass
+        asyncio.run(run_with_gate(run, agent_run, [("user", "resume")]))
+    assert run.gate_result is not None and not run.gate_result.passed
