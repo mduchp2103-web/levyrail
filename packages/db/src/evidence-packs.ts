@@ -107,7 +107,8 @@ export const endEvidencePackSignJob = (db: Db, c: SignClaim): Promise<boolean> =
 
 /**
  * For the pack route, when the rows are no longer those of the stored list, or there is none: queues the
- * lists of a receipt of the session's own org. False: no such receipt, or signed in the last minute.
+ * lists of a receipt of the session's own org. False, and nothing queued: no such receipt, one whose list
+ * is never signed (0177), an erased org, or a list signed in the last minute.
  */
 export const requestEvidencePack = (
   tx: Db,
