@@ -13,8 +13,8 @@ PRODUCT = [
     ("/integrations", "Integrations"),
     ("/docs", "Docs"),
     ("/faq", "FAQ"),
-    ("https://app.levyrail.com", "Sign in"),
-    ("https://app.levyrail.com", "Sign up"),
+    ("https://app.levyrail.com/overview", "Sign in"),
+    ("https://app.levyrail.com/overview", "Sign up"),
 ]
 COMPANY = [("/about", "About"), ("/contact", "Contact")]
 LEARN = [

@@ -7,7 +7,7 @@
 import pathlib, re, sys
 
 PUB = pathlib.Path(__file__).parent.parent / "public"
-APP = "https://app.levyrail.com"
+APP = "https://app.levyrail.com/overview"  # one form for sign-in and sign-up (C8, ops #4 8051654762)
 
 # Every page: the header's one button becomes Sign in and Sign up.
 HEADER_OLD = '<a class="btn btn-p btn-sm" href="/early-access">Get early access</a>'
