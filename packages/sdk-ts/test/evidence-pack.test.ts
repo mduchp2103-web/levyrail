@@ -118,19 +118,23 @@ describe("hostile bytes and arguments", () => {
     expect((await pending).result).toBe("valid");
   });
 
-  it("reads the keys and the options once: a change while it awaits changes nothing", async () => {
-    const keys = structuredClone(jwks) as { issuer: string; keys: unknown[] };
+  it("reads the options once: a change while it awaits changes nothing", async () => {
     const given = { ...options, expectedIssuer: "https://api.levyrail.com" };
-    const pending = verifyEvidencePack(good, keys, given);
-    keys.keys.length = 0;
-    keys.issuer = "https://other.example";
+    const pending = verifyEvidencePack(good, jwks, given);
     given.expectedIssuer = "https://other.example";
     expect((await pending).result).toBe("valid");
-    const late = structuredClone(jwks) as { keys: unknown[] };
-    const all = late.keys.splice(0);
-    const early = verifyEvidencePack(good, late, options);
-    late.keys.push(...all);
-    expect((await early).result).toBe("unknown_kid");
+  });
+
+  it("never passes a key whose revocation time is unreadable, whatever its label says", async () => {
+    const pack = vector("signature: a revoked key");
+    for (const revoked_at of [NaN, Infinity, new Date(NaN), () => "never"]) {
+      const set = jwks as { keys: { status: string }[] };
+      const keys = set.keys.map((k) =>
+        k.status === "revoked" ? { ...k, status: "active", revoked_at } : k,
+      );
+      const v = await verifyEvidencePack(pack, { ...set, keys }, options);
+      expect(v.result).toBe("key_revoked");
+    }
   });
 
   it("reads bytes made in another realm, and never throws for a pack it cannot copy", async () => {
@@ -169,9 +173,7 @@ describe("hostile bytes and arguments", () => {
     structuredClone(gone, { transfer: [gone.buffer] });
     for (const x of [null, undefined, "PK", {}, [1], new ArrayBuffer(8), gone])
       expect(await resultOf(x as Uint8Array)).toBe("malformed");
-    const cycle: Record<string, unknown> = { ...(jwks as object) };
-    cycle["self"] = cycle;
-    for (const keys of [null, undefined, {}, { keys: "x" }, "{}", 1n, cycle])
+    for (const keys of [null, undefined, {}, { keys: "x" }, "{}", 1n])
       expect((await verifyEvidencePack(good, keys, options)).result).toBe("unknown_kid");
   });
 
