@@ -675,6 +675,13 @@ No name, address, user id or org id is in it (ADR-018 §2).
 - **What a pack serves:** the latest stored list and JWS. If the rows changed after the last
   signature, the pack carries the new list unsigned, with no `manifest.jws`, and `README.txt` says
   the signature is pending. The next job run signs it; no list is too large to sign.
+- **Only for a receipt that Levyrail signs** (amended 25/12/2026, levyrail-ops #5 8064672599): a
+  list is signed only for a receipt that is itself signed, as the existing signers refuse. So
+  never for a sandbox action (ADR-018a §2.8), an action whose execution is not closed (0117), or
+  a verification that is not `done` (ADR-032 §3.6). Such a pack is served unsigned, with no
+  `manifest.jws`. Its `README.txt` says why, and not that a signature is pending: a sandbox
+  action's pack stays unsigned however late it is downloaded, and an open action's or an undecided
+  verification's is signed only after its receipt is.
 - **The builder** is a fourth source of ADR-018a §2.5, `evidence_pack_sign_input(kind, id,
 audience)`.
 - **What the manifest proves:** only that Levyrail's key signed this list of files. It is re-signed
@@ -925,6 +932,9 @@ audience)`.
 16. **Pending signature:** a confirmation added after the last manifest signature gives a pack with
     no `manifest.jws` and a README that says so; the verifier answers `unsigned`. The next job
     run signs it.
+    A sandbox action's pack, an open action's and a verification's still `reading` are unsigned
+    (no job is queued and a claim is refused), with a README that gives the reason, while a real
+    closed action of the same org gets its signed list.
 17. **Deterministic:** two packs from the same rows have identical files.
 18. **DSS** (a CI job of its own, with a pinned DSS version, once must-have 4 ships): a pack's
     `.root` and `.tst` from a test timestamp authority validate as a valid timestamp. A test
