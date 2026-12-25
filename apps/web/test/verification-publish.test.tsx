@@ -9,7 +9,11 @@ import {
   type VerificationPublication,
   type VerificationPublicationApi,
 } from "../src/verification-publication.js";
-import { PUBLISH_CONFIRM, WITHDRAW_CONFIRM } from "../src/VerificationPublicLink.js";
+import {
+  PUBLISH_CONFIRM,
+  VerificationPublicLink,
+  WITHDRAW_CONFIRM,
+} from "../src/VerificationPublicLink.js";
 
 /**
  * "Make a public link" and "Withdraw" on the owner's page of a verification, `/v/<id>`, behind
@@ -90,7 +94,7 @@ interface Sent {
 type Publish = (isPublic: boolean, n: number) => Promise<Response>;
 
 /** The app signed in as `account`, at `path`; `publish` answers the publication route. */
-function open(path: string, account: "a" | "b", publish?: Publish) {
+function open(path: string, account: "a" | "b", publish?: Publish, timeoutMs?: number) {
   window.history.replaceState(null, "", path);
   const asked: string[] = [];
   const sent: Sent[] = [];
@@ -114,6 +118,7 @@ function open(path: string, account: "a" | "b", publish?: Publish) {
       return new Promise<Response>(() => undefined);
     },
     () => "__Host-levyrail_csrf=csrf",
+    timeoutMs === undefined ? {} : { timeoutMs },
   );
   render(<App client={client} humanCheck={() => Promise.reject(new Error("not used"))} />);
   return { asked, sent };
@@ -468,5 +473,99 @@ describe("two workspaces", () => {
     });
     expect(document.body.textContent).not.toContain(PUB_A);
     expect(within(region()).queryByRole("link")).toBeNull();
+  });
+});
+
+describe("an unknown outcome is never shown as a change or as no change (hard rule 5)", () => {
+  /** Lets timers and answers run, then checks that nothing more was sent. */
+  const settle = async (ms: number) => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+    });
+  };
+
+  it("a 503 on publish: no link, the button stays, and the words say it is not known", async () => {
+    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
+    const { sent } = open(`/v/${ID_A}`, "a", () => problem(503, "unavailable"));
+    await click("Make a public link");
+    await click("Make public");
+    const alert = await within(region()).findByRole("alert");
+    expect(alert.textContent).toMatch(/^No usable answer arrived, so it is not known/);
+    expect(within(region()).queryByRole("link")).toBeNull();
+    expect(screen.getByRole("button", { name: "Make a public link" })).toBeTruthy();
+    await settle(50);
+    expect(sent.map((x) => x.body)).toEqual(['{"public":true}']);
+  });
+
+  it("a timeout on withdraw: no link, Withdraw stays, and the words say it is not known", async () => {
+    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
+    const { sent } = open(
+      `/v/${ID_A}`,
+      "a",
+      // The withdrawal never answers; the client gives up after its limit (RequestTimeout).
+      (on) => (on ? json(200, answer(ID_A, PUB_A)) : new Promise<Response>(() => undefined)),
+      200,
+    );
+    await click("Make a public link");
+    await click("Make public");
+    await within(status()).findByRole("link");
+    await click("Withdraw the public link");
+    await click("Withdraw");
+    const alert = await within(region()).findByRole("alert", undefined, { timeout: 2000 });
+    expect(alert.textContent).toMatch(/^No usable answer arrived, so it is not known/);
+    expect(within(region()).queryByRole("link")).toBeNull();
+    expect(document.body.textContent).not.toContain("Public at");
+    expect(screen.getByRole("button", { name: "Withdraw the public link" })).toBeTruthy();
+    await settle(300);
+    expect(sent.map((x) => x.body)).toEqual(['{"public":true}', '{"public":false}']);
+  });
+
+  it("a malformed 200 on publish: the answer could not be read, and it is not known", async () => {
+    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
+    const { sent } = open(`/v/${ID_A}`, "a", () =>
+      json(200, { ...answer(ID_A, PUB_A), public_id: "short" }),
+    );
+    await click("Make a public link");
+    await click("Make public");
+    const alert = await within(region()).findByRole("alert");
+    expect(alert.textContent).toMatch(/^The answer could not be read, so it is not known/);
+    expect(within(region()).queryByRole("link")).toBeNull();
+    expect(screen.getByRole("button", { name: "Make a public link" })).toBeTruthy();
+    await settle(50);
+    expect(sent.map((x) => x.body)).toEqual(['{"public":true}']);
+  });
+});
+
+describe("Copy", () => {
+  it("a clipboard that throws at once: the person is told to copy by hand, nothing unhandled", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const copy = vi.fn(() => {
+        throw new Error("no clipboard");
+      });
+      render(
+        <VerificationPublicLink
+          api={{ setVerificationPublication: (id) => Promise.resolve(answer(id, PUB_A)) }}
+          verificationId={ID_A}
+          copy={copy}
+        />,
+      );
+      await click("Make a public link");
+      await click("Make public");
+      await within(status()).findByRole("link");
+      await click("Copy the public link");
+      await screen.findByText("Could not copy: select the link and copy it.");
+      expect(copy).toHaveBeenCalledWith(`${window.location.origin}/rv/${PUB_A}`);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 });
