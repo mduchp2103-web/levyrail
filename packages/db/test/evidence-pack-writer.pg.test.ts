@@ -34,7 +34,12 @@ const file = (path: string, meaning: string, body: string | null = path): Entry 
 const README = file("README.txt", "readme");
 const RECEIPT = file("receipt.json", "receipt");
 const JWS = file("receipt.jws", "receipt_signature");
-const BASE = [README, RECEIPT, JWS];
+/** Every signed list has its PDF; the helpers below give its bytes unless a test says otherwise. */
+const PDF = "%PDF";
+const SUMMARY = file("summary.pdf", "summary", PDF);
+const BASE = [README, RECEIPT, JWS, SUMMARY];
+const without = (e: Entry, k: string) =>
+  Object.fromEntries(Object.entries(e).filter(([x]) => x !== k));
 const listOf = (...files: Entry[]) =>
   [...files].sort((a, b) => (String(a["path"]) < String(b["path"]) ? -1 : 1));
 
@@ -82,7 +87,7 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
     return j;
   };
   const buf = (s: string | null) => (s === null ? null : Buffer.from(s));
-  const input = async (j: Job, m: string, pdf: string | null = null) =>
+  const input = async (j: Job, m: string, pdf: string | null = PDF) =>
     (
       await queryRows<{ p: Entry }>(
         pgx.worker,
@@ -93,12 +98,12 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
     j: Job,
     m: string,
     payload: string,
-    o: { pdf?: string | null; kid?: string; signature?: string } = {},
+    o: { pdf?: string; kid?: string; signature?: string } = {},
   ) =>
     (
       await queryRows<{ r: boolean }>(
         pgx.worker,
-        sql`select record_evidence_pack(${j.job}::uuid, ${j.token}::uuid, ${buf(m)}::bytea, ${buf(o.pdf ?? null)}::bytea,
+        sql`select record_evidence_pack(${j.job}::uuid, ${j.token}::uuid, ${buf(m)}::bytea, ${buf(o.pdf ?? PDF)}::bytea,
               ${buf(payload)}::bytea, ${o.kid ?? w.kid}, decode(${o.signature ?? "22".repeat(64)}, 'hex')) as r`,
       )
     )[0]?.r;
@@ -111,7 +116,7 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
     )[0]?.r;
   const signed = async (j: Job, files: Entry[], o: { pdf?: string; kid?: string } = {}) => {
     const m = jcs(manifest(j, files));
-    return record(j, m, jcs({ ...(await input(j, m, o.pdf ?? null)), iss: ISS }), o);
+    return record(j, m, jcs({ ...(await input(j, m, o.pdf ?? PDF)), iss: ISS }), o);
   };
   const packs = (receipt: string) =>
     queryRows<{ audience: string; pdf: string | null; kid: string; org: string }>(
@@ -150,7 +155,6 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
           file("anchors/2026-12-24.tst", "timestamp_token"),
           file("evidence/rest_readback.json", "evidence"),
           file("snapshot/post_status.json", "snapshot", audience === "private" ? "{}" : null),
-          file("summary.pdf", "summary", "%PDF"),
           await confirmation(t, kind, receipt),
         );
         expect(await input(j, jcs(manifest(j, files)), "%PDF")).toEqual({
@@ -186,8 +190,6 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
         BASE.map((e, n) => (n === i ? { ...e, ...over } : e)),
       );
     const plus = (...e: Entry[]) => manifest(j, listOf(...BASE, ...e));
-    const without = (e: Entry, k: string) =>
-      Object.fromEntries(Object.entries(e).filter(([x]) => x !== k));
     const lists: [string, string | Entry][] = [
       ["a line feed after it", `${text}\n`],
       ["not in RFC 8785 form", JSON.stringify(good, null, 1)],
@@ -205,7 +207,7 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
       ["no files", manifest(j, [])],
       ["an entry that is no object", manifest(j, [...BASE, "x"])],
       ["an extra key in an entry", at(1, { note: "x" })],
-      ["a key missing in an entry", manifest(j, [README, without(RECEIPT, "meaning"), JWS])],
+      ["a key missing in an entry", manifest(j, [README, without(RECEIPT, "meaning"), JWS, SUMMARY])],
       ["an unknown meaning", at(1, { meaning: "invoice" })],
       ["a meaning that does not allow the path", at(1, { meaning: "summary" })],
       ["a size as a number", at(1, { size: 10 })],
@@ -216,9 +218,9 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
       ["a null hash beside a size", at(1, { sha256: null })],
       ["a null size and hash", at(1, { size: null, sha256: null })],
       ["not sorted", manifest(j, [...BASE].reverse())],
-      ["a path twice", manifest(j, [README, RECEIPT, RECEIPT, JWS])],
-      ["no README.txt", manifest(j, [RECEIPT, JWS])],
-      ["no receipt.json", manifest(j, [README, JWS])],
+      ["a path twice", manifest(j, [README, RECEIPT, RECEIPT, JWS, SUMMARY])],
+      ["no README.txt", manifest(j, [RECEIPT, JWS, SUMMARY])],
+      ["no receipt.json", manifest(j, [README, JWS, SUMMARY])],
       ["manifest.jws in its own list", plus(file("manifest.jws", "receipt"))],
       ["a path that leaves the pack", plus(file("../receipt.json", "receipt"))],
       ["a period that is no date", plus(file("anchors/2026-02-31.root", "merkle_root"))],
@@ -229,7 +231,7 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
       ["a snapshot withheld from a private list", plus(file("snapshot/a.json", "snapshot", null))],
       ["a re-check, which has no rows yet", plus(file(`rechecks/${randomUUID()}/receipt.json`, "recheck_receipt"))],
       ["over 250 MiB in all", plus(...Array.from({ length: 10 }, (_, i) => ({ ...file(`evidence/c${String(i)}.json`, "evidence"), size: "26214400" })))],
-      ["a PDF that was not given", plus(file("summary.pdf", "summary"))],
+      ["another PDF", at(3, { sha256: sha("%PDX") })],
     ]; // prettier-ignore
     for (const [name, m] of lists)
       await expectDbError(input(j, typeof m === "string" ? m : jcs(m)), malformed).catch(
@@ -237,12 +239,13 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
           throw new Error(`${name}: ${String(e)}`);
         },
       );
-    const pdf = jcs(plus(file("summary.pdf", "summary", "%PDF")));
-    await input(j, pdf, "%PDF");
+    const bare = jcs(manifest(j, [README, RECEIPT, JWS]));
     for (const [m, bytes] of [
-      [text, "%PDF"],
-      [pdf, "%PDX"],
-      [pdf, "%PDF "],
+      [bare, null], // the worker built none: a signed list always has it (§4.3)
+      [bare, PDF],
+      [text, null],
+      [text, "%PDX"],
+      [text, "%PDF "],
     ] as const)
       // prettier-ignore
       await expectDbError(input(j, m, bytes), malformed);
@@ -271,7 +274,7 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
       for (const files of [
         [...BASE, one],
         BASE,
-        [README, RECEIPT, one, two],
+        [README, RECEIPT, SUMMARY, one, two],
         [...BASE, one, two, waiting],
         [...BASE, one, two, foreign],
       ])
@@ -285,14 +288,13 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
     const unsigned = await w.verification(A, "VERIFIED", false);
     const u = await claim(A, "verification", unsigned);
     await expectDbError(input(u, jcs(manifest(u, BASE))), changed);
-    expect(await signed(u, [README, RECEIPT])).toBe(true);
+    expect(await signed(u, [README, RECEIPT, SUMMARY])).toBe(true);
   });
 
   it("stores the list once; a new one replaces it and takes over the PDF; both end the job", async () => {
     const [A, B] = await w.clients();
     const [x, y] = [await w.action(A), await w.action(B)];
-    const pdf = file("summary.pdf", "summary", "%PDF");
-    const files = listOf(...BASE, pdf);
+    const files = BASE;
     expect(await signed(await claim(B, "action", y), files, { pdf: "%PDF" })).toBe(true);
     expect(await signed(await claim(A, "action", x), files, { pdf: "%PDF" })).toBe(true);
     expect(await signed(await claim(A, "action", x, "private_withheld"), files, { pdf: "%PDF" })).toBe(true); // prettier-ignore
@@ -325,15 +327,14 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
     const j = await claim(A, "action", await w.action(A));
     const m = jcs(manifest(j, BASE));
     const p = { ...(await input(j, m)), iss: ISS };
-    for (const over of [
-      { iss: "https://other.test" },
-      { file_count: 3 },
-      { file_count: "4" },
-      { note: "x" },
-    ])
+    for (const over of [{ file_count: 3 }, { file_count: "5" }, { note: "x" }])
       // prettier-ignore
       await expectDbError(record(j, m, jcs({ ...p, ...over })), changed);
     await expectDbError(record(j, m, `${jcs(p)} `), changed);
+    // the issuer of another key: a fault of the worker's configuration, not of the rows (as 0175)
+    for (const iss of ["https://other.test", undefined, 1])
+      await expectDbError(record(j, m, jcs({ ...without(p, "iss"), ...(iss === undefined ? {} : { iss }) })), /receipt_key_unusable/); // prettier-ignore
+    await expectDbError(record(j, m, "{"), /malformed input/);
     await expectDbError(record(j, m, jcs(p), { signature: "22".repeat(63) }), /malformed input/);
     await w.raw(sql`update receipt_signing_keys set activated_at = now() + interval '1 hour' where kid = ${second}`); // prettier-ignore
     for (const kid of [second, "lr-202612-00000000"])
@@ -368,6 +369,23 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
     expect(await end(k)).toBe(false);
     expect(await packs(j.receipt)).toEqual([]);
     await w.raw(sql`delete from evidence_pack_sign_jobs where id = ${k.job}::uuid`); // else claimed next
+  });
+
+  it("a job of a sandbox action or an open one signs nothing (ADR-018a §2.5)", async () => {
+    for (const t of await w.clients())
+      for (const state of [
+        sql`sandbox = true`,
+        sql`execution_status = 'DISPATCHING', verification_status = 'NOT_CHECKED'`,
+      ]) {
+        const j = await claim(t, "action", await w.action(t));
+        const m = jcs(manifest(j, BASE));
+        const payload = jcs({ ...(await input(j, m)), iss: ISS });
+        await w.raw(sql`update actions set ${state} where id = ${j.receipt}::uuid`);
+        await expectDbError(input(j, m), /this action is not signed/);
+        await expectDbError(record(j, m, payload), /this action is not signed/);
+        expect(await packs(j.receipt)).toEqual([]);
+        expect(await end(j)).toBe(true);
+      }
   });
 
   it("a public list is signed only while the receipt is public, and holds no evidence", async () => {
@@ -417,7 +435,7 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
           values (gen_random_uuid(), ${t.org}::uuid, ${x}::uuid, true, ${randomUUID().replaceAll("-", "").slice(0, 21) + "A"}, ${user}::uuid)`);
         return x;
       };
-      const bare = [README, RECEIPT, file("jwks.json", "public_keys")];
+      const bare = [README, RECEIPT, SUMMARY, file("jwks.json", "public_keys")];
       const list = async (x: string, files: Entry[], audience = "public") => {
         await w.raw(sql`delete from evidence_pack_sign_jobs where action_id = ${x}::uuid`);
         const j = await claim(t, "action", x, audience);
@@ -426,7 +444,7 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
       for (const host of ["shop.example.com", "x.myshopify.com", null]) {
         const x = await signedHost(host);
         const c = await confirmation(t, "action", x);
-        expect((await list(x, bare))["file_count"]).toBe("3");
+        expect((await list(x, bare))["file_count"]).toBe("4");
         for (const e of [
           JWS,
           c,
@@ -436,14 +454,14 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
         ])
           await expectDbError(list(x, [...bare, e]), changed);
         // the owner's own pack still has them all
-        expect((await list(x, [...BASE, c], "private"))["file_count"]).toBe("4");
+        expect((await list(x, [...BASE, c], "private"))["file_count"]).toBe("5");
       }
       for (const x of [
         await signedHost("api.notion.com"),
         await signedHost("shop.example.com", false),
       ]) {
         await expectDbError(list(x, bare), changed);
-        expect((await list(x, BASE))["file_count"]).toBe("3");
+        expect((await list(x, BASE))["file_count"]).toBe("4");
       }
     }
   });
