@@ -333,6 +333,7 @@ describe("the bounds of the proofs in a pack", () => {
     expect(performance.now() - started).toBeLessThan(5000);
     expect(v.anchors?.map((a) => a.result)).toEqual(["too_many", "too_many", "too_many"]);
     expect(v.signatures).toHaveLength(1);
+    expect(v.not_checked).toEqual(files.slice(0, 3).map(([name]) => name));
   });
 
   it("calls a root file checked only when an entry reached it", async () => {
