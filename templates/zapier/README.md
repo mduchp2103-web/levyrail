@@ -51,6 +51,10 @@ step 4 inside a loop or a path that can pass twice (steps after a loop run once 
 }
 ```
 
+- Text you map into the body must be valid inside JSON quotes: a double quote, a backslash or a
+  line break in it (a customer's note, an order title) must be escaped, or removed first. Otherwise
+  the call fails with `400 validation_failed` and nothing is proposed, or worse, a backslash changes
+  the text without an error (`C:\new` arrives with a line break in it).
 - `expires_at` is a UTC time after now and at most 7 days away (a Formatter date step can make it;
   check the format in your account).
 - Map from the reply: `action_id`, `snapshot_hash`, `policy.decision` (Zapier shows nested fields
@@ -106,8 +110,9 @@ an error with no answer), do not run it again: go on to step 5 with `outcome` `u
 }
 ```
 
-- When the cost is not known, send this instead. Never send `"items": []` or an invented
-  `provider_request_id`: the receipt then shows the cost as pending, not 0.
+- When the cost is not known, send this instead. Never send `"items": []` for an unknown cost, or an
+  invented `provider_request_id`: the receipt then shows the cost as pending, not 0. Send
+  `"items": []` only when you know the work was free: the receipt then shows a cost of 0.
 
 ```json
 {
