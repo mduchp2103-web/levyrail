@@ -280,7 +280,9 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
   code is stored only as its HMAC, expires in 30 minutes and allows 5 attempts; the `check` route
   takes it. Only a checked address can receive a request.
 - **Who sees it:** `admin`s. It is not shown to `viewer`s or `approver`s.
-- **A change voids** every open request.
+- **A change voids** every open request. Each check of an address is recorded with its time
+  (`confirmation_email_checked_at`), so a withdrawal can tell whether the address changed after the
+  confirmation it withdraws.
 
 **The request:**
 
@@ -409,6 +411,12 @@ No name, address, user id or org id is in it (ADR-018 §2).
 - **Who may withdraw:** only the party that confirmed. An agency person withdraws an agency
   confirmation; a client confirmation is withdrawn only through a new client link (§3.2, step 5),
   sent to the address the agency registered at that time. No session route withdraws it.
+  - **Except through the address** (amended 25/12/2026): an agency person who is an `admin` of the
+    client org can change `confirmation_email` to an address they read, then send a link and
+    withdraw. Levyrail cannot tell this from the client, so the record shows it: a client
+    withdrawal whose link went to an address checked after the confirmation it withdraws carries
+    `address_changed_since_confirmation: true`, set by `confirmation_confirm` in its transaction.
+    It is not in the signed payload (no format change); the list, the page and the pack show it.
 - **What it cannot do:** a JWS already handed out cannot be recalled. A reader holding only the
   first one learns of the withdrawal only from the page or a newer pack.
   - The page and every pack show each confirmation's **latest state** by `confirmation_id`.
@@ -421,7 +429,8 @@ No name, address, user id or org id is in it (ADR-018 §2).
 - "Confirmed through a link sent to the address the agency registered for the client". The agency
   sets that address, so this is what a client confirmation proves, and the page says no more.
 - "Withdrawn by the agency", and "Withdrawn through a link sent to the address the agency
-  registered for the client".
+  registered for the client". With `address_changed_since_confirmation`, it adds: "The agency
+  changed that address after the confirmation."
 
 **Anchoring (an amendment of ADR-023 §2.1 and §4.1).**
 
@@ -623,7 +632,11 @@ audience)`.
     - an unverified receipt gives `409 not_confirmable`;
     - for each new route of §3.2, the role just below its minimum gets `403 insufficient_role`, and
       ADR-017's drift test finds every route in its table;
-    - an agency person cannot withdraw a client confirmation;
+    - an agency person cannot withdraw a client confirmation through a session route;
+    - two orgs: an agency `admin` of client org A changes A's address, checks it and withdraws A's
+      confirmation through the link; the withdrawal carries `address_changed_since_confirmation`
+      and the page shows the added line; a withdrawal through an address unchanged since the
+      confirmation does not; nothing of client org B changes;
     - a person with the client-org role and no account-org row gets `403 not_agency_member`, and a
       client-staff `viewer` with no account-org row gets `403 insufficient_role`, both for a receipt
       that exists and one that does not;
@@ -717,7 +730,8 @@ audience)`.
 3. **C1:** the migrations, each with RLS and two-tenant tests:
    - the re-check columns, keys and check on `verifications`;
    - `receipt_confirmations`, the requests and `confirmation_signatures`;
-   - `confirmation_email` on orgs;
+   - `confirmation_email` and `confirmation_email_checked_at` on orgs, and
+     `address_changed_since_confirmation` on confirmations;
    - the leaf table;
    - the manifest store.
 4. **C1:** the re-check scheduler, the confirmation and manifest signer jobs, and the pack builder.
