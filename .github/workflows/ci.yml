@@ -150,13 +150,15 @@ jobs:
           list="$RUNNER_TEMP/changed.txt"
           out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
           full() {
-            out mode full; out python true; echo "Full run: $1"; exit 0
+            out mode full; out python true; out pg true; echo "Full run: $1"; exit 0
           }
           if [ "$EVENT" = "push" ]; then
             case "$BEFORE" in 0000000000000000000000000000000000000000|"") full "no previous head to compare with" ;; esac
-            if ! gh api --paginate "repos/${{ github.repository }}/compare/$BEFORE...$AFTER" --jq '.files[] | .filename, (.previous_filename // empty)' > "$list"; then
+            if ! gh api --paginate "repos/${{ github.repository }}/compare/$BEFORE...$AFTER" --jq '.files[]? | .filename, (.previous_filename // empty)' > "$list"; then
               full "the push's file list could not be read"
             fi
+            # a list with no line is no list: never "docs only", always the whole suite
+            if [ ! -s "$list" ]; then full "the push's file list is empty"; fi
             # compare lists at most 300 files: a longer list may be cut, so it is not trusted
             if [ "$(wc -l < "$list")" -ge 300 ]; then full "300 files or more in one push"; fi
           else
