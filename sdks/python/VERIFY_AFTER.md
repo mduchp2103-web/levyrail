@@ -29,7 +29,7 @@ verify = create_verify_after(
     },
 )
 
-args = {"parent": {"page_id": "<uuid>"}, "title": "Launch page"}  # what the model asked for
+args = {"parent": {"page_id": "<uuid>"}, "title": "Launch page"}  # "<uuid>": a real lowercase page UUID
 run = verify.run(run_id="thread-1")  # one run, one ledger: never shared; one per user turn
 step = run.start("create_notion_page", args)  # the guard and the record, one step
 if isinstance(step, Refusal):
@@ -82,7 +82,8 @@ Install the extra from this repository (`pip install "./sdks/python[claude-agent
 0.2.204 and needs that or a later version. The SDK's hooks wrap the run: `PreToolUse` refuses an
 unmapped tool (`unmapped="block"`) or a repeat of an unverified write, `PostToolUse` verifies the
 write and adds the line for the model as `additionalContext`, `PostToolUseFailure` marks the call
-as failed (it is never verified), and `Stop` blocks a stop while the gate has a round left. Requests carry `external.source` `claude_agent_sdk`.
+as failed (it is never verified), and `Stop` blocks a stop while the gate has a round left.
+Requests carry `external.source` `claude_agent_sdk`.
 
 ```python
 from claude_agent_sdk import ClaudeAgentOptions
@@ -239,8 +240,9 @@ with the history and the gate's message as a user turn, then raises `LevyrailGat
 
 ## What the gate checks, and what it does not
 
-The gate trusts the verdict that the Levyrail API (or the `verifications=` port you give) returns;
-the independent read happens on the server. The contract mock (`tests/contract/mock`) answers by
+The gate trusts the verdict it is given and reads nothing itself. With the Levyrail API the
+independent read happens on the server; a `verifications=` port of your own is only as good as the
+read behind it. The contract mock (`tests/contract/mock`) answers by
 the prefix of the object id and reads nothing, so a `VERIFIED` from the mock is not evidence, and a
 port of your own that returns `VERIFIED` passes the gate. Use the mock to try the flow, not to
 believe a result.
@@ -249,8 +251,8 @@ It checks that each **mapped** write landed at the source, read by Levyrail with
 credential, and was made at or after `since`. A missing verdict is never a pass, except under
 `on_no_verdict="open"`, and then the result lists the call as not checked. `open` only stops that
 one call from failing the gate: the run still needs `min_verified` writes with a `VERIFIED` verdict
-(the default is 1), so with the network down the gate goes on asking until you set
-`min_verified=0` or its rounds are spent.
+(the default is 1), so with the network down the gate goes on asking until a retry is verified or
+its rounds are spent (then `LevyrailGateError`). Only a configuration with `min_verified=0` passes without one.
 
 It does **not** check that the agent's whole task was right, that an unmapped tool did what the
 model says, or that a write is the one the user wanted. Hosted or provider-executed tools, and tools
