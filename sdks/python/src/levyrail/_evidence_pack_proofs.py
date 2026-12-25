@@ -35,6 +35,9 @@ from levyrail._verify_receipt import (
 )
 
 _MAX_LINES = 64
+#: That many of the longest JWS (a confirmation's, 22036 characters), each with its line feed: a
+#: file longer than this is one line that is not one (the TypeScript verifier's bound as well).
+_MAX_LINES_BYTES = _MAX_LINES * (22036 + 1)
 #: One anchor file: at most this many bytes, and at most this many objects and arrays in it (a few
 #: kilobytes of ZIP inflate to millions of them, each costing work and a result); past either,
 #: the file is one `too_many` (bounds of this module's, as the TypeScript verifier's).
@@ -119,6 +122,8 @@ def _lines(raw: bytes | None) -> list[str | None]:
     """The lines of `receipt.jws`; a line that is not plain ASCII text is None."""
     if not raw:
         return []
+    if len(raw) > _MAX_LINES_BYTES:
+        return [None]
     try:
         text = raw.decode("ascii")
     except UnicodeDecodeError:

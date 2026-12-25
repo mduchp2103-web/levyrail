@@ -114,3 +114,17 @@ def test_a_root_file_longer_than_the_root_does_not_match_it() -> None:
     assert [a.result for a in v.anchors] == ["root_mismatch"]
     v = run(action_pack(entries=[ENTRY], root=ROOT + b"\x00"))
     assert [a.result for a in v.anchors] == ["root_mismatch"]
+
+
+def test_a_receipt_file_over_64_lines_of_the_longest_jws_is_one_malformed_line() -> None:
+    # a blank line, then one line: 64 of the longest JWS with their line feeds is the bound (the
+    # TypeScript verifier's, in the shared vectors); over it is one `malformed`, not two
+    bound = 64 * (22036 + 1)
+
+    def signatures(size: int) -> list[str]:
+        raw = b"\n" + b"a" * (size - 1)
+        data = make({"receipt.jws": raw}, {"receipt.jws": "receipt_signature"})
+        return [s.result for s in run(data).signatures]
+
+    assert signatures(bound + 1) == ["malformed"]
+    assert signatures(bound) == ["malformed", "malformed"]
