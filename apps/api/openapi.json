@@ -28584,7 +28584,7 @@
           },
           "signature_status": {
             "type": "string",
-            "enum": ["signed", "unsigned"]
+            "const": "signed"
           },
           "agency_display_name": {
             "type": "string",

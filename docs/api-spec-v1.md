@@ -3268,7 +3268,8 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   its own allowlist: the type, the verdict, each check's `check`, `result` and `checked_at`, the
   signature status and the agency's display name. Never the payload, cost, policy, any id or the
   address. It also gives `client_confirmed_version`: the version of the client's active
-  confirmation, or `null`. Opening the link never confirms. `POST /public/confirmations/confirm`
+  confirmation, or `null`. The lines shown are those of that version when it is set, else of the
+  current one, so they are always of a `VERIFIED`, signed version. Opening the link never confirms. `POST /public/confirmations/confirm`
   takes `{ "token" }` only: with an active client confirmation it records its withdrawal, else a
   confirmation of the current version, and consumes the token. Its answer says `withdrawn` and
   carries no id. The view's `client_confirmed_version` decides the button: "Withdraw the

@@ -206,3 +206,26 @@ describe("the list's rows and state (review at 42de52f6)", () => {
       expect(PublicConfirmation.safeParse({ ...pub, ...over }).success).toBe(false);
   });
 });
+
+describe("pre-read at 135cdf25", () => {
+  it("the view is always of a VERIFIED, signed version", () => {
+    expect(ConfirmationViewV1.safeParse({ ...view, signature_status: "unsigned" }).success).toBe(
+      false,
+    );
+  });
+
+  it("a withdrawal names a confirmation of the list, on its own side", () => {
+    const W = "0a1b2c3d-0000-4000-8000-000000000003";
+    const first = { ...row, signatures: [], anchors: [] };
+    const withdrawal = {
+      ...first,
+      id: W,
+      withdraws: ID,
+      confirmed_at: "2026-12-25T00:00:00.000Z",
+    };
+    expect(listOk([first, withdrawal], state("withdrawn"))).toBe(true);
+    expect(listOk([first, { ...withdrawal, withdraws: ID2 }], state("active"))).toBe(false);
+    const client = { ...withdrawal, as: "client", channel: "email_link" };
+    expect(listOk([first, client], state("withdrawn"))).toBe(false);
+  });
+});

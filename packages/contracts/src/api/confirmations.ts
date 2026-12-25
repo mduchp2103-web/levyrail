@@ -165,6 +165,9 @@ export const ConfirmationList = z
       if ((l.data[i]?.confirmed_at ?? "") < (l.data[i - 1]?.confirmed_at ?? ""))
         ctx.addIssue({ code: "custom", path: ["data", i], message: "oldest first" });
     const confirmations = l.data.filter((d) => d.withdraws === null);
+    for (const w of l.data)
+      if (w.withdraws !== null && !confirmations.some((c) => c.id === w.withdraws && c.as === w.as))
+        fail("a withdrawal names a confirmation of the list, on its own side");
     const withdrawn = new Set(l.data.map((d) => d.withdraws).filter((w) => w !== null));
     if (l.state.length !== confirmations.length) fail("one state per confirmation");
     for (const c of confirmations) {
@@ -236,7 +239,8 @@ export const ConfirmationConfirmRequest = z.object({ token: ConfirmationToken })
 
 /**
  * `POST /public/confirmations/view`: the link page's own allowlist (ADR-034 §3.2). Never the
- * payload, cost, policy, user, agent or key ids, or the address.
+ * payload, cost, policy, user, agent or key ids, or the address. It shows the version the click
+ * would act on: the current one, or the confirmed one when `client_confirmed_version` is set.
  */
 export const ConfirmationViewV1 = z
   .object({
@@ -255,7 +259,8 @@ export const ConfirmationViewV1 = z
       )
       .min(1)
       .max(64),
-    signature_status: z.enum(["signed", "unsigned"]),
+    /** The shown version is always signed: it was when it was confirmed, and it stays so. */
+    signature_status: z.literal("signed"),
     agency_display_name: freeText(200),
     /** The version of the receipt's active client confirmation, or `null` (§3.2 step 5). */
     client_confirmed_version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).nullable(),
