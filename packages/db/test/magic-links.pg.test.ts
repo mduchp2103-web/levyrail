@@ -254,10 +254,13 @@ describePg("people and magic links (0027, real Postgres)", () => {
       // ADR-005a §8 (migration 0089): the client add and the client switch.
       "add_client_org(uuid,text,text,integer,text,numeric,text,text)",
       "create_magic_link(text,text,text,interval,integer)",
+      // ADR-005b §4 (migration 0163): the code HMAC overload and the code's verify.
+      "create_magic_link(text,text,text,interval,integer,bytea)",
       "oauth_begin_login(text,text,text,interval)",
       "oauth_complete_login(text,text,text,text,text,text,text,interval)",
       "sign_in_with_magic_link(text,text,text,interval,integer,numeric,text,text)",
       "switch_session_client(uuid,text,uuid,text,text)",
+      "verify_sign_in_code(text,bytea,text,text,text,interval,integer,numeric,text)",
     ]);
     const role = await queryRows<{ s: boolean; b: boolean; l: boolean; member: string[] }>(
       pgx.admin,
@@ -337,6 +340,7 @@ describePg("people and magic links (0027, real Postgres)", () => {
     );
     expect(fns).toEqual([
       { name: "consume_magic_link", grantees: [] },
+      { name: "create_magic_link", grantees: ["levyrail_auth"] },
       { name: "create_magic_link", grantees: ["levyrail_auth"] },
     ]);
   });
