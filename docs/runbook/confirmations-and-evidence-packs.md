@@ -8,8 +8,8 @@ the daily anchoring is in [anchor-wallets.md](anchor-wallets.md).
 `README.txt`. Nobody signs, sends or edits a row by hand.
 
 **Status (25/12):** on `main` are the tables (migrations 0168 to 0178) and the worker's signing of confirmations. The e-mail and the
-evidence packs come with the open pull requests of ADR-034 steps 3 and 4, and so do the routes that serve a pack: what is said here of a
-download holds once those are deployed.
+evidence packs come with the open pull requests of ADR-034 steps 3 and 4, and so do the routes that serve a pack, set a client's address or ask for a
+confirmation: what is said here of a download, and of what an agency does, holds once those are deployed.
 
 ## 1. What switches each one on
 
@@ -71,7 +71,7 @@ by itself: after a fix is deployed there is nothing to reset.
 - **`unknown` is never sent again** (hard rule 5): the link may have arrived. A row that was claimed when the worker stopped reads
   `unknown` too. Its request stays open for the seven days of the link, and until then a new one for that receipt is refused with
   `confirmation_request_open`. If the client says that no e-mail came and cannot wait, an admin of the agency sets **another** address
-  for the client, then the right one again, and has it checked. That voids **every** open request of that client, so tell the agency
+  that the agency controls (a code is sent to it), then the right one again, and has it checked. That voids **every** open request of that client, so tell the agency
   first. Setting the same address again changes nothing.
 - **`retry` with `sender_refused` or `not_built`:** the provider refuses us, not the address (its key, the sending domain), or the
   message could not be made. That e-mail is tried again after an hour, five times in all, so there are about four hours to mend it.
@@ -79,7 +79,8 @@ by itself: after a fix is deployed there is nothing to reset.
   provider says so. An outage of about 45 minutes can use up the five attempts.
 - **After a pass with a `retry` or an `unknown`** the worker waits a minute, then goes on with the next due e-mail.
 - **`failed`** is final, and the request is void unless it had already ended. The reason says why: the address was refused,
-  `retries_exhausted` (the fifth attempt also sent nothing), `request_closed`, `account_locked` or `no_agency`. The agency can ask again.
+  `retries_exhausted` (the fifth attempt also sent nothing), `request_closed`, `account_locked` or `no_agency`. The agency can ask again,
+  after `account_locked` or `no_agency` once that is settled.
 - **To stop these e-mails** unset `LEVYRAIL_EMAIL_PROVIDER`, `LEVYRAIL_RESEND_API_KEY` and `LEVYRAIL_EMAIL_FROM` on the worker, all three: it
   refuses to start with a key or a sender and no provider. This also ends the worker's other e-mails: a weekly report
   that falls due meanwhile is recorded as `channel_not_available` and is not sent later.
