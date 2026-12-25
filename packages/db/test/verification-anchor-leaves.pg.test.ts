@@ -1,6 +1,6 @@
-// REAL POSTGRES: migration 0166 (ADR-023 §2.1 and §6 as amended for ADR-032 §3.6; C13's design note
+// REAL POSTGRES: migration 0179 (ADR-023 §2.1 and §6 as amended for ADR-032 §3.6; C13's design note
 // v2 §1 and §5): the leaves of verification signatures and the global slots, one per leaf over both
-// kinds, before the kind-aware writer (0167): leaves are written here as the tables' owner. Tenants
+// kinds, before the kind-aware writer (0180): leaves are written here as the tables' owner. Tenants
 // A and B (an org, a site, an agent with keys, an action and verifications each).
 import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -9,7 +9,7 @@ import { withOrg } from "../src/index.js";
 import { type AnchorLeafWorld, anchorLeafWorld } from "./anchor-leaf-fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
-describePg("verification anchor leaves and the leaf slots (0166, real Postgres)", () => {
+describePg("verification anchor leaves and the leaf slots (0179, real Postgres)", () => {
   let pgx: FreshPostgres;
   let x: AnchorLeafWorld;
 
