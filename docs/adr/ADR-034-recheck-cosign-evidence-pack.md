@@ -560,11 +560,21 @@ audience)`.
   bytes with the list it signs, and a pack serves those stored bytes, never a new rendering. A
   renderer, library or font change after signing therefore cannot make the served PDF differ from
   the hash in the list.
-- **The PDF's `/ID`** is the sha256 of the JCS of the file list without the `summary.pdf` entry,
-  plus `receipt_id` and `audience`, so the same rows give the same PDF.
-- **The QR** shows whenever the receipt is public, in the private pack too. Publishing, withdrawing
-  or republishing the receipt changes the rows, so both lists and both PDFs are rebuilt and signed
-  again.
+- **One PDF per list.** Each of the three lists (`private`, `private_withheld`, `public`) has its
+  own PDF, built with it. The `private_withheld` one shows each `snapshot/` file as withheld,
+  without its hash, so a withheld file's hash never reaches a caller who may not read it.
+- **Between a change and the next signing** (§4.2, "What a pack serves"), the unsigned new list has
+  no `summary.pdf` entry and the pack no PDF: a stored PDF of the older rows would show what is no
+  longer true (a withdrawn confirmation, the QR of a withdrawn publication). `README.txt` says the
+  summary comes with the signature. No verifier needs the file.
+- **The PDF's `/ID`** is the sha256 of the JCS of
+  `{ "audience", "files", "receipt_id", "receipt_kind" }`, where `files` is the list's `files`
+  without the `summary.pdf` entry, so the same rows give the same PDF.
+- **The QR** shows whenever the receipt is public, in the private packs too. Publishing,
+  withdrawing or republishing the receipt changes the rows, so each list and its PDF are rebuilt
+  and signed again.
+- **Erasure:** the org's erasure deletes its stored lists, their JWS and their PDFs, as it does the
+  confirmation address and the salt.
 
 ### 4.4 The EU DSS validator: what it checks and what it does not
 
@@ -698,6 +708,9 @@ audience)`.
       that a valid manifest does not show that the list is the latest;
     - a `private_withheld` signature over a list with a `snapshot` hash is refused, as is the
       reverse;
+    - the `private_withheld` PDF's text holds no `snapshot/` hash; a pack served between a change
+      and the next signing has no `summary.pdf` entry and no PDF; after the org's erasure no stored
+      list, JWS or PDF of it remains;
     - shared vectors pin each ZIP refusal of §4.2 (method, ZIP64, bit 3 with a 12-byte and with a
       16-byte descriptor, trailing bytes, a stored entry with two sizes, a deflate stream that ends
       early or late, an extra over 256 bytes, a file comment, a version needed of 45, an over-padded deflate stream,
@@ -748,7 +761,7 @@ audience)`.
    - `receipt_confirmations`, the requests and `confirmation_signatures`;
    - `confirmation_email` on orgs;
    - the leaf table;
-   - the manifest store.
+   - the manifest store (the three lists, their JWS and their PDFs, deleted by the org's erasure).
 4. **C1:** the re-check scheduler, the confirmation and manifest signer jobs, and the pack builder.
 5. **C2:** the routes and the link page's API.
 6. **C3:** the verifiers' new schemas with shared vectors, and the SDK, MCP and n8n methods for the
