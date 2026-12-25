@@ -1,7 +1,7 @@
 // REAL POSTGRES: the worker signs confirmations and withdrawals (ADR-034 §3.3). Two agencies with a
 // client org each. What it stores verifies with the SDK; nothing unchecked is stored; a refusal and an
 // unknown outcome are handled as for a receipt (ADR-018a §2.4, rule 5).
-import { createHash, generateKeyPairSync } from "node:crypto";
+import { createHash, generateKeyPairSync, sign as nodeSign } from "node:crypto";
 import {
   type ConfirmationSignJob,
   type Db,
@@ -286,5 +286,44 @@ describePg("the confirmation signing job (real Postgres)", () => {
     expect(states.sort()).toEqual(["done", "queued"]);
     const [r] = await queryRows<{ n: number }>(pgx.admin, sql`select sum(lapses)::int as n from confirmation_sign_jobs`); // prettier-ignore
     expect(r?.n).toBe(0);
+  });
+
+  it("a job behind a slow one goes back with no lapse, and runs in a later pass", async () => {
+    await w.raw(sql`delete from confirmation_sign_jobs`);
+    const [A, B] = await w.clients();
+    const ids = [(await confirm(A)).id, (await confirm(B)).id];
+    // the clock jumps by more than half of the lease once the first signature is made
+    let late = 0;
+    const slow = await signer({
+      sign: (key, bytes) => {
+        late = 31_000;
+        return nodeSign(null, bytes, key.privateKey);
+      },
+    });
+    const clock = () => new Date(Date.now() + late);
+    const pass = (signing: SigningDeps) =>
+      runConfirmationSignPass({ db: pgx.worker, signing, now: clock }, 60, 10, (e) => {
+        throw e;
+      });
+    expect(await pass(slow)).toBe(2);
+    const all = async () =>
+      [await state(ids[0] ?? ""), await state(ids[1] ?? "")].map((s) => s?.status).sort();
+    expect(await all()).toEqual(["done", "queued"]);
+    const [r] = await queryRows<{ n: number }>(pgx.admin, sql`select sum(lapses)::int as n from confirmation_sign_jobs`); // prettier-ignore
+    expect(r?.n).toBe(0);
+    late = 0;
+    await w.raw(sql`update confirmation_sign_jobs set run_after = now() where status = 'queued'`);
+    expect(await pass(await signer())).toBe(1);
+    expect(await all()).toEqual(["done", "done"]);
+  });
+
+  it("a claim that is gone before the first read is a lapse, not an error", async () => {
+    const [A] = await w.clients();
+    const { id } = await confirm(A);
+    const j = await claimed(id);
+    await w.raw(
+      sql`update confirmation_sign_jobs set lease_until = now() - interval '1 second' where id = ${j.jobId}::uuid`,
+    );
+    expect(await runConfirmationSign(pgx.worker, await signer(), j, now)).toBe("lease_lapsed");
   });
 });
