@@ -6,7 +6,10 @@ import type { AddressInfo } from "node:net";
 import { checkPublicPage } from "../src/verify/index.js";
 import { startHttpsSite, testLookup } from "./https-site.js";
 
-/** [site language, title of the action, what the functions of WordPress 6.8 make of it] */
+/**
+ * [site language, title of the action, what the functions of WordPress 6.8 make of it], with the
+ * marks of that language's translation (Ubuntu's `wordpress-l10n` 6.4.3); the last set by hand.
+ */
 const SHOWN: [string, string, string][] = [
   ["en", "Don't panic", "Don&#8217;t panic"],
   ["en", "The \"best\" of 'both' worlds", "The &#8220;best&#8221; of &#8216;both&#8217; worlds"],
@@ -22,34 +25,61 @@ const SHOWN: [string, string, string][] = [
   ["en", "Wordpress & friends", "WordPress &#038; friends"],
   ["en", "``quoted'' text", "&#8220;quoted&#8221; text"],
   ["en", 'Q&A: "now" or "later"?', "Q&#038;A: &#8220;now&#8221; or &#8220;later&#8221;?"],
-  ["en", "the dogs’''", "the dogs’&#8221;"],
-  ["de", "The \"best\" of 'both' worlds", "The &#8222;best&#8220; of &#8218;both&#8216; worlds"],
+  ["el", "Don't panic", "Don’t panic"],
+  ["el", "The \"best\" of 'both' worlds", "The «best» of “both” worlds"],
+  ["el", "Launch - part 1 -- and --- more", "Launch – part 1 — and — more"],
+  ["el", "A 2x4 board, 6' 2\" long", "A 2&#215;4 board, 6′ 2″ long"],
+  ["el", "Rock 'n' roll of the '90s, 'tis", "Rock “n” roll of the ’90s, &#8217;tis"],
+  ["el", "``quoted'' text", "«quoted» text"],
+  ["el", 'Q&A: "now" or "later"?', "Q&#038;A: «now» or «later»?"],
+  ["fi", "The \"best\" of 'both' worlds", "The &#8221;best&#8221; of &#8217;both&#8217; worlds"],
   [
-    "de",
+    "fi",
     "Rock 'n' roll of the '90s, 'tis",
-    "Rock &#8218;n&#8216; roll of the &#8217;90s, &#8217;tis",
+    "Rock &#8217;n&#8217; roll of the &#8217;90s, &#8217;tis",
   ],
-  ["de", "``quoted'' text", "&#8222;quoted&#8220; text"],
-  ["de", 'Q&A: "now" or "later"?', "Q&#038;A: &#8222;now&#8220; or &#8222;later&#8220;?"],
-  ["pl", "The \"best\" of 'both' worlds", "The &#8222;best&#8221; of &#8218;both&#8217; worlds"],
+  ["fi", "``quoted'' text", "&#8221;quoted&#8221; text"],
+  ["fi", 'Q&A: "now" or "later"?', "Q&#038;A: &#8221;now&#8221; or &#8221;later&#8221;?"],
+  ["fr_FR", "Don't panic", "Don&rsquo;t panic"],
   [
-    "pl",
-    "Rock 'n' roll of the '90s, 'tis",
-    "Rock &#8218;n&#8217; roll of the &#8217;90s, &#8217;tis",
-  ],
-  ["pl", "``quoted'' text", "&#8222;quoted&#8221; text"],
-  ["pl", 'Q&A: "now" or "later"?', "Q&#038;A: &#8222;now&#8221; or &#8222;later&#8221;?"],
-  [
-    "fr",
+    "fr_FR",
     "The \"best\" of 'both' worlds",
-    "The &#171;&nbsp;best&nbsp;&#187; of &#8216;both&#8217; worlds",
+    "The &laquo;&nbsp;best&nbsp;&raquo; of &lsquo;both&rsquo; worlds",
   ],
-  ["fr", "``quoted'' text", "&#171;&nbsp;quoted&nbsp;&#187; text"],
+  ["fr_FR", "A 2x4 board, 6' 2\" long", "A 2&#215;4 board, 6&prime; 2&Prime; long"],
   [
-    "fr",
-    'Q&A: "now" or "later"?',
-    "Q&#038;A: &#171;&nbsp;now&nbsp;&#187; or &#171;&nbsp;later&nbsp;&#187;?",
+    "fr_FR",
+    "Rock 'n' roll of the '90s, 'tis",
+    "Rock &lsquo;n&rsquo; roll of the &rsquo;90s, &#8217;tis",
   ],
+  ["fr_FR", "``quoted'' text", "&laquo;&nbsp;quoted&nbsp;&raquo; text"],
+  [
+    "fr_FR",
+    'Q&A: "now" or "later"?',
+    "Q&#038;A: &laquo;&nbsp;now&nbsp;&raquo; or &laquo;&nbsp;later&nbsp;&raquo;?",
+  ],
+  ["ru_RU", "The \"best\" of 'both' worlds", "The &#171;best&#187; of &#8216;both&#8217; worlds"],
+  ["ru_RU", "Launch - part 1 -- and --- more", "Launch &#8212; part 1 &#8212; and &#8212; more"],
+  ["ru_RU", "``quoted'' text", "&#171;quoted&#187; text"],
+  ["ru_RU", 'Q&A: "now" or "later"?', "Q&#038;A: &#171;now&#187; or &#171;later&#187;?"],
+  ["sr_RS", "The \"best\" of 'both' worlds", "The &#8222;best&#8220; of &#8216;both&#8217; worlds"],
+  ["sr_RS", "``quoted'' text", "&#8222;quoted&#8220; text"],
+  ["sr_RS", 'Q&A: "now" or "later"?', "Q&#038;A: &#8222;now&#8220; or &#8222;later&#8220;?"],
+  ["he_IL", "Don't panic", "Don't panic"],
+  ["he_IL", "The \"best\" of 'both' worlds", "The &quot;best&quot; of 'both' worlds"],
+  ["he_IL", "A 2x4 board, 6' 2\" long", "A 2&#215;4 board, 6' 2&quot; long"],
+  ["he_IL", "Rock 'n' roll of the '90s, 'tis", "Rock 'n' roll of the '90s, &#8217;tis"],
+  ["he_IL", "``quoted'' text", "&quot;quoted&quot; text"],
+  ["he_IL", 'Q&A: "now" or "later"?', "Q&#038;A: &quot;now&quot; or &quot;later&quot;?"],
+  ["marks of „a“ ‚b‘", "The \"best\" of 'both' worlds", "The „best“ of ‚both‘ worlds"],
+  [
+    "marks of „a“ ‚b‘",
+    "Rock 'n' roll of the '90s, 'tis",
+    "Rock ‚n‘ roll of the &#8217;90s, &#8217;tis",
+  ],
+  ["marks of „a“ ‚b‘", "``quoted'' text", "„quoted“ text"],
+  ["marks of „a“ ‚b‘", 'Q&A: "now" or "later"?', "Q&#038;A: „now“ or „later“?"],
+  ["en", "the dogs’''", "the dogs’&#8221;"],
 ];
 
 let html = "";
@@ -109,6 +139,7 @@ describe.each(["a.example", "b.example"])("%s", (host) => {
       ["Acme (tm)", "Acme"],
       ["A 2x4 board", "A 24 board"],
       ["wordpress", "WordPress"],
+      ["Re-sign the contract", "Resign the contract"],
     ] as const)
       expect(await check(title, shown), title).toEqual(["unknown", false]);
   });
