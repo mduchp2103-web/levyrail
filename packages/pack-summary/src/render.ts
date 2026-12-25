@@ -219,41 +219,65 @@ class Page {
     });
   }
 
-  /** Pieces of one line, one after the other on one baseline; wrapped as one text where they do not fit. */
+  /** Pieces of one text, each in its own font, one after the other on one baseline; broken at spaces. */
   pieces(all: PackSummary["signature"], x: number, width: number): void {
-    const typed = all.map((r) => {
-      const type = r.mono === true ? MONO : BODY;
-      return { type, text: this.clean(r.text, type), close: r.close === true };
-    });
     this.use(BODY);
     const gap = this.doc.widthOfString(" ");
-    const sizes = typed.map((r) => {
-      this.use(r.type);
-      return this.doc.widthOfString(r.text);
-    });
-    const spaced = typed.map((_, i) => i < typed.length - 1 && typed[i + 1]?.close !== true);
-    const total = sizes.reduce((n, w, i) => n + w + (spaced[i] === true ? gap : 0), 0);
-    if (total > width) {
-      this.block(
-        this.root,
-        "P",
-        all.map((r, i) => `${r.text}${spaced[i] === true ? " " : ""}`).join(""),
-        BODY,
-        { x, width },
-      );
+    interface Run { type: Type; text: string; width: number } // prettier-ignore
+    // What is never parted: a word, with the piece that stands close to it.
+    const atoms: Run[][] = [];
+    for (const r of all) {
+      const type = r.mono === true ? MONO : BODY;
+      this.clean(r.text, type)
+        .split(" ")
+        .forEach((text, i) => {
+          // prettier-ignore
+          const run = { type, text, width: this.doc.widthOfString(text) };
+          const before = i === 0 && r.close === true ? atoms.at(-1) : undefined;
+          if (before === undefined) atoms.push([run]);
+          else before.push(run);
+        });
+    }
+    const widthOf = (a: readonly Run[]): number => a.reduce((n, r) => n + r.width, 0);
+    const rows: Run[][][] = [[]];
+    let used = 0;
+    for (const a of atoms) {
+      if (used > 0 && used + gap + widthOf(a) > width) {
+        rows.push([]);
+        used = 0;
+      }
+      rows.at(-1)?.push(a);
+      used += (used > 0 ? gap : 0) + widthOf(a);
+    }
+    if (rows.length > MAX_LINES || atoms.some((a) => widthOf(a) > width)) {
+      const text = atoms.map((a) => a.map((r) => r.text).join("")).join(" ");
+      this.block(this.root, "P", text, BODY, { x, width });
       return;
     }
     this.mark(this.root, "P", () => {
-      let left = LEFT + x;
-      typed.forEach((r, i) => {
-        this.use(r.type);
-        // The space belongs to the text, so that it is there when the line is copied.
-        const text = spaced[i] === true ? `${r.text} ` : r.text;
-        this.doc.text(text, left, this.y + BASELINE, { lineBreak: false, baseline: "alphabetic" });
-        left += (sizes[i] ?? 0) + (spaced[i] === true ? gap : 0);
+      rows.forEach((row, n) => {
+        let left = LEFT + x;
+        // Words of one font are one text. A space belongs to the text before it, so that it is there
+        // when the line is copied; it is as wide after a key as after a word.
+        const runs: Run[] = [];
+        row.forEach((atom, i) => {
+          atom.forEach((r, k) => {
+            const space = i < row.length - 1 && k === atom.length - 1;
+            const last = runs.at(-1);
+            const [text, w] = [r.text + (space ? " " : ""), r.width + (space ? gap : 0)];
+            if (last?.type === r.type)
+              runs[runs.length - 1] = { type: r.type, text: last.text + text, width: last.width + w }; // prettier-ignore
+            else runs.push({ type: r.type, text, width: w });
+          });
+        });
+        for (const r of runs) {
+          this.use(r.type);
+          this.doc.text(r.text, left, this.y + n * BODY.line + BASELINE, { lineBreak: false, baseline: "alphabetic" }); // prettier-ignore
+          left += r.width;
+        }
       });
     });
-    this.y += BODY.line;
+    this.y += rows.length * BODY.line;
   }
 
   /** Draws under a tag and puts it in the reading order under `parent`. */
