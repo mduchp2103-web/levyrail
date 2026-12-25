@@ -22,7 +22,9 @@ describe("C5 docs pages match the beta scope", () => {
     expect(t).not.toMatch(/\bminutes?\b/i);
     expect(t).not.toMatch(/\d+ actions per day/i);
     expect(t).toContain("Free during launch, with a daily limit on new actions.");
-    expect(t).toContain("The Usage page in the dashboard shows your limit and what is left today.");
+    expect(t).toContain(
+      'Settings › General in the dashboard ("Actions today") shows your limit and what is left today.',
+    );
     expect(t).toContain("Your workspace has a monthly budget;");
   });
 
