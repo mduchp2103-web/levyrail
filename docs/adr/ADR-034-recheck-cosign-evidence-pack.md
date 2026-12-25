@@ -288,6 +288,9 @@ rule, and no confirmation builder can copy it.
   code is stored only as its HMAC, expires in 30 minutes and allows 5 attempts; the `check` route
   takes it. Only a checked address can receive a request.
 - **Who sees it:** `admin`s. It is not shown to `viewer`s or `approver`s.
+- **A `PUT` of the same address changes nothing** (amended 25/12/2026): the same address after
+  normalisation (trimmed, the domain in lower case) sends no code and keeps its check and its time.
+  So the check's time moves only with the address; an address changed away and back still moves it.
 - **A change voids** every open request. Each check of an address is recorded with its time
   (`confirmation_email_checked_at`), so a withdrawal can tell whether the address changed after the
   confirmation it withdraws.
@@ -450,8 +453,7 @@ No name, address, user id or org id is in it (ADR-018 §2).
 - "Confirmed through a link sent to the address the agency registered for the client". The agency
   sets that address, so this is what a client confirmation proves, and the page says no more.
 - "Withdrawn by the agency", and "Withdrawn through a link sent to the address the agency
-  registered for the client". With `address_changed_since_confirmation`, it adds: "The agency
-  changed that address after the confirmation."
+  registered for the client". With `address_changed_since_confirmation`, it adds: "The address was changed after the confirmation."
 
 **Anchoring (an amendment of ADR-023 §2.1 and §4.1).**
 
@@ -662,7 +664,7 @@ audience)`.
     - two orgs: the account's holder, an `admin` of client org A, changes A's address, checks it and withdraws A's
       confirmation through the link; the withdrawal carries `address_changed_since_confirmation`
       and the page shows the added line; a withdrawal through an address unchanged since the
-      confirmation does not; nothing of client org B changes;
+      confirmation does not, nor one after the same address was entered again; nothing of client org B changes;
     - a person with the client-org role and no account-org row gets `403 not_agency_member`, and a
       client-staff `viewer` with no account-org row gets `403 insufficient_role`, both for a receipt
       that exists and one that does not;
