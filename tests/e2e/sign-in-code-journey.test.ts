@@ -83,7 +83,36 @@ describeOn("the sign-in code, switch on", () => {
     const never = await verify(`e2e-code-none-${run}@example.com`, "000000");
     expect(never.status).toBe(400);
     expect(again.text).toBe(never.text);
+    for (const h of ["content-type", "cache-control", "www-authenticate"])
+      expect(again.headers.get(h), h).toBe(never.headers.get(h));
     expect((json(again) as { code: string }).code).toBe("invalid_code");
+  });
+
+  it("one person's code never signs in another person, and each gets their own org", async () => {
+    const a = `e2e-code-pa-${run}@example.com`;
+    const b = `e2e-code-pb-${run}@example.com`;
+    const codeA = CODE.exec(await mail(a))?.[1] ?? "";
+    let codeB = CODE.exec(await mail(b))?.[1] ?? "";
+    // Two six-digit codes can be equal: ask again so that the cross attempt is a real one.
+    for (let i = 0; codeA === codeB && i < 5; i += 1) codeB = CODE.exec(await mail(b))?.[1] ?? "";
+    expect(codeA).not.toBe(codeB);
+    const cross = await verify(b, codeA);
+    expect(cross.status).toBe(400);
+    expect((json(cross) as { code: string }).code).toBe("invalid_code");
+    expect(cross.headers.getSetCookie()).toHaveLength(0);
+    // The failed cross attempt used up nothing of A's own code.
+    const orgs: string[] = [];
+    for (const [email, code] of [
+      [a, codeA],
+      [b, codeB],
+    ] as const) {
+      const ok = await verify(email, code);
+      expect(ok.status).toBe(200);
+      const body = json(ok) as { user: { email: string }; org: { id: string } };
+      expect(body.user.email).toBe(email);
+      orgs.push(body.org.id);
+    }
+    expect(orgs[0]).not.toBe(orgs[1]);
   });
 
   it("five wrong codes void the code; the link of the same e-mail still works; no tenant in the body", async () => {

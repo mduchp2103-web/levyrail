@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { verifyEvidencePack } from "../../packages/sdk-ts/src/index.js";
 import { json } from "./client.js";
-import { agentKey, outboxSecret, runAction, signUp, stack, target, waitFor } from "./support.js";
+import { agentKey, outboxSecret, runAction, signUp, stack, target } from "./support.js";
 import type { Session } from "./support.js";
 
 const verifyUrl = process.env.E2E_VERIFY_URL ?? "";
@@ -24,6 +24,19 @@ const enabled =
   dbUrl !== "" &&
   process.env.E2E_PACK === "1";
 const describePack = describe.skipIf(!enabled);
+
+/** The keys of a public receipt (api-spec §6.6): nothing else may be in `receipt.json` of a public pack. */
+const PUBLIC_TOP = new Set([
+  "schema",
+  "action_id",
+  "type",
+  "snapshot",
+  "target",
+  "verification",
+  "signatures",
+  "unsigned_reason",
+  "anchors",
+]);
 
 const run = Math.random().toString(36).slice(2, 10);
 const NO_SUCH_ACTION = "0190f5d2-0000-7000-8000-00000000e2e2";
@@ -42,6 +55,7 @@ const t: {
   issuer?: string;
   publicId?: string;
   withheld?: string[];
+  privateBody?: Uint8Array;
 } = {};
 const need = <T>(v: T | undefined): T => {
   if (v === undefined) throw new Error("an earlier step did not run");
@@ -50,11 +64,11 @@ const need = <T>(v: T | undefined): T => {
 
 const LOCAL = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 /** Moves the action's stored reads to `public`, in a database on this machine only. */
-const makePublic = (id: string): void => {
+const makePublic = (id: string): number => {
   if (!LOCAL.has(new URL(dbUrl).hostname))
     throw new Error("E2E_DATABASE_URL is not on this machine");
   const key = id.replace(/[^0-9a-f-]/g, "");
-  execFileSync(
+  const out = execFileSync(
     "psql",
     [
       dbUrl,
@@ -66,12 +80,13 @@ const makePublic = (id: string): void => {
       "-c",
       "set local session_replication_role = replica",
       "-c",
-      `update verification_results set address_class = 'public' where action_id = '${key}'`,
+      `with u as (update verification_results set address_class = 'public' where action_id = '${key}' returning 1) select count(*) from u`,
       "-c",
       "commit",
     ],
     { encoding: "utf8" },
   );
+  return Number(out.split("\n").find((l) => /^\d+$/.test(l.trim())) ?? "0");
 };
 
 /** Every file of a ZIP as text, `path<TAB>content`, read with Python's own unzipper (not the SDK's). */
@@ -103,6 +118,32 @@ const download = async (path: string, bearer?: string, cookie?: string) => {
   return { status: r.status, headers: r.headers, body, text: new TextDecoder().decode(body) };
 };
 
+/** Polls every two seconds (the keys and the public address are limited per minute), up to `ms`. */
+async function waitFor<T>(
+  what: string,
+  read: () => Promise<T | undefined>,
+  ms = 45_000,
+): Promise<T> {
+  const until = Date.now() + ms;
+  for (;;) {
+    const v = await read();
+    if (v !== undefined) return v;
+    if (Date.now() > until) throw new Error(`${what}: not there after ${String(ms / 1000)} s`);
+    await new Promise((r) => setTimeout(r, 2_000));
+  }
+}
+
+/** The text of every file, and of the payload of every compact JWS (base64url inside), for a search. */
+const textOf = (zip: Uint8Array): { text: string; files: Map<string, string> } => {
+  const files = filesOf(zip);
+  const parts = [...files.values()];
+  for (const body of files.values()) {
+    const m = /^([\w-]+)\.([\w-]+)\.([\w-]+)$/.exec(body.trim());
+    if (m !== null) parts.push(Buffer.from(m[2] ?? "", "base64url").toString("latin1"));
+  }
+  return { text: parts.join("\n"), files };
+};
+
 describePack("the evidence pack of an action receipt, two tenants", () => {
   it("A and B each run an action to VERIFIED; the issuer's keys are fetched live", async () => {
     for (const name of ["a", "b"] as const) {
@@ -116,18 +157,19 @@ describePack("the evidence pack of an action receipt, two tenants", () => {
         verifyUrl,
         verifyText || undefined,
       );
-      await waitFor("verification", async () => {
+      const state = await waitFor("verification", async () => {
         const r = await stack().request(`/v1/actions/${flow.id}`, { bearer: key });
         const s = json(r) as { status: { verification: string } };
         return s.status.verification === "NOT_CHECKED" ? undefined : s.status.verification;
       });
+      expect(state, `the verification of ${name.toUpperCase()}`).toBe("VERIFIED");
       t[name] = { session, email, key, id: flow.id };
     }
     const keys = await stack().request("/.well-known/levyrail-receipt-keys.json");
     expect(keys.status).toBe(200);
     t.jwks = json(keys);
     t.issuer = (t.jwks as { issuer: string }).issuer;
-  });
+  }, 90_000);
 
   it("A downloads the pack with an agent key: a ZIP that verifies off-line, of A's receipt only", async () => {
     const a = need(t.a);
@@ -148,18 +190,26 @@ describePack("the evidence pack of an action receipt, two tenants", () => {
     const files = filesOf(verdict.body);
     t.withheld = [...files.keys()].sort();
     expect(files.has("manifest.json")).toBe(true);
-    const all = [...files.values()].join("\n");
-    expect(all).toContain(a.id);
-    // Nothing of the other tenant: not its action, its address, its org, nor its key.
-    for (const secret of [b.id, b.email, b.session.org, b.key]) expect(all).not.toContain(secret);
+    const { text: all } = textOf(verdict.body);
+    expect(all.includes(a.id), "A's action id in A's pack").toBe(true);
+    // Booleans, so a failure never prints a key. Nothing of the other tenant: its action, address,
+    // org or key; the receipt and its signature are read decoded.
+    const other = {
+      "B's action": b.id,
+      "B's address": b.email,
+      "B's org": b.session.org,
+      "B's key": b.key,
+    };
+    for (const [name, value] of Object.entries(other))
+      expect(all.includes(value), `${name} in A's pack`).toBe(false);
     // The pack of A's action does not verify as B's action (the receipt id is expected, not read).
     const wrong = await verifyEvidencePack(verdict.body, t.jwks, {
       expectedKind: "action",
       expectedReceiptId: b.id,
       expectedIssuer: need(t.issuer),
     });
-    expect(wrong.result).not.toBe("valid");
-  });
+    expect(wrong.result).toBe("malformed");
+  }, 60_000);
 
   it("A's signed-in approver downloads the full private pack; a human API key gets the withheld one", async () => {
     const a = need(t.a);
@@ -173,6 +223,7 @@ describePack("the evidence pack of an action receipt, two tenants", () => {
       });
       return verdict.result === "valid" ? { verdict, body: r.body } : undefined;
     });
+    t.privateBody = v.body;
     expect(v.verdict.audience).toBe("private");
     const names = [...filesOf(v.body).keys()].sort();
     const withheld = need(t.withheld);
@@ -193,9 +244,10 @@ describePack("the evidence pack of an action receipt, two tenants", () => {
       expectedReceiptId: a.id,
       expectedIssuer: need(t.issuer),
     });
+    expect(kv.result).toBe("valid");
     expect(kv.audience).toBe("private_withheld");
     expect([...filesOf(viaKey.body).keys()].sort()).toEqual(withheld);
-  });
+  }, 60_000);
 
   it("B, no key and a wrong key get the generic 404 or 401, the same as for an unknown id", async () => {
     const a = need(t.a);
@@ -211,12 +263,12 @@ describePack("the evidence pack of an action receipt, two tenants", () => {
     );
     // and the mirror
     expect((await download(`/v1/actions/${b.id}/evidence-pack`, a.key)).status).toBe(404);
-  });
+  }, 60_000);
 
   it("A publishes: the public pack needs no credential, verifies as public, and holds nothing of A", async () => {
     const a = need(t.a);
     const b = need(t.b);
-    makePublic(a.id);
+    expect(makePublic(a.id), "stored reads moved to public").toBeGreaterThanOrEqual(1);
     const published = await stack().request(`/v1/actions/${a.id}/publication`, {
       session: { cookie: a.session.cookie, csrf: a.session.csrf },
       body: { public: true },
@@ -236,12 +288,35 @@ describePack("the evidence pack of an action receipt, two tenants", () => {
       });
       return v.result === "valid" && v.audience === "public" ? r.body : undefined;
     });
-    const all = [...filesOf(body).values()].join("\n");
-    // The public pack is for a stranger: no person, no org, no agent key, nothing of B.
-    for (const secret of [a.email, a.session.org, a.key, b.id, b.email, b.session.org, b.key])
-      expect(all).not.toContain(secret);
+    const { text: all, files } = textOf(body);
+    // The public receipt is the allowlisted one, not the private receipt served as public.
+    const receipt = JSON.parse(files.get("receipt.json") ?? "{}") as Record<string, unknown>;
+    expect(receipt["schema"], "the schema of the public receipt.json").toBe(
+      "levyrail.public_receipt.v1",
+    );
+    const extra = Object.keys(receipt).filter((k) => !PUBLIC_TOP.has(k));
+    expect(extra, "keys of the public receipt.json outside the allowlist").toEqual([]);
+    // The private pack of the same action does hold what the public one must not (a positive
+    // control: the search below can see these values).
+    expect(textOf(need(t.privateBody)).text.includes("tester flow"), "the control").toBe(true);
+    // Booleans, so a failure never prints a value. A's own and B's, in the files and in the decoded JWS.
+    const forbidden = {
+      "A's address": a.email,
+      "A's org": a.session.org,
+      "A's agent key": a.key,
+      "the summary the agent wrote": "tester flow",
+      "the estimate": "250000",
+      "the cost field": "amount_micros",
+      "the page the verifier read": verifyUrl,
+      "B's action": b.id,
+      "B's address": b.email,
+      "B's org": b.session.org,
+      "B's key": b.key,
+    };
+    for (const [name, value] of Object.entries(forbidden))
+      expect(all.includes(value), `${name} in the public pack`).toBe(false);
     expect(body.length).toBeGreaterThan(0);
-  });
+  }, 60_000);
 
   it("a withdrawal kills the link at once; an unknown public id answers the same", async () => {
     const a = need(t.a);
@@ -263,5 +338,5 @@ describePack("the evidence pack of an action receipt, two tenants", () => {
     expect(gone.status).toBe(404);
     expect(never.status).toBe(404);
     expect(gone.text).toBe(never.text);
-  });
+  }, 60_000);
 });
