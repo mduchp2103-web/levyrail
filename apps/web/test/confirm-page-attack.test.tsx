@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { StrictMode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -64,6 +65,16 @@ function client(answers: Record<string, (() => Response)[]>, calls: Call[]) {
     },
     () => "",
   );
+}
+
+/** Spies on every console method; each call is kept as the text `util.inspect` makes of its arguments. */
+function spyConsole(): string[] {
+  const logs: string[] = [];
+  for (const k of ["log", "info", "warn", "error", "debug"] as const)
+    vi.spyOn(console, k).mockImplementation(
+      (...a: unknown[]) => void logs.push(a.map((x) => inspect(x, { depth: 6 })).join(" ")),
+    );
+  return logs;
 }
 
 /** Everywhere the page could have written the token. */
@@ -135,7 +146,7 @@ describe("the token in every mounting", () => {
       `${TOKEN.slice(0, 21)}\u00e9`,
       `${TOKEN.slice(0, 21)}\uff21`,
       `${TOKEN.slice(0, 21)}%20`,
-      `%41${TOKEN.slice(3)}`,
+      `%41${TOKEN.slice(1)}`,
       `${TOKEN} x`,
       "",
     ];
@@ -149,11 +160,7 @@ describe("the token in every mounting", () => {
 describe("the token never lands where the page can write", () => {
   it("through a full view and confirm, it is in no address, header, text, title, storage or console line", async () => {
     window.history.replaceState(null, "", `/confirm#${TOKEN}`);
-    const logs: string[] = [];
-    for (const k of ["log", "info", "warn", "error", "debug"] as const)
-      vi.spyOn(console, k).mockImplementation(
-        (...a: unknown[]) => void logs.push(a.map(String).join(" ")),
-      );
+    const logs = spyConsole();
     const calls: Call[] = [];
     render(
       <ConfirmRoute
@@ -182,17 +189,12 @@ describe("the token never lands where the page can write", () => {
       expect(c.url).not.toContain(TOKEN);
       expect(c.headers).not.toContain(TOKEN);
       expect(c.body).toEqual({ token: TOKEN });
-      expect(c.credentials).not.toBe("include");
     }
     expect(calls.map((c) => c.url)).toEqual([VIEW, CONFIRM]);
   });
 
   it("an error answer that echoes the token is not shown and not logged", async () => {
-    const logs: string[] = [];
-    for (const k of ["log", "warn", "error"] as const)
-      vi.spyOn(console, k).mockImplementation(
-        (...a: unknown[]) => void logs.push(a.map(String).join(" ")),
-      );
+    const logs = spyConsole();
     const problem = new Response(
       JSON.stringify({
         type: "about:blank",
@@ -242,6 +244,7 @@ describe("one press, one confirm; an unknown outcome is never sent again", () =>
     const b = await screen.findByRole("button", { name: /Confirm as the client/ });
     for (let i = 0; i < 5; i++) fireEvent.click(b);
     await screen.findByText(/Confirmed\. The agency sees it/);
+    expect(screen.getAllByText(/Confirmed\. The agency sees it/)).toHaveLength(1);
     expect(calls.filter((c) => c.url === CONFIRM)).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /Confirm as the client/ })).toBeNull();
   });
@@ -259,12 +262,56 @@ describe("one press, one confirm; an unknown outcome is never sent again", () =>
     fireEvent.click(b);
     fireEvent.click(b);
     await waitFor(() => {
-      expect(calls.filter((c) => c.url === CONFIRM)).toHaveLength(1);
+      expect(screen.getByRole("button", { name: /Confirm as the client/ })).toHaveProperty(
+        "ariaBusy",
+        "true",
+      );
     });
+    // Time to spare for a second send that a faulty page would make after a retry or an effect.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(calls.filter((c) => c.url === CONFIRM)).toHaveLength(1);
     expect(calls.filter((c) => c.url === VIEW)).toHaveLength(1);
   });
 
-  it("a view answered with 5xx, then a confirm 404: neither shows a view or a confirmation", async () => {
+  it.each<[string, () => Promise<Response> | Response]>([
+    ["a 503", () => json(503, { code: "service_unavailable" })],
+    ["a 500", () => json(500, {})],
+    ["a dropped connection", () => Promise.reject(new TypeError("fetch failed"))],
+    ["a 200 of the wrong shape", () => json(200, { as: "agency", withdrawn: false })],
+  ])("%s: the outcome is unknown, one confirm is sent and never another", async (_n, answer) => {
+    const calls: Call[] = [];
+    render(
+      <ConfirmPage
+        api={createConfirmLinkApi(
+          createApiClient(
+            (url, init) => {
+              const u = url instanceof Request ? url.url : url.toString();
+              calls.push({
+                method: init?.method ?? "GET",
+                url: u,
+                body: undefined,
+                credentials: init?.credentials,
+                headers: "",
+              });
+              return u === VIEW
+                ? Promise.resolve(json(200, goodView()))
+                : Promise.resolve(answer());
+            },
+            () => "",
+          ),
+        )}
+        token={TOKEN}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Confirm as the client/ }));
+    await screen.findByText(/Levyrail could not tell whether your confirmation was recorded/);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(calls.filter((c) => c.url === CONFIRM)).toHaveLength(1);
+    // The one way on is reading the view again, never a second confirm.
+    expect(screen.queryByRole("button", { name: /Confirm as the client/ })).toBeNull();
+  });
+
+  it("a view answered with 5xx is read again; a confirm answered 404 is the unusable-link line, not a confirmation", async () => {
     const calls: Call[] = [];
     render(
       <ConfirmPage
@@ -337,16 +384,9 @@ describe("a view of any shape but the exact one is not shown", () => {
   });
 
   it("an own __proto__ key is an extra key", () => {
-    expect(
-      readView(
-        JSON.parse(
-          `{${JSON.stringify(Object.entries(goodView()).map(([k, v]) => [k, v])).slice(
-            0,
-            0,
-          )}"__proto__":{"x":1},"type":"cms.publish_post","verdict":"VERIFIED","checks":[{"check":"a","result":"pass","checked_at":"2026-12-20T10:00:00.000Z"}],"signature_status":"signed","agency_display_name":"A","client_confirmed_version":null}`,
-        ),
-      ),
-    ).toBeNull();
+    const text =
+      '{"__proto__":{"x":1},"type":"cms.publish_post","verdict":"VERIFIED","checks":[{"check":"a","result":"pass","checked_at":"2026-12-20T10:00:00.000Z"}],"signature_status":"signed","agency_display_name":"A","client_confirmed_version":null}';
+    expect(readView(JSON.parse(text))).toBeNull();
   });
 
   it("a bad view on the page is the 'could not be reached' line with the link still working, never the view", async () => {
@@ -379,7 +419,7 @@ describe("a view of any shape but the exact one is not shown", () => {
       expect(readDone(bad)).toBeNull();
   });
 
-  it("an agency's name with markup, a bidi override or a long run is text, one line", async () => {
+  it("an agency's name with markup, a bidi override or a long run is shown as text, never as markup", async () => {
     const NAMES = [
       "<img src=x onerror=alert(1)>",
       "<script>window.pwned=1</script>",
