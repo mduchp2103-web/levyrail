@@ -302,7 +302,9 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
      nothing from another origin.
    - Both routes are rate-limited per IP.
 4. **The click** (`POST /public/confirmations/confirm`, `{ "token" }`) records the confirmation, or
-   by step 5 the withdrawal, and consumes the token in one transaction, with its event.
+   by step 5 the withdrawal, and consumes the token in one transaction, with its event. The answer
+   is `{ "as": "client", "withdrawn", "confirmed_at" }`: like every answer of the link page, it
+   carries no id.
    - A foreign, used, expired or voided token, or a receipt that gained a new version after the
      request, is the same generic `404`.
 5. **The client's withdrawal** (amended 25/12/2026) uses the same route, mail and link; no other
@@ -331,8 +333,9 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
   and above, and any key with `receipts:read` ("every `GET`"), under the receipt's own visibility
   (spec §1.4), as §4.1: another agent's key, a foreign org or no such id is the generic `404`. The
   answer holds every row, oldest
-  first, each with its JWS once signed and its `levyrail.confirmation_anchor.v1` entries (ADR-023
-  §4.1), and the latest state of each confirmation by `confirmation_id`: `active` until a
+  first, each with its signatures (one per `kid`, `[]` while pending; a re-signing under ADR-018a
+  §2.7 adds one) and their `levyrail.confirmation_anchor.v1` entries (ADR-023 §4.1), and the
+  latest state of each confirmation by `confirmation_id`: `active` until a
   withdrawal names it, then `withdrawn`.
 - It names no person: an agency row says "Confirmed by the agency", never who. The address is never
   in it.
