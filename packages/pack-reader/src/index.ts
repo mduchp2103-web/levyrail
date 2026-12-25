@@ -3,6 +3,7 @@ import {
   type Db,
   type EvidencePackOf,
   evidencePackSignatures,
+  listConfirmations,
   listReceiptSigningKeys,
   type ReceiptSigningKeyRow,
 } from "@levyrail/db";
@@ -55,6 +56,8 @@ export async function readActionPack(
   if (shown === null) return null;
   const signed = await evidencePackSignatures(tx, of);
   const kids = new Set([...signed.kids, ...(listKid === null ? [] : [listKid])]);
+  // Not signed yet is a fact of the receipt too, and the summary shows it.
+  const confirmed = (await listConfirmations(tx, of)).map((c) => c.confirmedAt.toISOString());
   const { results } = receipt.verification;
   // With no check yet, the newest time the receipt itself shows.
   const state = results.length > 0 ? results.map((r) => r.checked_at) : receipt.events.map((e) => e.occurred_at); // prettier-ignore
@@ -71,6 +74,10 @@ export async function readActionPack(
     snapshots: [],
     confirmations: signed.confirmations,
     signaturesWithheld: signed.withheld,
-    stateAsOf: newest([...state, ...(signed.newest === null ? [] : [signed.newest.toISOString()])]),
+    stateAsOf: newest([
+      ...state,
+      ...confirmed,
+      ...(signed.newest === null ? [] : [signed.newest.toISOString()]),
+    ]),
   };
 }

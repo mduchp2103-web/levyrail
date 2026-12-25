@@ -197,9 +197,21 @@ importers:
       '@levyrail/evidence-pack':
         specifier: workspace:*
         version: link:../../packages/evidence-pack
+      '@levyrail/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       '@levyrail/notify':
         specifier: workspace:*
         version: link:../../packages/notify
+      '@levyrail/pack-reader':
+        specifier: workspace:*
+        version: link:../../packages/pack-reader
+      '@levyrail/pack-summary':
+        specifier: workspace:*
+        version: link:../../packages/pack-summary
+      '@levyrail/receipt':
+        specifier: workspace:*
+        version: link:../../packages/receipt
       '@levyrail/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk-ts

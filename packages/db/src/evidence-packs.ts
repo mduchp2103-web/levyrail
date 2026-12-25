@@ -255,3 +255,18 @@ export async function evidencePackSignatures(
     newest,
   };
 }
+
+/**
+ * The public id of an action's receipt while it is published, in the session's own org; null otherwise.
+ * It is a bearer link: never log it. Whether the receipt may still be public is the projection's answer.
+ */
+export async function publishedReceiptId(tx: Db, actionId: string): Promise<string | null> {
+  const fn = "published_receipt_id";
+  const [row] = await signCall(
+    tx,
+    fn,
+    sql`select public_id from receipt_publications
+         where action_id = ${actionId}::uuid and org_id = app_current_org_id() order by seq desc limit 1`,
+  );
+  return row === undefined || row["public_id"] === null ? null : text(fn, row["public_id"]);
+}
