@@ -17,13 +17,19 @@ const ORIGIN = /^(https:\/\/[a-z0-9.-]+|http:\/\/localhost)(:[0-9]{1,5})?$/;
 const TOKEN = /^[A-Za-z0-9_-]{22}$/;
 
 /**
- * What a mail reader would turn into a link or an address. A name with one is not printed: the first line
- * goes to a third party and must not lead anywhere but to the confirmation.
+ * What a mail reader would turn into a link, an address or a call (seven digits or more). A name with one
+ * is not printed: the first line goes to a third party and must not lead anywhere but to the confirmation.
+ * It is matched in its NFKC form and without the characters that nobody sees. When in doubt it is
+ * withheld: the sentence without the name is as true.
  */
-const LINK_LIKE = /:\/\/|@|www\.|[\p{L}\p{N}-]\.\p{L}{2,}/iu;
+const LINK_LIKE =
+  /:\/\/|@|www\.|[^\s.][.\u3002]\p{L}[\p{L}\p{M}]|(?:\p{N}{1,3}\.){3}\p{N}|(?:\p{N}[\s().-]*){7}/iu;
+const UNSEEN = /\p{Default_Ignorable_Code_Point}|\u2800/gu;
 const senderName = (name: string): string => {
   const clean = cleanOrgName(name);
-  return LINK_LIKE.test(clean) ? "An agency that uses Levyrail" : clean;
+  return LINK_LIKE.test(clean.replace(UNSEEN, "").normalize("NFKC"))
+    ? "An agency that uses Levyrail"
+    : clean;
 };
 
 /**
