@@ -926,7 +926,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/actions/{id}/confirmations",
     id: "listActionConfirmations",
-    status: "planned",
+    status: "implemented",
     summary:
       "Every confirmation and withdrawal of the action receipt, oldest first, with its JWS once signed, and each confirmation's latest state; no person, no address (spec §6.6j; ADR-034 §3.2)",
     credential: "any",
@@ -941,7 +941,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/actions/{id}/confirmations",
     id: "createActionConfirmation",
-    status: "planned",
+    status: "implemented",
     summary:
       "Confirm the action receipt as the agency, or withdraw an agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
     credential: "session",
@@ -982,7 +982,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/verifications/{id}/confirmations",
     id: "listVerificationConfirmations",
-    status: "planned",
+    status: "implemented",
     summary:
       "Every confirmation and withdrawal of the verification receipt, oldest first, with its JWS once signed, and each confirmation's latest state; no person, no address (spec §6.6j; ADR-034 §3.2)",
     credential: "any",
@@ -997,7 +997,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/verifications/{id}/confirmations",
     id: "createVerificationConfirmation",
-    status: "planned",
+    status: "implemented",
     summary:
       "Confirm the verification receipt as the agency, or withdraw an agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
     credential: "session",
@@ -1068,7 +1068,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/actions/{id}/evidence-pack",
     id: "getActionEvidencePack",
-    status: "planned",
+    status: "implemented",
     summary:
       "An action receipt's evidence pack (spec §6.6i; ADR-034 §4): `snapshot/` only for a session of approver or above, else listed as withheld",
     credential: "any",
@@ -1095,13 +1095,15 @@ const DEFS: readonly Def[] = [
     errors: {
       "404": "not_found (outside the receipt's visibility, spec §1.4)",
       "413": "pack_too_large (over 25 MiB; never built in part)",
+      "503":
+        "service_unavailable (a key that signed the receipt is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
     },
   },
   {
     method: "get",
     path: "/v1/verifications/{id}/evidence-pack",
     id: "getVerificationEvidencePack",
-    status: "planned",
+    status: "implemented",
     summary:
       "A verification receipt's evidence pack (spec §6.6i; ADR-034 §4): `snapshot/` only for a session of approver or above, else listed as withheld",
     credential: "any",
@@ -1128,6 +1130,8 @@ const DEFS: readonly Def[] = [
     errors: {
       "404": "not_found (outside the receipt's visibility, spec §1.4)",
       "413": "pack_too_large (over 25 MiB; never built in part)",
+      "503":
+        "service_unavailable (a key that signed the receipt is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
     },
   },
   {
@@ -2293,7 +2297,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/public/confirmations/view",
     id: "viewConfirmation",
-    status: "planned",
+    status: "implemented",
     summary:
       "What the client's link page shows: its own allowlist, never the payload, cost, policy, ids or the address (spec §6.6j; ADR-034 §3.2)",
     credential: "none",
@@ -2310,7 +2314,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/public/confirmations/confirm",
     id: "confirmConfirmation",
-    status: "planned",
+    status: "implemented",
     summary:
       "Confirm as the client: records the confirmation and consumes the token in one transaction (spec §6.6j; ADR-034 §3.2)",
     credential: "none",
@@ -2369,7 +2373,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/public/receipts/{public_id}/evidence-pack",
     id: "getPublicEvidencePack",
-    status: "planned",
+    status: "implemented",
     summary:
       "The public evidence pack of a public action receipt, with the public files only (spec §6.6i; ADR-034 §4.1); the same 404 for anything else",
     credential: "none",
@@ -2395,6 +2399,8 @@ const DEFS: readonly Def[] = [
     errors: {
       "404": "not_found (the same answer for anything that is not a public action receipt)",
       "413": "pack_too_large (over 25 MiB; never built in part)",
+      "503":
+        "service_unavailable (a key that signed the receipt is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
       "429": "rate_limited",
     },
   },

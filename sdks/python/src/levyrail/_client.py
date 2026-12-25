@@ -100,7 +100,7 @@ class Actions(_Routes):
         return cast("s.ConfirmationList", self._get(path, None, check_id(action_id)))
 
     def evidence_pack(self, action_id: str) -> bytes:
-        """The receipt's evidence pack (spec 6.6i, ADR-034 section 4; planned): the ZIP's bytes, at
+        """The receipt's evidence pack (spec 6.6i, ADR-034 section 4): the ZIP's bytes, at
         most 25 MiB, as the API sent them. Nothing in it is checked here."""
         return self._pack("/v1/actions/{id}/evidence-pack", action_id)
 
@@ -295,7 +295,7 @@ class Client:
         )
 
     def get_verification_evidence_pack(self, verification_id: str) -> bytes:
-        """A verification's evidence pack, as ``actions.evidence_pack`` (planned)."""
+        """A verification's evidence pack, as ``actions.evidence_pack``."""
         path = "/v1/verifications/{id}/evidence-pack"
         return self.verifications._pack(path, verification_id)
 

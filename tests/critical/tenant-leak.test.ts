@@ -62,6 +62,8 @@ const get =
 const swept: Record<string, Call> = {
   "GET /v1/actions/{id}": get((id) => `/v1/actions/${id}`),
   "GET /v1/actions/{id}/receipt": get((id) => `/v1/actions/${id}/receipt`),
+  "GET /v1/actions/{id}/evidence-pack": get((id) => `/v1/actions/${id}/evidence-pack`),
+  "GET /v1/actions/{id}/confirmations": get((id) => `/v1/actions/${id}/confirmations`),
   "POST /v1/actions/{id}/cancel": (f, bearer, id) => Promise.resolve(f.cancel(bearer, id)),
   "POST /v1/approvals/{action_id}/decision": (f, bearer, id, hash) =>
     Promise.resolve(f.decide(bearer, id, hash)),
@@ -72,6 +74,9 @@ const swept: Record<string, Call> = {
 /** Session-only routes (a key is refused), swept in their own block below. */
 const sweptBySession = new Set([
   "POST /v1/actions/{id}/publication",
+  // ADR-034 §3: apps/api/test/confirmation-routes.pg.test.ts.
+  "POST /v1/actions/{id}/confirmations",
+  "POST /v1/verifications/{id}/confirmations",
   "POST /v1/api-keys/{id}/revoke",
   "DELETE /v1/connectors/accounts/{id}",
   "GET /v1/connectors/accounts/{id}/public-links",
@@ -100,7 +105,13 @@ const sweptDelegated = new Set([
  * an unknown id and a non-uuid all give the generic `not_found` 404, while the owner's own reads
  * answer 200 (C4 OK verify-served).
  */
-const sweptVerifications = new Set(["GET /v1/verifications/{id}"]);
+// The pack of a verification (ADR-034 §4.1): apps/api/test/evidence-pack-verification.pg.test.ts.
+// Its confirmations (ADR-034 §3): apps/api/test/confirmation-routes.pg.test.ts.
+const sweptVerifications = new Set([
+  "GET /v1/verifications/{id}",
+  "GET /v1/verifications/{id}/evidence-pack",
+  "GET /v1/verifications/{id}/confirmations",
+]);
 /**
  * The public receipt (ADR-005 §2.11, api-spec §6.6): no credential, so no tenant to cross; the
  * id is the capability (a 22-character secret, looked up with no org in the session). Its real
@@ -108,7 +119,11 @@ const sweptVerifications = new Set(["GET /v1/verifications/{id}"]);
  * was never published, a malformed id (an action id among them) and a sandbox or ineligible
  * action's id all give the answer of an unknown id, byte for byte, and B's id shows only B's action.
  */
-const publicById = new Set(["GET /public/receipts/{public_id}"]);
+// The public evidence pack (ADR-034 §4.1): apps/api/test/evidence-pack-routes.pg.test.ts.
+const publicById = new Set([
+  "GET /public/receipts/{public_id}",
+  "GET /public/receipts/{public_id}/evidence-pack",
+]);
 /**
  * Planned routes the API does not serve yet: no answer, so nothing to leak. The block below fails
  * as soon as one is served; it then moves to a sweep table (tests/critical is C4's: ask C4).
@@ -131,17 +146,9 @@ const notServed = [
   "GET /public/anchors/{period}",
   "GET /public/anchors/{period}.tst",
   "GET /public/anchors/{period}.root",
-  // ADR-034 §4 (spec §6.6i): the evidence packs, planned by C3 in #2206; the route PR moves them
-  // to a sweep (the public one to `publicById`).
-  "GET /v1/actions/{id}/evidence-pack",
-  "GET /v1/verifications/{id}/evidence-pack",
-  "GET /public/receipts/{public_id}/evidence-pack",
-  // ADR-034 §3: the confirmations, planned by C3 in #2210; the route PR moves them to a sweep.
-  "GET /v1/actions/{id}/confirmations",
-  "POST /v1/actions/{id}/confirmations",
+  // ADR-034 §3: the requests of a client's confirmation, planned by C3 in #2210; the route PR moves
+  // them to a sweep.
   "POST /v1/actions/{id}/confirmation-requests",
-  "GET /v1/verifications/{id}/confirmations",
-  "POST /v1/verifications/{id}/confirmations",
   "POST /v1/verifications/{id}/confirmation-requests",
   // ADR-032 §3.6a: publishing a verification, planned by C3 in #2357; the route PRs move them to
   // a sweep (the public one to `publicById`).

@@ -136,7 +136,7 @@ or `withdrawn`. No person and no address is in the answer.
 
 ## The evidence pack
 
-_Planned: these answer `404` until the API serves the routes (spec §6.6i)._
+_An API release from before these routes answers `404` (spec §6.6i)._
 
 `client.actions.evidencePack(actionId)`, `client.getVerificationEvidencePack(verificationId)` and, for
 a published receipt and with no key, `getPublicEvidencePack(publicId, options)` give the pack's ZIP as
@@ -330,4 +330,7 @@ option and method names are the same here in camel case, except:
   throws that error itself when a `required` gate does not pass.
 - **`source` is `sdk_ts` by default.**
 
-The framework adapters in that guide are for Python. In TypeScript you call the core yourself.
+The framework adapters in that guide are for Python. For TypeScript there are
+[`@levyrail/claude-agent-sdk`](../claude-agent-sdk/README.md),
+[`@levyrail/openai-agents`](../openai-agents/README.md), [`@levyrail/ai-sdk`](../ai-sdk/README.md) and
+[`@levyrail/langchain`](../langchain/README.md); with any other framework, call the core yourself.
