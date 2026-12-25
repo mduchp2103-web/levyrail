@@ -7,7 +7,7 @@ the daily anchoring is in [anchor-wallets.md](anchor-wallets.md).
 **The rule for all three: a job that waits does no harm.** A pack is served without a signature while its list waits, and says so in its
 `README.txt`. Nobody signs, sends or edits a row by hand.
 
-**Status (25/12):** on `main` are the tables (migrations 0168 to 0178) and the worker's signing of confirmations. The e-mail and the
+**Status (25/12):** on `main` are the tables (migrations 0168 to 0178), the worker's signing of confirmations and the e-mail. The
 evidence packs come with the open pull requests of ADR-034 steps 3 and 4, and so do the routes that serve a pack, set a client's address or ask for a
 confirmation: what is said here of a download, and of what an agency does, holds once those are deployed.
 
@@ -75,6 +75,8 @@ by itself: after a fix is deployed there is nothing to reset.
   first. Setting the same address again changes nothing.
 - **`retry` with `sender_refused` or `not_built`:** the provider refuses us, not the address (its key, the sending domain), or the
   message could not be made. That e-mail is tried again after an hour, five times in all, so there are about four hours to mend it.
+  Only a `400` or `422` whose message names the provider's field `` `to` `` counts as a refused address. Should the provider change that wording, a wrong
+  address reads `sender_refused` too: if the other e-mails go out, look at the address before the settings.
 - **`retry` with another reason,** such as `rate_limited`: tried again after 30 seconds, then 2, 8 and 32 minutes, or later if the
   provider says so. An outage of about 45 minutes can use up the five attempts.
 - **After a pass with a `retry` or an `unknown`** the worker waits a minute, then goes on with the next due e-mail.
