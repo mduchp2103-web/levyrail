@@ -146,14 +146,6 @@ another verification is `malformed`, never `valid`. It runs the shared cases of
 Needs Web Crypto Ed25519: Node 22 or later, or a current Chrome, Firefox or Safari. Without it,
 `verifyReceipt` throws.
 
-## Verify after every write tool
-
-`createVerifyAfter(options)` is the TypeScript form of the Python SDK's `create_verify_after` (ADR-033):
-after an agent's write tool runs, it asks Levyrail whether the object is really at the source, and its gate
-refuses a "done" that has no verified write. The Python guide
-([`VERIFY_AFTER.md`](../../sdks/python/VERIFY_AFTER.md)) explains the steps and what is not live yet; the
-names here are the same in camel case.
-
 ## Checking a webhook
 
 `await verifyWebhook(headers, rawBody, { secrets })` checks a webhook from Levyrail (ADR-028; spec
@@ -209,3 +201,11 @@ can come from an anchor under a key already untrusted. An anchor never makes an 
 valid. Pass the result as
 `verifyReceiptSignatures(receipt, jwks, { anchors })` to use it in the receipt verdict; anchors
 made for another receipt or JWKS throw a `TypeError`. Without `anchors` the verdict is unchanged.
+
+## Verify after every write tool
+
+`createVerifyAfter(options)` is the TypeScript form of the Python SDK's `create_verify_after` (ADR-033):
+after an agent's write tool runs, it asks Levyrail whether the object is really at the source, and its gate
+refuses a "done" that has no verified write. The Python guide
+([`VERIFY_AFTER.md`](../../sdks/python/VERIFY_AFTER.md)) explains the steps and what is not live yet; the
+names here are the same in camel case.
