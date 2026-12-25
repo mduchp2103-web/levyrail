@@ -28,6 +28,7 @@ import {
   readSessionView,
 } from "./session.js";
 import { csrfToken, newSessionSecret } from "./session-cookie.js";
+import { sqlState } from "../sql-state.js";
 
 /** What the verify route needs (ADR-005 §2.1–§2.3, §2.5, ADR-005a). */
 export interface VerifyDeps {
@@ -93,17 +94,6 @@ const badRequest = (detail: string) => {
     headers: { "Content-Type": PROBLEM_CONTENT_TYPE, ...NO_STORE },
   });
 };
-
-/** The SQLSTATE of a database error, through driver wrappers; never its message. */
-function sqlState(e: unknown): string | undefined {
-  let x: unknown = e;
-  for (let depth = 0; depth < 8 && typeof x === "object" && x !== null; depth++) {
-    const code = (x as { code?: unknown }).code;
-    if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
-    x = (x as { cause?: unknown }).cause;
-  }
-  return undefined;
-}
 
 /** Seconds until the next UTC midnight: when the daily sign-up throttle opens again. */
 const untilUtcMidnight = (now: Date): number =>
