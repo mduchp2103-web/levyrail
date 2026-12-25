@@ -53,6 +53,23 @@ describe("the list and the ZIP", () => {
       expect(all).not.toContain(s);
   });
 
+  it("a path its code may not name is refused, and the error does not repeat it", () => {
+    for (const [path, meaning] of [
+      ["evidence/../../etc/passwd.json", "evidence"],
+      ["evidence/Title.json", "evidence"],
+      ["evidence/title.json\n", "evidence"],
+      ["evidence/title.json", "snapshot"],
+      ["snapshot/a/b.json", "snapshot"],
+      ["confirmations/x.jws", "confirmation"],
+      ["anchors/2026-1-1.json", "merkle_inclusion"],
+      ["anchors/2026-01-01.json", "merkle_root"],
+      ["readme.txt", "readme"],
+    ] as const)
+      expect(() => packList(OF, [file(path, meaning, "")])).toThrow(
+        new Error(`not a path of ${meaning}`),
+      );
+  });
+
   it("a public pack refuses evidence and snapshots; a path twice is refused", () => {
     const of: PackOf = { ...OF, audience: "public" };
     expect(packList(of, [README, RECEIPT]).listed).toHaveLength(2);
