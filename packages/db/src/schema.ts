@@ -9,6 +9,7 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  smallint,
   text,
   unique,
   uuid,
@@ -1737,8 +1738,24 @@ export const magicLinkTokens = pgTable(
     identityProvider: text("identity_provider"),
     identitySubject: text("identity_subject"),
     bindingHash: text("binding_hash"),
+    /**
+     * ADR-005b §2.1, §4: HMAC-SHA256 of the address and the six-digit code, computed by the API
+     * (never the digits). Null for a token without a code, a voided code and a code that signed
+     * in. A token whose link was used keeps it: that code is dead because consumed_at is set.
+     */
+    codeHmac: bytea("code_hmac"),
+    /** ADR-005b §2.2: wrong codes tried against this token; the fifth voids the code. */
+    codeAttempts: smallint("code_attempts").notNull().default(0),
   },
   (t) => [
+    check(
+      "magic_link_tokens_code",
+      sql`${t.codeAttempts} BETWEEN 0 AND 5 AND (${t.codeHmac} IS NULL OR (octet_length(${t.codeHmac}) = 32 AND ${t.identityProvider} IS NULL))`,
+    ),
+    /** One live code per address (ADR-005b §2.1): an older token's code is voided first. */
+    uniqueIndex("magic_link_tokens_one_code")
+      .on(t.email)
+      .where(sql`${t.codeHmac} IS NOT NULL`),
     check(
       "magic_link_tokens_identity",
       sql`(${t.identityProvider} IS NULL AND ${t.identitySubject} IS NULL AND ${t.bindingHash} IS NULL) OR (${t.identityProvider} IN ('google', 'github') AND ${t.identitySubject} ~ '^[\x21-\x7e]{1,255}$' AND ${t.bindingHash} ~ '^[0-9a-f]{64}$' AND ${t.expiresAt} <= ${t.createdAt} + interval '60 seconds')`,
@@ -1751,6 +1768,25 @@ export const magicLinkTokens = pgTable(
       sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '1 hour' AND (${t.consumedAt} IS NULL OR ${t.consumedAt} >= ${t.createdAt})`,
     ),
     index("magic_link_tokens_email_idx").on(t.email, t.createdAt),
+  ],
+);
+
+/**
+ * Wrong sign-in codes of one address on one UTC day (ADR-005b §2.2, §4): at most 10. Keyed by the
+ * HMAC of the address, computed by the API (never the address). Function only: no runtime role
+ * has a grant; `auth_housekeeping()` deletes a day's rows once it is over.
+ */
+export const signInCodeWrong = pgTable(
+  "sign_in_code_wrong",
+  {
+    addressHmac: text("address_hmac").notNull(),
+    day: date("day").notNull(),
+    wrong: smallint("wrong").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.addressHmac, t.day] }),
+    hexSha256Check("sign_in_code_wrong", t.addressHmac, "address_hmac"),
+    check("sign_in_code_wrong_count", sql`${t.wrong} BETWEEN 1 AND 10`),
   ],
 );
 
