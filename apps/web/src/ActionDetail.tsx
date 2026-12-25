@@ -29,6 +29,8 @@ import type { Resolution, ResolutionApi } from "./resolution.js";
 import { refocus } from "./focus.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
+import { buttonClass } from "./ui/Button.js";
+import { Icon } from "./ui/Icon.js";
 import { Time } from "./ui/Time.js";
 import { VerificationBadge } from "./StateBadge.js";
 import { APPROVALS_PATH } from "./routes.js";
@@ -439,19 +441,27 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         <p>
           <button
             type="button"
+            className={buttonClass("primary")}
             disabled={confirmingCancel || confirmingReject}
             onClick={() => void decide("approve", snapshot.hash)}
           >
+            <span className="lr-btn-icon" aria-hidden="true">
+              <Icon name="check" />
+            </span>
             Approve this version
           </button>
           <button
             type="button"
             ref={rejectButton}
+            className={buttonClass("secondary")}
             disabled={confirmingCancel || confirmingReject}
             onClick={() => {
               setConfirmingReject(true);
             }}
           >
+            <span className="lr-btn-icon" aria-hidden="true">
+              <Icon name="x" />
+            </span>
             Reject
           </button>
         </p>
@@ -476,11 +486,15 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           <button
             type="button"
             data-variant="danger"
+            className={buttonClass("danger")}
             onClick={() => {
               setConfirmingReject(false);
               void decide("reject", snapshot.hash);
             }}
           >
+            <span className="lr-btn-icon" aria-hidden="true">
+              <Icon name="x" />
+            </span>
             Confirm: reject
           </button>{" "}
           <button
@@ -507,10 +521,14 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           <button
             type="button"
             ref={cancelButton}
+            className={buttonClass("ghost")}
             onClick={() => {
               setConfirmingCancel(true);
             }}
           >
+            <span className="lr-btn-icon" aria-hidden="true">
+              <Icon name="ban" />
+            </span>
             Cancel this action
           </button>
         </p>
@@ -532,7 +550,15 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           <span id="cancel-question">
             Cancel this action? It will not run. This cannot be undone.
           </span>{" "}
-          <button type="button" data-variant="danger" onClick={() => void cancel()}>
+          <button
+            type="button"
+            data-variant="danger"
+            className={buttonClass("danger")}
+            onClick={() => void cancel()}
+          >
+            <span className="lr-btn-icon" aria-hidden="true">
+              <Icon name="ban" />
+            </span>
             Confirm: cancel
           </button>{" "}
           <button
