@@ -8,8 +8,9 @@
 --   the call). Ordered by (signed_at, signature_id) over the union; the cap 2^20 is over the union.
 -- * anchor_batch_input returns a fourth column, kind (a new RETURNS TABLE: dropped and created).
 -- * Each p_leaves item of record_anchor_batch carries kind; an item without the key kind reads as
---   'receipt' (a JSON null, or any other value, is no kind and refused). The leaf is looked up by
---   (kind, signature_id) and rebuilt with that kind's header only. `due` is counted per kind: the
+--   'receipt' (a JSON null, or any other value, is no kind and refused). A p_leaves element that
+--   is not a JSON object is refused LRA07 (before, it was a raw jsonb_to_recordset error). The
+--   leaf is looked up by (kind, signature_id) and rebuilt with that kind's header only. `due` is counted per kind: the
 --   leaves given of each kind must be every eligible signature of that kind before the cut.
 --   A worker built before this change sends no kind: on a day with a verification signature its
 --   batch is refused (LRA07) and nothing is stored; a receipt-only day is built as before.
