@@ -118,9 +118,10 @@ class _Budget:
     work: int = _MAX_WORK
 
 
-def _lines_of(raw: bytes, left: _Budget) -> list[str | None] | Literal["too_many"]:
-    """One entry per line of a JWS file; None for a blank line, and for a file that is not ASCII
-    text (one line). A file with more lines than the work left is `too_many`."""
+def _lines_of(raw: bytes, left: _Budget) -> list[str | None] | Literal["too_many", "not_ascii"]:
+    """One entry per line of a JWS file; None for a blank line. A file with more lines than the
+    work left is `too_many`; a file that is not ASCII text is `not_ascii` (one bad line, and no
+    entry is checked against it: it may have held the entry's JWS)."""
     if not raw:
         return []
     count = raw.count(b"\n") + (0 if raw.endswith(b"\n") else 1)
@@ -130,7 +131,7 @@ def _lines_of(raw: bytes, left: _Budget) -> list[str | None] | Literal["too_many
     try:
         text = raw.decode("ascii")
     except UnicodeDecodeError:
-        return [None]
+        return "not_ascii"
     return [line or None for line in text.split("\n")[:count]]
 
 
@@ -424,12 +425,12 @@ def _read_proofs(
 ) -> EvidencePackProofs:
     jws_left = _Budget()
 
-    def jws_lines(name: str) -> list[str | None] | Literal["too_many"]:
+    def jws_lines(name: str) -> list[str | None] | Literal["too_many", "not_ascii"]:
         raw = _read(opened, name, jws_left)
         return raw if isinstance(raw, str) else _lines_of(raw or b"", jws_left)
 
     read_own = jws_lines("receipt.jws")
-    lines: list[str | None] = [None] if read_own == "too_many" else read_own
+    lines: list[str | None] = [None] if isinstance(read_own, str) else read_own
     signatures = [
         _signature(line, jwks, expected_kind, expected_receipt_id, expected_issuer)
         for line in lines
@@ -444,17 +445,17 @@ def _read_proofs(
         cid = m.group(1)
         read = jws_lines(name)
         # an empty file, or one over a bound, is one bad line
-        shown: list[str | None] = [None] if read == "too_many" or not read else read
+        shown: list[str | None] = [None] if isinstance(read, str) or not read else read
         for i, line in enumerate(shown):
             confirmations.append(
                 _confirmation(
                     cid, i, line, jwks, expected_kind, expected_receipt_id, expected_issuer, facts
                 )
             )
-        confirmation_pools[cid] = None if read == "too_many" else _pool(read, "confirmation")
+        confirmation_pools[cid] = None if isinstance(read, str) else _pool(read, "confirmation")
     own: AnchorKind = "receipt" if expected_kind == "action" else "verification"
     has_rechecks = any(_RECHECK.fullmatch(name) for name in opened.names)
-    own_pool = None if read_own == "too_many" else _pool(lines, own)
+    own_pool = None if isinstance(read_own, str) else _pool(lines, own)
     anchors: list[PackAnchorCheck] = []
     anchors_left = _Budget()
     tries = _Budget()
