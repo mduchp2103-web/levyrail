@@ -7,7 +7,7 @@
 -- the rules of its audience), that it is of this job's receipt and audience, that it holds the receipt's
 -- signatures and every signed confirmation or withdrawal and no other (a public list of a receipt whose
 -- signature names the owner's host: none of them, and no anchor), and the PDF against its entry. The
--- hash of any other file is the worker's: a download compares the list with the rows again (§4.2).
+-- hash of any other file is the worker's, and so is that a list has its PDF: a download compares the list with the rows again (§4.2).
 CREATE FUNCTION evidence_pack_is_public(p_action uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT coalesce((SELECT p.public FROM public.receipt_publications p WHERE p.action_id = p_action
@@ -18,17 +18,19 @@ $$;
 -- receipt that rests on a connector read signs `target.host`. Unless that is one of the providers' own
 -- hosts (PUBLIC_PROVIDER_HOSTS in packages/contracts), it names the owner, and then neither the receipt's
 -- JWS nor a confirmation's (which holds the hash of that payload) nor an anchor of either is public. The
--- builder of the public pack asks this same function.
+-- builder of the public pack asks this same function. It reads with the caller's own rights, so a session
+-- that does not see the action is told no: rows it cannot see must never read as "nothing to hide".
 CREATE FUNCTION receipt_signatures_public(p_action uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT NOT EXISTS (SELECT 1 FROM public.verification_results r
+  SELECT EXISTS (SELECT 1 FROM public.actions a WHERE a.id = p_action)
+     AND (NOT EXISTS (SELECT 1 FROM public.verification_results r
                       WHERE r.action_id = p_action AND r."check" = 'connector_read')
       OR NOT EXISTS (
         SELECT 1 FROM public.receipt_signatures s
          WHERE s.action_id = p_action
            AND (pg_catalog.convert_from(s.payload, 'UTF8')::jsonb->'target'->>'host' = ANY (ARRAY[
                  'api.mailchimp.com', 'api.notion.com', 'api.stripe.com', 'api.webflow.com', 'discord.com',
-                 'graph.microsoft.com', 'searchconsole.googleapis.com', 'slack.com'])) IS NOT TRUE)
+                 'graph.microsoft.com', 'searchconsole.googleapis.com', 'slack.com'])) IS NOT TRUE))
 $$;
 --> statement-breakpoint
 -- The `files` of a manifest.json in its exact v1 form, or null. A re-check has no rows yet, so its code is

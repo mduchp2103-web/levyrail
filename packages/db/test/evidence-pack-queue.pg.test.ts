@@ -134,6 +134,40 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
     expect(await jobs(x)).toEqual(three);
   });
 
+  it("a request beside a writer that holds the receipt waits for it, and neither deadlocks", async () => {
+    const [A] = await w.clients();
+    for (const [kind, table] of [
+      ["action", sql`actions`],
+      ["verification", sql`verifications`],
+    ] as const) {
+      const x = await w[kind](A);
+      await clear(x);
+      const id = (k: string) => (k === kind ? x : null);
+      let asked: Promise<boolean | undefined> | undefined;
+      // as record_receipt_signature and set_receipt_publication: the receipt's row, then the queue
+      await pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`select 1 from ${table} where id = ${x}::uuid for update`);
+        asked = request(A.org, kind, x);
+        asked.catch(() => undefined);
+        for (let i = 0; ; i++) {
+          const [n] = await queryRows<{ n: number }>(
+            pgx.admin,
+            sql`select count(*)::int as n from pg_stat_activity
+                 where datname = current_database() and wait_event_type = 'Lock'`,
+          );
+          if (n?.n === 1) break;
+          if (i > 200) throw new Error("the request does not wait");
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        await tx.execute(
+          sql`select queue_evidence_packs(${A.org}::uuid, ${id("action")}::uuid, ${id("verification")}::uuid)`,
+        );
+      });
+      expect(await asked).toBe(true);
+      expect(await jobs(x)).toEqual(two);
+    }
+  });
+
   it("a job that a change has joined is not claimed until the change commits", async () => {
     const [A] = await w.clients();
     const x = await w.action(A);
