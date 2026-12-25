@@ -383,6 +383,33 @@ describePg("verification_publications (0185, real Postgres)", () => {
     expect((await read(pb))[0]?.["kid"]).toBe(live.kid);
   });
 
+  it("a revoked and an active kid on one verification: the page serves the newest signature under a key that is not revoked, under the same id", async () => {
+    const [a] = await w.pair();
+    const old = await addKey("https://old.test");
+    const id = await eligible(a, old);
+    const pid = mint();
+    await set(a, id, true, pid);
+    expect((await read(pid))[0]?.["kid"]).toBe(old.kid);
+    // a later signature under another key, as a re-sign after a revocation stores it (ADR-018a
+    // §2.5, §2.7); today's queue signs a verification once, so the row is put in as the owner
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`insert into verification_signatures (id, org_id, verification_id, kid, payload, payload_sha256, signature, signed_at)
+            select gen_random_uuid(), org_id, verification_id, ${live.kid}, payload, payload_sha256, signature,
+                   signed_at + interval '1 second'
+              from verification_signatures where verification_id = ${id}::uuid and kid = ${old.kid}`,
+      );
+    });
+    expect((await read(pid))[0]?.["kid"]).toBe(live.kid);
+    await queryRows(pgx.admin, sql`select revoke_receipt_signing_key(${old.kid}, 'compromised')`);
+    // still eligible through the active key: the same public id, the active signature
+    const after = await read(pid);
+    expect(after).toHaveLength(1);
+    expect(after[0]?.["kid"]).toBe(live.kid);
+    expect(await rowsOf(id)).toEqual([{ public: true, public_id: pid }]);
+  });
+
   it("an erased org has no public verification: the link dies and no new one is made", async () => {
     const [a, b] = await w.pair();
     const id = await eligible(a);
