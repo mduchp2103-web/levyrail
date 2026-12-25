@@ -513,6 +513,16 @@ No name, address, user id or org id is in it (ADR-018 §2).
     known from the stored list before any byte is assembled. A pack over either is
     `413 pack_too_large`, on both routes, even one whose ZIP would be smaller, and is never built
     in part. The worker builds no list over the sum (§4.2: 26 214 400 bytes is built, 26 214 401 is not), and the worker opens the finished ZIP with its signature before it stores anything and stores no list and no signature when that ZIP is over 25 MiB (files that do not compress, whose headers and `manifest.json` push it over), so a signed list always fits a download; such a pack is `413`.
+  - **The signing job of a pack over a bound (amended 25/12/2026, #2426):** it is **held**, not
+    ended, and is released for a new try once an hour, as every held signing job is. The sum is
+    checked from the stored rows before any byte is built, so a held try costs one read; only a
+    try whose sum is under the bound builds and measures the ZIP. The hold is logged
+    `signing_held_for_review` with `reason=pack_too_large` once per receipt, not per try and not
+    per audience. It never counts as a lapse (0177) and needs no new writer path or migration:
+    `end_evidence_pack_sign_job` keeps its three reasons (0178). A later change of the receipt's
+    rows (a confirmation, a withdrawal, an erasure) is read by the next try, so a pack that comes
+    under the bound is signed then, and an erased org's job ends by the existing path. Until then
+    every route answers `413 pack_too_large` for that pack.
 
 ### 4.2 Contents, and the signed manifest
 
@@ -704,6 +714,20 @@ audience)`.
 - **What the codes mean** is written in `README.txt`, never more than the file shows. For example:
   "`timestamp_token`: a timestamp authority dated this root; DSS reports whether that authority is
   qualified."
+- **`evidence/<check>.json` (amended 25/12/2026, #2426; a verifier reads it):** the JCS of the
+  check's stored read, one file per check label. A check read once is one object; a check read
+  more than once (a full verification that re-read while the source was pending) is an array of
+  them, oldest first.
+  - **In an action's pack:** each object is the receipt's own `verification.results[]` entry for
+    that check, as the private receipt shows it: the contract's fields, never the stored row.
+  - **In a verification's pack:** each object has exactly `check`, `result`, `code`, `checked_at`,
+    `evidence` and `withheld`. For `result` `pass`, `evidence` is the stored evidence in full: it
+    holds only what the caller had claimed. For any other result, `evidence` keeps only the judge's
+    own fields (`fetched_at`, `provider`, `verdict`, `failed`, `matched_by`, `error`), because the
+    rest may hold what the source has instead (a refund's true amount), which no answer of the API
+    shows (ADR-032 §3.5). `withheld` names every stored field left out, sorted, and never shows a
+    value.
+  - A verification has no public pack (§4.1), so neither form is ever public.
 - **Deterministic:** the same rows give the same files and list. The ZIP's entries follow the
   list's order, with fixed entry times.
 
