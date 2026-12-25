@@ -228,8 +228,18 @@ describePg("anchor_timestamp job (ADR-035 §3.2–§3.4, real Postgres)", () => 
     fake.recorded = answer;
     const b = await batch(o.root ?? ROOT, new Date(GEN.getTime() - 300_000));
     const tsa = setup("/recorded", { LEVYRAIL_TSA_TRUST: pem("ca.crt"), LEVYRAIL_TSA_POLICY_OID: FAKE_POLICY, ...o.env }); // prettier-ignore
-    const run = await runAnchorTimestamp(pgx.worker, deps(tsa, () => o.nonce ?? NONCE), await claim(), () => o.now ?? GEN); // prettier-ignore
-    return { b, run, rows: await rows(b) };
+    // The vectors are dated GEN (0164: gen_time no earlier than requested_at - 10 minutes), so the
+    // attempt is recorded as asked one minute before GEN, for this run only (a trigger named to fire after
+    // receipt_anchor_timestamps_0_writer, which stamps the database's time).
+    await pgx.adminPool.query(`create or replace function public.test_at_gen() returns trigger language plpgsql as $f$
+      begin new.requested_at := '${new Date(GEN.getTime() - 60_000).toISOString()}'; return new; end $f$`); // prettier-ignore
+    await pgx.adminPool.query("create trigger zz_at_gen before insert on receipt_anchor_timestamps for each row execute function public.test_at_gen()"); // prettier-ignore
+    try {
+      const run = await runAnchorTimestamp(pgx.worker, deps(tsa, () => o.nonce ?? NONCE), await claim(), () => o.now ?? GEN); // prettier-ignore
+      return { b, run, rows: await rows(b) };
+    } finally {
+      await pgx.adminPool.query("drop trigger zz_at_gen on receipt_anchor_timestamps; drop function public.test_at_gen()"); // prettier-ignore
+    }
   };
 
   beforeAll(async () => {

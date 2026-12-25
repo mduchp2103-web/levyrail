@@ -26,7 +26,7 @@ import type { TsaAnswer, TsaSetup } from "./anchor-tsa.js";
  *   An attempt of another job is settled so only 60 s after it was recorded; before that the job
  *   waits (`anchor_timestamp_not_yours`).
  * - **A stamp the database refuses for its `gen_time`** (§3.3 6 to the microsecond; 0164's LRA14,
- *   `AnchorRefused("anchor_timestamp_before_build")`): the same attempt is settled `rejected`,
+ *   `AnchorRefused("anchor_timestamp_time_out_of_range")`): the same attempt is settled `rejected`,
  *   `time_out_of_range`. Any other refusal, any check_violation included, is thrown.
  * - **Any other error** is thrown: the claim lapses and the job comes back to the open attempt.
  * Lines carry the attempt, the outcome and closed codes only: never the URL, the credential, the
@@ -154,8 +154,8 @@ export async function runAnchorTimestamp(
   } catch (err) {
     // §4: only LRA14 (a stamp whose gen_time is before built_at) is relabelled; any other error,
     // any 23514 included, is thrown with the attempt left open
-    const beforeBuild = err instanceof AnchorRefused && err.refusal === "anchor_timestamp_before_build"; // prettier-ignore
-    if (!(outcome.outcome === "stamped" && beforeBuild)) throw err;
+    const outOfRange = err instanceof AnchorRefused && err.refusal === "anchor_timestamp_time_out_of_range"; // prettier-ignore
+    if (!(outcome.outcome === "stamped" && outOfRange)) throw err;
     outcome = { outcome: "rejected", reason: "time_out_of_range" };
     state = await settleAnchorTimestamp(db, claim, attempt, outcome);
   }
