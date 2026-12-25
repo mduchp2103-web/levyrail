@@ -1,7 +1,7 @@
 // REAL POSTGRES: the worker builds and signs the lists of an evidence pack (ADR-034 §4.2, §4.3). Two
 // agencies with a client org each. A download of the stored list verifies as `valid` with the SDK; what
 // cannot be signed costs no other tenant its signing; an unknown outcome is read back (rule 5).
-import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import {
   type Db,
   type EvidencePackSignJob,
@@ -10,7 +10,14 @@ import {
   recordEvidencePack,
   withOrg,
 } from "@levyrail/db";
-import { type PackContent, PackTooLargeError, servePack } from "@levyrail/evidence-pack";
+import {
+  MAX_PACK_BYTES,
+  type PackContent,
+  PackTooLargeError,
+  packFiles,
+  packList,
+  servePack,
+} from "@levyrail/evidence-pack";
 import { verifyEvidencePack } from "@levyrail/sdk";
 import { DrizzleQueryError, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
@@ -358,6 +365,20 @@ describePg("the evidence-pack signing job (real Postgres)", () => {
     expect(given).toEqual(files.filter((f) => f.path !== "summary.pdf"));
     expect(given).not.toHaveLength(files.length);
   });
+
+  it("files within the limit whose ZIP is over it: the list is not stored as signed, and the job waits", async () => {
+    const [A] = await w.clients();
+    const signing = await signer();
+    const j = await one(A);
+    // does not compress, and leaves room for the other files in the sum, but not for the ZIP's headers
+    const others = packFiles(j, await read(j), true).reduce((n, f) => n + f.data.length, 0);
+    const pdf = randomBytes(MAX_PACK_BYTES - others);
+    const full = { ...builder, summary: () => Promise.resolve(pdf) };
+    expect(packList(j, [...packFiles(j, await read(j), true), { path: "summary.pdf", meaning: "summary", data: pdf }]).files.length).toBeGreaterThan(1); // prettier-ignore
+    expect(await run(j, {}, signing, full)).toBe("held_too_large");
+    expect(await status(j)).toMatchObject({ status: "queued", n: 0 });
+    expect(signing.gate.on).toBe(true);
+  }, 60_000);
 
   it("a key that cannot be listed: the signer's own turns signing off, another holds this list only", async () => {
     const [A, B] = await w.clients();

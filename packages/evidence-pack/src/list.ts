@@ -5,13 +5,6 @@ import { canonicalBytes } from "@levyrail/sdk";
 export const MAX_PACK_BYTES = 25 * 1024 * 1024;
 /** The ZIP's entries, `manifest.json` and `manifest.jws` among them. */
 export const MAX_PACK_FILES = 10_000;
-/**
- * What one file costs the ZIP beside its data and twice its name: both headers. And room for
- * `manifest.jws` (a verifier takes at most 22036 characters), its own headers and the end record.
- */
-const ZIP_ENTRY = 30 + 46;
-const ZIP_ROOM = 32 * 1024;
-
 export interface PackOf {
   readonly kind: "action" | "verification";
   /** The action's or the verification's id, lower case. */
@@ -88,13 +81,16 @@ const onADay = (path: string): boolean => {
   return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(day);
 };
 
-/** The entries of the list. A `private_withheld` list withholds every snapshot, whoever built it. */
+/** A `private_withheld` list withholds every snapshot, whoever built it. */
+const withheld = (of: PackOf, meaning: PackMeaning): boolean =>
+  of.audience === "private_withheld" && meaning === "snapshot";
+
+/** The entries of the list. */
 const listFiles = (of: PackOf, files: readonly PackFile[]): ListedFile[] =>
   files.map(({ path, meaning, data }) => {
     if (of.audience === "public" && NOT_PUBLIC.includes(meaning))
       throw new Error(`a public pack holds no ${meaning}`);
-    if (of.audience === "private_withheld" && meaning === "snapshot")
-      return { path, meaning, size: null, sha256: null };
+    if (withheld(of, meaning)) return { path, meaning, size: null, sha256: null };
     return {
       path,
       meaning,
@@ -108,9 +104,9 @@ const listFiles = (of: PackOf, files: readonly PackFile[]): ListedFile[] =>
  * object. The same files give the same bytes. A receipt id of another form, a path twice, one its code may
  * not name, or a file the audience may not have, throws.
  *
- * Every list this gives fits a ZIP of 25 MiB with its signature, since an entry is never longer than its
- * file: a list is never signed that no download could hold. So the files may add up to about 25 MiB before
- * they are compressed; a verifier takes ten times that.
+ * The files that the audience gets add up to at most 25 MiB before they are compressed (§4.1): a withheld
+ * one does not count. `packZip` holds the ZIP to the same limit, which files that do not compress can reach
+ * first: whoever signs a list opens its ZIP before the signature is stored.
  */
 export const packList = (of: PackOf, files: readonly PackFile[]): PackList => {
   if (!UUID.test(of.receiptId)) throw new Error("a receipt id is a lower-case UUID");
@@ -121,13 +117,10 @@ export const packList = (of: PackOf, files: readonly PackFile[]): PackList => {
       throw new Error(`not a path of ${f.meaning}`);
     if (f.path === sorted[i - 1]?.path) throw new Error(`${f.path} is in the pack twice`);
   });
-  // Before any file is hashed; a withheld one counts too, since it was read.
-  const zipped = sorted.reduce(
-    (n, f) => n + f.data.length + ZIP_ENTRY + 2 * f.path.length,
-    ZIP_ROOM,
-  );
-  const tooLarge = () => new PackTooLargeError("the pack is over a limit of its list");
-  if (sorted.length > MAX_PACK_FILES - 2 || zipped > MAX_PACK_BYTES) throw tooLarge();
+  // Before any file is hashed.
+  const size = sorted.reduce((n, f) => n + (withheld(of, f.meaning) ? 0 : f.data.length), 0);
+  if (sorted.length > MAX_PACK_FILES - 2 || size > MAX_PACK_BYTES)
+    throw new PackTooLargeError("the pack is over a limit of its list");
   const listed = listFiles(of, sorted);
   const kept = sorted.filter((_, i) => listed[i]?.size !== null);
   const manifest = canonicalBytes({
@@ -137,7 +130,6 @@ export const packList = (of: PackOf, files: readonly PackFile[]): PackList => {
     audience: of.audience,
     files: listed,
   });
-  if (zipped + manifest.length > MAX_PACK_BYTES) throw tooLarge();
   return { manifest, listed, files: kept };
 };
 
