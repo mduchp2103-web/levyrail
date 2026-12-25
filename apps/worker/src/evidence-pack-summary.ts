@@ -33,33 +33,63 @@ const evidenced = (r: ActionReceiptV1): boolean =>
     (x) => x.result === "pass" && Object.keys(x.evidence ?? {}).length > 0,
   );
 
+/** The target a `levyrail.action.v1` snapshot names, as the page's `approved-target.ts`; else nothing. */
+const snapshotTarget = (content: unknown): { host: string; url: string } | null => {
+  const c = content as { schema?: unknown; target?: { host?: unknown; url?: unknown } | null } | null; // prettier-ignore
+  if (c?.schema !== "levyrail.action.v1") return null;
+  const { host, url } = c.target ?? {};
+  return typeof host === "string" && host !== "" && typeof url === "string" && url !== ""
+    ? { host, url }
+    : null;
+};
+
+/** As on the page (`SandboxNote.tsx`). */
+const SANDBOX: Row = {
+  label: "SANDBOX",
+  value:
+    "Proposed with a sandbox key. Its cost is counted against the sandbox budget, not the real one, and Levyrail made no managed call for it. That does not mean the agent's own call had no effect. Its receipt cannot be made public.",
+};
+
 const targetOf = (r: ActionReceiptV1): Row[] => {
   const t = r.target;
   if (t.kind === "cms_post") {
     const host = t.host === undefined ? "" : `${t.host}, `;
     return [{ label: "Target", value: `${host}site ${t.site_id}, post ${t.post_id}, draft version ${t.draft_version}` }]; // prettier-ignore
   }
-  const named = (r.snapshot.content as { target?: { host?: unknown; url?: unknown } } | null)
-    ?.target;
-  const [host, url] = [t.host ?? named?.host, t.url ?? named?.url];
-  const label = r.authorization.status === "AUTHORIZED" ? "Target (as approved)" : "Target (as proposed)"; // prettier-ignore
+  const own = t.host !== undefined || t.url !== undefined;
+  const { host, url } = own ? t : (snapshotTarget(r.snapshot.content) ?? {});
+  const approved = r.authorization.status === "AUTHORIZED";
+  const label = own ? "Target" : approved ? "Target (as approved)" : "Target (as proposed)";
   return [
-    ...(typeof host === "string" ? [{ label, value: host }] : []),
-    ...(typeof url === "string" ? [{ label: "URL", value: url }] : []),
+    ...(host === undefined ? [] : [{ label, value: host }]),
+    ...(url === undefined ? [] : [{ label: "URL", value: url }]),
   ];
 };
 
-/** Hard rule 7: a pending total is a word, never a figure; a reconciled one only when every line is. */
+const CAPS = ["server_cap", "customer_estimate"];
+const SOURCES: Readonly<Record<string, string>> = {
+  customer_reported: " (self-reported by the customer)",
+  operator_decision: " (operator decision)",
+};
+
+/**
+ * Hard rule 7: a pending total is a word, never a figure; a reconciled one only when every line is. A
+ * released hold spent nothing, so it is neither metered nor a figure; a charge billed after the release is.
+ */
 const costOf = (cost: ActionReceiptV1["cost"]): Row => {
   const { total, lines, currency } = cost;
   if (total.state === "pending") return { label: "Cost", value: "Pending" };
-  const known = lines.flatMap((l) => (l.amount.state === "known" ? [{ ...l.amount, status: l.cost_status }] : [])); // prettier-ignore
-  if (known.length === 0) return { label: "Cost", value: "Not applicable" };
-  const reported = known.some((a) => a.basis === "customer_reported");
-  return {
-    label: known.every((a) => a.status === "RECONCILED") ? "Cost, reconciled" : "Cost, metered (not reconciled)", // prettier-ignore
-    value: `${money(total.amount_micros, currency)}${reported ? " (self-reported by the customer)" : ""}`,
-  };
+  const spent = lines.flatMap((l) =>
+    l.amount.state !== "known" || (l.cost_status === "RELEASED" && CAPS.includes(l.amount.basis))
+      ? []
+      : [{ basis: l.amount.basis, status: l.cost_status }],
+  );
+  const is = (status: string) => spent.some((a) => a.status === status);
+  if (spent.length === 0)
+    return { label: "Cost", value: lines.some((l) => l.cost_status === "RELEASED") ? "Nothing spent: the hold was released" : "Not applicable" }; // prettier-ignore
+  const label = is("METERED") ? "metered (not reconciled)" : is("RELEASED") ? "billed by the provider" : "reconciled"; // prettier-ignore
+  const source = [...new Set(spent.map((a) => SOURCES[a.basis] ?? ""))].join("");
+  return { label: `Cost, ${label}`, value: `${money(total.amount_micros, currency)}${source}` };
 };
 
 const executed = (e: { status: string; closed_at: string | null }): Row[] =>
@@ -136,9 +166,37 @@ const stateLine = (c: ListedConfirmationRow, current: number | null, withheld: b
     withheld ? "" : version,
     withheld || c.signatures.length > 0 ? "" : " · not signed yet",
     ".",
-    c.addressChangedSinceConfirmation ? CHANGED : "",
+    c.addressChangedSinceConfirmation && !withheld ? CHANGED : "",
   ];
   return parts.join("");
+};
+
+/** Why the current content has no signature, in the words of the receipt page (`SignatureNote.tsx`). */
+const UNSIGNED: ReadonlyMap<unknown, string> = new Map([
+  ["sandbox", "Sandbox actions are not signed"],
+  ["held_for_review", "Not signed: held for review by Levyrail"],
+  ["before_signing_started", "Not signed: issued before receipt signing started"],
+  ["not_signed_yet", "Not signed yet"],
+]);
+const WITHHELD =
+  "Signatures withheld from this pack: the receipt names the owner's own address. The owner can show the private pack.";
+
+/** The signature line, and the version that is the receipt's current one: none while its content is unsigned. */
+const signatureOf = (
+  receipt: ActionReceiptV1 | PublicReceiptV1,
+  c: PackContent,
+): { current: number | null; line: PackSummary["signature"] } => {
+  if (c.signaturesWithheld) return { current: null, line: [{ text: WITHHELD }] };
+  // The newest version comes first (ADR-018 §2).
+  const [newest] = c.signatures;
+  const why = UNSIGNED.get(receipt.unsigned_reason) ?? "Not signed";
+  if (newest === undefined) return { current: null, line: [{ text: why }] };
+  const version = Number(part(newest, 1)["receipt_version"]);
+  const kid = { text: String(part(newest, 0)["kid"]), mono: true };
+  // With signatures, only `null` says that the content shown is the signed one (ADR-018 §4).
+  return receipt.unsigned_reason === null
+    ? { current: version, line: [{ text: "Signed by Levyrail · key" }, kid, { text: `· Version ${String(version)}` }] } // prettier-ignore
+    : { current: null, line: [{ text: `${why}. What is shown changed after the signature of version ${String(version)} · key` }, kid] }; // prettier-ignore
 };
 
 const joined = (parts: readonly string[]): string =>
@@ -153,9 +211,8 @@ export const actionSummary = (
   const receipt = c.receipt as ActionReceiptV1 | PublicReceiptV1;
   const { status, rows, checks } =
     receipt.schema === "levyrail.public_receipt.v1" ? publicParts(receipt) : privateParts(receipt);
-  // The newest version comes first (ADR-018 §2).
-  const [newest] = c.signatures;
-  const version = newest === undefined ? null : Number(part(newest, 1)["receipt_version"]);
+  const { current, line } = signatureOf(receipt, c);
+  const sandbox = "sandbox" in receipt && receipt.sandbox;
   const has = (path: RegExp) => list.files.some((f) => path.test(f.path));
   const proofs = [
     ...(has(/^receipt\.jws$/) ? ["Levyrail's signature on the receipt"] : []),
@@ -169,27 +226,22 @@ export const actionSummary = (
     receiptId: of.receiptId,
     documentId: summaryId(of, list.listed),
     stateAsOf: new Date(c.stateAsOf),
-    title: receipt.type,
+    title: sandbox ? `${receipt.type} · SANDBOX` : receipt.type,
     status,
-    signature:
-      newest === undefined
-        ? c.signaturesWithheld
-          ? [{ text: "Signatures withheld from this pack" }]
-          : [{ text: "Not signed" }]
-        : [
-            { text: "Signed by Levyrail · key" },
-            { text: String(part(newest, 0)["kid"]), mono: true },
-            { text: `· Version ${String(version)}` },
-          ],
+    signature: line,
     publicUrl: facts.publicUrl,
-    receipt: [{ label: "Receipt", value: of.receiptId, mono: true }, ...rows],
+    receipt: [
+      { label: "Receipt", value: of.receiptId, mono: true },
+      ...(sandbox ? [SANDBOX] : []),
+      ...rows,
+    ],
     checks: checks.map((x) => ({ check: x.check, result: x.result, checkedAt: at(x.checked_at) })),
     confirmations: (["agency", "client"] as const).map((party) => ({
       party: party === "agency" ? "Agency" : "Client",
       lines: facts.confirmations
         .filter((x) => x.as === party)
         .toReversed()
-        .map((x) => stateLine(x, version, c.signaturesWithheld)),
+        .map((x) => stateLine(x, current, c.signaturesWithheld)),
     })),
     files: list.listed.map((f) => ({ path: f.path, size: f.size, sha256: f.sha256 })),
     proof: `The proof is in the signed files of this pack, checked with an open verifier: ${joined(proofs)}.`,

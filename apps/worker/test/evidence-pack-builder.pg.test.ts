@@ -7,6 +7,7 @@ import {
   type EvidencePackSignJob,
   claimEvidencePackSignJobs,
   latestEvidencePack,
+  publishedReceiptId,
   setReceiptPublication,
   withOrg,
   withOrgSnapshot,
@@ -23,7 +24,7 @@ import { type DelegatedTenant, delegatedTenant } from "../../../packages/db/test
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "../../../packages/db/test/pg.js"; // prettier-ignore
 import { readPdf } from "../../../packages/pack-summary/test/read-pdf.js";
 import { packBuilder } from "../src/evidence-pack-builder.js";
-import { runEvidencePackSign } from "../src/evidence-pack-sign-job.js";
+import { NoPackError, runEvidencePackSign } from "../src/evidence-pack-sign-job.js";
 import { SigningGate, readSigningConfig } from "../src/receipt-signing.js";
 
 const ISS = "https://api.pack-builder.example";
@@ -63,11 +64,11 @@ describePg("the evidence pack of an action receipt (real Postgres)", () => {
     for (const label of ["Pb one", "Pb two"]) {
       const t = await delegatedTenant(pgx, label, 1_000_000n);
       const id = await verifiedAction(pgx, app, t, null);
-      // Setup only: a signature of version 2, whose bytes this pack does not check itself.
+      // Setup only: version 2 over the content as it is now; this pack does not check the signature itself.
       await setup(sql`insert into receipt_signatures (id, org_id, action_id, receipt_version, kid, payload,
           payload_sha256, signature, basis_event_seq, basis_report_count, signed_at)
         select gen_random_uuid(), ${t.org}::uuid, ${id}::uuid, 2, ${kid}, p, sha256(p), decode(repeat('22', 64), 'hex'), 1, 0, now()
-          from (select convert_to('{"receipt_version":2,"target":{"host":"api.example.com"}}', 'UTF8') as p) x`);
+          from (select convert_to(receipt_jcs(receipt_payload_core(${id}::uuid) || jsonb_build_object('iss', ${ISS}::text, 'receipt_version', 2)), 'UTF8') as p) x`);
       orgs.push({ t, id });
     }
   });
@@ -194,6 +195,33 @@ describePg("the evidence pack of an action receipt (real Postgres)", () => {
     expect(await runEvidencePackSign(pgx.worker, signing, job, now, builder)).toBe("ended_void");
     expect((await pack(o, "private")).raw).not.toContain("/Figure");
     expect(lines.join("\n")).not.toContain(publicId);
+  });
+
+  it("a receipt that may not be public has no QR and no public pack, whatever its publication says", async () => {
+    const o = org(0);
+    const { publicId } = await publish(o.t, o.id, true);
+    expect(publicId).not.toBeNull();
+    const address = (to: string) =>
+      setup(sql`update verification_results set address_class = ${to} where action_id = ${o.id}::uuid`); // prettier-ignore
+    await address("dev_allowed");
+    const job = await claim(o, "private");
+    const { facts } = await builder.read(pgx.worker, job, kid);
+    expect(facts.publicUrl).toBeNull();
+    await expect(builder.read(pgx.worker, { ...job, audience: "public" }, kid)).rejects.toThrow(NoPackError); // prettier-ignore
+    await address("public");
+    expect((await builder.read(pgx.worker, job, kid)).facts.publicUrl).toContain(publicId);
+    // the address is a bearer link: another tenant's session does not find it (rule 2)
+    const seen = (t: DelegatedTenant) => withOrg(pgx.app, t.org, (tx) => publishedReceiptId(tx, o.id)); // prettier-ignore
+    expect([await seen(o.t), await seen(org(1).t)]).toEqual([publicId, null]);
+  });
+
+  it("a content that changed after its signature is not shown as signed", async () => {
+    const o = org(1);
+    await setup(sql`update receipt_signatures set payload = p, payload_sha256 = sha256(p)
+      from (select convert_to('{"receipt_version":2}', 'UTF8') as p) x where action_id = ${o.id}::uuid`);
+    const text = (await pack(o, "private")).pages.flat().join(" ").replace(/ +/g, " ");
+    expect(text).toContain(`Not signed yet. What is shown changed after the signature of version 2 · key ${kid}`); // prettier-ignore
+    expect(text).not.toContain("Signed by Levyrail");
   });
 
   it("a verification has no reader yet: its job waits an hour and is never signed", async () => {

@@ -16,6 +16,9 @@ const total = { state: "known", amount_micros: "42118" };
 const receipt = {
   schema: "levyrail.receipt.v1",
   type: "cms.publish_post",
+  sandbox: false,
+  signatures: [{}],
+  unsigned_reason: null,
   target: { kind: "cms_post", site_id: "s-1", post_id: "17", draft_version: "2", host: "nord.example" }, // prettier-ignore
   snapshot: { hash: "ab".repeat(32), content: { title: "Never in the summary" }, erased_at: null },
   authorization: { status: "AUTHORIZED", approval: { decision: "approve", approver: { display_name: "A Person" }, decided_at: AT } }, // prettier-ignore
@@ -84,11 +87,14 @@ it("the cost is named by its basis; pending and not applicable are words, never 
 });
 
 it("unsigned and withheld are said as such; a withheld confirmation shows its party, time and state only", () => {
-  const c: ListedConfirmationRow = { id: ID, receiptVersion: 2, as: "client", withdraws: null, confirmedAt: new Date(AT), addressChangedSinceConfirmation: false, state: "active", signatures: [] }; // prettier-ignore
-  expect(summary(receipt, { signatures: [] }).signature).toEqual([{ text: "Not signed" }]);
+  const c: ListedConfirmationRow = { id: ID, receiptVersion: 2, as: "client", withdraws: null, confirmedAt: new Date(AT), addressChangedSinceConfirmation: true, state: "active", signatures: [] }; // prettier-ignore
   const pub = { schema: "levyrail.public_receipt.v1", type: "http.request", snapshot: { hash: "ab".repeat(32) }, verification: { checks: [pass] } } satisfies object as unknown as PublicReceiptV1; // prettier-ignore
   const s = summary(pub, { audience: "public", signatures: [], keys: null, signaturesWithheld: true, facts: { confirmations: [c] } }); // prettier-ignore
-  expect(s.signature).toEqual([{ text: "Signatures withheld from this pack" }]);
+  expect(s.signature).toEqual([
+    {
+      text: "Signatures withheld from this pack: the receipt names the owner's own address. The owner can show the private pack.",
+    },
+  ]);
   expect(s.confirmations[1]?.lines).toEqual([
     "Confirmed through a link sent to the address the agency registered for the client, 24 Dec 2026, 21:40 UTC.",
   ]);
@@ -102,4 +108,59 @@ it("a rejected action that never ran says so", () => {
   expect(rowsOf(r)).toMatchObject({ Rejected: "24 Dec 2026, 21:40 UTC", Execution: "NOT_STARTED" });
   expect(rowsOf(r)).not.toHaveProperty("Checked");
   expect(summary(r).status).toBe("NOT_CHECKED");
+});
+
+it("an unsigned current content is never under a Signed line, and no confirmation is of the current version (rule 4)", () => {
+  const c: ListedConfirmationRow = { id: ID, receiptVersion: 3, as: "agency", withdraws: null, confirmedAt: new Date(AT), addressChangedSinceConfirmation: false, state: "active", signatures: [{ kid: "k", jws: "x" } as never] }; // prettier-ignore
+  const of = (reason: string | null, signatures: string[]) => {
+    const s = summary({ ...receipt, unsigned_reason: reason }, { signatures, facts: { confirmations: [c] } }); // prettier-ignore
+    return [s.signature.map((x) => x.text).join(" "), s.confirmations[0]?.lines[0]];
+  };
+  const line = "Confirmed by the agency, 24 Dec 2026, 21:40 UTC · version 3";
+  expect(of(null, [JWS])).toEqual(["Signed by Levyrail · key lr-202612-0a1b2c3d · Version 3", `${line}.`]); // prettier-ignore
+  const older = "What is shown changed after the signature of version 3 · key lr-202612-0a1b2c3d";
+  expect(of("not_signed_yet", [JWS])).toEqual([`Not signed yet. ${older}`, `${line} (an earlier version).`]); // prettier-ignore
+  expect(of("held_for_review", [JWS])[0]).toBe(`Not signed: held for review by Levyrail. ${older}`);
+  expect(of("a_new_reason", [JWS])[0]).toBe(`Not signed. ${older}`);
+  expect(of("not_signed_yet", [])[0]).toBe("Not signed yet");
+  expect(of("before_signing_started", [])[0]).toBe("Not signed: issued before receipt signing started"); // prettier-ignore
+  expect(of("toString", [])[0]).toBe("Not signed");
+});
+
+it("a released hold is no metered cost; a charge billed after it is named as billed (rule 7)", () => {
+  const cost = (lines: object[], micros: string) => {
+    const t = { state: "known", amount_micros: micros };
+    const row = summary({ ...receipt, cost: { currency: "USD", lines, total: t } }).receipt.at(-1);
+    return `${row?.label ?? ""}: ${row?.value ?? ""}`;
+  };
+  const none = { cost_status: "RELEASED", amount: { state: "not_applicable", note: "hold_released" } }; // prettier-ignore
+  const zero = { cost_status: "RELEASED", amount: { state: "known", amount_micros: "0", basis: "server_cap" } }; // prettier-ignore
+  const billed = { cost_status: "RELEASED", amount: known("provider_billing") };
+  const metered = { cost_status: "METERED", amount: known("provider_usage") };
+  for (const l of [none, zero]) expect(cost([l], "0")).toBe("Cost: Nothing spent: the hold was released"); // prettier-ignore
+  expect(cost([billed], "42118")).toBe("Cost, billed by the provider: 0.042118 USD");
+  expect(cost([zero, metered], "42118")).toBe("Cost, metered (not reconciled): 0.042118 USD");
+  expect(cost([{ ...metered, amount: known("operator_decision") }], "42118")).toBe("Cost, metered (not reconciled): 0.042118 USD (operator decision)"); // prettier-ignore
+});
+
+it("a sandbox action is marked as on the page", () => {
+  const s = summary({ ...receipt, type: "http.request", sandbox: true, unsigned_reason: "sandbox" }, { signatures: [] }); // prettier-ignore
+  expect(s.title).toBe("http.request · SANDBOX");
+  expect(s.signature).toEqual([{ text: "Sandbox actions are not signed" }]);
+  expect(s.receipt[1]?.label).toBe("SANDBOX");
+  expect(s.receipt[1]?.value).toContain("Proposed with a sandbox key");
+  expect(summary(receipt).title).toBe("cms.publish_post");
+});
+
+it("a target is the receipt's own, or that of an approved action's snapshot, and nothing else", () => {
+  const rows = (target: object, content: unknown) =>
+    summary({ ...receipt, target: { kind: "generic", ...target }, snapshot: { ...receipt.snapshot, content } }) // prettier-ignore
+      .receipt.slice(1, 3)
+      .filter((r) => /Target|URL/.test(r.label))
+      .map((r) => `${r.label}: ${r.value}`);
+  const [host, url, schema] = ["api.example.com", "https://api.example.com/x", "levyrail.action.v1"]; // prettier-ignore
+  expect(rows({}, { schema, target: { host, url } })).toEqual([`Target (as approved): ${host}`, `URL: ${url}`]); // prettier-ignore
+  expect(rows({ host, url }, { schema, target: { host: "other.example", url: "https://other.example" } })).toEqual([`Target: ${host}`, `URL: ${url}`]); // prettier-ignore
+  const none = [{ schema: "other.v1", target: { host, url } }, { schema, target: { host: "", url: "" } }, { schema, target: { host: 5, url } }, { schema, target: { host } }, { schema, target: null }, "text", null]; // prettier-ignore
+  for (const content of none) expect(rows({}, content)).toEqual([]);
 });
