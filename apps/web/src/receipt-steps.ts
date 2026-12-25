@@ -32,8 +32,12 @@ const record = (v: unknown): Record<string, unknown> | null =>
 export function asksNoCheck(snapshot: { schema: string; content: unknown }): boolean {
   const content = record(snapshot.content);
   if (snapshot.schema !== "levyrail.action.v1" || content === null) return false;
-  if (content.payload_schema !== "levyrail.http_request.v1") return false;
-  const payload = record(content.payload);
+  if (
+    !Object.hasOwn(content, "payload_schema") ||
+    content.payload_schema !== "levyrail.http_request.v1"
+  )
+    return false;
+  const payload = Object.hasOwn(content, "payload") ? record(content.payload) : null;
   return payload !== null && !Object.hasOwn(payload, "verification");
 }
 
@@ -90,7 +94,7 @@ function readBack(r: Receipt, erasedAt: string | null): TimelineStep {
   if (status === "FAILED") return { ...step, state: "failed", ...last };
   if (status === "NOT_CHECKED")
     return asksNoCheck(r.snapshot)
-      ? { ...step, state: "pending", detail: NO_CHECK_ASKED }
+      ? { ...step, state: "skipped", detail: NO_CHECK_ASKED }
       : { ...step, state: "pending" };
   return { ...step, state: "unknown", ...last, detail: "No stored evidence that holds" };
 }

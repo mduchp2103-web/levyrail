@@ -55,7 +55,7 @@ describe("receipt: an action that asked for no check", () => {
     async (org, id) => {
       const step = await open(org, id, http(plain));
       expect(within(step).getByText(NO_CHECK_ASKED)).toBeTruthy();
-      expect(step.getAttribute("data-state")).not.toBe("done");
+      expect(step.getAttribute("data-state")).toBe("skipped");
       within(screen.getByRole("region", { name: "Verification" })).getByText(
         "This action did not ask for a check.",
       );
