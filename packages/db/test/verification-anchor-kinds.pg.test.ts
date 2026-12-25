@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0167 (ADR-023 §2.1 amended, §2.3, §6.1; C13's design note v2 §2 to §5):
+// REAL POSTGRES: migration 0180 (ADR-023 §2.1 amended, §2.3, §6.1; C13's design note v2 §2 to §5):
 // the daily batch over receipt and verification leaves. The test plays the worker as
 // receipt-anchor-batch-fns does: it reads anchor_batch_input, builds the RFC 9162 tree in TypeScript
 // (salted leaves, dummy padding, sorted by hash) and hands it to record_anchor_batch, which rebuilds
@@ -90,7 +90,7 @@ const sqlstate = async (p: Promise<unknown>): Promise<string> => {
 };
 
 describePg(
-  "the kind-aware anchor batch: receipt and verification leaves (0167, real Postgres)",
+  "the kind-aware anchor batch: receipt and verification leaves (0180, real Postgres)",
   () => {
     let pgx: FreshPostgres;
     let x: AnchorLeafWorld;

@@ -134,6 +134,40 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
     expect(await jobs(x)).toEqual(three);
   });
 
+  it("a request beside a writer that holds the receipt waits for it, and neither deadlocks", async () => {
+    const [A] = await w.clients();
+    for (const [kind, table] of [
+      ["action", sql`actions`],
+      ["verification", sql`verifications`],
+    ] as const) {
+      const x = await w[kind](A);
+      await clear(x);
+      const id = (k: string) => (k === kind ? x : null);
+      let asked: Promise<boolean | undefined> | undefined;
+      // as record_receipt_signature and set_receipt_publication: the receipt's row, then the queue
+      await pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`select 1 from ${table} where id = ${x}::uuid for update`);
+        asked = request(A.org, kind, x);
+        asked.catch(() => undefined);
+        for (let i = 0; ; i++) {
+          const [n] = await queryRows<{ n: number }>(
+            pgx.admin,
+            sql`select count(*)::int as n from pg_stat_activity
+                 where datname = current_database() and wait_event_type = 'Lock'`,
+          );
+          if (n?.n === 1) break;
+          if (i > 200) throw new Error("the request does not wait");
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        await tx.execute(
+          sql`select queue_evidence_packs(${A.org}::uuid, ${id("action")}::uuid, ${id("verification")}::uuid)`,
+        );
+      });
+      expect(await asked).toBe(true);
+      expect(await jobs(x)).toEqual(two);
+    }
+  });
+
   it("a job that a change has joined is not claimed until the change commits", async () => {
     const [A] = await w.clients();
     const x = await w.action(A);
@@ -245,6 +279,38 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
     await pack(sql`now()`);
     expect(await request(A.org, "action", x)).toBe(false);
     expect(await request(A.org, "verification", v)).toBe(true);
+  });
+
+  it("the lists of a sandbox action, an open one or an undecided verification are never queued: not by a change, not by a download (ADR-018a §2.5)", async () => {
+    const states = [
+      ["SUCCEEDED", false, true],
+      ["FAILED", false, true],
+      ["UNKNOWN", false, true],
+      ["SUCCEEDED", true, false],
+      ["NOT_STARTED", false, false],
+      ["DISPATCHING", false, false],
+    ] as const;
+    for (const t of await w.clients())
+      for (const [status, sandbox, queued] of states) {
+        const x = await w.action(t);
+        await clear(x);
+        await w.raw(sql`update actions set sandbox = ${sandbox}, execution_status = ${status}, verification_status = 'NOT_CHECKED',
+                          closed_at = ${queued || sandbox ? sql`closed_at` : null} where id = ${x}::uuid`);
+        await w.raw(sql`insert into receipt_confirmations (id, org_id, action_id, receipt_version,
+            receipt_payload_sha256, party, user_id, confirmed_at)
+          values (gen_random_uuid(), ${t.org}::uuid, ${x}::uuid, 1, sha256('x'), 'agency', ${await w.agent(t)}::uuid, now())`);
+        const want = queued ? two : [];
+        expect([status, await jobs(x), await request(t.org, "action", x), await jobs(x)]).toEqual([status, want, queued, want]); // prettier-ignore
+      }
+    for (const t of await w.clients()) {
+      const { id: reading } = await w.create(t);
+      expect([await request(t.org, "verification", reading), await jobs(reading)]).toEqual([
+        false,
+        [],
+      ]);
+      const done = await w.verification(t, "VERIFIED", false);
+      expect([await request(t.org, "verification", done), await jobs(done)]).toEqual([true, two]);
+    }
   });
 
   const pending = async (org: string, kind: string, receipt: string, audience = "private") =>

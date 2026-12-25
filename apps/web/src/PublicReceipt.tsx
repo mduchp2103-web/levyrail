@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
 import { LoadFailed, Loading } from "./PageState.js";
@@ -7,6 +7,8 @@ import { RECEIPT_KEYS_PATH, type SignatureCheck } from "./receipt-verdict.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { absoluteUtc } from "./ui/Time.js";
 import { VerifiedBadge } from "./VerifiedBadge.js";
+import { EvidencePackButton } from "./EvidencePackButton.js";
+import { createPackApi, packDownloadOn, type PackApi } from "./evidence-pack.js";
 import "./public-receipt.css";
 
 /**
@@ -174,9 +176,12 @@ export function PublicReceiptPage({
   publicId,
   copy,
   signatureCheck,
+  pack = packDownloadOn() ? createPackApi(client) : undefined,
 }: {
   client: ApiClient;
   publicId: string;
+  /** The public evidence pack (ADR-034 §4.1, planned): by default only when its flag is on. */
+  pack?: PackApi | undefined;
   /**
    * The verifier of ADR-018 §6 (`verifyReceiptSignatures`, C3's PR 2c) and the issuer it must
    * accept. Without it, present signatures show no line: this page never says "signed" on its own.
@@ -190,6 +195,9 @@ export function PublicReceiptPage({
   const [passedFor, setPassedFor] = useState<unknown>(null);
   // A read that failed (not a 404) is read again by the button; the count restarts the effect.
   const [attempt, setAttempt] = useState(0);
+  // The attempt whose read last answered; 0 until a retried read answers. Each answer is a new
+  // value, so a failure that follows a failure still moves the focus (C14, ops #4 8059537893).
+  const [settled, setSettled] = useState(0);
   useEffect(() => {
     let current = true;
     setState({ kind: "loading" });
@@ -198,12 +206,14 @@ export function PublicReceiptPage({
       .then(
         (answer) => {
           if (!current) return;
+          setSettled(attempt);
           setState(
             isPublicReceipt(answer) ? { kind: "ready", receipt: answer } : { kind: "failed" },
           );
         },
         (err: unknown) => {
           if (!current) return;
+          setSettled(attempt);
           const missing = isDefiniteRefusal(err) && err.problem.status === 404;
           setState({ kind: missing ? "missing" : "failed" });
         },
@@ -214,15 +224,17 @@ export function PublicReceiptPage({
   }, [client, publicId, attempt]);
   // The button that was pressed is gone while the read is repeated, so when it settles the focus
   // goes to the answer: the receipt's heading, or the alert (WCAG 2.4.3, review S1).
-  const retried = useRef(false);
+  // It hangs on the answer itself, not on a flag the click sets: a flag could be used up by the
+  // effect of a draw that came before the click, and a failure after a failure never changed
+  // `state.kind`.
   useEffect(() => {
-    if (!retried.current || state.kind === "loading") return;
-    retried.current = false;
+    if (settled === 0) return;
     const target = document.querySelector(state.kind === "ready" ? "main h1" : '[role="alert"]');
     if (!(target instanceof HTMLElement)) return;
     if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
     target.focus();
-  }, [state.kind]);
+    // `state` is set in the same answer as `settled`, so the draw this runs after shows it.
+  }, [settled]);
 
   // Until a receipt is shown the page still has its landmark and its one heading (axe).
   if (state.kind === "loading")
@@ -245,7 +257,6 @@ export function PublicReceiptPage({
           <button
             type="button"
             onClick={() => {
-              retried.current = true;
               setAttempt((n) => n + 1);
             }}
           >
@@ -263,7 +274,20 @@ export function PublicReceiptPage({
   const limit = connectorLimit(receipt, signatureCheck !== undefined && passedFor === receipt);
   return (
     <main>
-      <h1>Levyrail receipt</h1>
+      {/* The pack button beside the title, as on /v and the owner's receipt (C12 8050227041);
+          with the pack off, the title stands alone. */}
+      {pack === undefined ? (
+        <h1>Levyrail receipt</h1>
+      ) : (
+        <div className="lr-page-header-row">
+          <div className="lr-page-header-text">
+            <h1>Levyrail receipt</h1>
+          </div>
+          <div className="lr-page-header-actions">
+            <EvidencePackButton pack={pack} target={{ kind: "public", publicId }} />
+          </div>
+        </div>
+      )}
       {/* C5 walk 15, W15-5 and W15-6; words: C9 8037728945. */}
       <p className="public-receipt-lead">
         A record of one action an AI agent took: who allowed it, what happened, and how it was
@@ -277,6 +301,7 @@ export function PublicReceiptPage({
         </p>
       )}
       <VerifiedBadge publicId={publicId} checks={passed} copy={copy} />
+
       <dl>
         <dt>Action</dt>
         <dd>{receipt.action_id}</dd>

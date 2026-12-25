@@ -54,6 +54,25 @@ describePg("anchor timestamp write wrappers (0164, real Postgres)", () => {
     }
     return id;
   };
+  /** A `size`-byte token holding batch `b`'s imprint, sha256 of its root (read as the owner). */
+  const tokenFor = async (b: string, size: number): Promise<Buffer> => {
+    const r = await q<{ i: Buffer }>("select sha256(root) as i from receipt_anchor_batches where id = $1", [b]); // prettier-ignore
+    const token = randomBytes(size);
+    r.rows[0]?.i.copy(token, size - 32);
+    return token;
+  };
+  /** Batch `b`'s attempts recorded at `at` (the owner, triggers off): a past gen_time in its window. */
+  const requestedAt = async (b: string, at: string) => {
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local session_replication_role = replica");
+      await c.query("update receipt_anchor_timestamps set requested_at = $2 where batch_id = $1", [b, at]); // prettier-ignore
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+  };
   const claimed = async (b: string): Promise<AnchorClaim> => {
     const token = randomUUID();
     const r = await q<{ id: string }>(
@@ -85,9 +104,16 @@ describePg("anchor timestamp write wrappers (0164, real Postgres)", () => {
     const c = await claimed(b);
     const nonce = randomBytes(8);
     expect(await recordAnchorTimestampAttempt(pgx.worker, c, nonce)).toBe(1);
-    const token = randomBytes(900);
-    const genTime = "2099-01-02T03:04:05.678912Z";
+    // A lost reply: the same job and nonce again get the same attempt.
+    expect(await recordAnchorTimestampAttempt(pgx.worker, c, nonce)).toBe(1);
+    const token = await tokenFor(b, 900);
+    // A minute from now, to the second, then six fraction digits.
+    const second = new Date(Date.now() + 60_000).toISOString().slice(0, 19);
+    const genTime = `${second}.678912Z`;
     const tsa = "CN=Example TSA,O=Example\\2C Inc,C=EU";
+    // Another batch's token is bad input: AnchorDbError 23514, nothing stored.
+    const foreign = await failure(settleAnchorTimestamp(pgx.worker, c, 1, { outcome: "stamped", token: await tokenFor(await batch(), 900), genTime, tsa })); // prettier-ignore
+    expect([foreign instanceof AnchorDbError, (foreign as AnchorDbError).code]).toEqual([true, "23514"]); // prettier-ignore
     expect(await settleAnchorTimestamp(pgx.worker, c, 1, { outcome: "stamped", token, genTime, tsa })).toBe("stamped"); // prettier-ignore
     const [r] = (
       await q<{ nonce: Buffer; token: Buffer; gen: string; tsa: string; outcome: string }>(
@@ -99,7 +125,7 @@ describePg("anchor timestamp write wrappers (0164, real Postgres)", () => {
     expect(r?.nonce.equals(nonce)).toBe(true);
     expect(r?.token.equals(token)).toBe(true);
     // Every digit of the token's genTime, microseconds included (a Date would keep milliseconds).
-    expect(r?.gen).toBe("2099-01-02T03:04:05.678912+00:00");
+    expect(r?.gen).toBe(`${second}.678912+00:00`);
     expect([r?.tsa, r?.outcome]).toEqual([tsa, "stamped"]);
     const again = await failure(recordAnchorTimestampAttempt(pgx.worker, await claimed(b), randomBytes(8))); // prettier-ignore
     expect(again).toBeInstanceOf(AnchorRefused);
@@ -113,15 +139,17 @@ describePg("anchor timestamp write wrappers (0164, real Postgres)", () => {
     let b = await batch(built);
     let c = await claimed(b);
     expect(await recordAnchorTimestampAttempt(pgx.worker, c, randomBytes(8))).toBe(1);
-    const early = await failure(settleAnchorTimestamp(pgx.worker, c, 1, { outcome: "stamped", token: randomBytes(9), genTime: "2026-12-24T00:16:30.0004Z", tsa: "CN=x" })); // prettier-ignore
-    expect(early).toBeInstanceOf(AnchorDbError);
-    expect((early as AnchorDbError).code).toBe("23514");
+    await requestedAt(b, built);
+    const early = await failure(settleAnchorTimestamp(pgx.worker, c, 1, { outcome: "stamped", token: await tokenFor(b, 40), genTime: "2026-12-24T00:16:30.0004Z", tsa: "CN=x" })); // prettier-ignore
+    expect(early).toBeInstanceOf(AnchorRefused);
+    expect((early as AnchorRefused).refusal).toBe("anchor_timestamp_time_out_of_range");
     expect((await q("select 1 from receipt_anchor_timestamps where batch_id = $1 and outcome is null", [b])).rowCount).toBe(1); // prettier-ignore
     // The exact second, no fraction: compared to the second, it passes and is stored as sent.
     b = await batch(built);
     c = await claimed(b);
     expect(await recordAnchorTimestampAttempt(pgx.worker, c, randomBytes(8))).toBe(1);
-    expect(await settleAnchorTimestamp(pgx.worker, c, 1, { outcome: "stamped", token: randomBytes(9), genTime: "2026-12-24T00:16:30Z", tsa: "CN=x" })).toBe("stamped"); // prettier-ignore
+    await requestedAt(b, built);
+    expect(await settleAnchorTimestamp(pgx.worker, c, 1, { outcome: "stamped", token: await tokenFor(b, 40), genTime: "2026-12-24T00:16:30Z", tsa: "CN=x" })).toBe("stamped"); // prettier-ignore
     const [r] = (await q<{ gen: string }>("select to_json(gen_time) #>> '{}' as gen from receipt_anchor_timestamps where batch_id = $1", [b])).rows; // prettier-ignore
     expect(r?.gen).toBe("2026-12-24T00:16:30+00:00");
   });

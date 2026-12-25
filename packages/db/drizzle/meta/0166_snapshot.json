@@ -1,5 +1,5 @@
 {
-  "id": "610ae61a-1e2d-4981-80e5-b525796997a9",
+  "id": "cca657e0-7217-4455-ab9d-d8dc0dabcfa8",
   "prevId": "83cd3a60-02ef-4796-af4c-9ef371dbb990",
   "version": "7",
   "dialect": "postgresql",
@@ -1295,68 +1295,6 @@
         "allocations_fx_all_or_none": {
           "name": "allocations_fx_all_or_none",
           "value": "(\"allocations\".\"fx_rate_num\" IS NULL AND \"allocations\".\"fx_rate_den\" IS NULL AND \"allocations\".\"fx_source\" IS NULL AND \"allocations\".\"fx_ref\" IS NULL) OR (\"allocations\".\"fx_rate_num\" IS NOT NULL AND \"allocations\".\"fx_rate_den\" IS NOT NULL AND \"allocations\".\"fx_source\" IS NOT NULL AND \"allocations\".\"fx_ref\" IS NOT NULL AND \"allocations\".\"fx_rate_num\" > 0 AND \"allocations\".\"fx_rate_den\" > 0 AND \"allocations\".\"fx_rate_num\" = trunc(\"allocations\".\"fx_rate_num\") AND \"allocations\".\"fx_rate_den\" = trunc(\"allocations\".\"fx_rate_den\"))"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.anchor_leaf_slots": {
-      "name": "anchor_leaf_slots",
-      "schema": "",
-      "columns": {
-        "batch_id": {
-          "name": "batch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "leaf_index": {
-          "name": "leaf_index",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "anchor_leaf_slots_batch_id_receipt_anchor_batches_id_fk": {
-          "name": "anchor_leaf_slots_batch_id_receipt_anchor_batches_id_fk",
-          "tableFrom": "anchor_leaf_slots",
-          "tableTo": "receipt_anchor_batches",
-          "columnsFrom": [
-            "batch_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "anchor_leaf_slots_pk": {
-          "name": "anchor_leaf_slots_pk",
-          "columns": [
-            "batch_id",
-            "leaf_index"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "anchor_leaf_slots_leaf_index": {
-          "name": "anchor_leaf_slots_leaf_index",
-          "value": "\"anchor_leaf_slots\".\"leaf_index\" >= 0"
-        },
-        "anchor_leaf_slots_kind": {
-          "name": "anchor_leaf_slots_kind",
-          "value": "\"anchor_leaf_slots\".\"kind\" IN ('receipt', 'verification')"
         }
       },
       "isRLSEnabled": false
@@ -7733,9 +7671,38 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "code_hmac": {
+          "name": "code_hmac",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "code_attempts": {
+          "name": "code_attempts",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {
+        "magic_link_tokens_one_code": {
+          "name": "magic_link_tokens_one_code",
+          "columns": [
+            {
+              "expression": "email",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"magic_link_tokens\".\"code_hmac\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "magic_link_tokens_email_idx": {
           "name": "magic_link_tokens_email_idx",
           "columns": [
@@ -7771,6 +7738,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "magic_link_tokens_code": {
+          "name": "magic_link_tokens_code",
+          "value": "\"magic_link_tokens\".\"code_attempts\" BETWEEN 0 AND 5 AND (\"magic_link_tokens\".\"code_hmac\" IS NULL OR (octet_length(\"magic_link_tokens\".\"code_hmac\") = 32 AND \"magic_link_tokens\".\"identity_provider\" IS NULL))"
+        },
         "magic_link_tokens_identity": {
           "name": "magic_link_tokens_identity",
           "value": "(\"magic_link_tokens\".\"identity_provider\" IS NULL AND \"magic_link_tokens\".\"identity_subject\" IS NULL AND \"magic_link_tokens\".\"binding_hash\" IS NULL) OR (\"magic_link_tokens\".\"identity_provider\" IN ('google', 'github') AND \"magic_link_tokens\".\"identity_subject\" ~ '^[!-~]{1,255}$' AND \"magic_link_tokens\".\"binding_hash\" ~ '^[0-9a-f]{64}$' AND \"magic_link_tokens\".\"expires_at\" <= \"magic_link_tokens\".\"created_at\" + interval '60 seconds')"
@@ -13325,6 +13296,54 @@
       },
       "isRLSEnabled": false
     },
+    "public.sign_in_code_wrong": {
+      "name": "sign_in_code_wrong",
+      "schema": "",
+      "columns": {
+        "address_hmac": {
+          "name": "address_hmac",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wrong": {
+          "name": "wrong",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "sign_in_code_wrong_address_hmac_day_pk": {
+          "name": "sign_in_code_wrong_address_hmac_day_pk",
+          "columns": [
+            "address_hmac",
+            "day"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "sign_in_code_wrong_address_hmac_sha256": {
+          "name": "sign_in_code_wrong_address_hmac_sha256",
+          "value": "\"sign_in_code_wrong\".\"address_hmac\" ~ '^[0-9a-f]{64}$'"
+        },
+        "sign_in_code_wrong_count": {
+          "name": "sign_in_code_wrong_count",
+          "value": "\"sign_in_code_wrong\".\"wrong\" BETWEEN 1 AND 10"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.slack_installation_secrets": {
       "name": "slack_installation_secrets",
       "schema": "",
@@ -15970,177 +15989,6 @@
         "vat_info_blocks_rates_snapshot_id": {
           "name": "vat_info_blocks_rates_snapshot_id",
           "value": "\"vat_info_blocks\".\"rates_snapshot_id\" ~ '^[!-~]{1,128}$'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.verification_anchor_leaves": {
-      "name": "verification_anchor_leaves",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "verification_signature_id": {
-          "name": "verification_signature_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "verification_id": {
-          "name": "verification_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "batch_id": {
-          "name": "batch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "leaf_index": {
-          "name": "leaf_index",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "leaf_hash": {
-          "name": "leaf_hash",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "salt": {
-          "name": "salt",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "path": {
-          "name": "path",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "verification_anchor_leaves_org_idx": {
-          "name": "verification_anchor_leaves_org_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "verification_anchor_leaves_verification_idx": {
-          "name": "verification_anchor_leaves_verification_idx",
-          "columns": [
-            {
-              "expression": "verification_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "verification_anchor_leaves_org_id_organizations_id_fk": {
-          "name": "verification_anchor_leaves_org_id_organizations_id_fk",
-          "tableFrom": "verification_anchor_leaves",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "verification_anchor_leaves_verification_id_verifications_id_fk": {
-          "name": "verification_anchor_leaves_verification_id_verifications_id_fk",
-          "tableFrom": "verification_anchor_leaves",
-          "tableTo": "verifications",
-          "columnsFrom": [
-            "verification_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "verification_anchor_leaves_batch_id_receipt_anchor_batches_id_fk": {
-          "name": "verification_anchor_leaves_batch_id_receipt_anchor_batches_id_fk",
-          "tableFrom": "verification_anchor_leaves",
-          "tableTo": "receipt_anchor_batches",
-          "columnsFrom": [
-            "batch_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "verification_anchor_leaves_signature_key": {
-          "name": "verification_anchor_leaves_signature_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "verification_signature_id"
-          ]
-        },
-        "verification_anchor_leaves_batch_index_key": {
-          "name": "verification_anchor_leaves_batch_index_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "batch_id",
-            "leaf_index"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "verification_anchor_leaves_leaf_index": {
-          "name": "verification_anchor_leaves_leaf_index",
-          "value": "\"verification_anchor_leaves\".\"leaf_index\" >= 0"
-        },
-        "verification_anchor_leaves_leaf_hash_length": {
-          "name": "verification_anchor_leaves_leaf_hash_length",
-          "value": "octet_length(\"verification_anchor_leaves\".\"leaf_hash\") = 32"
-        },
-        "verification_anchor_leaves_salt_length": {
-          "name": "verification_anchor_leaves_salt_length",
-          "value": "octet_length(\"verification_anchor_leaves\".\"salt\") = 32"
-        },
-        "verification_anchor_leaves_path_length": {
-          "name": "verification_anchor_leaves_path_length",
-          "value": "octet_length(\"verification_anchor_leaves\".\"path\") BETWEEN 128 AND 640 AND octet_length(\"verification_anchor_leaves\".\"path\") % 32 = 0"
         }
       },
       "isRLSEnabled": false
