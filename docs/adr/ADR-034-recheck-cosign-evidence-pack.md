@@ -507,8 +507,12 @@ No name, address, user id or org id is in it (ADR-018 §2).
   `Cache-Control: no-store`.
   - The API assembles the ZIP from stored rows and stored signatures only. It signs nothing and
     calls no provider (rule 5).
-  - At most 25 MiB. A larger pack is `413 pack_too_large`, on both routes, and is never built in
-    part.
+  - At most 25 MiB, both as a ZIP and as the sum of the `size` values in the served list's
+    `files` (withheld entries not counted, so it is per audience; `manifest.json` and
+    `manifest.jws` are not in `files`) (amended 25/12/2026, levyrail-ops #5 8069649928). The sum is
+    known from the stored list before any byte is assembled. A pack over either is
+    `413 pack_too_large`, on both routes, even one whose ZIP would be smaller, and is never built
+    in part. The worker builds no list over the sum (§4.2: 26 214 400 bytes is built, 26 214 401 is not), and the worker opens the finished ZIP with its signature before it stores anything and stores no list and no signature when that ZIP is over 25 MiB (files that do not compress, whose headers and `manifest.json` push it over), so a signed list always fits a download; such a pack is `413`.
 
 ### 4.2 Contents, and the signed manifest
 
@@ -589,7 +593,8 @@ No name, address, user id or org id is in it (ADR-018 §2).
     not the same in both headers;
   - a deflate entry whose compressed size is over its uncompressed size plus a hundredth plus
     1024 bytes (more is padding of empty blocks, whose work is in the input, not the output);
-  - **more than 10 000 entries,** or listed sizes that add up to more than 10 times 25 MiB.
+  - **more than 10 000 entries,** or listed sizes that add up to more than 10 times 25 MiB (the
+    server serves at most 25 MiB, §4.1; the verifier's bound is wider on purpose).
     The central directory's entry count and `manifest.json`'s byte length are checked before it
     is parsed, and the listed totals right after.
 
@@ -674,8 +679,9 @@ No name, address, user id or org id is in it (ADR-018 §2).
   is signed separately; a verification has no `public` list until its public page ships.
 - **What a pack serves:** the latest stored list and JWS. If the rows changed after the last
   signature, the pack carries the new list unsigned, with no `manifest.jws`, and `README.txt` says
-  the signature is pending. The next job run signs it (except as below); no list is too large to
-  sign.
+  the signature is pending. The next job run signs it (except as below). No list is too large to
+  sign in the sense of the 16 KiB payload (§6 test 14); a list whose files add up to more than 25
+  MiB (§4.1) is not built and not signed, and its pack is `413 pack_too_large`.
 - **Only for a receipt kind that Levyrail signs** (amended 25/12/2026, levyrail-ops #5
   8064672599): a list is never signed where the receipt signers already refuse to sign. That is
   a sandbox action (ADR-018a §2.4 step 2 and §2.5), an action whose execution is not closed (not
@@ -901,6 +907,11 @@ audience)`.
     - every file in the manifest is present with its sha256;
     - `manifest.jws` verifies against the live key set, and its `files_sha256` matches the list;
     - a pack of 300 files is signed (no 16 KiB problem);
+    - with two orgs: a pack whose files add up to 26214401 bytes but would deflate below 25 MiB is
+      `413 pack_too_large` on the action, verification and public routes, with a problem body and
+      no ZIP bytes, and no list of it is built or signed (the builder's edge: a sum of 26 214 400 bytes is built, 26 214 401 is not); one whose files add up to under the limit but whose ZIP is over it is `413` too, with no list stored or signed; an `approver`'s pack pushed over by `snapshot/` is `413`
+      while the `viewer`'s `private_withheld` pack of the same receipt is `200`; the other org's
+      pack is unchanged;
     - every JWS in the pack verifies with keys matched against the live set, including one signed
       with a retired key;
     - a pack re-signed with a foreign key carried in its own `jwks.json` never verifies as `valid`;
