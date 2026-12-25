@@ -107,8 +107,9 @@ dashboard's **Get started** page (for example `https://api.levyrail.com` once li
 
 ## What the agent can do
 
-Six tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_receipt` and
-`report_result`. None of them approves an action. A person approves in the dashboard.
+Seven tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_receipt`,
+`report_result` and `undo_action` (it proposes the undo of an action; a person approves it). None of
+them approves an action. A person approves in the dashboard.
 
 ## Check that it works
 
