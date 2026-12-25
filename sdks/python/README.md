@@ -322,7 +322,7 @@ entry must have: an entry of another schema is `malformed`. Standard library onl
 the signature (use `verify_receipt`) and reads no chain: an anchor shows only that the JWS existed
 by the block's time once you have also checked the transaction on chain, and it never turns an
 invalid signature into a valid one. `leaf_hash` and `root_from_inclusion_path` are the RFC 9162
-functions it uses, and `tree_hash` and `inclusion_path` are their counterparts that build a tree. It runs the shared cases of
+functions it uses, and `tree_hash` and `inclusion_path` are the counterparts that build a root and a proof path. It runs the shared cases of
 `tests/contract/fixtures/receipt-anchors/anchors.json`, the same file the TypeScript SDK runs.
 Receipts carry `anchors[]` only once anchoring runs on production.
 
