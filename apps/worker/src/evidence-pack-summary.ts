@@ -49,13 +49,6 @@ const snapshotTarget = (content: unknown): { host: string; url: string } | null 
     : null;
 };
 
-/** As on the page (`SandboxNote.tsx`). */
-const SANDBOX: Row = {
-  label: "SANDBOX",
-  value:
-    "Proposed with a sandbox key. Its cost is counted against the sandbox budget, not the real one, and Levyrail made no managed call for it. That does not mean the agent's own call had no effect. Its receipt cannot be made public.",
-};
-
 const targetOf = (r: ActionReceiptV1): Row[] => {
   const t = r.target;
   if (t.kind === "cms_post") {
@@ -182,7 +175,6 @@ const stateLine = (c: ListedConfirmationRow, current: number | null, withheld: b
 
 /** Why the current content has no signature, in the words of the receipt page (`SignatureNote.tsx`). */
 const UNSIGNED: ReadonlyMap<unknown, string> = new Map([
-  ["sandbox", "Sandbox actions are not signed"],
   ["held_for_review", "Not signed: held for review by Levyrail"],
   ["before_signing_started", "Not signed: issued before receipt signing started"],
   ["not_signed_yet", "Not signed yet"],
@@ -223,7 +215,6 @@ export const actionSummary = (
   const { status, rows, checks } =
     receipt.schema === "levyrail.public_receipt.v1" ? publicParts(receipt) : privateParts(receipt);
   const { current, line } = signatureOf(receipt, c);
-  const sandbox = "sandbox" in receipt && receipt.sandbox;
   const has = (path: RegExp) => list.files.some((f) => path.test(f.path));
   const proofs = [
     ...(has(/^receipt\.jws$/) ? ["Levyrail's signature on the receipt"] : []),
@@ -237,15 +228,11 @@ export const actionSummary = (
     receiptId: of.receiptId,
     documentId: summaryId(of, list.listed),
     stateAsOf: new Date(c.stateAsOf),
-    title: sandbox ? `${receipt.type} · SANDBOX` : receipt.type,
+    title: receipt.type,
     status,
     signature: line,
     publicUrl: facts.publicUrl,
-    receipt: [
-      { label: "Receipt", value: of.receiptId, mono: true },
-      ...(sandbox ? [SANDBOX] : []),
-      ...rows,
-    ],
+    receipt: [{ label: "Receipt", value: of.receiptId, mono: true }, ...rows],
     checks: checks.map((x) => ({ check: x.check, result: x.result, checkedAt: at(x.checked_at) })),
     confirmations: (["agency", "client"] as const).map((party) => ({
       party: party === "agency" ? "Agency" : "Client",

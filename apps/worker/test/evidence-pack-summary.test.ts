@@ -147,15 +147,6 @@ it("a released hold is no metered cost; a charge billed after it is named as bil
   expect(cost([{ ...metered, amount: known("operator_decision") }], "42118")).toBe("Cost, metered (not reconciled): 0.042118 USD (operator decision)"); // prettier-ignore
 });
 
-it("a sandbox action is marked as on the page", () => {
-  const s = summary({ ...receipt, type: "http.request", sandbox: true, unsigned_reason: "sandbox" }, { signatures: [] }); // prettier-ignore
-  expect(s.title).toBe("http.request · SANDBOX");
-  expect(s.signature).toEqual([{ text: "Sandbox actions are not signed" }]);
-  expect(s.receipt[1]?.label).toBe("SANDBOX");
-  expect(s.receipt[1]?.value).toContain("Proposed with a sandbox key");
-  expect(summary(receipt).title).toBe("cms.publish_post");
-});
-
 it("a target is the receipt's own, or that of an approved action's snapshot, and nothing else", () => {
   const rows = (target: object, content: unknown) =>
     summary({ ...receipt, target: { kind: "generic", ...target }, snapshot: { ...receipt.snapshot, content } }) // prettier-ignore
