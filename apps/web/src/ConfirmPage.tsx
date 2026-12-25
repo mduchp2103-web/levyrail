@@ -231,7 +231,7 @@ export function ConfirmPage({
         ) : act.kind === "unknown" ? (
           <>
             {/* Never a second confirm whose outcome is unknown (rule 5), and no claim that the
-                link still works: the click may have used it. Words: placeholder for C9. */}
+                link still works: the click may have used it. Words: C9, ops #4 8053499519. */}
             <p role="alert" className="confirm-note">
               {confirmed === null
                 ? "Levyrail could not tell whether your confirmation was recorded. Your agency can see it on the receipt, and can send you a new link if needed."
