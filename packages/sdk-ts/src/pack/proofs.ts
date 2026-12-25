@@ -11,6 +11,7 @@ import {
   type AnchorKind,
   type JwsLabels,
 } from "../anchor/proof.js";
+import { copyOf } from "../anchor/receipt-anchors.js";
 import { canonicalBytes } from "../receipt/canonicalize.js";
 import { verifyConfirmation, type ConfirmationVerdict } from "../receipt/confirmation.js";
 import { verifyVerificationReceipt, type VerificationVerdict } from "../receipt/verification.js";
@@ -310,7 +311,8 @@ export const verifyEvidencePackProofs = async (
   options: VerifyEvidencePackOptions,
 ): Promise<EvidencePackProofs> => {
   const expected = expectedOf(options);
-  const { verdict, zip } = await checkPack(pack, jwks, expected);
+  const keys = copyOf(jwks); // the caller's keys changing while this awaits change nothing
+  const { verdict, zip } = await checkPack(pack, keys, expected);
   if (zip === undefined)
     return {
       pack: verdict,
@@ -342,7 +344,7 @@ export const verifyEvidencePackProofs = async (
   const own = jwsLines("receipt.jws");
   const lines = own === "too_many" ? [null] : own;
   const signatures: (SignatureVerdict | VerificationVerdict)[] = [];
-  for (const line of lines) signatures.push(await signatureOf(line, jwks, expected));
+  for (const line of lines) signatures.push(await signatureOf(line, keys, expected));
   const contents = new Set<string>();
   for (const { payload } of signatures)
     if (payload !== undefined) contents.add(await contentOf(payload));
@@ -358,7 +360,7 @@ export const verifyEvidencePackProofs = async (
     // an empty file, or one over a bound, is one bad line
     const own = read === "too_many" || read.length === 0 ? [null] : read;
     for (const [line, jws] of own.entries())
-      checks.push(await confirmationOf(id, line, jws, jwks, expected, contents));
+      checks.push(await confirmationOf(id, line, jws, keys, expected, contents));
     confirmations.push(...checks);
     const verdicts = checks.map((c) => c.verdict);
     confirmationLeaves.set(id, read === "too_many" ? null : leavesOf(read, verdicts));

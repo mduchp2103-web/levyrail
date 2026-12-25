@@ -20,6 +20,16 @@ const vector = (name: string): Uint8Array => {
 const jwks = vectors.jwks["main"];
 const options = { expectedKind: "action", expectedReceiptId: RID } as const;
 
+it("reads the keys once: a change while it awaits changes no signature inside", async () => {
+  const keys = structuredClone(jwks) as { keys: unknown[] };
+  const pack = vector("confirmation: of this receipt");
+  const pending = verifyEvidencePackProofs(pack, keys, options);
+  keys.keys.length = 0;
+  const { signatures, confirmations } = await pending;
+  expect(signatures?.map((s) => s.result)).toEqual(["valid"]);
+  expect(confirmations?.map((c) => c.verdict.result)).toEqual(["valid"]);
+});
+
 describe("the bounds of the proofs in a pack", () => {
   const proofs = (files: [string, Uint8Array][]) =>
     verifyEvidencePackProofs(packOf(files), jwks, options);
