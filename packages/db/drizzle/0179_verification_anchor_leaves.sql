@@ -137,6 +137,7 @@ CREATE TRIGGER verification_anchor_leaves_slot AFTER INSERT OR DELETE ON "verifi
   FOR EACH ROW EXECUTE FUNCTION anchor_leaf_slot('verification');
 --> statement-breakpoint
 INSERT INTO anchor_leaf_slots (batch_id, leaf_index, kind)
+  -- No ON CONFLICT: the table is new and empty here.
   SELECT l.batch_id, l.leaf_index, 'receipt' FROM receipt_anchor_leaves l ORDER BY l.batch_id, l.leaf_index;
 --> statement-breakpoint
 -- A verification leaf is its signature's (same org and verification), signed before its batch's
