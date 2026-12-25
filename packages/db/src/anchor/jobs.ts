@@ -236,21 +236,36 @@ export async function deferAnchorJob(
   return o;
 }
 
-/** One eligible signature for the next batch: its id and its JWS as the API serves it. */
+/**
+ * The kind of a leaf (0180; ADR-023 §2.1 amended): a receipt signature or a verification signature.
+ * Each kind's JWS carries its own header (`levyrail-receipt+jws`, `levyrail-verification+jws`), so
+ * the leaves of two kinds never hash the same bytes.
+ */
+export type AnchorLeafKind = "receipt" | "verification";
+
+const LEAF_KINDS: readonly string[] = ["receipt", "verification"];
+
+/**
+ * One eligible signature for the next batch: its id, its JWS as the database rebuilds it for its
+ * kind, and that kind. A row with no kind is a receipt, as `record_anchor_batch` reads a leaf with
+ * no kind; `anchorBatchInput` always gives one.
+ */
 export interface AnchorInputRow {
   readonly signatureId: string;
   readonly jws: string;
+  readonly kind?: AnchorLeafKind;
 }
 
 /** The next batch's input: its cut (the database's) and every eligible signature before it. */
 export interface AnchorBatchInput {
   readonly cutAt: Date;
-  readonly rows: readonly AnchorInputRow[];
+  readonly rows: readonly (AnchorInputRow & { readonly kind: AnchorLeafKind })[];
 }
 
 /**
- * `anchor_batch_input` (0126): the next cut and its eligible signatures, oldest first, or null
- * when nothing is to be built now. More than the cap raises `AnchorRefused("anchor_batch_too_large")`.
+ * `anchor_batch_input` (0126, 0180): the next cut and its eligible signatures of every kind, in
+ * the database's order (signed_at, id), or null when nothing is to be built now. More than the cap
+ * raises `AnchorRefused("anchor_batch_too_large")`. A kind this code does not know is an error.
  */
 export async function anchorBatchInput(
   db: Db,
@@ -258,7 +273,7 @@ export async function anchorBatchInput(
 ): Promise<AnchorBatchInput | null> {
   const r = await call("anchor_batch_input", () =>
     db.execute(
-      sql`select cut_at, signature_id, jws
+      sql`select cut_at, signature_id, jws, kind
             from anchor_batch_input(${claim.jobId}::uuid, ${claim.claimToken}::uuid)`,
     ),
   );
@@ -270,12 +285,22 @@ export async function anchorBatchInput(
     rows: rows.map((x) => ({
       signatureId: text("anchor_batch_input", x.signature_id),
       jws: text("anchor_batch_input", x.jws),
+      kind: leafKind(text("anchor_batch_input", x.kind)),
     })),
   };
 }
 
-/** One real leaf of a built tree (ADR-023 §2.2), as `record_anchor_batch` takes it. */
+const leafKind = (k: string): AnchorLeafKind => {
+  if (!LEAF_KINDS.includes(k)) throw new Error("anchor_batch_input: unknown leaf kind");
+  return k as AnchorLeafKind;
+};
+
+/**
+ * One real leaf of a built tree (ADR-023 §2.2), as `record_anchor_batch` takes it. A leaf with no
+ * kind is sent as a receipt, which is how the database reads it; the worker's tree always sets it.
+ */
 export interface AnchorLeafInput {
+  readonly kind?: AnchorLeafKind;
   readonly signatureId: string;
   readonly leafIndex: number;
   /** 32 bytes. */
@@ -297,9 +322,10 @@ export interface AnchorBatchRecord {
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 
 /**
- * `record_anchor_batch` (0126): stores the batch after rebuilding every leaf and path, with its
- * events and one send job per chain, in one statement. Returns the batch id. A tree that does not
- * check raises `AnchorRefused("anchor_batch_mismatch")`; nothing is stored then.
+ * `record_anchor_batch` (0126, 0180): stores the batch after rebuilding every leaf (with its own
+ * kind's header) and path, with its events and one send job per chain, in one statement. Returns
+ * the batch id. Every leaf is sent with its `kind`, never without one. A tree that does not check
+ * raises `AnchorRefused("anchor_batch_mismatch")`; nothing is stored then.
  */
 export async function recordAnchorBatch(
   db: Db,
@@ -310,6 +336,7 @@ export async function recordAnchorBatch(
   try {
     leaves = JSON.stringify(
       b.leaves.map((l) => ({
+        kind: l.kind ?? "receipt",
         signature_id: l.signatureId,
         leaf_index: l.leafIndex,
         salt: hex(l.salt),
