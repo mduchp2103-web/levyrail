@@ -321,7 +321,7 @@ export const verificationSummary = (of: PackOf, content: Content, list: PackList
       ...row("Verdict", verdict === null ? "Reading the source. No verdict yet." : VERDICTS[verdict]), // prettier-ignore
       ...row("Code", v.code, true),
       ...row("Provider", v.provider),
-      ...row("Object", v.object_id === null ? null : `${v.object_id}${v.matched_by === "search" ? " (found by a search)" : ""}`), // prettier-ignore
+      ...row("Object", v.object_id === null ? null : `${v.object_id}${v.matched_by === "search" ? " (found by a search)" : ""}`, true), // prettier-ignore
       ...row("Start time", `${at(v.since)} (given by the caller)`),
       ...row("Tier", v.tier === "lite" ? "Lite" : "Full"),
       ...row("Asked", at(v.created_at)),

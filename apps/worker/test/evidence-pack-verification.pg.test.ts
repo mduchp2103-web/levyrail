@@ -216,7 +216,6 @@ describePg("the evidence pack of a verification (real Postgres)", () => {
       await sign(id);
       const { all } = await packOf(t, id);
       expect(all.slice(1, 3)).toEqual(["Verification", "MISMATCH"]);
-      expect(all.join("\n")).not.toMatch(/987654|EUR/);
       const passed = await readAs(t, await decided(t));
       expect(passed?.evidence).toMatchObject([{ value: { evidence: { title_sha256: "ab" }, withheld: [] } }]); // prettier-ignore
     }

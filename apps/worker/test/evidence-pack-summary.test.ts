@@ -192,6 +192,8 @@ it("a verification: its verdict as on its page; VERIFIED needs its last read to 
   const shown = vs(v, [pending, good]);
   expect([shown.title, shown.status]).toEqual(["Verification", "VERIFIED"]);
   expect(shown.receipt.map((x) => x.label)).toEqual(["Receipt", "Type", "Verdict", "Provider", "Object", "Start time", "Tier", "Asked", "Decided", "Checked by"]); // prettier-ignore
+  // ids and codes are in the font of a key
+  expect(shown.receipt.filter((x) => x.mono).map((x) => x.label)).toEqual(["Receipt", "Type", "Object"]); // prettier-ignore
   expect(shown.rows["Type"]).toBe("notion.create_page");
   expect(shown.rows["Verdict"]).toMatch(/^Verified\. The object is there as expected/);
   expect(shown.checks.map((x) => x.result)).toEqual(["unknown", "pass"]);
