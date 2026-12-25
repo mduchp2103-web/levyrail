@@ -1,9 +1,12 @@
 // An agent makes one Notion page with its own tool. Levyrail then reads the page at the source, and
 // the run ends as done only if the page is there as the tool was asked to make it.
 // How to run it, and what a pass means: README.md in this folder.
+import { realpathSync } from "node:fs";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { levyrailAgents } from "@levyrail/openai-agents";
 import { LevyrailGateError, type GateResult } from "@levyrail/sdk";
+// in your own project, import these from "@openai/agents"
 import {
   Agent,
   Runner,
@@ -101,9 +104,14 @@ export async function makePage(o: Options): Promise<GateResult> {
   return gate;
 }
 
-const env = (name: string): string => {
+/** An empty variable is an unset one. */
+const optional = (name: string): string | undefined => {
   const value = process.env[name];
-  if (value === undefined || value === "") throw new Error(`Set ${name}`);
+  return value === "" ? undefined : value;
+};
+const env = (name: string): string => {
+  const value = optional(name);
+  if (value === undefined) throw new Error(`Set ${name}`);
   return value;
 };
 
@@ -123,12 +131,14 @@ async function openaiModel(name: string): Promise<Model> {
 
 async function main(): Promise<void> {
   const production = "https://api.levyrail.com";
-  const baseUrl = (process.env["LEVYRAIL_BASE_URL"] ?? production).replace(/\/+$/, "");
-  // One switch: the real Levyrail with the real Notion, or any other address with the fake one. The
-  // mock would call a real page VERIFIED without reading it, so the two are never mixed.
+  const baseUrl = (optional("LEVYRAIL_BASE_URL") ?? production).replace(/\/+$/, "");
+  // One switch: the real Levyrail with the real Notion, or the mock with the fake one. The mock would
+  // call a real page VERIFIED without reading it, so the two are never mixed.
   const real = baseUrl === production;
+  if (!real && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(baseUrl))
+    throw new Error(`LEVYRAIL_BASE_URL is the mock's address on this machine, or unset`);
   const apiKey = env("LEVYRAIL_API_KEY");
-  const title = process.env["NOTION_TITLE"] ?? `Made by an agent, ${new Date().toISOString()}`;
+  const title = optional("NOTION_TITLE") ?? `Made by an agent, ${new Date().toISOString()}`;
   const notion = real
     ? notionClient(env("NOTION_TOKEN"), pageId(env("NOTION_PARENT_PAGE_ID")))
     : notionClient(
@@ -136,10 +146,10 @@ async function main(): Promise<void> {
         "00000000-0000-4000-8000-000000000001",
         fakeNotion({ wrongTitle: process.argv.includes("--wrong-title") }).fetch,
       );
-  const modelName = process.env["OPENAI_MODEL"];
+  const modelName = optional("OPENAI_MODEL");
   const model =
     modelName === undefined ? scriptedModel([use(title, "call_1")]) : await openaiModel(modelName);
-  const account = process.env["LEVYRAIL_NOTION_ACCOUNT"];
+  const account = optional("LEVYRAIL_NOTION_ACCOUNT");
 
   try {
     const { verificationIds } = await makePage({ apiKey, baseUrl, model, notion, title, account });
@@ -159,7 +169,10 @@ async function main(): Promise<void> {
   }
 }
 
-if (import.meta.main)
+if (
+  process.argv[1] !== undefined &&
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+)
   await main().catch((e: unknown) => {
     console.error(e instanceof Error ? e.message : "unknown error");
     process.exitCode = 1;
