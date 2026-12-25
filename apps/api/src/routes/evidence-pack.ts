@@ -18,9 +18,9 @@ import {
   withOrg,
   withOrgSnapshot,
 } from "@levyrail/db";
-import { readActionPack, readVerificationPack } from "@levyrail/pack-reader";
+import { readActionPack, RevokedKeyError } from "@levyrail/pack-reader";
 import type { Context, Hono } from "hono";
-import { type Env, requireScope, requireScopeFor } from "../auth.js";
+import { type Env, requireScope } from "../auth.js";
 import { credentialRole } from "../auth/credential-role.js";
 import { roleAtLeast } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
@@ -47,6 +47,16 @@ const zipResponse = (zip: Uint8Array, name: string): Response =>
 
 /** The 413 of a pack over a limit of its list (ADR-034 §4.1): never built in part. */
 const tooLarge = (c: Context): Response => problemResponse(c, "pack_too_large");
+
+/**
+ * A key the pack names is revoked: the contract cannot list one before its `untrusted_from` (#1401),
+ * so the pack cannot be built; the same wait as the public key list's (runbook `receipt-signing-keys.md`
+ * §5). Nothing about the receipt is said, and the fixed line holds no id.
+ */
+const keyRevoked = (deps: ApiDeps): Response => {
+  deps.logger?.error("evidence pack: a signing key is revoked and cannot be listed yet");
+  return sendProblem(problem("service_unavailable"), { ...NO_STORE, "Retry-After": "60" });
+};
 
 /** The stored list in the shape `servePack` takes. */
 const asStored = (s: Awaited<ReturnType<typeof latestEvidencePack>>): StoredPack | null =>
@@ -119,50 +129,10 @@ export function registerEvidencePackRoutes(app: Hono<Env>, deps: ApiDeps): void 
       return zipResponse(served.zip, `levyrail-evidence-${id}.zip`);
     } catch (e) {
       if (e instanceof PackTooLargeError) return tooLarge(c);
+      if (e instanceof RevokedKeyError) return keyRevoked(deps);
       throw e;
     }
   });
-
-  // A verification's pack: the reader is the credential's agent, or a person of the org (ADR-032 §3.2).
-  app.get(
-    "/v1/verifications/:id/evidence-pack",
-    requireScopeFor(deps, (k) =>
-      k.agentId !== undefined || k.userId !== undefined ? "receipts:read" : null,
-    ),
-    async (c) => {
-      const key = c.get("auth");
-      const id = c.req.param("id");
-      // A sandbox key never reads a real verification (ADR-014 §2.3), as `GET /v1/verifications/{id}`.
-      if (!UUID.test(id) || key.sandbox === true) return problemResponse(c, "not_found");
-      const s = settings();
-      if (s === null) {
-        deps.logger?.error("evidence pack: LEVYRAIL_RECEIPT_ISSUER is not configured");
-        return sendProblem(problem("service_unavailable"), { ...NO_STORE, "Retry-After": "60" });
-      }
-      const audience = await privateAudience(deps, key);
-      const of = { kind: "verification", receiptId: id, audience } as const;
-      try {
-        const served = await withOrgSnapshot(deps.db, key.orgId, async (tx) => {
-          const stored = await latestEvidencePack(tx, of);
-          const content = await readVerificationPack(
-            tx,
-            of,
-            { agentId: key.agentId ?? null },
-            s,
-            stored?.kid ?? null,
-          );
-          return content === null ? null : servePack(of, content, asStored(stored));
-        });
-        if (served === null) return problemResponse(c, "not_found");
-        if (!served.current)
-          await requestSigning(deps, key.orgId, "verification", id, "evidence pack");
-        return zipResponse(served.zip, `levyrail-evidence-${id}.zip`);
-      } catch (e) {
-        if (e instanceof PackTooLargeError) return tooLarge(c);
-        throw e;
-      }
-    },
-  );
 
   // The public pack of a public action receipt. No credential, no header or cookie read; the
   // tenant is the lookup's. The per-IP limit of `/public/*` (app.ts) runs before it. Every refusal
@@ -196,6 +166,7 @@ export function registerEvidencePackRoutes(app: Hono<Env>, deps: ApiDeps): void 
       return zipResponse(served.zip, `levyrail-evidence-${publicId}.zip`);
     } catch (e) {
       if (e instanceof PackTooLargeError) return problemResponse(c, "pack_too_large");
+      if (e instanceof RevokedKeyError) return keyRevoked(deps);
       // The driver's error names the query and its parameters, the public id among them: neither the
       // error nor its message is logged or passed on.
       deps.logger?.error("public evidence pack: the read failed");

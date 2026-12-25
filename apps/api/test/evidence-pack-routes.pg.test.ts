@@ -1,5 +1,5 @@
-// REAL POSTGRES, ADR-034 §4.1 (docs/api-spec-v1.md §6.6i): the three evidence pack routes.
-//   GET /v1/actions/{id}/evidence-pack      GET /v1/verifications/{id}/evidence-pack
+// REAL POSTGRES, ADR-034 §4.1 (docs/api-spec-v1.md §6.6i): the evidence pack routes of an action.
+//   GET /v1/actions/{id}/evidence-pack      (the verification's route follows its reader)
 //   GET /public/receipts/{public_id}/evidence-pack
 // Two tenants (A, B), each with its own action or verification. What is pinned: the audience of the
 // list by caller (a session of approver or above reads `private`; a viewer session and every API key
@@ -22,7 +22,6 @@ import {
   freshPostgres,
   queryRows,
 } from "../../../packages/db/test/pg.js";
-import { type Org, verificationWorld } from "../../../packages/db/test/verification-fixtures.js";
 import { SESSION_COOKIE, newSessionSecret, sealSession } from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
 import { PEPPER } from "./actions-harness.js";
@@ -51,7 +50,6 @@ const manifestOf = (z: Zip) =>
 describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: ReturnType<typeof createApp>;
-  let w: ReturnType<typeof verificationWorld>;
   const logged: unknown[] = [];
 
   beforeAll(async () => {
@@ -61,7 +59,6 @@ describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
       Buffer.alloc(32, 0x11),
       ISS,
     ]);
-    w = verificationWorld(pgx, "Ep");
     app = createApp({
       db: pgx.app,
       apiKey: { pepper: PEPPER },
@@ -175,37 +172,22 @@ describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
     expect((await get(`/v1/actions/${idb}/evidence-pack`, { Authorization: `Bearer ${kb}` })).status).toBe(200); // prettier-ignore
   });
 
-  it("a verification's pack: the reader's own, the audience by caller, the other tenant's id a 404", async () => {
-    const [a, b]: [Org, Org] = await w.pair();
-    const { id } = await w.create(a);
+  it("a sandbox action's list is never signed: its pack is served unsigned and no job is queued, in either tenant", async () => {
+    // Receipts that were never signed, as a sandbox action's is (ADR-018a §2.5).
+    const a = await delegatedTenant(pgx, "EpNA", 1_000_000n);
+    const b = await delegatedTenant(pgx, "EpNB", 1_000_000n);
+    const ida = await verifiedAction(pgx, app, a, null);
+    await verifiedAction(pgx, app, b, null);
     const approver = await session(a.org, "approver");
-    const viewer = await session(a.org, "viewer");
-    const outsider = await session(b.org, "owner");
-    const path = `/v1/verifications/${id}/evidence-pack`;
-    const full = await zipOf(await get(path, approver));
-    expect(manifestOf(full).audience).toBe("private");
-    expect(full.names).not.toContain("manifest.jws");
-    expect(manifestOf(await zipOf(await get(path, viewer))).audience).toBe("private_withheld");
-    const crossed = await get(path, outsider);
-    const unknown = await get(`/v1/verifications/${randomUUID()}/evidence-pack`, outsider);
-    expect([crossed.status, unknown.status]).toEqual([404, 404]);
-    // The same answer but for the path it names as its `instance`.
-    const noInstance = async (r: Response) => ({
-      ...((await r.json()) as Record<string, unknown>),
-      instance: undefined,
+    // Setup only, with the triggers off: the flag 0177 reads to say "no signed list at all".
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(sql`update actions set sandbox = true where id = ${ida}::uuid`);
     });
-    expect(await noInstance(crossed)).toEqual(await noInstance(unknown));
-    // A sandbox key never reads a real verification.
-    const sandbox = (
-      await createApiKey(pgx.admin, a.org, ["receipts:read"], {
-        pepper: PEPPER,
-        agentId: a.agent,
-        sandbox: true,
-      })
-    ).key;
-    expect((await get(path, { Authorization: `Bearer ${sandbox}` })).status).toBe(404);
-    // A verification has no public pack (ADR-034 §4.2).
-    expect((await get(`/public/receipts/${"a".repeat(22)}/evidence-pack`)).status).toBe(404);
+    const before = [await jobsOf(a.org), await jobsOf(b.org)];
+    const unsigned = await zipOf(await get(`/v1/actions/${ida}/evidence-pack`, approver));
+    expect(unsigned.names.includes("manifest.jws")).toBe(false);
+    expect([await jobsOf(a.org), await jobsOf(b.org)]).toEqual(before);
   });
 
   it("the public route: a published action gives the public list; every refusal is one 404 with no instance", async () => {

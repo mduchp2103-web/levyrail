@@ -285,7 +285,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /health`                                       | none    | –                                                   | `implemented` | C2                                        |
 | `GET /v1/actions/{id}`                              | any     | `actions:read`                                      | `implemented` | C1 · lev-002 §2.3                         |
 | `GET /v1/actions/{id}/receipt`                      | any     | `receipts:read`                                     | `implemented` | C1 · lev-002 §2.4, §4                     |
-| `GET /v1/actions/{id}/evidence-pack`                | any     | `receipts:read`                                     | `planned`     | C2 route, C3 spec · ADR-034 §4 (§6.6i)    |
+| `GET /v1/actions/{id}/evidence-pack`                | any     | `receipts:read`                                     | `implemented` | C2 route, C3 spec · ADR-034 §4 (§6.6i)    |
 | `GET /v1/actions/{id}/confirmations`                | any     | `receipts:read`                                     | `planned`     | C2 · ADR-034 §3.2 (§6.6j)                 |
 | `POST /v1/actions/{id}/confirmations`               | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)        |
 | `POST /v1/actions/{id}/confirmation-requests`       | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)        |
@@ -373,7 +373,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/connectors/mailchimp/connect`             | session | –                                                   | `planned`     | C2 · D-m1 (§6.6g, dashboard)              |
 | `POST /v1/actions/{id}/publication`                 | session | –                                                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)                 |
 | `GET /public/receipts/{public_id}`                  | none    | –                                                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)                 |
-| `GET /public/receipts/{public_id}/evidence-pack`    | none    | –                                                   | `planned`     | C2 · ADR-034 §4.1 (§6.6i)                 |
+| `GET /public/receipts/{public_id}/evidence-pack`    | none    | –                                                   | `implemented` | C2 · ADR-034 §4.1 (§6.6i)                 |
 | `GET /public/verifications/{public_id}`             | none    | –                                                   | `planned`     | C8 route, C3 spec · ADR-032 §3.6a (§6.6k) |
 | `POST /public/confirmations/view`                   | none    | –                                                   | `planned`     | C2 · ADR-034 §3.2 (§6.6j, dashboard)      |
 | `POST /public/confirmations/confirm`                | none    | –                                                   | `planned`     | C2 · ADR-034 §3.2 (§6.6j, dashboard)      |

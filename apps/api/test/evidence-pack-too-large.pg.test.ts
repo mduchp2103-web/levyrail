@@ -7,7 +7,6 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { delegatedTenant } from "../../../packages/db/test/delegated-fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
-import { verificationWorld } from "../../../packages/db/test/verification-fixtures.js";
 
 vi.mock("@levyrail/evidence-pack", async (orig) => {
   const real = await orig<typeof import("@levyrail/evidence-pack")>();
@@ -29,11 +28,9 @@ const SECRET = "s".repeat(40);
 describePg("a pack over its limit on the private routes (ADR-034 §4.1, real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: ReturnType<typeof createApp>;
-  let w: ReturnType<typeof verificationWorld>;
 
   beforeAll(async () => {
     pgx = await freshPostgres();
-    w = verificationWorld(pgx, "Pl");
     app = createApp({
       db: pgx.app,
       apiKey: { pepper: PEPPER },
@@ -62,20 +59,14 @@ describePg("a pack over its limit on the private routes (ADR-034 §4.1, real Pos
     return { Cookie: `${SESSION_COOKIE}=${sealSession(SECRET, id, secret)}` };
   };
 
-  it("an action and a verification: 413 with the problem, no body of a pack; the other tenant's id is 404", async () => {
+  it("an action: 413 with the problem, no body of a pack; the other tenant's id is 404", async () => {
     const a = await delegatedTenant(pgx, "PlA", 1_000_000n);
     const b = await delegatedTenant(pgx, "PlB", 1_000_000n);
     const action = await verifiedAction(pgx, app, a, null);
-    const [va] = await w.pair();
-    const { id: verification } = await w.create(va);
     const ownerA = await session(a.org);
-    const ownerVa = await session(va.org);
     const ownerB = await session(b.org);
 
-    for (const [path, who] of [
-      [`/v1/actions/${action}/evidence-pack`, ownerA],
-      [`/v1/verifications/${verification}/evidence-pack`, ownerVa],
-    ] as const) {
+    for (const [path, who] of [[`/v1/actions/${action}/evidence-pack`, ownerA]] as const) {
       const r = await app.request(path, { headers: who });
       expect(r.status).toBe(413);
       expect(r.headers.get("Content-Type")).toContain("application/problem+json");

@@ -3782,7 +3782,7 @@
       "get": {
         "operationId": "getActionEvidencePack",
         "summary": "An action receipt's evidence pack (spec §6.6i; ADR-034 §4): `snapshot/` only for a session of approver or above, else listed as withheld",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "any",
         "security": [
           {
@@ -18907,7 +18907,7 @@
       "get": {
         "operationId": "getPublicEvidencePack",
         "summary": "The public evidence pack of a public action receipt, with the public files only (spec §6.6i; ADR-034 §4.1); the same 404 for anything else",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "security": [],
         "parameters": [

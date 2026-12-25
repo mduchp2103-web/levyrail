@@ -1068,7 +1068,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/actions/{id}/evidence-pack",
     id: "getActionEvidencePack",
-    status: "planned",
+    status: "implemented",
     summary:
       "An action receipt's evidence pack (spec §6.6i; ADR-034 §4): `snapshot/` only for a session of approver or above, else listed as withheld",
     credential: "any",
@@ -2369,7 +2369,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/public/receipts/{public_id}/evidence-pack",
     id: "getPublicEvidencePack",
-    status: "planned",
+    status: "implemented",
     summary:
       "The public evidence pack of a public action receipt, with the public files only (spec §6.6i; ADR-034 §4.1); the same 404 for anything else",
     credential: "none",
