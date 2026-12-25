@@ -365,14 +365,16 @@ class Transport:
         res = conn.getresponse()
         if 300 <= res.status < 400:
             return res.status, res, b""  # never read, never followed
-        try:
-            declared = int(res.getheader("Content-Length") or "0")
-        except ValueError:
-            declared = 0
+        # ``http.client``'s own reading of the length (`None`: none): what ends the body, and so
+        # what says it was cut. A repeated header is read as it does, never as no length.
+        declared = res.length or 0
         is_file = req.file is not None and 200 <= res.status < 300
         limit = _MAX_FILE_BYTES if is_file else MAX_ANSWER_BYTES
         if declared > limit:
             return res.status, res, None
+        # A file needs a length or chunks: where only the close ends it, a part looks whole.
+        if is_file and res.length is None and not res.chunked:
+            raise http.client.IncompleteRead(b"")
         # Read in pieces, never past the limit: a gateway may stream without end.
         data = bytearray()
         while True:

@@ -5,7 +5,7 @@ Each method is one row of the route table: the method and path, and whether the 
 types are generated from the OpenAPI document (``levyrail.schemas``); ``tests/test_client.py``
 walks openapi.json for the paths and methods. The public projection is here, except what the
 dashboard uses (spec section 6) and ``GET /public/receipts/{public_id}``, which takes no
-credential and so no client: ``get_public_receipt`` (_public.py), and its evidence pack.
+credential and so no client: ``get_public_receipt`` and ``get_public_evidence_pack`` (_public.py).
 """
 
 from __future__ import annotations
