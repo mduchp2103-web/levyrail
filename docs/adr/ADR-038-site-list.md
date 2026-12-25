@@ -7,7 +7,8 @@
   hard rules 2, 8 and 16
 - Amends, once accepted:
   - api-spec §2 (the route table: one row, `planned` until the route is live), §6.1 (the
-    credential table: one session-only row) and §6 (a new section for the read). The OpenAPI entry
+    credential table: one session-only row, and the sentence under it that lists the `GET` routes
+    needing `X-CSRF-Token` gains `/v1/sites`) and §6 (a new section for the read). The OpenAPI entry
     is `planned`, with `x-levyrail-audience: dashboard`;
   - ADR-017 §2.2: the read joins the `viewer` row, whose "every `GET` a session may read today"
     does not cover a later route. ADR-017's header gains "Amended by ADR-038", and the route PR
@@ -41,7 +42,8 @@ label column and no sandbox mark (ADR-014 leaves that to a later ADR).
 ### 2.1 `GET /v1/sites` (new)
 
 - **Credential:** session only, with the CSRF header as on every session read that lists the
-  tenant's resources (ADR-036 §2.1, `GET /v1/agents`; §6 point 3). An agent key is
+  tenant's resources (`GET /v1/api-keys`, `/v1/clients`, `/v1/members`, `/v1/webhooks/endpoints`,
+  spec §6.1; §6 point 3). An agent key is
   `403 wrong_principal_kind`, a person's key `403 session_required`, a cookie with a key
   `400 ambiguous_credentials`, no session `401`. Minimum role `viewer` (ADR-017 §2.2), so
   `insufficient_role` does not apply; a locked account is `403 account_locked`.
@@ -109,5 +111,5 @@ Two orgs, each with two sites, and an account with two clients (rule 16):
    host is not enough; or a label now, which needs a migration (C1).
 2. **At most 100 and `more`** (proposed, as the other capped lists; an org has a handful), or
    cursor paging.
-3. **CSRF on the read** (proposed, as `GET /v1/agents`), or none, as `GET /v1/agents/verified-rate`.
+3. **CSRF on the read** (proposed, as `GET /v1/clients` and the other listed reads of §6.1), or none, as `GET /v1/agents/verified-rate`.
 4. **Session only** (proposed; the dashboard is the reader), or a person's key too.
