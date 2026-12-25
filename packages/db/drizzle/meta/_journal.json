@@ -1135,6 +1135,13 @@
       "when": 1798128098475,
       "tag": "0161_verification_limit_required",
       "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1798129110606,
+      "tag": "0162_verification_signatures",
+      "breakpoints": true
     }
   ]
 }
