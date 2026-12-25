@@ -39,9 +39,9 @@ def test_the_labels_of_the_lines_are_read_once_not_once_for_each_entry(
     calls: list[str] = []
     real = proofs._labels
 
-    def counted(jws: str) -> Any:
+    def counted(jws: str, *kind: Any) -> Any:
         calls.append(jws)
-        return real(jws)
+        return real(jws, *kind)
 
     monkeypatch.setattr(proofs, "_labels", counted)
     lines = [GOOD[:-4] + f"{i:04d}" for i in range(64)]
