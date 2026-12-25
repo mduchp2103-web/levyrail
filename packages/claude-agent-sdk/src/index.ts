@@ -59,6 +59,13 @@ export interface LevyrailHooks {
 
 const RUN_OPTION_NAMES: ReadonlySet<string> = new Set(["runId", "apiKey", "context"]);
 const NOTHING: HookJSONOutput = {};
+/** A hook with nothing to await: a run that cannot open rejects, and never throws into the SDK. */
+const hook =
+  (f: (i: HookInput) => HookJSONOutput): HookCallback =>
+  (i) =>
+    new Promise((resolve) => {
+      resolve(f(i));
+    });
 
 /**
  * One run of the Claude Agent SDK under Levyrail. `options` are the core's (`createVerifyAfter`),
@@ -76,7 +83,8 @@ export function levyrailHooks(
   const blocking = options.unmapped === "block";
   // the run options are read here, once: runs open later (at the first hook, and per subagent), and
   // a host that reuses one options object for its next tenant must not change this handle's key or
-  // context (rules 2 and 16). A key that was given is never replaced by the configured one.
+  // context (rules 2 and 16). `context` itself is the host's object, not copied: it may hold what
+  // cannot be cloned. A key that was given is never replaced by the configured one.
   const { runId: givenRunId, context } = runOptions;
   const perRunKey = "apiKey" in runOptions ? { apiKey: runOptions.apiKey } : {};
   // a bad per-run key fails here, at once, not inside the first hook: the core checks it when a
@@ -118,21 +126,19 @@ export function levyrailHooks(
     },
   });
 
-  const pre: HookCallback = (i) => {
+  const pre = hook((i) => {
     // the SDK always sends both; without them the call cannot be recorded or matched to its end
     if (typeof i.tool_name !== "string" || typeof i.tool_use_id !== "string")
-      return Promise.resolve(
-        blocking ? deny("[levyrail] a tool call without a name or an id: blocked.") : NOTHING,
-      );
+      return blocking ? deny("[levyrail] a tool call without a name or an id: blocked.") : NOTHING;
     // the same tool use presented again (a deferred permission, a retry): its entry stands
-    if (started.has(i.tool_use_id)) return Promise.resolve(NOTHING);
+    if (started.has(i.tool_use_id)) return NOTHING;
     const run = runFor(i);
     const r = run.start(i.tool_name, i.tool_input, { callId: i.tool_use_id });
-    if (r === null) return Promise.resolve(NOTHING);
-    if ("kind" in r) return Promise.resolve(deny(r.message));
+    if (r === null) return NOTHING;
+    if ("kind" in r) return deny(r.message);
     started.set(i.tool_use_id, { run, call: r });
-    return Promise.resolve(NOTHING);
-  };
+    return NOTHING;
+  });
 
   /** The started call of this `tool_use_id`, taken once: a second post hook finds nothing. */
   const take = (i: HookInput) => {
@@ -149,12 +155,13 @@ export function levyrailHooks(
    * no outcome, so the gate does not pass over it.
    */
   const unrecorded = (i: HookInput) => {
-    if (typeof i.tool_name !== "string" || typeof i.tool_use_id !== "string") return undefined;
-    if (ended.has(i.tool_use_id)) return undefined;
+    if (typeof i.tool_name !== "string") return undefined;
+    const useId = typeof i.tool_use_id === "string" ? i.tool_use_id : undefined;
+    if (useId !== undefined && ended.has(useId)) return undefined;
     const run = runFor(i);
-    const call = run.before(i.tool_name, i.tool_input, { callId: i.tool_use_id });
+    const call = run.before(i.tool_name, i.tool_input, { callId: useId });
     if (call === null) return undefined;
-    ended.add(i.tool_use_id);
+    if (useId !== undefined) ended.add(useId);
     return { run, call };
   };
 
@@ -168,17 +175,17 @@ export function levyrailHooks(
     };
   };
 
-  const failed: HookCallback = (i) => {
+  const failed = hook((i) => {
     const c = take(i) ?? unrecorded(i);
-    if (c === undefined) return Promise.resolve(NOTHING);
+    if (c === undefined) return NOTHING;
     c.run.toolFailed(c.call);
-    return Promise.resolve({
+    return {
       hookSpecificOutput: {
         hookEventName: "PostToolUseFailure",
         additionalContext: c.run.line(c.call),
       },
-    });
-  };
+    };
+  });
 
   /**
    * A call the SDK reports as denied after the pre hook never ran. The core has no "never ran"
@@ -216,6 +223,6 @@ export function levyrailHooks(
     },
     subagentRuns: subagents,
     // always evaluated again: a pass at an earlier stop says nothing of the writes after it
-    finish: () => mainRun(undefined).finish(),
+    finish: async () => mainRun(undefined).finish(),
   };
 }

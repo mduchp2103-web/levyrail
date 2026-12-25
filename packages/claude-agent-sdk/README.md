@@ -64,6 +64,8 @@ If you have hooks of your own, put both in the event's list: `[...levyrail.hooks
 
 ## Limits
 
+- **What the gate checks:** that the writes you mapped landed at the source as your map describes
+  them. It does not check that the agent did the whole task, or did it well.
 - **Only VERIFIED is a pass.** Every other verdict, and every call that got no verdict, is shown to
   the model as not confirmed, and is never a reason to call the tool again.
 - **Streaming:** the model's last text can reach the user before the `Stop` hook runs. Where "never
@@ -81,9 +83,15 @@ If you have hooks of your own, put both in the event's list: `[...levyrail.hooks
   `finish()` lists it as `READING`, not as `tool_failed`.
 - **`updatedInput`:** another hook that rewrites a tool's input is not seen; `expected` is built
   from the input the SDK reported.
-- **A hook that fails:** with `unmapped: "block"`, a failing `PreToolUse` hook blocks the tool;
-  otherwise the SDK goes on, and a mapped tool whose end is then seen counts as not confirmed. A long gate can outlast a hook's
-  timeout; `finish()` still runs the gate.
+- **A hook that fails:** with `unmapped: "block"`, a failing `PreToolUse` hook blocks the tool
+  (`onFailure: "block"`, which needs a Claude Code version that supports it); otherwise the SDK goes
+  on, and a mapped tool whose end is then seen counts as not confirmed. A long gate can outlast a
+  hook's timeout; `finish()` still runs the gate.
+- **Several user turns in one `query()`** (streaming input): `Stop` fires after each turn, and
+  `maxGateRounds` counts for the whole handle. Once it is spent, a later turn's stop is not blocked,
+  whatever that turn wrote; only `finish()` at the end throws. For a gate per turn, open one query
+  and one handle per turn.
 - **The run options** (`runId`, `apiKey`, `context`) are read once, when you make the handle.
+  `context` is not copied: give each handle its own object, and do not change it during the run.
 - **A resumed session** is a new handle with an empty ledger.
 - **Nothing is guessed from a tool's name:** only the tools you map are verified.
