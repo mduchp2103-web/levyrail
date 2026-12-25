@@ -56,7 +56,7 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     expect([term("Authorization"), term("Execution"), term("Verification")]).toEqual([
       "Pending",
       "Not run yet",
-      "NOT_CHECKED",
+      "Not checked",
     ]);
   });
 
@@ -357,10 +357,10 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
   // Hard rule 6: the Verification row says VERIFIED only when the receipt of the same load carries
   // passing evidence; otherwise it reads as the receipt page reads it (independent review).
   it.each([
-    ["VERIFIED", [passing], "VERIFIED"],
-    ["VERIFIED", [], /^UNKNOWN \(.*does not carry passing evidence/],
-    ["VERIFIED", [passing, failing], /^UNKNOWN \(.*does not carry passing evidence/],
-    ["NOT_CHECKED", [], "NOT_CHECKED"],
+    ["VERIFIED", [passing], "Verified"],
+    ["VERIFIED", [], /^Outcome unknown \(.*does not carry passing evidence/],
+    ["VERIFIED", [passing, failing], /^Outcome unknown \(.*does not carry passing evidence/],
+    ["NOT_CHECKED", [], "Not checked"],
   ])("the Verification row with %s and %j as evidence", async (verification, results, text) => {
     const { api } = setup((real) => ({
       getAction: async (id) => {
@@ -384,5 +384,11 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     const shown = term("Verification") ?? "";
     if (typeof text === "string") expect(shown).toBe(text);
     else expect(shown).toMatch(text);
+    // Rule 6 by the tone, not the word: only evidence-backed VERIFIED is in the success tone.
+    expect(
+      screen
+        .getByText("Verification", { selector: "dt" })
+        .nextElementSibling?.querySelector(".lr-badge--success") !== null,
+    ).toBe(text === "Verified");
   });
 });
