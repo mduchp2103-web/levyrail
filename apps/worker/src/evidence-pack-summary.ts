@@ -26,10 +26,12 @@ const LEVELS: Readonly<Record<string, string>> = {
   self_reported: "Self-reported by the customer: not checked by Levyrail",
 };
 
-/** Hard rule 6, as the page's `evidenced`: at least one result, and every one passes on stored evidence. */
+/** Hard rule 6, as the page's `evidenced`: at least one result, and every one passes on stored evidence (`{}` is none). */
 const evidenced = (r: ActionReceiptV1): boolean =>
   r.verification.results.length > 0 &&
-  r.verification.results.every((x) => x.result === "pass" && x.evidence !== null);
+  r.verification.results.every(
+    (x) => x.result === "pass" && Object.keys(x.evidence ?? {}).length > 0,
+  );
 
 const targetOf = (r: ActionReceiptV1): Row[] => {
   const t = r.target;
