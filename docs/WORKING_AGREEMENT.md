@@ -52,6 +52,8 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 
 **Mục này thắng §4e và mọi mục dưới ở điểm trái ngược.** 16 luật cứng giữ nguyên.
 
+**From 25/12 (levyrail-ops #4 8052193545):** a second core gate, C14, gates the January core drafts of C2, C3, C8 and C16. C4 keeps every release PR, every migration and database role, everything of C1 and C15, and mixed PRs. C13 stays the gate for signing and anchoring. The areas of C14, C15 and C16 are in CLAUDE.md rule 15, which wins here where they differ.
+
 **Phiên đang chạy:**
 - C1, C2, C3, C4.
 - C5: dashboard UX và onboarding trong `apps/web` (C8 làm UI đợt 2 ở đó khi chạy lại; ngoài hai phần này `apps/web/**` vẫn thuộc C2 cho tới khi maintainer quyết).

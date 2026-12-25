@@ -36,7 +36,7 @@ describe("usage (ADR-005 §2.10)", () => {
   it("shows the signed-in org's count for the day", async () => {
     render(<UsageAndSwitch api={setup(ORG_A).api} />);
     const usage = within(screen.getByRole("region", { name: "Usage" }));
-    await usage.findByText(/^3 of 100 actions used on 2026-12-01 \(UTC\), plan free\. 97 left/);
+    await usage.findByText(/^3 of 100 actions used on 2026-12-01 \(UTC\), Free plan\. 97 left/);
     expect(usage.queryByRole("alert")).toBeNull();
   });
 
@@ -44,7 +44,7 @@ describe("usage (ADR-005 §2.10)", () => {
     render(<UsageAndSwitch api={setup(ORG_B).api} />);
     const usage = within(screen.getByRole("region", { name: "Usage" }));
     expect((await usage.findByRole("alert")).textContent).toBe(
-      "The daily quota is used: new proposals are refused until 2026-12-02T00:00:00.000Z.",
+      "The daily quota is used: new proposals are refused until 2 Dec 2026, 00:00 UTC.",
     );
   });
 
@@ -63,12 +63,12 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     render(<UsageAndSwitch api={api} />);
     expect(await orgSwitch()).toBe(OFF);
     const stop = screen.getByRole<HTMLButtonElement>("button", { name: STOP });
-    expect(stop.disabled).toBe(true);
+    expect(stop.getAttribute("aria-disabled")).toBe("true");
     giveReason("   ");
-    expect(stop.disabled).toBe(true);
+    expect(stop.getAttribute("aria-disabled")).toBe("true");
     giveReason(" key leaked ");
     fireEvent.click(stop);
-    await screen.findByText(/^Workspace switch ON since 2026-12-01T10:00:00/);
+    await screen.findByText(/^Workspace switch ON since 1 Dec 2026, 10:00 UTC/);
     expect(sent).toEqual([{ scope: "org", state: "on", reason: "key leaked" }]);
     expect((await fake.getKillSwitch()).org.state).toBe("on");
     expect(screen.getByRole("button", { name: "Switch off" })).toBeTruthy();

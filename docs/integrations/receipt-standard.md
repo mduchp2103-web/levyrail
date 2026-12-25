@@ -4,8 +4,8 @@
   "Levyrail does" below as "Levyrail will do, as specified", until the table in §9 marks that part
   live. The verifier libraries named here are written and not published.
 - Sources: ADR-018 (the signed payload and the verifier), ADR-018a (keys and signatures), ADR-020
-  §2.7 and §3.6 (`v2`), ADR-023 (anchoring). When this document and an ADR disagree, the ADR wins
-  and this document is fixed.
+  §2.7 and §3.6 (`v2`), ADR-032 §3.6 (the verification receipt), ADR-023 (anchoring). When this
+  document and an ADR disagree, the ADR wins and this document is fixed.
 - Audience: anyone who wants to check a Levyrail receipt without Levyrail's help, or to write a
   verifier in another language.
 - Licence: the verifier libraries will be open source under Apache-2.0 (`LICENSING.md`); this
@@ -199,6 +199,44 @@ diagnostic `untrusted_payload` may be returned, which must never be shown as sig
    An older version signed only by a revoked key stays `key_revoked`. Removing newer entries from a
    copied receipt cannot be detected off-line, so a verdict always names the version it checked.
 
+### 5.2 A verification receipt
+
+A verification (Verify only, ADR-032) has its own signed kind. Levyrail checked a change that
+something else made; it did not authorise or run it. A page that shows one says: "Checked by
+Levyrail. Not run or approved by Levyrail."
+
+- **Header:** `{"alg":"EdDSA","kid":"<kid>","typ":"levyrail-verification+jws"}`, with the same
+  signing keys, `kid` form and issuer as §3 and §4.
+- **Payload:** `levyrail.verification_receipt.v1`, at most 16 KiB, exactly these 18 keys (ADR-032
+  §3.6): `iss`, `schema`, `verification_id`, `type`, `provider`, `object_sha256`, `since`,
+  `since_by` (`"caller"`), `expected_sha256`, `verdict` (`VERIFIED`, `MISMATCH`, `NOT_FOUND`,
+  `PENDING` or `UNVERIFIABLE`), `code`, `checks`, `matched_by`, `failed`, `external_sha256`,
+  `duplicate_of`, `rechecks_of`, `tier`.
+  - It is ASCII and has no integer: every value is a string, `null` or the `checks` array, whose
+    items are exactly `check`, `result` and `checked_at`, ordered as §2.
+  - It holds no policy, approval, execution or cost: Levyrail authorised and ran nothing.
+  - `object_sha256` and `external_sha256` are plain SHA-256. They bind the receipt to the object
+    and the caller's ids; they do not hide them (a short id can be found by trying ids).
+- **The verifier** takes the steps of §5, with these points of its own:
+  - the caller names the verification it asked about (`expectedVerificationId` /
+    `expected_verification_id`, required). A receipt of another verification is `malformed`,
+    checked after the payload's form and before the issuer;
+  - a JWS longer than 22036 characters is `malformed` with no `kid`, before its header is read;
+  - after the signature is checked, a payload byte above 0x7F is `malformed`;
+  - `provider` is `[a-z][a-z0-9_]{0,31}`; `code` and `failed` are `[a-z][a-z0-9_]{0,63}`;
+  - two relations only: `code` is `null` exactly for `VERIFIED`, and `matched_by` is never `null`
+    for `VERIFIED`. Other relations are the builder's, the only source of this schema.
+- **The two kinds never cross.** `verifyReceipt` / `verify_receipt` refuse a verification
+  receipt's JWS as `malformed` at the header, and `verifyVerificationReceipt` /
+  `verify_verification_receipt` refuse an action receipt's the same way. There is no single call
+  for both.
+- **Where it is carried** (once signing is live, §9): `GET /v1/verifications/{id}` gives
+  `signature`: `null` while the verification is still reading, `"pending"` once it is done and
+  until the signer runs (within seconds), then `{ "kid", "jws" }`. A verification is private to
+  its org; the owner sees it at `<app>/v/<id>`.
+- **Not anchored.** Its leaves are specified to enter the daily batch no earlier than January 2027,
+  and only once anchoring (§6) is live. Until then nothing public says it is anchored.
+
 ## 6. Anchoring
 
 Once a day, Levyrail takes every signature made before the day's cut that is not yet in a batch,
@@ -293,7 +331,8 @@ runs §5. An anchor never turns an invalid signature into a valid one.
 with a required `expectedAnchorAddress` and its window: the transaction exists and is final (Base
 `finalized`, Solana `finalized` commitment); it succeeded; it was sent by the expected address
 inside its window (the block's time at or after `from` and, when `until` is given, before
-`until`); its data is exactly the record of §6.3. Results: `anchored` (with the block
+`until`); its data is exactly the record of §6.3, which on Base may be followed by exactly one ERC-8021
+suffix that ends the data (ADR-035 §5); anything else after the record is `wrong_data`. Results: `anchored` (with the block
 time), `not_found`, `not_final`, `wrong_sender`, `wrong_data`, `failed_tx`, `source_error`.
 
 **A revoked key.** A JWS whose key is revoked normally gives `key_revoked`. It gives
@@ -329,6 +368,8 @@ Shared by both libraries:
   (`canonicalize.json`), the payload check (`payloads.json`), the JWS results of §5 (`jws.json`) and
   the receipt-level cases (`receipts.json`, with `payload_mismatch` and `older_version_signed`), with
   test keys made for the vectors and marked so;
+- `tests/contract/fixtures/verification-receipts/` (on `main`, run by both): the JWS results of §5.2
+  (`jws.json`), both cross-kind cases included, on the same test keys;
 - `tests/contract/fixtures/receipt-anchors/` (planned): proofs for `included`, `not_included`,
   `label_mismatch` and `malformed`, plus the transparency-dev Merkle reference vectors.
 
@@ -343,14 +384,16 @@ A verifier in another language should pass both sets.
 
 ## 9. Status of each part
 
-| Part                                                 | Status                                                 |
-| ---------------------------------------------------- | ------------------------------------------------------ |
-| Signed payload v1/v2, JWS, JWKS (ADR-018, 018a, 020) | Specified; signing not live                            |
-| `verifyReceipt` (TypeScript)                         | Written, JWS level; not published                      |
-| `verify_receipt` (Python, `levyrail[verify]`)        | Written, JWS level; not published                      |
-| Anchoring (ADR-023)                                  | Specified; not live                                    |
-| Anchor addresses document                            | Specified; no address published                        |
-| Test vectors                                         | JWS and receipt level on `main`; anchor proofs planned |
+| Part                                                       | Status                                                                                        |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Signed payload v1/v2, JWS, JWKS (ADR-018, 018a, 020)       | Specified; signing not live                                                                   |
+| `verifyReceipt` (TypeScript)                               | Written, JWS level; not published                                                             |
+| `verify_receipt` (Python, `levyrail[verify]`)              | Written, JWS level; not published                                                             |
+| Verification receipt (ADR-032 §3.6)                        | Specified; signing not live; not anchored before January 2027                                 |
+| `verifyVerificationReceipt`, `verify_verification_receipt` | Written; not published                                                                        |
+| Anchoring (ADR-023)                                        | Specified; not live                                                                           |
+| Anchor addresses document                                  | Specified; no address published                                                               |
+| Test vectors                                               | JWS level for both kinds, receipt level for action receipts, on `main`; anchor proofs planned |
 
 This table is updated in the same PR that makes a part live. Public pages say "signed" or "anchored"
 only once that part runs on production.

@@ -11,6 +11,7 @@ import { sqlStateOf } from "../receipt-signer.js";
  * Errors carry a fixed message: drizzle's own error embeds the query's parameters (the payload, the
  * idempotency key, a claim token), which must not reach a log.
  * - `VerificationRefused`: one of the refusals the route maps; nothing was stored.
+ * - `VerificationQuotaExceeded`: the day's limit of new verifications (0158); nothing was stored.
  * - `VerificationDbError` with a `code`: the database answered; nothing stored by this statement.
  *   For the worker, 55P03 (`lock_not_available`) means the claim is gone.
  * - `VerificationDbError` without a `code`: no answer came back; the outcome is unknown. A create is
@@ -39,6 +40,19 @@ export class VerificationRefused extends Error {
   override readonly name = "VerificationRefused";
   constructor(readonly refusal: VerificationRefusal) {
     super(refusal);
+  }
+}
+
+/**
+ * The org's verifications of today are at the limit (0158, SQLSTATE LRV05, ADR-032 §3.8 → `429
+ * quota_exceeded`); nothing was stored. A class of its own, not a `VerificationRefusal`, so the
+ * route's exhaustive map of those still compiles until it maps this one too.
+ */
+export class VerificationQuotaExceeded extends Error {
+  override readonly name = "VerificationQuotaExceeded";
+  readonly refusal = "quota_exceeded" as const;
+  constructor() {
+    super("quota_exceeded");
   }
 }
 
@@ -75,7 +89,9 @@ async function call<T>(fn: string, run: () => Promise<T>, refusals = false): Pro
     return await run();
   } catch (err) {
     const code = sqlStateOf(err);
-    // the refusals are create_verification's own (0153); elsewhere these codes are errors
+    // the refusals are create_verification's own (0153, and LRV05 of 0158); elsewhere these
+    // codes are errors
+    if (refusals && code === "LRV05") throw new VerificationQuotaExceeded();
     if (refusals && code !== undefined && Object.hasOwn(REFUSALS, code))
       throw new VerificationRefused(REFUSALS[code] as VerificationRefusal);
     throw new VerificationDbError(fn, code, causeOf(err));
@@ -122,12 +138,21 @@ export interface CreateVerificationInput {
   readonly expectedSha256: string;
   /** What the judge compares against; cleared when the verdict is written. */
   readonly payload: Readonly<Record<string, unknown>>;
+  /**
+   * The org's verifications per UTC day (ADR-032 §3.8), an integer from 0 to 1 000 000. A new
+   * verification over it is refused `quota_exceeded` and nothing is stored; a replay is never
+   * counted or refused. Required (#2032): 0159 closes the uncounted signature of 0153 to the API.
+   */
+  readonly maxPerDay: number;
 }
 
 /**
  * Creates one verification in `reading`, its event and its first read job, in one transaction
  * (rule 3); or answers a replay of the same idempotency key with the first id. `tx` is the
  * transaction of `withOrg(db, input.orgId, …)`.
+ *
+ * The count locks the org's row of today in `org_daily_usage` until commit, the
+ * same row `take_action_quota` uses: call it last, in a short transaction.
  */
 export const createVerification = async (
   tx: Db,
@@ -140,13 +165,32 @@ export const createVerification = async (
       ${i.id}::uuid, ${i.orgId}::uuid, ${i.agentId}::uuid, ${i.apiKeyId}::uuid, ${i.userId}::uuid,
       ${i.type}, ${i.provider}, ${i.accountId}::uuid, ${i.objectId}, ${i.since.toISOString()}::timestamptz,
       ${i.tier}, ${i.wait}, ${i.external === null ? null : JSON.stringify(i.external)}::jsonb,
-      ${i.idempotencyKey}, ${i.requestSha256}, ${i.expectedSha256}, ${JSON.stringify(i.payload)}::jsonb)`);
+      ${i.idempotencyKey}, ${i.requestSha256}, ${i.expectedSha256}, ${JSON.stringify(i.payload)}::jsonb, ${i.maxPerDay}::integer)`);
       const [row] = rowsOf(r);
       if (row === undefined) throw new Error("create_verification: no row");
       return { verificationId: str("create_verification", row.verification_id), replayed: row.replay === true }; // prettier-ignore
     },
     true,
   );
+
+/**
+ * The verifications of today for the org of this transaction (ADR-032 §3.8, for `GET /v1/usage`):
+ * its own row only (row-level security also shows an agency its clients' rows), on the UTC day of
+ * the database clock, the clock that decides the quota. `resetsAt` is the next UTC midnight.
+ */
+export const verificationsUsedToday = async (tx: Db): Promise<{ used: number; resetsAt: Date }> =>
+  call("verifications_used_today", async () => {
+    const r = await tx.execute(sql`
+      select to_char(d.day, 'YYYY-MM-DD') as day,
+             coalesce((select u.verifications from org_daily_usage u
+                        where u.org_id = app_current_org_id() and u.day = d.day), 0)::int as used
+        from (select (clock_timestamp() at time zone 'UTC')::date as day) d`);
+    const [row] = rowsOf(r);
+    const used = row?.used;
+    if (typeof used !== "number") throw new Error("verifications_used_today: no row");
+    const day = str("verifications_used_today", row?.day);
+    return { used, resetsAt: new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000) };
+  });
 
 /** One stored read of a verification (§3.9), as the API shows it. */
 export interface VerificationCheckRow {
@@ -238,6 +282,46 @@ export const verificationOf = async (
       rechecksOf: strOrNull(fn, v.rechecks_of),
       createdAt: time(fn, v.created_at),
       checks,
+    };
+  });
+
+/** A verification's signature as `GET /v1/verifications/{id}` carries it (ADR-032 §3.6). */
+export interface VerificationSignature {
+  kid: string;
+  /** Compact JWS: the JCS header `{"alg","kid","typ"}`, the stored payload, the signature. */
+  jws: string;
+}
+
+const b64u = (b: Uint8Array): string => Buffer.from(b).toString("base64url");
+
+/**
+ * The signature of verification `id`, or null while it is not signed (or it is not the session
+ * org's). A verification has one version (§3.6); if a later key also signs it, the newest is
+ * served. `tx` is the transaction of `withOrg` with the credential's org: call it after
+ * `verificationOf` found the verification for that reader, in the same transaction.
+ */
+export const verificationSignature = async (
+  tx: Db,
+  id: string,
+): Promise<VerificationSignature | null> =>
+  call("verification_signature", async () => {
+    const fn = "verification_signature";
+    const [r] = rowsOf(
+      await tx.execute(sql`select kid, payload, signature from verification_signatures
+        where verification_id = ${id}::uuid and org_id = app_current_org_id()
+        order by signed_at desc, kid desc limit 1`),
+    );
+    if (r === undefined) return null;
+    const kid = str(fn, r.kid);
+    if (!(r.payload instanceof Uint8Array) || !(r.signature instanceof Uint8Array)) {
+      throw new Error(`${fn}: unexpected column types`);
+    }
+    // RFC 8785 sorts the members by name, so this literal is the canonical header; a kid is
+    // lr-<yyyymm>-<8 hex> (0114), with no character JSON would escape.
+    const header = `{"alg":"EdDSA","kid":"${kid}","typ":"levyrail-verification+jws"}`;
+    return {
+      kid,
+      jws: `${b64u(Buffer.from(header, "utf8"))}.${b64u(r.payload)}.${b64u(r.signature)}`,
     };
   });
 

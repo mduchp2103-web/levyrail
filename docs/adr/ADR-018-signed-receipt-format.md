@@ -1,6 +1,6 @@
 # ADR-018 — Signed receipts: the format, the public keys and the verifier
 
-- Status: **Proposed** (wave 2, signed receipts; the keys are ADR-018a, C1)
+- Status: **Accepted** on 24/12/2026 (maintainer decision, levyrail-ops #4, 8029452665). The v1 signer (the worker) and both SDK verifiers are on main; still open: `signatures[]` from `planned` to `implemented` (§10 item 4) once a production receipt verifies with both SDKs (the after-deploy check of 28/12; the signing key has been active on production since 18/12), the v2 signer for undo receipts with `undoes` on the receipt contract (§6, ADR-020 §3.6; the SDKs already verify it), and the keys of ADR-018a (C1), still Proposed
 - Date: 2026-12-12
 - Ticket: wave 2, signed receipts (#278 7635331774, 7635449626) · hard rules 2, 5, 6, 10 and 16
 - Agreed before this ADR: interface #278 7646900468 (C3); C4's points 7636314555 and 7648850311
@@ -21,6 +21,13 @@
     conforming key set; its problem answers are `no-store` (§5);
   - by #1477 (16/12/2026): a generic action's shown host is not compared, `undoes` is compared,
     and the verdict reports `earlier_revoked` (§6, §7).
+  - by ADR-032 §3.6 (24/12/2026): a second schema, `levyrail.verification_receipt.v1`, under its
+    own header `typ` `levyrail-verification+jws`, for a verdict on an action Levyrail did not run.
+    Every rule of §2 holds for it (ASCII, strings and `null`, at most 16 KiB, no tenant, no free
+    text, no signing time), except that it has no integer. The steps and results of §6 are the
+    same; each kind has its own verifier entry point (`verifyVerificationReceipt` /
+    `verify_verification_receipt`), and each refuses the other kind's JWS as `malformed` at the
+    header. The shared vectors are `tests/contract/fixtures/verification-receipts/`.
 - Owner of the code that follows: the spec, the contract, the canonicalizer, the payload schema, the
   shared test vectors and both verifier libraries are C3's; the database, `receipt_sign_input` and
   the worker's signer are C1's (ADR-018a §5); the JWKS route, `render.yaml`, the ops script and the

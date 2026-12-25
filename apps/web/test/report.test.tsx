@@ -5,7 +5,10 @@ import { ApiProblem, createApiClient } from "../src/api.js";
 import { Report, lastMonths } from "../src/Report.js";
 import type { MonthlyReport, ReportApi, ReportRow } from "../src/report.js";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, "", "/");
+});
 
 const row = (n: number, agent: string, cost: ReportRow["cost"], more: Partial<ReportRow> = {}) =>
   ({
@@ -381,7 +384,7 @@ describe("monthly report (api-spec §4.12, F3)", () => {
     const cells = [...(link.closest("tr")?.querySelectorAll("td") ?? [])].map(
       (td) => td.textContent,
     );
-    expect(cells[6]).toBe("SUCCEEDED (settled by the customer, self-reported)");
+    expect(cells[6]).toBe("Succeeded (settled by the customer, self-reported)");
     expect(cells[7]).toBe("self-reported");
     expect(link.closest("tr")?.textContent).not.toContain("verified");
   });

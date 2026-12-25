@@ -1,7 +1,8 @@
 # MCP server (LEV-016): what it does and what it does not
 
 `packages/mcp-server` lets an MCP client (an agent runtime that speaks the Model Context Protocol)
-use Levyrail's public API v1 through seven tools. It is a thin layer over the TypeScript SDK
+use Levyrail's public API v1 through seven tools, and two more, `verify` and `get_verification`, once
+the API serves verifications (below). It is a thin layer over the TypeScript SDK
 (`packages/sdk-ts`): it adds no rule of its own, so the retry rule of
 [`docs/api-spec-v1.md`](../api-spec-v1.md) §1.6–§1.8 and the types of the OpenAPI projection apply
 unchanged. The contract is the spec and `apps/api/openapi.json`; where this page differs, they win.
@@ -13,7 +14,8 @@ unchanged. The contract is the spec and `apps/api/openapi.json`; where this page
   opens no port.
 - **Configuration:** environment variables only. `LEVYRAIL_API_URL` (https, or http to localhost,
   checked like the SDK's `baseUrl`) and `LEVYRAIL_API_KEY` (an **agent** key). A missing or invalid
-  value stops the process at start with a message that never contains the key.
+  value stops the process at start with a message that never contains the key. Optional:
+  `LEVYRAIL_MCP_VERIFY` (`auto`, `on` or `off`; see "verify", rule 2).
 - **Tenant scope comes from the key and nowhere else.** No tool takes an org, client, agent or key
   as input, and every tool refuses extra input fields.
 - **Not here, on purpose:** approving or denying (a person does that), the execution token as a
@@ -31,6 +33,9 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 - **Endpoint:** `POST /mcp` (JSON body, at most 1 MiB, `Content-Type: application/json`). `GET /healthz`
   answers `200 ok` for the host's health check. Every other path or method is `404`/`405`
   (`GET /mcp` is `405`: there is no event stream and no session to resume).
+- **One message per request, on every protocol version.** An array body (a JSON-RPC batch, which MCP
+  dropped in its 2025-06-18 version) is refused whole, also for a client on an earlier version:
+  `400` with the JSON-RPC error `-32600`, and nothing is forwarded.
 - **The key travels in `Authorization: Bearer <agent key>`** and nowhere else (not a query string,
   not a body field). The entry **forwards** it to `LEVYRAIL_API_URL`: it never verifies, stores or
   logs the key, and the API decides whether it is valid, its tenant and its scopes. A request with no
@@ -45,7 +50,8 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
   `LEVYRAIL_MCP_ALLOWED_ORIGINS` (comma-separated, exact match). Agents and command-line clients
   send none and are not affected. The default list is empty.
 - **Configuration, from the environment only:** `LEVYRAIL_API_URL` (as for stdio), `PORT` (default
-  3000), `LEVYRAIL_MCP_ALLOWED_ORIGINS` (default empty). **No key is configured here**: this entry
+  3000), `LEVYRAIL_MCP_ALLOWED_ORIGINS` (default empty), `LEVYRAIL_MCP_VERIFY` (optional; see
+  "verify", rule 2). **No key is configured here**: this entry
   holds none.
 - **The tools are the same seven and there is no approval tool.** Errors and results never contain
   the key (the redaction of the tools applies, and a transport error names no value).
@@ -57,15 +63,17 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 Tests: the shell tests of `docs/debut/install-spec.md` §5.5 plus the rules above (`test/http.test.ts`):
 two keys in one process see only their own data; the key appears in no response or captured output; a
 foreign `Origin` is `403`; `GET`/`DELETE` are `405`; a body over 1 MiB is `413`; broken JSON is `400`;
-no `Authorization` is `401`; `tools/list` returns the same seven tools and none that approves; one run of
+no `Authorization` is `401`; an array body is `400` (`test/http-batch.test.ts`); `tools/list` returns the same seven tools and none that approves; one run of
 the real process (`test/http-process.test.ts`).
 
 ### Rate limits of the HTTP entry (#844)
 
-Every request this entry accepts is one call to the API from **this service's one egress address**, so
-the API's pre-auth per-IP bucket sees all MCP users as one client. The entry therefore limits by
-**who is calling** before it spends an API call, and a burst of one tenant, or of key-shaped garbage,
-must not refuse another tenant. Three buckets, all in the process's memory (a fixed window of
+Every request this entry accepts is one JSON-RPC message, so at most one tool call. That is one call
+to the API for most tools, and two for `report_result` and wherever `verify` is looked for ("verify",
+rule 2); each is sent again at most once, so **four at most**. They come from **this service's one egress address**, so the
+API's pre-auth per-IP bucket sees all MCP users as one client. The entry therefore limits by **who
+is calling** before it spends an API call, and a burst of one tenant, or of key-shaped garbage, must
+not refuse another tenant. Three buckets, all in the process's memory (a fixed window of
 `LEVYRAIL_MCP_RATE_WINDOW_SECONDS`, default 60):
 
 | Bucket                               | Counts                                                                                                              | Default                                              | Applies to                             |
@@ -260,6 +268,48 @@ Rules:
    action is the API's `404`.
 
 Tests: `test/undo-action.test.ts` and `sdks/python/tests/test_undo_tool.py`.
+
+## `verify` and `get_verification` (ADR-032, agent-discovery §3)
+
+For a write the agent made with **another** tool, not proposed to Levyrail: Levyrail reads the
+source and answers a verdict. The wording of each answer is fixed by
+[agent-discovery §3.1–§3.3](agent-discovery.md); this section says when the tools are there.
+
+| Tool               | Calls                                 | Input                                                                                                                                                                   | Result                                                                                        |
+| ------------------ | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `verify`           | `POST /v1/verifications` (spec §4.20) | `type`, `expected`, optional `object_id` and `account`, `since` (RFC 3339 UTC with three fraction digits), optional `idempotency_key`. Never a tier, a wait or a tenant | one fixed line (agent-discovery §3.1), then the API's JSON (on a failure, the failure's JSON) |
+| `get_verification` | `GET /v1/verifications/{id}`          | `verification_id` (a UUID)                                                                                                                                              | the same line, then the API's JSON (on a failure, the failure's JSON)                         |
+
+Rules:
+
+1. **Offered only when the API serves verifications.** At start-up (stdio), and for each HTTP
+   request that can see the tools (`initialize`, `tools/list`, a call of one of the two), the server
+   reads `GET /v1/usage`. The tools, the server's instructions and `report_result`'s sentence
+   "do not also call verify for it" are there only when that answer carries a `verifications`
+   object (ADR-032 §3.8). A failure, or no answer within 5 seconds, reads as no: the server never
+   offers a tool whose route does not answer (rule 10), unless `LEVYRAIL_MCP_VERIFY=on` (rule 2).
+2. **Over stdio, the answer is read once.** If `/v1/usage` was down when the process started,
+   `verify` stays off until the process restarts. Over HTTP it is read again on each such request.
+   `LEVYRAIL_MCP_VERIFY` changes this, on both entries: `auto` (unset or empty) asks as above; `on`
+   offers the two tools without asking, for an API that serves `POST /v1/verifications` before its
+   usage answer says so; `off` never offers them. The value is exact: lower case, no surrounding
+   spaces. Any other value stops the start (exit code 2).
+   Set `on` only once that route answers: the API still decides every call.
+3. **The server sets the rest.** `tier: "lite"`, `wait: "sync"` and `external.source: "mcp"` are
+   set by the server; the model cannot set them, and no input names an org, a client or an agent.
+   One `Idempotency-Key` per call; an unknown outcome names it, and the line says to retry
+   `verify` with the same key, never to repeat the write (rule 5).
+4. **Only VERIFIED means done.** Every other line says "Not confirmed" (or, while the read goes on,
+   "Not confirmed yet"). A MISMATCH, NOT_FOUND, PENDING or UNVERIFIABLE line names a phrase from
+   ADR-033's closed table; a refusal, a limit or a network failure names only its code. No line
+   carries content from the write, and `expected` is never echoed.
+5. **Who may call it** (ADR-032 §3.2 as amended, spec §4.20): an agent key with `actions:write`,
+   or a person's key with `approvals:decide`; `get_verification` takes `actions:read`. A sandbox key
+   is refused (`422 sandbox_not_verifiable`). There is no scope of its own.
+
+The Python SDK has the same two tools for function calling: `definitions(verify=True)`, with
+`verify_available(client)` asking `/v1/usage` for the same `verifications` object, within the
+client's own timeouts ([function calling](function-calling.md)).
 
 ## Errors and the unknown outcome
 

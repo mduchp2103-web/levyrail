@@ -10,6 +10,12 @@
   api-spec §1.6 (a replay after `202`) and §6.5 (`verifications` in `GET /v1/usage`), and ADR-017
   §2.2 (the route's minimum role). ADR-005 §2.9 (the scopes of each key kind) is **not** amended:
   no new scope (§3.2, amended 23/12/2026).
+- Amended 24/12/2026 (levyrail-ops #4, C1 8036504883 and 8037445018, C3 8036622245; the signing
+  of a verification, coordinator 8036305930): §3.6 `checks` items are exactly `check`, `result` and
+  `checked_at`, `matched_by` may be `null` only when nothing was matched, the signer has its own
+  queue, and the verifier's steps are fixed. §3.9 is unchanged: a verification's signatures stay
+  after an erasure (its payload holds only hashes, verdicts and fixed labels), and nothing is
+  signed for an erased org.
 - Owner of what follows:
   - **C3:** the spec, the contract, the OpenAPI, the verdict table, and the SDK, MCP and n8n
     methods;
@@ -297,24 +303,30 @@ A match by search within a 7-day `since` can find an object a person made, and t
 - **The row (§3.9):**
   - the tenant, from the credential;
   - `type`, `account`, `object_id`, `since`, `tier`, `wait` and `external`;
-  - the stored idempotency key and `request_sha256`, the HMAC-SHA256 of the body's JCS under the
-    same per-org key as `expected_sha256` (below): the body holds `expected`, so a plain hash would
-    let a short title be guessed from the row;
+  - the stored idempotency key and `request_sha256`, the HMAC-SHA256 of the body's JCS under its
+    own derivation of the same secret (label `levyrail/verification-request/v1`, below; corrected
+    24/12): the body holds `expected`, so a plain hash would let a short title be guessed from the
+    row, and its own label keeps it from ever equalling an `expected_sha256`;
   - `state`, and the `verdict` with its code and `decided_at`.
 - **What is not stored:** `expected` is not stored as sent. Only `expected_sha256` is kept, an
   HMAC-SHA256 under a per-org key, so a short title cannot be guessed from its hash. The object
   itself is stored only in full, when the org has opted in (§3.7).
 - **The per-org key of `expected_sha256` (amended 23/12/2026, levyrail-ops #4 7999522423,
   7999910314):**
-  - **The secret:** a new variable, `LEVYRAIL_VERIFY_HASH_KEY`: 32 random bytes in base64, as
-    `LEVYRAIL_PII_KEK` and `LEVYRAIL_CHAT_CODE_KEY` are written; on the API only, `sync: false`,
-    never logged. It is not `LEVYRAIL_PII_KEK`: the vault key keeps one purpose, so a leak of one
-    never opens the other and rotating one never changes the other's meaning. Start-up refuses a
-    value that does not decode to exactly 32 bytes, and one whose bytes equal those of any other
-    key the API holds.
+  - **The secret:** a new variable, `LEVYRAIL_VERIFY_HASH_KEY`: 32 random bytes written as **64
+    lower-case hex digits** (`openssl rand -hex 32`; corrected 24/12: an earlier text said base64,
+    which the API refuses); on the API only, `sync: false`, never logged. It is not
+    `LEVYRAIL_PII_KEK`: the vault key keeps one purpose, so a leak of one never opens the other and
+    rotating one never changes the other's meaning. Start-up refuses any other form, one byte
+    repeated 32 times (a placeholder), and a value that is the same material as one of the API's six
+    other keys (`LEVYRAIL_PII_KEK`, `LEVYRAIL_API_KEY_PEPPER`, `LEVYRAIL_CONNECTOR_SECRET_KEY`,
+    `LEVYRAIL_CHAT_CODE_KEY`, `LEVYRAIL_IP_HASH_KEY`, `LEVYRAIL_SESSION_SECRET`), written as text in
+    any case, hex, base64, base64url or raw bytes.
   - **The per-org key:** HKDF-SHA256 with the secret as input key material, an empty salt, a
     length of 32 bytes, and as `info` the ASCII label `levyrail/verification-expected/v1`, one
-    `0x00` byte, then the org id as its 16 UUID bytes in network byte order.
+    `0x00` byte, then the org id as its 16 UUID bytes in network byte order. `request_sha256` uses
+    the same construction with the label `levyrail/verification-request/v1`: one secret, two
+    purposes, never the same derived key.
   - **The hash:** `expected_sha256` is the lower-case hex of HMAC-SHA256 under the per-org key of
     the UTF-8 bytes of `JCS(expected)`, with the shared RFC 8785 canonicalizer
     (`packages/contracts/src/jcs.ts`). The same org with the same `expected` gives the same value;
@@ -331,10 +343,10 @@ A match by search within a 7-day `since` can find an object a person made, and t
     earlier one, which is accepted. A replay of the same key and body across a rotation no longer
     matches `request_sha256` and answers `409 idempotency_key_mismatch`; it is never run twice.
   - **Verifiers:** a verifier holds no key and never recomputes the value; the signature binds it.
-  - **Tests (C2's route):** one fixed vector (secret, org id, `expected`, hex) for each of
-    `expected_sha256` and `request_sha256`; two orgs differ; one org is equal; key order does not
-    matter; unset gives `503` and stores nothing; a value that does not decode to 32 bytes is
-    refused at start-up. The variable is new configuration in `render.yaml`, gated by C4.
+  - **Tests (C2's route):** one fixed vector for each of `expected_sha256` (secret, org id, `expected`, hex) and
+    `request_sha256` (secret, org id, the whole parsed body with its defaults, hex); two orgs differ; one org is equal; key order does not
+    matter; the two values of one body differ; unset gives `503` and stores nothing; a value that
+    is not 64 lower-case hex digits, or is a placeholder, is refused at start-up. The variable is new configuration in `render.yaml`, gated by C4.
 - **The payload, while a read still needs it:** `prepare`'s payload is kept in
   `verifications.payload` (jsonb, under RLS) only as long as a read can still use it:
   - a `sync` call that ends within its 10 seconds clears it in the transaction that writes the
@@ -378,32 +390,32 @@ amendment of ADR-018 §2, which so far has one schema per receipt kind. An actio
 The payload follows every rule of ADR-018 §2:
 
 - it is ASCII;
-- every value is a string, `null` or the one integer;
+- every value is a string or `null` (it has no integer);
 - it is at most 16 KiB;
 - it never holds a tenant, client, user, agent, key, site or wallet id, and never free text.
 
 Its keys are exactly these:
 
-| Key               | Value                                                                                                                         |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `iss`             | As ADR-018 §2                                                                                                                 |
-| `schema`          | `levyrail.verification_receipt.v1`                                                                                            |
-| `verification_id` | The record's UUID                                                                                                             |
-| `type`            | The type, as ADR-018 §2's `type`                                                                                              |
-| `provider`        | The connector provider label                                                                                                  |
-| `object_sha256`   | The sha256 of `<provider>:<object_id>`. It binds the object; it does not hide it (below)                                      |
-| `since`           | The caller's `since`, RFC 3339 with three fraction digits, `Z`                                                                |
-| `since_by`        | `"caller"`, a fixed marker: it carries no choice, it says in the payload whose `since` it is                                  |
-| `expected_sha256` | As §3.5                                                                                                                       |
-| `verdict`         | One of the five verdicts                                                                                                      |
-| `code`            | The judge's code that decided, or `null` for `VERIFIED`                                                                       |
-| `checks`          | Each read's `check`, `result` and `checked_at`, and the judge's evidence fields that ADR-018 §2 already allows for that check |
-| `matched_by`      | `reported` or `search`                                                                                                        |
-| `failed`          | As §3.5, or `null`                                                                                                            |
-| `external_sha256` | The sha256 of the JCS of `external`, or `null`                                                                                |
-| `duplicate_of`    | A verification UUID or `null`                                                                                                 |
-| `rechecks_of`     | A verification UUID or `null`                                                                                                 |
-| `tier`            | `lite` or `full`                                                                                                              |
+| Key               | Value                                                                                                                                                                                                                                           |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `iss`             | As ADR-018 §2                                                                                                                                                                                                                                   |
+| `schema`          | `levyrail.verification_receipt.v1`                                                                                                                                                                                                              |
+| `verification_id` | The record's UUID                                                                                                                                                                                                                               |
+| `type`            | The type, as ADR-018 §2's `type`                                                                                                                                                                                                                |
+| `provider`        | The connector provider label                                                                                                                                                                                                                    |
+| `object_sha256`   | The sha256 of `<provider>:<id>`, where the id is the object read, else the caller's id, else empty (no object: never with `VERIFIED` or `MISMATCH`, which the builder refuses; amended 24/12). It binds the object; it does not hide it (below) |
+| `since`           | The caller's `since`, RFC 3339 with three fraction digits, `Z`                                                                                                                                                                                  |
+| `since_by`        | `"caller"`, a fixed marker: it carries no choice, it says in the payload whose `since` it is                                                                                                                                                    |
+| `expected_sha256` | As §3.5                                                                                                                                                                                                                                         |
+| `verdict`         | One of the five verdicts                                                                                                                                                                                                                        |
+| `code`            | The judge's code that decided, or `null` for `VERIFIED`                                                                                                                                                                                         |
+| `checks`          | Each read's `check`, `result` and `checked_at`, exactly these three keys, ordered as ADR-018 §2 (amended 24/12)                                                                                                                                 |
+| `matched_by`      | `reported` or `search`, or `null` when nothing was matched (amended 24/12)                                                                                                                                                                      |
+| `failed`          | As §3.5, or `null`                                                                                                                                                                                                                              |
+| `external_sha256` | The sha256 of the JCS of `external`, or `null`                                                                                                                                                                                                  |
+| `duplicate_of`    | A verification UUID or `null`                                                                                                                                                                                                                   |
+| `rechecks_of`     | A verification UUID or `null`                                                                                                                                                                                                                   |
+| `tier`            | `lite` or `full`                                                                                                                                                                                                                                |
 
 What is never in it:
 
@@ -427,20 +439,43 @@ never one call that takes both kinds. The shared vectors hold both cross-kind ca
 (C1), the only builder of this schema. It is an allowlist copy, as `receipt_sign_input` is.
 
 **The store.** Signatures go in `verification_signatures` (`verification_id`, `kid`, the JWS),
-written by the same signer job kind with the same keys (ADR-018a). There is one version, since the
-verdict never changes.
+written by the same signer with the same keys, `kid` and issuer (ADR-018a). There is one version,
+since the verdict never changes. **Amended 24/12:** the queue is its own, `verification_sign_jobs`,
+one row per verification, queued in the transaction that makes the verification `done` (by a read
+or by giving up); a second transition or a replay queues nothing; the `jobs` table, which belongs to actions, is unchanged.
 
 **The verifiers.** Both offline verifiers (TS, Python) accept the new schema with exactly its keys
 and compare `verification_id` where they now compare `action_id`. A verifier that knows only v1 and
 v2 answers **`malformed`** (ADR-018 §6: the schema is unknown), never `valid`. The shared vectors
 gain the new schema (C3; C13 gates them).
 
+**Amended 24/12 (the verifier's steps).** The steps and results are ADR-018 §6's, with these
+points fixed for this kind, and the shared vectors
+(`tests/contract/fixtures/verification-receipts/`) pin each:
+
+- A JWS longer than 22036 characters (a 16 KiB payload with this header and the signature) is
+  `malformed` with no `kid`, before the header is read.
+- After the signature, a payload byte above 0x7F is `malformed`. This is defence in depth: every
+  field form is ASCII already. The vector "non-ASCII digits in since" tells it apart only for a
+  verifier whose digit class is Unicode (Python's `\d`).
+- The caller names the verification it asked about (required). A receipt of another verification
+  is `malformed`, checked after the payload's form and before the issuer.
+- `provider` is the contract's form `[a-z][a-z0-9_]{0,31}`; `code` and `failed` are
+  `[a-z][a-z0-9_]{0,63}`.
+- The verifier relates two fields only: `code` is `null` exactly for `VERIFIED`, and `matched_by`
+  is never `null` for `VERIFIED`. Other relations (`failed` against the verdict, a `fail` check
+  under `VERIFIED`, the prefix of `type` against `provider`) are the builder's: it is the only
+  source of this schema, and a signature covers the payload as built, as ADR-018 §2 does for an
+  action's.
+
 **Anchoring (ADR-023 §2.1, amended).** A leaf is either a `receipt_signatures` row or a
 `verification_signatures` row. A verification's leaf is exactly the ADR-023 §2.1 form,
 `SHA-256(0x00 ‖ salt ‖ jws_ascii)`, with no extra byte, and receipt leaves and their proofs are
 unchanged. Its salt is a fresh 32-byte CSPRNG value per signature, kept in the verification's own
 leaf row and never in the batch row. The two kinds cannot collide: the JWS signs `schema` and its
-header's `typ` differs. C3 writes this into the ADR-023 amendment; C13 gates it.
+header's `typ` differs. C3 writes this into the ADR-023 amendment; C13 gates it. **Amended 24/12:**
+verification leaves enter the daily batch from January 2027; until then a verification receipt is
+signed and not anchored, and nothing public says it is anchored.
 
 **The page.** A verification is private to its org, and the owner sees it at `<app>/v/<id>`. A
 public page needs the same act of publishing as an action's (spec §6.6). It is out of scope here and
@@ -465,8 +500,17 @@ within seconds of `done`, and `GET` then carries the JWS. Lite does not wait for
 
 ### 3.8 The counter and the quota
 
-- **`GET /v1/usage`** (spec §6.5, amended) gains `verifications: { used, limit, resets_at }` next to
-  `actions`.
+- **`GET /v1/usage`** (spec §6.5, amended) gains
+  `verifications: { limit, used, remaining, resets_at }` next to `actions`, the same four fields (corrected 24/12: three were listed here; the
+  contract and §6.5 have four, and they win).
+- **The same answer gains `api_keys: { limit, live }`** (coordinator, levyrail-ops #4 8006248922
+  point 3, additive under the v1 freeze): `limit` is `LEVYRAIL_FREE_MAX_KEYS` (default 10) and
+  `live` the org's keys that count toward it, unrevoked and not expired (ADR-005 §2.9 and the trial
+  rule 5): the same count the `409` check uses (OAuth grants, ADR-011a §2.7, once they exist, counted by both), so the
+  dashboard never shows a key left that the create refuses. Counts, not money. It is the person's
+  view: present for a session or a person's key, and never served to an agent key, so an agent
+  credential does not learn the org's key inventory (least disclosure). It lets the dashboard say how many
+  keys are left before `409 key_limit_reached`.
 - **What counts:** a verification counts when it is created (`201` or `202`), whatever its verdict.
   A replay does not count, and neither does a re-check Levyrail made itself.
 - **The free tier's daily number** is 20 verifications (§9), a configuration value

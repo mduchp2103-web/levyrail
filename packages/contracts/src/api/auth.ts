@@ -210,9 +210,20 @@ export const UsageResponse = z
     actions: z
       .object({ limit: Count, used: Count, remaining: Count, resets_at: OutRfc3339 })
       .strict(),
-    /** Verifications created today (ADR-032 §3.8). Absent until `POST /v1/verifications` ships. */
+    /** Verifications created today (ADR-032 §3.8). Absent only from an API older than ADR-032. */
     verifications: z
       .object({ limit: Count, used: Count, remaining: Count, resets_at: OutRfc3339 })
+      .strict()
+      .optional(),
+    /**
+     * The org's API keys against `LEVYRAIL_FREE_MAX_KEYS` (ADR-032 §3.8, spec §6.5): `limit` is that
+     * variable, 1 to 1000 by config; `live` is the count the `409 key_limit_reached` check uses: the
+     * org's unrevoked, unexpired keys (OAuth grants, ADR-011a §2.7, once they exist, counted by
+     * both). It may exceed `limit` after the limit is lowered.
+     * A person's view only: always absent for an agent key.
+     */
+    api_keys: z
+      .object({ limit: Count.min(1), live: Count })
       .strict()
       .optional(),
   })

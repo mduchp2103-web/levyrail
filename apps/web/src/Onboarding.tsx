@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { refocus } from "./focus.js";
+import { type Copy, CopyCommand } from "./CopyCommand.js";
+import { SecretKey } from "./SecretKey.js";
 import type { AccountApi, CreatedApiKey } from "./planned-account.js";
 import type { PlannedApi } from "./planned.js";
 import { QuickstartTs } from "./QuickstartTs.js";
 import { Link } from "./router.js";
+import type { Check } from "./setup-fallback.js";
 import { type SetupApi, SetupChecklist } from "./SetupChecklist.js";
 import { APPROVALS_PATH } from "./routes.js";
 
@@ -82,6 +85,7 @@ export function Onboarding({
   pollMs = 3000,
   sdkPublished,
   setup,
+  copy,
 }: {
   api: Api;
   userId: string;
@@ -91,6 +95,8 @@ export function Onboarding({
   sdkPublished?: boolean;
   /** Reads for the setup checklist; without them the page shows no checklist. */
   setup?: SetupApi;
+  /** The clipboard for the Copy buttons; tests pass their own. */
+  copy?: Copy;
 }) {
   const clockNow = useRef(now);
   clockNow.current = now;
@@ -107,6 +113,9 @@ export function Onboarding({
   const [lookFailed, setLookFailed] = useState(false);
   const [key, setKey] = useState<CreatedApiKey | null>(null);
   const [keyState, setKeyState] = useState<"none" | "creating" | "shown" | "copied">("none");
+  // What the checklist read for the key step: "done" when the workspace already has an agent key,
+  // made on the API keys page or before a reload (walk 18).
+  const [keyCheck, setKeyCheck] = useState<Check>("checking");
   const [message, setMessage] = useState<string | null>(null);
   const watching = phase.kind === "checking" || phase.kind === "waiting";
 
@@ -209,6 +218,7 @@ export function Onboarding({
             phase.kind === "checking" ? (lookFailed ? "unknown" : null) : phase.kind !== "waiting"
           }
           keyMade={keyState === "shown" || keyState === "copied"}
+          onKey={setKeyCheck}
         />
       )}
       <ol>
@@ -223,7 +233,17 @@ export function Onboarding({
           <h2 ref={keyTitle} tabIndex={-1}>
             Create an agent key
           </h2>
-          {keyState === "none" || keyState === "creating" ? (
+          {keyState === "none" && keyCheck === "done" ? (
+            <>
+              <p>
+                Your workspace already has an agent key. If it is not in this terminal yet, step 3
+                shows how to put it there.
+              </p>
+              <button type="button" onClick={() => void createKey()}>
+                Create another key
+              </button>
+            </>
+          ) : keyState === "none" || keyState === "creating" ? (
             <button
               type="button"
               disabled={keyState === "creating"}
@@ -240,7 +260,7 @@ export function Onboarding({
               <pre role="region" tabIndex={0} aria-label="Command that reads the key">
                 read -rs LEVYRAIL_API_KEY &amp;&amp; export LEVYRAIL_API_KEY
               </pre>
-              <code data-testid="new-key">{key.key}</code>
+              <SecretKey secret={key.key} />
               <button
                 type="button"
                 onClick={() => {
@@ -264,6 +284,19 @@ export function Onboarding({
           <p>
             Run this in the same terminal. Your agent proposes; Levyrail decides by your policy.
           </p>
+          {/* A key made on the API keys page, or before a reload, never showed the line above, so
+          "the same terminal" had no key in it (walk 18). Not while that line is on screen. */}
+          {keyState !== "shown" && (
+            <>
+              <p>
+                If the key is not in this terminal yet, run this line first and paste the key you
+                copied at the empty prompt:
+              </p>
+              <pre role="region" tabIndex={0} aria-label="Command that reads the key you copied">
+                read -rs LEVYRAIL_API_KEY &amp;&amp; export LEVYRAIL_API_KEY
+              </pre>
+            </>
+          )}
           <pre
             role="region"
             tabIndex={0}
@@ -272,6 +305,7 @@ export function Onboarding({
           >
             {script.propose}
           </pre>
+          <CopyCommand text={script.propose} label="Copy the command that proposes" copy={copy} />
         </li>
         <li>
           <h2>Approve it</h2>
@@ -307,6 +341,11 @@ export function Onboarding({
           >
             {script.execute}
           </pre>
+          <CopyCommand
+            text={script.execute}
+            label="Copy the command that executes and reports"
+            copy={copy}
+          />
         </li>
       </ol>
       <QuickstartTs

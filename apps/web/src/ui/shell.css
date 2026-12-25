@@ -156,6 +156,10 @@
   border-bottom: 1px solid var(--lr-color-border);
 }
 .lr-topbar-menu.lr-topbar-menu {
+  /* Never shrinks beside a long workspace name: the name gives way, it already ends in "…"
+     (walk 5, finding 9a). */
+  flex: none;
+  min-inline-size: var(--lr-tap-target);
   display: inline-grid;
   place-items: center;
   width: var(--lr-tap-target);
@@ -377,5 +381,13 @@
     min-width: 16px;
     height: 16px;
     padding: 0 var(--lr-space-1);
+  }
+}
+/* Forced colours drop the current item's background; an underline marks it, as on the settings
+   nav (walk 17). */
+@media (forced-colors: active) {
+  .lr-nav-link.lr-nav-link[aria-current="page"] {
+    text-decoration: underline;
+    text-underline-offset: 4px;
   }
 }

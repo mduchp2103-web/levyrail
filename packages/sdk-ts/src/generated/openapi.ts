@@ -562,7 +562,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Actions counted today against the daily quota (spec §6.5) */
+        /** Actions and verifications counted today against the daily quota, and, for a person, the org's API keys against their limit (spec §6.5) */
         get: operations["getUsage"];
         put?: never;
         post?: never;
@@ -875,8 +875,25 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Revoke an account and delete its ciphertext; a revoked account answers the same row again (spec §6.6a; F1 §5b) */
+        /** Revoke an account and delete its ciphertext; a revoked account answers the same row again. With withdraw_public_links=true (ADR-037 §2), also withdraw the org's public links that rest on it, in the same transaction; the revoke already needs admin, so the query adds no role (spec §6.6a; F1 §5b) */
         delete: operations["revokeConnectorAccount"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connectors/accounts/{id}/public-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many of the org's public links rest on this account now, shown before a revoke (session, admin; spec §6.6a; ADR-037 §2) */
+        get: operations["countConnectorAccountPublicLinks"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1148,6 +1165,74 @@ export interface paths {
         };
         /** The addresses that anchor receipts on chain, each with its validity window (spec §6.6e; ADR-023 §5.4) */
         get: operations["getAnchorAddresses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/anchors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The days' Merkle roots, newest first, each with its chain records and timestamp; no tenant data (spec §6.6e; ADR-035 §6.1) */
+        get: operations["listPublicAnchors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/anchors/{period}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One day's root, chain records and timestamp (spec §6.6e; ADR-035 §6.1) */
+        get: operations["getPublicAnchor"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/anchors/{period}.tst": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The day's stored RFC 3161 token, DER (spec §6.6e; ADR-035 §6.1) */
+        get: operations["getPublicAnchorTimestampToken"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/anchors/{period}.root": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The day's Merkle root as 32 raw bytes, the file DSS takes beside the token (spec §6.6e; ADR-035 §6.1) */
+        get: operations["getPublicAnchorRoot"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2467,6 +2552,13 @@ export interface components {
                     block: string | null;
                     block_time: string | null;
                 }[];
+                timestamp?: {
+                    /** @enum {string} */
+                    status: "pending" | "stamped" | "failed";
+                    gen_time: string | null;
+                    tsa: string | null;
+                    token_sha256: string | null;
+                };
             }[];
         };
         MagicLinkResponse: {
@@ -2597,6 +2689,22 @@ export interface components {
             }[];
             more: boolean;
         };
+        RevokedConnectorAccount: {
+            /** Format: uuid */
+            id: string;
+            provider: string;
+            label: string;
+            host: string | null;
+            /** Format: date-time */
+            created_at: string;
+            revoked_at: string | null;
+            withdrawn_public_links?: number;
+        };
+        ConnectorAccountPublicLinks: {
+            /** Format: uuid */
+            account_id: string;
+            count: number;
+        };
         UsageResponse: {
             plan: string;
             /** Format: date */
@@ -2614,6 +2722,10 @@ export interface components {
                 remaining: number;
                 /** Format: date-time */
                 resets_at: string;
+            };
+            api_keys?: {
+                limit: number;
+                live: number;
             };
         };
         PublicationResponse: {
@@ -2728,6 +2840,13 @@ export interface components {
                     block: string | null;
                     block_time: string | null;
                 }[];
+                timestamp?: {
+                    /** @enum {string} */
+                    status: "pending" | "stamped" | "failed";
+                    gen_time: string | null;
+                    tsa: string | null;
+                    token_sha256: string | null;
+                };
             }[];
         };
         ActionStatusV1: {
@@ -3241,6 +3360,50 @@ export interface components {
                 until: string | null;
             }[];
         };
+        PublicAnchorsResponse: {
+            periods: {
+                period: string;
+                tree_size: number;
+                root: string;
+                chains: {
+                    /** @enum {string} */
+                    chain: "eip155:8453" | "eip155:84532" | "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" | "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+                    tx: string | null;
+                    /** @enum {string} */
+                    status: "pending" | "anchored" | "unknown";
+                    block: string | null;
+                    block_time: string | null;
+                }[];
+                timestamp?: {
+                    /** @enum {string} */
+                    status: "pending" | "stamped" | "failed";
+                    gen_time: string | null;
+                    tsa: string | null;
+                    token_sha256: string | null;
+                };
+            }[];
+        };
+        PublicAnchorPeriod: {
+            period: string;
+            tree_size: number;
+            root: string;
+            chains: {
+                /** @enum {string} */
+                chain: "eip155:8453" | "eip155:84532" | "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" | "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+                tx: string | null;
+                /** @enum {string} */
+                status: "pending" | "anchored" | "unknown";
+                block: string | null;
+                block_time: string | null;
+            }[];
+            timestamp?: {
+                /** @enum {string} */
+                status: "pending" | "stamped" | "failed";
+                gen_time: string | null;
+                tsa: string | null;
+                token_sha256: string | null;
+            };
+        };
         PublicOpenApiDocument: {
             openapi: string;
             info: {
@@ -3490,7 +3653,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. On `POST /v1/verifications`, the unquoted key is printable ASCII from `!` to `~`, no space: a space is 400 validation_failed. */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -3679,7 +3842,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. On `POST /v1/verifications`, the unquoted key is printable ASCII from `!` to `~`, no space: a space is 400 validation_failed. */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -3794,7 +3957,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. On `POST /v1/verifications`, the unquoted key is printable ASCII from `!` to `~`, no space: a space is 400 validation_failed. */
                 "Idempotency-Key": string;
                 /** @description The `csrf_token` of sign-in. Required when the request is made with the session cookie (missing or wrong is 403 csrf_failed); a key does not send it. */
                 "X-CSRF-Token"?: string;
@@ -3935,7 +4098,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. On `POST /v1/verifications`, the unquoted key is printable ASCII from `!` to `~`, no space: a space is 400 validation_failed. */
                 "Idempotency-Key": string;
                 /** @description The `csrf_token` of sign-in. Required when the request is made with the session cookie (missing or wrong is 403 csrf_failed); a key does not send it. */
                 "X-CSRF-Token"?: string;
@@ -4428,7 +4591,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. On `POST /v1/verifications`, the unquoted key is printable ASCII from `!` to `~`, no space: a space is 400 validation_failed. */
                 "Idempotency-Key": string;
             };
             path: {
@@ -4536,7 +4699,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. On `POST /v1/verifications`, the unquoted key is printable ASCII from `!` to `~`, no space: a space is 400 validation_failed. */
                 "Idempotency-Key": string;
             };
             path: {
@@ -8548,7 +8711,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo` and `POST /v1/verifications`, a key sent by a session or a human key is 1 to 213 characters. On `POST /v1/verifications`, the unquoted key is printable ASCII from `!` to `~`, no space: a space is 400 validation_failed. */
                 "Idempotency-Key": string;
                 /** @description The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed. */
                 "X-CSRF-Token": string;
@@ -9263,7 +9426,9 @@ export interface operations {
     };
     revokeConnectorAccount: {
         parameters: {
-            query?: never;
+            query?: {
+                withdraw_public_links?: "true" | "false";
+            };
             header: {
                 /** @description The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed. */
                 "X-CSRF-Token": string;
@@ -9286,10 +9451,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConnectorAccount"];
+                    "application/json": components["schemas"]["RevokedConnectorAccount"];
                 };
             };
-            /** @description ambiguous_credentials (a cookie and an Authorization header) */
+            /** @description validation_failed, ambiguous_credentials (a cookie and an Authorization header) */
             400: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
@@ -9350,6 +9515,102 @@ export interface operations {
                 };
             };
             /** @description Any other problem, for example 500 internal or 503 service_unavailable, or 409 session_changed (Levyrail-Expected-Session is not the session's tag): always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    countConnectorAccountPublicLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The id of a connector account. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The number */
+            200: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorAccountPublicLinks"];
+                };
+            };
+            /** @description ambiguous_credentials (a cookie and an Authorization header) */
+            400: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description session_required or account_locked */
+            403: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not_found (generic body: other tenant, other agent or no such id) */
+            404: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
             default: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
@@ -10840,6 +11101,231 @@ export interface operations {
                 headers: {
                     /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
                     "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPublicAnchors: {
+        parameters: {
+            query?: {
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to `limit` days before `before`, newest first */
+            200: {
+                headers: {
+                    /** @description `public, max-age=300` (ADR-035 §6.1). */
+                    "Cache-Control"?: "public, max-age=300";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicAnchorsResponse"];
+                };
+            };
+            /** @description validation_failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPublicAnchor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                period: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The day */
+            200: {
+                headers: {
+                    /** @description `public, max-age=300` (ADR-035 §6.1). */
+                    "Cache-Control"?: "public, max-age=300";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicAnchorPeriod"];
+                };
+            };
+            /** @description not_found (a day with no batch, or a path that is not exactly a date) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPublicAnchorTimestampToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                period: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The token's DER bytes; its SHA-256 is the day's `timestamp.token_sha256` */
+            200: {
+                headers: {
+                    "Content-Type"?: "application/octet-stream";
+                    "Content-Disposition"?: string;
+                    "Cache-Control"?: "public, max-age=300";
+                    "X-Content-Type-Options"?: "nosniff";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not_found (until the day is stamped, a day with no batch, or a path that is not exactly a date) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPublicAnchorRoot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                period: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The 32 bytes of the day's `root` */
+            200: {
+                headers: {
+                    "Content-Type"?: "application/octet-stream";
+                    "Content-Disposition"?: string;
+                    "Cache-Control"?: "public, max-age=300";
+                    "X-Content-Type-Options"?: "nosniff";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not_found (a day with no batch, or a path that is not exactly a date) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
                     [name: string]: unknown;
                 };
                 content: {

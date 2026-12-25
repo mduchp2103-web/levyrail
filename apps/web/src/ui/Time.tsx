@@ -25,6 +25,12 @@ export function absoluteUtc(iso: string): string {
   return `${day(d)}, ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
 }
 
+/**
+ * The same text as `absoluteUtc` for places that need a string (a sentence, an alert row): a value
+ * that is no RFC 3339 instant is returned as given, never as a confident wrong date.
+ */
+export const utcText = (at: string): string => (readable(at) ? absoluteUtc(at) : at);
+
 /** "just now", "2 minutes ago", "in 2 hours", "yesterday"; a week or more away reads as the date. */
 export function relative(iso: string, now: number): string {
   const t = Date.parse(iso);

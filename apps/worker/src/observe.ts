@@ -85,6 +85,8 @@ export async function runObserve(deps: ObserveDeps, job: ClaimedJob) {
   );
   const connector = async (req: ConnectorReadRequest) => {
     const answer = await (raw as (r: ConnectorReadRequest) => Promise<ConnectorRead<unknown>>)(req);
+    // No account here: an observation writes no verification_results row (ADR-037 §2 is the
+    // verifier's). Pass readAccountOf(answer) if this ever records the read.
     read = connectorOutcome(judgeConnectorRead(planned?.params, answer), deps.now);
     return answer;
   };

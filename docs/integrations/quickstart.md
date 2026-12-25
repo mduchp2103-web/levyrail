@@ -151,7 +151,19 @@ The answer is `201` (`200` on a replay) with, among others, `execution_status`, 
 word**: the receipt shows `evidence_level: "self_reported"`, never `verified`. To make it
 verifiable, name a public URL the proposal can be checked at (`payload.verification`): Levyrail
 reads it anonymously from outside after you report, and only a passing independent read produces
-`verified`.
+`verified`. Its shape, in the `http.request` payload of step 1:
+
+```json
+"verification": {
+  "check": "http_check",
+  "url": "https://www.example.com/orders/42",
+  "expect": { "status": 200, "body_contains": "Order 42 shipped" }
+}
+```
+
+`check` is always `"http_check"`; `url` is https on a public host name (no IP address, no `localhost`), with no query string, user name or fragment; `expect.status` is one
+code from 200 to 299; `body_contains` (1 to 256 characters) and `body_sha256` (64 lowercase hex characters) are optional. Any other key, or a value outside these, is refused with
+`422 invalid_payload` before anything is created.
 
 A cost is counted once per `provider_request_id`: send the same item again and it comes back as
 `"status": "duplicate"`. Pending cost is never shown as 0: until you report one, the receipt says
@@ -204,4 +216,6 @@ All errors are `application/problem+json` with a stable `code`; see
   ([`integrations/n8n`](../../integrations/n8n/README.md)) cover every call on this page with its
   retry rule; the MCP server ([mcp-server](mcp-server.md)) offers seven tools (propose, budget,
   receipt, status, list, report, undo). They live in this repository: none is published
-  to npm or PyPI yet, and the n8n node is not yet tested inside n8n.
+  to npm or PyPI yet. The n8n package is not published either; in a local n8n 2.x it loads and
+  the Levyrail node's propose, get and budget calls ran against the contract mock, not a live
+  account (status in its [README](../../integrations/n8n/README.md)).

@@ -14,15 +14,18 @@ const text = (s: string) =>
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-const atLaunch = html.split('id="at-launch"')[1]?.split('id="coming-soon"')[0] ?? "";
-const soon = html.split('id="coming-soon"')[1]?.split('id="ask"')[0] ?? "";
+const card =
+  /<li class="card ints-card"[^>]*>(?:(?!<\/li>)[\s\S])*?<h3>Notion<\/h3>[\s\S]*?<\/li>/.exec(
+    html,
+  )?.[0] ?? "";
 
 describe("/integrations: Notion", () => {
-  it("is in the at-launch table with its real scope, and not under Coming soon", () => {
-    expect(atLaunch).toContain('<th scope="row">Notion check</th>');
-    expect(text(atLaunch)).toContain(
+  it("has a card with its real scope, and is not Coming soon", () => {
+    expect(card).toContain("<h3>Notion</h3>");
+    expect(text(card)).toContain(
       "After an agent updates a Notion page, Levyrail reads the page back with the read-only Notion connection you set up, and records what it found. Page updates only, for now.",
     );
-    expect(soon).not.toMatch(/Notion/);
+    expect(card).not.toMatch(/Coming soon/);
+    expect(card).toMatch(/Beta/);
   });
 });

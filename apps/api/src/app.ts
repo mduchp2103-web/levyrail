@@ -23,6 +23,7 @@ import { registerReadyRoute } from "./ready.js";
 import { registerActionWriteRoutes } from "./routes/actions.js";
 import { registerActionReadRoutes } from "./routes/actions-read.js";
 import { registerUndoRoute } from "./routes/undo.js";
+import { registerVerificationRoutes, verifySyncBudgetMs } from "./routes/verifications.js";
 import { registerExecutionResultRoute } from "./routes/execution-result.js";
 import { registerResolutionRoute } from "./routes/resolution.js";
 import { registerBudgetRoute } from "./routes/budget.js";
@@ -82,12 +83,19 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   // it too.
   if (deps.session !== undefined) app.use("/v1/*", sessionTagOnAnswers());
 
-  // Time budget per request. The kill switch setter alone has a longer one (#542 item 2): it
-  // may wait for its locks beyond an ordinary request's life and says so itself.
+  // Time budget per request. Two calls have a longer one: the kill switch setter (#542 item 2),
+  // which may wait for its locks beyond an ordinary request's life and says so itself, and the
+  // verification call (T14), which waits up to its sync wait before it answers 202.
   const setterBudgetMs = killSwitchBudgetMs(deps);
   app.use("*", async (c: Context<Env>, next) => {
+    // The verification call waits up to its own sync wait before it answers 202 (ADR-032 §3.2), so its
+    // budget is that wait plus time to answer: a budget equal to the wait would end first (T14).
     const budgetMs =
-      c.req.method === "POST" && c.req.path === "/v1/kill-switch" ? setterBudgetMs : timeoutMs;
+      c.req.method === "POST" && c.req.path === "/v1/kill-switch"
+        ? setterBudgetMs
+        : c.req.method === "POST" && c.req.path === "/v1/verifications"
+          ? verifySyncBudgetMs(deps, timeoutMs)
+          : timeoutMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((resolve) => {
       timer = setTimeout(() => {
@@ -229,6 +237,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerActionWriteRoutes(app, deps);
   registerActionReadRoutes(app, deps);
   registerUndoRoute(app, deps);
+  registerVerificationRoutes(app, deps);
   registerExecutionTokenRoute(app, deps);
   registerExecutionResultRoute(app, deps);
   registerResolutionRoute(app, deps);

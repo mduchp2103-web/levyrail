@@ -27,13 +27,28 @@ export interface Tenant {
 }
 
 /** A client org with one agent, one approver, one site and `drafts` free drafts. */
-export async function tenant(db: Db, name: string, drafts = 2, org?: string): Promise<Tenant> {
+export async function tenant(
+  db: Db,
+  name: string,
+  drafts = 2,
+  org?: string,
+  // The tenant's user gets this person (the admin connection only): a user without one reads as
+  // `viewer` (0109). Absent: the user is made as it always was.
+  personId?: string,
+): Promise<Tenant> {
   const o = org ?? (await createOrg(db, name));
   const agent = first(
     await db.insert(actionAgents).values({ orgId: o, name: "writer" }).returning(),
   ).id;
   const user = first(
-    await db.insert(users).values({ orgId: o, displayName: "Approver" }).returning(),
+    await db
+      .insert(users)
+      .values({
+        orgId: o,
+        displayName: "Approver",
+        ...(personId === undefined ? {} : { personId }),
+      })
+      .returning(),
   ).id;
   const site = first(
     await db

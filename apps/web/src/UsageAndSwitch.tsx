@@ -23,6 +23,10 @@ import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
 import { KILL_SWITCH_CHANGED, killSwitchChanged } from "./PauseAll.js";
+import { utcText } from "./ui/Time.js";
+
+/** "free" reads as "Free plan": the API sends an open set of lower-case plan names. */
+const planName = (plan: string): string => `${plan.charAt(0).toUpperCase()}${plan.slice(1)} plan`;
 
 type Api = Pick<AccountApi, "getUsage" | "getKillSwitch" | "setKillSwitch" | "listApiKeys">;
 export type Loaded<T> =
@@ -57,6 +61,8 @@ export function UsageAndSwitch({
   const [keyReason, setKeyReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // Said in a status region once a change has been stored, so a screen reader hears it (W11-5).
+  const [done, setDone] = useState("");
   // The alerts below are shown once the first reads above have an answer (or failed): what those
   // bring would push the alerts down (layout shift). They are mounted at once, so their own reads
   // run alongside; later reads keep the page as it is.
@@ -78,6 +84,17 @@ export function UsageAndSwitch({
   // Keyboard focus (WCAG 2.4.3): the forms are hidden while a change is in flight, so the button
   // that was pressed is gone. Once the state is read again, the line it changed takes the focus.
   const switchSection = useRef<HTMLElement>(null);
+  const reasonField = useRef<HTMLInputElement>(null);
+  const keyReasonField = useRef<HTMLInputElement>(null);
+  // Which reason a press found empty: the field says why and takes the focus (review S2).
+  const [needReason, setNeedReason] = useState<"org" | "key" | null>(null);
+  // Counts the presses that found a reason empty: the focus moves in an effect, after the hint is
+  // in the page, so a screen reader hears the field together with its reason (review S1 of C7).
+  const [nudge, setNudge] = useState(0);
+  useEffect(() => {
+    if (nudge === 0 || needReason === null) return;
+    (needReason === "org" ? reasonField : keyReasonField).current?.focus();
+  }, [nudge, needReason]);
   const changed = useRef<KillSwitchRequest | null>(null);
   const notice = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
@@ -141,14 +158,33 @@ export function UsageAndSwitch({
     };
   }, [readSwitch]);
 
+  // The key's name where it has one (an agent key), else its prefix, else its id.
+  const keyName = (id: string) => {
+    const k = keys.kind === "ready" ? keys.value.find((x) => x.id === id) : undefined;
+    return k === undefined ? id : k.kind === "agent" ? (k.agent_name ?? k.prefix) : k.prefix;
+  };
+
   async function change(e: SyntheticEvent, request: KillSwitchRequest) {
     e.preventDefault();
+    // The button stays in the Tab order while the reason is empty (aria-disabled), so it must not act.
+    if (request.reason === "") {
+      setNeedReason(request.scope === "org" ? "org" : "key");
+      setNudge((n) => n + 1);
+      return;
+    }
+    setNeedReason(null);
     changed.current = request;
     setBusy(true);
     setMessage(null);
+    setDone("");
     setStatus({ kind: "loading" }); // no stale state on the screen while the change is in flight
     try {
       await api.setKillSwitch(request);
+      setDone(
+        request.scope === "org"
+          ? `Workspace switch is now ${request.state.toUpperCase()}.`
+          : `Key switch for ${keyName(request.api_key_id)} is now ${request.state.toUpperCase()}.`,
+      );
       if (request.scope === "org") setReason("");
       else setKeyReason("");
     } catch (err) {
@@ -194,12 +230,14 @@ export function UsageAndSwitch({
         {usage.kind === "ready" && actions !== null && (
           <>
             <p>
-              {actions.used} of {actions.limit} actions used on {usage.value.day} (UTC), plan{" "}
-              {usage.value.plan}. {actions.remaining} left; the count resets at {actions.resets_at}.
+              {actions.used} of {actions.limit} actions used on {usage.value.day} (UTC),{" "}
+              {planName(usage.value.plan)}. {actions.remaining} left; the count resets at{" "}
+              {utcText(actions.resets_at)}.
             </p>
             {actions.remaining <= 0 && (
               <p role="alert">
-                The daily quota is used: new proposals are refused until {actions.resets_at}.
+                The daily quota is used: new proposals are refused until{" "}
+                {utcText(actions.resets_at)}.
               </p>
             )}
           </>
@@ -213,6 +251,7 @@ export function UsageAndSwitch({
             Could not read the switch, so its state is unknown.
           </LoadFailed>
         )}
+        <p role="status">{done}</p>
         {message !== null && (
           <p role="alert" tabIndex={-1} ref={notice}>
             {message}
@@ -228,20 +267,22 @@ export function UsageAndSwitch({
             )}
             <p data-testid="org-switch" tabIndex={-1}>
               {org.state === "on"
-                ? `Workspace switch ON since ${org.since ?? "an unknown time"}: Levyrail refuses new proposals and execution tokens for this workspace.`
+                ? `Workspace switch ON since ${org.since === null ? "an unknown time" : utcText(org.since)}: Levyrail refuses new proposals and execution tokens for this workspace.`
                 : othersOn
                   ? "Workspace switch OFF, but another switch above or below still applies."
                   : "Workspace switch OFF."}
             </p>
             {org.state === "on" && setBy(org) !== "" && <p>{setBy(org).trim()}</p>}
-            <ul>
-              {status.value.api_keys.map((k) => (
-                <li key={k.api_key_id} data-key-switch={k.api_key_id} tabIndex={-1}>
-                  Key {k.api_key_id}: switch {k.state} since {k.since}
-                  {k.state === "on" && setBy(k) !== "" && `.${setBy(k)}`}
-                </li>
-              ))}
-            </ul>
+            {status.value.api_keys.length > 0 && (
+              <ul>
+                {status.value.api_keys.map((k) => (
+                  <li key={k.api_key_id} data-key-switch={k.api_key_id} tabIndex={-1}>
+                    Key {k.api_key_id}: switch {k.state} since {k.since}
+                    {k.state === "on" && setBy(k) !== "" && `.${setBy(k)}`}
+                  </li>
+                ))}
+              </ul>
+            )}
             <p>
               {org.state === "on"
                 ? "Switching off restores nothing by itself: revoked tokens stay revoked, and actions that became UNKNOWN stay UNKNOWN until someone settles them."
@@ -249,21 +290,32 @@ export function UsageAndSwitch({
             </p>
             <form
               className="lr-switch-form"
+              noValidate
               onSubmit={(e) =>
                 void change(e, { scope: "org", state: turnTo, reason: reason.trim() })
               }
             >
               <label>
-                Reason (kept in the audit trail)
+                Reason (required, kept in the audit trail)
                 <input
+                  ref={reasonField}
                   value={reason}
                   required
+                  aria-describedby={needReason === "org" ? "switch-reason-hint" : undefined}
                   onChange={(e) => {
                     setReason(e.target.value);
+                    setNeedReason(null);
                   }}
                 />
               </label>
-              <button type="submit" disabled={busy || reason.trim() === ""}>
+              {needReason === "org" && (
+                <p id="switch-reason-hint">Write a reason first. It is kept in the audit trail.</p>
+              )}
+              <button
+                type="submit"
+                disabled={busy}
+                aria-disabled={reason.trim() === "" ? true : undefined}
+              >
                 {turnTo === "on" ? "Switch on: refuse new proposals and tokens" : "Switch off"}
               </button>
             </form>
@@ -286,6 +338,7 @@ export function UsageAndSwitch({
             {chosen !== undefined && (
               <form
                 className="lr-switch-form"
+                noValidate
                 onSubmit={(e) =>
                   void change(e, {
                     scope: "api_key",
@@ -315,14 +368,26 @@ export function UsageAndSwitch({
                 <label>
                   Why this key (kept in the audit trail)
                   <input
+                    ref={keyReasonField}
                     value={keyReason}
                     required
+                    aria-describedby={needReason === "key" ? "switch-key-reason-hint" : undefined}
                     onChange={(e) => {
                       setKeyReason(e.target.value);
+                      setNeedReason(null);
                     }}
                   />
                 </label>
-                <button type="submit" disabled={busy || keyReason.trim() === ""}>
+                {needReason === "key" && (
+                  <p id="switch-key-reason-hint">
+                    Write a reason first. It is kept in the audit trail.
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={busy}
+                  aria-disabled={keyReason.trim() === "" ? true : undefined}
+                >
                   {keyTurnTo === "on"
                     ? "Switch this key on: refuse its proposals and tokens"
                     : "Switch this key off"}

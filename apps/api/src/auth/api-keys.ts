@@ -26,6 +26,7 @@ import {
   unauthorized,
 } from "./session.js";
 import { nameOrNull } from "./identity.js";
+import { requireRole, roleAtLeast } from "./member-role.js";
 
 /** What the self-service key routes need (ADR-005 §2.9). */
 export interface ApiKeyRouteDeps extends SessionDeps {
@@ -263,6 +264,12 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
         return refused("validation_failed", "agent_name is not valid");
     }
 
+    // ADR-017 §2.2: any role makes its own person key; an agent key needs `admin`. The kind comes
+    // from the body, so this is the first check that can run once the shape is known.
+    if (kind === "agent") {
+      const refusal = requireRole(c, state.session.role, "admin");
+      if (refusal !== null) return refusal;
+    }
     const { orgId, userId } = state.session;
     let created: KeyRow & { key: string };
     try {
@@ -318,10 +325,12 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
       // The session's own org only: an agency's session does not reach a client's key here,
       // although the database would let it (the same generic 404 as an unknown id).
       const [own] = await tx
-        .select({ id: apiKeys.id })
+        .select({ id: apiKeys.id, userId: apiKeys.userId })
         .from(apiKeys)
         .where(and(ownKey(orgId), eq(apiKeys.id, id)));
       if (own === undefined) return undefined;
+      // ADR-017 §2.2: any role revokes its own person key; another key needs `admin`.
+      if (own.userId !== userId && !roleAtLeast(state.session.role, "admin")) return "forbidden";
       // Already revoked changes nothing and answers the same body.
       // The database's clock, like `created_at`: the audit trail never shows a revocation
       // before the creation because this host's clock is behind. Rounded up to the millisecond
@@ -331,6 +340,8 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
       const [after] = await keysOf(tx).where(and(ownKey(orgId), eq(apiKeys.id, id)));
       return after;
     });
+    if (row === "forbidden")
+      return requireRole(c, state.session.role, "admin") ?? refused("not_found");
     return row === undefined ? refused("not_found") : json(200, view(row));
   });
 }

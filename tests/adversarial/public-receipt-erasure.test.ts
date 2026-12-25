@@ -25,7 +25,7 @@ import {
 import { auditSessionSecret, personSession } from "./person-session-fixture.js";
 
 describePg("public receipt revocation and account erasure", () => {
-  const fixture = useApiFixture();
+  const fixture = useApiFixture({ persons: false });
 
   it("withdraws a link immediately, rotates it, then erases only the selected tenant's public receipt", async () => {
     const f = fixture();

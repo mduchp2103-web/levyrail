@@ -160,7 +160,7 @@ jobs:
             # compare lists at most 300 files: a longer list may be cut, so it is not trusted
             if [ "$(wc -l < "$list")" -ge 300 ]; then full "300 files or more in one push"; fi
           else
-            if ! gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files" --jq '.[].filename' > "$list"; then
+            if ! gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' > "$list"; then
               full "the PR's file list could not be read"
             fi
           fi
@@ -283,6 +283,11 @@ jobs:
           mypy
           coverage run -m pytest -q
           coverage report
+      # The examples (examples/**, each run against the contract mock, no network): the Python ones
+      # need their own frameworks and are run by hand, see examples/README.md. Maintainer, levyrail-ops
+      # #4 8012171009: this one step, no other change.
+      - if: steps.scope.outputs.mode != 'skip'
+        run: pnpm exec vitest run examples/
       # A sharded run: `check` is the required status check, so it must not be green while a test
       # shard (job `tests`, infra/ci/shards.ts) is running or has failed. Lint and typecheck above
       # ran at the same time as the shards; this waits for what is left.

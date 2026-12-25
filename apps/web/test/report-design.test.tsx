@@ -90,14 +90,16 @@ describe("the monthly report on the design system", () => {
     expect(within(stat("Actions")).getByText("7")).toBeTruthy();
     expect(within(stat("Verified")).getByText("2 of 3")).toBeTruthy();
     expect(within(stat("Verified")).getByText("66 % of the successful actions")).toBeTruthy();
-    expect(within(stat("Measured cost")).getByText("2.50 EUR + 2 pending")).toBeTruthy();
+    expect(
+      within(stat("Metered, not self-reported")).getByText("2.50 EUR + 2 pending"),
+    ).toBeTruthy();
     expect(within(stat("Budget")).getByText("97.50 EUR available")).toBeTruthy();
     expect(screen.queryByText("agent-b")).toBeNull();
   });
 
   it("org B: no cost reads as none, and no budget card", async () => {
     await shown("b");
-    expect(within(stat("Measured cost")).getByText("none")).toBeTruthy();
+    expect(within(stat("Metered, not self-reported")).getByText("none")).toBeTruthy();
     expect(within(stat("Verified")).getByText("0 of 1")).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Budget" })).toBeNull();
     expect(screen.queryByText("agent-a")).toBeNull();
@@ -125,10 +127,10 @@ describe("the monthly report on the design system", () => {
       return within(tr).getAllByRole("cell");
     };
     const verified = cells("http.request.1");
-    expect(verified[6]?.querySelector(".lr-badge")?.textContent).toBe("SUCCEEDED");
+    expect(verified[6]?.querySelector(".lr-badge")?.textContent).toBe("Succeeded");
     expect(verified[7]?.querySelector(".lr-badge--success")?.textContent).toBe("verified");
     const observed = cells("http.request.2");
-    expect(observed[6]?.querySelector(".lr-badge--danger")?.textContent).toBe("FAILED");
+    expect(observed[6]?.querySelector(".lr-badge--danger")?.textContent).toBe("Failed");
     expect(observed[7]?.querySelector(".lr-badge--info")?.textContent).toBe("observed");
   });
 

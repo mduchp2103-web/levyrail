@@ -36,6 +36,17 @@ export type {
 } from "./receipt/payload.js";
 export { LEVYRAIL_ISSUER, verifyReceipt } from "./receipt/verify.js";
 export type { SignatureResult, SignatureVerdict, VerifyOptions } from "./receipt/verify.js";
+export {
+  VERIFICATION_RECEIPT_V1,
+  verifyVerificationReceipt,
+  checkVerificationReceiptPayload,
+} from "./receipt/verification.js";
+export type {
+  VerificationCheck,
+  VerificationReceiptPayload,
+  VerificationVerdict,
+  VerifyVerificationOptions,
+} from "./receipt/verification.js";
 export { compareReceipt, instantMs } from "./receipt/compare.js";
 export type { CompareOptions, ComparedField, Comparison } from "./receipt/compare.js";
 export { verifyReceiptSignatures } from "./receipt/verdict.js";
@@ -90,4 +101,19 @@ export type {
   ToolName,
   ToolObjectValue,
 } from "./tool-inputs.js";
+export { createVerifyAfter, LevyrailGateError, Run, VerifyAfter } from "./verify-after/index.js";
+export type {
+  Call,
+  CallState,
+  GateMode,
+  GateResult,
+  MappedTool,
+  OnNoVerdict,
+  Outcome,
+  Refusal,
+  Source,
+  Verdict,
+  VerificationsPort,
+  VerifyAfterOptions,
+} from "./verify-after/index.js";
 export { phrase as verificationPhrase } from "./verify-after/text.js";

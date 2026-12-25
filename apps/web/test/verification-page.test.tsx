@@ -176,7 +176,7 @@ describe("the page", () => {
 
   it("a signature still pending says so", async () => {
     show(stub(() => Promise.resolve(done({ signature: "pending" }))));
-    await screen.findByText("Pending: not signed yet.");
+    await screen.findByText("Not signed yet. This page checks again by itself.");
   });
 
   it("reading: no verdict, and 'Check again' reads once more", async () => {
@@ -260,17 +260,18 @@ function open(path: string, account: "a" | "b") {
   return asked;
 }
 
-describe("/v/<id> in the app, behind VITE_VERIFICATIONS", () => {
-  it("flag off: not found, and the route is never asked", async () => {
+describe("/v/<id> in the app, with no build flag", () => {
+  it("no flag: the page exists and asks the route", async () => {
     const asked = open(`/v/${ID_A}`, "a");
-    await screen.findByRole("heading", { name: "Page not found" });
-    expect(asked.some((k) => k.includes("/v1/verifications"))).toBe(false);
+    await screen.findByRole("heading", { name: "Verification", level: 1 });
+    await waitFor(() => {
+      expect(asked).toContain(`GET /v1/verifications/${ID_A}`);
+    });
   });
 
   it.each(["a", "b"] as const)(
-    "flag on, workspace %s: its own verification, titled; the other's is not found",
+    "workspace %s: its own verification, titled; the other's is not found",
     async (account) => {
-      vi.stubEnv("VITE_VERIFICATIONS", "1");
       const other = account === "a" ? "b" : "a";
       const asked = open(`/v/${OWN[account]}`, account);
       await screen.findByRole("heading", { name: "Verification", level: 1 });

@@ -193,6 +193,12 @@ function Confirm({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // The reason is the one thing to fill, so it takes the focus once the Sheet has opened (its
+  // showModal runs in the child's effect, before this one), not the Close button (walk 11, 7).
+  const reasonField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    reasonField.current?.focus();
+  }, []);
   // null while counting; "failed" when the keys could not be listed (pausing still works).
   const [keys, setKeys] = useState<readonly ApiKey[] | "failed" | null>(null);
   useEffect(() => {
@@ -237,9 +243,11 @@ function Confirm({
       ? "Counting the active API keys…"
       : keys === "failed"
         ? "Could not count the active API keys. Pausing still stops every one of them."
-        : keys.length === 1
-          ? "1 active API key stops."
-          : `${String(keys.length)} active API keys stop.`;
+        : keys.length === 0
+          ? "No API key is active." // never "0 active API keys stop" (walk 4, finding 5)
+          : keys.length === 1
+            ? "1 active API key stops."
+            : `${String(keys.length)} active API keys stop.`;
   return (
     <Sheet
       open
@@ -247,7 +255,7 @@ function Confirm({
       title={pausing ? "Pause all agents?" : "Resume all agents?"}
       description={
         pausing
-          ? "Every agent of this workspace stops: no new action is dispatched until they are resumed."
+          ? "No new action of this workspace is dispatched until the agents are resumed. Tokens already issued are revoked; an action that was running may end as UNKNOWN. Pausing cannot stop a call your agent has already started."
           : "Agents may act again, within their policy and budget."
       }
       footer={
@@ -272,6 +280,7 @@ function Confirm({
         <label>
           Reason (required)
           <input
+            ref={reasonField}
             value={reason}
             required
             maxLength={500}

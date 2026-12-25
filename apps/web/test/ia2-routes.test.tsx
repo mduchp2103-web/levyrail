@@ -149,7 +149,7 @@ describe("in the app", () => {
   it("a connect's return to the old path is said, and its query does not come back after the move", async () => {
     window.history.replaceState(null, "", "/connectors?error=oauth_failed");
     app();
-    await screen.findByRole("heading", { level: 1, name: "Connectors" });
+    await screen.findByRole("heading", { level: 1, name: "Connections" });
     await waitFor(() => {
       expect(window.location.pathname).toBe("/connections");
     });
@@ -207,7 +207,7 @@ describe("a move to an old path once a page has loaded (subagent review S2)", ()
   it("the connect return's query, taken by the page before the address moves, does not come back", async () => {
     window.history.replaceState(null, "", "/connections");
     app();
-    await screen.findByRole("heading", { level: 1, name: "Connectors" });
+    await screen.findByRole("heading", { level: 1, name: "Connections" });
     act(() => {
       navigate("/overview");
     });

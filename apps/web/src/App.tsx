@@ -59,12 +59,7 @@ import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
 import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
 import { VerificationPage } from "./VerificationPage.js";
-import {
-  createVerificationApi,
-  verificationIdOf,
-  verificationsOn,
-  type VerificationApi,
-} from "./verification.js";
+import { createVerificationApi, verificationIdOf, type VerificationApi } from "./verification.js";
 import { Overview } from "./Overview.js";
 import { OVERVIEW_PATH } from "./overview.js";
 import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
@@ -320,7 +315,7 @@ export function App({ client, humanCheck }: AppProps) {
       {
         id: "pinned",
         items: [
-          { href: GENERAL_PATH, label: "Usage and kill switch", icon: <Icon name="power" /> },
+          { href: GENERAL_PATH, label: "General", icon: <Icon name="power" /> },
           // Not in the sidebar since the Overview's Recommendations card (C12 7998761033): its way
           // in is that card, the empty Approvals queue and this palette.
           { href: "/start", label: "Get started", icon: <Icon name="start" /> },
@@ -657,7 +652,7 @@ export function App({ client, humanCheck }: AppProps) {
               sections={navSections(path)}
               pinned={{
                 href: GENERAL_PATH,
-                label: "Usage and kill switch",
+                label: "General",
                 current: path === GENERAL_PATH,
                 icon: <Icon name="power" />,
               }}
@@ -817,7 +812,7 @@ function route(
   if (path === WEBHOOKS_PATH && webhooksOn())
     return <WebhookEndpoints api={api} deliveries={api} />;
   if (path === VERIFIED_RATE_PAGE && verifiedRateOn()) return <VerifiedRate api={api} />;
-  const verification = verificationsOn() ? verificationIdOf(path) : undefined;
+  const verification = verificationIdOf(path);
   if (verification !== undefined)
     return <VerificationPage key={verification} api={api} id={verification} />;
   if (path === NOTIFICATIONS_PATH)
@@ -853,6 +848,7 @@ function route(
   return (
     <>
       <h1>Page not found</h1>
+      <p>There is no page at this address.</p>
       <p>
         <Link className="go" to={APPROVALS_PATH}>
           Back to approvals
@@ -893,7 +889,7 @@ function navSections(path: string): NavSection[] {
       id: "agents",
       label: "Agents",
       items: [
-        verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Agents", "agents"),
+        verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Verified rate", "agents"),
         item(POLICIES_PATH, "Policies", "policy"),
       ],
     },

@@ -1,15 +1,22 @@
 /**
- * The HTTP entry (docs/integrations/mcp-server.md, "The HTTP entry"): the same three tools over the
- * MCP streamable-HTTP transport, stateless, with the agent key in `Authorization: Bearer`. It
- * forwards the key to the API and never verifies, stores or logs it. Nothing survives a request:
- * the SDK client and the server are built from that request's key and dropped when it ends, so two
- * requests in one process can never share a key, a client or an idempotency record. The only thing
- * that lives between requests is the rate limiter's counters (`rate-limit.ts`), kept by the SHA-256
- * of the key and by address.
+ * The HTTP entry (docs/integrations/mcp-server.md, "The HTTP entry"): the same tools as the stdio
+ * entry (plus `verify` and `get_verification` when the API serves verifications, as `verifyOffered`
+ * decides per request) over the MCP streamable-HTTP transport, stateless, with the agent key in
+ * `Authorization: Bearer`. It forwards the key to the API and never verifies, stores or logs it.
+ * Nothing survives a request: the SDK client and the server are built from that request's key and
+ * dropped when it ends, so two requests in one process can never share a key, a client or an
+ * idempotency record. The only thing that lives between requests is the rate limiter's counters
+ * (`rate-limit.ts`), kept by the SHA-256 of the key and by address.
  */
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createClient } from "@levyrail/sdk";
-import { CALL_LIMITS, ConfigError } from "./config.js";
+import {
+  CALL_LIMITS,
+  ConfigError,
+  verifyModeOf,
+  verifyOffered,
+  type VerifyMode,
+} from "./config.js";
 import { DEFAULT_RATE, clientAddress, createRateLimiter, type RateConfig } from "./rate-limit.js";
 import { createServer, verificationsOffered } from "./server.js";
 
@@ -39,6 +46,8 @@ export interface HttpConfig {
   /** Exact `Origin` values a browser caller may come from. Empty: none. */
   readonly allowedOrigins: readonly string[];
   readonly port: number;
+  /** `LEVYRAIL_MCP_VERIFY` (config.ts `verifyModeOf`); absent means `auto`. */
+  readonly verify?: VerifyMode;
 }
 
 /** The environment only. No key is read: this entry holds none. */
@@ -60,7 +69,11 @@ export function loadHttpConfig(env: Readonly<Record<string, string | undefined>>
     .split(",")
     .map((o) => o.trim())
     .filter((o) => o !== "");
-  return { baseUrl, allowedOrigins, port };
+  const verify = verifyModeOf(env);
+  // only when the variable says on or off: an absent mode is `auto`, as before
+  return verify === "auto"
+    ? { baseUrl, allowedOrigins, port }
+    : { baseUrl, allowedOrigins, port, verify };
 }
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
@@ -155,12 +168,19 @@ export function createHttpHandler(
     } catch {
       return rpcError(400, -32700, "parse error");
     }
+    // one request is one message: the limits above counted one, so an array (a JSON-RPC batch, which
+    // MCP dropped in 2025-06-18) is refused whole
+    if (Array.isArray(parsed))
+      return rpcError(400, -32600, "send one JSON-RPC message per request, not a batch");
 
     try {
       // built per request, from this request's key, and dropped below: no cache anywhere
       const client = createClient({ apiKey, baseUrl: config.baseUrl, ...CALL_LIMITS });
-      // verify is offered only once the API serves verifications (ADR-032; rule 10)
-      const verify = asksAboutVerify(parsed) && (await verificationsOffered(client));
+      // verify is offered only once the API serves verifications (ADR-032; rule 10), unless
+      // LEVYRAIL_MCP_VERIFY says on or off
+      const verify =
+        asksAboutVerify(parsed) &&
+        (await verifyOffered(config.verify, () => verificationsOffered(client)));
       const server = createServer(client, { apiKey, verify });
       const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
       await server.connect(transport);

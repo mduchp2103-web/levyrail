@@ -74,10 +74,19 @@
 }
 /* On a phone four tabs fit the width; past that the row scrolls. */
 @media (max-width: 479px) {
+  /* The row scrolls inside itself by touch, with no bar, and a swipe at its end does not move the
+     page (fourth first-user walk; C12 8019460012). */
   .lr-tabs-list {
     gap: 0;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
   }
+  /* Every tab is at least one tap target wide ("All" is padded to it), and never narrower than its
+     label: the row scrolls instead of squeezing the tabs (C12 S1 on #2062). */
   .lr-tabs .lr-tab {
+    flex: none;
+    min-inline-size: var(--lr-tap-target);
+    justify-content: center;
     padding: 0 var(--lr-space-2);
   }
   .lr-tabs .lr-tab::after {
@@ -85,5 +94,13 @@
   }
   .lr-card--flush .lr-tabs-list {
     padding-inline: var(--lr-space-3);
+  }
+}
+/* Forced colours replace the underline's background, so the selected tab lost its only mark
+   (walk 17). The bar keeps a system colour there. */
+@media (forced-colors: active) {
+  .lr-tabs .lr-tab[aria-selected="true"]::after {
+    forced-color-adjust: none;
+    background: CanvasText;
   }
 }

@@ -127,6 +127,11 @@ export interface ApiDeps {
    */
   readonly dailyActionLimit?: number;
   /**
+   * Verifications an org may create per UTC day (ADR-032 §3.8; `LEVYRAIL_FREE_VERIFICATIONS_PER_DAY`
+   * at wiring). Default 20; 0 refuses every new verification. Counted apart from actions.
+   */
+  readonly dailyVerificationLimit?: number;
+  /**
    * The limit an org's sandbox budget is made with on its first sandbox hold (ADR-014 §2.2;
    * `LEVYRAIL_SANDBOX_BUDGET_MICROS` at wiring), bigint micro-units. Absent: a sandbox key's
    * proposal cannot take a hold and fails (a wiring error, never a silent real hold).
@@ -137,6 +142,8 @@ export interface ApiDeps {
    * Unset: nothing hashes `expected`, and the route that needs it answers 503.
    */
   readonly verifyHashKey?: Uint8Array;
+  /** How long `POST /v1/verifications` waits for the read (ADR-032 §3.2: 10 s) and how often it looks. */
+  readonly verifyWait?: { readonly syncWaitMs?: number; readonly pollMs?: number };
   /** Clock of the action routes; default: the system clock. */
   readonly now?: () => Date;
   /**

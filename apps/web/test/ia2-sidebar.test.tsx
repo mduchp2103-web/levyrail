@@ -93,7 +93,7 @@ describe.each(["a", "b"] as const)("the IA v2 sidebar (workspace %s)", (account)
     const nav = await show(account);
     expect(groups(nav).map(([label, names]) => [label, names])).toEqual([
       ["", ["Overview", "Approvals", "Activity"]],
-      ["Agents", ["Agents", "Policies"]],
+      ["Agents", ["Verified rate", "Policies"]],
       ["Connect", ["Connections", "Install"]],
       ["Spend", ["Budgets", "Wallets", "Reports"]],
       ["Organization", ["Members", "API keys", "Webhooks", "Approval channels"]],

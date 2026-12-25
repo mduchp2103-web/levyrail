@@ -23,6 +23,7 @@ async function decideWith(failure: ApiProblem, button: "Approve this version" | 
   };
   render(<ActionDetail api={api} id={ACTION_A1} />);
   fireEvent.click(await screen.findByRole("button", { name: button }));
+  if (button === "Reject") fireEvent.click(screen.getByRole("button", { name: "Confirm: reject" }));
   const notice = await screen.findByText(/^(Your decision|This action changed)/);
   return { text: notice.textContent, sent };
 }
