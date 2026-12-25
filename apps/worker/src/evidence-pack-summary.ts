@@ -297,6 +297,8 @@ export const verificationSummary = (of: PackOf, content: Content, list: PackList
     files.length > 0 &&
     files.every((all) => all.at(-1)?.result === "pass" && Object.keys(all.at(-1)?.evidence ?? {}).length > 0); // prettier-ignore
   const verdict = v.verdict === "VERIFIED" && !evidenced ? "UNVERIFIABLE" : v.verdict;
+  // Its list is never signed (§4.2), so no summary is ever drawn of it.
+  if (verdict === null) throw new Error("no summary of a verification that is still reading");
   // One version, and nothing of it changes once it is signed (ADR-032 §3.6).
   const unsigned = v.signature === null || v.signature === "pending";
   const { current, line } = signatureOf({ unsigned_reason: unsigned ? "not_signed_yet" : null }, content, 1); // prettier-ignore
@@ -304,12 +306,12 @@ export const verificationSummary = (of: PackOf, content: Content, list: PackList
     value === null ? [] : [{ label, value, ...(mono ? { mono } : {}) }];
   return summaryOf(of, content, list, {
     title: "Verification",
-    status: verdict ?? "NO VERDICT",
+    status: verdict,
     signature: line,
     notShown: NOT_SHOWN_OF_VERIFICATION,
     receipt: [
       ...row("Type", v.type, true),
-      ...row("Verdict", verdict === null ? "Reading the source. No verdict yet." : VERDICTS[verdict]), // prettier-ignore
+      ...row("Verdict", VERDICTS[verdict]),
       ...row("Code", v.code, true),
       ...row("Provider", v.provider),
       ...row("Object", v.object_id === null ? null : `${v.object_id}${v.matched_by === "search" ? " (found by a search)" : ""}`, true), // prettier-ignore

@@ -201,10 +201,7 @@ it("a verification: its verdict as on its page; VERIFIED needs its last read to 
     // a pass is shown only of the read that has its evidence, before a later one that did not pass
     expect(s.checks.some((x) => x.result === "pass")).toBe(Array.isArray(value));
   }
-  const reading = vs({ ...v, state: "reading", verdict: null, decided_at: null, signature: null }, null, []); // prettier-ignore
-  expect([reading.status, reading.signature[0]?.text]).toEqual(["NO VERDICT", "Not signed yet"]);
-  expect(reading.rows["Verdict"]).toBe("Reading the source. No verdict yet.");
-  expect(reading.rows).not.toHaveProperty("Decided");
+  expect(() => vs({ ...v, state: "reading", verdict: null, decided_at: null, signature: null }, null, [])).toThrow("still reading"); // prettier-ignore
   // decided and not signed yet: said so, with the times of each step and the verifications it names
   const [asked, other, first] = ["2026-12-24T20:00:00.000Z", "id-same", "id-first"];
   const p = vs({ ...v, signature: "pending", created_at: asked, duplicate_of: other, rechecks_of: first }, good, []); // prettier-ignore
