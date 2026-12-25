@@ -1,7 +1,7 @@
 # ADR-027 — The weekly report e-mail and the audit export
 
 - Status: **Accepted** on 18/12/2026, as written (levyrail-ops #4, 7835787166). Wave 2, weekly report and audit export.
-- Amendment of 25/12/2026, proposed, needs maintainer approval: §2.8 and §2.2 add the invisible
+- Amendment of 25/12/2026, approved by the maintainer (levyrail-ops #5, comment 8062655440): §2.8 and §2.2 add the invisible
   characters `U+200B`, `U+2060` and `U+FEFF` to what the CSV cells and the e-mail's name clean
   (review finding T19). Name validation (spec §4.12a) is not changed. The code change updates
   spec §4.12b's list of replaced characters in the same PR.
