@@ -184,7 +184,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
         // `lr-scroll-cue`: wider than its card (a 768px tablet), an edge shadow says it scrolls.
         <table
           role="table"
-          className="cards lr-scroll-cue"
+          className="cards lr-scroll-cue action-queue"
           tabIndex={0}
           aria-labelledby="approvals-title"
         >
