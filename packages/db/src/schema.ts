@@ -5332,6 +5332,9 @@ export const VERIFICATION_EVENT_TYPES = [
   "verify_only.created",
   "verify_only.completed",
   "verify_only.rechecked",
+  // ADR-032 §3.6a (0185): a publication or withdrawal of the verification's public page.
+  "verify_only.published",
+  "verify_only.unpublished",
 ] as const;
 const CODE = "'^[a-z][a-z0-9_]{0,63}$'";
 
@@ -5475,6 +5478,45 @@ export const verificationEvents = pgTable(
       sql`jsonb_typeof(${t.data}) = 'object' AND octet_length(${t.data}::text) <= 4096`,
     ),
     index("verification_events_verification_idx").on(t.verificationId, t.occurredAt),
+  ],
+);
+
+/**
+ * Every publication and withdrawal of a verification's public page (ADR-032 §3.6a, migration
+ * 0185), append-only, the twin of `receipt_publications`. The latest row of a verification (by
+ * `seq`) is its state: public with `public_id`, or withdrawn. Written only by
+ * `set_verification_publication`, with its `verification_events` row; a `public` row is refused
+ * unless the verification is eligible (`verification_publishable`). Ids and times only, no text:
+ * the erasure of an account keeps the rows, and an erased org's verifications are never public.
+ */
+export const verificationPublications = pgTable(
+  "verification_publications",
+  {
+    id: pk(),
+    seq: bigint("seq", { mode: "bigint" }).generatedAlwaysAsIdentity().unique(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** A verification of exactly `org_id`. */
+    verificationId: uuid("verification_id")
+      .notNull()
+      .references(() => verifications.id),
+    public: boolean("public").notNull(),
+    /** 16 random bytes in base64url, minted by the route; set iff `public`. Never reused. */
+    publicId: text("public_id").unique(),
+    /** A user of exactly `org_id` (not of its agency). */
+    actorUserId: uuid("actor_user_id")
+      .notNull()
+      .references(() => users.id),
+    /** The database clock at the insert, whatever the caller supplied. */
+    occurredAt: tstz("occurred_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "verification_publications_public_id",
+      sql`CASE WHEN ${t.public} THEN ${t.publicId} IS NOT NULL AND ${t.publicId} ~ '^[A-Za-z0-9_-]{21}[AQgw]$' ELSE ${t.publicId} IS NULL END`,
+    ),
+    index("verification_publications_verification_idx").on(t.verificationId, t.seq),
   ],
 );
 

@@ -1268,6 +1268,13 @@
       "when": 1798196859020,
       "tag": "0180_verification_anchor_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1798197900573,
+      "tag": "0185_verification_publications",
+      "breakpoints": true
     }
   ]
 }
