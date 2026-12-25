@@ -81,6 +81,8 @@ export function UsageAndSwitch({
     };
   }, [settled, settleMs]);
   const latest = useRef(0);
+  const latestUsage = useRef(0);
+  const latestKeys = useRef(0);
   // Keyboard focus (WCAG 2.4.3): the forms are hidden while a change is in flight, so the button
   // that was pressed is gone. Once the state is read again, the line it changed takes the focus.
   const switchSection = useRef<HTMLElement>(null);
@@ -122,25 +124,30 @@ export function UsageAndSwitch({
       },
     );
   }, [api]);
+  // Each read keeps the number of its latest call: an answer that is not the latest, or that lands
+  // after the page is gone, is dropped (setting state then made React read `window.event` once jsdom
+  // was torn down and failed an unrelated CI run).
   const readUsage = useCallback(() => {
+    const mine = ++latestUsage.current;
     setUsage({ kind: "loading" });
     api.getUsage().then(
       (value) => {
-        setUsage({ kind: "ready", value });
+        if (mine === latestUsage.current) setUsage({ kind: "ready", value });
       },
       () => {
-        setUsage({ kind: "failed" });
+        if (mine === latestUsage.current) setUsage({ kind: "failed" });
       },
     );
   }, [api]);
   const readKeys = useCallback(() => {
+    const mine = ++latestKeys.current;
     setKeys({ kind: "loading" });
     listAllApiKeys(api).then(
       (value) => {
-        setKeys({ kind: "ready", value });
+        if (mine === latestKeys.current) setKeys({ kind: "ready", value });
       },
       () => {
-        setKeys({ kind: "failed" });
+        if (mine === latestKeys.current) setKeys({ kind: "failed" });
       },
     );
   }, [api]);
@@ -148,6 +155,12 @@ export function UsageAndSwitch({
     readUsage();
     readKeys();
     void readSwitch();
+    return () => {
+      // The page is gone: every read still in the air is now out of date.
+      latestUsage.current += 1;
+      latestKeys.current += 1;
+      latest.current += 1;
+    };
   }, [readUsage, readKeys, readSwitch]);
   // A change from the top bar or the paused banner: this page shows the new state too.
   useEffect(() => {

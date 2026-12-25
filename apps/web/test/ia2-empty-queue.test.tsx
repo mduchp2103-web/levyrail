@@ -75,7 +75,7 @@ describe("the empty Approvals queue", () => {
     const fake = createFakeApi(twoOrgs());
     fake.signInAs(org);
     render(<ActionQueue api={fake} />);
-    await screen.findAllByRole("link", { name: "cms.publish_post" });
+    await screen.findAllByRole("link", { name: "Publish a WordPress post" });
     expect(screen.queryByRole("region", { name: "What Levyrail does for your agents" })).toBeNull();
     if (org === ORG_A) screen.getByText(SITE_A, { selector: "td" });
   });

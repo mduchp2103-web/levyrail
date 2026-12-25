@@ -28,7 +28,8 @@
   - the MCP server (`@levyrail/mcp-server`, unpublished as an npm package), also served at the
     remote endpoint `https://mcp.levyrail.com/mcp` (`examples/claude-mcp/README.md`);
   - the n8n package (`integrations/n8n`, unpublished), with the `Levyrail` node
-    (nine operations: seven of the propose-first flow, plus `Verify` and `Get Verification`) and the `LevyrailConnector` node;
+    (eleven operations: seven of the propose-first flow, plus `Verify`, `Get Verification`,
+    `Get Evidence Pack` and `Get Confirmations`) and the `LevyrailConnector` node;
   - the TS and Python SDKs.
 
   All of them propose first. Since this section was written, `verify` is on `main` (25/12/2026) in
