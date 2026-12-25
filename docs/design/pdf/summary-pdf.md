@@ -22,16 +22,16 @@ sentences are word for word.
   as files in the repository. The sans covers Latin, Greek and Cyrillic. A character the font lacks
   is drawn as U+FFFD; the value itself stays in `receipt.json`.
 
-| Use                    | Size, line (pt) | Weight  |
-| ---------------------- | --------------- | ------- |
-| The first line (§2.1)  | 10, 14          | bold    |
-| Title                  | 18, 22          | bold    |
-| Section heading        | 11, 14          | bold    |
-| Body, labels, values   | 9.5, 13         | regular |
-| History line in a cell | 9, 12           | regular |
-| Table head             | 8, 11           | bold    |
-| sha256, ids, kid       | 7.5, 10         | mono    |
-| Footer, notes          | 7.5–8, 10–11    | regular |
+| Use                          | Size, line (pt) | Weight  |
+| ---------------------------- | --------------- | ------- |
+| The first line (§2.1)        | 10, 14          | bold    |
+| Title                        | 18, 22          | bold    |
+| Section heading              | 11, 14          | bold    |
+| Body, labels, values         | 9.5, 13         | regular |
+| History line in a cell       | 9, 12           | regular |
+| Table head                   | 8, 11           | bold    |
+| sha256, ids, kid, file paths | 7.5, 10         | mono    |
+| Footer, notes                | 7.5–8, 10–11    | regular |
 
 **Spacing:** 20 pt before a section heading, 6 pt after it. Label rows are 4 pt apart. Table cells
 have 4 pt above and below and 6 pt on the right; the hash column has 12 pt on the left.
