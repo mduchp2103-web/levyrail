@@ -61,7 +61,7 @@ interface Form {
   readonly schema: string;
   /** The JWS header's `typ`: the leaf is the same for every kind, so this tells them apart. */
   readonly typ: string;
-  /** The contract's cap on this kind's compact JWS. */
+  /** The longest compact JWS of this kind: a 16 KiB payload under its own header. */
   readonly maxJws: number;
   readonly labels: readonly string[];
 }
@@ -80,7 +80,7 @@ const FORMS: ReadonlyMap<unknown, Form> = new Map<AnchorKind, Form>([
     {
       schema: "levyrail.verification_anchor.v1",
       typ: "levyrail-verification+jws",
-      maxJws: 22029,
+      maxJws: 22036,
       labels: ["kid"],
     },
   ],
