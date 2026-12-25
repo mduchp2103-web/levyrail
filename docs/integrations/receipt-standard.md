@@ -391,8 +391,8 @@ A verifier in another language should pass these sets.
 | Part                                                       | Status                                                                                   |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | Signed payload v1/v2, JWS, JWKS (ADR-018, 018a, 020)       | Specified; signing not live                                                              |
-| `verifyReceipt` (TypeScript)                               | Written, JWS level; not published                                                        |
-| `verify_receipt` (Python, `levyrail[verify]`)              | Written, JWS level; not published                                                        |
+| `verifyReceipt`, `verifyReceiptSignatures` (TypeScript)    | Written, JWS level and receipt level; not published                                      |
+| `verify_receipt`, `verify_receipt_signatures` (Python)     | Written, JWS level and receipt level; not published                                      |
 | Verification receipt (ADR-032 §3.6)                        | Specified; signing not live; not anchored before January 2027                            |
 | `verifyVerificationReceipt`, `verify_verification_receipt` | Written; not published                                                                   |
 | Anchoring (ADR-023)                                        | Specified; not live                                                                      |
