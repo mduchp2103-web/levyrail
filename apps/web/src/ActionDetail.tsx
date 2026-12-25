@@ -107,6 +107,14 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [notice, setNotice] = useState<string | null>(null);
   const latest = useRef(0);
+  // An answer that lands after the page has gone is dropped: setting state then reaches for a
+  // window that may be gone (as ApiKeys, C11 run 51778758381).
+  useEffect(
+    () => () => {
+      latest.current++;
+    },
+    [],
+  );
   // One decision per review: set before the request leaves, cleared when its reload starts.
   const deciding = useRef(false);
   // The cancel confirmation is open (docs/lev-005/screen-cancel.md); one request per confirmation.
@@ -350,6 +358,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           <dt>Verification</dt>
           <dd data-status={status.status.verification}>
             <VerificationBadge
+              words
               label={verificationLabel(
                 status.status.verification,
                 receipt.verification.results,

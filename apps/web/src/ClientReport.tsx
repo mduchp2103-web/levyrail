@@ -189,6 +189,15 @@ export function ClientReport({
   >({ kind: "loading" });
   const latestBrand = useRef(0);
   const latestReport = useRef(0);
+  // An answer that lands after the page has gone is dropped: setting state then reaches for a
+  // window that may be gone (as ApiKeys, C11 run 51778758381).
+  useEffect(
+    () => () => {
+      latestBrand.current++;
+      latestReport.current++;
+    },
+    [],
+  );
 
   const readBrand = useCallback(() => {
     const mine = ++latestBrand.current;

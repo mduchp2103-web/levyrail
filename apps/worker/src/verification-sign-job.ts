@@ -106,6 +106,12 @@ export async function runVerificationSign(
       return end("ended_org_erased");
     // One verification's data, not a signer fault: the gate stays on.
     if (err instanceof VerificationUnsignable) return unsignable();
+    // The claim is gone before anything was signed (another run of this job ended it, or its lease
+    // passed): nothing is stored by this run; the job is left, as at the record (#2358).
+    if (err instanceof ReceiptSignerDbError && err.code === "55P03") {
+      signing.log(`verification_claim_gone verification=${job.verificationId} step=input`);
+      return "unknown_left";
+    }
     throw err;
   }
 
