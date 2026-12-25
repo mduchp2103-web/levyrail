@@ -49,3 +49,20 @@
 .verification-verdict:not([data-verdict="VERIFIED"]) .verification-mark {
   color: var(--lr-color-danger);
 }
+
+/* Takes the focus while the page reads again; it is not a control, so no ring. */
+.verification-body:focus {
+  outline: none;
+}
+
+/* The public link (C12 on #2231): the status line keeps one line of height while empty, so
+   "Making it public…", the link or the withdrawn line move nothing below them. */
+.verification-public-status {
+  min-block-size: 1.5em;
+}
+/* The public URL is about 50 characters: mono, and it wraps on a phone rather than overflow. */
+.verification-public-url {
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-sm);
+  overflow-wrap: anywhere;
+}

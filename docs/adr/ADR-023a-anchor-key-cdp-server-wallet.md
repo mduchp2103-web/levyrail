@@ -94,7 +94,7 @@ fallback** from one signer to the other.
     it is benign as an anchor. Its nonce has no recorded hash, though, so the next attempt's check
     raises `nonce_consumed`, a key alert, and a person decides (ADR-023 §5.3 items 4 and 7).
   - No idempotency key is reused across tries: each try is a new sign request.
-  - The job's lease is longer than the call's 15 s timeout, so a try never overlaps the next.
+  - The job's lease is longer than the call's 8 s timeout, so a try never overlaps the next.
 - **Refusals and mismatches add no state and no reason code.** A policy refusal (`no_rule_matched`,
   `policy_violation`) and a `signer_mismatch` both:
   - record nothing and send nothing;
@@ -135,7 +135,7 @@ fallback** from one signer to the other.
   - `LEVYRAIL_ANCHOR_CDP_API_KEY_SECRET`;
   - `LEVYRAIL_ANCHOR_CDP_WALLET_SECRET`;
   - `LEVYRAIL_ANCHOR_CDP_ADDRESS` (public; equal to the open entry).
-- **The call.** Through `bounded-http`, with a 15 s timeout, no redirect, a capped body, and one
+- **The call.** Through `bounded-http`, with an 8 s timeout (well inside the worker's 15 s stop wait; amended 25/12, levyrail-ops #4 8052516194), no redirect, a capped body, and one
   origin (CDP's API host, added to the worker's allowed hosts). The CDP SDK may be used only if it can be
   held to those limits: its exact version pinned, any usage or error reporting it sends to its vendor
   turned off, and a test that the only outbound host during a sign is CDP's API origin. Otherwise
