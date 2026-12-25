@@ -127,7 +127,9 @@ the list (ADR-034 §4.2), for the receipt you expect. `jwks` is the issuer's key
 the pack's own `jwks.json`. The first step that fails is the `result`: `malformed`, a signature
 result as above, `manifest_mismatch` or `file_mismatch`; then `unsigned` (nobody signed the list:
 never a pass), `valid` or `valid_key_retired`. A pass says only that Levyrail's key signed this list
-of files: it does not date the list or show that it is the latest, and says nothing of the receipt. It never throws for a bad pack.
+of files: it does not date the list or show that it is the latest, and says nothing of the receipt. The
+answer names the `audience` of the list. It never throws for a bad pack; without `expectedKind` and
+`expectedReceiptId` (lower case, as in the list) it throws a `TypeError`.
 
 ## Checking a webhook
 

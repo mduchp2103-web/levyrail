@@ -3,6 +3,7 @@
 // from outside the pack: its own `jwks.json` could hold anyone's key and is never read here. No
 // network. The steps run in the ADR's order, and the first failure is the result, never an
 // exception.
+import { copyOf } from "../anchor/receipt-anchors.js";
 import { canonicalBytes } from "../receipt/canonicalize.js";
 import { LEVYRAIL_ISSUER, verifyCompact, type KindVerdict } from "../receipt/verify.js";
 import {
@@ -55,6 +56,7 @@ export interface EvidencePackVerdict {
 export interface VerifyEvidencePackOptions {
   /** The receipt the caller expects (required): a pack of another one is `malformed`. */
   readonly expectedKind: EvidencePackKind;
+  /** The receipt's id, in lower case as in the list. */
   readonly expectedReceiptId: string;
   /** The issuer to trust; both the JWKS's `issuer` and the payload's `iss` must equal it. */
   readonly expectedIssuer?: string;
@@ -80,6 +82,20 @@ const sha256 = async (b: Uint8Array): Promise<string> => {
   return Array.from(new Uint8Array(hash), (x) => x.toString(16).padStart(2, "0")).join("");
 };
 
+/** A copy of the bytes, or why there is none. By tag, not `instanceof`: a frame has its own class. */
+const bytesOf = (x: unknown): Uint8Array | string => {
+  try {
+    if (ArrayBuffer.isView(x) && Object.prototype.toString.call(x) === "[object Uint8Array]") {
+      if (x.byteLength > MAX_PACK_BYTES) return "the pack is over 25 MiB";
+      const copy = new Uint8Array(x as Uint8Array);
+      if (copy.length > 0) return copy;
+    }
+  } catch {
+    // a detached buffer, or a hostile subclass
+  }
+  return "the pack is not bytes";
+};
+
 export interface CheckedPack {
   readonly verdict: EvidencePackVerdict;
   /** The opened ZIP, only when the list holds: `valid`, `valid_key_retired` or `unsigned`. */
@@ -96,11 +112,11 @@ export const checkPack = async (
   const malformed = (problem: string): CheckedPack => ({
     verdict: { result: "malformed", audience: null, signature: null, problem },
   });
-  // a detached buffer has no bytes, and its copy below would throw
-  if (!(pack instanceof Uint8Array) || pack.length === 0) return malformed("the pack is not bytes");
-  if (pack.length > MAX_PACK_BYTES) return malformed("the pack is over 25 MiB");
-  // A private copy: the caller's bytes changing while this awaits cannot reach the verdict.
-  const zip = openPack(new Uint8Array(pack));
+  // Private copies: the caller's bytes or keys changing while this awaits cannot reach the verdict.
+  const bytes = bytesOf(pack);
+  if (typeof bytes === "string") return malformed(bytes);
+  const keys = copyOf(jwks);
+  const zip = openPack(bytes);
   if (typeof zip === "string") return malformed(zip);
   const raw = zip.read("manifest.json", MAX_PACK_BYTES);
   const jws = zip.read("manifest.jws", MAX_PACK_BYTES);
@@ -131,7 +147,7 @@ export const checkPack = async (
     // Step 2: ADR-018 §6. Each byte is one character: any but a compact JWS's is `malformed`.
     signature = await verifyCompact(
       jws.length > MAX_JWS ? "" : String.fromCharCode(...jws),
-      jwks,
+      keys,
       expected.issuer,
       { typ: TYP, maxJws: MAX_JWS, asciiOnly: true, check: checkEvidencePackPayload },
     );

@@ -53,7 +53,9 @@ export const packOf = (
           ? "merkle_root"
           : path.startsWith("anchors/")
             ? "merkle_inclusion"
-            : "evidence";
+            : path.startsWith("rechecks/")
+              ? "recheck_receipt"
+              : "evidence";
   const list = files.map(([path, b]) => ({
     path,
     meaning: meaning(path),
