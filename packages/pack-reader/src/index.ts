@@ -7,10 +7,17 @@ import {
   listConfirmations,
   listReceiptSigningKeys,
   type ReceiptSigningKeyRow,
+  verificationOf,
+  verificationSignature,
 } from "@levyrail/db";
 import type { PackContent } from "@levyrail/evidence-pack";
 import { and, eq } from "drizzle-orm";
-import { buildReceipt, projectPublicReceipt, publicKeyJwk } from "@levyrail/receipt";
+import {
+  buildReceipt,
+  projectPublicReceipt,
+  publicKeyJwk,
+  verificationBody,
+} from "@levyrail/receipt";
 
 /** This deployment's settings, the same in the API and the worker or no stored list ever matches. */
 export interface PackSettings {
@@ -41,6 +48,36 @@ const evidenceOf = (results: readonly { readonly check: string }[]): PackContent
   return [...byCheck].map(([check, all]) => ({ check, value: all.length === 1 ? all[0] : all }));
 };
 
+/** What a pack holds beside the receipt and its evidence; `state` is the receipt's own times. */
+const signedParts = async (
+  tx: Db,
+  of: EvidencePackOf,
+  issuer: string,
+  listKid: string | null,
+  state: readonly string[],
+): Promise<Omit<PackContent, "receipt" | "evidence">> => {
+  const signed = await evidencePackSignatures(tx, of);
+  const kids = new Set([...signed.kids, ...(listKid === null ? [] : [listKid])]);
+  // Not signed yet is a fact of the receipt too, and the summary shows it.
+  const confirmed = (await listConfirmations(tx, of)).map((c) => c.confirmedAt.toISOString());
+  return {
+    issuer,
+    signatures: signed.receipt,
+    keys: kids.size === 0 ? null : keysOf(issuer, await listReceiptSigningKeys(tx, issuer), kids),
+    // No contract for a pack's anchors yet: a period's files come with their reader (ADR-034 §7).
+    anchors: [],
+    // Nothing stores the object as read yet (ADR-032 §3.7 part 3); an action never will.
+    snapshots: [],
+    confirmations: signed.confirmations,
+    signaturesWithheld: signed.withheld,
+    stateAsOf: newest([
+      ...state,
+      ...confirmed,
+      ...(signed.newest === null ? [] : [signed.newest.toISOString()]),
+    ]),
+  };
+};
+
 /**
  * The files of an action receipt's pack but its summary, or null when there is no such pack: a public
  * one of a receipt that is not public. `tx` is a `withOrgSnapshot` of `orgId`, so that every file is of
@@ -63,10 +100,6 @@ export async function readActionPack(
   const isPublic = of.audience === "public";
   const shown = isPublic ? projectPublicReceipt(receipt) : receipt;
   if (shown === null) return null;
-  const signed = await evidencePackSignatures(tx, of);
-  const kids = new Set([...signed.kids, ...(listKid === null ? [] : [listKid])]);
-  // Not signed yet is a fact of the receipt too, and the summary shows it.
-  const confirmed = (await listConfirmations(tx, of)).map((c) => c.confirmedAt.toISOString());
   const { results } = receipt.verification;
   // With no check yet, the newest time the receipt itself shows.
   const state = results.length > 0 ? results.map((r) => r.checked_at) : receipt.events.map((e) => e.occurred_at); // prettier-ignore
@@ -76,22 +109,43 @@ export async function readActionPack(
     .from(actions)
     .where(and(eq(actions.orgId, orgId), eq(actions.id, of.receiptId)));
   return {
-    issuer,
     receipt: shown,
-    signatures: signed.receipt,
-    keys: kids.size === 0 ? null : keysOf(issuer, await listReceiptSigningKeys(tx, issuer), kids),
-    // No contract for a pack's anchors yet: a period's files come with their reader (ADR-034 §7).
-    anchors: [],
     // The contract's own fields, never the stored row.
     evidence: isPublic ? [] : evidenceOf(results),
-    // An action has no opted-in read of the object (ADR-032 §3.7 part 3 is of verifications).
-    snapshots: [],
-    confirmations: signed.confirmations,
-    signaturesWithheld: signed.withheld,
-    stateAsOf: newest([
-      ...(state.length === 0 && row !== undefined ? [row.at.toISOString()] : state),
-      ...confirmed,
-      ...(signed.newest === null ? [] : [signed.newest.toISOString()]),
-    ]),
+    ...(await signedParts(tx, of, issuer, listKid, state.length === 0 && row !== undefined ? [row.at.toISOString()] : state)), // prettier-ignore
+  };
+}
+
+/** One stored read of a verification, as its evidence file and the summary show it. */
+export interface VerificationCheck {
+  readonly check: string;
+  readonly result: string;
+  readonly code: string | null;
+  readonly checked_at: string;
+  readonly evidence: unknown;
+}
+
+/**
+ * The same for the receipt of a verification (ADR-032), as an owner reads it. Null when there is no such
+ * pack: a verification has no public page (§4.2), and another org's or an unknown one is not found.
+ */
+export async function readVerificationPack(
+  tx: Db,
+  of: EvidencePackOf & { readonly kind: "verification" },
+  { issuer }: Pick<PackSettings, "issuer">,
+  listKid: string | null,
+): Promise<PackContent | null> {
+  if (of.audience === "public") return null;
+  // The caller has checked who may ask, an agent's own verifications included (§4.1).
+  const v = await verificationOf(tx, of.receiptId, { agentId: null });
+  if (v === null) return null;
+  const signature = v.state === "done" ? await verificationSignature(tx, v.id) : null;
+  // Every read, oldest first: a full verification may have read again while the source was pending.
+  const checks = v.checks.map((c): VerificationCheck => ({ check: c.check, result: c.result, code: c.code, checked_at: c.checkedAt.toISOString(), evidence: c.evidence })); // prettier-ignore
+  const times = [v.createdAt, ...(v.decidedAt === null ? [] : [v.decidedAt])];
+  return {
+    receipt: verificationBody(v, signature),
+    evidence: evidenceOf(checks),
+    ...(await signedParts(tx, of, issuer, listKid, [...times.map((t) => t.toISOString()), ...checks.map((c) => c.checked_at)])), // prettier-ignore
   };
 }

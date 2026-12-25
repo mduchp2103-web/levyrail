@@ -4,7 +4,11 @@ import type { ActionReceiptV1, PublicReceiptV1 } from "@levyrail/contracts/api";
 import type { ListedConfirmationRow } from "@levyrail/db";
 import { type PackContent, type PackOf, packFiles, packList } from "@levyrail/evidence-pack";
 import { expect, it } from "vitest";
-import { type SummaryFacts, actionSummary } from "../src/evidence-pack-summary.js";
+import {
+  type SummaryFacts,
+  actionSummary,
+  verificationSummary,
+} from "../src/evidence-pack-summary.js";
 
 const ID = "4f7c2a90-1b3e-4d5a-9c8e-2f6b1a0d7e31";
 const AT = "2026-12-24T21:40:00.000Z";
@@ -163,4 +167,39 @@ it("a target is the receipt's own, or that of an approved action's snapshot, and
   expect(rows({ host, url }, { schema, target: { host: "other.example", url: "https://other.example" } })).toEqual([`Target: ${host}`, `URL: ${url}`]); // prettier-ignore
   const none = [{ schema: "other.v1", target: { host, url } }, { schema, target: { host: "", url: "" } }, { schema, target: { host: 5, url } }, { schema, target: { host } }, { schema, target: null }, "text", null]; // prettier-ignore
   for (const content of none) expect(rows({}, content)).toEqual([]);
+});
+
+it("a verification: its verdict as on its page; VERIFIED needs its last read to pass on evidence (rule 6)", () => {
+  const v = { verification_id: ID, state: "done", type: "notion.create_page", provider: "notion", object_id: "obj-1", since: AT, tier: "full", verdict: "VERIFIED", code: null, matched_by: "search", duplicate_of: null, rechecks_of: null, signature: { kid: "k", jws: JWS }, created_at: AT, decided_at: AT }; // prettier-ignore
+  const good = {
+    check: "page_found",
+    result: "pass",
+    code: null,
+    checked_at: AT,
+    evidence: { a: 1 },
+  };
+  const of: PackOf = { kind: "verification", receiptId: ID, audience: "private" };
+  const vs = (r: object, value: unknown, signatures = [JWS]) => {
+    const c: PackContent = { issuer: "https://x.example", receipt: r, signatures, keys: { keys: [] }, anchors: [], evidence: value === null ? [] : [{ check: "page_found", value }], snapshots: [], confirmations: [], signaturesWithheld: false, stateAsOf: AT }; // prettier-ignore
+    const s = verificationSummary(of, { ...c, facts: { publicUrl: null, confirmations: [] } }, packList(of, packFiles(of, c, true))); // prettier-ignore
+    return { ...s, rows: Object.fromEntries(s.receipt.map((x) => [x.label, x.value])) };
+  };
+  const pending = { ...good, result: "unknown", code: "pending" };
+  expect(vs(v, [pending, good]).status).toBe("VERIFIED");
+  expect(vs(v, good).rows).toMatchObject({ Object: "obj-1 (found by a search)", "Start time": "24 Dec 2026, 21:40 UTC (given by the caller)", Tier: "Full", "Checked by": "Levyrail. Not run or approved by Levyrail." }); // prettier-ignore
+  for (const value of [
+    null,
+    pending,
+    [good, pending],
+    { ...good, evidence: {} },
+    { ...good, evidence: null },
+  ]) {
+    const s = vs(v, value);
+    expect(s.status).toBe("UNVERIFIABLE");
+    expect(s.rows["Verdict"]).toContain("This is not a pass.");
+  }
+  const reading = vs({ ...v, state: "reading", verdict: null, decided_at: null, signature: null }, null, []); // prettier-ignore
+  expect([reading.status, reading.signature[0]?.text]).toEqual(["READING", "Not signed yet"]);
+  expect(reading.rows).not.toHaveProperty("Decided");
+  expect(vs({ ...v, verdict: "MISMATCH", code: "title" }, { ...good, result: "fail" }).rows).toMatchObject({ Code: "title", Verdict: "The object is there but differs from what was claimed." }); // prettier-ignore
 });

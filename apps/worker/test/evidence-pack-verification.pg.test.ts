@@ -1,0 +1,177 @@
+// REAL POSTGRES: the pack of a verification's receipt (ADR-032, ADR-034 §4.2), from its rows to the signed
+// list, in two tenants. The signature is the one the worker's own job makes, the job is the one the
+// database queued with it, and `receipt.json` is held to the bytes of the route's answer.
+import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
+import {
+  claimEvidencePackSignJobs,
+  claimVerificationJobs,
+  claimVerificationSignJobs,
+  createApiKey,
+  latestEvidencePack,
+  recordVerificationRead,
+  withOrgSnapshot,
+} from "@levyrail/db";
+import { packFiles, servePack } from "@levyrail/evidence-pack";
+import { readVerificationPack } from "@levyrail/pack-reader";
+import { type JsonValue, canonicalBytes, verifyEvidencePack } from "@levyrail/sdk";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { createApp } from "../../api/src/index.js";
+import { PEPPER, call } from "../../api/test/actions-harness.js";
+import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
+import { type Org, verificationWorld } from "../../../packages/db/test/verification-fixtures.js";
+import { readPdf } from "../../../packages/pack-summary/test/read-pdf.js";
+import { packBuilder } from "../src/evidence-pack-builder.js";
+import { runEvidencePackSign } from "../src/evidence-pack-sign-job.js";
+import { SigningGate, readSigningConfig } from "../src/receipt-signing.js";
+import { runVerificationSign } from "../src/verification-sign-job.js";
+
+const ISS = "https://api.pack-verification.example";
+const SETTINGS = { issuer: ISS, currency: "USD" };
+const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+const raw = Buffer.from(publicKey.export({ format: "jwk" }).x ?? "", "base64url");
+const kid = `lr-202612-${createHash("sha256").update(raw).digest("hex").slice(0, 8)}`;
+const jwks = { issuer: ISS, keys: [{ kty: "OKP", crv: "Ed25519", alg: "EdDSA", kid, x: raw.toString("base64url"), status: "active" }] }; // prettier-ignore
+const now = () => new Date();
+const T1 = new Date("2026-12-24T12:00:03.120Z");
+const T2 = new Date("2026-12-24T12:05:03.120Z");
+
+describePg("the evidence pack of a verification (real Postgres)", () => {
+  let pgx: FreshPostgres;
+  let w: ReturnType<typeof verificationWorld>;
+  let signing: { gate: SigningGate; log: (l: string) => void };
+  let app: ReturnType<typeof createApp>;
+  let orgs: [Org, Org];
+  const builder = packBuilder({ ...SETTINGS, appOrigin: "https://app.pack-verification.example" });
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    w = verificationWorld(pgx, "Pv");
+    await pgx.adminPool.query("select add_receipt_signing_key($1, $2, $3)", [kid, raw, ISS]);
+    const config = readSigningConfig(
+      {
+        LEVYRAIL_RECEIPT_SIGNING_KEY: privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"), // prettier-ignore
+        LEVYRAIL_RECEIPT_SIGNING_KID: kid,
+        LEVYRAIL_RECEIPT_ISSUER: ISS,
+      },
+      "production",
+    );
+    const gate = new SigningGate(config, () => undefined);
+    expect(await gate.refresh(pgx.worker, now())).toBe(true);
+    signing = { gate, log: () => undefined };
+    app = createApp({ db: pgx.app, apiKey: { pepper: PEPPER }, receiptIssuer: ISS });
+    orgs = await w.pair();
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+  const setup = (q: ReturnType<typeof sql>) =>
+    pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(q);
+    });
+  /** One read of verification `id`, as the worker stores it. */
+  const readOnce = async (id: string, result: "pass" | "unknown", at: Date) => {
+    await setup(sql`update verification_jobs set run_after = now() where verification_id = ${id}::uuid and status = 'queued'`); // prettier-ignore
+    const job = (await claimVerificationJobs(pgx.worker, 100, 60)).find((j) => j.verificationId === id); // prettier-ignore
+    if (job === undefined) throw new Error("no read job was claimed");
+    const pass = result === "pass";
+    const code = pass ? null : "pending";
+    return recordVerificationRead(pgx.worker, job, {
+      checks: [{ check: "page_found", result, code, evidence: { title_sha256: "ab" }, checkedAt: at }], // prettier-ignore
+      verdict: pass ? "VERIFIED" : "PENDING",
+      code,
+      failed: null,
+      matchedBy: pass ? "reported" : null,
+      objectKey: pass ? "obj-1" : null,
+    });
+  };
+  const sign = async (id: string) => {
+    const job = (await claimVerificationSignJobs(pgx.worker, 100, 60)).find((j) => j.verificationId === id); // prettier-ignore
+    if (job === undefined) throw new Error("no signing job was claimed");
+    expect(await runVerificationSign(pgx.worker, signing, job, now)).toBe("signed");
+  };
+  const decided = async (t: Org) => {
+    const { id } = await w.create(t);
+    expect((await readOnce(id, "pass", T1)).outcome).toBe("done");
+    await sign(id);
+    return id;
+  };
+  const answerOf = async (t: Org, id: string): Promise<JsonValue> => {
+    const { key } = await createApiKey(pgx.admin, t.org, ["actions:read"], { pepper: PEPPER, agentId: t.agent }); // prettier-ignore
+    return (await call(app, "GET", `/v1/verifications/${id}`, key)).json() as Promise<JsonValue>;
+  };
+  const readAs = (t: Org, id: string, audience: "private" | "public" = "private") =>
+    withOrgSnapshot(pgx.app, t.org, (tx) =>
+      readVerificationPack(tx, { kind: "verification", receiptId: id, audience }, SETTINGS, kid),
+    );
+  /** Signs the packs the database queued for `id`, then serves one as the API does. */
+  const packOf = async (t: Org, id: string) => {
+    const jobs = (await claimEvidencePackSignJobs(pgx.worker, 100, 60)).filter((j) => j.receiptId === id); // prettier-ignore
+    expect(jobs.map((j) => [j.kind, j.audience]).sort()).toEqual([["verification", "private"], ["verification", "private_withheld"]]); // prettier-ignore
+    for (const j of jobs)
+      expect(await runEvidencePackSign(pgx.worker, signing, j, now, builder)).toBe("signed");
+    const of = { kind: "verification", receiptId: id, audience: "private" } as const;
+    const { zip, current, pdf } = await withOrgSnapshot(pgx.app, t.org, async (tx) => {
+      const stored = await latestEvidencePack(tx, of);
+      const content = await readVerificationPack(tx, of, SETTINGS, stored?.kid ?? null);
+      if (content === null || stored?.summaryPdf == null) throw new Error("no stored pack");
+      return { ...servePack(of, content, stored), pdf: Buffer.from(stored.summaryPdf) };
+    });
+    expect(current).toBe(true);
+    const opts = { expectedKind: "verification", expectedReceiptId: id, expectedIssuer: ISS } as const; // prettier-ignore
+    expect((await verifyEvidencePack(zip, jwks, opts)).result).toBe("valid");
+    return { all: readPdf(pdf).pages.flat() };
+  };
+
+  it("signs the pack of a verified one; receipt.json is the route's own answer, and no other tenant has it", async () => {
+    for (const [t, other] of [
+      [orgs[0], orgs[1]],
+      [orgs[1], orgs[0]],
+    ] as const) {
+      const id = await decided(t);
+      const { all } = await packOf(t, id);
+      const answer = await answerOf(t, id);
+      const c = await readAs(t, id);
+      if (c === null) throw new Error("no pack");
+      const files = packFiles(
+        { kind: "verification", receiptId: id, audience: "private" },
+        c,
+        true,
+      );
+      expect(Buffer.from(files.find((f) => f.path === "receipt.json")?.data ?? [])).toEqual(Buffer.from(canonicalBytes(answer))); // prettier-ignore
+      expect(all.slice(1, 3)).toEqual(["notion.create_page", "VERIFIED"]);
+      expect(all.join(" ").replace(/ +/g, " ")).toContain(`Signed by Levyrail · key ${kid} · Version 1`); // prettier-ignore
+      expect(all).toContain("evidence/page_found.json");
+      expect(all.join("\n")).not.toContain("Launch notes");
+      expect(await readAs(other, id)).toBeNull();
+      expect(await readAs(t, id, "public")).toBeNull();
+    }
+  });
+
+  it("a full verification that read twice keeps both reads; while it reads there is no verdict and no signature", async () => {
+    const t = orgs[0];
+    const { id } = await w.create(t, { tier: "full" });
+    const first = await readAs(t, id);
+    expect(first?.receipt).toEqual(await answerOf(t, id));
+    expect([first?.evidence, first?.signatures]).toEqual([[], []]);
+    expect((await readOnce(id, "unknown", T1)).outcome).toBe("reread");
+    expect((await readAs(t, id))?.evidence).toHaveLength(1);
+    expect((await readOnce(id, "pass", T2)).outcome).toBe("done");
+    expect((await readAs(t, id))?.receipt).toEqual(await answerOf(t, id));
+    await sign(id);
+    const { all } = await packOf(t, id);
+    const checks = all.slice(all.indexOf("Checked at") + 1, all.indexOf("Confirmations"));
+    expect(checks).toEqual(["page_found", "unknown", "24 Dec 2026, 12:00 UTC", "page_found", "pass", "24 Dec 2026, 12:05 UTC"]); // prettier-ignore
+    expect((await readAs(t, id))?.evidence).toMatchObject([{ check: "page_found", value: [{ code: "pending" }, { code: null }] }]); // prettier-ignore
+  });
+
+  it("a confirmation of it is of its one version", async () => {
+    const t = orgs[1];
+    const id = await decided(t);
+    await setup(sql`insert into receipt_confirmations (id, org_id, verification_id, receipt_version, receipt_payload_sha256,
+        party, user_id, confirmed_at)
+      values (${randomUUID()}::uuid, ${t.org}::uuid, ${id}::uuid, 1, sha256('x'), 'agency', ${t.user}::uuid, '2099-01-02T10:00:00Z')`);
+    const text = (await packOf(t, id)).all.join(" ").replace(/ +/g, " ");
+    expect(text).toContain("Confirmed by the agency, 2 Jan 2099, 10:00 UTC · version 1 · not signed yet."); // prettier-ignore
+  });
+});
