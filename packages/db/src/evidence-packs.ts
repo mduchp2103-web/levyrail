@@ -124,6 +124,11 @@ export interface StoredEvidencePack extends EvidencePackList, SignedBytes {
   /** The compact JWS: `manifest.jws`'s exact bytes. */
   readonly jws: string;
   readonly signedAt: Date;
+  /**
+   * A change since this list waits to be built. The pack then serves neither this signature nor this PDF
+   * (§4.3), even when every other file is the same: a withdrawn publication changes only the PDF.
+   */
+  readonly pending: boolean;
 }
 
 /**
@@ -139,7 +144,9 @@ export async function latestEvidencePack(
   const [r] = await signCall(
     tx,
     fn,
-    sql`select manifest, summary_pdf, kid, payload, signature, signed_at from evidence_packs
+    sql`select manifest, summary_pdf, kid, payload, signature, signed_at,
+               evidence_pack_pending(${q.kind}, ${q.receiptId}::uuid, ${q.audience}) as pending
+          from evidence_packs
          where ${receipt} = ${q.receiptId}::uuid and audience = ${q.audience} and org_id = app_current_org_id()
          order by seq desc limit 1`,
   );
@@ -155,5 +162,6 @@ export async function latestEvidencePack(
     summaryPdf: r["summary_pdf"] === null ? null : bytes(fn, r["summary_pdf"]),
     jws: compactJws("levyrail-pack+jws", signed),
     signedAt: instant(fn, r["signed_at"]),
+    pending: r["pending"] !== false,
   };
 }

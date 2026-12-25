@@ -139,6 +139,10 @@ describePg("the signing calls of confirmations and evidence packs (real Postgres
         payload.toString("latin1"),
         Buffer.from(signature).toString("latin1"),
       ]); // prettier-ignore
+      // stored and nothing changed since; then a change waits, in the same read as the list
+      expect((await latest(t))?.pending).toBe(false);
+      await w.raw(sql`select queue_evidence_packs(${t.org}::uuid, ${kind === "action" ? receiptId : null}::uuid, ${kind === "action" ? null : receiptId}::uuid)`); // prettier-ignore
+      expect((await latest(t))?.pending).toBe(true);
       expect(await latest(t, "private_withheld")).toBeNull();
       expect(await latest(other)).toBeNull();
       expect(await withOrg(pgx.app, t.agency, (tx) => latestEvidencePack(tx, { kind, receiptId, audience: "private" }))).toBeNull(); // prettier-ignore
