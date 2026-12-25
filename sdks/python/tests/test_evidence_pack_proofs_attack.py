@@ -159,7 +159,6 @@ def test_hostile_json_in_the_anchor_file_is_never_included_and_never_raises() ->
         b"[" * 5000 + b"]" * 5000,
         b'[{"leaf_index": NaN}]',
         b'[{"leaf_index": Infinity}]',
-        b"[" + b",".join([entry.encode()] * 65) + b"]",
         entry.encode(),
         b"null",
         b"{}",
@@ -169,6 +168,14 @@ def test_hostile_json_in_the_anchor_file_is_never_included_and_never_raises() ->
         for a in v.anchors or []:
             if raw.count(b"leaf_index") != 1 or not raw.startswith(b"["):
                 assert a.result != "included", raw[:40]
+
+
+def test_more_entries_than_a_receipt_may_carry_are_one_refusal_and_never_included() -> None:
+    # ADR-034 §4.2: an anchor file holds at most 1000 entries (the cap of a receipt's `anchors[]`)
+    over = run(action_pack(entries=[ENTRY] * 1001, root=ROOT))
+    assert [a.result for a in over.anchors or []] == ["too_many"]
+    at_cap = run(action_pack(entries=[ENTRY] * 1000, root=ROOT))
+    assert len(at_cap.anchors or []) == 1000
 
 
 def test_a_copy_of_the_entry_is_not_a_second_proof_of_a_second_line() -> None:
