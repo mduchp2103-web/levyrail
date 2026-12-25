@@ -230,11 +230,13 @@ def test_each_line_of_a_confirmation_file_has_its_own_verdict_as_in_receipt_jws(
     assert lined(data) == [(0, "valid"), (1, "malformed")]
 
 
-def test_a_file_of_more_lines_than_receipt_jws_allows_is_one_malformed_verdict() -> None:
-    good = jws()
+def test_a_file_of_more_lines_than_the_work_left_is_one_malformed_verdict() -> None:
+    # 2000 lines of work for all the JWS files of a pack (a bound of this library's, as the
+    # TypeScript verifier's): a file past it is one bad line, and its anchors are `not_checked`
     name = f"confirmations/{CID}.jws"
-    assert len(lined(with_confirmations({name: (good + "\n") * 64}))) == 64
-    assert lined(with_confirmations({name: (good + "\n") * 65})) == [(0, "malformed")]
+    # (the line of `receipt.jws` takes one of them)
+    assert len(lined(with_confirmations({name: "\n" * 1999}))) == 1999
+    assert lined(with_confirmations({name: "\n" * 2000})) == [(0, "malformed")]
 
 
 def test_every_line_of_a_re_signed_confirmation_is_matched_to_the_receipt_on_its_own() -> None:
