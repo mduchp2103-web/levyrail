@@ -169,6 +169,10 @@ describePg("verification signing: builder and store against the offline verifier
       expect(p?.["matched_by"]).toBe(o.matchedBy ?? null);
       expect(p?.["failed"]).toBe(o.failed ?? null);
       expect(p?.["tier"]).toBe("lite");
+      // the object is bound to its provider and key, as ADR-032 §3.2 says
+      expect(p?.["object_sha256"]).toBe(
+        createHash("sha256").update(`${String(p?.["provider"])}:obj-1`).digest("hex"),
+      );
       expect(p?.["iss"]).toBe(ISS);
       seen.push(`${o.verdict}/${o.code ?? "-"}`);
     }
