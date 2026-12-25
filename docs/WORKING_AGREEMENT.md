@@ -64,9 +64,9 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
   - each second parent is that PR's gated head, in full SHA;
   - `git show --remerge-diff` is empty for every merge;
   - the base meets §4's carry rule;
-  - full CI, `tests/critical` and `tests/adversarial` included, is green on that head, with nothing pushed after it.
+  - full CI with the label `core` (so the scope step runs every suite), `tests/critical` and `tests/adversarial` included, is green on that head, with nothing pushed after it.
 - **Just before the merge,** the builder runs §4's check, taking every riding PR's changed files as the PR's files. If a main commit after the base hits that list or a guarded path, the builder rebuilds from main, and the train needs a new run and a new gate line.
-- **Red:** the builder takes the suspect PR off, rebuilds from main and runs again. Nobody fixes code on a train branch. If main is red after a train, the builder reverts the train merge (`git revert -m 1`) at once.
+- **Red:** the builder takes the suspect PR off, rebuilds from main and runs again. Nobody fixes code on a train branch. If main is red after a train, the builder reverts the train merge (`git revert -m 1`) at once. A rider of a reverted train is not on main although GitHub shows it as merged, and merging its head again does nothing. The builder lists the riders in the revert PR. Each good rider comes back in a new PR by its author, with its commits applied again on main (`git cherry-pick`) and a new gate line on that head, which needs only a check that the diff is the same. A migration that already ran anywhere outside CI is never reverted; it is fixed forward.
 - **Merge:** the train PR merges into main by merge commit (never squash), so every PR shows as merged with its own commits. Each author then checks that their PR is marked merged.
 
 **Phiên đang chạy:**
