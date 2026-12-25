@@ -1025,6 +1025,28 @@ class _PublicReceiptV1Optional(TypedDict, total=False):
 class PublicReceiptV1(_PublicReceiptV1Required, _PublicReceiptV1Optional):
     pass
 
+class PublicVerificationV1Checks(TypedDict):
+    check: str
+    result: Literal["pass", "fail", "unknown"]
+    checked_at: str
+
+class PublicVerificationV1Signature(TypedDict):
+    kid: str
+    jws: str
+
+class PublicVerificationV1(TypedDict):
+    schema: Literal["levyrail.public_verification.v1"]
+    verification_id: str
+    type: str
+    provider: str
+    verdict: Literal["VERIFIED"]
+    since: str
+    checks: list[PublicVerificationV1Checks]
+    tier: Literal["lite", "full"]
+    object_sha256: str
+    signature: PublicVerificationV1Signature
+    published_at: str
+
 class ActionStatusV1Status(TypedDict):
     authorization: Literal["PENDING", "AUTHORIZED", "DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"]
     execution: Literal["NOT_STARTED", "QUEUED", "DISPATCHING", "SUCCEEDED", "FAILED", "UNKNOWN"]

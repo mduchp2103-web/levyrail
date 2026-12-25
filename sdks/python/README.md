@@ -207,6 +207,20 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   `execution` or `cost`, because Levyrail ran and approved nothing. It runs the shared cases of
   `tests/contract/fixtures/verification-receipts/jws.json`, the same file the TypeScript SDK runs.
 
+- `levyrail.verify_confirmation(jws, jwks, expected_confirmation_id=..., expected_issuer=...)`
+  checks the JWS of a confirmation (ADR-034 §3.3: schema `levyrail.confirmation.v1`, header type
+  `levyrail-confirmation+jws`): a person's statement that they saw a receipt, recorded and signed
+  by Levyrail. It is its own entry point; every other kind's JWS is `malformed` here at the header,
+  and a confirmation's JWS is `malformed` in the other verifiers. `expected_confirmation_id` is
+  required and must be a `str`. The results, the keys and the issuer are as for `verify_receipt`.
+  The answer always has `status_not_checked` true: a lone JWS cannot show that a later withdrawal
+  exists (its `withdraws` names the confirmation it withdraws), so `valid` is never "still
+  confirmed"; read the receipt's live list or a newer pack. It is not tied to the receipt you hold:
+  before you show it beside one, compare `receipt_kind`, `receipt_id`, `receipt_version` and
+  `receipt_payload_sha256` (the SHA-256 of the payload bytes of that receipt's own verified JWS). A
+  `valid` row may be a withdrawal (`withdraws` set), which confirms nothing. It is not that
+  person's signature and holds no name, address or id of theirs. Needs the `verify` extra.
+
 - `levyrail.verify_evidence_pack(pack, jwks, ...)` checks an evidence pack off-line (ADR-034 §4.2),
   from the bytes you downloaded and for the receipt you expect (`expected_kind`,
   `expected_receipt_id`; `expected_issuer` as for `verify_receipt`). The ZIP is read as every reader reads it (25 MiB; the end
@@ -242,7 +256,15 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   file, a file over 4 MiB or with over 10 000 objects and arrays, more than 4096 results over all the
   files, or more than 4096 tries, is `too_many` (bounds of this library's). An anchor never turns an
   invalid signature into a valid one. The
-  timestamp token (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4).
+  timestamp token (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4). Each
+  line of a `confirmations/<uuid>.jws` (a re-signing adds a line, as in `receipt.jws`) gets its own
+  `PackConfirmationCheck` with a `line` number and a `verify_confirmation` result for the id in the
+  file's name and the receipt the pack is for (a confirmation of another receipt is `malformed`),
+  with `status_not_checked` true and `receipt_match`: whether it names the version and payload hash of a
+  signature of `receipt.jws` that verifies (`None` when it cannot be said). A file whose lines would take
+  the pack past 4096 confirmation results in all is one `malformed` check (a bound of this library's).
+  A withdrawal is read from
+  `payload["withdraws"]` across the pack's confirmations, which this check does not do for you.
 
 - `levyrail.verify_receipt_signatures(receipt, jwks, expected_issuer=...)` gives the verdict of a
   whole receipt (ADR-018 §6) from its `signatures[]`: each entry is verified, the newest version

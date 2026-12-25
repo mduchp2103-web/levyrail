@@ -58,6 +58,7 @@ address.
 | Report Result         | `POST /v1/actions/{id}/result` with an `Idempotency-Key`                           |
 | Verify                | `POST /v1/verifications` with an `Idempotency-Key`                                 |
 | Get Verification      | `GET /v1/verifications/{id}`                                                       |
+| Get Confirmations     | `GET /v1/actions/{id}/confirmations` or `GET /v1/verifications/{id}/confirmations` |
 | Get Evidence Pack     | `GET /v1/actions/{id}/evidence-pack` or `GET /v1/verifications/{id}/evidence-pack` |
 
 **Verify** goes after the node that did the work: Levyrail reads the source with your org's
@@ -67,6 +68,17 @@ for that source the verdict is `UNVERIFIABLE` with `code: no_credential`. **Asyn
 with `state: reading` (Sync does too when the source takes longer than its wait); read it again
 with **Get Verification**. A sandbox key cannot verify: the API answers `422 sandbox_not_verifiable`. See
 [docs/integrations/templates.md](https://github.com/mduchp2103-web/levyrail/blob/main/docs/integrations/templates.md).
+
+**Get Confirmations** (_planned: the API answers `404` until it serves the routes, spec §6.6j_) lists
+which side, the agency or the client, confirmed a receipt; pick **Receipt Of** an action or a
+verification. A confirmation is a person's statement that they have seen the receipt. It verifies
+nothing: branch on the receipt's own verdict. Each entry of `state` has the `confirmation_id` of a
+row in `data` and a `status`: `active` (not withdrawn) or `withdrawn`. The row's `receipt_version`
+says which version of the receipt was confirmed.
+If a workflow turns the list into a message, `as: "client"` means "Confirmed through a link sent to
+the address the agency registered for the client", and no more. When a withdrawal has
+`address_changed_since_confirmation: true`, add "The address was changed after the confirmation."
+No operation confirms or withdraws.
 
 **Get Evidence Pack** (_planned: the API answers `404` until it serves the routes, spec §6.6i_) gives
 the ZIP of a receipt's proofs; pick **Receipt Of** an action or a verification. The file is the

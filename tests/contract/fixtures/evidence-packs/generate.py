@@ -322,6 +322,7 @@ STREAMS = [
 for name, body in STREAMS:
     case(f"ZIP data: {name}", {**GOOD, R: body}, MALFORMED)
 case("ZIP data: manifest.json with a CRC that is not its data's", {**GOOD, "manifest.json": (GOOD["manifest.json"], {"crc": 1})}, MALFORMED)
+case("ZIP data: manifest.jws with a CRC that is not its data's", {**GOOD, "manifest.jws": (GOOD["manifest.jws"], {"crc": 1})}, MALFORMED)
 case("ZIP data: a damaged file comes before a signature that fails", {**entries(FILES, signed=sign(ACTIVE, payload(manifest(LIST)), kid=RETIRED.kid)), R: STREAMS[0][1]}, MALFORMED)
 
 # --- step 1: manifest.json -------------------------------------------------------------------------
@@ -556,6 +557,12 @@ anchor_case("an escaped quote in a string beside an entry", [("malformed", None)
 anchor_case("bytes that are not UTF-8 beside an entry", [("malformed", None)], json.dumps([ENTRY, "?"]).encode().replace(b'"?"', b'"\xff"'))
 anchor_case("the same entry twice: each has its own result", [("included", 0), ("included", 0)], [ENTRY, ENTRY])
 anchor_case("a receipt.jws over a bound: its entry is not checked", [("not_checked", None)], [ENTRY], {"receipt.jws": lines(RECEIPT) + b"\n" * 2000}, signatures=("malformed",))
+# 100 lines with this receipt's labels that are no compact JWS (four parts): if a proof were tried
+# against each, the 20 entries would need 2020 of the 2000 tries, and the last would be `too_many`.
+NOT_JWS = [f"{RECEIPT.split('.')[0]}.{b64u(jcs({'receipt_version': 1}))}.{i}." for i in range(100)]
+anchor_case("lines that are not a compact JWS use up no tries", [("included", 0)] * 20, [ENTRY] * 20, {"receipt.jws": lines(RECEIPT, *NOT_JWS)}, signatures=("valid", *["malformed"] * 100))
+IS_JWS = [x[:-1] for x in NOT_JWS]  # three parts: each entry is tried against all 101 lines
+anchor_case("over 2000 proofs to try: the entry that would need them is too_many", [*[("included", 0)] * 19, ("too_many", None)], [ENTRY] * 20, {"receipt.jws": lines(RECEIPT, *IS_JWS)}, signatures=("valid", *["malformed"] * 100))
 anchor_case("more than 1000 entries", [("too_many", None)], b"[" + b"0," * 1000 + b"0]")
 FLIPPED = jws.flip_payload_byte(RECEIPT)  # the same labels, and a signature that fails
 FLIPPED_LEAF = trees.batch([(trees.det("salt flipped"), FLIPPED)], 16, "flipped")[FLIPPED]
@@ -605,6 +612,11 @@ def kind_entry(x, kind, cid=CID):
     return {**e, **named, "schema": f"levyrail.{kind}_anchor.v1", "kid": kid}
 
 
+def unproved(e):
+    """The entry with a first hash that leads to another root."""
+    return {**e, "path": ["0" * 64, *e["path"][1:]]}
+
+
 C_ENTRY = kind_entry(CONFIRMED, "confirmation")
 V_ENTRY = kind_entry(VRECEIPT, "verification")
 
@@ -639,6 +651,8 @@ UNSIGNED = {f"rechecks/{OTHER_RID}/receipt.json": b"{}"}
 kinds_case("a verification's entry beside a re-check with no JWS, in an action's pack", [("malformed", None)], [V_ENTRY], UNSIGNED)
 kinds_case("an entry that proves nothing beside a re-check with no JWS", [("not_included", None)], [{**V_ENTRY, "path": ["0" * 64, *V_ENTRY["path"][1:]]}], UNSIGNED, kind="verification")
 kinds_case("a confirmation file over a bound: its entry is not checked", [("not_checked", None, CID)], [C_ENTRY], {f"confirmations/{CID}.jws": lines(CONFIRMED) + b"\n" * 2000}, held={CID: [(CONFIRMED, "malformed", None)]})
+kinds_case("a confirmation file that is not ASCII: its entry is not checked, the receipt's are", [("not_checked", None, CID), ("included", 0), ("not_included", None)], [C_ENTRY, R_ENTRY, unproved(R_ENTRY)], {f"confirmations/{CID}.jws": lines(CONFIRMED, "\u00e9")}, held={CID: [(CONFIRMED, "malformed", None)]})
+kinds_case("a receipt.jws that is not ASCII: its entry is not checked, a confirmation's are", [("not_checked", None), ("included", 0, CID), ("not_included", None, CID)], [R_ENTRY, C_ENTRY, unproved(C_ENTRY)], {"receipt.jws": lines(RECEIPT, "\u00e9")}, held={CID: [(CONFIRMED, "valid", None)]}, signatures=("malformed",))
 kinds_case("a confirmation's entry", [("included", 0, CID)], [C_ENTRY], held=HELD)
 kinds_case("a receipt's and a confirmation's entry in one file", [("included", 0), ("included", 0, CID)], [trees.entry(RECEIPT, KINDS[RECEIPT]), C_ENTRY], held=HELD)
 kinds_case("a confirmation signed again, each entry proves its own line", [("included", 1, CID), ("included", 0, CID)], [C_ENTRY, kind_entry(CONFIRMED_RETIRED, "confirmation")], held={CID: [(CONFIRMED_RETIRED, "valid_key_retired", True), (CONFIRMED, "valid", True)]})
