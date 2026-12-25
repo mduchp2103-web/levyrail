@@ -18,6 +18,8 @@ const receipt = (id: string, host: string) => ({
   verification: {
     checks: [{ check: "public_url", result: "pass", checked_at: "2026-12-01T00:00:01Z" }],
   },
+  signatures: [{ kid: "k", jws: "a.b.c" }],
+  unsigned_reason: null,
 });
 const RECEIPTS = [
   { pub: "pub_a", body: receipt("00000000-0000-4000-8000-000000000a01", "blog-a.example") },
