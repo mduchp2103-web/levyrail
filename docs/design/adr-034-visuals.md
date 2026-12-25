@@ -106,7 +106,8 @@ under it one muted line saying what confirming is and is not.
    sha256 in mono, broken anywhere so it never overflows. `manifest.json`, `manifest.jws` and
    `summary.pdf` are not listed: the manifest lists the summary, so neither can hold the other's
    hash.
-6. Footer: "Page x of y · Generated <UTC time>". A missing confirmation reads "None"; a withheld
+6. Footer: "Receipt <id> · Page x of y · State as of <newest row time>", never a build time,
+   so the same rows give the same PDF (ADR-034 §4.2). The full template is #2216. A missing confirmation reads "None"; a withheld
    `snapshot/` file reads "Withheld from this pack" in the hash column.
 
 ## Checks for the PRs that build these
