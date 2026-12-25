@@ -63,6 +63,47 @@ describePg("the evidence packs of an anchored day (real Postgres)", () => {
     expect(await queued()).toHaveLength(4);
   });
 
+  it("a day beside a writer that holds one of its receipts waits for it, and neither deadlocks", async () => {
+    const action = x.ten.A.action;
+    const c = await pgx.adminPool.connect();
+    try {
+      for (const [table, org, kind] of [
+        ["actions", x.ten.A.org, "action"],
+        ["verifications", x.ten.B.org, "verification"],
+      ] as const) {
+        const batch = await x.ownerBatch();
+        await receipt("A", batch, 0);
+        const mine = await verification("B", batch, 1);
+        const id = kind === "action" ? action : mine;
+        await x.raw((r) => r.query("delete from evidence_pack_sign_jobs"));
+        // as record_receipt_signature: the receipt's row, then its lists
+        await c.query("begin");
+        await c.query(`select 1 from ${table} where id = $1 for update`, [id]);
+        // with every trigger on, the reference checks among them
+        const day = x.q(
+          `insert into receipt_anchor_events (id, batch_id, chain, seq, state, evidence, attempt_id, made_by)
+           values (gen_random_uuid(), $1, null, 1, 'built', null, null, 'worker')`,
+          [batch],
+        );
+        day.catch(() => undefined);
+        for (let i = 0; ; i++) {
+          const n = await x.q("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'"); // prettier-ignore
+          if (n.rows.length === 1) break;
+          if (i > 200) throw new Error("the day does not wait");
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        const of = (k: string) => (k === kind ? id : null);
+        await c.query("select queue_evidence_packs($1, $2, $3)", [org, of("action"), of("verification")]); // prettier-ignore
+        await c.query("commit");
+        await day;
+        expect(await queued()).toHaveLength(4);
+      }
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+  });
+
   it("a confirmation's leaf queues the receipt it confirms, though that has no leaf that day", async () => {
     const batch = await x.ownerBatch();
     const s = await x.signVerification("B", 2);

@@ -38,6 +38,20 @@ BEGIN
       RETURN NULL;
     END IF;
   END IF;
+  -- the receipts' rows first, then the job rows, as queue_evidence_packs: a writer that holds one of these
+  -- receipts FOR UPDATE and then queues its lists would otherwise wait for this day, and this day for it
+  PERFORM 1 FROM public.actions a
+    WHERE a.id IN (SELECT l.action_id FROM public.receipt_anchor_leaves l WHERE l.batch_id = NEW.batch_id
+                   UNION
+                   SELECT c.action_id FROM public.confirmation_anchor_leaves l
+                     JOIN public.receipt_confirmations c ON c.id = l.confirmation_id WHERE l.batch_id = NEW.batch_id)
+    ORDER BY a.id FOR KEY SHARE;
+  PERFORM 1 FROM public.verifications v
+    WHERE v.id IN (SELECT l.verification_id FROM public.verification_anchor_leaves l WHERE l.batch_id = NEW.batch_id
+                   UNION
+                   SELECT c.verification_id FROM public.confirmation_anchor_leaves l
+                     JOIN public.receipt_confirmations c ON c.id = l.confirmation_id WHERE l.batch_id = NEW.batch_id)
+    ORDER BY v.id FOR KEY SHARE;
   INSERT INTO public.evidence_pack_sign_jobs AS j (id, org_id, action_id, verification_id, audience, run_after, created_at)
     SELECT pg_catalog.gen_random_uuid(), r.org_id, r.action_id, r.verification_id, w.who,
            pg_catalog.clock_timestamp(), pg_catalog.clock_timestamp()
