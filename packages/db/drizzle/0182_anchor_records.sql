@@ -13,7 +13,7 @@ RETURNS TABLE (batch_id uuid, period text, tree_size integer, root bytea, chains
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT b.id, b.period::text, b.tree_size, b.root, ch.chains,
          CASE WHEN s.id IS NOT NULL THEN
-                pg_catalog.jsonb_build_object('status', 'stamped', 'gen_time', s.gen_time, 'tsa', s.tsa,
+                pg_catalog.jsonb_build_object('status', 'stamped', 'gen_time', pg_catalog.date_trunc('milliseconds', s.gen_time), 'tsa', s.tsa,
                   'token_sha256', pg_catalog.encode(s.token_sha256, 'hex'))
               WHEN last.state IS NOT NULL
                 OR EXISTS (SELECT 1 FROM public.receipt_anchor_timestamps t WHERE t.batch_id = b.id)
