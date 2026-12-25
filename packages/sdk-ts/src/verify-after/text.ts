@@ -197,9 +197,13 @@ export async function idempotencyKey(
   return `lr-va-${hex(digest)}`;
 }
 
-/** The framework's tool-call id when it is 1 to 255 printable ASCII, else a random UUID. */
+/**
+ * The framework's tool-call id when it is 1 to 255 visible ASCII characters (`!` to `~`), else a
+ * random UUID. It is sent as `external.action_id`, which the contract's `AsciiId` bounds the same
+ * way: an id with a space would be refused (400) and the call never verified (finding T11).
+ */
 export function callIdFor(frameworkId: unknown): string {
-  return typeof frameworkId === "string" && /^[\x20-\x7e]{1,255}$/.test(frameworkId)
+  return typeof frameworkId === "string" && /^[\x21-\x7e]{1,255}$/.test(frameworkId)
     ? frameworkId
     : globalThis.crypto.randomUUID();
 }
