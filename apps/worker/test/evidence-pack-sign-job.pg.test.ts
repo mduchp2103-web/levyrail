@@ -5,6 +5,7 @@ import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:c
 import {
   type Db,
   type EvidencePackSignJob,
+  ReceiptSignRefused,
   ReceiptSignerDbError,
   claimEvidencePackSignJobs,
   latestEvidencePack,
@@ -381,6 +382,32 @@ describePg("the evidence-pack signing job (real Postgres)", () => {
       expect(await run(j, {}, signing, { ...builder, [by]: gone })).toBe("unknown_left");
       expect(await status(j)).toMatchObject({ status: "claimed", n: 0 });
     }
+  });
+
+  it("a claim that is gone just before each call on the database is left: nothing stored, ended or sent twice", async () => {
+    for (const t of await w.clients()) {
+      const signing = await signer();
+      const taken = (j: EvidencePackSignJob) =>
+        w.raw(
+          sql`update evidence_pack_sign_jobs set claim_token = gen_random_uuid() where id = ${j.jobId}::uuid`,
+        );
+      const steps: [string, (j: EvidencePackSignJob) => { b?: PackBuilder; over?: Partial<JwsSubject> }, string][] = [
+        // the pack is built, the claim is gone, then the database is asked what to sign
+        ["input", (j) => ({ b: { ...builder, summary: async (...a) => { await taken(j); return builder.summary(...a); } } }), "lease_lapsed"],
+        // signed and checked, the claim is gone, then the list is recorded: read back, never sent again
+        ["record", (j) => ({ over: { verify: async () => { await taken(j); return "valid"; } } }), "unknown_left"],
+        // the org is said to be erased, the claim is gone, then the job is ended
+        ["end", (j) => ({ over: { input: async () => { await taken(j); throw new ReceiptSignRefused("receipt_org_erased"); } } }), "unknown_left"],
+      ]; // prettier-ignore
+      for (const [step, make, outcome] of steps) {
+        const j = await one(t);
+        const { b, over } = make(j);
+        expect([step, await run(j, over ?? {}, signing, b)]).toEqual([step, outcome]);
+        expect([step, await status(j)]).toMatchObject([step, { status: "claimed", n: 0 }]);
+      }
+      expect(signing.gate.on).toBe(true);
+    }
+    expect(lines).toEqual([]);
   });
 
   it("the summary is drawn for the very list that is signed", async () => {
