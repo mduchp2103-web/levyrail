@@ -201,8 +201,8 @@ Re-checked after 30 days, 2027-01-22 09:15 UTC: changed since it was verified (t
 - The list itself is Levyrail's, from its links. No signature covers the list. The page says so in
   one line: "Each re-check is signed on its own; the list is Levyrail's."
 - **Public pages show no re-checks in this version.** A re-check is a verification receipt, and
-  ADR-032 §9 point 5 has not decided whether one may be public (its `object_sha256` can give back a
-  short id). §8 asks for that decision together with this one.
+  ADR-032 §3.6a (amended 25/12/2026) keeps a re-check off public pages: only a verification that
+  is not a re-check may be published.
 - **Publication:** drift does not change an action's publication. Eligibility (api-spec §6.6) is
   about the original's own checks, and the original is unchanged.
 
@@ -383,8 +383,8 @@ rule, and no confirmation builder can copy it.
 - It names no person: an agency row says "Confirmed by the agency", never who. The address is never
   in it.
 - The public receipt (`GET /public/receipts/{public_id}`, a published action receipt) gains the same
-  list as `confirmations`, since publishing shows them (§4.1). A verification's public page shows it
-  once that page ships (ADR-032 §9 point 5).
+  list as `confirmations`, since publishing shows them (§4.1). A verification's public page (ADR-032 §3.6a)
+  does not show it yet; that needs its own amendment.
 - **A public receipt with `signatures: []`** (`host_private`, ADR-037 §4) lists each confirmation's
   `as`, `confirmed_at` and state only, with no JWS and no anchor entry: a confirmation's JWS holds
   `receipt_payload_sha256`, a hash of the payload that names the owner's host. Its public pack has
