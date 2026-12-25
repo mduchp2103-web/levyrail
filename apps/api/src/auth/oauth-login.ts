@@ -104,11 +104,14 @@ export function registerAuthProviders(app: Hono, providers: readonly LoginProvid
 
 /**
  * Whether a browser sent this request from a page of another site. `Sec-Fetch-Site` is set by the
- * browser and no page can change it: anything but `same-origin` is refused. Without it (an old
- * browser), `Origin` must be this app's own; the page's `no-referrer` policy makes a same-origin
- * form carry `Origin: null` in some browsers, which the first rule lets through and the second
- * refuses (an old browser is asked to use the link). Neither header means no browser: such a
- * client can only spend its own address's budget, so it is not refused here.
+ * browser and no page can change it: anything but `same-origin` is refused. Without it (a browser
+ * from before 2019), `Origin` must be this app's own; the page's `no-referrer` policy makes a
+ * same-origin form carry `Origin: null` in some browsers, which the first rule lets through and
+ * the second refuses (such an old browser shows the problem answer instead of the sign-in).
+ * Neither header is let through: it is what a script or an HTTP client sends, and it can only
+ * spend its own address's budget. **Residual risk, recorded:** a browser that sends neither on a
+ * cross-site form (Firefox before 70, IE11) is not stopped; the limit it can spend is one hour of
+ * one address's sign-in, and those browsers are out of support.
  */
 export function crossSite(
   secFetchSite: string | undefined,
