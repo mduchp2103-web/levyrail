@@ -68,8 +68,8 @@ const targetOf = (r: ActionReceiptV1): Row[] => {
 
 const CAPS = ["server_cap", "customer_estimate"];
 const SOURCES: Readonly<Record<string, string>> = {
-  customer_reported: " (self-reported by the customer)",
-  operator_decision: " (operator decision)",
+  customer_reported: "self-reported by the customer",
+  operator_decision: "operator decision",
 };
 
 /**
@@ -88,7 +88,10 @@ const costOf = (cost: ActionReceiptV1["cost"]): Row => {
   if (spent.length === 0)
     return { label: "Cost", value: lines.some((l) => l.cost_status === "RELEASED") ? "Nothing spent: the hold was released" : "Not applicable" }; // prettier-ignore
   const label = is("METERED") ? "metered (not reconciled)" : is("RELEASED") ? "billed by the provider" : "reconciled"; // prettier-ignore
-  const source = [...new Set(spent.map((a) => SOURCES[a.basis] ?? ""))].join("");
+  const sources = [...new Set(spent.map((a) => a.basis))];
+  const named = sources.flatMap((b) => SOURCES[b] ?? []);
+  const source =
+    named.length === 0 ? "" : ` (${sources.length > 1 ? "partly " : ""}${named.join(", ")})`;
   return { label: `Cost, ${label}`, value: `${money(total.amount_micros, currency)}${source}` };
 };
 
@@ -181,17 +184,19 @@ const UNSIGNED: ReadonlyMap<unknown, string> = new Map([
 const WITHHELD =
   "Signatures withheld from this pack: the receipt names the owner's own address. The owner can show the private pack.";
 
+const versionOf = (jws: string): number => Number(part(jws, 1)["receipt_version"]);
+
 /** The signature line, and the version that is the receipt's current one: none while its content is unsigned. */
 const signatureOf = (
   receipt: ActionReceiptV1 | PublicReceiptV1,
   c: PackContent,
 ): { current: number | null; line: PackSummary["signature"] } => {
   if (c.signaturesWithheld) return { current: null, line: [{ text: WITHHELD }] };
-  // The newest version comes first (ADR-018 §2).
-  const [newest] = c.signatures;
+  // The newest version comes first, its oldest signature first (ADR-018 §2): the newest one of it.
+  const version = c.signatures[0] === undefined ? null : versionOf(c.signatures[0]);
+  const newest = c.signatures.findLast((x) => versionOf(x) === version);
   const why = UNSIGNED.get(receipt.unsigned_reason) ?? "Not signed";
-  if (newest === undefined) return { current: null, line: [{ text: why }] };
-  const version = Number(part(newest, 1)["receipt_version"]);
+  if (newest === undefined || version === null) return { current: null, line: [{ text: why }] };
   const kid = { text: String(part(newest, 0)["kid"]), mono: true };
   // With signatures, only `null` says that the content shown is the signed one (ADR-018 §4).
   return receipt.unsigned_reason === null

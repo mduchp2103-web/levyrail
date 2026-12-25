@@ -164,3 +164,25 @@ it("a target is the receipt's own, or that of an approved action's snapshot, and
   const none = [{ schema: "other.v1", target: { host, url } }, { schema, target: { host: "", url: "" } }, { schema, target: { host: 5, url } }, { schema, target: { host } }, { schema, target: null }, "text", null]; // prettier-ignore
   for (const content of none) expect(rows({}, content)).toEqual([]);
 });
+
+it("after a new signature of the same version the line names the newest key, as the receipt does", () => {
+  const jws = (version: number, kid: string) => `${b64({ kid })}.${b64({ receipt_version: version })}.s`; // prettier-ignore
+  // as a pack lists them: newest version first, then oldest signature first
+  const s = summary(receipt, { signatures: [jws(3, "old"), jws(3, "new"), jws(2, "older")] });
+  expect(s.signature.map((x) => x.text)).toEqual([
+    "Signed by Levyrail · key",
+    "new",
+    "· Version 3",
+  ]);
+});
+
+it("a source that is not that of every line is said of a part only", () => {
+  const cost = (bases: string[]) => {
+    const lines = bases.map((b) => ({ cost_status: "METERED", amount: known(b) }));
+    return summary({ ...receipt, cost: { currency: "USD", lines, total } }).receipt.at(-1)?.value;
+  };
+  expect(cost(["customer_reported", "customer_reported"])).toBe("0.042118 USD (self-reported by the customer)"); // prettier-ignore
+  expect(cost(["customer_reported", "provider_usage"])).toBe("0.042118 USD (partly self-reported by the customer)"); // prettier-ignore
+  const mixed = [{ cost_status: "RECONCILED", amount: known("provider_billing") }, { cost_status: "RELEASED", amount: known("provider_billing") }]; // prettier-ignore
+  expect(summary({ ...receipt, cost: { currency: "USD", lines: mixed, total } }).receipt.at(-1)?.label).toBe("Cost, billed by the provider"); // prettier-ignore
+});
