@@ -7,7 +7,8 @@ signature checks below); the types are generated from
 Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to npm as `@levyrail/sdk` once the first release is approved
 (`.github/workflows/publish.yml`); until then use it from this repository. Its `exports` point at the TypeScript source, so a plain
 Node project cannot install the folder itself: build and pack it
-(`pnpm --filter @levyrail/sdk build && (cd packages/sdk-ts && pnpm pack)`), then install the tarball.
+(`pnpm --filter @levyrail/sdk build && (cd packages/sdk-ts && pnpm pack --pack-destination <folder outside the repository>)`),
+then install the tarball.
 
 ## Quickstart (against the local mock)
 
@@ -108,19 +109,32 @@ request and never follows a URL from the JWS. `expectedIssuer` defaults to `LEVY
 (`https://api.levyrail.com`); the JWKS's `issuer` and the payload's `iss` must both equal it.
 
 It returns one `result`, never throws for a bad input: `valid`, `valid_key_retired`, `key_revoked`,
-`unknown_kid`, `invalid_signature`, `malformed` or `wrong_issuer`. `payload` is set only for `valid`
-and `valid_key_retired`. The stricter of a key's `status` label and its timestamps wins: `revoked_at` set,
+`unknown_kid`, `invalid_signature`, `malformed` or `wrong_issuer`. It comes with the header's `kid` once readable, and
+the `payload` only for `valid` and `valid_key_retired`. For `key_revoked` and `wrong_issuer` there is an
+`untrusted_payload` instead: what the JWS says, never to be shown as signed. The stricter of a key's `status` label and its timestamps wins: `revoked_at` set,
 or a missing or unknown `status`, means revoked; otherwise `retired_at` set or `status` `retired`
 means retired. A key is absent (`unknown_kid`) unless it is the only one with that `kid` and has
 `kty` `OKP`, `crv` `Ed25519`, `alg` `EdDSA` and a canonical 32-byte `x` that is not of small order. A signature says Levyrail recorded the receipt as signed; it is not
-`VERIFIED` and makes no compliance, tax or legal claim. `verifyReceiptSignatures(receipt, jwks, { expectedIssuer })`
-gives the verdict for a whole receipt, and `compareReceipt(payload, receipt)` compares a signed
-payload with the receipt you show (ADR-018 §6).
+`VERIFIED` and makes no compliance, tax or legal claim.
+
+`await verifyReceiptSignatures(receipt, jwks, { expectedIssuer })` gives the verdict of a whole receipt
+(ADR-018 §6) from its `signatures[]`: each entry is verified, the newest version decides, and its payload
+is compared with the receipt you show. `result` is `unsigned`, one of the results above,
+`payload_mismatch` or `older_version_signed` (or `key_revoked_anchored_before`, only with `anchors`: see
+[Anchors of a whole receipt](#anchors-of-a-whole-receipt)). Beside it are the deciding `receipt_version`,
+the receipt's `unsigned_reason` and, where they apply, `kid`, `payload`, `signed_result` (the signature's
+own result under `payload_mismatch` and `older_version_signed`), `fields` (what differs) and
+`earlier_revoked`. `valid` covers only the compared fields: show nothing else on the receipt (cost,
+approval, the evidence link) as signed, and a host as signed only from `payload.target`.
+
+`compareReceipt(payload, receipt, { fixedOnly })` is that compare alone, for a payload you have already
+verified. It returns `{ result: "match" }` or `{ result: "payload_mismatch", fields }`. `fixedOnly` compares
+only what no later version can change: use it when the receipt's `unsigned_reason` is set.
 
 `await verifyVerificationReceipt(jws, jwks, { expectedVerificationId, expectedIssuer })` is the same
 check for the receipt of a verification (ADR-032 §3.6: schema `levyrail.verification_receipt.v1`,
-header type `levyrail-verification+jws`) and returns `{ result, kid, payload }`. It is its own entry
-point, never one call for both kinds: an action receipt's JWS is `malformed` here at the header, and a
+header type `levyrail-verification+jws`) and returns the same `result`, `kid`, and `payload` or
+`untrusted_payload`. It is its own entry point, never one call for both kinds: an action receipt's JWS is `malformed` here at the header, and a
 verification receipt's JWS is `malformed` in `verifyReceipt`. `expectedVerificationId` is required:
 without a string it **throws a `TypeError`**, unlike `verifyReceipt`; a receipt validly signed for
 another verification is `malformed`, never `valid`. It runs the shared cases of
@@ -131,6 +145,14 @@ another verification is `malformed`, never `valid`. It runs the shared cases of
 
 Needs Web Crypto Ed25519: Node 22 or later, or a current Chrome, Firefox or Safari. Without it,
 `verifyReceipt` throws.
+
+## Verify after every write tool
+
+`createVerifyAfter(options)` is the TypeScript form of the Python SDK's `create_verify_after` (ADR-033):
+after an agent's write tool runs, it asks Levyrail whether the object is really at the source, and its gate
+refuses a "done" that has no verified write. The Python guide
+([`VERIFY_AFTER.md`](../../sdks/python/VERIFY_AFTER.md)) explains the steps and what is not live yet; the
+names here are the same in camel case.
 
 ## Checking a webhook
 
