@@ -147,8 +147,8 @@ or `withdrawn`. No person and no address is in the answer.
   `signatures[0]["receipt_version"]` and the receipt's `unsigned_reason` is `None`: with any other reason,
   or neither field, the content shown is not the signed version. A verification has one version, `1`.
 - **`"as": "client"` means** "Confirmed through a link sent to the address the agency registered for the
-  client", and no more. When a withdrawal has `address_changed_since_confirmation` true, the agency
-  changed that address after the confirmation: show that too.
+  client", and no more. When a withdrawal has `address_changed_since_confirmation` true, the
+  address was changed after the confirmation: show that too.
 - **No API key can confirm.** The agency confirms in the dashboard, and the client through the link.
 
 ## The evidence pack
