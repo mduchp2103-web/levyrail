@@ -91,7 +91,7 @@ describe("Activity views", () => {
     render(<Activity api={a} />);
     fireEvent.click(screen.getByRole("tab", { name: "Verified" }));
     const table = await screen.findByRole("table", { name: "Verified actions" });
-    await within(table).findByText("Unknown");
+    await within(table).findByText("Outcome unknown");
     expect(within(table).queryByText("Verified")).toBeNull();
   });
 
