@@ -514,15 +514,19 @@ No name, address, user id or org id is in it (ADR-018 §2).
     `413 pack_too_large`, on both routes, even one whose ZIP would be smaller, and is never built
     in part. The worker builds no list over the sum (§4.2: 26 214 400 bytes is built, 26 214 401 is not), and the worker opens the finished ZIP with its signature before it stores anything and stores no list and no signature when that ZIP is over 25 MiB (files that do not compress, whose headers and `manifest.json` push it over), so a signed list always fits a download; such a pack is `413`.
   - **The signing job of a pack over a bound (amended 25/12/2026, #2426):** it is **held**, not
-    ended, and is released for a new try once an hour, as every held signing job is. The sum is
-    checked from the stored rows before any byte is built, so a held try costs one read; only a
-    try whose sum is under the bound builds and measures the ZIP. The hold is logged
-    `signing_held_for_review` with `reason=pack_too_large` once per receipt, not per try and not
-    per audience. It never counts as a lapse (0177) and needs no new writer path or migration:
+    ended, and is released for a new try an hour later, as every held signing job is. A held try
+    reads the receipt's rows in one snapshot and sums the files' sizes before any file is hashed;
+    it draws no summary and signs nothing unless the sum is under the bound (only `summary.pdf` or
+    the ZIP measured after signing can then take it over). Each held try logs one line
+    `signing_held_for_review … reason=pack_too_large`, naming the receipt and the audience. A try
+    that ends within its lease releases the job without a lapse (0177); one that outlives its
+    lease counts as a lapse, as any try does. There is no new writer path and no migration:
     `end_evidence_pack_sign_job` keeps its three reasons (0178). A later change of the receipt's
-    rows (a confirmation, a withdrawal, an erasure) is read by the next try, so a pack that comes
-    under the bound is signed then, and an erased org's job ends by the existing path. Until then
-    every route answers `413 pack_too_large` for that pack.
+    rows (a confirmation, a withdrawal, an erasure) moves the next try to that moment, so a pack
+    that comes under the bound is signed then, and an erased org's job ends by the existing path.
+    While the sum is over, every route answers `413 pack_too_large`. A pack held only because its
+    summary or its signed ZIP takes it over is served as a list not yet signed (§4.2), which says
+    so, until a change brings it under.
 
 ### 4.2 Contents, and the signed manifest
 
@@ -536,7 +540,7 @@ No name, address, user id or org id is in it (ADR-018 §2).
 | `anchors/<period>.json`                     | The `anchors[]` entries of every JWS in the pack whose leaf is in that period (ADR-023 §4.1)                                                      | yes     | yes                                 |
 | `anchors/<period>.root`                     | The period's Merkle root as 32 raw bytes, one root per period (ADR-023 §6)                                                                        | yes     | yes                                 |
 | `anchors/<period>.tst`                      | The RFC 3161 `TimeStampToken` (not the whole `TimeStampResp`) over that root, from must-have 4; absent until then                                 | yes     | yes                                 |
-| `evidence/<check>.json`                     | Each check's stored evidence (the judge's fields, hashes only)                                                                                    | yes     | no                                  |
+| `evidence/<check>.json`                     | Each check's evidence as §4.2 shows it (a non-pass read of a verification: the judge's fields only)                                               | yes     | no                                  |
 | `snapshot/<check>.json`                     | The object as read, only where the org opted in (ADR-032 §3.7 part 3), and only for a session                                                     | yes     | no                                  |
 | `rechecks/<id>/receipt.json`, `receipt.jws` | Each re-check's receipt and signatures; their anchors are in `anchors/`                                                                           | yes     | no (§2.6)                           |
 | `confirmations/<id>.jws`                    | Each confirmation and withdrawal (§3.3), its signatures one per line as in `receipt.jws` (a re-signing adds one); their anchors are in `anchors/` | yes     | yes (none for `host_private`, §3.2) |
@@ -714,19 +718,24 @@ audience)`.
 - **What the codes mean** is written in `README.txt`, never more than the file shows. For example:
   "`timestamp_token`: a timestamp authority dated this root; DSS reports whether that authority is
   qualified."
-- **`evidence/<check>.json` (amended 25/12/2026, #2426; a verifier reads it):** the JCS of the
-  check's stored read, one file per check label. A check read once is one object; a check read
-  more than once (a full verification that re-read while the source was pending) is an array of
-  them, oldest first.
+- **`evidence/<check>.json` (amended 25/12/2026, #2426; a verifier reads it):** the JCS of what is
+  shown of the check's stored reads, one file per check label. A check with one read is one object;
+  a check with more is an array of them.
   - **In an action's pack:** each object is the receipt's own `verification.results[]` entry for
-    that check, as the private receipt shows it: the contract's fields, never the stored row.
-  - **In a verification's pack:** each object has exactly `check`, `result`, `code`, `checked_at`,
-    `evidence` and `withheld`. For `result` `pass`, `evidence` is the stored evidence in full: it
-    holds only what the caller had claimed. For any other result, `evidence` keeps only the judge's
-    own fields (`fetched_at`, `provider`, `verdict`, `failed`, `matched_by`, `error`), because the
-    rest may hold what the source has instead (a refund's true amount), which no answer of the API
-    shows (ADR-032 §3.5). `withheld` names every stored field left out, sorted, and never shows a
-    value.
+    that check, as the private receipt shows it (the contract's fields, never the stored row), in
+    the receipt's own order. It shows nothing the private receipt does not already show the same
+    reader.
+  - **In a verification's pack:** the reads are oldest first (a full verification may read again
+    while the source is pending). Each object has exactly `check`, `result`, `code` (`null`
+    exactly for a pass), `checked_at` (RFC 3339 with milliseconds, `Z`), `evidence` and
+    `withheld`, always present.
+    - For `result` `pass`, `evidence` is the stored evidence in full: what matched the claim, and
+      the object's id, state and times at the source. `withheld` is `[]`.
+    - For any other result, `evidence` keeps only the judge's own top-level fields
+      (`fetched_at`, `provider`, `verdict`, `failed`, `matched_by`, `error`; `{}` when none is
+      stored), because the rest may hold what the source has instead (a refund's true amount),
+      which no answer of the API shows (ADR-032 §3.5). `withheld` names every other top-level
+      field, sorted by code unit, and never shows a value.
   - A verification has no public pack (§4.1), so neither form is ever public.
 - **Deterministic:** the same rows give the same files and list. The ZIP's entries follow the
   list's order, with fixed entry times.
@@ -942,6 +951,15 @@ audience)`.
     - a pack whose copy says `active` for a key the live set has revoked, with a signature after
       `untrusted_from`, never verifies as `valid`;
     - a key's pack and a `viewer`'s pack have no `snapshot/`.
+    - with two orgs, a pack whose sum is over the bound (amended 25/12/2026, #2426): its job is
+      `queued` about an hour ahead with `lapses` unchanged and is never cancelled for it; each held
+      try logs one line naming the receipt and the audience; after a withdrawal brings it under
+      the bound the next try signs it; the other org's job is untouched;
+    - `evidence/<check>.json` (amended 25/12/2026, #2426): in a verification's pack a non-pass
+      read shows exactly the six judge fields and names the rest in `withheld`, sorted, with no
+      value; a pass shows its evidence in full with `withheld` `[]`; one read is an object and two
+      are an array oldest first; in an action's pack each object equals the receipt's
+      `results[]` entry; the shared vectors carry one of each form.
     - a key's or a `viewer`'s pack verifies with `audience` `private_withheld`, its `snapshot`
       entries with `null` size and hash; a `private` signature over a withheld list is refused;
     - a pack signed before a confirmation's withdrawal still verifies `valid`, and its README says
