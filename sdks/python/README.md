@@ -6,14 +6,15 @@ rule of §1.8, the same as the TypeScript SDK ([`packages/sdk-ts`](../../package
 (`levyrail.schemas`, `TypedDict`s) are generated from
 [`apps/api/openapi.json`](../../apps/api/openapi.json) by `python tools/generate_schemas.py`.
 Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to PyPI as `levyrail` once the first release is approved
-(`.github/workflows/publish.yml`); until then install it from this repository.
+(`.github/workflows/publish.yml`); until then install it from this repository: `pip install ./sdks/python` (add the `[verify]` extra,
+`pip install "./sdks/python[verify]"`, to check receipts).
 
 ## Quickstart (against the local mock)
 
 ```sh
 pnpm install
 pnpm exec tsx tests/contract/mock/cli.ts      # keeps this terminal; prints the URL and two keys
-# in a second terminal:
+# in a second terminal, from the repository root:
 LEVYRAIL_BASE_URL=<url> LEVYRAIL_API_KEY=<agent key> LEVYRAIL_HUMAN_KEY=<human key> \
   PYTHONPATH=sdks/python/src python3 sdks/python/examples/quickstart.py
 ```
@@ -38,7 +39,8 @@ server (`propose_action`, `check_budget`, `get_receipt`, `get_action`, `list_act
 **Generated class names.** The receipt's `verification.results` gained a typed variant
 (`connector_read`, with #800). In `levyrail.schemas` the name `ActionReceiptV1VerificationResultsOption3`
 now means that variant, and the open fallback (a check the document does not name yet, evidence
-`dict[str, Any]`) moved to `...Option4`. Code that imported `...Option3` still imports, but gets a
+`dict[str, Any]`) moved to `...Option6` (`Option4` is the typed on-chain payment variant and `Option5` a result
+with no evidence). Code that imported `...Option3` still imports, but gets a
 different, stricter type. Do not import a numbered name in your own code: the numbers are generated,
 are not part of the contract and move when a variant is added.
 
@@ -84,10 +86,10 @@ contract has none) is read as a `Decimal`, never a `float`.
 
 - Any `GET` is resent after a network error, a timeout, a problem with `retryable: true` or a gateway
   429/502/503/504 with no problem body.
-- A call that creates (`actions.propose`, `actions.issue_execution_token`, `actions.report_result`)
-  carries an `Idempotency-Key` (made for you, or `idempotency_key=`), the **same** on every attempt.
-- A call that changes state and has no key (`cancel`, `decide`, `resolve_unknown`, `policy.publish`,
-  `kill_switch.set`) is **never** resent.
+- A call that creates (`actions.propose`, `actions.issue_execution_token`, `actions.report_result`,
+  `actions.undo`, `verifications.create` and `client.verify`) carries an `Idempotency-Key` (made for you, or `idempotency_key=`), the **same** on every attempt.
+- A call that changes state and has no key (`cancel`, `decide`, `resolve_unknown`, `policy.publish`, `policy.put`,
+  `kill_switch.set`, `anomaly.set_settings`) is **never** resent.
 - **No answer is an unknown outcome**: after a network error or a timeout of a call that changes
   state, `outcome_unknown` is `True`. The same holds for a gateway's 5xx, a 5xx of the API other than
   `cms_unavailable` and `kill_switch_busy`, and a success the SDK cannot read. Resend a create **with
@@ -188,6 +190,25 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   token inside, it does not date the list, and it does not show that the list is the latest (an
   older pack, before a confirmation or its withdrawal, still verifies; read the live receipt for
   the current state). Needs the `verify` extra.
+
+- `levyrail.verify_evidence_pack_proofs(pack, jwks, ...)` takes the same arguments, runs
+  `verify_evidence_pack` and then, for a pack whose list holds (`valid`,
+  `valid_key_retired` or `unsigned`), reads the pack's own proofs, each with its own result: one
+  `verify_receipt` (or `verify_verification_receipt`) result per line of `receipt.jws`, where a
+  signature for another receipt is `malformed`, and, for an action receipt, each anchor entry of
+  `anchors/<period>.json`: it is checked against the line of `receipt.jws` whose `kid` and
+  `receipt_version` it names, and one that names none is `malformed`. `included` when its
+  leaf-to-root path (ADR-023 §4.2) proves that line and its period and root are the file's and
+  `anchors/<period>.root`'s, else `not_included`, `period_mismatch`, `root_mismatch` or `no_root`;
+  `signature_not_valid` when it proves a line whose signature does not hold (an anchor is not a
+  signature); an entry of a verification or a confirmation (ADR-023 §4.1) is `not_checked` in this
+  version, not even for its form, which is neither a pass nor a tamper. Two equal lines are one
+  leaf. An anchor file is read as `JSON.parse` reads it (`NaN` or a repeated key: the whole file is
+  `malformed`; a number too long to be an integer spoils its entry only). More than 1000 entries in a
+  file, a file over 4 MiB or with over 10 000 objects and arrays, more than 4096 results over all the
+  files, or more than 4096 tries, is `too_many` (bounds of this library's). An anchor never turns an
+  invalid signature into a valid one. The
+  timestamp token (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4).
 
 - `levyrail.verify_receipt_signatures(receipt, jwks, expected_issuer=...)` gives the verdict of a
   whole receipt (ADR-018 §6) from its `signatures[]`: each entry is verified, the newest version

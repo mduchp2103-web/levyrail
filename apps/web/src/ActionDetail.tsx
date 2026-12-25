@@ -350,6 +350,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           <dt>Verification</dt>
           <dd data-status={status.status.verification}>
             <VerificationBadge
+              words
               label={verificationLabel(
                 status.status.verification,
                 receipt.verification.results,

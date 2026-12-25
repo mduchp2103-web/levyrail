@@ -203,6 +203,13 @@ header .account {
   align-items: center;
   gap: 8px;
 }
+/* The Clients toggle: its icon and word on one line, as the kit's buttons lay them (C12). */
+.client-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lr-space-2);
+}
 /* In the drawer's foot the Clients toggle is as wide as Sign out under it, not a pill at the
    end of the row (C12 nit on #1711). */
 .lr-sidebar-foot .client-picker > :first-child {
@@ -587,6 +594,11 @@ table.lr-scroll-cue {
 .lr-stat-review > a.go {
   margin-block: -12px;
   color: inherit;
+}
+/* The same take-back for a link in a card's hint (Spent: "Set one in Budgets"), so the hint keeps
+   one line's height beside the other cards (C12 on #2350). */
+.lr-stat-hint > a.go {
+  margin-block: -12px;
 }
 dl {
   display: grid;
