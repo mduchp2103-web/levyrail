@@ -16,7 +16,7 @@ describe.each([ORG_A, ORG_B])("Activity in org %s", (org) => {
     fake.signInAs(org);
     render(<Activity api={fake} />);
     await screen.findByRole("columnheader", { name: "Mode" });
-    const help = screen.getByText(/^Mode:/);
+    const help = await screen.findByText(/^Mode:/);
     expect(help.textContent).toMatch(/delegated means your own agent ran the action/);
     expect(help.textContent).toMatch(/managed means Levyrail ran it/);
     expect(help.textContent).toMatch(/sandbox is a test action, not signed\.$/);

@@ -134,8 +134,9 @@
                 <tr>
                   <th scope="row"><code>undo_action</code></th>
                   <td>
-                    Proposes the undo of an action that succeeded: a new action, built by Levyrail
-                    from what was done, that a person must approve. It reverses nothing by itself.
+                    Proposes the undo of an action that succeeded, if its type can be undone
+                    (otherwise <code>409 not_undoable</code>): a new action, built by Levyrail from
+                    what was done, that a person must approve. It reverses nothing by itself.
                   </td>
                 </tr>
                 <tr>

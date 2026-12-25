@@ -36,6 +36,8 @@ _KEY = re.compile(r"[\x21-\x7e]+")
 _IDEMPOTENCY_KEY = re.compile(r"[\x20-\x7e]{1,255}")
 #: An answer larger than this is not read: an API answer is far smaller (spec 1.9: 512 KiB bodies).
 MAX_ANSWER_BYTES = 1_048_576
+#: A file is read up to the evidence pack's own limit (ADR-034 section 4.1: 25 MiB).
+_MAX_FILE_BYTES = 25 * 1_048_576
 _CHUNK = 65_536
 _MAX_TIMEOUT_MS = 86_400_000
 #: 5xx problem codes of the spec that say nothing was written (section 1.7, 1.8).
@@ -102,6 +104,8 @@ class Call:
     idempotency_key: str | None = None
     #: Replaces ``{id}`` in ``path``; it must be a UUID.
     id: str | None = None
+    #: The answer is a file of this type (the evidence pack, spec 6.6i): its bytes, never parsed.
+    file: Literal["application/zip"] | None = None
 
 
 @dataclass(frozen=True)
@@ -114,6 +118,8 @@ class Prepared:
     body: bytes | None
     #: The key of this call, the same on every attempt: that is what makes a resend safe.
     idempotency_key: str | None
+    #: See ``Call.file``.
+    file: str | None = None
 
 
 @dataclass(frozen=True)
@@ -288,7 +294,8 @@ class Transport:
         pairs = [(k, _query_value(v)) for k, v in (call.query or {}).items()]
         safe = "-_.!~*'()"  # what encodeURIComponent leaves
         query = "&".join(f"{quote(k, safe)}={quote(v, safe)}" for k, v in pairs if v is not None)
-        headers = {"Accept": "application/json"}
+        accept = f"{call.file}, application/problem+json" if call.file else "application/json"
+        headers = {"Accept": accept}
         if call.body is not None:
             headers["Content-Type"] = "application/json"
         if key is not None:  # an RFC 9651 string: a quote and a backslash are escaped
@@ -297,12 +304,13 @@ class Transport:
         if call.body is not None:
             body = _dumps(call.body).encode()
         url = f"{self._base_url}{path}{'?' + query if query else ''}"
-        return Prepared(call.method, url, headers, body, key)
+        return Prepared(call.method, url, headers, body, key, call.file)
 
     def _exchange(
         self, req: Prepared, deadline: float
     ) -> tuple[int, http.client.HTTPResponse, bytes | None]:
-        """Sends the request; returns the status, the headers and the body (``None`` past 1 MiB)."""
+        """Sends the request; returns the status, the headers and the body (``None`` past the
+        limit)."""
         url = urlsplit(req.url)
         # The port is always given: with none, ``http.client`` reads the end of ``::1`` as one.
         host = url.hostname or ""
@@ -357,12 +365,16 @@ class Transport:
         res = conn.getresponse()
         if 300 <= res.status < 400:
             return res.status, res, b""  # never read, never followed
-        try:
-            declared = int(res.getheader("Content-Length") or "0")
-        except ValueError:
-            declared = 0
-        if declared > MAX_ANSWER_BYTES:
+        # ``http.client``'s own reading of the length (`None`: none): what ends the body, and so
+        # what says it was cut. A repeated header is read as it does, never as no length.
+        declared = res.length or 0
+        is_file = req.file is not None and 200 <= res.status < 300
+        limit = _MAX_FILE_BYTES if is_file else MAX_ANSWER_BYTES
+        if declared > limit:
             return res.status, res, None
+        # A file needs a length or chunks: where only the close ends it, a part looks whole.
+        if is_file and res.length is None and not res.chunked:
+            raise http.client.IncompleteRead(b"")
         # Read in pieces, never past the limit: a gateway may stream without end.
         data = bytearray()
         while True:
@@ -372,7 +384,7 @@ class Transport:
                     raise http.client.IncompleteRead(bytes(data), declared - len(data))
                 return res.status, res, bytes(data)
             data += chunk
-            if len(data) > MAX_ANSWER_BYTES:
+            if len(data) > limit:
                 return res.status, res, None
 
     def attempt(
@@ -422,6 +434,13 @@ class Transport:
 
         if raw is None:  # over the limit
             return invalid()
+        if req.file is not None and ok:
+            # A whole file of the type asked for, or an error: never a proxy's page, never a part,
+            # never compressed bytes (``http.client`` asks for none and decodes none).
+            kind = (res.getheader("Content-Type") or "").split(";")[0].strip().lower()
+            encoding = (res.getheader("Content-Encoding") or "identity").strip().lower()
+            whole = status == 200 and kind == req.file and encoding == "identity" and raw != b""
+            return Ok(raw) if whole else invalid()
         text = raw.decode("utf-8-sig", errors="replace")
         try:
             value = (

@@ -91,11 +91,11 @@ PAGES = {
         ),
     ],
     "faq.html": [
-        ("At launch, you can ask for your account and its data to be deleted.", "You can ask for your account and its data to be deleted.", 2),
+        ("At launch, you can ask for your account to be closed", "You can ask for your account to be closed", 2),
     ],
     "security.html": [
         ('<p class="lead">What we can say today, before launch.</p>', '<p class="lead">What we can say today.</p>', 1),
-        ("At launch: on request by email, we delete your account and its data.", "On request by email, we delete your account and its data.", 1),
+        ("At launch: on request by email, we close your account", "On request by email, we close your account", 1),
     ],
     "docs.html": [
         (

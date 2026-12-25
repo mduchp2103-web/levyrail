@@ -72,6 +72,11 @@
   content hash different from the snapshot, or a public page whose marker identifies
   **another** post id.
 - `VERIFIED`: both checks pass and both evidence rows are stored.
+- **The title marker** (added 25/12/2026): the title and the page's headings are compared after both
+  are brought to one spelling of the forms in which WordPress shows a title (`wptexturize` and
+  `capital_P_dangit`: dashes, `…`, `™`, `×`, and one mark for every single or double quote,
+  apostrophe and prime, since a site language can swap them). Only this marker is compared so:
+  the read-back still compares the exact title and content, and the post id decides which post it is.
 - Execution and verification stay independent in every case.
   **Amended by ADR-007 §2.8** (founder decision of 29/11/2026 on issue #193): the axes stay
   independent in that neither changes the other's status, but a verification event is accepted
