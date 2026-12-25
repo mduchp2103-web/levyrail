@@ -99,4 +99,28 @@ describe("the sign-in code through createApp", () => {
     expect(codeOf(text)).toBeUndefined();
     expect(routes(a)).not.toContain("POST /v1/auth/sign-in-code/verify");
   });
+
+  it("a refused code shows on /ready in Levyrail-Signin-Code-Wrong-1h, and a code that signs in does not (#2235)", async () => {
+    const a = app();
+    const ann = "ann@example.com";
+    const bob = "bob@example.com"; // a second person, a second org
+    const annCode = codeOf(await ask(a, ann)) ?? "";
+    const bobCode = codeOf(await ask(a, bob)) ?? "";
+    const wrong = annCode === "000000" ? "000001" : "000000";
+    const ready = async () =>
+      (await a.request("/ready")).headers.get("Levyrail-Signin-Code-Wrong-1h");
+    expect(await ready()).toBe("0");
+    expect(
+      (await post(a, "/v1/auth/sign-in-code/verify", { email: ann, code: wrong })).status,
+    ).toBe(400);
+    expect(await ready()).toBe("1");
+    expect(
+      (await post(a, "/v1/auth/sign-in-code/verify", { email: bob, code: bobCode })).status,
+    ).toBe(200);
+    expect(await ready()).toBe("1");
+    expect(
+      (await post(a, "/v1/auth/sign-in-code/verify", { email: ann, code: annCode })).status,
+    ).toBe(200);
+    expect(await ready()).toBe("1");
+  });
 });

@@ -18,6 +18,7 @@ import { registerMagicLinkRequest } from "../../src/auth/magic-link.js";
 import { registerMagicLinkVerify } from "../../src/auth/magic-link-verify.js";
 import { registerSessionRoutes } from "../../src/auth/session.js";
 import { registerSignInCodeVerify } from "../../src/auth/sign-in-code-verify.js";
+import { SignInCodeCounter } from "../../src/signin-code-counter.js";
 
 const SECRET = "s".repeat(40);
 const KEY = "k".repeat(32);
@@ -51,6 +52,7 @@ describePg("the six-digit sign-in code on real Postgres", () => {
     await pgx.close();
   });
 
+  const counters = new WeakMap<Hono, SignInCodeCounter>();
   let ipN = 0;
   /** The three routes on one app, each test on its own client address (its own per-IP bucket). */
   const build = (
@@ -84,7 +86,9 @@ describePg("the six-digit sign-in code on real Postgres", () => {
       logger: { error: (m: string) => logged.push(m) },
     });
     registerMagicLinkVerify(app, common);
-    registerSignInCodeVerify(app, common);
+    const counter = new SignInCodeCounter();
+    counters.set(app, counter);
+    registerSignInCodeVerify(app, common, counter);
     registerSessionRoutes(app, { db: pgx.app, sessionSecret: SECRET });
     return app;
   };
@@ -207,6 +211,27 @@ describePg("the six-digit sign-in code on real Postgres", () => {
       expect(refused.cache).toBe("no-store");
     }
     expect((JSON.parse(used.body) as { code: string }).code).toBe("invalid_code");
+  });
+
+  it("every 400 invalid_code is counted once for the alarm, and a success, a 429 or a 400 validation_failed is not (ADR-005b §8)", async () => {
+    const app = build();
+    const counter = counters.get(app) as SignInCodeCounter;
+    const ann = fresh("ann");
+    const bob = fresh("bob"); // a second person, a second org
+    const a = await request(app, ann);
+    const b = await request(app, bob);
+    expect(counter.count()).toBe(0);
+    expect((await verifyCode(app, ann, wrongCode(a.code))).status).toBe(400);
+    expect((await verifyCode(app, fresh("nobody"), "123456")).status).toBe(400);
+    expect(counter.count()).toBe(2);
+    // The other person's right code signs in: not counted. A body that is not a code: not counted.
+    expect((await verifyCode(app, bob, b.code)).status).toBe(200);
+    expect((await verifyCode(app, bob, "12345")).status).toBe(400);
+    expect(counter.count()).toBe(2);
+    // The same code again is a refusal: counted. What the counter holds is a number, nothing else.
+    expect((await verifyCode(app, bob, b.code)).status).toBe(400);
+    expect(counter.count()).toBe(3);
+    expect(Object.keys(counter)).not.toContain("email");
   });
 
   it("every refusal is one answer: expired, five wrong, ten wrong in a day, used, unknown, voided: the same status, body and the whole header set", async () => {

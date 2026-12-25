@@ -223,7 +223,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
         };
         registerMagicLinkVerify(app as unknown as Hono, verifyDeps);
         // The six-digit code of the same e-mail (ADR-005b): the same settings, the same IP bucket.
-        registerSignInCodeVerify(app as unknown as Hono, verifyDeps);
+        registerSignInCodeVerify(app as unknown as Hono, verifyDeps, signInCodeCounter);
       }
     }
   }
