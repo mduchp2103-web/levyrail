@@ -98,9 +98,17 @@ const sweptDelegated = new Set([
  * does not fit. Its real sweep is apps/api/test/verifications-create.pg.test.ts, case "a read is
  * the credential's own": another tenant's agent key and owner key, another agent of the same org,
  * an unknown id and a non-uuid all give the generic `not_found` 404, while the owner's own reads
- * answer 200 (C4 OK verify-served).
+ * answer 200 (C4 OK verify-served). `POST /v1/verifications/{id}/publication`:
+ * apps/api/test/verification-publication-route.pg.test.ts, case "another org's verification is the
+ * same 404 as an unknown or malformed one, and nothing is written" (B's admin session, for both
+ * `true` and `false`, gets the 404 of an unknown and a malformed id byte for byte; no row and no
+ * event for A; each org's own admin gets its 200), and case "is session only" (an agent key of
+ * either org is refused before any lookup) (C4 OK 8067466163).
  */
-const sweptVerifications = new Set(["GET /v1/verifications/{id}"]);
+const sweptVerifications = new Set([
+  "GET /v1/verifications/{id}",
+  "POST /v1/verifications/{id}/publication",
+]);
 /**
  * The public receipt (ADR-005 §2.11, api-spec §6.6): no credential, so no tenant to cross; the
  * id is the capability (a 22-character secret, looked up with no org in the session). Its real
@@ -145,7 +153,6 @@ const notServed = [
   "POST /v1/verifications/{id}/confirmation-requests",
   // ADR-032 §3.6a: publishing a verification, planned by C3 in #2357; the route PRs move them to
   // a sweep (the public one to `publicById`).
-  "POST /v1/verifications/{id}/publication",
   "GET /public/verifications/{public_id}",
 ] as const;
 
