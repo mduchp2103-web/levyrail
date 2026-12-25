@@ -1,0 +1,15 @@
+{
+  "name": "@levyrail/evidence-pack",
+  "version": "0.0.0",
+  "private": true,
+  "description": "An evidence pack's files, its list and its ZIP (ADR-034 §4.2): the worker hashes them to sign the list, the API serves them. No database, no network, no key.",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@levyrail/sdk": "workspace:*"
+  }
+}

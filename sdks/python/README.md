@@ -2,7 +2,7 @@
 
 Typed calls of the public v1 API ([`docs/api-spec-v1.md`](../../docs/api-spec-v1.md)) with the retry
 rule of §1.8, the same as the TypeScript SDK ([`packages/sdk-ts`](../../packages/sdk-ts)). Python
-3.10 or later, standard library only (`verify_receipt` needs the `verify` extra); the types
+3.10 or later, standard library only (the signature verifiers, `verify_receipt` among them, need the `verify` extra); the types
 (`levyrail.schemas`, `TypedDict`s) are generated from
 [`apps/api/openapi.json`](../../apps/api/openapi.json) by `python tools/generate_schemas.py`.
 Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to PyPI as `levyrail` once the first release is approved
@@ -126,7 +126,7 @@ Two things you might not expect:
 **The public receipt.** `levyrail.get_public_receipt(public_id, base_url=..., timeout_ms=...,
 max_retries=..., max_wait_ms=...)` reads `GET /public/receipts/{public_id}` (spec §6.6): the receipt a
 person chose to publish, for anyone who has the link. It takes **no key and no client**, and the
-request carries no `Authorization` header. The id is 22 characters of base64url; anything else is a
+request carries no `Authorization` header. The id is 22 characters of base64url, the last one of `A`, `Q`, `g` or `w` (128 bits); anything else is a
 `ValueError` before a request is made. It is retried as every read is; a `404` (`not_found`) is the
 same for an id that was never public, was withdrawn or is no longer eligible, and is not retried.
 
@@ -168,7 +168,7 @@ download, and a retry starts again from the first byte: raise it for large packs
 
 A signed receipt (ADR-018) is a JWS over the JCS form (RFC 8785) of a small payload. The
 canonicalizer and the payload check need no crypto library; checking the signature itself
-(`verify_receipt`) needs the optional extra: `pip install "levyrail[verify]"` (`cryptography`); until the package is
+(`verify_receipt` and the other signature verifiers) needs the optional extra: `pip install "levyrail[verify]"` (`cryptography`); until the package is
 published, `pip install "./sdks/python[verify]"` from the repository.
 
 - `levyrail.canonicalize(value)` returns the JCS text of a JSON value (`canonical_bytes` gives its
@@ -228,7 +228,7 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   byte before, between or after them, no path that
   leaves it, no link, no ZIP64, no extra field over 256 bytes); `manifest.json` must be in its exact form; `manifest.jws` must verify with a key of
   `jwks`, a key set from outside the pack (never the pack's own `jwks.json`) and sign this very
-  list; every listed file must be present and exact, and no other (a file is read only if it is
+  list; every listed file must be present and exact, and no other, except a withheld snapshot (a null size and hash), which must be absent (a file is read only if it is
   listed and its header size is the listed size, and then its data must be exactly its sizes and CRC, or the pack is `malformed`; any other
   file is `file_mismatch`, whether or not its data is damaged). `result` is the first failing
   step: `malformed`, a signature result (`unknown_kid`, `invalid_signature`, `wrong_issuer`,
@@ -263,7 +263,7 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   JWS files and 4 MiB of anchor files, and 2000 units of work each for the lines of the JWS files,
   the entries of the anchor files and the proofs tried. A JWS file past them is one `malformed`
   line, an anchor file past them (or with over 1000 entries, or over 10 000 objects and arrays) is
-  one `too_many` entry, and the entries after the proofs run out are `too_many`. `not_checked` lists, sorted, the files of the pack's list whose content nothing here checked, or not all of it (`receipt.json`, `jwks.json`, timestamp tokens, evidence, re-checks, the summary, a file over a bound, a JWS file that is not ASCII, an anchor file with an entry that was not checked, a period's `.root` that no entry used): a pack that holds is not a pack whose every file was read. On Python 3.11 and
+  one `too_many` entry, and an entry that needs more proofs than are left is `too_many`. `not_checked` lists, sorted, the files of the pack's list that are in the ZIP (a withheld snapshot is not) whose content nothing here checked, or not all of it (`receipt.json`, `jwks.json`, timestamp tokens, evidence, re-checks, the summary, a file over a bound, a JWS file that is not ASCII, an anchor file with an entry that was not checked, a period's `.root` that no entry used): a pack that holds is not a pack whose every file was read. On Python 3.11 and
   earlier an entry nested over about 1000 levels spoils its whole file as `malformed`, not only itself
   (on 3.12 and 3.13 the same happens at about 9 990 levels). Such a file is then not in `not_checked`, and its period's `.root` may be. An anchor never
   turns an invalid signature into a valid one. The
@@ -290,9 +290,10 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   payload you hold already; `levyrail.instant_ms(t)` reads an RFC 3339 time as whole
   milliseconds, as the compare does.
 
-All of them run the shared cases of `tests/contract/fixtures/signed-receipts/`
+The receipt functions run the shared cases of `tests/contract/fixtures/signed-receipts/`
 (`canonicalize.json`, `payloads.json`, `jws.json`, `receipts.json`), the same files the TypeScript
-SDK runs, so the two give the same answers.
+SDK runs, so the two give the same answers; the verification receipts, confirmations and evidence packs
+run those of `verification-receipts/`, `confirmations/` and `evidence-packs/` in the same directory.
 
 ## Checking a webhook
 
@@ -305,7 +306,7 @@ never a re-serialised object.
 
 It returns a `WebhookCheck`: `ok` with `id`, `timestamp` and `event`, or not `ok` with a `reason`
 (`missing_headers`, `bad_timestamp`, `timestamp_out_of_tolerance`, `no_matching_signature` or
-`bad_body`). It raises `ValueError` only for a malformed secret. Drop a repeat by `id`, order by
+`bad_body`). It raises `ValueError` only for no secret, a malformed secret, or a `tolerance_seconds` that is not a whole number of seconds, 0 or more. Drop a repeat by `id`, order by
 `event["occurred_at"]`, and read the action with your own key when you need its state: a webhook is
 a notification, never evidence, and can arrive late, twice or not at all. It runs the shared cases
 of `tests/contract/fixtures/webhooks/vectors.json`, as the TypeScript SDK does.
@@ -317,11 +318,11 @@ of `tests/contract/fixtures/webhooks/vectors.json`, as the TypeScript SDK does.
 `root` the entry names. It returns a frozen `AnchorProofVerdict`: `result` (`included`,
 `not_included`, `label_mismatch` or `malformed`) and, for `included`, `root`, `period` and
 `tree_size`. `kind` (`"receipt"`, `"verification"` or `"confirmation"`) names the JWS and so the schema the
-entry must have: an entry of another schema is `malformed`. Standard library only; bad input is a result, never an exception. It does not check
+entry must have: an entry of another schema is `malformed`. An entry may carry the day's `timestamp` (ADR-035 §3.4: `status` `pending`, `stamped` or `failed`, with `gen_time`, `tsa` and `token_sha256` set exactly when stamped); it is read in the contract's closed form, any other form is `malformed`, and it never changes whether a proof is `included`: the token itself is not checked here. Standard library only; bad input is a result, never an exception. It does not check
 the signature (use `verify_receipt`) and reads no chain: an anchor shows only that the JWS existed
 by the block's time once you have also checked the transaction on chain, and it never turns an
-invalid signature into a valid one. `tree_hash`, `inclusion_path` and `root_from_inclusion_path`
-are the RFC 9162 functions it uses. It runs the shared cases of
+invalid signature into a valid one. `leaf_hash` and `root_from_inclusion_path` are the RFC 9162
+functions it uses, and `tree_hash` and `inclusion_path` are the counterparts that build a root and a proof path. It runs the shared cases of
 `tests/contract/fixtures/receipt-anchors/anchors.json`, the same file the TypeScript SDK runs.
 Receipts carry `anchors[]` only once anchoring runs on production.
 
