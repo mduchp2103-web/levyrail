@@ -17,6 +17,16 @@ const ORIGIN = /^(https:\/\/[a-z0-9.-]+|http:\/\/localhost)(:[0-9]{1,5})?$/;
 const TOKEN = /^[A-Za-z0-9_-]{22}$/;
 
 /**
+ * What a mail reader would turn into a link or an address. A name with one is not printed: the first line
+ * goes to a third party and must not lead anywhere but to the confirmation.
+ */
+const LINK_LIKE = /:\/\/|@|www\.|[\p{L}\p{N}-]\.\p{L}{2,}/iu;
+const senderName = (name: string): string => {
+  const clean = cleanOrgName(name);
+  return LINK_LIKE.test(clean) ? "An agency that uses Levyrail" : clean;
+};
+
+/**
  * Plain text. The subject holds nothing of a tenant, and the body names no receipt and no client: the
  * page behind the link shows them. The token is in the fragment, which no server receives.
  */
@@ -27,7 +37,7 @@ export function buildConfirmationLinkEmail(i: ConfirmationLinkInput): {
   // No value in the error: one of them is a secret.
   if (!ORIGIN.test(i.appOrigin)) throw new RangeError("appOrigin is an https origin");
   if (!TOKEN.test(i.token)) throw new RangeError("token is 22 characters of base64url");
-  const agency = cleanOrgName(i.agencyName);
+  const agency = senderName(i.agencyName);
   const until = `${i.expiresAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;
   const [subject, ask, act] = i.withdraws
     ? [
@@ -48,10 +58,12 @@ export function buildConfirmationLinkEmail(i: ConfirmationLinkInput): {
       "Open the link to see the receipt:",
       `${i.appOrigin}/confirm#${i.token}`,
       "",
-      act,
-      `The link works once, until ${until}. Anyone who has it can use it, so do not forward it.`,
+      "A receipt is Levyrail's record of an action done for you and what Levyrail checked about it.",
       "",
-      "If you did not expect this e-mail, you can ignore it.",
+      act,
+      `You can answer once with this link, until ${until}. Anyone who has it can use it, so do not forward it.`,
+      "",
+      "If you did not expect this email, you can ignore it.",
       "",
     ].join("\n"),
   };
