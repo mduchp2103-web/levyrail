@@ -52,6 +52,8 @@ def call_all(c: Client) -> None:
     a.undo(ID, {"summary": "wrong price"})
     c.verify(X)
     c.get_verification(ID)
+    a.confirmations(ID)
+    c.get_verification_confirmations(ID)
 
 
 def test_every_operation_goes_to_its_method_and_path_and_a_key_only_on_a_create(
@@ -83,6 +85,8 @@ def test_every_operation_goes_to_its_method_and_path_and_a_key_only_on_a_create(
         f"POST /v1/actions/{ID}/undo [key]",
         "POST /v1/verifications [key]",
         f"GET /v1/verifications/{ID}",
+        f"GET /v1/actions/{ID}/confirmations",
+        f"GET /v1/verifications/{ID}/confirmations",
     ]
     # an optional body that is left out is not sent
     assert [fake.seen[i].body for i in (4, 5, 7)] == [b"", b'{"reason":"no longer needed"}', b""]
@@ -182,9 +186,11 @@ PUBLIC = {
         "getPublicAnchor",
         "getPublicAnchorTimestampToken",
         "getPublicAnchorRoot",
+        # a ZIP, no JSON type: tests/test_evidence_pack_download.py proves these three routes
         "getActionEvidencePack",
         "getVerificationEvidencePack",
         "getPublicEvidencePack",
+        "getPublicVerification",
         "getOpenApi",
         "health",
     )
@@ -223,6 +229,8 @@ METHODS = {
     "undoAction": Actions.undo,
     "createVerification": Client.verify,
     "getVerification": Client.get_verification,
+    "listActionConfirmations": Actions.confirmations,
+    "listVerificationConfirmations": Client.get_verification_confirmations,
 }
 
 
