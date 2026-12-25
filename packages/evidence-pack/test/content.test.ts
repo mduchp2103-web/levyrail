@@ -1,0 +1,131 @@
+// The files of a pack and what is served (ADR-034 §4.1, §4.2, §4.4).
+import { describe, expect, it } from "vitest";
+import {
+  type PackContent,
+  type PackOf,
+  packFiles,
+  packList,
+  servePack,
+  signedPackList,
+} from "../src/index.js";
+import { ID, ISS, OF, jwks, signed, verify } from "./support.js";
+
+const C1 = "3f0c1d2e-0000-4000-8000-000000000001";
+const C2 = "3f0c1d2e-0000-4000-8000-000000000002";
+const PDF = new TextEncoder().encode("%PDF-1.7 test");
+const WITHHELD: PackOf = { ...OF, audience: "private_withheld" };
+const PUBLIC: PackOf = { ...OF, audience: "public" };
+const content: PackContent = {
+  issuer: ISS,
+  receipt: { id: ID, status: "VERIFIED", absent: undefined, note: "żółw" },
+  signatures: ["h.p2.s", "h.p1.s"],
+  keys: jwks,
+  anchors: [
+    // prettier-ignore
+    { period: "2026-12-24", entries: [{ schema: "x" }], root: new Uint8Array(32).fill(7), token: null },
+    { period: "2026-12-25", entries: [{ schema: "x" }], root: new Uint8Array(32).fill(8), token: new Uint8Array([48, 0]) },
+  ], // prettier-ignore
+  evidence: [{ check: "title", value: { title_sha256: "ab" } }],
+  snapshots: [{ check: "title", value: { title: "Secret draft" } }],
+  confirmations: [
+    { id: C1, signatures: ["h.c1.s", "h.c1b.s"] },
+    { id: C2, signatures: [] },
+  ],
+  stateAsOf: "2026-12-25T03:00:00.000Z",
+};
+const text = (files: readonly { path: string; data: Uint8Array }[], path: string) =>
+  Buffer.from(files.find((f) => f.path === path)?.data ?? []).toString("utf8");
+const paths = (of: PackOf, c = content) => packFiles(of, c, true).map((f) => f.path).sort(); // prettier-ignore
+
+describe("the files", () => {
+  it("each file by the table of §4.2; a public pack has no evidence and no snapshot", () => {
+    const shared = [
+      "README.txt",
+      "anchors/2026-12-24.json",
+      "anchors/2026-12-24.root",
+      "anchors/2026-12-25.json",
+      "anchors/2026-12-25.root",
+      "anchors/2026-12-25.tst",
+      `confirmations/${C1}.jws`,
+      "jwks.json",
+      "receipt.json",
+      "receipt.jws",
+    ];
+    const own = [...shared, "evidence/title.json", "snapshot/title.json"].sort();
+    expect([paths(OF), paths(WITHHELD), paths(PUBLIC)]).toEqual([own, own, shared]);
+    const f = packFiles(OF, content, true);
+    expect(text(f, "receipt.json")).toBe(`{"id":"${ID}","note":"żółw","status":"VERIFIED"}`);
+    expect(text(f, "receipt.jws")).toBe("h.p2.s\nh.p1.s\n");
+    expect(text(f, `confirmations/${C1}.jws`)).toBe("h.c1.s\nh.c1b.s\n");
+  });
+
+  it("an unsigned receipt has no receipt.jws, no keys and no anchors", () => {
+    const bare = { ...content, signatures: [], keys: null, anchors: [], confirmations: [], snapshots: [] }; // prettier-ignore
+    expect(paths(OF, bare)).toEqual(["README.txt", "evidence/title.json", "receipt.json"]);
+  });
+});
+
+describe("README.txt", () => {
+  const readme = (of: PackOf, isSigned = true, c = content) =>
+    text(packFiles(of, c, isSigned), "README.txt");
+  it("is ASCII, and says what a pass does not show, in every pack", () => {
+    for (const of of [OF, WITHHELD, PUBLIC])
+      for (const s of [true, false]) {
+        const t = readme(of, s);
+        expect(t).toMatch(/^[\n\x20-\x7e]+$/);
+        expect(t.split("\n").filter((l) => l.length > 100)).toEqual([]);
+        expect(t).toContain("State as of: 2026-12-25T03:00:00.000Z");
+        expect(t).toContain("Never trust the jwks.json of a pack");
+        expect(t).toContain("That the list is the latest: an older pack");
+        expect(t).toContain("the manifest is not dated");
+        expect(t).toContain("DSS reports whether that authority is qualified");
+        expect(t.includes("signature is pending")).toBe(!s);
+        expect(t.includes("summary.pdf")).toBe(s);
+        expect(t.includes("manifest.jws")).toBe(s);
+        expect(t.includes("only stops new downloads")).toBe(of === PUBLIC);
+        expect(t.includes("withheld from this pack")).toBe(of === WITHHELD);
+        expect(t.includes("snapshot")).toBe(of !== PUBLIC);
+      }
+  });
+  it("names only the files the pack has", () => {
+    const t = readme(OF, true, { ...content, anchors: [], confirmations: [], snapshots: [] });
+    for (const absent of ["anchors/", "DSS", "confirmations/", "snapshot/"])
+      expect(t).not.toContain(absent);
+    expect(readme(WITHHELD, true, { ...content, snapshots: [] })).not.toContain("withheld from");
+  });
+});
+
+describe("what is served", () => {
+  const stored = (of: PackOf, c = content) => {
+    const l = signedPackList(of, c, PDF);
+    return { manifest: l.manifest, jws: signed(of, l), summaryPdf: PDF };
+  };
+  it("the stored signed list while the rows still give it, for each audience", async () => {
+    for (const of of [OF, WITHHELD, PUBLIC]) {
+      const r = servePack(of, content, stored(of));
+      expect(r.current).toBe(true);
+      const v = await verify(r.zip, of);
+      expect(v).toMatchObject({ result: "valid", audience: of.audience });
+      expect(v.files).toContain("summary.pdf");
+    }
+  });
+  it("after a change, or with nothing stored: the new list, unsigned and without the old summary", async () => {
+    const withdrawn = { ...content, confirmations: [{ id: C1, signatures: ["h.c1.s"] }, { id: C2, signatures: ["h.c2.s"] }] }; // prettier-ignore
+    const old = stored(OF);
+    for (const s of [old, null, { ...old, summaryPdf: null }]) {
+      const c = s === old ? withdrawn : content;
+      const r = servePack(OF, c, s);
+      expect(r.current).toBe(false);
+      const v = await verify(r.zip);
+      expect(v.result).toBe("unsigned");
+      expect(v.files).toEqual(packList(OF, packFiles(OF, c, false)).listed.map((f) => f.path));
+      expect(v.files).not.toContain("summary.pdf");
+    }
+  });
+  it("never one audience's list for another", () => {
+    const other: PackOf = { ...OF, receiptId: C1 };
+    expect(servePack(WITHHELD, content, stored(OF)).current).toBe(false);
+    expect(servePack(PUBLIC, content, stored(OF)).current).toBe(false);
+    expect(servePack(other, content, stored(OF)).current).toBe(false);
+  });
+});

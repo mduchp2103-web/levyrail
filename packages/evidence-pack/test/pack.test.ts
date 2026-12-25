@@ -1,61 +1,27 @@
 // The list and the ZIP of an evidence pack (ADR-034 §4.2), read back by the SDK's own verifier and by
 // two other readers (unzip and Python's zipfile): what this package writes, every reader reads alike.
 import { execFileSync } from "node:child_process";
-import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { canonicalize, verifyEvidencePack } from "@levyrail/sdk";
 import { describe, expect, it } from "vitest";
 import {
   MAX_PACK_BYTES,
   type PackFile,
-  type PackList,
   type PackOf,
   PackTooLargeError,
   packList,
   packZip,
   summaryId,
 } from "../src/index.js";
+import { OF, file, signed, verify } from "./support.js";
 
-const ISS = "https://api.pack.example";
-const ID = "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01";
-const OF: PackOf = { kind: "action", receiptId: ID, audience: "private" };
-const file = (path: string, meaning: PackFile["meaning"], text: string): PackFile => ({
-  path,
-  meaning,
-  data: new TextEncoder().encode(text),
-});
 const README = file("README.txt", "readme", "How to check this pack.\n");
 const RECEIPT = file("receipt.json", "receipt", `{"note":"${"a".repeat(2000)}","ż":"łódź"}`);
 const SNAPSHOT = file("snapshot/title.json", "snapshot", '{"title":"Secret draft"}');
 const EVIDENCE = file("evidence/title.json", "evidence", '{"title_sha256":"00"}');
 const FILES = [RECEIPT, SNAPSHOT, README, EVIDENCE];
-
-const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-const x = publicKey.export({ format: "jwk" }).x ?? "";
-const kid = `lr-202612-${createHash("sha256").update(Buffer.from(x, "base64url")).digest("hex").slice(0, 8)}`;
-const jwks = { issuer: ISS, keys: [{ kty: "OKP", crv: "Ed25519", alg: "EdDSA", kid, x, status: "active" }] }; // prettier-ignore
-const b64 = (s: string) => Buffer.from(s).toString("base64url");
-const signed = (of: PackOf, l: PackList): string => {
-  const payload = canonicalize({
-    iss: ISS,
-    schema: "levyrail.evidence_pack.v1",
-    receipt_kind: of.kind,
-    receipt_id: of.receiptId,
-    audience: of.audience,
-    files_sha256: createHash("sha256").update(canonicalize(l.listed)).digest("hex"),
-    file_count: String(l.listed.length),
-  });
-  const input = `${b64(canonicalize({ alg: "EdDSA", kid, typ: "levyrail-pack+jws" }))}.${b64(payload)}`;
-  return `${input}.${sign(null, Buffer.from(input), privateKey).toString("base64url")}`;
-};
-const verify = (zip: Uint8Array, of: PackOf = OF) =>
-  verifyEvidencePack(zip, jwks, {
-    expectedKind: of.kind,
-    expectedReceiptId: of.receiptId,
-    expectedIssuer: ISS,
-  });
 
 describe("the list and the ZIP", () => {
   it("a signed pack verifies as valid; without the JWS it is unsigned", async () => {
