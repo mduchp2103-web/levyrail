@@ -459,6 +459,11 @@ No name, address, user id or org id is in it (ADR-018 §2).
     directory's, and each refusal above applies to it too; also a directory attribute (`0x10`) or flag bit 13;
   - **an extra field** that is not whole records, or that holds a ZIP64 (`0x0001`) or Info-ZIP
     Unicode path or comment (`0x7075`, `0x6375`) record, in the directory or the local header;
+  - **an entry whose data is not exactly what its sizes say:** a stored entry whose compressed and
+    uncompressed sizes differ; a deflate stream that ends before or after its compressed size, or
+    that does not inflate to exactly its uncompressed size with the directory's CRC;
+  - an extra field over 256 bytes, a file comment, or a "version needed" that differs between the
+    two headers;
   - **more than 10 000 entries,** or listed sizes that add up to more than 10 times 25 MiB.
     `manifest.json` is checked against these bounds before it is parsed.
 
@@ -682,7 +687,8 @@ audience)`.
     - a `private_withheld` signature over a list with a `snapshot` hash is refused, as is the
       reverse;
     - shared vectors pin each ZIP refusal of §4.2 (method, ZIP64, bit 3 with a 12-byte and with a
-      16-byte descriptor, trailing bytes,
+      16-byte descriptor, trailing bytes, a stored entry with two sizes, a deflate stream that ends
+      early or late, an extra over 256 bytes, a file comment,
       a name outside the grammar, an entry inflating past its `size`; bytes before the archive, a
       hidden local entry, a local header that differs, each refused extra, a NUL in a name, the
       totals, a line feed after `manifest.jws`), and each anchor-entry result (`malformed`,
