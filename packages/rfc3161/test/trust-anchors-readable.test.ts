@@ -31,4 +31,15 @@ describe("trustAnchorsReadable (ADR-035 §3.3)", () => {
     expect(trustAnchorsReadable(`${CA}\n${junk}`)).toBe(false);
     expect(trustAnchorsReadable(`${junk}\n${CA}`)).toBe(false);
   });
+
+  it("is false beside a good certificate for a block the pattern would skip: not base64, cut off, empty", () => {
+    const notBase64 = "-----BEGIN CERTIFICATE-----\n!!bad!!\n-----END CERTIFICATE-----";
+    const noEnd = `-----BEGIN CERTIFICATE-----\n${body(OTHER).slice(0, 120)}`;
+    const empty = "-----BEGIN CERTIFICATE----------END CERTIFICATE-----";
+    const stray = "-----END CERTIFICATE-----";
+    for (const bad of [notBase64, noEnd, empty, stray]) {
+      expect(trustAnchorsReadable(`${CA}\n${bad}`)).toBe(false);
+      expect(trustAnchorsReadable(`${bad}\n${CA}`)).toBe(false);
+    }
+  });
 });

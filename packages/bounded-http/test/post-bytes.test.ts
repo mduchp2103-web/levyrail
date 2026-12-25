@@ -116,7 +116,7 @@ describe("boundedPostBytes", () => {
 
   it("refuses an answer over the size cap", async () => {
     const r = await boundedPostBytes(url("/big"), { ...dev(), maxBytes: 10 }, der, QUERY, REPLY);
-    expect(r).toMatchObject({ kind: "error" });
+    expect(r).toMatchObject({ kind: "error", error: "too_large" });
   });
 
   it("refuses a host off the list, a private address outside development and a metadata address, before connecting", async () => {
@@ -129,7 +129,7 @@ describe("boundedPostBytes", () => {
     expect(await boundedPostBytes(url("/tsa"), prod, der, QUERY, REPLY)).toMatchObject({ kind: "error", error: "blocked_address" }); // prettier-ignore
     expect(await boundedPostBytes(url("/tsa"), dev("169.254.169.254"), der, QUERY, REPLY)).toMatchObject({ kind: "error", error: "blocked_address" }); // prettier-ignore
     const off = await boundedPostBytes(`https://other.test:${String(port)}/tsa`, dev(), der, QUERY, REPLY); // prettier-ignore
-    expect(off).toMatchObject({ kind: "error" });
+    expect(off).toMatchObject({ kind: "error", error: "blocked_host" });
     expect(seen).toEqual([]);
   });
 });
