@@ -122,8 +122,9 @@
             Sepolia. Any other network or asset is refused.
           </li>
           <li>
-            <strong>Default deny.</strong> A wallet with no limits set is refused. An agent key can
-            never set or raise a limit.
+            <strong>Default deny.</strong> A payment from a wallet that no person has added is
+            refused. A person sets each limit, and a limit left empty means no limit of that kind.
+            An agent key can never set or raise a limit.
           </li>
           <li>
             <strong>Checked before the money moves.</strong> The agent asks Levyrail before each
@@ -147,8 +148,10 @@
             reports.
           </li>
           <li>
-            <strong>Honest receipts.</strong> The receipt shows what was approved and what the agent
-            reported. A payment is always self-reported, never verified.
+            <strong>Honest receipts.</strong> The receipt shows what was approved and the outcome
+            the agent reported. The payment details the agent reported, such as amount, payer and
+            transaction, will be added to the receipt later. A payment is always self-reported,
+            never verified.
           </li>
         </ul>
         <h2 id="steps">Three steps</h2>
