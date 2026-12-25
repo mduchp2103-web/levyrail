@@ -2151,6 +2151,9 @@ pre code {
 .cta-end .actions {
   justify-content: center;
 }
+.cta-end p {
+  margin-inline: auto;
+}
 @media (max-width: 1000px) {
   .connect-grid:has(.ctabs) {
     grid-template-columns: minmax(0, 1fr);
@@ -2485,7 +2488,7 @@ pre code {
    grid's width. */
 main p,
 main li:not([class]) {
-  max-width: 68ch;
+  max-width: 52ch;
 }
 /* 44px tap targets with the same look (C12's pre-walk): the header's section links on a wide
    screen, and the foot link of each home card. */
