@@ -123,7 +123,7 @@ describe("the scope step of .github/workflows/ci.yml on a push", () => {
     expect(script).toContain("full()");
   });
 
-  it("every fallback to the full run starts PostgreSQL (the run is the whole suite)", () => {
+  it("the fallbacks of full() (list unreadable, 300 files or more) start PostgreSQL: the run is the whole suite", () => {
     gh("exit 1"); // the file list cannot be read
     const unread = scope();
     expect(unread.text).toContain("the push's file list could not be read");
