@@ -4,7 +4,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { ReceiptAnchors } from "@levyrail/contracts/api";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
-import { anchorEntries, type AnchorsOf, withOrg } from "../src/index.js";
+import { anchorEntries, type AnchorsOf, verificationSignature, withOrg } from "../src/index.js";
 import { type AnchorLeafWorld, anchorLeafWorld } from "./anchor-leaf-fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "./pg.js";
 
@@ -55,11 +55,12 @@ describePg("the anchor entries of a receipt (real Postgres)", () => {
     seq++;
     const [attempt, tx] = [randomUUID(), `0x${randomBytes(32).toString("hex")}`];
     await x.raw(async (c) => {
-      await c.query(
-        `insert into receipt_anchor_attempts (id, batch_id, chain, attempt, from_address, raw_tx, tx_id, nonce, made_by)
+      if (state !== "pending")
+        await c.query(
+          `insert into receipt_anchor_attempts (id, batch_id, chain, attempt, from_address, raw_tx, tx_id, nonce, made_by)
          values ($1, $2, $3, $4::integer, $5, '\\x01', $6, $4::integer, 'worker')`,
-        [attempt, batch, BASE, seq, `0x${"a".repeat(40)}`, tx],
-      );
+          [attempt, batch, chain, seq, `0x${"a".repeat(40)}`, tx],
+        );
       await c.query(
         `insert into receipt_anchor_events (id, batch_id, chain, seq, state, reason, attempt_id, evidence, made_by)
          values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, 'worker')`,
@@ -152,6 +153,37 @@ describePg("the anchor entries of a receipt (real Postgres)", () => {
     expect(got.receipt[0]?.schema).toBe("levyrail.verification_anchor.v1");
     expect(got.confirmations.map((e) => e.confirmation_id)).toEqual([c]);
     expect(await read("B", { kind: "verification", receiptId: s.verification })).toMatchObject({ receipt: [], confirmations: [] }); // prettier-ignore
+  });
+
+  it("a verification signed again under a second key: a pack gets both entries, the API that of the key it serves", async () => {
+    const [one, two] = [await x.ownerBatch(), await x.ownerBatch()];
+    for (const b of [one, two]) await event(b, BASE, "pending");
+    const first = await x.signVerification("A", 3);
+    const verification = first.verification;
+    const pub = randomBytes(32);
+    const kid = `lr-202612-${createHash("sha256").update(pub).digest("hex").slice(0, 8)}`;
+    await x.raw((c) => c.query("insert into receipt_signing_keys select (jsonb_populate_record(k, jsonb_build_object('kid', $1::text, 'public_key', $2::bytea))).* from receipt_signing_keys k limit 1", [kid, pub])); // prettier-ignore
+    const second = randomUUID();
+    await x.raw((c) =>
+      c.query(
+        `insert into verification_signatures (id, org_id, verification_id, kid, payload, payload_sha256, signature, signed_at)
+         select $2, org_id, verification_id, $3, payload, payload_sha256, signature, signed_at + interval '1 day' from verification_signatures where id = $1`,
+        [first.id, second, kid],
+      ),
+    );
+    const org = x.ten.A.org;
+    await x.verificationLeaf({ org, signature: first.id, verification, batch: one }, { leafIndex: 2 }); // prettier-ignore
+    await x.verificationLeaf({ org, signature: second, verification, batch: two }, { leafIndex: 3 }); // prettier-ignore
+    const c = await confirm("A", one, 4, verification);
+    const of: AnchorsOf = { kind: "verification", receiptId: verification };
+    expect((await read("A", of)).receipt.map((e) => e.kid)).toEqual([x.kid, kid]);
+    const served = await withOrg(pgx.app, org, (tx) => verificationSignature(tx, verification));
+    expect(served?.kid).toBe(kid);
+    const got = await read("A", { ...of, servedKid: served?.kid ?? null });
+    expect(got.receipt.map((e) => [e.kid, e.leaf_index])).toEqual([[kid, 3]]);
+    expect(got.confirmations.map((e) => e.confirmation_id)).toEqual([c]);
+    // not signed: nothing is served, so nothing of it is anchored
+    expect((await read("A", { ...of, servedKid: null })).receipt).toEqual([]);
   });
 
   it("each chain has its latest state; a transaction is named only once it is final", async () => {
