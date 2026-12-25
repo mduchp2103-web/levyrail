@@ -63,6 +63,32 @@ describePg("the evidence packs of an anchored day (real Postgres)", () => {
     expect(await queued()).toHaveLength(4);
   });
 
+  it("a list that waits is not taken while the day's change is open, and then goes at once", async () => {
+    const batch = await x.ownerBatch();
+    await receipt("A", batch, 0);
+    await event(batch, null, "built");
+    const claim = () => x.q("select receipt_id from claim_evidence_pack_sign_job(100, 60)");
+    // one is due now; the other was given back for an hour
+    await x.raw((r) => r.query("update evidence_pack_sign_jobs set run_after = now() + interval '1 hour' where audience = 'private_withheld'")); // prettier-ignore
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local session_replication_role = replica");
+      await c.query(
+        `insert into receipt_anchor_events (id, batch_id, chain, seq, state, evidence, attempt_id, made_by)
+         values (gen_random_uuid(), $1, $2, $3, 'anchored', '{}', $4, 'worker')`,
+        [batch, BASE, ++seq, randomUUID()],
+      );
+      // a worker that took one now would sign the list from before the change, with no job left for it
+      expect((await claim()).rows).toEqual([]);
+      await c.query("commit");
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+    expect((await claim()).rows).toHaveLength(2);
+  });
+
   it("a day beside a writer that holds one of its receipts waits for it, and neither deadlocks", async () => {
     const action = x.ten.A.action;
     const c = await pgx.adminPool.connect();
@@ -75,6 +101,13 @@ describePg("the evidence packs of an anchored day (real Postgres)", () => {
         await receipt("A", batch, 0);
         const mine = await verification("B", batch, 1);
         const id = kind === "action" ? action : mine;
+        const of = (k: string) => (k === kind ? id : null);
+        // otherwise the writer queues nothing, and there is nothing to deadlock on
+        await x.raw(async (r) => {
+          await r.query("update actions set sandbox = false, execution_status = 'SUCCEEDED' where id = $1", [action]); // prettier-ignore
+          await r.query("update verifications set state = 'done', verdict = 'VERIFIED', decided_at = now() where id = $1", [mine]); // prettier-ignore
+        });
+        expect((await x.q("select evidence_pack_signable($1, $2) as s", [of("action"), of("verification")])).rows).toEqual([{ s: true }]); // prettier-ignore
         await x.raw((r) => r.query("delete from evidence_pack_sign_jobs"));
         // as record_receipt_signature: the receipt's row, then its lists
         await c.query("begin");
@@ -92,7 +125,6 @@ describePg("the evidence packs of an anchored day (real Postgres)", () => {
           if (i > 200) throw new Error("the day does not wait");
           await new Promise((r) => setTimeout(r, 10));
         }
-        const of = (k: string) => (k === kind ? id : null);
         await c.query("select queue_evidence_packs($1, $2, $3)", [org, of("action"), of("verification")]); // prettier-ignore
         await c.query("commit");
         await day;
