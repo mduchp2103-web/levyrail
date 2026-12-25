@@ -1275,6 +1275,13 @@
       "when": 1798175374334,
       "tag": "0181_confirmation_anchor_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "7",
+      "when": 1798176267788,
+      "tag": "0182_anchor_records",
+      "breakpoints": true
     }
   ]
 }
