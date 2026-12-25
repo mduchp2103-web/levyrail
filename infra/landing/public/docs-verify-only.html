@@ -193,9 +193,12 @@
             holds no content of the object.
           </p>
           <p>
-            Anyone can check it offline with the SDKs: <code>verifyVerificationReceipt</code> in
-            TypeScript and <code>verify_verification_receipt</code> in Python. See the
-            <a href="/receipt-standard">receipt standard</a>.
+            Anyone can check it offline with Levyrail's open verifiers, in TypeScript
+            (<code>verifyVerificationReceipt</code>) and Python
+            (<code>verify_verification_receipt</code>). Pass the id of the check you expect
+            (<code>expectedVerificationId</code>, <code>expected_verification_id</code>): a receipt
+            for another check does not pass, so a good signature alone proves nothing about yours.
+            See the <a href="/receipt-standard">receipt standard</a>.
           </p>
           <h2 id="where">Where you see it</h2>
           <p>
