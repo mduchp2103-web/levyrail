@@ -926,7 +926,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/actions/{id}/confirmations",
     id: "listActionConfirmations",
-    status: "planned",
+    status: "implemented",
     summary:
       "Every confirmation and withdrawal of the action receipt, oldest first, with its JWS once signed, and each confirmation's latest state; no person, no address (spec §6.6j; ADR-034 §3.2)",
     credential: "any",
@@ -941,7 +941,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/actions/{id}/confirmations",
     id: "createActionConfirmation",
-    status: "planned",
+    status: "implemented",
     summary:
       "Confirm the action receipt as the agency, or withdraw an agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
     credential: "session",
@@ -982,7 +982,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/verifications/{id}/confirmations",
     id: "listVerificationConfirmations",
-    status: "planned",
+    status: "implemented",
     summary:
       "Every confirmation and withdrawal of the verification receipt, oldest first, with its JWS once signed, and each confirmation's latest state; no person, no address (spec §6.6j; ADR-034 §3.2)",
     credential: "any",
@@ -997,7 +997,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/verifications/{id}/confirmations",
     id: "createVerificationConfirmation",
-    status: "planned",
+    status: "implemented",
     summary:
       "Confirm the verification receipt as the agency, or withdraw an agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
     credential: "session",
