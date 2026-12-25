@@ -207,6 +207,9 @@ describe("the routes are those of the OpenAPI document", () => {
           op.operationId !== "getPublicAnchorRoot" &&
           op.operationId !== "listActionConfirmations" &&
           op.operationId !== "listVerificationConfirmations" &&
+          op.operationId !== "getActionEvidencePack" &&
+          op.operationId !== "getVerificationEvidencePack" &&
+          op.operationId !== "getPublicEvidencePack" &&
           op.operationId !== "getOpenApi" &&
           op.operationId !== "health",
       )

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
+import { isDefiniteRefusal } from "./api.js";
 import type { BudgetApi } from "./budget.js";
 import {
   formatBp,
@@ -11,6 +12,7 @@ import {
 } from "./overview-stats.js";
 import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
+import { BUDGETS_PATH } from "./routes.js";
 import { Sparkline } from "./ui/Sparkline.js";
 import { StatCard } from "./ui/StatCard.js";
 import type { VerifiedRateApi } from "./verified-rate.js";
@@ -46,7 +48,10 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
   const [waiting, setWaiting] = useState<Read<string>>(undefined);
   // Actions whose outcome is UNKNOWN need a person too (hard rule 5): counted on their own line.
   const [review, setReview] = useState<Read<{ count: string; one: boolean }>>(undefined);
-  const [spend, setSpend] = useState<Read<{ value: string; hint: string } | null>>(undefined);
+  // "none": the workspace has no budget (404); "several": budgets in more than one currency (400).
+  // Both are answers, not faults: the card says so instead of "could not be read" (C7, ops #5).
+  const [spend, setSpend] =
+    useState<Read<{ value: string; hint: string } | null | "none" | "several">>(undefined);
 
   useEffect(() => {
     let live = true;
@@ -87,8 +92,11 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
       (b) => {
         set(setSpend)(formatSpend(b));
       },
-      () => {
-        set(setSpend)("failed");
+      (err: unknown) => {
+        if (isDefiniteRefusal(err) && err.problem.code === "not_found") set(setSpend)("none");
+        else if (isDefiniteRefusal(err) && err.problem.code === "validation_failed")
+          set(setSpend)("several");
+        else set(setSpend)("failed");
       },
     );
     return () => {
@@ -160,11 +168,25 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
           )
         }
       />
-      <StatCard
-        label="Spent"
-        value={spend === "failed" ? "—" : spend === undefined ? undefined : (spend?.value ?? null)}
-        hint={spend === "failed" ? dash : spend?.hint}
-      />
+      {spend === "none" || spend === "several" ? (
+        <StatCard
+          label="Spent"
+          value={spend === "none" ? "No budget set" : "Several budgets"}
+          hint={
+            <Link to={BUDGETS_PATH} className="go">
+              {spend === "none" ? "Set one in Budgets" : "One per currency: see Budgets"}
+            </Link>
+          }
+        />
+      ) : (
+        <StatCard
+          label="Spent"
+          value={
+            spend === "failed" ? "—" : spend === undefined ? undefined : (spend?.value ?? null)
+          }
+          hint={spend === "failed" ? dash : spend?.hint}
+        />
+      )}
     </section>
   );
 }
