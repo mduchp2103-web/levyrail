@@ -94,6 +94,39 @@ describePg("the client's link (real Postgres)", () => {
       }
   });
 
+  it("the database gives the API's role three keys of a check, whatever else the signed bytes hold", async () => {
+    const { A, a } = await ready();
+    const x = await w.action(A);
+    await click(await link(A, a, "action", x));
+    const h = await link(A, a, "action", x);
+    // the signed bytes of the confirmed version with a check that carries more, and none in another shape
+    for (const [checks, shown] of [
+      [
+        [
+          { check: "url", result: "pass", checked_at: "2026-12-25T00:00:00.000Z", evidence: { url: "https://secret.example" } }, // prettier-ignore
+          { check: "title", result: "unknown", checked_at: "2026-12-25T00:00:01.000Z" },
+        ],
+        [
+          { check: "url", result: "pass", checked_at: "2026-12-25T00:00:00.000Z" },
+          { check: "title", result: "unknown", checked_at: "2026-12-25T00:00:01.000Z" },
+        ],
+      ],
+      [[], []],
+    ] as const) {
+      await w.raw(sql`with s as (update receipt_signatures
+            set payload = convert_to(p.t, 'UTF8'), payload_sha256 = sha256(convert_to(p.t, 'UTF8'))
+            from (select jsonb_set(convert_from(payload, 'UTF8')::jsonb, '{verification,checks}', ${JSON.stringify(checks)}::jsonb)::text as t
+                    from receipt_signatures where action_id = ${x}::uuid) p
+            where action_id = ${x}::uuid returning payload_sha256)
+          update receipt_confirmations c set receipt_payload_sha256 = s.payload_sha256 from s where c.action_id = ${x}::uuid`);
+      const got = await queryRows<{ checks: unknown }>(
+        pgx.app,
+        sql`select checks from confirmation_view(${h})`,
+      );
+      expect(got).toEqual([{ checks: shown }]);
+    }
+  });
+
   it("shows the type and the checks of the signed bytes", async () => {
     const { A, a } = await ready();
     for (const [kind, table, id] of [
