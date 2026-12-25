@@ -28449,6 +28449,9 @@
                       "chains"
                     ]
                   }
+                },
+                "address_changed_since_confirmation": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -28462,7 +28465,8 @@
                 "confirmed_at",
                 "signature_status",
                 "signatures",
-                "anchors"
+                "anchors",
+                "address_changed_since_confirmation"
               ]
             }
           },

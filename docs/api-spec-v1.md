@@ -3285,7 +3285,10 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   `receipts:read`, under the receipt's visibility, else the generic `404`): every row oldest first,
   each with its signatures once signed (one per `kid`; `[]` while pending) and their
   `levyrail.confirmation_anchor.v1` entries (`[]` until
-  confirmation leaves are anchored), and each confirmation's state, `active` or `withdrawn`.
+  confirmation leaves are anchored), and each confirmation's state, `active` or `withdrawn`. A
+  client withdrawal whose link went to an address checked after the confirmation carries
+  `address_changed_since_confirmation: true`, and its words add "The agency changed that address
+  after the confirmation."
 - **The words** are "Confirmed by the agency" and "Confirmed through a link sent to the address the
   agency registered for the client", and for a withdrawal "Withdrawn by the agency" and "Withdrawn
   through a link sent to the address the agency registered for the client", and no more (rule 10). A JWS once handed out cannot be
