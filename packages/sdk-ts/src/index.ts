@@ -47,6 +47,16 @@ export type {
   VerificationVerdict,
   VerifyVerificationOptions,
 } from "./receipt/verification.js";
+export {
+  CONFIRMATION_V1,
+  verifyConfirmation,
+  checkConfirmationPayload,
+} from "./receipt/confirmation.js";
+export type {
+  ConfirmationPayload,
+  ConfirmationVerdict,
+  VerifyConfirmationOptions,
+} from "./receipt/confirmation.js";
 export { compareReceipt, instantMs } from "./receipt/compare.js";
 export type { CompareOptions, ComparedField, Comparison } from "./receipt/compare.js";
 export { verifyReceiptSignatures } from "./receipt/verdict.js";
