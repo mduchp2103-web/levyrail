@@ -93,6 +93,11 @@ describePg("the confirmations' anchor migrations on a database with rows (real P
         });
         waiting.push(signed);
       }
+      // the fixtures' receipts are open; a signed one has ended, and only those have lists
+      await x.raw(async (c) => {
+        await c.query("update actions set sandbox = false, execution_status = 'SUCCEEDED'");
+        await c.query("update verifications set state = 'done', verdict = 'VERIFIED', decided_at = now()"); // prettier-ignore
+      });
       const event = (state: string, evidence: object | null) =>
         x.raw((c) =>
           c.query(
