@@ -84,7 +84,9 @@
               shown.
             </li>
             <li>
-              <strong>Execution:</strong> what the agent reported: succeeded, failed or unknown.
+              <strong>Execution:</strong> whether the action ran and how it ended (succeeded, failed
+              or unknown). Levyrail records this itself when it runs the action; when the agent runs
+              it, it is what the agent reported.
             </li>
             <li>
               <strong>Verification:</strong> what Levyrail read back itself, with the evidence it
@@ -113,7 +115,8 @@
                   <td>
                     Every planned check passed on Levyrail's own independent read of the result, for
                     example a public page you named, read by Levyrail after the action. The evidence
-                    is kept with the receipt.
+                    is kept with the receipt. If the workspace's content is erased, the evidence is
+                    removed, but each check's result and time stay.
                   </td>
                 </tr>
                 <tr>
@@ -131,6 +134,11 @@
             </table>
           </div>
           <p>
+            In the API this is <code>evidence_level</code>: <code>verified</code>,
+            <code>observed</code> or <code>self_reported</code>. It is empty until the outcome is
+            known.
+          </p>
+          <p>
             A success reply from the agent, or an HTTP 200 from the system it called, is never
             verification. When the outcome is unclear, the action stays unknown until a person or a
             read-back settles it; Levyrail never guesses.
@@ -142,9 +150,11 @@
           </p>
           <h2 id="share">Sharing</h2>
           <p>
-            A person can open any receipt in the dashboard. Once an action has succeeded and been
-            verified, a person in the workspace can make a public link on its receipt page. The link
-            shows part of the receipt to anyone who has it, and can be withdrawn.
+            A person can open any receipt in the dashboard. An admin of the workspace can make a
+            public link on the receipt page once the action has succeeded and been verified with
+            stored evidence read from a public address. Sandbox actions and receipts whose content
+            was erased cannot be made public. The link shows part of the receipt to anyone who has
+            it, and can be withdrawn.
           </p>
         </article>
       </div>
