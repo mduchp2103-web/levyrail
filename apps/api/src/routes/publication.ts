@@ -2,7 +2,8 @@
 // makes the public receipt of an action of their own org public, or withdraws it. Session only, and
 // the CSRF header is needed. The org and the user come from the session, never from the request
 // (hard rule 2). The database decides what may be public (migration 0097: SUCCEEDED, verified,
-// not a sandbox action, every cited check passed); this file only maps its refusals. The public id
+// not a sandbox action, every cited check passed); this file maps its refusals and adds one:
+// a receipt the public page cannot show yet is `409 not_publishable` too (finding C4-F6). The public id
 // is the credential of the public page: no log line or error of this file holds it.
 import { PublicationRequest, PublicationResponse } from "@levyrail/contracts/api";
 import {

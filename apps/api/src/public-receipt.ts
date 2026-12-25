@@ -71,7 +71,8 @@ function totalOf(t: Total): Total {
 /**
  * The checks the public page can show beside the two page reads: `rest_readback` of a CMS post and
  * nothing else (ADR-005 §2.11). The publication route asks the same question before it mints a
- * link (finding C4-F6), so the two cannot drift: a check this does not name is never shown.
+ * link (finding C4-F6), so the two cannot drift on which checks count (the address and evidence rules stay in
+ * the projection): a check this does not name is never shown.
  */
 export function isProjectedCheck(check: string, cms: boolean): boolean {
   return check === "http_check" || check === "public_url" || (cms && check === "rest_readback");

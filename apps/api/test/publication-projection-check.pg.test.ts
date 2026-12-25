@@ -1,10 +1,17 @@
 // REAL POSTGRES, finding C4-F6 (ADR-037, ADR-005 §2.11): the database accepts a receipt verified by
 // a connector read as public (`receipt_publishable`, 0157), but the public page does not project
 // it yet. `POST /v1/actions/{id}/publication` must not hand out a link whose page is a 404: when
-// the projection would be null, it is `409 not_publishable`, nothing is written, and an earlier
-// withdrawal stays. Two tenants (A, B), each with a Notion account, an action and an admin.
+// the projection would be null, it is `409 not_publishable` and nothing is written; a link made
+// earlier (0157 allowed it) is left as it is and can still be withdrawn. Two tenants (A, B), each with a Notion account, an action and an admin.
 import { randomUUID } from "node:crypto";
-import { actionEvents, actions, jobs, verificationResults, withOrg } from "@levyrail/db";
+import {
+  actionEvents,
+  actions,
+  jobs,
+  setReceiptPublication,
+  verificationResults,
+  withOrg,
+} from "@levyrail/db";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -158,5 +165,29 @@ describePg("the publication route and the public projection (C4-F6, real Postgre
       expect((await publish(await admin(t), id, false)).status).toBe(200);
     }
     expect(logged).toEqual([]);
+  });
+
+  it("a link made before this check stays as it is: a repeat is a 409 that changes nothing, and the withdrawal works", async () => {
+    const t = await delegatedTenant(pgx, `PjC${String(++n)}`, 1_000_000n);
+    const id = await connectorOnly(t, await account(t));
+    // 0157 let this through the database; the page shows a 404 for it.
+    const first = await withOrg(pgx.app, t.org, (tx) =>
+      setReceiptPublication(tx, { actionId: id, userId: t.user, public: true }),
+    );
+    expect(first.publicId).not.toBeNull();
+    const p = await admin(t);
+    const again = await publish(p, id);
+    expect([again.status, ((await again.json()) as { code?: string }).code]).toEqual([
+      409,
+      "not_publishable",
+    ]);
+    const ids = await queryRows<{ public_id: string | null }>(
+      pgx.admin,
+      sql`select public_id from receipt_publications where action_id = ${id}::uuid order by occurred_at, id`,
+    );
+    expect(ids.map((r) => r.public_id)).toEqual([first.publicId]);
+    const off = await publish(p, id, false);
+    expect(off.status).toBe(200);
+    expect(((await off.json()) as { public: boolean }).public).toBe(false);
   });
 });
