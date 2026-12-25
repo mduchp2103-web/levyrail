@@ -207,6 +207,20 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   `execution` or `cost`, because Levyrail ran and approved nothing. It runs the shared cases of
   `tests/contract/fixtures/verification-receipts/jws.json`, the same file the TypeScript SDK runs.
 
+- `levyrail.verify_confirmation(jws, jwks, expected_confirmation_id=..., expected_issuer=...)`
+  checks the JWS of a confirmation (ADR-034 §3.3: schema `levyrail.confirmation.v1`, header type
+  `levyrail-confirmation+jws`): a person's statement that they saw a receipt, recorded and signed
+  by Levyrail. It is its own entry point; every other kind's JWS is `malformed` here at the header,
+  and a confirmation's JWS is `malformed` in the other verifiers. `expected_confirmation_id` is
+  required and must be a `str`. The results, the keys and the issuer are as for `verify_receipt`.
+  The answer always has `status_not_checked` true: a lone JWS cannot show that a later withdrawal
+  exists (its `withdraws` names the confirmation it withdraws), so `valid` is never "still
+  confirmed"; read the receipt's live list or a newer pack. It is not tied to the receipt you hold:
+  before you show it beside one, compare `receipt_kind`, `receipt_id`, `receipt_version` and
+  `receipt_payload_sha256` (the SHA-256 of the payload bytes of that receipt's own verified JWS). A
+  `valid` row may be a withdrawal (`withdraws` set), which confirms nothing. It is not that
+  person's signature and holds no name, address or id of theirs. Needs the `verify` extra.
+
 - `levyrail.verify_evidence_pack(pack, jwks, ...)` checks an evidence pack off-line (ADR-034 §4.2),
   from the bytes you downloaded and for the receipt you expect (`expected_kind`,
   `expected_receipt_id`; `expected_issuer` as for `verify_receipt`). The ZIP is read as every reader reads it (25 MiB; the end

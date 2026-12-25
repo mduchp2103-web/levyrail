@@ -117,7 +117,7 @@ Mọi cờ là biến môi trường đọc lúc khởi động: **sửa trong D
 
 | Biến                                                        | Giá trị tuần đầu | Mặc định ADR-005 | Ý nghĩa                                        |
 | ----------------------------------------------------------- | ---------------- | ---------------- | ---------------------------------------------- |
-| `LEVYRAIL_FREE_DAILY_ACTIONS` (api)                         | 20               | 100              | số action tối đa mỗi org Free mỗi ngày UTC     |
+| `LEVYRAIL_FREE_DAILY_ACTIONS` (api)                         | 100              | 100              | số action tối đa mỗi org Free mỗi ngày UTC     |
 | `LEVYRAIL_FREE_MAX_KEYS` (api)                              | 3                | 10               | số API key còn hiệu lực tối đa mỗi org         |
 | `LEVYRAIL_SIGNUPS_PER_IP_DAY` (api)                         | 3                | 5                | số tài khoản mới tối đa mỗi IP mỗi ngày        |
 | `LEVYRAIL_DB_POOL_MAX`, `LEVYRAIL_REQUEST_TIMEOUT_MS` (api) | 10, 10000        | 10, 10000        | giới hạn pool kết nối và thời gian một request |
