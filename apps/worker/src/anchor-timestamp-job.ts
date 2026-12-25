@@ -25,12 +25,13 @@ import type { TsaAnswer, TsaSetup } from "./anchor-tsa.js";
  *   (`timeout`); the database defers the job, and the next claim asks afresh with a new nonce.
  *   An attempt of another job is settled so only 60 s after it was recorded; before that the job
  *   waits (`anchor_timestamp_not_yours`).
- * - **A stamp the database refuses for its `gen_time`** (§3.3 6 to the microsecond; 0164's LRA14,
+ * - **A stamp the database refuses for its `gen_time`** (§3.3 6 to the microsecond, or more than
+ *   10 minutes from the database clock or before `requested_at`; 0164's LRA14,
  *   `AnchorRefused("anchor_timestamp_time_out_of_range")`): the same attempt is settled `rejected`,
  *   `time_out_of_range`. Any other refusal, any check_violation included, is thrown.
  * - **Any other error** is thrown: the claim lapses and the job comes back to the open attempt. A
  *   database error after a granted answer loses that token: the next claim settles the attempt
- *   `unknown`, `timeout`, and asks afresh (§4 allows it; the attempt is never resent).
+ *   `unknown`, `timeout`, and asks afresh (ADR-035 §8 accepts it; the attempt is never resent).
  * - **An answer of any HTTP status** is checked as a `TimeStampResp`: the status is logged
  *   (`anchor_timestamp_http`), the body decides (§3.3 1 reads its `PKIStatus`); a body that is not
  *   one is `malformed_token`.
@@ -161,7 +162,8 @@ export async function runAnchorTimestamp(
   try {
     state = await settleAnchorTimestamp(db, claim, attempt, outcome);
   } catch (err) {
-    // §4: only LRA14 (a stamp whose gen_time is before built_at) is relabelled; any other error,
+    // §4: only LRA14 (gen_time before built_at, over 10 minutes past the database clock, or over 10
+    // minutes before requested_at) is relabelled; any other error,
     // any 23514 included, is thrown with the attempt left open
     const outOfRange = err instanceof AnchorRefused && err.refusal === "anchor_timestamp_time_out_of_range"; // prettier-ignore
     if (!(outcome.outcome === "stamped" && outOfRange)) throw err;
