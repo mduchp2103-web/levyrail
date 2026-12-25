@@ -7,6 +7,8 @@ import { createApiClient } from "./api.js";
 import { PlanReservationPage } from "./PlanReservation.js";
 import { PublicMetricsPage } from "./PublicMetrics.js";
 import { PublicReceiptFrame, PublicReceiptPage } from "./PublicReceipt.js";
+import { CONFIRM_PATH, confirmPageOn } from "./confirm-link.js";
+import { ConfirmRoute } from "./ConfirmPage.js";
 import { receiptSignatureCheck } from "./receipt-check.js";
 import { usePath } from "./router.js";
 import { turnstileCheck } from "./turnstile.js";
@@ -20,6 +22,8 @@ export interface PublicPages {
   readonly publicMetrics: boolean;
   readonly planReservations: boolean;
   readonly publicAnchors?: boolean;
+  /** `/confirm` (ADR-034 §3.2): by default from `VITE_CONFIRMATIONS`. */
+  readonly confirmations?: boolean;
 }
 const PUBLIC_PAGES: PublicPages = {
   publicMetrics: import.meta.env.VITE_PUBLIC_METRICS === "1",
@@ -36,6 +40,7 @@ export const PUBLIC_TITLE = "Public receipt · Levyrail";
 const NUMBERS_TITLE = "Levyrail in numbers · Levyrail";
 const RESERVE_TITLE = "Reserve a place · Levyrail";
 const ANCHORS_TITLE = "Public roots · Levyrail";
+export const CONFIRM_TITLE = "Confirm a receipt · Levyrail";
 
 /** `notice` is shown above every screen: the development fake passes "FAKE DATA…" through it. */
 export function Root({
@@ -77,6 +82,8 @@ function Screens({
   const numbers = path === "/numbers" && publicPages.publicMetrics;
   const reserve = path === "/reserve" && publicPages.planReservations;
   const anchors = path === "/anchors" && publicPages.publicAnchors === true;
+  // The client's link page (ADR-034 §3.2, planned): only when its build flag is "1".
+  const confirm = path === CONFIRM_PATH && (publicPages.confirmations ?? confirmPageOn());
   // The tab of every public page names the page (WCAG 2.4.2); the signed-in app sets its own.
   const title = isPublic
     ? PUBLIC_TITLE
@@ -86,7 +93,9 @@ function Screens({
         ? RESERVE_TITLE
         : anchors
           ? ANCHORS_TITLE
-          : null;
+          : confirm
+            ? CONFIRM_TITLE
+            : null;
   useEffect(() => {
     if (title !== null) document.title = title;
   }, [title]);
@@ -111,6 +120,7 @@ function Screens({
       </PublicReceiptFrame>
     );
   }
+  if (confirm) return <ConfirmRoute client={anonymous} />;
   if (numbers) return <PublicMetricsPage client={anonymous} />;
   if (anchors) return <AnchorsPage client={anonymous} />;
   if (reserve)
