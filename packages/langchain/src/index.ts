@@ -12,6 +12,7 @@
  * The key comes from your configuration, never from the model; the tenant is the key's on the
  * server (rule 2). Each handle is one run: one ledger, never shared with another handle.
  */
+import { ToolMessage } from "@langchain/core/messages";
 import {
   LevyrailGateError,
   createVerifyAfter,
@@ -104,7 +105,6 @@ interface MessageLike {
   readonly lc_kwargs: object;
 }
 
-const RUN_OPTION_NAMES: ReadonlySet<string> = new Set(["runId", "apiKey", "context"]);
 /** What a graph throws through a tool to stop now and run it again later (`langgraph` 1.8.2). */
 const PAUSES: ReadonlySet<unknown> = new Set(["GraphInterrupt", "NodeInterrupt", "GraphDrained"]);
 /** Which run wrapped a tool, so that a tool is never verified (or refused) twice for one call. */
@@ -158,25 +158,13 @@ function readCall(input: unknown, config: unknown): { args: unknown; callId: unk
 }
 
 /**
- * The core's refusal as the tool's result; the tool does not run. For a ToolCall the model needs a
- * `ToolMessage`, and LangChain's own `call` makes it (the one nearest the root, so no override of a
- * subclass runs), around a body that only returns the message. A runnable made a tool has no `call`
- * and never gives a `ToolMessage`: its refusal is the text, as its result would be.
+ * The core's refusal as the tool's result: for a ToolCall a failed `ToolMessage`, else the text. It is
+ * made here and not by the tool's own `call`, so that a refusal runs no code of the tool.
  */
-async function refusal(tool: object, callId: unknown, message: string): Promise<unknown> {
-  let call: Method | undefined;
-  for (let p: object | null = tool; p !== null; p = Object.getPrototypeOf(p) as object | null)
-    if (Object.hasOwn(p, "call")) call = (p as ToolLike).call;
-  if (typeof callId !== "string" || callId === "" || call === undefined) return message;
-  const stub = copyWith(tool, {
-    _call: () => message,
-    schema: {},
-    responseFormat: "content",
-    callbacks: undefined,
-  });
-  const out = await call.call(stub, { type: "tool_call", id: callId, args: {} });
-  return isToolMessage(out) ? copyMessage(out, { status: "error" }) : message;
-}
+const refusal = (name: string, callId: unknown, message: string): unknown =>
+  typeof callId === "string" && callId !== ""
+    ? new ToolMessage({ content: message, tool_call_id: callId, name, status: "error" })
+    : message;
 
 const sameJson = (a: unknown, b: unknown): boolean => {
   try {
@@ -207,8 +195,6 @@ export function levyrailTools(
 ): LevyrailTools {
   if (options.source !== undefined && options.source !== SOURCE)
     throw new TypeError(`source is "${SOURCE}" for this package`);
-  for (const k of Object.keys(runOptions))
-    if (!RUN_OPTION_NAMES.has(k)) throw new TypeError(`unknown run option: ${k.slice(0, 40)}`);
   const run = createVerifyAfter({ ...options, source: SOURCE }).run(runOptions);
   const readOnly = new Set(options.readOnly ?? []);
   // read once, as the core reads it: a later change to the caller's object must not turn it off
@@ -232,7 +218,8 @@ export function levyrailTools(
     for (const p of paused)
       if (p.tool === tool && p.callId === callId && sameJson(p.args, args)) {
         paused.delete(p);
-        run.calls.splice(run.calls.indexOf(p.call), 1);
+        const at = run.calls.indexOf(p.call);
+        if (at >= 0) run.calls.splice(at, 1);
         return;
       }
   };
@@ -242,7 +229,7 @@ export function levyrailTools(
       const { args, callId } = readCall(given[0], given[1]);
       resume(tool.name, args, callId);
       const started = run.start(tool.name, args, { callId });
-      if (started !== null && "kind" in started) return refusal(tool, callId, started.message);
+      if (started !== null && "kind" in started) return refusal(tool.name, callId, started.message);
       if (started === null) return tool[method](...given);
 
       let body: { returned: unknown } | undefined;
@@ -338,7 +325,7 @@ export function levyrailTools(
             throw new TypeError(
               "runWithGate: no messages in the result; for a stream use finish()",
             );
-          const messages = [...(history as unknown[])];
+          const messages = history as unknown[];
           if (isPaused(result, messages)) return { result, gate: null, messages };
           const gate = await run.gate();
           if (gate.exhausted) throw new LevyrailGateError(gate);

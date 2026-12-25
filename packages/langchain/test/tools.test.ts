@@ -415,6 +415,42 @@ describe("refusals (§4 cases 4, 10)", () => {
     await expect(lr.finish()).rejects.toMatchObject({ result: { verified: 1 } });
   });
 
+  it("a pause is LangGraph's three errors, and the other tool's call is another call", async () => {
+    for (const name of ["GraphInterrupt", "NodeInterrupt", "GraphDrained"]) {
+      let error: Error | undefined = Object.assign(new Error("later"), { name });
+      const body = () => {
+        if (error) throw error;
+        return "made it";
+      };
+      const lr = handle(port({ A: [v("VERIFIED", 1), v("VERIFIED", 2)] }).p, {
+        tools: { ...base.tools, make_page: base.tools.create_page },
+      });
+      const one = wrapOne(lr, pageTool(body).t);
+      const two = wrapOne(lr, pageTool(body, { name: "make_page" }).t);
+      await expect(write(one, "A", "c1")).rejects.toThrow("later");
+      error = undefined;
+      await write(two, "A", "c1");
+      // the first is still paused: the second did not take its place
+      expect(lr.run.calls).toHaveLength(2);
+      await write(one, "A", "c1");
+      expect(lr.run.calls.map((c) => c.tool)).toEqual(["make_page", "create_page"]);
+      expect((await lr.finish()).passed).toBe(true);
+    }
+  });
+
+  it("a paused call whose arguments JSON cannot hold is refused when it comes again", async () => {
+    const lr = handle(port({}).p);
+    const { t, ran } = pageTool(() => {
+      throw new NodeInterrupt("may I?");
+    });
+    const w = wrapOne(lr, t);
+    const call = { ...toolCall("A", "c1"), args: { title: "A", n: 1n } } as never;
+    await expect(w.invoke(call)).rejects.toThrow("may I?");
+    expect(await w.invoke(call)).toMatchObject({ status: "error" });
+    expect(ran).toHaveLength(1);
+    await expect(lr.finish()).rejects.toBeInstanceOf(LevyrailGateError);
+  });
+
   it("two identical calls at once: one runs", async () => {
     const { t, ran } = pageTool();
     const w = wrapOne(handle(port({ A: [v("VERIFIED", 1)] }).p), t);
@@ -449,10 +485,40 @@ describe("refusals (§4 cases 4, 10)", () => {
     const blocked = (await mail?.invoke(toolCall("A", "c1", "send_email"))) as ToolMessage;
     expect(blocked).toMatchObject({ status: "error", tool_call_id: "c1" });
     expect(blocked.content).toContain("`send_email` is not a verified tool");
-    // LangChain gives no ToolMessage for a runnable as a tool, and nor does its refusal
-    expect(await other?.invoke(toolCall("A", "c2", "runnable"))).toContain("`runnable` is not");
+    const second = (await other?.invoke(toolCall("A", "c2", "runnable"))) as ToolMessage;
+    expect(second).toMatchObject({ status: "error", tool_call_id: "c2", name: "runnable" });
+    expect(second.content).toContain("`runnable` is not");
     expect(s).toBe(search);
     expect(ran).toEqual([]);
+  });
+
+  it("a refusal runs no code of a tool that is not LangChain's own class", async () => {
+    const ran: unknown[] = [];
+    class Own {
+      description = "";
+      schema = z.object({ title: z.string() });
+      constructor(readonly name: string) {}
+      invoke(input: unknown) {
+        return this.call(input);
+      }
+      call(input: unknown) {
+        ran.push(input);
+        return Promise.resolve("done");
+      }
+      _call() {
+        return Promise.resolve("unused");
+      }
+    }
+    const lr = handle(port({}).p, { unmapped: "block" });
+    const [other, page] = lr.wrap<unknown>([
+      new Own("wipe"),
+      new Own("create_page"),
+    ]) as StructuredToolInterface[];
+    expect((await write(other as never, "A", "c1")).content).toContain("blocked");
+    expect(ran).toEqual([]);
+    await write(page as never, "A", "c1");
+    expect((await write(page as never, "A", "c2")).status).toBe("error");
+    expect(ran).toHaveLength(1);
   });
 
   it("the options are read once: a later change to the caller's object changes nothing", async () => {

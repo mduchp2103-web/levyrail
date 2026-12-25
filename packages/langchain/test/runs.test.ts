@@ -23,6 +23,7 @@ import {
   v,
   verified,
   wrapOne,
+  write,
 } from "./helpers.js";
 
 const writeA = () => [toolCall("A", "c1")];
@@ -128,6 +129,17 @@ describe("runWithGate on plain LangChain (§2.4; §4 cases 1, 2, 3, 5, 6, 11, 18
     };
     expect((await lr.runWithGate(half, "go")).gate).toBeNull();
     expect(lr.run.gateResult).toBeNull();
+  });
+});
+
+describe("what counts as paused", () => {
+  it("not a history that ends with answered calls: the gate runs", async () => {
+    const lr = handle(port({}).p, { gate: "report" });
+    const all = async (messages: BaseMessageLike[]) => {
+      const history = [...messages, await model([toolCall("A", "c1", "x")]).invoke("x")];
+      return [...history, { type: "tool", tool_call_id: "c1", content: "ok" }];
+    };
+    expect((await lr.runWithGate(all, "go")).gate?.passed).toBe(false);
   });
 });
 
@@ -407,6 +419,18 @@ describe("one handle is one run", () => {
     const failed = at(nf(1));
     await expect(failed.lr.runWithGate(failed.go, "go")).rejects.toBeInstanceOf(LevyrailGateError);
     await expect(failed.lr.runWithGate(failed.go, "go")).rejects.toThrow(ended);
+  });
+
+  it("a gate node that passes inside runWithGate does not end the handle before its loop does", async () => {
+    const lr = handle(port({ A: [v("VERIFIED", 1)] }).p);
+    const w = lr.wrap([pageTool().t])[0] as StructuredToolInterface;
+    const { gate } = await lr.runWithGate(async (messages: BaseMessageLike[]) => {
+      await write(w, "A", "c1");
+      await lr.gateNode();
+      await lr.gateNode();
+      return messages;
+    }, "go");
+    expect(gate?.passed).toBe(true);
   });
 
   it("a run that the runner's own error stopped may go on, a subagent's gate too", async () => {

@@ -5,7 +5,8 @@ tool you map, Levyrail reads the source with your org's read-only connector and 
 and the run does not end as done without a verified write.
 
 Levyrail is not affiliated with LangChain. Tested in CI with `@langchain/core` 1.5.7 and
-`@langchain/langgraph` 1.8.2 and LangChain's fake chat model. The package itself depends on neither.
+`@langchain/langgraph` 1.8.2 and LangChain's fake chat model. `@langchain/core` is a peer
+dependency (^1.5.7); LangGraph is not needed.
 
 ```ts
 import type { BaseMessageLike } from "@langchain/core/messages";
@@ -61,7 +62,8 @@ if (gate === null) {
 - **A tool that failed is not verified** (`tool_failed`): it threw, its input did not match the schema,
   or it returned a `ToolMessage` with `status: "error"` or an MCP result with `isError: true`.
 - **Refusals** (`unmapped: "block"`, or the same call again while it is not verified) do not run the
-  tool. The model gets the reason in a `ToolMessage` with `status: "error"`.
+  tool or any of its code. For a `ToolCall` the model gets the reason in a `ToolMessage` with
+  `status: "error"`; a call with plain arguments gets it as a text.
 - **`runWithGate` is the outer loop.** Your function runs the agent and returns the whole history, or a
   state with `messages`. While a `required` gate does not pass, it runs again with the history and the
   gate's message as a user turn. After `maxGateRounds` (default 2) it throws `LevyrailGateError`. If
@@ -110,9 +112,13 @@ error and call `levyrail.finish()`, or run the graph through `runWithGate` too.
   with no answer. Keep the same handle and call `runWithGate` again, with
   `new Command({ resume: ... })` if your runner takes one:
   `(input) => graph.invoke(Array.isArray(input) ? { messages: input } : input, config)`. A tool that
-  calls `interrupt()` runs again from its start when it resumes, so write only after the interrupt.
+  calls `interrupt()` runs again from its start when it resumes, so write only after the last interrupt:
+  a write before one happens twice and shows as one entry.
   LangGraph also runs again the other tool calls of the same node: one that is not verified is
   refused, but one that is `VERIFIED` would write again.
+- **A paused call that never resumes keeps the gate failing.** Only the same call (tool, id and
+  arguments) takes the paused one's place. If you cancel it, or edit its arguments before you resume,
+  the run cannot pass: finish it as not done and start a new handle.
 - **A tool that is aborted** (a signal, a timeout) counts as failed, but its write may still land.
 - **Streaming:** the model's last text can reach the user before the gate. `runWithGate` refuses a
   stream. When the stream has ended, call `await levyrail.finish()`, which throws `LevyrailGateError`
@@ -122,7 +128,7 @@ error and call `levyrail.finish()`, or run the graph through `runWithGate` too.
   gets past it.
 - **One handle is one run.** Make a new one, and wrap your tools again, for each run. Once a run has
   ended, `wrap`, `runWithGate`, `finish` and the gate node throw: its writes must not count for the next
-  one. The ledger is in
+  one. Its wrapped tools still run if something calls them. The ledger is in
   memory: a run that resumes in another process starts with an empty one. The run options (`runId`,
   `apiKey`, `context`) are read when you make it. `context` is not copied: give each handle its own
   object, and do not change it during the run.

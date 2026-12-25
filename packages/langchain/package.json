@@ -36,6 +36,9 @@
       }
     }
   },
+  "peerDependencies": {
+    "@langchain/core": "^1.5.7"
+  },
   "devDependencies": {
     "@langchain/core": "1.5.7",
     "@langchain/langgraph": "1.8.2",
