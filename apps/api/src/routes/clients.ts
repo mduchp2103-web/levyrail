@@ -45,6 +45,7 @@ import { csrfToken, newSessionSecret } from "../auth/session-cookie.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { checkBody, readBounded } from "./actions.js";
+import { requireRole } from "../auth/member-role.js";
 import { type ActiveSession, signedInPerson } from "./person-session.js";
 
 /** A client the session may choose, as the store lists it (spec A.4). */
@@ -205,6 +206,10 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
   app.post("/v1/clients", async (c) => {
     const state = await signedInPerson(c, deps, { csrf: true });
     if (state instanceof Response) return state;
+    // ADR-017 §2.2: adding a client org is the `owner`'s (read before the limit and the body,
+    // spec §6.3b); a viewer of one client must not open another org under the account (C4-F1).
+    const refused = requireRole(c, state.session.role, "owner");
+    if (refused !== null) return refused;
     const limited = await credentialLimit(deps, `session:${state.sessionId}`);
     if (limited !== null) return limited;
     const body = await readBody(c, CreateClientRequest);
