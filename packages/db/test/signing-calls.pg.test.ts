@@ -2,6 +2,7 @@
 // two reads. Two agencies with a client org each. Refusals come back as their class, a database error
 // without a parameter, and an org reads and requests its own packs only.
 import { createHash, randomUUID } from "node:crypto";
+import { inspect } from "node:util";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -98,7 +99,8 @@ describePg("the signing calls of confirmations and evidence packs (real Postgres
     );
     expect(e).toBeInstanceOf(ReceiptSignerDbError);
     expect(e).toMatchObject({ code });
-    expect(String(e)).not.toContain(secret);
+    // the whole chain of causes, as a log of the object would print it
+    expect(inspect(e, { depth: 10, showHidden: true })).not.toContain(secret);
   };
 
   it("a pack's list goes from claim to the route's read, and only its own org reads it", async () => {
@@ -143,6 +145,13 @@ describePg("the signing calls of confirmations and evidence packs (real Postgres
       expect((await latest(t))?.pending).toBe(false);
       await w.raw(sql`select queue_evidence_packs(${t.org}::uuid, ${kind === "action" ? receiptId : null}::uuid, ${kind === "action" ? null : receiptId}::uuid)`); // prettier-ignore
       expect((await latest(t))?.pending).toBe(true);
+      // the newer list is the one that is read
+      const j2 = await packJob(receiptId, "private");
+      const l2 = await list(j2, "%PDF-2");
+      const payload2 = await jcs({ ...(await evidencePackSignInput(pgx.worker, j2, l2)), iss: ISS }); // prettier-ignore
+      expect(await recordEvidencePack(pgx.worker, j2, l2, { ...s, payload: payload2 })).toBe(true);
+      const newer = await latest(t);
+      expect([newer?.manifest, newer?.summaryPdf].map((b) => sha(b ?? ""))).toEqual([sha(l2.manifest), sha("%PDF-2")]); // prettier-ignore
       expect(await latest(t, "private_withheld")).toBeNull();
       expect(await latest(other)).toBeNull();
       expect(await withOrg(pgx.app, t.agency, (tx) => latestEvidencePack(tx, { kind, receiptId, audience: "private" }))).toBeNull(); // prettier-ignore
