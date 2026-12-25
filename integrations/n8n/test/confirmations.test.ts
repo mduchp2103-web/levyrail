@@ -91,13 +91,14 @@ describe("Get Confirmations", () => {
     expect(shown("verification")).toEqual(["receiptOf", "verificationId"]);
   });
 
-  it("the operation says that a confirmation verifies nothing", () => {
+  it("the operation says which side and never who, and that a confirmation verifies nothing", () => {
     const options = new Levyrail().description.properties[0]?.options as {
       value: string;
       description?: string;
     }[];
-    expect(options.find((o) => o.value === "getConfirmations")?.description).toContain(
-      "verifies nothing",
-    );
+    const words = options.find((o) => o.value === "getConfirmations")?.description;
+    expect(words).toContain("verifies nothing");
+    expect(words).toContain("Which side");
+    expect(words).not.toMatch(/\bwho\b/i);
   });
 });

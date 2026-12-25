@@ -53,7 +53,7 @@ const properties: INodeProperties[] = [
         value: "getConfirmations",
         action: "Get a receipt's confirmations",
         description:
-          "Who confirmed the receipt, the agency or the client. A confirmation is a person's statement and verifies nothing.",
+          "Which side confirmed the receipt, the agency or the client. A confirmation is a person's statement and verifies nothing.",
       },
       {
         name: "Get Evidence Pack",

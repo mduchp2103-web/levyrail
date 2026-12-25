@@ -75,6 +75,9 @@ verification. A confirmation is a person's statement that they have seen the rec
 nothing: branch on the receipt's own verdict. Each entry of `state` has the `confirmation_id` of a
 row in `data` and a `status`: `active` (not withdrawn) or `withdrawn`. The row's `receipt_version`
 says which version of the receipt was confirmed.
+If a workflow turns the list into a message, `as: "client"` means "Confirmed through a link sent to
+the address the agency registered for the client", and no more. When a withdrawal has
+`address_changed_since_confirmation: true`, add "The address was changed after the confirmation."
 No operation confirms or withdraws.
 
 **Get Evidence Pack** (_planned: the API answers `404` until it serves the routes, spec §6.6i_) gives
