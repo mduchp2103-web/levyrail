@@ -132,7 +132,7 @@ describe("verifyAnchorProof for each kind of JWS", () => {
     expect(await check(jwsOf("other"), await entryFor(jwsOf("other"), "receipt"))).toBe("included");
   });
 
-  it("a confirmation's JWS may be 22036 characters, the others 22029", async () => {
+  it("a verification's or a confirmation's JWS may be 22036 characters, a receipt's 22029", async () => {
     const ofLength = (typ: string, size: number): string => {
       for (let n = size - 400 < 0 ? 0 : Math.floor(((size - 400) * 3) / 4); ; n++) {
         const jws = jwsOf(typ, { pad: "x".repeat(n) });
@@ -150,14 +150,19 @@ describe("verifyAnchorProof for each kind of JWS", () => {
       return [await pick(max, max - 1), await pick(max + 1, max + 2)];
     };
     expect(await fits("confirmation", 22036)).toEqual(["included", "malformed"]);
-    expect(await fits("verification", 22029)).toEqual(["included", "malformed"]);
+    expect(await fits("verification", 22036)).toEqual(["included", "malformed"]);
     expect(await fits("receipt", 22029)).toEqual(["included", "malformed"]);
   });
 
   it("an unknown kind is malformed and never throws", async () => {
     const jws = jwsOf(TYP.verification);
     const entry = await entryFor(jws, "verification");
-    for (const kind of ["x", "toString", "__proto__", null, 1])
+    const receipt = jwsOf(TYP.receipt);
+    const receiptEntry = await entryFor(receipt, "receipt");
+    for (const kind of ["x", "toString", "__proto__", null, 1]) {
       expect(await check(jws, entry, kind as AnchorKind)).toBe("malformed");
+      // nor is it read as the default
+      expect(await check(receipt, receiptEntry, kind as AnchorKind)).toBe("malformed");
+    }
   });
 });

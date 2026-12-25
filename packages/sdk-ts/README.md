@@ -149,8 +149,9 @@ transaction on chain, and it never turns an invalid signature into a valid one. 
 
 A verification receipt and a confirmation have entries of their own (ADR-023 §4.1). Say which one you
 hold: `verifyAnchorProof(jws, anchor, { kind: "verification" })`, or `"confirmation"`. A verification's
-label is `kid` alone, and a confirmation's are `confirmation_id` and `kid`. An entry or a JWS of another
-kind is `malformed`. Neither is anchored yet.
+label is `kid` alone, and a confirmation's are `confirmation_id` and `kid`. An entry of another
+kind, or a JWS whose header names one, is `malformed`. Neither is anchored yet, and
+`checkAnchorOnChain` reads receipt entries only.
 
 ## Checking an anchor on chain
 
