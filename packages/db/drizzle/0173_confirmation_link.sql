@@ -46,7 +46,12 @@ CREATE FUNCTION confirmation_view(p_token_hash text)
 RETURNS TABLE (type text, checks jsonb, agency_name text, client_confirmed_version integer)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT p.core ->> 'type',
-         CASE WHEN l.kind = 'action' THEN p.core #> '{verification,checks}' ELSE p.core -> 'checks' END,
+         -- three keys of each check, never the object as it is signed
+         (SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('check', c.v -> 'check',
+                   'result', c.v -> 'result', 'checked_at', c.v -> 'checked_at') ORDER BY c.n), '[]'::jsonb)
+            FROM pg_catalog.jsonb_array_elements(
+                   CASE WHEN l.kind = 'action' THEN p.core #> '{verification,checks}' ELSE p.core -> 'checks' END)
+                 WITH ORDINALITY AS c(v, n)),
          public.confirmation_agency_name(l.org_id),
          CASE WHEN l.withdraws IS NOT NULL THEN l.version END
     FROM public.confirmation_link(p_token_hash) l
