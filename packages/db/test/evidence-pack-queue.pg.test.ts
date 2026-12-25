@@ -34,20 +34,25 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
       )
     ).map((r) => r.j);
   type Job = { job: string; token: string; audience: string; kind: string; receipt: string; org: string }; // prettier-ignore
-  /** Claims what is due and gives back the jobs of `receipt`: the others are put off meanwhile. */
-  const claim = async (receipt: string, lease = 60): Promise<Job[]> => {
+  /** `n` workers claim what is due at once; the jobs of `receipt`, by worker: the others are put off meanwhile. */
+  const claimAtOnce = async (receipt: string, n: number, lease = 60): Promise<Job[][]> => {
     const others = (by: SQL) =>
       w.raw(sql`update evidence_pack_sign_jobs set run_after = run_after + ${by}
                  where ${receipt}::uuid is distinct from coalesce(action_id, verification_id)`);
+    const one = async () =>
+      queryRows<Job>(
+        pgx.worker,
+        sql`select job_id as job, claim_token as token, audience, receipt_kind as kind, receipt_id as receipt, org_id as org
+              from claim_evidence_pack_sign_job(100, ${lease})`,
+      );
+    // once for all of them: side by side, these updates of the same rows can deadlock
     await others(sql`interval '7 days'`);
-    const got = await queryRows<Job>(
-      pgx.worker,
-      sql`select job_id as job, claim_token as token, audience, receipt_kind as kind, receipt_id as receipt, org_id as org
-            from claim_evidence_pack_sign_job(100, ${lease})`,
-    );
+    const got = await Promise.all(Array.from({ length: n }, one));
     await others(sql`interval '-7 days'`);
-    return got.sort((a, b) => (a.audience < b.audience ? -1 : 1));
+    return got.map((g) => g.sort((a, b) => (a.audience < b.audience ? -1 : 1)));
   };
+  const claim = async (receipt: string, lease = 60): Promise<Job[]> =>
+    (await claimAtOnce(receipt, 1, lease)).flat();
   const release = async (j: Job, s = 60) =>
     (
       await queryRows<{ r: boolean }>(
@@ -245,7 +250,7 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
       sql`update evidence_pack_sign_jobs set lease_until = now() - interval '1 second' where id = ${held?.job ?? ""}::uuid`,
     );
     // one takes the lapsed claim and has not committed; the other sees the queued job
-    const got = await Promise.all([claim(x), claim(x), claim(x)]);
+    const got = await claimAtOnce(x, 3);
     const live = got.flat().filter((j) => j.audience === "private");
     expect(live).toHaveLength(1);
   });

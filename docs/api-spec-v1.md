@@ -298,7 +298,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/actions/{id}/undo`                        | any     | see §4.1b                                           | `implemented` | C3 · ADR-020 §3.5 (§4.1b)                 |
 | `POST /v1/verifications`                            | any     | `actions:write` (agent), `approvals:decide` (human) | `implemented` | C2 route, C3 spec · ADR-032 (§4.20)       |
 | `GET /v1/verifications/{id}`                        | any     | see §4.20                                           | `implemented` | C2 route, C3 spec · ADR-032 (§4.20)       |
-| `GET /v1/verifications/{id}/evidence-pack`          | any     | `receipts:read`                                     | `planned`     | C2 route, C3 spec · ADR-034 §4 (§6.6i)    |
+| `GET /v1/verifications/{id}/evidence-pack`          | any     | `receipts:read`                                     | `implemented` | C2 route, C3 spec · ADR-034 §4 (§6.6i)    |
 | `POST /v1/verifications/{id}/publication`           | session | –                                                   | `implemented` | C8 route, C3 spec · ADR-032 §3.6a (§6.6k) |
 | `POST /v1/approvals/{action_id}/decision`           | human   | `approvals:decide`                                  | `implemented` | C1 · lev-002 §2.6                         |
 | `POST /v1/workflows`                                | agent   | `workflows:write`                                   | `internal`    | C1 · lev-002 §2.1 (managed demo)          |
@@ -3262,7 +3262,7 @@ route; this route itself reads no table).
 The projection is one function (`apps/api/src/openapi-public.ts`), which the generator of
 `llms-full.txt` shares, so the two cannot disagree.
 
-### 6.6i The evidence pack (ADR-034 §4; `planned`)
+### 6.6i The evidence pack (ADR-034 §4; `implemented`)
 
 A ZIP of one receipt's proofs, for a reader who checks them off-line. The routes assemble it from
 stored rows and stored signatures only: they sign nothing and call no provider (rule 5).

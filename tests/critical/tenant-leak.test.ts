@@ -106,8 +106,10 @@ const sweptDelegated = new Set([
  * event for A; each org's own admin gets its 200), and case "is session only" (an agent key of
  * either org is refused before any lookup) (C4 OK 8067466163).
  */
+// The pack of a verification (ADR-034 §4.1): apps/api/test/evidence-pack-verification.pg.test.ts.
 const sweptVerifications = new Set([
   "GET /v1/verifications/{id}",
+  "GET /v1/verifications/{id}/evidence-pack",
   "POST /v1/verifications/{id}/publication",
 ]);
 /**
@@ -144,9 +146,6 @@ const notServed = [
   "GET /public/anchors/{period}",
   "GET /public/anchors/{period}.tst",
   "GET /public/anchors/{period}.root",
-  // ADR-034 §4 (spec §6.6i): the evidence pack of a verification, planned by C3 in #2206; its route
-  // PR moves it to `sweptVerifications`. The action's and the public one are swept above.
-  "GET /v1/verifications/{id}/evidence-pack",
   // ADR-034 §3: the confirmations, planned by C3 in #2210; the route PR moves them to a sweep.
   "GET /v1/actions/{id}/confirmations",
   "POST /v1/actions/{id}/confirmations",
