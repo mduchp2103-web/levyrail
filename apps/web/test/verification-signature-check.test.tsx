@@ -113,15 +113,24 @@ describe("the owner's page checks the signature in the browser", () => {
 
   it("org B's page given org A's signature: does not check out (the id binds it)", async () => {
     open(ORG_B, vector("valid: an active key"));
-    await screen.findByText("The signature does not check out.");
+    await screen.findByText("This signature does not check out.");
     expect(line()?.getAttribute("data-tone")).toBe("warning");
   });
 
-  it.each(["one byte of the payload changed (the verdict)", "a revoked key"])(
+  it("a revoked key: no longer trusted, with the key set's day, as a warning", async () => {
+    open(ORG_A, vector("a revoked key"));
+    const text = await screen.findByText(/^Signature no longer trusted: Levyrail revoked this key/);
+    expect(text.textContent).toBe(
+      "Signature no longer trusted: Levyrail revoked this key on 2026-12-20.",
+    );
+    expect(line()?.getAttribute("data-tone")).toBe("warning");
+  });
+
+  it.each(["one byte of the payload changed (the verdict)"])(
     "%s: does not check out",
     async (name) => {
       open(ORG_A, vector(name));
-      await screen.findByText("The signature does not check out.");
+      await screen.findByText("This signature does not check out.");
     },
   );
 

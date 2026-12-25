@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  SIGNATURE_WORDS,
+  signatureWords,
   type SignatureOutcome,
   type VerificationSignatureApi,
 } from "./verification-check.js";
@@ -18,10 +18,12 @@ export function VerificationSignatureLine({
   jws: string;
   id: string;
 }) {
-  const [outcome, setOutcome] = useState<SignatureOutcome | "checking">("checking");
+  const [outcome, setOutcome] = useState<SignatureOutcome | { readonly kind: "checking" }>({
+    kind: "checking",
+  });
   useEffect(() => {
     let current = true;
-    setOutcome("checking");
+    setOutcome({ kind: "checking" });
     void check.checkVerificationSignature(jws, id).then((o) => {
       if (current) setOutcome(o);
     });
@@ -33,9 +35,9 @@ export function VerificationSignatureLine({
     <span
       role="status"
       className="verification-signature-check"
-      data-tone={outcome === "bad" ? "warning" : undefined}
+      data-tone={outcome.kind === "bad" || outcome.kind === "key_revoked" ? "warning" : undefined}
     >
-      {SIGNATURE_WORDS[outcome]}
+      {signatureWords(outcome)}
     </span>
   );
 }

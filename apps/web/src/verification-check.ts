@@ -8,7 +8,10 @@ import { verifyVerificationReceipt } from "@levyrail/sdk";
 import type { ApiClient } from "./api.js";
 import { RECEIPT_KEYS_PATH } from "./receipt-verdict.js";
 
-export type SignatureOutcome = "valid" | "valid_key_retired" | "bad" | "unchecked";
+export type SignatureOutcome =
+  | { readonly kind: "valid" | "valid_key_retired" | "bad" | "unchecked" }
+  /** The key's `revoked_at` day from the key set (YYYY-MM-DD), or null when it gives none. */
+  | { readonly kind: "key_revoked"; readonly revokedOn: string | null };
 
 export interface VerificationSignatureApi {
   /** Never rejects: every way it ends is an outcome. */
@@ -19,7 +22,22 @@ export interface VerificationSignatureApi {
 const ORIGIN = /^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/;
 
 /** Results that mean the signature was checked and is not good. */
-const BAD = new Set(["malformed", "invalid_signature", "wrong_issuer", "key_revoked"]);
+const BAD = new Set(["malformed", "invalid_signature", "wrong_issuer"]);
+
+const field = (o: unknown, name: string): unknown =>
+  typeof o === "object" && o !== null && !Array.isArray(o) && Object.hasOwn(o, name)
+    ? (o as Record<string, unknown>)[name]
+    : undefined;
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+
+/** `revoked_at` of the named key, as a day, from the key set the check used (ADR-018 §5). */
+const revokedOn = (jwks: unknown, kid: string | null): string | null => {
+  const keys = field(jwks, "keys");
+  if (!Array.isArray(keys) || kid === null) return null;
+  const key: unknown = (keys as readonly unknown[]).find((k) => field(k, "kid") === kid);
+  const at = field(key, "revoked_at");
+  return typeof at === "string" && INSTANT.test(at) ? at.slice(0, 10) : null;
+};
 
 type Verify = typeof verifyVerificationReceipt;
 
@@ -41,22 +59,35 @@ export function createVerificationSignatureApi(
           expectedIssuer: issuer,
           expectedVerificationId: verificationId,
         });
-        if (v.result === "valid" || v.result === "valid_key_retired") return v.result;
-        return BAD.has(v.result) ? "bad" : "unchecked";
+        if (v.result === "valid" || v.result === "valid_key_retired") return { kind: v.result };
+        // A revoked key is not a bad signature (C9): it says when trust ended.
+        if (v.result === "key_revoked")
+          return { kind: "key_revoked", revokedOn: revokedOn(jwks, v.kid) };
+        return { kind: BAD.has(v.result) ? "bad" : "unchecked" };
       } catch {
         // No keys, or a verifier that threw: nothing is claimed either way.
-        return "unchecked";
+        return { kind: "unchecked" };
       }
     },
   };
 }
 
-/** The line for each outcome. Placeholders until C9 gives the words. */
-export const SIGNATURE_WORDS: Readonly<Record<SignatureOutcome | "checking", string>> = {
-  checking: "Checking the signature…",
-  valid: "The signature checks out in this browser.",
-  valid_key_retired:
-    "The signature checks out in this browser, with a key that has since been retired.",
-  bad: "The signature does not check out.",
-  unchecked: "The signature could not be checked right now.",
-};
+/** The line for each outcome (C9, levyrail-ops #4 8050702378), as the action receipt says it. */
+export function signatureWords(o: SignatureOutcome | { readonly kind: "checking" }): string {
+  switch (o.kind) {
+    case "checking":
+      return "Checking the signature…";
+    case "valid":
+      return "The signature checks out in this browser.";
+    case "valid_key_retired":
+      return "The signature checks out in this browser, with a key that has since been retired.";
+    case "key_revoked":
+      return o.revokedOn === null
+        ? "Signature no longer trusted: Levyrail revoked this key."
+        : `Signature no longer trusted: Levyrail revoked this key on ${o.revokedOn}.`;
+    case "bad":
+      return "This signature does not check out.";
+    case "unchecked":
+      return "The signature could not be checked right now.";
+  }
+}
