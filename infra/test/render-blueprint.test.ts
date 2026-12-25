@@ -466,9 +466,9 @@ describe("limits and first-week values (ADR-005 §2.5, §2.10, spec §10)", () =
     expect(valueOf("levyrail-worker", "LEVYRAIL_SANDBOX_BUDGET_MICROS")).toBeUndefined();
   });
 
-  it("the first week is stricter than the defaults, and inside what the API accepts", () => {
+  it("the launch values are inside what the API accepts, and the keys and sign-ups stay below their defaults", () => {
     expect(Number(api("LEVYRAIL_FREE_DAILY_ACTIONS"))).toBeGreaterThan(0);
-    expect(Number(api("LEVYRAIL_FREE_DAILY_ACTIONS"))).toBeLessThan(100); // default 100
+    expect(Number(api("LEVYRAIL_FREE_DAILY_ACTIONS"))).toBe(100); // the maintainer's launch value of 25/12 (levyrail-ops #5 8065777461)
     expect(Number(api("LEVYRAIL_FREE_MAX_KEYS"))).toBeLessThan(10); // default 10
     expect(Number(api("LEVYRAIL_SIGNUPS_PER_IP_DAY"))).toBeLessThan(5); // default 5
     expect(api("LEVYRAIL_COST_CURRENCY")).toMatch(/^[A-Z]{3}$/);

@@ -43,7 +43,7 @@ const IN_WORDS = "org %s: a badge whose text is the status in words; the code st
 const WORDS: Record<string, [string, string]> = {
   Authorization: ["Pending", "PENDING"],
   Execution: ["Not run yet", "NOT_STARTED"],
-  Verification: ["NOT_CHECKED", "NOT_CHECKED"],
+  Verification: ["Not checked", "NOT_CHECKED"],
 };
 
 describe("action page: the three states as badges (C12 components)", () => {
@@ -64,8 +64,8 @@ describe("action page: the three states as badges (C12 components)", () => {
   });
 
   it.each([
-    [[passing], "VERIFIED", "lr-badge--success"],
-    [[], /^UNKNOWN \(/, "lr-badge--warning"],
+    [[passing], "Verified", "lr-badge--success"],
+    [[], /^Outcome unknown \(/, "lr-badge--warning"],
   ])("VERIFIED with %j as evidence reads %s in a %s badge", async (results, text, tone) => {
     const api = signedIn(ORG_A, (real) => ({
       getAction: async (id) => {
@@ -89,7 +89,7 @@ describe("action page: the three states as badges (C12 components)", () => {
     const { dd, badge } = row("Verification");
     expect(badge?.classList.contains(tone)).toBe(true);
     // The pill carries the state word only; a reason sits outside it (C12 V1: no sideways scroll).
-    expect(badge?.textContent).toMatch(/^[A-Z_]+$/);
+    expect(badge?.textContent).toMatch(/^(Verified|Outcome unknown)$/);
     if (typeof text === "string") expect(dd.textContent).toBe(text);
     else expect(dd.textContent).toMatch(text);
   });
