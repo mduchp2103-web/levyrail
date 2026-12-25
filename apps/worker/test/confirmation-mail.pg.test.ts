@@ -125,7 +125,8 @@ describePg("the sender of the link e-mails (real Postgres)", () => {
     const [A, B] = await w.clients();
     const ids = [await ask(A, "a@example.test"), await ask(B, "b@example.test")];
     const p = provider(answer(500), new Error("boom a@example.test"));
-    expect(await pass(p.email)).toEqual({ ...none, unknown: 2 });
+    expect(await pass(p.email)).toEqual({ ...none, unknown: 1 });
+    expect(await pass(p.email)).toEqual({ ...none, unknown: 1 });
     await due();
     expect(await pass(p.email)).toEqual(none);
     expect(p.got).toHaveLength(2);
@@ -166,6 +167,36 @@ describePg("the sender of the link e-mails (real Postgres)", () => {
     expect(await pass(provider(answer(422)).email)).toEqual({ ...none, failed: 1, sent: 1 });
     expect(await state(a)).toMatchObject({ status: "voided", mail: "failed", reason: "refused" });
     expect(await state(b)).toMatchObject({ status: "open", mail: "sent" });
+  });
+
+  it("an outage costs one e-mail per pass: the others wait untouched", async () => {
+    const [A, B] = await w.clients();
+    const ids = [await ask(A, "a@example.test"), await ask(B, "b@example.test")];
+    const down = { provider: "email", outcome: "network_error", stage: "connect" } as const;
+    for (const a of [down, answer(429), answer(408), answer(409)]) {
+      await w.raw(sql`update confirmation_request_mails set status = 'pending', attempt = 0, reason = null,
+                        claimed_at = null, finished_at = null, next_attempt_at = now()`);
+      const p = provider(a, a);
+      await pass(p.email);
+      const mails = [await state(ids[0] ?? ""), await state(ids[1] ?? "")].map((x) => x?.["mail"]);
+      expect([p.got.length, mails.filter((m) => m === "pending").length]).toEqual([1, 1]);
+    }
+  });
+
+  it("a refusal of our own key or domain voids nothing: the e-mail is tried again in an hour", async () => {
+    const [A] = await w.clients();
+    const id = await ask(A, "a@example.test");
+    for (const status of [401, 403]) {
+      expect(await pass(provider(answer(status)).email)).toEqual({ ...none, retry: 1 });
+      expect(await state(id)).toMatchObject({ status: "open", mail: "retry", reason: "sender_refused" }); // prettier-ignore
+      const [r] = await queryRows<{ wait: number }>(
+        pgx.admin,
+        sql`select extract(epoch from next_attempt_at - now())::int as wait from confirmation_request_mails`,
+      );
+      expect(r?.wait).toBeGreaterThan(3500);
+      await due();
+    }
+    expect(await pass(provider().email)).toEqual({ ...none, sent: 1 });
   });
 
   it("an e-mail whose request is closed is ended without a call; the next one is sent", async () => {
