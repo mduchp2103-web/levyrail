@@ -44,7 +44,7 @@ describePg("a failing endpoint stops (real Postgres, ADR-028 §2.5)", () => {
         kek,
         id,
         `https://${name.toLowerCase()}.example/h`,
-        ["com.levyrail.payment.settled"],
+        ["com.levyrail.payment.settled", "webhook.ping"],
         user,
       ),
     );
