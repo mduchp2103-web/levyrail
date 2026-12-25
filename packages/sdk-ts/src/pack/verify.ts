@@ -1,8 +1,8 @@
 // Off-line verification of an evidence pack (ADR-034 §4.2, §4.4): the ZIP, its list `manifest.json`,
 // the signature over that list in `manifest.jws`, and every file against its entry. The keys come
 // from outside the pack: its own `jwks.json` could hold anyone's key and is never read here. No
-// network. The steps run in the ADR's order, and the first failure is the result, never an
-// exception.
+// network. The steps run in the ADR's order, and the first failure is the result: never an
+// exception for a bad pack.
 import { canonicalBytes } from "../receipt/canonicalize.js";
 import { LEVYRAIL_ISSUER, verifyCompact, type KindVerdict } from "../receipt/verify.js";
 import {
@@ -40,9 +40,16 @@ export interface EvidencePackVerdict {
    * a list that nobody signed.
    */
   readonly result: EvidencePackResult;
-  /** Whose list was checked; `null` when the ZIP, its list or an entry's data failed. */
+  /**
+   * Who the list says it is for; signed only for `valid` and `valid_key_retired`. `null` when the
+   * ZIP, its list or an entry's data failed.
+   */
   readonly audience: EvidencePackAudience | null;
-  /** What `manifest.jws` gave; `null` when there is none, or the pack failed before it. */
+  /**
+   * What `manifest.jws` gave alone, so `valid` here can sign another list or stand beside a changed
+   * file: only `result` says whether the pack holds. `null` when there is none, or the pack failed
+   * before it.
+   */
   readonly signature: KindVerdict<EvidencePackPayload> | null;
   /** The signed payload: only for `valid` and `valid_key_retired`. */
   readonly payload?: EvidencePackPayload;
@@ -55,6 +62,7 @@ export interface EvidencePackVerdict {
 export interface VerifyEvidencePackOptions {
   /** The receipt the caller expects (required): a pack of another one is `malformed`. */
   readonly expectedKind: EvidencePackKind;
+  /** The receipt's id, in lower case as in the list. */
   readonly expectedReceiptId: string;
   /** The issuer to trust; both the JWKS's `issuer` and the payload's `iss` must equal it. */
   readonly expectedIssuer?: string;
@@ -80,6 +88,20 @@ const sha256 = async (b: Uint8Array): Promise<string> => {
   return Array.from(new Uint8Array(hash), (x) => x.toString(16).padStart(2, "0")).join("");
 };
 
+/** A copy of the bytes, or why there is none. By tag, not `instanceof`: a frame has its own class. */
+const bytesOf = (x: unknown): Uint8Array | string => {
+  try {
+    if (ArrayBuffer.isView(x) && Object.prototype.toString.call(x) === "[object Uint8Array]") {
+      if (x.byteLength > MAX_PACK_BYTES) return "the pack is over 25 MiB";
+      const copy = new Uint8Array(x as Uint8Array);
+      if (copy.length > 0) return copy;
+    }
+  } catch {
+    // a detached buffer, or a hostile subclass
+  }
+  return "the pack is not bytes";
+};
+
 export interface CheckedPack {
   readonly verdict: EvidencePackVerdict;
   /** The opened ZIP, only when the list holds: `valid`, `valid_key_retired` or `unsigned`. */
@@ -96,16 +118,15 @@ export const checkPack = async (
   const malformed = (problem: string): CheckedPack => ({
     verdict: { result: "malformed", audience: null, signature: null, problem },
   });
-  // a detached buffer has no bytes, and its copy below would throw
-  if (!(pack instanceof Uint8Array) || pack.length === 0) return malformed("the pack is not bytes");
-  if (pack.length > MAX_PACK_BYTES) return malformed("the pack is over 25 MiB");
   // A private copy: the caller's bytes changing while this awaits cannot reach the verdict.
-  const zip = openPack(new Uint8Array(pack));
+  const bytes = bytesOf(pack);
+  if (typeof bytes === "string") return malformed(bytes);
+  const zip = openPack(bytes);
   if (typeof zip === "string") return malformed(zip);
   const raw = zip.read("manifest.json", MAX_PACK_BYTES);
-  const jws = zip.read("manifest.jws", MAX_PACK_BYTES);
+  const jws = zip.read("manifest.jws", MAX_JWS);
   if (!(raw instanceof Uint8Array)) return malformed("manifest.json is missing or unreadable");
-  if (typeof jws === "string") return malformed("manifest.jws is unreadable");
+  if (jws === "broken") return malformed("manifest.jws is unreadable");
   const manifest = readManifest(raw);
   if (typeof manifest === "string") return malformed(`manifest.json: ${manifest}`);
   if (manifest.receipt_kind !== expected.kind || manifest.receipt_id !== expected.id)
@@ -115,10 +136,10 @@ export const checkPack = async (
   const listed = manifest.files.filter((e) => e.size !== null);
   let differs: string | undefined;
   for (const { path, size, sha256: hash } of listed) {
-    const body = zip.read(path, Number(size));
+    // another size is not the listed file: step 4's result, and its data is not read
+    const body = zip.size(path) === Number(size) ? zip.read(path, Number(size)) : undefined;
     if (body === "broken") return malformed(`${path} is not what its ZIP headers say`);
-    const same =
-      body instanceof Uint8Array && body.length === Number(size) && (await sha256(body)) === hash;
+    const same = body instanceof Uint8Array && (await sha256(body)) === hash;
     if (!same) differs ??= path;
   }
 
@@ -128,9 +149,10 @@ export const checkPack = async (
     verdict: { result, audience, signature, ...(problem === undefined ? {} : { problem }) },
   });
   if (jws !== undefined) {
-    // Step 2: ADR-018 §6. Each byte is one character: any but a compact JWS's is `malformed`.
+    // Step 2: ADR-018 §6. Each byte is one character: any but a compact JWS's is `malformed`, as
+    // is one over the cap, which is not even unpacked.
     signature = await verifyCompact(
-      jws.length > MAX_JWS ? "" : String.fromCharCode(...jws),
+      jws === "long" ? "" : String.fromCharCode(...jws),
       jwks,
       expected.issuer,
       { typ: TYP, maxJws: MAX_JWS, asciiOnly: true, check: checkEvidencePackPayload },
@@ -168,7 +190,7 @@ export const checkPack = async (
  * `manifest.jws`, when there is one, as ADR-018 §6; the signed payload against the list
  * (`manifest_mismatch`); each file against its entry (`file_mismatch`). Then `unsigned`, `valid` or
  * `valid_key_retired`. `jwks` is the issuer's live key set or one the caller pinned, never the
- * pack's own `jwks.json`.
+ * pack's own `jwks.json`; do not change it before the promise settles.
  */
 export const verifyEvidencePack = async (
   pack: Uint8Array,

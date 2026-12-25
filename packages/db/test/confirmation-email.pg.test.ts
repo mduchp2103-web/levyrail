@@ -101,11 +101,13 @@ describePg("the client's confirmation address (real Postgres)", () => {
       await set(t, user);
       for (let i = 0; i < 4; i++) expect(await check(t, user, "000000")).toBe("code_invalid");
       expect(await check(t, user)).toBe("checked");
-      await set(t, user);
+      await set(t, user, "other@example.test");
       for (let i = 0; i < 5; i++) expect(await check(t, user, "000000")).toBe("code_invalid");
       expect(await check(t, user)).toBe("code_invalid");
       expect(await read(t, user)).toMatchObject({ status: "unchecked" });
-      await set(t, user, "client@example.test", "777777");
+      // the same address, unchecked: a new code, in place of the one that ran out
+      expect(await set(t, user, "other@example.test", "777777")).toBe("set");
+      expect(await row(t)).toMatchObject({ code_attempts: 0 });
       expect(await check(t, user)).toBe("code_invalid"); // the code before
       expect(await check(t, user, "777777")).toBe("checked");
     }
@@ -130,7 +132,7 @@ describePg("the client's confirmation address (real Postgres)", () => {
     expect(await check(A, user)).toBe("code_invalid");
   });
 
-  it("a change voids every open request of that org, also with the same address, with an event each", async () => {
+  it("a change voids every open request of that org, with an event each; the same checked address changes nothing", async () => {
     const [A, B] = await w.clients();
     const [a, b] = [await w.agent(A, "admin"), await w.agent(B, "admin")];
     for (const [t, u] of [
@@ -143,7 +145,10 @@ describePg("the client's confirmation address (real Postgres)", () => {
     }
     const [q1, q2, other] = [await request(A, a), await request(A, a), await request(B, b)];
     await w.raw(sql`update confirmation_requests set status = 'used', closed_at = now() where id = ${q2}::uuid`); // prettier-ignore
-    expect(await set(A, a)).toBe("set");
+    const [kept, log] = [await row(A), await events(A)];
+    expect(await set(A, a, "client@example.test", "999999")).toBe("unchanged");
+    expect([await row(A), await events(A), await status(q1)]).toEqual([kept, log, "open false"]);
+    expect(await set(A, a, "new@example.test")).toBe("set");
     expect(await read(A, a)).toMatchObject({ status: "unchecked" });
     expect([await status(q1), await status(q2), await status(other)]).toEqual([
       "voided true",
@@ -222,7 +227,7 @@ describePg("the client's confirmation address (real Postgres)", () => {
     const [A] = await w.clients();
     const user = await w.agent(A, "admin");
     await set(A, user);
-    for (const run of [() => check(A, user), () => set(A, user)]) {
+    for (const run of [() => check(A, user), () => set(A, user, "new@example.test")]) {
       let late: Promise<string> = Promise.resolve("");
       await pgx.admin.transaction(async (tx) => {
         await tx.execute(sql`select erasure_lock(${A.org}::uuid)`);
