@@ -350,6 +350,7 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
       { what: "claim_anchor_jobs(integer,integer,text[])", privilege: "EXECUTE" },
       { what: "claim_confirmation_mail(text)", privilege: "EXECUTE" },
       { what: "claim_confirmation_sign_job(integer,integer)", privilege: "EXECUTE" },
+      { what: "claim_evidence_pack_sign_job(integer,integer)", privilege: "EXECUTE" },
       { what: "claim_verification_job(integer,integer)", privilege: "EXECUTE" },
       { what: "claim_verification_sign_job(integer,integer)", privilege: "EXECUTE" },
       { what: "confirmation_sign_input(uuid,uuid)", privilege: "EXECUTE" },
@@ -400,6 +401,7 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
         privilege: "EXECUTE",
       },
       { what: "release_confirmation_sign_job(uuid,uuid,integer)", privilege: "EXECUTE" },
+      { what: "release_evidence_pack_sign_job(uuid,uuid,integer)", privilege: "EXECUTE" },
       { what: "release_verification_sign_job(uuid,uuid,integer)", privilege: "EXECUTE" },
       {
         what: "settle_anchor_timestamp(uuid,uuid,integer,text,text,bytea,timestamp with time zone,text)",
