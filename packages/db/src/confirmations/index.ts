@@ -97,6 +97,7 @@ const oneOf = <T extends string>(fn: string, words: readonly T[], v: unknown): T
 
 export const SET_CONFIRMATION_EMAIL_OUTCOMES = [
   "set",
+  "unchanged",
   "insufficient_role",
   "not_agency_member",
 ] as const;
@@ -104,8 +105,9 @@ export type SetConfirmationEmailOutcome = (typeof SET_CONFIRMATION_EMAIL_OUTCOME
 
 /**
  * Stores the client org's address, unchecked, and voids its open requests. `email` is in lower case;
- * `codeHmac` is the HMAC-SHA-256 (hex) of the 6-digit code. The route e-mails the code once `tx` has
- * committed, once: with no answer from the mail provider it is not sent again.
+ * `codeHmac` is the HMAC-SHA-256 (hex) of the 6-digit code. Only on `set` does the route e-mail the code,
+ * after `tx` has committed and once: with no answer from the mail provider it is not sent again.
+ * `unchanged`: this address is checked already, nothing was written, and there is no code to send.
  */
 export async function setClientConfirmationEmail(
   tx: Db,
