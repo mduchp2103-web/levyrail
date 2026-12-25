@@ -101,6 +101,7 @@ export async function runJwsSign(
   } catch (err) {
     if (refusalOf(err) === "receipt_org_erased") return end("ended_org_erased");
     if (refusalOf(err) === "receipt_content_changed") return changed();
+    if (claimGone(err)) return "lease_lapsed"; // what was to be signed took too long to make
     throw err;
   }
 
@@ -203,15 +204,14 @@ export async function runJwsSignPass<J extends ClaimedSignJob>(
 ): Promise<number> {
   const signing = deps.signing;
   if (signing?.gate.on !== true) return 0;
-  const claimed = await claim(
-    deps.db,
-    Math.min(Math.max(1, batch), 100),
-    Math.min(Math.max(1, leaseSeconds), MAX_LEASE_SECONDS),
-  );
-  for (const job of claimed) {
+  const lease = Math.min(Math.max(1, leaseSeconds), MAX_LEASE_SECONDS);
+  const claimed = await claim(deps.db, Math.min(Math.max(1, batch), 100), lease);
+  for (const [i, job] of claimed.entries()) {
+    // The first always runs. A later one needs half of its lease: a slow job may have used up the rest.
+    const late = i > 0 && job.leaseUntil.getTime() - deps.now().getTime() < lease * 500;
     try {
-      // A job not started before the stop goes back at once: a lapse would count as a fault of its own.
-      if (stopped()) await release(deps.db, job, 1);
+      // A job not started goes back at once: a lapse would count as a fault of its own.
+      if (late || stopped()) await release(deps.db, job, 1);
       else await run(deps.db, signing, job, deps.now);
     } catch (e) {
       onError(e);
