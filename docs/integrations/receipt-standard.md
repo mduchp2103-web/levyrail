@@ -374,9 +374,9 @@ Shared by both libraries:
 - `tests/contract/fixtures/receipt-anchors/` (on `main`, run by both): proofs for `included`,
   `not_included`, `label_mismatch` and `malformed` (`anchors.json`), and the receipt verdicts with
   anchors, `key_revoked_anchored_before` included (`verdicts.json`); the transparency-dev Merkle
-  reference vectors are planned.
+  reference data is in each library's own anchor test, not in this folder.
 
-A verifier in another language should pass both sets.
+A verifier in another language should pass these sets.
 
 ## 8. Versions
 
