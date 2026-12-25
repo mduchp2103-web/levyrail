@@ -11,6 +11,7 @@ import {
   withOrg,
 } from "@levyrail/db";
 import {
+  NeverSignedError,
   type PackContent,
   type PackList,
   type PackOf,
@@ -120,6 +121,13 @@ export const runEvidencePackSign = async (
       ...over,
     });
   } catch (e) {
+    // Never signed: the receipt changed, or its org was erased, since the claim.
+    if (e instanceof NeverSignedError) {
+      if (await endIfVoid(db, job)) return "ended_void";
+      signing.log(`signing_held_for_review ${label} reason=no_pack`);
+      await releaseEvidencePackSignJob(db, job, SIGNING_OFF_DEFER_MS / 1000);
+      return "held_no_pack";
+    }
     if (e instanceof KeyUnusableError) {
       // The signer's own key: as when the database refuses it (ADR-018a §2.4). The job waits, never ends.
       const own = e.kid === signing.gate.key?.kid;
