@@ -5,6 +5,7 @@ import { readBounded } from "../routes/actions.js";
 import { type EmailSender, signInMessage } from "./email-sender.js";
 import type { HumanCheck } from "./human-check.js";
 import { clientIp, keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
+import { newSignInCode, signInCodeHmac, signInMessageWithCode } from "./sign-in-code.js";
 import { emailFailureReason } from "./resend-sender.js";
 import { createCounter, ipSubject, positiveInt, refusal, tooMany } from "./rate-limit.js";
 import { sqlState } from "../sql-state.js";
@@ -22,6 +23,12 @@ export interface VerifySettings {
   readonly freeBudgetMicros: bigint;
   /** `LEVYRAIL_RL_VERIFY_IP_PER_HOUR` (default 30): verifications per client per hour. */
   readonly verifyIpPerHour?: number;
+  /**
+   * `LEVYRAIL_SIGNIN_CODE_ENABLED` (ADR-005b, default off): the six-digit code in the sign-in e-mail
+   * and its verify route exist together, or neither does. Absent or `false` → no code is sent and
+   * `POST /v1/auth/sign-in-code/verify` is not registered.
+   */
+  readonly signInCode?: boolean;
 }
 
 /** What the sign-in routes need (ADR-005 §2.1, §2.5–§2.8; ADR-005a). */
@@ -52,6 +59,12 @@ export interface AuthDeps {
   readonly magicLinkTtlSeconds?: number;
   /** Live tokens per address (default 3). */
   readonly magicLinkMaxLive?: number;
+  /**
+   * `LEVYRAIL_SESSION_SECRET`, from which the key of the sign-in code is derived (ADR-005b §2.1,
+   * HKDF label `signin-code-v1`; no new variable). When present, the e-mail carries a six-digit
+   * code under the link and the token stores its HMAC; absent → the e-mail is the link alone.
+   */
+  readonly signInCodeSecret?: string;
   /** Settings of `POST /v1/auth/magic-link/verify`; absent → that route does not exist. */
   readonly verify?: VerifySettings;
   readonly logger?: { error(message: string, error?: unknown): void };
@@ -172,6 +185,13 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
     const token = newToken();
     const hash = tokenHash(token);
     if (hash === null) throw new Error("token generation failed");
+    // The code (ADR-005b §2.1): drawn and hashed for every request that reaches this point, a
+    // throttled one too, so that the work does not depend on the address' state. Never logged.
+    const code = deps.signInCodeSecret === undefined ? null : newSignInCode();
+    const codeHmac =
+      deps.signInCodeSecret === undefined || code === null
+        ? undefined
+        : signInCodeHmac(deps.signInCodeSecret, email, code);
     let created = false;
     try {
       // create_magic_link refuses any other level; do not depend on the pool's default.
@@ -183,6 +203,7 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
             ipHmac: keyedHash(deps.ipHashKey, "ip", ip),
             ttlSeconds: deps.magicLinkTtlSeconds ?? 900,
             maxLive: deps.magicLinkMaxLive ?? 3,
+            ...(codeHmac === undefined ? {} : { codeHmac }),
           }),
         { isolationLevel: "read committed" },
       );
@@ -199,7 +220,13 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
     if (created)
       // Started in a later microtask: a sender that throws synchronously cannot change the answer.
       void Promise.resolve()
-        .then(() => deps.emailSender.send(signInMessage(email, deps.appOrigin, token)))
+        .then(() =>
+          deps.emailSender.send(
+            code === null
+              ? signInMessage(email, deps.appOrigin, token)
+              : signInMessageWithCode(email, deps.appOrigin, token, code),
+          ),
+        )
         .catch((e: unknown) => {
           deps.logger?.error(`magic link: e-mail provider failed: ${emailFailureReason(e)}`);
         });

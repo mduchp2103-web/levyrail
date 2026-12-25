@@ -67,6 +67,7 @@
         "kill_switch_busy",
         "turnstile_failed",
         "invalid_token",
+        "invalid_code",
         "ambiguous_credentials",
         "csrf_failed",
         "session_required",
