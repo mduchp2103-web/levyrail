@@ -115,9 +115,14 @@ print(json.dumps([[i.filename,list(i.date_time),z.read(i).hex(),i.compress_type]
     expect(() => packList(OF, many(10_001))).toThrow(PackTooLargeError);
     // 10000 listed files and the list itself are one entry too many for the ZIP
     expect(() => packZip(packList(OF, many(10_000)), null)).toThrow(PackTooLargeError);
-    const zeros = { data: new Uint8Array(MAX_PACK_BYTES), meaning: "evidence" as const };
-    const eleven = Array.from({ length: 11 }, (_, i) => ({ ...zeros, path: `evidence/z${String(i)}.json` })); // prettier-ignore
-    expect(() => packList(OF, eleven)).toThrow(PackTooLargeError);
+    const zeros = { data: new Uint8Array(13 * 1024 * 1024), meaning: "evidence" as const };
+    const two = Array.from({ length: 2 }, (_, i) => ({ ...zeros, path: `evidence/z${String(i)}.json` })); // prettier-ignore
+    // the sum counts, however well the files compress, and also when they are withheld
+    expect(() => packList(OF, two)).toThrow(PackTooLargeError);
+    const kept = two.map((f, i) => ({ ...f, meaning: "snapshot" as const, path: `snapshot/z${String(i)}.json` })); // prettier-ignore
+    expect(() => packList({ ...OF, audience: "private_withheld" }, kept)).toThrow(
+      PackTooLargeError,
+    );
   }, 60_000);
 
   it("the summary's id covers every file but the summary, the receipt and the audience", () => {

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   type PackContent,
   type PackOf,
+  contentFor,
   packFiles,
   packList,
   servePack,
@@ -80,13 +81,22 @@ describe("README.txt", () => {
         expect(t).toContain("That the list is the latest: an older pack");
         expect(t).toContain("the manifest is not dated");
         expect(t).toContain("DSS reports whether that authority is qualified");
-        expect(t.includes("signature is pending")).toBe(!s);
+        expect(t.includes("no list of this pack was signed yet, or")).toBe(!s);
+        expect(t).toContain(
+          "checks each signature in this pack's .jws\n  files, and its place in the day's tree.",
+        );
+        expect(t).toContain("verify_evidence_pack and verify_evidence_pack_proofs, with");
         expect(t.includes("summary.pdf")).toBe(s);
         expect(t.includes("manifest.jws")).toBe(s);
         expect(t.includes("only stops new downloads")).toBe(of === PUBLIC);
         expect(t.includes("withheld from this pack")).toBe(of === WITHHELD);
         expect(t.includes("snapshot")).toBe(of !== PUBLIC);
       }
+  });
+  it("says of an action only that its time is not shown", () => {
+    const line = "That the action happened at that time.";
+    expect(readme(OF)).toContain(line);
+    expect(readme({ ...OF, kind: "verification" })).not.toContain(line);
   });
   it("names only the files the pack has", () => {
     const t = readme(OF, true, { ...content, anchors: [], confirmations: [], snapshots: [] });
@@ -102,6 +112,9 @@ describe("a public pack whose signature names the owner's host (ADR-037 §4)", (
     expect(paths(PUBLIC, hidden)).toEqual(["README.txt", "jwks.json", "receipt.json"]);
     const t = text(packFiles(PUBLIC, hidden, true), "README.txt");
     expect(t).toContain("It names the owner's own address, so it is not public.");
+    // nothing in this pack is a signature or a place in the tree, so no command is said to check one
+    expect(t).not.toMatch(/proofs/i);
+    expect(t).not.toContain("day's tree");
     expect(text(packFiles(PUBLIC, content, true), "README.txt")).not.toContain("owner's own");
   });
   it("refuses content that still holds one, and a private pack that withholds", () => {
@@ -113,6 +126,16 @@ describe("a public pack whose signature names the owner's host (ADR-037 §4)", (
       expect(() => packFiles(PUBLIC, { ...hidden, ...left }, true)).toThrow("all of them");
     expect(() => packFiles(OF, hidden, true)).toThrow("a public pack only");
   });
+});
+
+it("the summary is drawn from what the audience may see", () => {
+  const [own, withheld, open] = [OF, WITHHELD, PUBLIC].map((of) => contentFor(of, content));
+  expect(own).toEqual(content);
+  expect(withheld).toEqual({ ...content, snapshots: [{ check: "title", value: null }] });
+  expect(open).toEqual({ ...content, evidence: [], snapshots: [] });
+  // and gives the same list
+  for (const of of [WITHHELD, PUBLIC])
+    expect(packList(of, packFiles(of, contentFor(of, content), true)).manifest).toEqual(packList(of, packFiles(of, content, true)).manifest); // prettier-ignore
 });
 
 describe("what is served", () => {

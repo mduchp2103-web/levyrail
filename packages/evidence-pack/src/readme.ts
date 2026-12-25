@@ -47,6 +47,7 @@ const section = (title: string, lines: readonly string[]): string[] => [
 /** `README.txt` (ADR-034 §4.2, §4.4): how to check each file, and what a pass does not show. ASCII. */
 export const readmeText = (r: ReadmeOf): string => {
   const has = (m: PackMeaning) => r.meanings.has(m);
+  const proofs = has("receipt_signature") || has("confirmation");
   const lines = [
     "LEVYRAIL EVIDENCE PACK",
     "",
@@ -55,7 +56,7 @@ export const readmeText = (r: ReadmeOf): string => {
     `State as of: ${r.stateAsOf}`,
     "",
     ...section("FILES", [
-      "manifest.json: every other file, with its size and SHA-256",
+      "manifest.json: the list of the files below, each with its size and SHA-256",
       ...(r.signed ? ["manifest.jws: Levyrail's signature of that list"] : []),
       ...FILES.filter(([m]) => has(m)).map(([, path, what]) => `${path}: ${what}`),
       ...(r.of.audience === "private_withheld" && has("snapshot")
@@ -65,8 +66,8 @@ export const readmeText = (r: ReadmeOf): string => {
     ...(r.signed
       ? []
       : section("THE LIST IS NOT SIGNED YET", [
-          "The receipt's records changed after the last signed list. The signature is pending.",
-          "The summary comes with the signature. Download the pack again later.",
+          "Either no list of this pack was signed yet, or the receipt's records changed since.",
+          "The summary comes with the signature. A pack downloaded later may have both.",
           "An unsigned list is not a pass. Each signed file inside keeps its own signature.",
         ])),
     ...(r.signaturesWithheld
@@ -85,9 +86,13 @@ export const readmeText = (r: ReadmeOf): string => {
       `    expectedReceiptId: "${r.of.receiptId}",`,
       `    expectedIssuer: "${r.issuer}" })`,
       "  checks the list, its signature and every file against the list.",
-      "verifyEvidencePackProofs, with the same arguments, checks the signatures of the receipt and of",
-      "  the confirmations, and their places in the day's tree.",
-      "With the Python package levyrail: verify_evidence_pack and verify_evidence_pack_proofs, with",
+      ...(proofs
+        ? [
+            "verifyEvidencePackProofs, with the same arguments, checks each signature in this pack's .jws",
+            `  files${has("merkle_inclusion") ? ", and its place in the day's tree" : ""}.`,
+          ]
+        : []),
+      `With the Python package levyrail: verify_evidence_pack${proofs ? " and verify_evidence_pack_proofs" : ""}, with`,
       "  the same arguments as expected_kind, expected_receipt_id and expected_issuer.",
     ]),
     ...(has("timestamp_token")
@@ -101,9 +106,9 @@ export const readmeText = (r: ReadmeOf): string => {
     ...section("WHAT THIS PACK DOES NOT SHOW", [
       "That what the receipt says is true: the signatures show only that Levyrail issued it and that",
       "  it was not changed.",
-      "That the action happened at that time.",
+      ...(r.of.kind === "action" ? ["That the action happened at that time."] : []),
       "That no receipt was left out.",
-      "The time of the list: the manifest is not dated.",
+      'The time of the list: the manifest is not dated, and "State as of" is Levyrail\'s statement.',
       "That the list is the latest: an older pack, without a later confirmation or withdrawal or a",
       "  later re-signature, still verifies. If you need the current state, read the live receipt.",
     ]),
