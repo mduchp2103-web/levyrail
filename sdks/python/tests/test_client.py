@@ -186,6 +186,9 @@ PUBLIC = {
         "getPublicAnchor",
         "getPublicAnchorTimestampToken",
         "getPublicAnchorRoot",
+        "getActionEvidencePack",
+        "getVerificationEvidencePack",
+        "getPublicEvidencePack",
         "getOpenApi",
         "health",
     )
