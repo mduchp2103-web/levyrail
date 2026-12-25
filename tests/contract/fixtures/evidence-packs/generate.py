@@ -15,8 +15,10 @@ can break exactly one rule.
 import base64
 import hashlib
 import importlib.util
+import io
 import json
 import struct
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -180,6 +182,36 @@ def entries(files, listing=None, key=ACTIVE, signed=None, raw=None, over=None, *
     return {**out, **{p: b for p, b in files.items() if b is not None}}
 
 
+def not_checked_of(pack, proofs):
+    """The files whose content no proof step checked, said from the pack's bytes and the case's own
+    expected rows: a JWS file is checked when it is ASCII and within the 4 MiB and 2000 lines of all
+    of them; an anchor file when none of its entries is `not_checked` or `too_many`; a root when a
+    proof was compared with it. Every other file is never checked."""
+    with zipfile.ZipFile(io.BytesIO(pack)) as z:
+        files = {n: z.read(n) for n in z.namelist() if n not in ("manifest.json", "manifest.jws")}
+    checked = set()
+    size, count = 4 * 1024 * 1024, 2000
+    confirmations = sorted(n for n in files if n.startswith("confirmations/"))
+    for name in ["receipt.jws", *confirmations]:
+        body = files.get(name)
+        if body is None or len(body) > size:
+            continue
+        size -= len(body)
+        n = body.count(b"\n") + (0 if body.endswith(b"\n") or body == b"" else 1)
+        if n > count:
+            continue
+        count -= n
+        if body.isascii():
+            checked.add(name)
+    for period in {a["period"] for a in proofs["anchors"]}:
+        results = {a["result"] for a in proofs["anchors"] if a["period"] == period}
+        if not results & {"not_checked", "too_many"}:
+            checked.add(f"anchors/{period}.json")
+        if results & {"included", "signature_not_valid", "root_mismatch"}:
+            checked.add(f"anchors/{period}.root")
+    return sorted(set(files) - checked)
+
+
 def case(name, pack, result, audience="private", signature="valid", proofs=None, **how):
     """`audience` and `signature` as the verdict gives them; `proofs` only when the list holds."""
     if result == "malformed" and signature == "valid":
@@ -190,17 +222,20 @@ def case(name, pack, result, audience="private", signature="valid", proofs=None,
     if held and signature is not None:
         signature = result
     none = {"signatures": [], "anchors": [], "confirmations": []}
+    proofs = {**none, **(proofs or {})} if held else None
+    body = pack if isinstance(pack, bytes) else zip_of(pack)
     CASES.append({
         "name": name,
-        "pack": base64.b64encode(pack if isinstance(pack, bytes) else zip_of(pack)).decode(),
+        "pack": base64.b64encode(body).decode(),
         "jwks": how.get("jwks", "main"),
         "expected_issuer": how.get("issuer", ISSUER),
         "expected_kind": how.get("kind", "action"),
         "expected_receipt_id": how.get("id", RID),
         "expected": {
             "result": result, "audience": audience, "signature": signature,
-            "proofs": {**none, **(proofs or {})} if held else None,
+            "proofs": proofs,
         },
+        "not_checked": not_checked_of(body, proofs) if held else None,
     })  # fmt: skip
 
 
@@ -670,13 +705,18 @@ TWO = entries({**BASE, IN: json.dumps([ENTRY]).encode(), ROOT_AT: ROOT, f"anchor
 TWO_ROWS = anchored(("included", 0)) + anchored(("period_mismatch", None), period=LATER)
 case("anchor: two periods, in the order of their dates, not of the ZIP", dict(reversed(TWO.items())), "valid", proofs={**OK, "anchors": TWO_ROWS})
 
+# --- a timestamp token, which no step here reads ----------------------------------------------------
+
+case("anchor: a timestamp token beside a proof that holds is not checked", entries({**BASE, IN: json.dumps([ENTRY]).encode(), ROOT_AT: ROOT, f"anchors/{DAY}.tst": b"not a token"}), "valid", proofs={**OK, "anchors": anchored(("included", 0))})
+
 doc = {
     "_about": "Evidence packs (ADR-034 §4.2): each case gives a ZIP in base64, the trusted JWKS (from "
     "`jwks`), the issuer, kind and receipt id the caller expects, and what the verifiers answer: the "
     "pack's `result` (the first step that fails), the `audience` of the list it checked and the "
     "result of manifest.jws as `signature` (null when that step was not reached), and `proofs`, one "
     "result per line of receipt.jws, per anchor entry and per line of each confirmation (null when "
-    "the list does not hold). Every key is a TEST KEY from a fixed public seed, never a Levyrail "
+    "the list does not hold). `not_checked`, beside `expected`, names the files whose content the "
+    "proofs step did not check, sorted (null when the list does not hold). Every key is a TEST KEY from a fixed public seed, never a Levyrail "
     "signing key. Written by generate.py.",
     "jwks": {k: jws.JWKS[k] for k in ("main", "other_issuer")},
     "cases": CASES,
