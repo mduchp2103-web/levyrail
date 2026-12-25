@@ -113,12 +113,51 @@ describePg("the evidence packs of an anchored day (real Postgres)", () => {
     expect(await queued()).toHaveLength(4);
   });
 
-  it("each state of the day's timestamp queues them; nobody calls the function", async () => {
+  it("only a change of what a reader is told queues them: out of unknown too, and nothing twice", async () => {
     const batch = await x.ownerBatch();
     await receipt("A", batch, 0);
-    for (const [n, state] of ["stamped", "failed", "pending"].entries()) {
+    const mine = lists("A", x.ten.A.action);
+    for (const [state, l] of [
+      ["pending", []],
+      ["sent", []],
+      ["unknown", mine],
+      ["unknown", []],
+      ["sent", mine], // sent again by hand: pending once more
+      ["failed", []],
+      ["unknown", mine],
+      ["failed", mine],
+      ["anchored", mine],
+    ] as const) {
+      await event(batch, BASE, state);
+      expect([state, await queued()]).toEqual([state, l]);
+      await x.raw((c) => c.query("delete from evidence_pack_sign_jobs"));
+    }
+    // a chain's own past decides, not the other chain's or another day's
+    await event(batch, "eip155:84532", "pending");
+    await event(await x.ownerBatch(), BASE, "unknown");
+    await event(batch, "eip155:84532", "sent");
+    expect(await queued()).toEqual([]);
+  });
+
+  it("a day's timestamp queues them when its state changes, not at each attempt; nobody calls the function", async () => {
+    const batch = await x.ownerBatch();
+    await receipt("A", batch, 0);
+    const mine = lists("A", x.ten.A.action);
+    // another day's stamp says nothing of this one
+    await x.raw(async (c) => c.query("insert into receipt_anchor_timestamp_events (id, batch_id, seq, state, attempt, made_by) values (gen_random_uuid(), $1, 0, 'failed', 1, 'worker')", [await x.ownerBatch()])); // prettier-ignore
+    // pending is what the job itself reads as, from the build on
+    for (const [n, [state, l]] of (
+      [
+        ["pending", []],
+        ["pending", []],
+        ["failed", mine],
+        ["pending", mine],
+        ["pending", []],
+        ["stamped", mine],
+      ] as const
+    ).entries()) {
       await x.raw((c) => c.query("insert into receipt_anchor_timestamp_events (id, batch_id, seq, state, attempt, made_by) values (gen_random_uuid(), $1, $2, $3, 1, 'worker')", [batch, n + 1, state])); // prettier-ignore
-      expect([state, await queued()]).toEqual([state, lists("A", x.ten.A.action)]);
+      expect([n, await queued()]).toEqual([n, l]);
       await x.raw((c) => c.query("delete from evidence_pack_sign_jobs"));
     }
     const { rows } = await x.q("select r from unnest(array['levyrail_app', 'levyrail_auth', 'levyrail_ops', 'levyrail_worker', 'public']) r where has_function_privilege(r, 'evidence_packs_anchored()', 'EXECUTE')"); // prettier-ignore

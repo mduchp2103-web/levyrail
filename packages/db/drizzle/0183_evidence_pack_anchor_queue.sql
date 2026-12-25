@@ -1,13 +1,42 @@
 -- ADR-034 §4.2: an anchor is a row that a pack's lists cover, so a day's batch asks for the lists of every
--- receipt with a leaf in it: when the batch is built (the entry is there), when a chain's record becomes
--- final or unknown, and at each state of the day's timestamp. The other states of a chain all read as
--- pending (anchor_records), so they change no file and queue nothing.
+-- receipt with a leaf in it: when it is built (the entry is there), and when what a reader is told of a chain
+-- or of the day's timestamp changes (anchor_records: a chain is pending, anchored or unknown). A change back
+-- from unknown to pending counts; a new attempt that leaves it pending does not, since a queued list takes the
+-- signature off the pack until it is signed again.
+-- The timestamp's first job has no event: it is queued in the build's own transaction (0165), and reads as
+-- pending from there, so the build has asked already.
 -- One statement per event, however many leaves, in the event's own transaction (rule 3). It takes the job
 -- rows by receipt and then by audience in the order of queue_evidence_packs (0178), so two of them, or one
 -- and a change of a single receipt, never wait for each other in a circle. An erased org has no leaf.
+-- Bound: about 0.16 ms for each receipt of the day, measured at 200,000 (32 s). The events of a chain and of
+-- the timestamp are written under a lease of 300 s, so a day near the batch's cap of 2^20 leaves (about
+-- 170 s here) needs these queued in parts first.
+-- What a reader is told of an event's state, as anchor_records (0182) says it.
+CREATE FUNCTION anchor_state_shown(p_table text, p_state text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT CASE WHEN p_table = 'receipt_anchor_events' AND p_state NOT IN ('anchored', 'unknown') THEN 'pending'
+              ELSE p_state END
+$$;
+--> statement-breakpoint
 CREATE FUNCTION evidence_packs_anchored() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  before_ text;
 BEGIN
+  IF NEW.state <> 'built' THEN
+    IF TG_TABLE_NAME = 'receipt_anchor_events' THEN
+      SELECT e.state INTO before_ FROM public.receipt_anchor_events e
+       WHERE e.batch_id = NEW.batch_id AND e.chain = NEW.chain AND e.seq < NEW.seq
+       ORDER BY e.seq DESC LIMIT 1;
+    ELSE
+      SELECT e.state INTO before_ FROM public.receipt_anchor_timestamp_events e
+       WHERE e.batch_id = NEW.batch_id AND e.seq < NEW.seq ORDER BY e.seq DESC LIMIT 1;
+    END IF;
+    IF public.anchor_state_shown(TG_TABLE_NAME, NEW.state)
+       = public.anchor_state_shown(TG_TABLE_NAME, coalesce(before_, 'pending')) THEN
+      RETURN NULL;
+    END IF;
+  END IF;
   INSERT INTO public.evidence_pack_sign_jobs AS j (id, org_id, action_id, verification_id, audience, run_after, created_at)
     SELECT pg_catalog.gen_random_uuid(), r.org_id, r.action_id, r.verification_id, w.who,
            pg_catalog.clock_timestamp(), pg_catalog.clock_timestamp()
@@ -31,10 +60,10 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION evidence_packs_anchored() FROM PUBLIC;
+REVOKE ALL ON FUNCTION evidence_packs_anchored(), anchor_state_shown(text, text) FROM PUBLIC;
 --> statement-breakpoint
 CREATE TRIGGER evidence_packs_anchored AFTER INSERT ON "receipt_anchor_events"
-  FOR EACH ROW WHEN (NEW.state IN ('built', 'anchored', 'unknown')) EXECUTE FUNCTION evidence_packs_anchored();
+  FOR EACH ROW EXECUTE FUNCTION evidence_packs_anchored();
 --> statement-breakpoint
 CREATE TRIGGER evidence_packs_anchored AFTER INSERT ON "receipt_anchor_timestamp_events"
   FOR EACH ROW EXECUTE FUNCTION evidence_packs_anchored();
