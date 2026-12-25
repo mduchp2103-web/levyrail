@@ -79,9 +79,12 @@ export const claimOf = (fn: string, r: Record<string, unknown>): ClaimedSignJob 
 });
 export const claimArgs = (c: SignClaim): SQL => sql`${c.jobId}::uuid, ${c.claimToken}::uuid`;
 
-/** A `select <boolean function> as ok`. */
-export const signFlag = async (db: Db, fn: string, query: SQL): Promise<boolean> =>
-  (await signCall(db, fn, query))[0]?.["ok"] === true;
+/** A `select <boolean function> as ok`. Any other answer is an error: "no" may mean a claim that is gone. */
+export const signFlag = async (db: Db, fn: string, query: SQL): Promise<boolean> => {
+  const ok = (await signCall(db, fn, query))[0]?.["ok"];
+  if (typeof ok !== "boolean") throw new Error(`${fn}: unexpected answer`);
+  return ok;
+};
 
 /** The payload object a builder answers with. */
 export const signObject = async (
