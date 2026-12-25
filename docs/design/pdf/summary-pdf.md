@@ -64,7 +64,7 @@ or less than the page.
      kid.
    - "Version `<n>`".
 3. **QR, at the top right, when the receipt is public at build time**, in the private pack and the
-   public pack alike (ADR-031; ADR-034 §4.3 as amended in #2202).
+   public pack alike (ADR-031; ADR-034 §4.3 as proposed in #2202, not merged yet).
    - **Size and code:** 88 × 88 pt, error correction M, a 4-module quiet zone.
    - **URL:** `<app origin>/r/<public_id>`, with the origin from configuration. The URL is printed
      under the code in 7.5 pt mono.
@@ -89,6 +89,8 @@ or less than the page.
    - **Public pack:** only the passing checks of the public answer.
 6. **Confirmations:** every confirmation, grouped by party, each with its own state.
    - **Widths:** 80 pt for the party, then the rest.
+   - **One table row per confirmation state,** with the party name on its first row only, so a
+     party's history never becomes one cell that cannot fit a page (§3).
    - **Each line:** the state, the time, and "version `<n>`". If that is not the receipt's current
      version, it says "(an earlier version)" (hard rule 4).
    - **Words, word for word (ADR-034 §3.3 as amended by #2209):**
@@ -116,44 +118,56 @@ or less than the page.
    files of this pack, checked with an open verifier: `<parts>`." The parts are joined with commas
    and "and", and only the parts present are named:
 
-   | The pack has                               | Part                                                 |
-   | ------------------------------------------ | ---------------------------------------------------- |
-   | `receipt.jws`                              | "Levyrail's signature on the receipt"                |
-   | `confirmations/`                           | "the signed confirmations"                           |
-   | `manifest.jws`                             | "the signed list of files"                           |
-   | `anchors/<period>.root` with its inclusion | "the receipt's place in a daily fingerprint on Base" |
-   | `anchors/<period>.tst`                     | "an EU time stamp on that fingerprint"               |
+   | The pack has                                                                                    | Part                                                                                                         |
+   | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+   | `receipt.jws`                                                                                   | "Levyrail's signature on the receipt"                                                                        |
+   | `confirmations/`                                                                                | "the signed confirmations"                                                                                   |
+   | `manifest.jws`                                                                                  | "the signed list of files"                                                                                   |
+   | `anchors/<period>.root` with its inclusion, and the anchor entry's status is `anchored` on Base | "the receipt's place in a daily fingerprint on Base" (on the test network: "on Base Sepolia (test network)") |
+   | `anchors/<period>.tst`                                                                          | "a time stamp on that fingerprint from `<authority>`" (ADR-035 §6.2's "dated by" source; C9 to confirm)      |
 
-   With no `manifest.jws` (pending), the line ends with "The list of files is not signed yet."
+   An anchor that is not `anchored` yet is not named (words for "not yet confirmed on Base": C9).
+   The time stamp itself is checked with the EU DSS validator, not the open verifier (ADR-034
+   §4.4); the line says only that the file is there.
+
+   A summary is built only for a signed list. Between a change and the next signing the unsigned
+   list has no `summary.pdf` entry and the pack no PDF (#2202). There is one PDF per list:
+   `private`, `private_withheld`, `public`.
 
 **Re-check history** (§2.6) is left out until re-checks ship after the debut (maintainer
 8048068809). It then goes between 6 and 7, in the private pack only.
 
 ## 2a. A verification receipt
 
-The same order as §2, with these changes. The lines follow `/v` (`VerificationPage.tsx`), so the
-PDF and the page say the same thing.
+The same order as §2, with these changes. The words follow `/v` (`VerificationPage.tsx`): its
+verdict block first, then its facts in its order, then its closing sentence. Receipt, Code and
+Checks are the PDF's own rows, because a copy must stand alone.
 
 - **Title:** "Verification", as `/v`'s h1. The type is a row.
 - **Status box:** the verdict code: VERIFIED, MISMATCH, NOT_FOUND, PENDING or UNVERIFIABLE; "NO
-  VERDICT" while the check is still reading. Guard (hard rule 6): VERIFIED whose last read of
-  every check is not a pass on stored evidence prints UNVERIFIABLE.
-- **Signature line:** "Signed by Levyrail · key `<kid>`", with no version (a verification has one);
-  "Not signed yet" while it waits; the withheld line when withheld.
+  VERDICT" while the check is still reading. Guard (hard rule 6): VERIFIED prints only when
+  there is at least one check and every check's last read is a pass with stored evidence.
+  Otherwise the status box and the Verdict row both read UNVERIFIABLE, in `/v`'s words for it.
+- **Signature line:** "Signed by Levyrail · key `<kid>`", with no version (a verification has only one
+  version); "Not signed yet" while it waits.
 - **Rows, in `/v`'s order:** Receipt (mono), Type (mono), Verdict ("`<label>`. `<line>`", exactly as
   `/v`), Code (mono; not on VERIFIED), Provider, Object (mono; " (found by a search)" when it was),
-  Start time ("`<t>` (given by the caller)"), Tier, Asked, Decided (when decided), Same as (mono),
-  Re-check of (mono), Checked by.
-- **Checks:** one row per read, newest last. When the guard fires, a read without stored evidence
-  reads "No stored evidence", never a pass.
+  Start time ("`<t>` (given by the caller)"), Tier, Asked, Decided (when decided), Counts (as `/v`), Same
+  as (mono), Re-check of (mono), Checked by. The reason reads as `/v` does: "Why: …" or "What
+  differed: …", with the raw code only when there are no words, and "Send an earlier start time."
+  when `/v` shows that hint.
+- **Checks:** from `evidence/<check>.json` (private pack only), by check, each check's reads oldest
+  first. In every case a pass without stored evidence reads "No stored evidence", never a pass.
 - **Confirmations:** as §2, with no "(an earlier version)", because there is one version.
 - **What this summary does not show:** these four lines (C9):
   1. "That the object is right: the check compares only what it lists, as it was read."
   2. "That the object is still this way: it shows what was read by the decided time."
   3. "Who or what made the change, or when: the start time is given by the caller."
   4. "That this is the only check, or the latest: read the live page for the current state."
-- **QR:** none today, because ADR-034 §4.2 gives a verification no public pack. If one comes,
-  the address is `<app origin>/rv/<public_id>`.
+
+  The closing proof line of §2.8 stays under them.
+
+- **QR:** none today: a verification has no public page (ADR-032 §3.6, §9 point 5).
 
 ## 3. Page breaks
 
@@ -162,7 +176,7 @@ PDF and the page say the same thing.
 - **Rows:** table rows never split, and a table's head repeats on the next page.
 - **Headings:** a heading never ends a page; it moves with its first two rows.
 - **Long values, so a row always fits on a page:**
-  - a value is cut after 2 000 characters or 40 lines, whichever comes first, and ends with "…";
+  - a value is cut after 2 000 characters or 40 wrapped lines at its column's width, whichever comes first, and ends with "…";
   - the title is cut after 4 lines;
   - `receipt.json` holds every value whole.
 - **Long lists:** after 500 file rows, one line reads "And N more files: manifest.json lists them
@@ -173,19 +187,19 @@ PDF and the page say the same thing.
 The manifest holds this PDF's sha256, and ADR-034 §4.2 says the same rows give the same files. So
 the PDF holds no build time and no random bytes:
 
-- **"State as of":** the newest of the receipt's own times. That means its verification time, its
+- **"State as of":** the newest of the receipt's own times. That means its verification time (`decided_at` for a verification receipt), its
   checks' `checked_at`, its confirmations' `confirmed_at`, and the `signed_at` of the receipt's and
   the confirmations' signatures.
   - **Never `manifest.jws`:** signing the list would change the summary, then the list.
   - This replaces "Generated `<time>`" in #2203.
 - **Metadata:**
   - `CreationDate` and `ModDate` are that same time.
-  - `/ID` is the sha256 of the JCS of the manifest's file list with the `summary.pdf` entry
-    removed, plus `receipt_id` and `audience`. (#2202, binding)
+  - `/ID` is the sha256 of the JCS of `{ "audience", "files", "receipt_id", "receipt_kind" }`,
+    where `files` is the list's `files` without the `summary.pdf` entry (as proposed in #2202).
   - The Producer is a fixed string, and the XMP has no build time or random id.
 - **Bytes:** fonts are subset in a fixed order, with fixed compression settings, and the number and
   date formats of §1 are fixed.
-- **Bound by ADR-034 §4.3 as amended (#2202 at 2d38c947):** the worker stores the PDF's bytes with the list it signs, and the
+- **ADR-034 §4.3 as proposed in #2202 (not merged yet):** the worker stores the PDF's bytes with the list it signs, and the
   pack serves those bytes. A change of renderer, library or font between the worker's signing and a
   request would otherwise make the served PDF differ from the signed hash.
 
