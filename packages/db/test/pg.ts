@@ -6,6 +6,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -38,7 +39,7 @@ export interface FreshPostgres {
  * Creates a throwaway database and returns admin and app connections.
  *
  * By default the database is a copy (`create database … template …`) of one template database
- * that this process migrated once, or found already migrated (see `templateDatabase`): a native
+ * that this process migrated once, or found already migrated (see `ensureTemplate`): a native
  * copy takes milliseconds, a full migration about a second. `{ fromTemplate: false }`, or
  * LEVYRAIL_TEST_MIGRATE_EACH=1 for the whole run, migrates the new database itself instead.
  * Tests of the migrations themselves create and migrate their own databases and do not use this.
@@ -114,14 +115,26 @@ async function waitUntilUnused(c: pg.Client, name: string): Promise<void> {
   }
 }
 
-/** Template databases are named by a hash of the migration files, so a change makes a new one. */
+/** Template databases are named by a hash of the migrations and of this file (`templateName`). */
 const TEMPLATE_PREFIX = "levyrail_tmpl_";
-/** A template is being migrated under this name, renamed only once complete. */
+/**
+ * A template is being migrated under this name, renamed only once complete. The name carries
+ * the build's start time in milliseconds: `levyrail_tmplbuild_<ms>_<random>`.
+ */
 const BUILD_PREFIX = "levyrail_tmplbuild_";
-/** Serializes template builds across processes and test runs on one server. */
-const TEMPLATE_LOCK = 7_340_221_001;
+/**
+ * Serializes template builds across processes and test runs on one server. Advisory locks belong
+ * to one database, so the lock is always taken in MAINTENANCE_DATABASE, whatever database
+ * DATABASE_URL names: two runs against different databases of one server still exclude each other.
+ */
+export const TEMPLATE_LOCK = 7_340_221_001;
+export const MAINTENANCE_DATABASE = "postgres";
 /** Another template not used for this long is from older migrations: it is dropped. */
 const STALE_AFTER_MS = 60 * 60 * 1000;
+/** A template's last-use stamp is rewritten only when older than this. */
+const STAMP_FRESH_MS = 10 * 60 * 1000;
+/** A build database this old, with nobody connected, is a crash's leftover: it is dropped. */
+export const LEFTOVER_BUILD_AFTER_MS = 10 * 60 * 1000;
 
 /** sha256 over the path and bytes of every file in the migrations folder, sorted by path. */
 export function migrationsHash(folder: string = MIGRATIONS_FOLDER): string {
@@ -139,12 +152,31 @@ export function migrationsHash(folder: string = MIGRATIONS_FOLDER): string {
   return hash.digest("hex").slice(0, 20);
 }
 
+/** This file: the code that builds and copies the template. */
+export const HELPER_FILE = fileURLToPath(import.meta.url);
+
+/**
+ * The template database's name: a hash of the migrations folder and of this helper's own source,
+ * so a change to either (a migration, or how the template is built) never reuses an old template.
+ */
+export function templateName(
+  folder: string = MIGRATIONS_FOLDER,
+  helperSource: Buffer = readFileSync(HELPER_FILE),
+): string {
+  const hash = createHash("sha256")
+    .update(migrationsHash(folder))
+    .update("\0")
+    .update(helperSource)
+    .digest("hex");
+  return `${TEMPLATE_PREFIX}${hash.slice(0, 20)}`;
+}
+
 let template: Promise<string> | undefined;
 
 /** The name of the migrated template database, built at most once per process. */
 function templateDatabase(): Promise<string> {
   if (template === undefined) {
-    const p = buildTemplate();
+    const p = ensureTemplate();
     template = p;
     p.catch(() => {
       if (template === p) template = undefined;
@@ -153,29 +185,39 @@ function templateDatabase(): Promise<string> {
   return template;
 }
 
+/** A connection to the maintenance database of the server DATABASE_URL (or `base`) names. */
+function maintenanceClient(base: string): pg.Client {
+  const u = new URL(base);
+  u.pathname = `/${MAINTENANCE_DATABASE}`;
+  return new pg.Client({ connectionString: u.toString() });
+}
+
 /**
- * Makes sure the template for the current migrations exists. Under an advisory lock, so only one
- * process builds it: it is migrated under a temporary name and renamed when complete, so a crashed
- * build never leaves a half-migrated template. The template accepts no connections, so a copy is
- * never refused because someone is connected to it. Templates of other migrations unused for an
- * hour, and builds left by a crash, are dropped.
+ * Makes sure the template for the current migrations exists and returns its name. Under an
+ * advisory lock taken in the maintenance database, so only one process on the server builds it:
+ * it is migrated under a temporary name and renamed when complete, so a crashed build never leaves
+ * a half-migrated template. Nothing connects to the template after it is built: it accepts no
+ * connections, so a copy is never refused because someone is connected to it. Templates of other
+ * migrations unused for an hour, and builds left by a crash, are dropped.
  */
-async function buildTemplate(): Promise<string> {
-  if (url === undefined) throw new Error("DATABASE_URL not set");
-  const name = `${TEMPLATE_PREFIX}${migrationsHash()}`;
-  const root = new pg.Client({ connectionString: url });
+export async function ensureTemplate(base: string | undefined = url): Promise<string> {
+  if (base === undefined) throw new Error("DATABASE_URL not set");
+  const name = templateName();
+  const root = maintenanceClient(base);
   await root.connect();
   try {
     await root.query("select pg_advisory_lock($1)", [TEMPLATE_LOCK]);
-    const found = await root.query("select 1 from pg_database where datname = $1", [name]);
-    if (found.rowCount === 0) {
-      // Holding the lock, no build is running: any build database is a crash's leftover.
-      for (const d of await databasesLike(root, BUILD_PREFIX)) {
-        await root.query(`drop database ${d.datname} with (force)`);
-      }
-      const build = `${BUILD_PREFIX}${randomBytes(6).toString("hex")}`;
+    const [found] = (
+      await root.query<{ used: string | null }>(
+        "select shobj_description(oid, 'pg_database') as used from pg_database where datname = $1",
+        [name],
+      )
+    ).rows;
+    if (found === undefined) {
+      await dropLeftoverBuilds(root, Date.now());
+      const build = `${BUILD_PREFIX}${String(Date.now())}_${randomBytes(6).toString("hex")}`;
       await root.query(`create database ${build}`);
-      const buildUrl = new URL(url);
+      const buildUrl = new URL(base);
       buildUrl.pathname = `/${build}`;
       const pool = new pg.Pool({ connectionString: buildUrl.toString(), max: 1 });
       pool.on("error", ignore);
@@ -188,7 +230,9 @@ async function buildTemplate(): Promise<string> {
       await root.query(`alter database ${build} rename to ${name}`);
       await root.query(`alter database ${name} with is_template true allow_connections false`);
     }
-    await root.query(`comment on database ${name} is '${String(Date.now())}'`);
+    if (found === undefined || !(Date.now() - Number(found.used ?? 0) < STAMP_FRESH_MS)) {
+      await root.query(`comment on database ${name} is '${String(Date.now())}'`);
+    }
     for (const d of await databasesLike(root, TEMPLATE_PREFIX)) {
       if (d.datname === name || Date.now() - Number(d.used ?? 0) < STALE_AFTER_MS) continue;
       await root.query(`alter database ${d.datname} with is_template false`);
@@ -199,6 +243,30 @@ async function buildTemplate(): Promise<string> {
     await root.query("select pg_advisory_unlock($1)", [TEMPLATE_LOCK]).catch(ignore);
     await root.end();
   }
+}
+
+/**
+ * Drops build databases a crashed build left: only those whose name says they were started more
+ * than LEFTOVER_BUILD_AFTER_MS before `now` and that nobody is connected to. A build of another
+ * run (another checkout, another DATABASE_URL on this server) is never dropped while it migrates.
+ * A name without a start time is left alone. The drop is not forced: a session that connects in
+ * between makes it fail, and the database stays.
+ */
+export async function dropLeftoverBuilds(root: pg.Client, now: number): Promise<string[]> {
+  const dropped: string[] = [];
+  for (const { datname } of await databasesLike(root, BUILD_PREFIX)) {
+    const started = /^levyrail_tmplbuild_(\d{13})_[0-9a-f]+$/.exec(datname)?.[1];
+    if (started === undefined || now - Number(started) < LEFTOVER_BUILD_AFTER_MS) continue;
+    const busy = await root.query("select 1 from pg_stat_activity where datname = $1", [datname]);
+    if ((busy.rowCount ?? 0) > 0) continue;
+    try {
+      await root.query(`drop database ${datname}`);
+      dropped.push(datname);
+    } catch (err) {
+      if ((err as { code?: string }).code !== "55006") throw err;
+    }
+  }
+  return dropped;
 }
 
 async function databasesLike(
