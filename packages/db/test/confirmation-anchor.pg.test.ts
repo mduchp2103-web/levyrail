@@ -241,6 +241,8 @@ describePg("the anchor leaves of confirmations (real Postgres)", () => {
     expect(p.every((r) => r.ok)).toBe(true);
     expect(new Map(p.map((r) => [r.sig, r.org]))).toEqual(new Map([[given[0], x.ten.A.org], [given[1], x.ten.B.org]])); // prettier-ignore
     expect((await slots(batch)).map((s) => s.split(":")[1]).sort()).toEqual(["confirmation", "confirmation", "receipt", "verification"]); // prettier-ignore
+    // the batch asks for the packs of the receipts it anchors: A's action, B's action and B's verification
+    expect(await x.count("select count(distinct coalesce(action_id, verification_id)) as n from evidence_pack_sign_jobs where status = 'queued'")).toBe(3); // prettier-ignore
     // a day with a confirmation only is a day; one in a batch is not eligible again
     const next = await input(j);
     expect(next.map((r) => [r.kind, r.signature_id])).toEqual([["confirmation", later.id]]);
