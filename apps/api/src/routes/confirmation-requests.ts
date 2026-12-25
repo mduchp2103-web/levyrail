@@ -25,7 +25,7 @@ import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { notFound, parseBody } from "./actions.js";
-import { signedInPerson } from "./person-session.js";
+import { type ActiveSession, signedInPerson } from "./person-session.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -81,52 +81,64 @@ function refuse(c: Context<Env>, why: Exclude<Asked["outcome"], "requested">): R
   }
 }
 
+/** What the two routes share, once the session is known (the guard is in each route's own body). */
+async function request(
+  c: Context<Env>,
+  deps: ApiDeps,
+  state: ActiveSession,
+  kind: ConfirmationReceiptKind,
+): Promise<Response> {
+  // The per-session limit comes before the role (spec §6.3b: limits, scope, role, body).
+  const limited = await credentialLimit(deps, `session:${state.sessionId}`);
+  if (limited !== null) return limited;
+  // ADR-017 §2.2: asking the client needs `approver`, read before the body and the receipt.
+  const refused = requireRole(c, state.session.role, "approver");
+  if (refused !== null) return refused;
+  const { orgId, userId } = state.session;
+
+  // Who is not of the agency is told so before the body and the id are read (ADR-034 §3.2). The
+  // function decides the person before it looks for a receipt, so it is asked about an id that no
+  // receipt has (the same question C16's list route asks): `not_found` is "the person may go on".
+  const person = await ask(c, deps, orgId, userId, kind, randomUUID());
+  if (person instanceof Response) return person;
+  if (person.outcome === "requested") throw new Error("a request for a receipt that no org has");
+  if (person.outcome !== "not_found") return refuse(c, person.outcome);
+
+  // An empty body is `{}`; anything in it is `400`: the client is the receipt's own org.
+  const body = await parseBody(c, CreateConfirmationLinkRequest, {});
+  if (body instanceof Response) return body;
+  const id = c.req.param("id");
+  if (id === undefined || !UUID.test(id)) return notFound();
+
+  // The role and the membership are read again here, in the transaction that writes.
+  const result = await ask(c, deps, orgId, userId, kind, id);
+  if (result instanceof Response) return result;
+
+  if (result.outcome !== "requested") return refuse(c, result.outcome);
+  const out = ConfirmationLinkRequestV1.safeParse({
+    id: result.requestId,
+    receipt_kind: kind,
+    receipt_id: id,
+    status: "open",
+    created_at: result.createdAt.toISOString(),
+    expires_at: result.expiresAt.toISOString(),
+  });
+  // The answer must match its contract: a mismatch is an error, never a wrong body.
+  if (!out.success) throw new Error("the confirmation request does not match its contract");
+  return c.json(out.data, 201, { "Cache-Control": "no-store" });
+}
+
 export function registerConfirmationRequestRoutes(app: Hono<Env>, deps: ApiDeps): void {
-  const route = (kind: ConfirmationReceiptKind, path: string) => {
-    app.post(path, async (c: Context<Env>) => {
-      const state = await signedInPerson(c, deps, { csrf: true });
-      if (state instanceof Response) return state;
-      // The per-session limit comes before the role (spec §6.3b: limits, scope, role, body).
-      const limited = await credentialLimit(deps, `session:${state.sessionId}`);
-      if (limited !== null) return limited;
-      // ADR-017 §2.2: asking the client needs `approver`, read before the body and the receipt.
-      const refused = requireRole(c, state.session.role, "approver");
-      if (refused !== null) return refused;
-      const { orgId, userId } = state.session;
-
-      // Who is not of the agency is told so before the body and the id are read (ADR-034 §3.2). The
-      // function decides the person before it looks for a receipt, so it is asked about an id that no
-      // receipt has (the same question C16's list route asks): `not_found` is "the person may go on".
-      const person = await ask(c, deps, orgId, userId, kind, randomUUID());
-      if (person instanceof Response) return person;
-      if (person.outcome === "requested")
-        throw new Error("a request for a receipt that no org has");
-      if (person.outcome !== "not_found") return refuse(c, person.outcome);
-
-      // An empty body is `{}`; anything in it is `400`: the client is the receipt's own org.
-      const body = await parseBody(c, CreateConfirmationLinkRequest, {});
-      if (body instanceof Response) return body;
-      const id = c.req.param("id");
-      if (id === undefined || !UUID.test(id)) return notFound();
-
-      // The role and the membership are read again here, in the transaction that writes.
-      const result = await ask(c, deps, orgId, userId, kind, id);
-      if (result instanceof Response) return result;
-
-      if (result.outcome !== "requested") return refuse(c, result.outcome);
-      const out = ConfirmationLinkRequestV1.safeParse({
-        id: result.requestId,
-        receipt_kind: kind,
-        receipt_id: id,
-        status: "open",
-        created_at: result.createdAt.toISOString(),
-        expires_at: result.expiresAt.toISOString(),
-      });
-      // The answer must match its contract: a mismatch is an error, never a wrong body.
-      if (!out.success) throw new Error("the confirmation request does not match its contract");
-      return c.json(out.data, 201, { "Cache-Control": "no-store" });
-    });
-  };
-  route("action", "/v1/actions/:id/confirmation-requests");
-  route("verification", "/v1/verifications/:id/confirmation-requests");
+  // Literal paths and the guard in each route's own body: `apps/web/test/csrf-read-drift.test.ts`
+  // reads the source and cannot follow a loop over a variable.
+  app.post("/v1/actions/:id/confirmation-requests", async (c) => {
+    const state = await signedInPerson(c, deps, { csrf: true });
+    if (state instanceof Response) return state;
+    return request(c, deps, state, "action");
+  });
+  app.post("/v1/verifications/:id/confirmation-requests", async (c) => {
+    const state = await signedInPerson(c, deps, { csrf: true });
+    if (state instanceof Response) return state;
+    return request(c, deps, state, "verification");
+  });
 }
