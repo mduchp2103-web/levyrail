@@ -1,13 +1,21 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { ReceiptSignature } from "./ReceiptSignature.js";
-import type { SignatureCheck } from "./receipt-verdict.js";
+import { RECEIPT_KEYS_PATH, type SignatureCheck } from "./receipt-verdict.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { absoluteUtc } from "./ui/Time.js";
 import { VerifiedBadge } from "./VerifiedBadge.js";
 import "./public-receipt.css";
+
+/**
+ * For strangers: the keys a receipt's signature is checked with, on this deployment's own origin,
+ * which serves the API's keys file (render.yaml), as the page's own check reads them; and the
+ * receipt standard, on the public site.
+ */
+const PUBLIC_KEYS_URL = RECEIPT_KEYS_PATH;
+const STANDARD_URL = "https://levyrail.com/receipt-standard";
 
 /**
  * `GET /public/receipts/{public_id}` (api-spec §6.6, ADR-005 §2.11): `planned`, typed by hand
@@ -87,15 +95,18 @@ function closedAtOf(r: PublicReceipt): string | null {
 
 /**
  * ADR-037 §2: a page whose checks are all connector reads says, in one fixed sentence, what the
- * reader cannot repeat, and what stands in for it. The sentence about the signature is said only
- * when there is one to show, or when `host_private` says why there is none.
+ * reader cannot repeat, and what stands in for it. "The signature shows Levyrail made it" is said
+ * only once this page's own check of the signature has passed (`signaturePassed`): a present but
+ * unchecked, forged or still-checking signature gets the plain sentence (C7, levyrail-ops #4
+ * 8052412117). `host_private` says why there is none.
  */
 const CONNECTOR_LIMIT =
   "Checked by Levyrail at the source with the owner's read-only access. You cannot repeat this check yourself";
-function connectorLimit(r: PublicReceipt): string | null {
+function connectorLimit(r: PublicReceipt, signaturePassed: boolean): string | null {
   if (!r.verification.checks.every((c) => c.check === "connector_read")) return null;
   const signed = Array.isArray(r.signatures) && r.signatures.length > 0;
-  if (signed) return `${CONNECTOR_LIMIT}; the signature shows Levyrail made it.`;
+  if (signed && signaturePassed) return `${CONNECTOR_LIMIT}; the signature shows Levyrail made it.`;
+  if (signed) return `${CONNECTOR_LIMIT}.`;
   if (Array.isArray(r.signatures) && r.unsigned_reason === "host_private")
     return `${CONNECTOR_LIMIT}. The signature is held privately by the owner.`;
   return `${CONNECTOR_LIMIT}.`;
@@ -172,6 +183,10 @@ export function PublicReceiptPage({
   copy?: ((text: string) => Promise<void>) | undefined;
 }) {
   const [state, setState] = useState<State>({ kind: "loading" });
+  // The receipt whose signature this page's check passed; another receipt has not passed.
+  const [passedFor, setPassedFor] = useState<unknown>(null);
+  // A read that failed (not a 404) is read again by the button; the count restarts the effect.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
     setState({ kind: "loading" });
@@ -193,7 +208,18 @@ export function PublicReceiptPage({
     return () => {
       current = false;
     };
-  }, [client, publicId]);
+  }, [client, publicId, attempt]);
+  // The button that was pressed is gone while the read is repeated, so when it settles the focus
+  // goes to the answer: the receipt's heading, or the alert (WCAG 2.4.3, review S1).
+  const retried = useRef(false);
+  useEffect(() => {
+    if (!retried.current || state.kind === "loading") return;
+    retried.current = false;
+    const target = document.querySelector(state.kind === "ready" ? "main h1" : '[role="alert"]');
+    if (!(target instanceof HTMLElement)) return;
+    if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+    target.focus();
+  }, [state.kind]);
 
   // Until a receipt is shown the page still has its landmark and its one heading (axe).
   if (state.kind === "loading")
@@ -212,6 +238,17 @@ export function PublicReceiptPage({
     return (
       <PublicReceiptFrame>
         <LoadFailed>Could not load the receipt.</LoadFailed>
+        <p>
+          <button
+            type="button"
+            onClick={() => {
+              retried.current = true;
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </button>
+        </p>
       </PublicReceiptFrame>
     );
   const { receipt } = state;
@@ -219,10 +256,23 @@ export function PublicReceiptPage({
   const signature = unsignedNote(receipt);
   const provider = providerOf(receipt);
   const closedAt = closedAtOf(receipt);
-  const limit = connectorLimit(receipt);
+  const signed = Array.isArray(receipt.signatures) && receipt.signatures.length > 0;
+  const limit = connectorLimit(receipt, signatureCheck !== undefined && passedFor === receipt);
   return (
     <main>
       <h1>Levyrail receipt</h1>
+      {/* C5 walk 15, W15-5 and W15-6; words: C9 8037728945. */}
+      <p className="public-receipt-lead">
+        A record of one action an AI agent took: who allowed it, what happened, and how it was
+        checked.
+      </p>
+      {/* Only when there is a signature to check (C7 8052412117); `host_private` says why not. */}
+      {signed && (
+        <p className="public-receipt-how">
+          Anyone can check this receipt&apos;s signature with Levyrail&apos;s{" "}
+          <a href={PUBLIC_KEYS_URL}>public keys</a>. <a href={STANDARD_URL}>How to check it</a>
+        </p>
+      )}
       <VerifiedBadge publicId={publicId} checks={passed} copy={copy} />
       <dl>
         <dt>Action</dt>
@@ -257,16 +307,17 @@ export function PublicReceiptPage({
         )}
       </dl>
       {signature !== null && <SignatureNote verdict={signature} />}
-      {signatureCheck !== undefined &&
-        Array.isArray(receipt.signatures) &&
-        receipt.signatures.length > 0 && (
-          <ReceiptSignature
-            client={client}
-            receipt={receipt}
-            check={signatureCheck}
-            anchors={receipt.anchors}
-          />
-        )}
+      {signatureCheck !== undefined && signed && (
+        <ReceiptSignature
+          client={client}
+          receipt={receipt}
+          check={signatureCheck}
+          anchors={receipt.anchors}
+          onPassed={(p) => {
+            setPassedFor(p ? receipt : null);
+          }}
+        />
+      )}
       <h2>Checks that passed</h2>
       <ul>
         {passed.map((c, i) => (

@@ -33,6 +33,9 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 - **Endpoint:** `POST /mcp` (JSON body, at most 1 MiB, `Content-Type: application/json`). `GET /healthz`
   answers `200 ok` for the host's health check. Every other path or method is `404`/`405`
   (`GET /mcp` is `405`: there is no event stream and no session to resume).
+- **One message per request, on every protocol version.** An array body (a JSON-RPC batch, which MCP
+  dropped in its 2025-06-18 version) is refused whole, also for a client on an earlier version:
+  `400` with the JSON-RPC error `-32600`, and nothing is forwarded.
 - **The key travels in `Authorization: Bearer <agent key>`** and nowhere else (not a query string,
   not a body field). The entry **forwards** it to `LEVYRAIL_API_URL`: it never verifies, stores or
   logs the key, and the API decides whether it is valid, its tenant and its scopes. A request with no
@@ -60,15 +63,17 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 Tests: the shell tests of `docs/debut/install-spec.md` §5.5 plus the rules above (`test/http.test.ts`):
 two keys in one process see only their own data; the key appears in no response or captured output; a
 foreign `Origin` is `403`; `GET`/`DELETE` are `405`; a body over 1 MiB is `413`; broken JSON is `400`;
-no `Authorization` is `401`; `tools/list` returns the same seven tools and none that approves; one run of
+no `Authorization` is `401`; an array body is `400` (`test/http-batch.test.ts`); `tools/list` returns the same seven tools and none that approves; one run of
 the real process (`test/http-process.test.ts`).
 
 ### Rate limits of the HTTP entry (#844)
 
-Every request this entry accepts is one call to the API from **this service's one egress address**, so
-the API's pre-auth per-IP bucket sees all MCP users as one client. The entry therefore limits by
-**who is calling** before it spends an API call, and a burst of one tenant, or of key-shaped garbage,
-must not refuse another tenant. Three buckets, all in the process's memory (a fixed window of
+Every request this entry accepts is one JSON-RPC message, so at most one tool call. That is one call
+to the API for most tools, and two for `report_result` and wherever `verify` is looked for ("verify",
+rule 2); each is sent again at most once, so **four at most**. They come from **this service's one egress address**, so the
+API's pre-auth per-IP bucket sees all MCP users as one client. The entry therefore limits by **who
+is calling** before it spends an API call, and a burst of one tenant, or of key-shaped garbage, must
+not refuse another tenant. Three buckets, all in the process's memory (a fixed window of
 `LEVYRAIL_MCP_RATE_WINDOW_SECONDS`, default 60):
 
 | Bucket                               | Counts                                                                                                              | Default                                              | Applies to                             |

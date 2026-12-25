@@ -62,6 +62,14 @@ the grant applications (7685784813). The method:
 - **Erasure deletes the salt** (crypto-shredding, §6). A copy of the receipt the holder kept,
   salt included, still verifies. Levyrail can no longer rebuild that leaf or prove it (§8).
 - **A reader who holds the receipt can compute the leaf**: the JWS and the salt are both in it.
+- **A second source (amended 24/12/2026, ADR-032 §3.6).** A leaf is either a `receipt_signatures`
+  row or a `verification_signatures` row. A verification's leaf is exactly the form above,
+  `SHA-256(0x00 ‖ salt ‖ jws_ascii)`, with no extra byte, and receipt leaves and their proofs are
+  unchanged. Its salt is a fresh 32-byte CSPRNG value per signature, kept in the verification's own
+  leaf row and never in the batch row. The two kinds cannot collide: the JWS signs `schema` and its
+  header's `typ` differs. Verification leaves enter the daily batch from January 2027 (coordinator
+  8036305930); until then a verification receipt is signed but not anchored, and nothing public
+  says otherwise.
 
 ### 2.2 The tree
 
