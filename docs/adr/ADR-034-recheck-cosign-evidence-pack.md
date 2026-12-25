@@ -444,10 +444,13 @@ No name, address, user id or org id is in it (ADR-018 §2).
     withdraw. Levyrail cannot tell this from the client, so the record shows it: a client
     withdrawal whose link went to an address checked after the confirmation it withdraws carries
     `address_changed_since_confirmation: true`, set by `confirmation_confirm` in its transaction.
-    It is not in the signed payload (no format change); the list, the page and the pack show it.
+    It is not in the signed payload (no format change); the list and the page show it, and a pack
+    shows it in `summary.pdf` (§4.3).
 - **What it cannot do:** a JWS already handed out cannot be recalled. A reader holding only the
   first one learns of the withdrawal only from the page or a newer pack.
-  - The page and every pack show each confirmation's **latest state** by `confirmation_id`.
+  - The page shows each confirmation's **latest state** by `confirmation_id`, and so does a
+    pack's `summary.pdf`. A pack with a change not yet signed has no PDF (§4.3), so until the next
+    signing it shows a withdrawal only through its JWS in `confirmations/`, and not the flag above.
   - The verifiers' answer for a lone confirmation JWS says `status_not_checked` next to `valid`, so
     it is never read as "still confirmed".
 
@@ -483,8 +486,8 @@ No name, address, user id or org id is in it (ADR-018 §2).
     pack leaves them out and lists them as `withheld`.
 - **The public pack:** `GET /public/receipts/{public_id}/evidence-pack`, for a public action receipt
   only, with the public parts of §4.2; otherwise the generic `404`. It is rate-limited per IP.
-  - A public pack carries every confirmation, so it publishes when the agency and the client
-    confirmed. The publish screen (ADR-031) says so before the org publishes.
+  - A public pack carries every confirmation (none for a `host_private` receipt, §3.2), so it
+    publishes when the agency and the client confirmed. The publish screen (ADR-031) says so before the org publishes.
   - A public pack once downloaded cannot be recalled. Its `README.txt` says so, and that withdrawing
     the publication only stops new downloads and the page.
 - **The answer:** `200 application/zip`, `Content-Disposition: attachment`,
@@ -496,21 +499,21 @@ No name, address, user id or org id is in it (ADR-018 §2).
 
 ### 4.2 Contents, and the signed manifest
 
-| File                                        | What                                                                                                                                              | Private | Public    |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------- |
-| `manifest.json`, `manifest.jws`             | The manifest (below) and its signature                                                                                                            | yes     | yes       |
-| `README.txt`                                | How to check each file: the open verifiers' commands and the DSS steps (§4.4)                                                                     | yes     | yes       |
-| `receipt.json`                              | The receipt as the API returns it: private, or as `GET /public/receipts/{id}`                                                                     | yes     | yes       |
-| `receipt.jws`                               | Each signature of the receipt, one per line                                                                                                       | yes     | yes       |
-| `jwks.json`                                 | Every public key that a JWS in the pack names, retired ones included, with its status as served (ADR-018 §5)                                      | yes     | yes       |
-| `anchors/<period>.json`                     | The `anchors[]` entries of every JWS in the pack whose leaf is in that period (ADR-023 §4.1)                                                      | yes     | yes       |
-| `anchors/<period>.root`                     | The period's Merkle root as 32 raw bytes, one root per period (ADR-023 §6)                                                                        | yes     | yes       |
-| `anchors/<period>.tst`                      | The RFC 3161 `TimeStampToken` (not the whole `TimeStampResp`) over that root, from must-have 4; absent until then                                 | yes     | yes       |
-| `evidence/<check>.json`                     | Each check's stored evidence (the judge's fields, hashes only)                                                                                    | yes     | no        |
-| `snapshot/<check>.json`                     | The object as read, only where the org opted in (ADR-032 §3.7 part 3), and only for a session                                                     | yes     | no        |
-| `rechecks/<id>/receipt.json`, `receipt.jws` | Each re-check's receipt and signatures; their anchors are in `anchors/`                                                                           | yes     | no (§2.6) |
-| `confirmations/<id>.jws`                    | Each confirmation and withdrawal (§3.3), its signatures one per line as in `receipt.jws` (a re-signing adds one); their anchors are in `anchors/` | yes     | yes       |
-| `summary.pdf`                               | A readable copy (§4.3)                                                                                                                            | yes     | yes       |
+| File                                        | What                                                                                                                                              | Private | Public                              |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ----------------------------------- |
+| `manifest.json`, `manifest.jws`             | The manifest (below) and its signature                                                                                                            | yes     | yes                                 |
+| `README.txt`                                | How to check each file: the open verifiers' commands and the DSS steps (§4.4)                                                                     | yes     | yes                                 |
+| `receipt.json`                              | The receipt as the API returns it: private, or as `GET /public/receipts/{id}`                                                                     | yes     | yes                                 |
+| `receipt.jws`                               | Each signature of the receipt, one per line                                                                                                       | yes     | yes                                 |
+| `jwks.json`                                 | Every public key that a JWS in the pack names, retired ones included, with its status as served (ADR-018 §5)                                      | yes     | yes                                 |
+| `anchors/<period>.json`                     | The `anchors[]` entries of every JWS in the pack whose leaf is in that period (ADR-023 §4.1)                                                      | yes     | yes                                 |
+| `anchors/<period>.root`                     | The period's Merkle root as 32 raw bytes, one root per period (ADR-023 §6)                                                                        | yes     | yes                                 |
+| `anchors/<period>.tst`                      | The RFC 3161 `TimeStampToken` (not the whole `TimeStampResp`) over that root, from must-have 4; absent until then                                 | yes     | yes                                 |
+| `evidence/<check>.json`                     | Each check's stored evidence (the judge's fields, hashes only)                                                                                    | yes     | no                                  |
+| `snapshot/<check>.json`                     | The object as read, only where the org opted in (ADR-032 §3.7 part 3), and only for a session                                                     | yes     | no                                  |
+| `rechecks/<id>/receipt.json`, `receipt.jws` | Each re-check's receipt and signatures; their anchors are in `anchors/`                                                                           | yes     | no (§2.6)                           |
+| `confirmations/<id>.jws`                    | Each confirmation and withdrawal (§3.3), its signatures one per line as in `receipt.jws` (a re-signing adds one); their anchors are in `anchors/` | yes     | yes (none for `host_private`, §3.2) |
+| `summary.pdf`                               | A readable copy (§4.3)                                                                                                                            | yes     | yes                                 |
 
 **Two files: the list, and a signed statement over it.** ADR-018 §2 caps a signed payload at
 16 KiB, which holds only about 85 file entries. So the list is not signed itself:

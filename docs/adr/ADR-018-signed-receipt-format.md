@@ -28,15 +28,15 @@
     same; each kind has its own verifier entry point (`verifyVerificationReceipt` /
     `verify_verification_receipt`), and each refuses the other kind's JWS as `malformed` at the
     header. The shared vectors are `tests/contract/fixtures/verification-receipts/`.
-  - by ADR-034 §3.3 and §4.2 (25/12/2026): two more schemas under the same keys, issuer and §2
+  - by ADR-034 §4.2 (24/12/2026) and §3.3 (25/12/2026): two more schemas under the same keys, issuer and §2
     rules (ASCII, at most 16 KiB, no tenant, no name or address, no free text, no signing time):
     - `levyrail.confirmation.v1`, header `typ` `levyrail-confirmation+jws`: a person's
       confirmation of a receipt, recorded and signed by Levyrail. Its one integer is
       `receipt_version`. The longest JWS is 22036 characters. A verifier reports a lone
       confirmation as `status_not_checked` beside its result, so it is never read as "still
       confirmed";
-    - `levyrail.evidence_pack.v1`, header `typ` `levyrail-pack+jws`: an evidence pack's list of
-      files, with no integer. The longest JWS is 22025 characters. Its three results beyond §6
+    - `levyrail.evidence_pack.v1`, header `typ` `levyrail-pack+jws`: the signature over an
+      evidence pack's file list (its hash and count), with no integer. The longest JWS is 22025 characters. Its three results beyond §6
       (`unsigned`, `manifest_mismatch`, `file_mismatch`) are ADR-034 §4.2's.
 
     Each kind has its own verifier entry point (`verifyConfirmation` / `verify_confirmation`,
