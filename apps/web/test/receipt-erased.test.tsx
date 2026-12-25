@@ -83,9 +83,9 @@ describe("receipt page of an erased action", () => {
     show(fakeWith(verifiedWith(undefined)));
     await screen.findByRole("region", { name: "Execution" });
     const verification = region("Verification");
-    expect(verification.getByText("UNKNOWN", { selector: ".lr-badge" }).classList).toContain(
-      "lr-badge--warning",
-    );
+    expect(
+      verification.getByText("Outcome unknown", { selector: ".lr-badge" }).classList,
+    ).toContain("lr-badge--warning");
     verification.getByText(/does not carry passing evidence/, { selector: ".lr-state-reason" });
     expect(document.body.textContent).not.toMatch(/erased/i);
     expect(document.body.textContent).not.toMatch(/\bnull\b/);
@@ -97,7 +97,7 @@ describe("receipt page of an erased action", () => {
     show(fakeWith(verifiedWith(null)));
     await screen.findByRole("region", { name: "Execution" });
     expect(document.body.textContent).not.toMatch(/was erased/);
-    region("Verification").getByText(/UNKNOWN/);
+    region("Verification").getByText("Outcome unknown");
   });
 });
 
@@ -126,7 +126,7 @@ describe("what counts as erased (one rule, erasedAtOf)", () => {
     await screen.findByRole("region", { name: "Execution" });
     expect(document.body.textContent).not.toMatch(/was erased/);
     expect(document.body.textContent).not.toMatch(/no longer recomputable/);
-    region("Verification").getByText(/UNKNOWN/);
+    region("Verification").getByText("Outcome unknown");
     region("Verification").getByText("No evidence is stored for this check.");
   });
 
@@ -138,7 +138,7 @@ describe("what counts as erased (one rule, erasedAtOf)", () => {
       }),
     );
     await screen.findByRole("region", { name: "Execution" });
-    region("Verification").getByText(/UNKNOWN/);
+    region("Verification").getByText("Outcome unknown");
     expect(document.body.textContent).not.toMatch(/Verified: Levyrail read the result itself/);
     expect(document.body.textContent).not.toMatch(/was erased/);
   });
