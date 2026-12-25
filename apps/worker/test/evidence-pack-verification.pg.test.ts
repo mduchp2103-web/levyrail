@@ -3,6 +3,7 @@
 // database queued with it, and `receipt.json` is held to the bytes of the route's answer.
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 import {
+  type EvidencePackSignJob,
   claimEvidencePackSignJobs,
   claimVerificationJobs,
   claimVerificationSignJobs,
@@ -103,10 +104,11 @@ describePg("the evidence pack of a verification (real Postgres)", () => {
   const readAs = (
     t: Org,
     id: string,
-    audience: "private" | "public" = "private",
+    audience: "private" | "private_withheld" | "public" = "private",
     agentId: string | null = null,
+    db = pgx.app,
   ) =>
-    withOrgSnapshot(pgx.app, t.org, (tx) =>
+    withOrgSnapshot(db, t.org, (tx) =>
       readVerificationPack(
         tx,
         { kind: "verification", receiptId: id, audience },
@@ -170,6 +172,59 @@ describePg("the evidence pack of a verification (real Postgres)", () => {
     }
   });
 
+  it("is the route's own answer in every state and for every verdict, the same for both readers", async () => {
+    for (const t of orgs) {
+      const check = async (id: string, said: object) => {
+        const [mine, answer] = [await readAs(t, id), await answerOf(t, id)];
+        expect(answer).toMatchObject(said);
+        expect(mine?.receipt).toEqual(answer);
+        expect(await readAs(t, id, "private", null, pgx.worker)).toEqual(mine);
+        // no read of the object is stored yet, so there is nothing that the withheld pack leaves out
+        expect(await readAs(t, id, "private_withheld")).toEqual(mine);
+      };
+      const { id: reading } = await w.create(t);
+      await check(reading, { state: "reading", verdict: null });
+      for (const [verdict, result, code] of [
+        ["VERIFIED", "pass", null],
+        ["MISMATCH", "fail", "title"],
+        ["UNVERIFIABLE", "unknown", "timeout"],
+      ] as const) {
+        const { id } = await w.create(t);
+        const job = (await claimVerificationJobs(pgx.worker, 100, 60)).find((j) => j.verificationId === id); // prettier-ignore
+        if (job === undefined) throw new Error("no read job was claimed");
+        await recordVerificationRead(pgx.worker, job, { checks: [{ check: "page_found", result, code, evidence: { title_sha256: "ab" }, checkedAt: T1 }], verdict, code, failed: verdict === "MISMATCH" ? "title" : null, matchedBy: verdict === "VERIFIED" ? "reported" : null, objectKey: verdict === "UNVERIFIABLE" ? null : "obj-1" }); // prettier-ignore
+        await check(id, { state: "done", verdict, signature: "pending" });
+        await sign(id);
+        await check(id, { state: "done", verdict, signature: { kid } });
+      }
+    }
+  });
+
+  it("a job of one that reads again, or of an erased org, ends and stores no list", async () => {
+    for (const t of orgs) {
+      const run = (j: EvidencePackSignJob) => runEvidencePackSign(pgx.worker, signing, j, now, builder); // prettier-ignore
+      const jobOf = async (id: string) => {
+        const j = (await claimEvidencePackSignJobs(pgx.worker, 100, 60)).find((x) => x.receiptId === id && x.audience === "private"); // prettier-ignore
+        if (j === undefined) throw new Error("no pack job was claimed");
+        return j;
+      };
+      const count = async (id: string) =>
+        (await pgx.adminPool.query<{ n: string }>("select count(*) as n from evidence_packs where verification_id = $1", [id])).rows[0]?.n; // prettier-ignore
+      const x = await decided(t);
+      const again = await jobOf(x);
+      await setup(sql`update verifications set state = 'reading', verdict = null, decided_at = null, matched_by = null where id = ${x}::uuid`); // prettier-ignore
+      expect([await run(again), await count(x)]).toEqual(["ended_void", "0"]);
+      const y = await decided(t);
+      const gone = await jobOf(y);
+      await setup(sql`insert into org_content_erasures (org_id, erased_at, erasure_request_id) values (${t.org}::uuid, now(), gen_random_uuid())`); // prettier-ignore
+      try {
+        expect([await run(gone), await count(y)]).toEqual(["ended_void", "0"]);
+      } finally {
+        await setup(sql`delete from org_content_erasures where org_id = ${t.org}::uuid`);
+      }
+    }
+  });
+
   it("a full verification that read twice keeps both reads; while it reads there is no verdict and no signature", async () => {
     const t = orgs[0];
     const { id } = await w.create(t, { tier: "full" });
@@ -197,6 +252,8 @@ describePg("the evidence pack of a verification (real Postgres)", () => {
     const [x, y] = [await decided(a), await decided(b)];
     await setup(sql`insert into org_content_erasures (org_id, erased_at, erasure_request_id) values (${a.org}::uuid, now(), gen_random_uuid())`); // prettier-ignore
     expect([(await readAs(a, x))?.orgErased, (await readAs(b, y))?.orgErased]).toEqual([true, false]); // prettier-ignore
+    expect((await readAs(a, x, "private", null, pgx.worker))?.orgErased).toBe(true);
+    expect((await readAs(b, y, "private", null, pgx.worker))?.orgErased).toBe(false);
     await setup(sql`delete from org_content_erasures where org_id = ${a.org}::uuid`);
     expect((await readAs(a, x))?.orgErased).toBe(false);
   });
