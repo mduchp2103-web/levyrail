@@ -47,11 +47,38 @@ describePg("the anchors of an evidence pack (real Postgres)", () => {
   let signing: { gate: SigningGate; log: (l: string) => void };
   let batch = "";
   const orgs: { t: DelegatedTenant; id: string; confirmation: string }[] = [];
+  const daysAgo = (n: number) => sql`date_trunc('day', now(), 'UTC') - ${n} * interval '1 day'`;
   const setup = (q: ReturnType<typeof sql>) =>
     pgx.admin.transaction(async (tx) => {
       await tx.execute(sql`set local session_replication_role = replica`);
       await tx.execute(q);
     });
+
+  const bytes = async (q: ReturnType<typeof sql>) =>
+    (await queryRows<{ p: Buffer }>(pgx.admin, q))[0]?.p ?? Buffer.alloc(0);
+  /** The agency's confirmation of version 1, signed at `at`. */
+  const confirm = async (t: DelegatedTenant, id: string, at: ReturnType<typeof sql>) => {
+    const confirmation = randomUUID();
+    await setup(sql`insert into receipt_confirmations (id, org_id, action_id, receipt_version, receipt_payload_sha256, party, user_id, confirmed_at)
+      select ${confirmation}::uuid, ${t.org}::uuid, ${id}::uuid, 1, payload_sha256, 'agency', ${t.user}::uuid, ${at}
+        from receipt_signatures where action_id = ${id}::uuid`);
+    const said =
+      await bytes(sql`select convert_to(receipt_jcs(confirmation_payload_core(${confirmation}::uuid)
+        || jsonb_build_object('iss', ${ISS}::text)), 'UTF8') as p`);
+    await setup(sql`insert into confirmation_signatures (id, org_id, confirmation_id, kid, payload, payload_sha256, signature, signed_at)
+      values (gen_random_uuid(), ${t.org}::uuid, ${confirmation}::uuid, ${kid}, ${said}, sha256(${said}), ${signed("levyrail-confirmation+jws", said)}, ${at})`);
+    return confirmation;
+  };
+  /** The oldest day that has no batch yet, as the build job reads and stores it. */
+  const dayToBuild = async () => {
+    const claim = { jobId: randomUUID(), claimToken: randomUUID() };
+    await setup(sql`insert into receipt_anchor_jobs (id, kind, status, run_after, lease_until, claim_token, claims)
+      values (${claim.jobId}::uuid, 'anchor_build', 'claimed', now(), now() + interval '10 minutes', ${claim.claimToken}::uuid, 1)`);
+    const input = await anchorBatchInput(pgx.worker, claim);
+    if (input === null) throw new Error("nothing to anchor");
+    const record = () => recordAnchorBatch(pgx.worker, claim, { cutAt: input.cutAt, chains: [BASE], ...buildAnchorTree(input.rows) }); // prettier-ignore
+    return { input, record };
+  };
 
   beforeAll(async () => {
     pgx = await freshPostgres();
@@ -64,34 +91,21 @@ describePg("the anchors of an evidence pack (real Postgres)", () => {
     expect(await gate.refresh(pgx.worker, new Date())).toBe(true);
     signing = { gate, log: () => undefined };
     const app = createApp({ db: pgx.app, apiKey: { pepper: PEPPER }, receiptIssuer: ISS });
-    const day = sql`date_trunc('day', now(), 'UTC') - interval '1 day'`;
+    const day = daysAgo(2);
     for (const label of ["Pa one", "Pa two"]) {
       const t = await delegatedTenant(pgx, label, 1_000_000n);
       const id = await verifiedAction(pgx, app, t, null);
-      const bytes = async (q: ReturnType<typeof sql>) =>
-        (await queryRows<{ p: Buffer }>(pgx.admin, q))[0]?.p ?? Buffer.alloc(0);
       const payload =
         await bytes(sql`select convert_to(receipt_jcs(receipt_payload_core(${id}::uuid)
         || jsonb_build_object('iss', ${ISS}::text, 'receipt_version', 1)), 'UTF8') as p`);
       await setup(sql`insert into receipt_signatures (id, org_id, action_id, receipt_version, kid, payload, payload_sha256, signature, basis_event_seq, basis_report_count, signed_at)
         values (gen_random_uuid(), ${t.org}::uuid, ${id}::uuid, 1, ${kid}, ${payload}, sha256(${payload}), ${signed("levyrail-receipt+jws", payload)}, 1, 0, ${day})`);
-      const confirmation = randomUUID();
-      await setup(sql`insert into receipt_confirmations (id, org_id, action_id, receipt_version, receipt_payload_sha256, party, user_id, confirmed_at)
-        values (${confirmation}::uuid, ${t.org}::uuid, ${id}::uuid, 1, sha256(${payload}), 'agency', ${t.user}::uuid, ${day})`);
-      const said =
-        await bytes(sql`select convert_to(receipt_jcs(confirmation_payload_core(${confirmation}::uuid)
-        || jsonb_build_object('iss', ${ISS}::text)), 'UTF8') as p`);
-      await setup(sql`insert into confirmation_signatures (id, org_id, confirmation_id, kid, payload, payload_sha256, signature, signed_at)
-        values (gen_random_uuid(), ${t.org}::uuid, ${confirmation}::uuid, ${kid}, ${said}, sha256(${said}), ${signed("levyrail-confirmation+jws", said)}, ${day})`);
+      const confirmation = await confirm(t, id, day);
       orgs.push({ t, id, confirmation });
     }
-    const claim = { jobId: randomUUID(), claimToken: randomUUID() };
-    await setup(sql`insert into receipt_anchor_jobs (id, kind, status, run_after, lease_until, claim_token, claims)
-      values (${claim.jobId}::uuid, 'anchor_build', 'claimed', now(), now() + interval '10 minutes', ${claim.claimToken}::uuid, 1)`);
-    const input = await anchorBatchInput(pgx.worker, claim);
-    if (input === null) throw new Error("nothing to anchor");
+    const { input, record } = await dayToBuild();
     expect(input.rows.map((r) => r.kind).sort()).toEqual(["confirmation", "confirmation", "receipt", "receipt"]); // prettier-ignore
-    batch = await recordAnchorBatch(pgx.worker, claim, { cutAt: input.cutAt, chains: [BASE], ...buildAnchorTree(input.rows) }); // prettier-ignore
+    batch = await record();
   });
   afterAll(async () => {
     await pgx.close();
@@ -140,6 +154,28 @@ describePg("the anchors of an evidence pack (real Postgres)", () => {
     }
     // both receipts' lists, private and withheld: all of them asked for by the batch
     expect(queued).toBe(4);
+  });
+
+  it("confirmed again the day after: each day's file names its own leaves, and both days are proved", async () => {
+    const [o] = orgs;
+    if (o === undefined) throw new Error("no tenant");
+    const later = await confirm(o.t, o.id, daysAgo(1));
+    const { input, record } = await dayToBuild();
+    expect(input.rows.map((r) => r.kind)).toEqual(["confirmation"]);
+    await setup(sql`delete from evidence_pack_sign_jobs`);
+    await record();
+    const { proofs, content } = await pack(o);
+    const named = content.anchors.map(({ period, entries }) => ({
+      period,
+      of: (entries as readonly AnchorEntry[]).map((e) => [e.period, "confirmation_id" in e ? e.confirmation_id : null]), // prettier-ignore
+    }));
+    const [first = "", second = ""] = content.anchors.map((a) => a.period);
+    expect(first < second).toBe(true);
+    expect(named).toEqual([
+      { period: first, of: [[first, null], [first, o.confirmation]] }, // prettier-ignore
+      { period: second, of: [[second, later]] },
+    ]);
+    expect(proofs.anchors?.map((a) => a.result)).toEqual(["included", "included", "included"]);
   });
 
   it("once the day is on Base the packs are asked for again, and the summary says so", async () => {
@@ -199,7 +235,7 @@ describePg("the anchors of an evidence pack (real Postgres)", () => {
         return [c?.signaturesWithheld, c?.anchors.length];
       });
     expect(await days(mine, "public")).toEqual([true, 0]);
-    expect(await days(mine, "private")).toEqual([false, 1]);
+    expect(await days(mine, "private")).toEqual([false, 2]);
     expect(await days(other, "public")).toEqual([false, 1]);
   });
 });
