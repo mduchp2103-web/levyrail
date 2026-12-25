@@ -5,6 +5,7 @@ import {
   type Db,
   type EvidencePackOf,
   evidencePackSignatures,
+  listConfirmations,
   listReceiptSigningKeys,
   publishedReceiptId,
   sessionOrgId,
@@ -99,6 +100,8 @@ export async function readActionPack(
   const signed = await evidencePackSignatures(tx, of);
   const shown = signed.withheld ? withoutSignatures(page) : page;
   const kids = new Set([...signed.kids, ...(listKid === null ? [] : [listKid])]);
+  // Not signed yet is a fact of the receipt too, and the summary shows it.
+  const confirmed = (await listConfirmations(tx, of)).map((c) => c.confirmedAt.toISOString());
   const { results } = receipt.verification;
   // The times this pack's receipt shows; a public one has its events only where its page shows them.
   const state = [...results.map((r) => r.checked_at), ...(shown.events ?? []).map((e) => e.occurred_at)]; // prettier-ignore
@@ -123,6 +126,7 @@ export async function readActionPack(
     orgErased: (await contentErasedAt(tx, orgId)) !== null,
     stateAsOf: newest([
       ...(state.length === 0 && row !== undefined ? [row.at.toISOString()] : state),
+      ...confirmed,
       ...(signed.newest === null ? [] : [signed.newest.toISOString()]),
     ]),
   };
