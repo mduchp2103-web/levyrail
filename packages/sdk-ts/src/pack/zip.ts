@@ -68,15 +68,12 @@ const extraOk = (view: DataView, at: number, length: number): boolean => {
 };
 
 const readEntry = (data: Uint8Array, e: Entry, limit: number): EntryRead => {
+  if (e.usize > limit) return "long";
   const raw = data.subarray(e.start, e.start + e.csize);
-  if (e.method === 0) {
-    if (e.usize > limit) return "long"; // its directory record gives csize = usize
-    return crc32(raw) === e.crc ? raw : "broken";
-  }
-  const got = inflate(raw, Math.min(e.usize, limit));
-  // Past its own size, the data contradicts the directory; past the limit alone, it is long.
-  if (got === "long") return e.usize > limit ? "long" : "broken";
-  if (got === null || got.consumed !== e.csize || got.bytes.length !== e.usize) return "broken";
+  if (e.method === 0) return crc32(raw) === e.crc ? raw : "broken"; // csize = usize, checked before
+  const got = inflate(raw, e.usize);
+  if (got === null || got === "long" || got.consumed !== e.csize || got.bytes.length !== e.usize)
+    return "broken";
   return crc32(got.bytes) === e.crc ? got.bytes : "broken";
 };
 
