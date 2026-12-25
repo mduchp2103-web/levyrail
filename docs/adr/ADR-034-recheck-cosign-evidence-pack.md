@@ -446,17 +446,17 @@ No name, address, user id or org id is in it (ADR-018 §2).
   - a name that is not byte for byte a `path` of the grammar above, or `manifest.json` or
     `manifest.jws` (no `./`, no backslash, no trailing `/`); such a name is never merely "not
     listed";
-  - a compression method other than stored (0) or deflate (8), any ZIP64 record, a data descriptor
-    whose sizes differ from the central directory's, and an archive comment or any byte after the
+  - a compression method other than stored (0) or deflate (8), any ZIP64 record, flag bit 3
+    (a data descriptor, in either of its forms: Levyrail writes the sizes up front, so nothing
+    honest sets it), and an archive comment or any byte after the
     end-of-central-directory record;
   - **one reading of the archive** (so every parser reads the same files): the
     end-of-central-directory record is the last 22 bytes, its disk numbers are 0, both entry
     counts equal the entries in the central directory, and `cd_offset + cd_size` is the length
-    minus 22; the local entries (header, name, extra, data, descriptor) tile bytes 0 to
+    minus 22; the local entries (header, name, extra, data) tile bytes 0 to
     `cd_offset` in the central directory's order, with no byte before, between or after them;
   - **a local header that says otherwise:** its flags, method, CRC and sizes equal the central
-    directory's (with bit 3 set, zeros there and a descriptor that gives the directory's values),
-    and each refusal above applies to it too; also a directory attribute (`0x10`) or flag bit 13;
+    directory's, and each refusal above applies to it too; also a directory attribute (`0x10`) or flag bit 13;
   - **an extra field** that is not whole records, or that holds a ZIP64 (`0x0001`) or Info-ZIP
     Unicode path or comment (`0x7075`, `0x6375`) record, in the directory or the local header;
   - **more than 10 000 entries,** or listed sizes that add up to more than 10 times 25 MiB.
@@ -681,7 +681,8 @@ audience)`.
       that a valid manifest does not show that the list is the latest;
     - a `private_withheld` signature over a list with a `snapshot` hash is refused, as is the
       reverse;
-    - shared vectors pin each ZIP refusal of §4.2 (method, ZIP64, data descriptor, trailing bytes,
+    - shared vectors pin each ZIP refusal of §4.2 (method, ZIP64, bit 3 with a 12-byte and with a
+      16-byte descriptor, trailing bytes,
       a name outside the grammar, an entry inflating past its `size`; bytes before the archive, a
       hidden local entry, a local header that differs, each refused extra, a NUL in a name, the
       totals, a line feed after `manifest.jws`), and each anchor-entry result (`malformed`,
