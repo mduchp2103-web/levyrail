@@ -38,6 +38,9 @@ import { parseBody } from "./actions.js";
 import { DEFAULT_REGISTRY } from "./delegated.js";
 
 const SYNC_WAIT_MS = 10_000;
+/** How long `POST /v1/verifications` may take at most: its sync wait plus time to answer (T14: the request budget must not end first). */
+export const verifySyncBudgetMs = (deps: { verifyWait?: { syncWaitMs?: number } }, base: number) =>
+  Math.max(base, (deps.verifyWait?.syncWaitMs ?? SYNC_WAIT_MS) + 3_000);
 const POLL_MS = 200;
 
 /** A person's key is stored as `user:<uuid>:<key>`, at most 255 characters (spec §1.6). */
