@@ -118,7 +118,25 @@ by the existing cleanup). `create_magic_link` gains the code HMAC argument and t
 one new `SECURITY DEFINER` function `verify_sign_in_code(address, code_hmac)` consumes, provisions
 and creates the session as the link's function does (ADR-005a §2.1), and is added to
 `AUTH_ROLE_FUNCTIONS` and to the auth-role sweep test. ADR-005a gets a one-line amendment for it. No
-new table for the code itself. An erased person's rows go with the existing erasure.
+new table for the code itself. The code HMAC on a token goes with the token's rows and with the
+existing erasure. The daily wrong-code counter does not: it holds only the keyed address hash (§4.1
+point 1) and a count, no address; erasure cannot find it, and the auth housekeeping removes it once
+its UTC day has passed (a row can outlive an erasure by up to about 48 hours; C1's review,
+levyrail-ops #4, 8051951684). The other way, the erasure route passing the HMAC to the erasure
+function, was rejected: it adds an argument on a path of the API for a counter with no address in it.
+
+### 4.1 Choices made in the database part (C1, reviewed; they fix what §2 left open)
+
+1. **The address HMAC** the route passes is the keyed hash of the normalised address, in hex: the
+   `email` purpose of the existing helper with `LEVYRAIL_IP_HASH_KEY` (ADR-005 §2.8). The database
+   cannot check it against the address; C4 reads this at the gate of the route.
+2. **What counts against the daily 10:** a wrong code, only while a live code exists for the address.
+   An unknown address, an expired or a voided code writes nothing, so a dead code costs no write that
+   a live one does not (§2.2 already admits the one write a live code causes).
+3. **The day and the limits:** the UTC day. The 10 a day and the 5 tries per code are constants of the
+   function (§8 point 2 confirms them or changes them in a later migration).
+4. **Voiding:** a new request voids every earlier code of the address, from either form of
+   `create_magic_link`: a request that sends no code (the 5-argument form) also voids an old code.
 
 ## 5. Acceptance tests (two people, two orgs)
 
