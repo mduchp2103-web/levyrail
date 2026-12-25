@@ -165,7 +165,7 @@ Each mapped call goes through three steps.
 | State         | Set when                                                                                                                                                                                                                            |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | a verdict     | the server answered with one of ADR-032's five verdicts                                                                                                                                                                             |
-| `READING`     | the server answered `202`, or the wait ran out; the verification id is kept                                                                                                                                                         |
+| `READING`     | the server answered `202`, or the wait ran out; the verification id is kept, or a framework pause, which has no verification id (§2.4); the gate does not read it                                                                   |
 | `NOT_CHECKED` | no verdict could be had, with a reason: `tool_failed`, `map_error`, `levyrail_unavailable` (network, or retries spent), `unauthorized` (`401`, `403`), `rejected` (a `422`, with its code), `quota_exceeded` (`429 quota_exceeded`) |
 
 **The table is closed.** Any answer that is not one of ADR-032's verdicts and not named above
@@ -201,7 +201,7 @@ shown as a server verdict.
 
 ### 2.4 The completion gate
 
-`gate()` runs when the agent is about to finish. It first reads each `READING` call once with
+`gate()` runs when the agent is about to finish. It first reads each `READING` call that has a verification id once with
 `GET /v1/verifications/{id}`; an answer counts only if it is a verdict and its `verification_id` is
 the one asked for. A `GET` that fails, or answers about another id, leaves the call `READING`, which
 does not pass; a `READING` call is only read again, never attempted again.
@@ -245,7 +245,8 @@ itself (LangGraph's `interrupt()`, recognized by the framework's own error name:
   tell. Rule 5 concerns Levyrail's own resends, but the risk is the same, so each README says:
   call `interrupt()` before any write in the tool.
 
-A name alone can be copied; this fails closed, since a paused entry never passes the gate.
+A name alone can be copied: the paused entry still never passes the gate, but the identical call
+may run again.
 
 **Fixing a `MISMATCH`, and later attempts.** A verification's verdict is written once (ADR-032
 §3.3), so the same attempt can never change. When the gate does not pass, it verifies each
