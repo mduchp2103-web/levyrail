@@ -32,7 +32,7 @@ const levyrail = levyrailTools(
 const createNotionPage = tool(({ parent, title }) => notion.pages.create({ parent, title }), {
   name: "create_notion_page",
   description: "Create a Notion page",
-  schema: z.object({ parent: z.string(), title: z.string() }),
+  schema: z.object({ parent: z.object({ page_id: z.string() }), title: z.string() }),
 });
 
 // give the agent these, not the originals
