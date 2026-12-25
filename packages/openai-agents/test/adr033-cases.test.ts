@@ -161,6 +161,40 @@ describe("the gate's evidence (§4 cases 17, 18, 19)", () => {
   });
 });
 
+describe("two tenants, two accounts at once (§4 case 12, rule 16)", () => {
+  it("each run's key and context account go only to its own port", async () => {
+    const accounts = [
+      "01900000-0000-7000-8000-0000000000aa",
+      "01900000-0000-7000-8000-0000000000bb",
+    ];
+    const bodies = new Map<string, unknown[]>();
+    const options = {
+      ...base,
+      tools: {
+        create_page: {
+          ...base.tools.create_page,
+          account: (c: unknown) => (c as { account: string }).account,
+        },
+      },
+      verifications: (key: string): VerificationsPort => ({
+        create: (body) => {
+          bodies.set(key, [...(bodies.get(key) ?? []), body.account]);
+          return Promise.resolve(v("VERIFIED", 1));
+        },
+        get: () => Promise.reject(new Error("no read expected")),
+      }),
+    };
+    const [a, b] = ["lr_test_org_a", "lr_test_org_b"].map((apiKey, n) =>
+      levyrailAgents(options, { apiKey, context: { account: accounts[n] } }),
+    ) as [Levyrail, Levyrail];
+    await Promise.all([write(a, "A", "c1"), write(b, "A", "c1")]);
+    expect([...bodies].sort()).toEqual([
+      ["lr_test_org_a", [accounts[0]]],
+      ["lr_test_org_b", [accounts[1]]],
+    ]);
+  });
+});
+
 describe("the options are read once, when the handle is made", () => {
   it("unmapped changed to allow before wrap still refuses the unmapped tool", async () => {
     const options = { ...base, verifications: port([]).p, unmapped: "block" as "block" | "allow" };
