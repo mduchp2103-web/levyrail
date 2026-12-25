@@ -77,7 +77,7 @@ under it one muted line saying what confirming is and is not.
 - **Could not reach Levyrail, or `429`:** a separate neutral line with Try again. It never uses the
   unusable-link message, because the link may still work. Words: C9 (ops
   8049388803); on a `429` with `Retry-After` the last sentence is "Try again after <time>."
-- **Any unusable link** (foreign, used, expired, voided, a newer version): one neutral message, the
+- **Any unusable link** (foreign, used, expired, voided, a newer version): one neutral message (C9 8052479679), the
   same for every case (§3.2 point 4). No error tone, so it does not read as an attack.
 - **Already confirmed** (`client_confirmed_version` set): the same card, then **Withdraw the
   confirmation** as a secondary button (`x`), never danger-filled, so it is not the page's loudest
