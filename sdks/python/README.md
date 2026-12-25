@@ -256,7 +256,15 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   file, a file over 4 MiB or with over 10 000 objects and arrays, more than 4096 results over all the
   files, or more than 4096 tries, is `too_many` (bounds of this library's). An anchor never turns an
   invalid signature into a valid one. The
-  timestamp token (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4).
+  timestamp token (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4). Each
+  line of a `confirmations/<uuid>.jws` (a re-signing adds a line, as in `receipt.jws`) gets its own
+  `PackConfirmationCheck` with a `line` number and a `verify_confirmation` result for the id in the
+  file's name and the receipt the pack is for (a confirmation of another receipt is `malformed`),
+  with `status_not_checked` true and `receipt_match`: whether it names the version and payload hash of a
+  signature of `receipt.jws` that verifies (`None` when it cannot be said). A file whose lines would take
+  the pack past 4096 confirmation results in all is one `malformed` check (a bound of this library's).
+  A withdrawal is read from
+  `payload["withdraws"]` across the pack's confirmations, which this check does not do for you.
 
 - `levyrail.verify_receipt_signatures(receipt, jwks, expected_issuer=...)` gives the verdict of a
   whole receipt (ADR-018 §6) from its `signatures[]`: each entry is verified, the newest version
