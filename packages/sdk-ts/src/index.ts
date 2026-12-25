@@ -48,6 +48,16 @@ export type {
   VerifyVerificationOptions,
 } from "./receipt/verification.js";
 export {
+  CONFIRMATION_V1,
+  verifyConfirmation,
+  checkConfirmationPayload,
+} from "./receipt/confirmation.js";
+export type {
+  ConfirmationPayload,
+  ConfirmationVerdict,
+  VerifyConfirmationOptions,
+} from "./receipt/confirmation.js";
+export {
   EVIDENCE_PACK_MANIFEST_V1,
   EVIDENCE_PACK_V1,
   checkEvidencePackPayload,
