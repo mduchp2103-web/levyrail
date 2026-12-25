@@ -75,6 +75,11 @@ export function ApiKeys({
   }, [api]);
   useEffect(() => {
     void reload();
+    // An answer that lands after the page has gone is dropped: setting state then would reach for
+    // a window that may no longer exist (a test's torn-down jsdom, C11 run 51778758381).
+    return () => {
+      latest.current++;
+    };
   }, [reload]);
   // Where the focus goes once a create or revoke has settled and the page shows its answer: a
   // refusal or an unclear answer takes it, else the title (the pressed control is gone or disabled).
