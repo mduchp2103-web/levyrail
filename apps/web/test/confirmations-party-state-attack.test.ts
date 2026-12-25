@@ -11,24 +11,25 @@ import { partyState, type ConfirmationList } from "../src/confirmations.js";
 type Row = ConfirmationList["data"][number];
 type St = ConfirmationList["state"][number];
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const row = (n: number, as: "agency" | "client", withdraws: number | null = null): Row =>
-  ({
-    id: uid(n),
-    receipt_kind: "action",
-    receipt_id: uid(900),
-    receipt_version: 1,
-    as,
-    channel: as === "agency" ? "session" : "email_link",
-    withdraws: withdraws === null ? null : uid(withdraws),
-    confirmed_at: `2026-12-2${n % 10}T10:00:00.000Z`,
-    signature_status: "signed",
-    signatures: [],
-    anchors: [],
-  }) as unknown as Row;
-const st = (n: number, as: "agency" | "client", status: "active" | "withdrawn"): St =>
-  ({ confirmation_id: uid(n), as, status }) as unknown as St;
-const list = (data: Row[], state: St[]): ConfirmationList =>
-  ({ data, state }) as unknown as ConfirmationList;
+const row = (n: number, as: "agency" | "client", withdraws: number | null = null): Row => ({
+  id: uid(n),
+  receipt_kind: "action",
+  receipt_id: uid(900),
+  receipt_version: 1,
+  as,
+  channel: as === "agency" ? "session" : "email_link",
+  withdraws: withdraws === null ? null : uid(withdraws),
+  confirmed_at: `2026-12-2${n % 10}T10:00:00.000Z`,
+  signature_status: "signed",
+  signatures: [],
+  anchors: [],
+});
+const st = (n: number, as: "agency" | "client", status: "active" | "withdrawn"): St => ({
+  confirmation_id: uid(n),
+  as,
+  status,
+});
+const list = (data: Row[], state: St[]): ConfirmationList => ({ data, state });
 
 describe("partyState", () => {
   it("an active confirmation is the party's, and the other party has none", () => {
@@ -133,18 +134,17 @@ describe("random lists against a plain oracle", () => {
       const l = list(shuffle(data), shuffle(state));
       for (const as of ["agency", "client"] as const) {
         const p = partyState(l, as);
+        const lw = p.lastWithdrawn;
         expect(p.active === null ? null : p.active.id, `round ${round} ${as}`).toBe(
           oracle[as].active === null ? null : uid(oracle[as].active),
         );
         // the history line shows a withdrawn confirmation and its withdrawal; with several, one of them, never one that is not
-        if (p.lastWithdrawn !== null) {
+        if (lw !== null) {
           const pairs = data
             .filter((r) => r.withdraws !== null && r.as === as)
             .map((r) => [r.withdraws, r.id]);
           expect(
-            pairs.some(
-              ([c, w]) => c === p.lastWithdrawn?.confirmed.id && w === p.lastWithdrawn.withdrawn.id,
-            ),
+            pairs.some(([c, w]) => c === lw.confirmed.id && w === lw.withdrawn.id),
             `round ${round} ${as}`,
           ).toBe(true);
         } else {
