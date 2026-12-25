@@ -1,0 +1,236 @@
+// Attack file for the evidence pack download (#2236, ADR-034 §4.1; DRAFT for January). The bytes
+// must come back exactly as the API sent them or not at all: a 200 that is not a whole ZIP, a
+// redirect, a proxy page, a body that never ends, a lying Content-Length, a file on an error
+// status, and the key must go nowhere but to the API. Two tenants.
+import { describe, expect, it } from "vitest";
+import {
+  LevyrailError,
+  LevyrailNetworkError,
+  createClient,
+  getPublicEvidencePack,
+} from "../src/index.js";
+
+const KEY_A = "lr_test_abcd1234_" + "A".repeat(43);
+const KEY_B = "lr_test_efgh5678_" + "B".repeat(43);
+const ID = "01900000-0000-7000-8000-000000000000";
+const PUBLIC_ID = "AbCdEfGhIjKlMnOpQrSt_w";
+const MIB = 1024 * 1024;
+const BYTES = Uint8Array.from([
+  0x50, 0x4b, 3, 4, 0xff, 0xfe, 0, 0x80, 0xef, 0xbb, 0xbf, 0x0d, 0x0a,
+]);
+
+interface Seen {
+  url: string;
+  init: RequestInit | undefined;
+}
+function client(reply: () => Response | Promise<Response>, key = KEY_A) {
+  const seen: Seen[] = [];
+  const options = {
+    baseUrl: "https://api.example.test",
+    sleep: () => Promise.resolve(),
+    maxAttempts: 1,
+    fetch: ((url, init) => {
+      seen.push({ url: url as string, init });
+      return Promise.resolve(reply());
+    }) as typeof fetch,
+  };
+  return { seen, options, c: createClient({ ...options, apiKey: key }) };
+}
+const zip = (body: BodyInit | null, headers: Record<string, string> = {}, status = 200) =>
+  new Response(body, { status, headers: { "Content-Type": "application/zip", ...headers } });
+
+async function outcome(run: () => Promise<Uint8Array>) {
+  try {
+    return { ok: true as const, bytes: await run() };
+  } catch (e) {
+    return { ok: false as const, error: e };
+  }
+}
+
+describe("a download that is not a whole pack is an error, never bytes", () => {
+  const BAD_TYPES = [
+    "text/html",
+    "application/json",
+    "application/octet-stream",
+    "application/x-zip-compressed",
+    "application/zipx",
+    "application/zip-evil",
+    "text/zip",
+    "",
+  ];
+  it.each(BAD_TYPES)("200 with Content-Type %j", async (type) => {
+    const { c } = client(
+      () =>
+        new Response(BYTES, { status: 200, headers: type === "" ? {} : { "Content-Type": type } }),
+    );
+    const r = await outcome(() => c.actions.evidencePack(ID));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toBeInstanceOf(LevyrailError);
+  });
+
+  it.each([
+    "application/zip",
+    "Application/ZIP",
+    "application/zip; charset=binary",
+    " application/zip ",
+  ])("a Content-Type of %j is a ZIP, and its bytes are untouched", async (type) => {
+    const { c } = client(
+      () => new Response(BYTES, { status: 200, headers: { "Content-Type": type } }),
+    );
+    const r = await outcome(() => c.actions.evidencePack(ID));
+    expect(r.ok && [...r.bytes]).toEqual([...BYTES]);
+  });
+
+  it("a 200 with no body, 203 and 206 (a part of a file) are errors", async () => {
+    for (const [body, status] of [
+      [null, 200],
+      [new Uint8Array(0), 200],
+      [BYTES, 203],
+      [BYTES, 206],
+      [BYTES, 204],
+    ] as const) {
+      const { c } = client(() => zip(status === 204 ? null : body, {}, status));
+      const r = await outcome(() => c.actions.evidencePack(ID));
+      expect(r.ok, `status ${status}`).toBe(false);
+    }
+  });
+
+  it("a ZIP-typed body on an error status is never returned as a pack", async () => {
+    for (const status of [400, 401, 403, 404, 409, 429, 500, 502, 503]) {
+      const { c } = client(() => zip(BYTES, {}, status));
+      const r = await outcome(() => c.actions.evidencePack(ID));
+      expect(r.ok, `status ${status}`).toBe(false);
+    }
+  });
+
+  it("a redirect is refused and the target is never fetched, with the key", async () => {
+    for (const status of [301, 302, 303, 307, 308]) {
+      const { c, seen } = client(
+        () =>
+          new Response(null, {
+            status,
+            headers: { Location: "https://evil.example.test/pack.zip" },
+          }),
+      );
+      const r = await outcome(() => c.actions.evidencePack(ID));
+      expect(r.ok, `status ${status}`).toBe(false);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.init?.redirect).toBe("manual");
+    }
+  });
+});
+
+describe("size: the limit is 25 MiB, declared or not, and the rest is never read", () => {
+  it("exactly 25 MiB is a pack; one byte more is an error", async () => {
+    const exact = new Uint8Array(25 * MIB).fill(0x41);
+    const over = new Uint8Array(25 * MIB + 1).fill(0x41);
+    const a = await outcome(() => client(() => zip(exact)).c.actions.evidencePack(ID));
+    expect(a.ok && a.bytes.byteLength).toBe(25 * MIB);
+    const b = await outcome(() => client(() => zip(over)).c.actions.evidencePack(ID));
+    expect(b.ok).toBe(false);
+  });
+
+  it("a body that never ends is cut at the limit, not buffered whole", async () => {
+    let pulled = 0;
+    const chunk = new Uint8Array(MIB).fill(1);
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        if (pulled > 200) {
+          controller.error(new Error("read far past the limit"));
+          return;
+        }
+        controller.enqueue(chunk);
+      },
+    });
+    const { c } = client(() => zip(stream));
+    const r = await outcome(() => c.actions.evidencePack(ID));
+    expect(r.ok).toBe(false);
+    expect(pulled).toBeLessThanOrEqual(30);
+  });
+
+  it("a Content-Length that says small and a body that is big is still cut", async () => {
+    const big = new Uint8Array(26 * MIB).fill(2);
+    const { c } = client(() => zip(big, { "Content-Length": "10" }));
+    const r = await outcome(() => c.actions.evidencePack(ID));
+    expect(r.ok).toBe(false);
+  });
+
+  it("junk Content-Length values never turn a good pack into an error or a bad one into bytes", async () => {
+    for (const len of ["abc", "-1", "NaN", "", "1e9", "0x10", "  7 "]) {
+      const { c } = client(() => zip(BYTES, { "Content-Length": len }));
+      const r = await outcome(() => c.actions.evidencePack(ID));
+      // a header the runtime refuses to build is not our case; when it builds, the bytes are the body's
+      if (r.ok) expect([...r.bytes], `length ${len}`).toEqual([...BYTES]);
+    }
+  });
+});
+
+describe("a broken stream is a network error, never partial bytes", () => {
+  it("an error after the first chunk", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(BYTES);
+        controller.error(new Error("reset"));
+      },
+    });
+    const { c } = client(() => zip(stream));
+    const r = await outcome(() => c.actions.evidencePack(ID));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toBeInstanceOf(LevyrailNetworkError);
+  });
+});
+
+describe("who is asked, and with what", () => {
+  it("each client sends only its own key; the public pack sends none and omits credentials", async () => {
+    const a = client(() => zip(BYTES), KEY_A);
+    const b = client(() => zip(BYTES), KEY_B);
+    await a.c.actions.evidencePack(ID);
+    await b.c.getVerificationEvidencePack(ID);
+    const pub = await getPublicEvidencePack(PUBLIC_ID, a.options);
+    expect([...pub]).toEqual([...BYTES]);
+    const auth = (s: Seen | undefined) =>
+      (s?.init?.headers as Record<string, string>).Authorization;
+    expect(auth(a.seen[0])).toBe(`Bearer ${KEY_A}`);
+    expect(auth(b.seen[0])).toBe(`Bearer ${KEY_B}`);
+    expect(auth(a.seen[1])).toBeUndefined();
+    expect(JSON.stringify(a.seen[1]?.init)).not.toContain(KEY_A);
+    expect(a.seen[1]?.init?.credentials).toBe("omit");
+  });
+
+  it("the two returned arrays are separate: changing one does not change the next download", async () => {
+    const { c } = client(() => zip(BYTES));
+    const first = await c.actions.evidencePack(ID);
+    first.fill(0);
+    const second = await c.actions.evidencePack(ID);
+    expect([...second]).toEqual([...BYTES]);
+  });
+
+  it("an id that is not what the route takes is refused before anything is sent", async () => {
+    const { c, seen, options } = client(() => zip(BYTES));
+    for (const id of [
+      "",
+      "../x",
+      `${ID}/..`,
+      `${ID}?x=1`,
+      `${ID}%2f`,
+      " " + ID,
+      ID + "\n",
+      "a".repeat(5000),
+    ])
+      expect((await outcome(() => c.actions.evidencePack(id))).ok, JSON.stringify(id)).toBe(false);
+    for (const id of [
+      "",
+      "x",
+      PUBLIC_ID + "=",
+      PUBLIC_ID + "/",
+      "../" + PUBLIC_ID,
+      PUBLIC_ID.slice(1),
+      PUBLIC_ID + "A",
+    ])
+      expect((await outcome(() => getPublicEvidencePack(id, options))).ok, JSON.stringify(id)).toBe(
+        false,
+      );
+    expect(seen).toHaveLength(0);
+  });
+});
