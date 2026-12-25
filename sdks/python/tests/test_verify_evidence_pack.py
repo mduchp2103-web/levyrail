@@ -9,7 +9,9 @@ import base64
 import hashlib
 import io
 import json
+import struct
 import zipfile
+import zlib
 from io import BytesIO
 from typing import Any
 
@@ -686,3 +688,237 @@ def test_a_listed_file_with_one_more_byte_is_a_file_mismatch() -> None:
     listing = file_list(FILES)
     longer = {**FILES, "receipt.json": FILES["receipt.json"] + b"x"}
     assert check(pack(listing=listing, files=longer)).result == "file_mismatch"
+
+
+# The ZIP read as every reader reads it (ADR-034 §4.2): the central directory, the local headers and
+# the end record all say the same, the entries tile the file, and nothing else is in it. Packs
+# here are written by hand so that each field can differ.
+
+_LOCAL = struct.Struct("<4s5H3L2H")
+_CENTRAL = struct.Struct("<4s6H3L5H2L")
+_END = struct.Struct("<4s4H2LH")
+
+
+def raw_zip(
+    files: dict[str, bytes],
+    *,
+    local: dict[str, Any] | None = None,
+    central: dict[str, Any] | None = None,
+    end: dict[str, Any] | None = None,
+    prefix: bytes = b"",
+    gap: bytes = b"",
+    tail: bytes = b"",
+) -> bytes:
+    """Stored entries with every field of the three records settable. `local`, `central` and `end`
+    replace a field for every entry (or the end record); the default is a plain, honest ZIP."""
+    out = bytearray(prefix)
+    records: list[tuple[int, dict[str, Any]]] = []
+    for name, body in files.items():
+        base = {
+            "flags": 0,
+            "method": 0,
+            "crc": zlib.crc32(body),
+            "csize": len(body),
+            "usize": len(body),
+            "extra": b"",
+            "name": name.encode(),
+            "eattr": 0o100644 << 16,
+            "disk": 0,
+            "sig": b"PK\x03\x04",
+        }
+        lf, cf = {**base, **(local or {})}, {**base, **(central or {})}
+        records.append((len(out), cf))
+        head = _LOCAL.pack(
+            lf["sig"], 20, lf["flags"], lf["method"], 0, 33, lf["crc"], lf["csize"],
+            lf["usize"], len(lf["name"]), len(lf["extra"]),
+        )  # fmt: skip
+        out += head + lf["name"] + lf["extra"] + body
+        if cf["flags"] & 0x8:  # a data descriptor, with the directory's values
+            out += b"PK\x07\x08" + struct.pack("<3L", cf["crc"], cf["csize"], cf["usize"])
+    out += gap
+    start = len(out)
+    for offset, cf in records:
+        out += _CENTRAL.pack(
+            b"PK\x01\x02", 0x031E, 20, cf["flags"], cf["method"], 0, 33, cf["crc"], cf["csize"],
+            cf["usize"], len(cf["name"]), len(cf["extra"]), 0, cf["disk"], 0, cf["eattr"], offset,
+        )  # fmt: skip
+        out += cf["name"] + cf["extra"]
+    n = len(records)
+    e = {
+        "disk": 0, "cd_disk": 0, "n_disk": n, "n": n, "size": len(out) - start, "offset": start,
+        "comment": 0, **(end or {}),
+    }  # fmt: skip
+    out += _END.pack(
+        b"PK\x05\x06",
+        e["disk"],
+        e["cd_disk"],
+        e["n_disk"],
+        e["n"],
+        e["size"],
+        e["offset"],
+        e["comment"],
+    )
+    return bytes(out) + tail
+
+
+def test_the_hand_written_zip_of_the_tests_is_honest() -> None:
+    assert check(raw_zip(full_entries())).result == "valid"
+
+
+def evil(**fields: Any) -> dict[str, Any]:
+    return fields
+
+
+ZIP64_EXTRA = struct.pack("<HH", 0x0001, 0)
+UNICODE_PATH = struct.pack("<HHBL", 0x7075, 5, 1, 0) + b""
+
+
+@pytest.mark.parametrize(
+    ("where", "fields"),
+    [
+        ("local", evil(extra=ZIP64_EXTRA)),
+        ("local", evil(extra=ZIP64_EXTRA, csize=0xFFFFFFFF, usize=0xFFFFFFFF)),
+        ("local", evil(flags=0x1)),
+        ("local", evil(flags=0x40)),
+        ("local", evil(flags=0x8)),  # a descriptor the directory does not announce
+        ("local", evil(method=12)),
+        ("local", evil(method=8)),  # the directory says stored
+        ("local", evil(crc=1)),
+        ("local", evil(csize=1)),
+        ("local", evil(usize=1)),
+        ("local", evil(extra=UNICODE_PATH)),
+        ("central", evil(extra=UNICODE_PATH)),
+        ("central", evil(extra=ZIP64_EXTRA)),
+        ("central", evil(flags=0x2000)),
+        ("central", evil(flags=0x1)),
+        ("central", evil(flags=0x8)),  # announces a descriptor the local header does not have
+        ("central", evil(eattr=0x10)),  # a DOS directory
+        ("central", evil(eattr=(0o100644 << 16) | 0x10)),
+        ("central", evil(csize=0xFFFFFFFF, usize=0xFFFFFFFF)),
+        ("central", evil(method=12)),
+    ],
+)
+def test_a_local_header_and_the_directory_must_agree_and_hold_nothing_unlisted(
+    where: str, fields: dict[str, Any]
+) -> None:
+    data = (
+        raw_zip(full_entries(), local=fields)
+        if where == "local"
+        else raw_zip(full_entries(), central=fields)
+    )
+    assert check(data).result == "malformed"
+
+
+def test_a_name_with_a_nul_is_not_read_as_the_name_before_it() -> None:
+    files = {
+        ("receipt.json\x00evil" if k == "receipt.json" else k): v for k, v in full_entries().items()
+    }
+    assert check(raw_zip(files)).result == "malformed"
+
+
+@pytest.mark.parametrize(
+    "end",
+    [
+        evil(comment=5),
+        evil(n=1, n_disk=1),
+        evil(n=60000, n_disk=60000),
+        evil(n=4, n_disk=4),
+        evil(n_disk=3),
+        evil(disk=1),
+        evil(cd_disk=1),
+        evil(offset=0),
+        evil(size=1),
+    ],
+)
+def test_the_end_record_says_exactly_what_the_file_holds(end: dict[str, Any]) -> None:
+    assert check(raw_zip(full_entries(), end=end)).result == "malformed"
+
+
+def test_bytes_before_the_first_entry_or_between_the_parts_are_malformed() -> None:
+    entries = full_entries()
+    assert check(raw_zip(entries, prefix=b"junk")).result == "malformed"
+    # a whole good archive behind an evil one's entries: a reader that follows the recorded offsets
+    # (Go, Node) and one that shifts them (Python's zipfile) would extract different files
+    forged = raw_zip({**entries, "receipt.json": b'{"id":"FORGED"}'})
+    local_part = forged[: forged.index(b"PK\x01\x02")]
+    assert check(local_part + raw_zip(entries)).result == "malformed"
+    good = raw_zip(entries)
+    assert check(good[:-22] + b"gap" + good[-22:]).result == "malformed"
+    assert check(good + b"x").result == "malformed"
+
+
+def test_an_entry_hidden_between_two_others_is_malformed() -> None:
+    entries = full_entries()
+    names = list(entries)
+    good = raw_zip(entries)
+    hidden = raw_zip({"hidden.txt": b"x"})
+    local_hidden = hidden[: hidden.index(b"PK\x01\x02")]
+    # insert a local record after the first entry, before the second: the directory does not name it
+    with zipfile.ZipFile(BytesIO(good)) as z:
+        second = z.infolist()[1].header_offset
+    shifted = good[:second] + local_hidden + good[second:]
+    assert names and check(shifted).result == "malformed"
+
+
+def test_the_total_of_the_listed_sizes_is_bounded() -> None:
+    big = b"\x00" * (20 * 1024 * 1024)
+    names = [f"evidence/c{i}.json" for i in range(20)]
+    files = {n: big for n in names}
+    listing = file_list(files)
+    data = pack(files=files, listing=listing)
+    assert len(data) < 25 * 1024 * 1024
+    assert check(data).result == "malformed"
+
+
+def test_a_manifest_of_a_million_empty_arrays_is_refused_without_building_them() -> None:
+    raw = b'{"audience":"private","files":[' + b"[]," * 5_000_000 + b'[]],"receipt_id":"x"}'
+    assert len(raw) < 25 * 1024 * 1024
+    data = raw_zip({"manifest.json": raw})
+    assert check(data).result == "malformed"
+    objects = b'{"audience":"private","files":[' + b"{}," * 20_000 + b"{}]}"
+    assert check(raw_zip({"manifest.json": objects})).result == "malformed"
+
+
+def test_a_streamed_pack_with_zero_or_equal_local_sizes_is_valid_and_a_stray_value_is_not() -> None:
+    zeros = {"flags": 0x8, "crc": 0, "csize": 0, "usize": 0}
+    assert check(raw_zip(full_entries(), local=zeros, central={"flags": 0x8})).result == "valid"
+    stray = {"flags": 0x8, "crc": 7, "csize": 0, "usize": 0}
+    assert check(raw_zip(full_entries(), local=stray, central={"flags": 0x8})).result == "malformed"
+
+
+def test_each_record_is_what_it_says_it_is() -> None:
+    entries = full_entries()
+    good = bytearray(raw_zip(entries))
+    with zipfile.ZipFile(BytesIO(bytes(good))) as z:
+        at = z.getinfo("receipt.json").header_offset  # a listed file, not the list itself
+    assert good[at : at + 4] == b"PK\x03\x04"
+    good[at + 3] = 0x05
+    assert check(bytes(good)).result == "malformed"
+    assert check(raw_zip(entries, central={"disk": 1})).result == "malformed"
+    assert check(raw_zip(entries, gap=b"hidden")).result == "malformed"
+    # an extra field whose record runs past its end
+    assert check(raw_zip(entries, central={"extra": struct.pack("<HH", 0xCAFE, 100)})).result == (
+        "malformed"
+    )
+    assert check(raw_zip(entries, local={"extra": b"\x01\x02\x03"})).result == "malformed"
+    # a harmless record of another kind is fine
+    assert check(raw_zip(entries, local={"extra": struct.pack("<HH", 0xCAFE, 0)})).result == "valid"
+
+
+def test_more_than_ten_thousand_entries_is_malformed() -> None:
+    # the list is exact for the first five entries; the count alone makes the rest malformed
+    many = {**full_entries(), **{f"evidence/c{i}.json": b"" for i in range(9_996)}}
+    assert len(many) == 10_001
+    assert check(raw_zip(many)).result == "malformed"
+    assert check(raw_zip({**full_entries(), "evidence/c.json": b""})).result == "file_mismatch"
+
+
+def test_a_manifest_that_cannot_be_one_is_not_parsed_at_all(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(*_a: Any, **_k: Any) -> Any:
+        raise AssertionError("the JSON parser was called")
+
+    monkeypatch.setattr("levyrail._evidence_pack.json.loads", refuse)
+    raw = b'{"audience":"private","files":[' + b"[]," * 1000 + b"[]]}"
+    assert check(raw_zip({"manifest.json": raw})).result == "malformed"

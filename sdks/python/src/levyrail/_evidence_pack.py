@@ -43,6 +43,9 @@ EVIDENCE_PACK_MANIFEST_V1 = "levyrail.evidence_pack_manifest.v1"
 #: The pack's size limit (§4.1), for the ZIP as sent and for what it holds once read.
 MAX_PACK_BYTES = 25 * 1024 * 1024
 _MAX_ENTRIES = 10_000
+#: The most a list may add up to once read: ten times the pack. Nothing in §4.2 sets it; it keeps
+#: the work for one pack bounded when a few listed files inflate to the full 25 MiB each.
+MAX_TOTAL_BYTES = 10 * MAX_PACK_BYTES
 #: A 16 KiB payload (ADR-018 §2) with a 68-byte header and a 64-byte signature in base64url.
 _MAX_JWS = 91 + 1 + 21846 + 1 + 86
 _TYP = "levyrail-pack+jws"
@@ -236,63 +239,145 @@ _READ_ERRORS = (
 )
 
 
-def _has_zip64_extra(extra: bytes) -> bool:
+_CENTRAL = struct.Struct("<4s6H3L5H2L")
+_DESCRIPTOR_SIG = b"PK\x07\x08"
+#: Flag bits a pack may use: 3 (a data descriptor), 11 (UTF-8 names) and 1 and 2 (the deflate level
+#: the writer chose). Bit 0 (encryption), 6 (strong encryption), 13 (masked headers) and the rest
+#: are refused.
+_FLAGS_OK = 0x080E
+#: Extra fields no pack holds: ZIP64 (`0x0001`), and the Info-ZIP "Unicode path" and "Unicode
+#: comment" (`0x7075`, `0x6375`), which a reader may use to name an entry otherwise than its name
+#: field does.
+_EXTRAS_REFUSED = (0x0001, 0x7075, 0x6375)
+
+
+def _extras_ok(extra: bytes) -> bool:
+    """The extra field is whole records of 4 bytes and a body, none of them one a pack refuses."""
     i = 0
-    while i + 4 <= len(extra):
+    while i < len(extra):
+        if i + 4 > len(extra):
+            return False
         tag, size = struct.unpack_from("<2H", extra, i)
-        if tag == 0x0001:
-            return True
+        if tag in _EXTRAS_REFUSED or i + 4 + size > len(extra):
+            return False
         i += 4 + size
-    return False
+    return True
 
 
-def _local_name_ok(data: bytes, i: zipfile.ZipInfo) -> bool:
-    """The local header names the entry as the central directory does."""
-    head = _LOCAL.unpack_from(data, i.header_offset)
-    start = i.header_offset + _LOCAL.size
-    return head[0] == b"PK\x03\x04" and data[start : start + head[9]] == i.filename.encode()
-
-
-def _descriptor_ok(data: bytes, i: zipfile.ZipInfo) -> bool:
-    """A data descriptor (flag bit 3) must give the central directory's sizes."""
-    head = _LOCAL.unpack_from(data, i.header_offset)
-    at = i.header_offset + _LOCAL.size + head[9] + head[10] + i.compress_size
+def _descriptor_len(data: bytes, at: int, crc: int, csize: int, usize: int) -> int | None:
+    """The length of the data descriptor at `at` (flag bit 3), when it gives the directory's CRC
+    and sizes; else None."""
     body = data[at : at + 16]
-    if body[:4] == b"PK\x07\x08":
-        body = body[4:]
-    crc, csize, size = struct.unpack("<3L", body[:12])
-    return (csize, size) == (i.compress_size, i.file_size) and crc == i.CRC
+    skip = 4 if body[:4] == _DESCRIPTOR_SIG else 0
+    if len(body) < skip + 12:
+        return None
+    return (
+        skip + 12 if struct.unpack("<3L", body[skip : skip + 12]) == (crc, csize, usize) else None
+    )
+
+
+def _tiled(data: bytes) -> list[str] | None:
+    """The names of the entries when the file is exactly what ADR-034 §4.2 allows, else None: an end
+    record that is the last 22 bytes and says what the file holds, a central directory that ends
+    where it starts, every entry's local header agreeing with its directory record, and the entries
+    tiling the file from byte 0 to the directory with no gap, overlap or hidden entry. The result
+    is the one every reader, whatever it follows, gets."""
+    if len(data) < _EOCD.size or data[-_EOCD.size : -_EOCD.size + 4] != b"PK\x05\x06":
+        return None
+    _, disk, cd_disk, here, count, cd_size, cd_offset, comment = _EOCD.unpack(data[-_EOCD.size :])
+    if (disk, cd_disk, comment) != (0, 0, 0) or here != count or count > _MAX_ENTRIES:
+        return None
+    if cd_offset + cd_size != len(data) - _EOCD.size:
+        return None
+    names: list[str] = []
+    spans: list[tuple[int, int]] = []
+    at = cd_offset
+    for _ in range(count):
+        if at + _CENTRAL.size > len(data) - _EOCD.size:
+            return None
+        (sig, _made, _need, flags, method, _t, _d, crc, csize, usize, nlen, elen, clen, dsk, _ia,
+         eattr, loff) = _CENTRAL.unpack_from(data, at)  # fmt: skip
+        raw_name = data[at + _CENTRAL.size : at + _CENTRAL.size + nlen]
+        extra = data[at + _CENTRAL.size + nlen : at + _CENTRAL.size + nlen + elen]
+        at += _CENTRAL.size + nlen + elen + clen
+        mode = (eattr >> 16) & 0o170000
+        if (
+            sig != b"PK\x01\x02"
+            or at > cd_offset + cd_size
+            or dsk != 0
+            or flags & ~_FLAGS_OK
+            or method not in (0, 8)
+            or mode not in (0, 0o100000)
+            or eattr & 0x10
+            or 0xFFFFFFFF in (csize, usize, loff)
+            or not _extras_ok(extra)
+        ):
+            return None
+        try:
+            name = raw_name.decode("ascii")
+        except UnicodeDecodeError:
+            return None
+        if not _named(name):
+            return None
+        end = _local_end(data, loff, raw_name, flags, method, crc, csize, usize)
+        if end is None or end > cd_offset:
+            return None
+        names.append(name)
+        spans.append((loff, end))
+    if at != cd_offset + cd_size or len(set(names)) != len(names):
+        return None
+    spans.sort()
+    pos = 0
+    for start, end in spans:
+        if start != pos:
+            return None
+        pos = end
+    return names if pos == cd_offset else None
+
+
+def _local_end(
+    data: bytes, at: int, name: bytes, flags: int, method: int, crc: int, csize: int, usize: int
+) -> int | None:
+    """Where the entry at `at` ends, when its local header says what its directory record says."""
+    if at + _LOCAL.size > len(data):
+        return None
+    sig, _need, lflags, lmethod, _t, _d, lcrc, lcsize, lusize, nlen, elen = _LOCAL.unpack_from(
+        data, at
+    )
+    body = at + _LOCAL.size
+    extra = data[body + nlen : body + nlen + elen]
+    if (
+        sig != b"PK\x03\x04"
+        or (lflags, lmethod) != (flags, method)
+        or data[body : body + nlen] != name
+        or not _extras_ok(extra)
+    ):
+        return None
+    end = body + nlen + elen + csize
+    if flags & 0x8:
+        # sizes and CRC follow the data, and the header holds zeros or the same values
+        if (lcrc, lcsize, lusize) not in ((0, 0, 0), (crc, csize, usize)):
+            return None
+        tail = _descriptor_len(data, end, crc, csize, usize)
+        return None if tail is None else end + tail
+    return end if (lcrc, lcsize, lusize) == (crc, csize, usize) else None
 
 
 def _open_pack(data: bytes) -> _Pack | str:
     """The ZIP, or why it is refused (`malformed`): ADR-034 §4.2's list of refusals."""
     if len(data) > MAX_PACK_BYTES:
         return "too large"
-    # the end record is the last 22 bytes: no archive comment, no byte after it, no ZIP64 locator
-    if len(data) < _EOCD.size or data[-_EOCD.size : -_EOCD.size + 4] != b"PK\x05\x06":
-        return "an archive comment or bytes after the end record"
+    # no ZIP64 locator before the end record
     if data[-_EOCD.size - 20 : -_EOCD.size - 16] == b"PK\x06\x07":
         return "a ZIP64 record"
+    names = _tiled(data)
+    if names is None:
+        return "the archive is not exactly what its directory says"
     try:
         zf = zipfile.ZipFile(BytesIO(data))
-        infos = zf.infolist()
-        if len(infos) > _MAX_ENTRIES:
-            return "too many entries"
-        seen: set[str] = set()
-        for i in infos:
-            mode = (i.external_attr >> 16) & 0o170000
-            if (
-                not _named(i.filename)
-                or i.filename in seen
-                or i.flag_bits & 0x41
-                or i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
-                or mode not in (0, 0o100000)
-                or not _local_name_ok(data, i)
-                or _has_zip64_extra(i.extra)
-                or (i.flag_bits & 0x8 and not _descriptor_ok(data, i))
-            ):
-                return "an entry is not allowed"
-            seen.add(i.filename)
+        # zipfile reads the same file as every other reader now, but check it did
+        if [i.orig_filename for i in zf.infolist()] != names:
+            return "the archive is not exactly what its directory says"
         return _Pack(zf)
     except _READ_ERRORS:
         return "not a ZIP"
@@ -324,6 +409,10 @@ def _manifest_of(raw: bytes, kind: str, receipt_id: str) -> dict[str, Any] | Non
     """`manifest.json` in its exact form (§4.2): ASCII, the JCS of an object with exactly `schema`,
     `receipt_kind`, `receipt_id`, `audience` and `files`; the entries sorted by path with none
     twice; the audience's rules; and the expected receipt."""
+    # A manifest has one array (`files`) and one object per entry besides its own, whatever the
+    # values: more is no manifest, and is refused before a parser builds a million empty arrays.
+    if raw.count(b"[") != 1 or raw.count(b"{") > _MAX_ENTRIES + 1:
+        return None
     try:
         text = raw.decode("ascii")
         doc = json.loads(text, object_pairs_hook=_pairs, parse_constant=_constant)
@@ -346,6 +435,8 @@ def _manifest_of(raw: bytes, kind: str, receipt_id: str) -> dict[str, Any] | Non
         or not isinstance(files, list)
         or not all(_entry_ok(e) for e in files)
     ):
+        return None
+    if sum(int(e["size"]) for e in files if e["size"] is not None) > MAX_TOTAL_BYTES:
         return None
     paths = [e["path"] for e in files]
     withheld = [e["size"] is None for e in files]
