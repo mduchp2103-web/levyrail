@@ -31,7 +31,8 @@ export type AnchorRefusal =
   | "anchor_timestamp_open"
   | "anchor_timestamp_series_done"
   | "anchor_timestamp_not_yours"
-  | "anchor_timestamp_enqueue_refused";
+  | "anchor_timestamp_enqueue_refused"
+  | "anchor_timestamp_before_build";
 
 const REFUSALS: Readonly<Record<string, AnchorRefusal>> = {
   LRA01: "anchor_attempt_live",
@@ -46,6 +47,7 @@ const REFUSALS: Readonly<Record<string, AnchorRefusal>> = {
   LRA10: "anchor_timestamp_series_done",
   LRA11: "anchor_timestamp_not_yours",
   LRA12: "anchor_timestamp_enqueue_refused",
+  LRA14: "anchor_timestamp_before_build",
 };
 
 /** A refusal of ADR-023 §6.1: the database answered and nothing was stored. */
@@ -651,9 +653,10 @@ export type AnchorTimestampState = "pending" | "stamped" | "failed";
 /**
  * `settle_anchor_timestamp` (0164): the outcome of the claimed job's open attempt, its state event
  * and the job (done, or deferred 5, 15, 60 or 240 minutes) in one transaction (rule 3). Anything
- * outside §4's closed sets, or a `genTime` before the batch was built, is `AnchorDbError` 23514
- * and writes nothing. Such a refusal leaves the attempt open: a stamped settle refused for its
- * `genTime` is settled again as `rejected`, `time_out_of_range`. Only the job that recorded the
+ * outside §4's closed sets is `AnchorDbError` 23514 and writes nothing. A `genTime` before the
+ * batch was built is `AnchorRefused("anchor_timestamp_before_build")` (LRA14, checked after every
+ * input check) and writes nothing either. Either refusal leaves the attempt open: a stamped settle
+ * refused for its `genTime` is settled again as `rejected`, `time_out_of_range`. Only the job that recorded the
  * attempt settles it freely; another job of the batch may settle it only as `unknown`, `timeout`,
  * 60 s after it was recorded (else `AnchorRefused("anchor_timestamp_not_yours")`). A `genTime`
  * that is not RFC 3339 UTC with at most 6 fraction digits, or not a calendar time, is a

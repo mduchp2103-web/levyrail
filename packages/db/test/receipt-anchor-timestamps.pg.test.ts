@@ -531,17 +531,40 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
     expect(times.rows[0]?.ok).toBe(true);
   });
 
+  it("bad input with an early gen_time is bad input (23514), never LRA14: only a well-formed stamped settle can be the TSA's time_out_of_range", async () => {
+    const early = "2026-12-23T00:00:00Z";
+    const bad: Record<string, unknown>[] = [
+      { tsa: "x".repeat(257) }, // too long
+      { tsa: "CN=\u00e9" }, // not printable ASCII
+      { token: Buffer.alloc(0) }, // empty token
+      { token: Buffer.alloc(16385) }, // too large
+    ];
+    for (const change of bad) {
+      const b = await batch("2026-12-24T00:16:30Z");
+      const j = await claimed(b);
+      expect(await attempt(j)).toBe(1);
+      const got = await sqlstate(settle(j, 1, { ...STAMPED(), genTime: early, ...change }));
+      expect([Object.keys(change)[0], got]).toEqual([Object.keys(change)[0], "23514"]);
+      expect(await rows(b)).toMatchObject([{ outcome: null }]);
+    }
+    // The same early gen_time, well formed: LRA14.
+    const b = await batch("2026-12-24T00:16:30Z");
+    const j = await claimed(b);
+    expect(await attempt(j)).toBe(1);
+    expect(await sqlstate(settle(j, 1, { ...STAMPED(), genTime: early }))).toBe("LRA14");
+  });
+
   it("gen_time against built_at (§3.3 6): to the second without a fraction, exactly with one", async () => {
     const built = "2026-12-24T00:16:30.400Z";
     const cases: [string, string][] = [
-      ["2026-12-24T00:16:29.000Z", "23514"], // the second before, no fraction
+      ["2026-12-24T00:16:29.000Z", "LRA14"], // the second before, no fraction
       ["2026-12-24T00:16:30.000Z", "stamped"], // the same second, no fraction
-      ["2026-12-24T00:16:30.000001Z", "23514"], // the same second, a fraction, before built_at
-      ["2026-12-24T00:16:30.399999Z", "23514"],
+      ["2026-12-24T00:16:30.000001Z", "LRA14"], // the same second, a fraction, before built_at
+      ["2026-12-24T00:16:30.399999Z", "LRA14"],
       ["2026-12-24T00:16:30.400Z", "stamped"], // exactly built_at
       ["2026-12-24T00:16:30.401Z", "stamped"],
       ["2026-12-24T00:16:31.000Z", "stamped"],
-      ["2026-12-23T23:59:59.999Z", "23514"],
+      ["2026-12-23T23:59:59.999Z", "LRA14"],
     ];
     for (const [genTime, want] of cases) {
       const b = await batch(built);
@@ -554,7 +577,7 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
     }
     // A built_at on a whole second: the second before is refused, the same second passes.
     for (const [genTime, want] of [
-      ["2026-12-24T00:16:29Z", "23514"],
+      ["2026-12-24T00:16:29Z", "LRA14"],
       ["2026-12-24T00:16:30Z", "stamped"],
     ] as const) {
       // prettier-ignore
@@ -709,7 +732,7 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
     const b = await batch("2026-12-24T00:16:30.400Z");
     const j = await claimed(b);
     expect(await attempt(j)).toBe(1);
-    expect(await sqlstate(settle(j, 1, { ...STAMPED(), genTime: "2026-12-24T00:16:29Z" }))).toBe("23514"); // prettier-ignore
+    expect(await sqlstate(settle(j, 1, { ...STAMPED(), genTime: "2026-12-24T00:16:29Z" }))).toBe("LRA14"); // prettier-ignore
     expect(await rows(b)).toMatchObject([{ attempt: 1, outcome: null }]);
     expect(await settle(j, 1, { outcome: "rejected", reason: "time_out_of_range" })).toBe(
       "pending",

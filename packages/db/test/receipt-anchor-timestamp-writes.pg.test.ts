@@ -114,8 +114,8 @@ describePg("anchor timestamp write wrappers (0164, real Postgres)", () => {
     let c = await claimed(b);
     expect(await recordAnchorTimestampAttempt(pgx.worker, c, randomBytes(8))).toBe(1);
     const early = await failure(settleAnchorTimestamp(pgx.worker, c, 1, { outcome: "stamped", token: randomBytes(9), genTime: "2026-12-24T00:16:30.0004Z", tsa: "CN=x" })); // prettier-ignore
-    expect(early).toBeInstanceOf(AnchorDbError);
-    expect((early as AnchorDbError).code).toBe("23514");
+    expect(early).toBeInstanceOf(AnchorRefused);
+    expect((early as AnchorRefused).refusal).toBe("anchor_timestamp_before_build");
     expect((await q("select 1 from receipt_anchor_timestamps where batch_id = $1 and outcome is null", [b])).rowCount).toBe(1); // prettier-ignore
     // The exact second, no fraction: compared to the second, it passes and is stored as sent.
     b = await batch(built);
