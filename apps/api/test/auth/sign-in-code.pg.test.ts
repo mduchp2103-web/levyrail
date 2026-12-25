@@ -261,6 +261,30 @@ describePg("the six-digit sign-in code on real Postgres", () => {
     expect((await verifyCode(app, bob, b.code)).status).toBe(200);
   });
 
+  it("one address in four spellings is one person: they share the ten wrong codes, and the right code signs in under any spelling", async () => {
+    const app = build();
+    const ann = fresh("ann");
+    const spellings = [
+      ann,
+      ann.toUpperCase(),
+      `  ${ann}  `,
+      `${ann[0]?.toUpperCase() ?? ""}${ann.slice(1)}`,
+    ];
+    // A right code under another spelling than the request's signs in (spelling is not identity).
+    const solo = fresh("solo");
+    const sent = await request(app, solo);
+    expect((await verifyCode(app, solo.toUpperCase(), sent.code)).status).toBe(200);
+    for (let round = 0; round < 2; round++) {
+      const { code } = await request(app, ann);
+      for (let i = 0; i < 5; i++)
+        expect((await verifyCode(app, spellings[i % 4] ?? ann, wrongCode(code))).status).toBe(400);
+    }
+    const third = await request(app, ann);
+    for (const spelling of spellings)
+      expect((await verifyCode(app, spelling, third.code)).status, spelling).toBe(400);
+    expect((await verifyLink(app, third.token)).status).toBe(200);
+  });
+
   it("eight truly concurrent correct calls: exactly one session", async () => {
     const app = build();
     const ann = fresh("race");
