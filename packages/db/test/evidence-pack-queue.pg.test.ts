@@ -172,9 +172,31 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
     const [next] = await claim(x);
     expect(next?.audience).toBe("private");
     if (next === undefined) throw new Error("nothing claimed");
+    const lease = (by: SQL) =>
+      w.raw(
+        sql`update evidence_pack_sign_jobs set lease_until = now() + ${by} where id = ${next.job}::uuid`,
+      );
+    await lease(sql`interval '-1 second'`);
+    expect(await release(next)).toBe(false); // a lease that ran out gives nothing back
+    await lease(sql`interval '1 minute'`);
     expect(await release(next)).toBe(true);
     expect(await claim(x)).toEqual([]);
     expect(await jobs(x)).toContain("private queued");
+  });
+
+  it("a job that waits for a build does not take the place of another in a small claim", async () => {
+    const [A, B] = await w.clients();
+    const [x, y] = [await w.action(A), await w.action(B)];
+    expect(await claim(x)).toHaveLength(2);
+    await w.signAction(A, x, 2);
+    await w.raw(sql`update evidence_pack_sign_jobs set run_after = now() + interval '7 days'
+                     where coalesce(action_id, verification_id) not in (${x}::uuid, ${y}::uuid)`);
+    await w.raw(sql`update evidence_pack_sign_jobs set run_after = now() - interval '1 hour' where action_id = ${x}::uuid`); // prettier-ignore
+    const got = await queryRows<{ receipt: string }>(
+      pgx.worker,
+      sql`select receipt_id as receipt from claim_evidence_pack_sign_job(1, 60)`,
+    );
+    expect(got).toEqual([{ receipt: y }]);
   });
 
   it("two workers at once never both hold a receipt and audience", async () => {
