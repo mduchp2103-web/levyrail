@@ -80,7 +80,20 @@ describePg("the signed parts of an evidence pack (real Postgres)", () => {
       expect(jws.map((j) => part(j, 1)["at"])).toEqual(["2099-01-01T00:00:00Z", later]);
       expect(part(jws[0], 0)["typ"]).toBe("levyrail-confirmation+jws");
 
-      expect(await read(other, q)).toEqual({ withheld: false, receipt: [], confirmations: [], kids: [], newest: null }); // prettier-ignore
+      const none = { withheld: false, receipt: [], confirmations: [], kids: [], newest: null };
+      expect(await read(other, q)).toEqual(none);
+      // The agency's own session sees its client's rows by the policies, and still gets none of them.
+      const agencySession = { ...t, org: t.agency };
+      for (const table of [
+        `${kind === "action" ? "receipt" : "verification"}_signatures`,
+        "receipt_confirmations",
+        "confirmation_signatures",
+      ]) {
+        // prettier-ignore
+        const seen = await withOrg(pgx.app, t.agency, (tx) => queryRows<{ org: string }>(tx, sql.raw(`select org_id as org from ${table}`))); // prettier-ignore
+        expect([table, seen.some((s) => s.org === t.org)]).toEqual([table, true]);
+      }
+      expect(await read(agencySession, q)).toEqual(none);
     }
   });
 
@@ -96,5 +109,17 @@ describePg("the signed parts of an evidence pack (real Postgres)", () => {
       values (gen_random_uuid(), ${A.org}::uuid, ${receiptId}::uuid, gen_random_uuid(), 'connector_read', 'pass', '{}', now(), now())`);
     expect(await read(A, q)).toEqual({ withheld: true, receipt: [], confirmations: [], kids: [], newest: null }); // prettier-ignore
     expect((await read(A, { ...q, audience: "private" })).confirmations).toHaveLength(1);
+  });
+
+  it("holds nothing of a verification in public, as the writer asks (0178), and all of it in private", async () => {
+    for (const t of await w.clients()) {
+      const q = { kind: "verification", receiptId: await w.verification(t) } as const;
+      await confirm(t, { ...q, audience: "private" }, ["2099-01-01T00:00:00Z"]);
+      expect(await read(t, { ...q, audience: "public" })).toEqual({ withheld: true, receipt: [], confirmations: [], kids: [], newest: null }); // prettier-ignore
+      for (const audience of ["private", "private_withheld"] as const) {
+        const got = await read(t, { ...q, audience });
+        expect([got.withheld, got.receipt.length, got.confirmations.length]).toEqual([false, 1, 1]);
+      }
+    }
   });
 });
