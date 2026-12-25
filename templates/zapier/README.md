@@ -22,7 +22,7 @@ value of that file: in Zapier, map the field of the step that gave it.
 - **One run id per business event.** Take `run_id` from the trigger item (the id of the order,
   row or message that starts the Zap), or store it with the item the first time and read it back.
   Every keyed call sends `"{{run_id}}-<step>"`, quotes included. Keep `run_id` to plain ASCII with no
-  quotes, not starting with `user:`, and short enough that the whole key stays within 255 characters. A new run with a new `run_id`
+  quotes or backslashes, not starting with `user:`, and short enough that the whole key stays within 255 characters. A new run with a new `run_id`
   makes a second proposal; the same `run_id` gets the first answer back.
 - **Money is text.** `amount_micros` is a string of micro-units (`"250000"` is 0.25). Write it in
   the raw Data field with the quotes around the value. Do not pass it through a Formatter number
@@ -52,15 +52,15 @@ step 4 inside a loop or a path that can pass twice (steps after a loop run once 
 }
 ```
 
-- `target_url` must be `https` with no query string or user name, and `target_method` upper case,
+- `target_url` must be `https` with no query string, `#fragment`, user name or password, and `target_method` upper case,
   or the answer is `422 invalid_payload`. `expires_at` is not compared on a resend: the same
   `Idempotency-Key` with a new `expires_at` gets the first action back, with its first expiry.
 - `expires_at` is a UTC time after now and at most 7 days away (a Formatter date step can make it;
   check the format in your account).
-- Zapier sends the Data field exactly as typed and does not escape what you map into it. A quote
-  or a line break in `summary` (or in `target_url`) breaks the JSON, and the answer is `400`
-  "body is not JSON". Remove quotes and line breaks from the text first (a Formatter text step),
-  and check in your account.
+- Zapier sends the Data field exactly as typed and does not escape what you map into it. A quote,
+  a backslash or a line break in `summary` (or in `target_url`) can break the JSON (`400` "body is
+  not JSON") or change what is sent. Remove quotes, backslashes, tabs and line breaks from the text
+  first (a Formatter text step), and check in your account.
 - Map from the reply: `action_id`, `snapshot_hash`, `policy.decision` (Zapier shows nested fields
   with its own labels; check them in the test data). With DENY, stop and read the receipt (step 6).
 
@@ -85,10 +85,11 @@ never `{{agent_key}}`, and it has no place in the Zap.
 - Headers: `Authorization: Bearer {{agent_key}}`, `Idempotency-Key: "{{run_id}}-token"`.
 - Map: `execution_token`, `expires_at` (ten minutes at most). Do the work and report before
   `expires_at`: after it the execution becomes `UNKNOWN`, and a later report is taken (`late: true`)
-  but stays `UNKNOWN`, even for `succeeded`. A resend of this call returns the same token, expired
-  or not, so check `expires_at` before step 4 and do not start the work if it has passed. The token
-  is a secret: keep it out of
-  notes and later steps that store data.
+  does not change it, even for `succeeded`; a person settles it. Still send the report: its cost is
+  recorded. A resend of this call returns the same token, expired or not. Check `expires_at` before
+  step 4 and do not start the work if it has passed. A token that has not expired does not prove the
+  work has not run: when this call was a resend and step 4 may already have started, do not run it;
+  go on to step 5 with `outcome` `unknown`. The token is a secret: keep it out of notes and later steps that store data.
 
 ## Step 4: do the work
 
