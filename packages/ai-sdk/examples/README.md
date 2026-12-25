@@ -5,7 +5,7 @@ with its own tool and its own Notion token. `@levyrail/ai-sdk` then has Levyrail
 source, and the run ends as done only when the answer is `VERIFIED`. Any other answer ends it with
 `LevyrailGateError`, whatever the model says, and the script exits with code 1.
 
-## Run it against the mock (no account, no key, no network)
+## Run it against the mock (no account, no real key, no network)
 
 From the repository root, with Node.js 24 and pnpm 10:
 
@@ -31,7 +31,7 @@ a pass and a failure look in your code, and nothing about a real page.
 2. In Notion, make a second, internal integration that may insert content, for the agent. Share the
    same parent page with it.
 3. Set these in your own terminal, never in a file of the repository. Unset `LEVYRAIL_BASE_URL`: with
-   any address but `https://api.levyrail.com` the script uses the fake Notion.
+   the mock's address the script uses the fake Notion.
 
 | Variable                  | What it is                                                                                                  |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -54,5 +54,6 @@ org's quota, and a gate that does not pass checks again (up to three in all).
   content, or that the agent did the rest of its task.
 - **After a failure the page may still exist.** The script sends one create and never repeats it, also
   when Notion does not answer. Look in Notion before you run it again.
-- **`tool_failed`** means that Notion refused the create or did not answer. Check the token, and that
-  the parent page is shared with the agent's integration.
+- **`tool_failed`** means that Notion refused the create or did not answer, or that the model asked for
+  a second page, which the script refuses. Check the token, and that the parent page is shared with the
+  agent's integration.

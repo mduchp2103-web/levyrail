@@ -55,11 +55,39 @@ it.each([
   60_000,
 );
 
-it("without LEVYRAIL_BASE_URL it is the real run: no fake Notion stands in for a missing token", async () => {
-  const { code, out } = await script({ LEVYRAIL_API_KEY: mockKey("agent", 1) });
-  expect(out).toContain("Set NOTION_TOKEN");
-  expect(code).toBe(1);
-}, 60_000);
+it.each([{}, { LEVYRAIL_BASE_URL: "" }])(
+  "without LEVYRAIL_BASE_URL it is the real run: no fake Notion stands in for a missing token (%o)",
+  async (env) => {
+    const { code, out } = await script({ ...env, LEVYRAIL_API_KEY: mockKey("agent", 1) });
+    expect(out).toContain("Set NOTION_TOKEN");
+    expect(code).toBe(1);
+  },
+  60_000,
+);
+
+it.each(["https://api.levyrail.com/v1", "http://example.com", "https://staging.example.com"])(
+  "stops before any call at %s, and says why",
+  async (LEVYRAIL_BASE_URL) => {
+    const key = mockKey("agent", 1);
+    const { code, out } = await script({ LEVYRAIL_BASE_URL, LEVYRAIL_API_KEY: key });
+    expect(out).toBe("LEVYRAIL_BASE_URL is the mock's address on this machine, or unset\n");
+    expect(code).toBe(1);
+  },
+  60_000,
+);
+
+it("a model that says it is done without a call does not pass", async () => {
+  const fake = fakeNotion();
+  const run = makePage({
+    apiKey: mockKey("agent", 1),
+    baseUrl,
+    title: "A",
+    model: mockModel([]),
+    notion: notionClient("fixture-token", PARENT, fake.fetch),
+  });
+  await expect(run).rejects.toBeInstanceOf(LevyrailGateError);
+  expect(fake.requests).toHaveLength(0);
+});
 
 it("a create with no answer is sent once, even when the model tries again with another title", async () => {
   let sent = 0;
