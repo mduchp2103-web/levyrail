@@ -15,6 +15,7 @@ import {
   type PackList,
   type PackOf,
   PackTooLargeError,
+  contentFor,
   packFiles,
   packList,
   packZip,
@@ -49,7 +50,8 @@ export const buildPack = async (
   job: EvidencePackSignJob,
 ): Promise<BuiltPack> => {
   const of: PackOf = { kind: job.kind, receiptId: job.receiptId, audience: job.audience };
-  const content = await builder.read(db, job);
+  // The summary never sees what this audience may not (§4.3).
+  const content = contentFor(of, await builder.read(db, job));
   const summaryPdf = await builder.summary(of, content, packList(of, packFiles(of, content, true)));
   return { list: signedPackList(of, content, summaryPdf), summaryPdf };
 };
