@@ -5,7 +5,7 @@ Each method is one row of the route table: the method and path, and whether the 
 types are generated from the OpenAPI document (``levyrail.schemas``); ``tests/test_client.py``
 walks openapi.json for the paths and methods. The public projection is here, except what the
 dashboard uses (spec section 6) and ``GET /public/receipts/{public_id}``, which takes no
-credential and so no client: ``get_public_receipt`` (_public.py).
+credential and so no client: ``get_public_receipt`` (_public.py), and its evidence pack.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import Any, cast
 
 from levyrail import schemas as s
 from levyrail._send import Sender
-from levyrail._transport import DEFAULT_BASE_URL, Call
+from levyrail._transport import DEFAULT_BASE_URL, Call, check_id
 from levyrail.errors import LevyrailError
 
 
@@ -25,6 +25,10 @@ class _Routes:
 
     def _get(self, path: str, query: object = None, id: str | None = None) -> Any:
         return self._send(Call("GET", path, query=cast("dict[str, object] | None", query), id=id))
+
+    def _pack(self, path: str, id: str) -> bytes:
+        call = Call("GET", path, id=check_id(id), file="application/zip")
+        return cast("bytes", self._send(call))
 
     def _post(
         self,
@@ -84,6 +88,11 @@ class Actions(_Routes):
 
     def receipt(self, action_id: str) -> s.ActionReceiptV1:
         return cast("s.ActionReceiptV1", self._get("/v1/actions/{id}/receipt", None, action_id))
+
+    def evidence_pack(self, action_id: str) -> bytes:
+        """The receipt's evidence pack (spec 6.6i, ADR-034 section 4; planned): the ZIP's bytes, at
+        most 25 MiB, as the API sent them. Nothing in it is checked here."""
+        return self._pack("/v1/actions/{id}/evidence-pack", action_id)
 
     def cancel(
         self, action_id: str, body: s.CancelActionRequest | None = None
@@ -267,6 +276,11 @@ class Client:
 
     def get_verification(self, verification_id: str) -> s.VerificationV1:
         return self.verifications.get(verification_id)
+
+    def get_verification_evidence_pack(self, verification_id: str) -> bytes:
+        """A verification's evidence pack, as ``actions.evidence_pack`` (planned)."""
+        path = "/v1/verifications/{id}/evidence-pack"
+        return self.verifications._pack(path, verification_id)
 
     def __repr__(self) -> str:  # never the key
         return "Client(<api key hidden>)"

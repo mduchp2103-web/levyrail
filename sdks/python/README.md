@@ -98,7 +98,7 @@ contract has none) is read as a `Decimal`, never a `float`.
   you (`e.retry_after_seconds`), and one it cannot read ends the retrying.
 - It never follows a redirect (code `unexpected_redirect`), refuses an id that is not a UUID before
   sending, makes `list_all` raise `invalid_response` at a repeated or empty cursor, and does not read an
-  answer over 1 MiB. Only an `application/problem+json` answer is taken for the API's own.
+  answer over 1 MiB (an evidence pack: 25 MiB). Only an `application/problem+json` answer is taken for the API's own.
 
 The tests run the shared cases of `tests/contract/vectors/retry.json` and `retry-after.json`, and the
 sample workflow against the mock (skipped without node and pnpm, never in CI).
@@ -126,6 +126,17 @@ person chose to publish, for anyone who has the link. It takes **no key and no c
 request carries no `Authorization` header. The id is 22 characters of base64url; anything else is a
 `ValueError` before a request is made. It is retried as every read is; a `404` (`not_found`) is the
 same for an id that was never public, was withdrawn or is no longer eligible, and is not retried.
+
+## The evidence pack
+
+_Planned: these answer `404` until the API serves the routes (spec §6.6i)._
+
+`client.actions.evidence_pack(action_id)`, `client.get_verification_evidence_pack(verification_id)`
+and, for a published receipt and with no key, `levyrail.get_public_evidence_pack(public_id, ...)`
+(the options of `get_public_receipt`) give the pack's ZIP as `bytes`, exactly as the API sent it.
+Keep those bytes: a pack that is unzipped and zipped again is another file. **Nothing in the pack is
+checked by the download.** A pack over 25 MiB is not built (`413 pack_too_large`), and an answer that
+is not a whole `application/zip` file is an `invalid_response` error, never bytes.
 
 ## The signed receipt payload (off-line)
 
