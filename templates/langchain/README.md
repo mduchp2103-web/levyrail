@@ -5,8 +5,8 @@ stand-in of the API and against the mock of this repository; check them in your 
 
 This is a template, not an official LangChain integration and not a published package: copy
 [`levyrail_tools.py`](levyrail_tools.py) into your project. It gives an agent three tools over the
-[Python SDK](../../sdks/python) (`levyrail`), the same three as the
-[MCP server](../../docs/integrations/mcp-server.md):
+[Python SDK](../../sdks/python) (`levyrail`), three of the
+[MCP server](../../docs/integrations/mcp-server.md)'s tools:
 
 | Tool             | Call                           | What the model gets back                                                     |
 | ---------------- | ------------------------------ | ---------------------------------------------------------------------------- |
