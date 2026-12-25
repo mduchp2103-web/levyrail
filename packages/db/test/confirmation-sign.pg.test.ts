@@ -33,9 +33,9 @@ describePg("a confirmation's signature (real Postgres)", () => {
       );
       kids[name] = k?.kid ?? "";
     }
-    // a second key of an issuer activates a day after it is added: that day is over
+    // a second key of an issuer activates a day after it is added: that day is over for these two
     await w.raw(
-      sql`update receipt_signing_keys set activated_at = now() - interval '1 minute' where kid = ${kids.second}`,
+      sql`update receipt_signing_keys set activated_at = now() - interval '1 minute' where kid in (${kids.second}, ${kids.revoked})`,
     );
     await queryRows(
       pgx.admin,
@@ -352,7 +352,14 @@ describePg("a confirmation's signature (real Postgres)", () => {
           sql`select confirmation_erase(array[${org}::uuid]) as c`,
         );
       });
-    await expectDbError(erase(A.org), /append-only/); // not before the org is marked
+    // not before the org is marked, even with the erasure's switch on: this table by itself
+    await expectDbError(
+      pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('levyrail.erasure', 'on', true)`);
+        await queryRows(tx, sql`delete from confirmation_signatures where org_id = ${A.org}::uuid`);
+      }),
+      /confirmation_signatures is append-only/,
+    );
     await w.markErased(A.org);
     await expectDbError(
       queryRows(pgx.admin, sql`delete from confirmation_signatures where org_id = ${A.org}::uuid`),
