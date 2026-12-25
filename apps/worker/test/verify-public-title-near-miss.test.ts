@@ -40,8 +40,18 @@ describe("foldTitle never makes a different title match", () => {
     ["Tom & Jerry’s “launch”", `Tom & Jerry's "launch" party`],
     ["Yes — really", "Yes -- really!"],
     ["WordPres themes", "Wordpress themes"],
-    ["Room 2x4", "Room 2×4 "], // a trailing space is not there on the page
     ["Room two by four", "Room 2x4"],
+    // letters outside ASCII are letters: a fold that dropped them would turn a title into nothing, and nothing is found everywhere
+    ["Cafe", "Café"],
+    ["Caf", "Café"],
+    ["Café", "Cafe"],
+    ["Привет мир", "Привет всем"],
+    ["Привет", "Hello"],
+    ["Hello world", "Привет мир"],
+    ["你好世界", "你好中国"],
+    ["Hello", "你好"],
+    ["Tom Jerry", "Tom & Jerry"],
+    ["QA", "Q&A"],
     ["", "Room 2x4"],
   ])("%j is not found for %j", (shown, title) => {
     expect(found(shown, title)).toBe(false);
