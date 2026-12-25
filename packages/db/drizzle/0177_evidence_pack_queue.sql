@@ -13,6 +13,8 @@
 -- Lock order: the receipt's row, then the job rows. The insert's reference check locks the receipt's row in
 -- any case, but after the job row: a writer that holds the receipt FOR UPDATE and then queues (a signature,
 -- a publication) would wait for that job row, and each for the other.
+--
+-- Never for a sandbox action: it is not signed in v1 (ADR-018a §2.8), so its pack has no signed list either.
 CREATE FUNCTION queue_evidence_packs(p_org uuid, p_action uuid, p_verification uuid,
                                      p_change boolean DEFAULT true) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
@@ -20,7 +22,10 @@ DECLARE
   who text;
 BEGIN
   IF p_action IS NOT NULL THEN
-    PERFORM 1 FROM public.actions a WHERE a.id = p_action FOR KEY SHARE;
+    PERFORM 1 FROM public.actions a WHERE a.id = p_action AND a.sandbox IS FALSE FOR KEY SHARE;
+    IF NOT FOUND THEN
+      RETURN;
+    END IF;
   ELSE
     PERFORM 1 FROM public.verifications v WHERE v.id = p_verification FOR KEY SHARE;
   END IF;
@@ -76,8 +81,8 @@ CREATE TRIGGER evidence_pack_changed AFTER INSERT ON "receipt_publications"
   FOR EACH ROW EXECUTE FUNCTION evidence_pack_changed();
 --> statement-breakpoint
 -- For the pack route, when the rows are no longer those of the stored list or there is no list: queues the
--- jobs of a receipt of exactly the session's org. False when there is no such receipt, when its org is
--- erased, and when a list of it was signed in the last minute: a list that never matches its rows (a
+-- jobs of a receipt of exactly the session's org. False when there is no such receipt, when it is a sandbox
+-- action's, when its org is erased, and when a list of it was signed in the last minute: a list that never matches its rows (a
 -- defect) then costs one build a minute, not one a download.
 CREATE FUNCTION request_evidence_pack(p_kind text, p_receipt uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -87,7 +92,8 @@ DECLARE
   v uuid;
 BEGIN
   IF p_kind = 'action' THEN
-    SELECT x.id INTO a FROM public.actions x WHERE x.id = p_receipt AND x.org_id = o;
+    SELECT x.id INTO a FROM public.actions x
+     WHERE x.id = p_receipt AND x.org_id = o AND x.sandbox IS FALSE;
   ELSIF p_kind = 'verification' THEN
     SELECT x.id INTO v FROM public.verifications x WHERE x.id = p_receipt AND x.org_id = o;
   ELSE
