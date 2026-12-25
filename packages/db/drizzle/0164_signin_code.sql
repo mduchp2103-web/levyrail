@@ -73,7 +73,7 @@ BEGIN
     RETURN false;
   END IF;
   -- ADR-005b §2.1: one code per address. Live or not, an earlier code goes (a dead one is
-  -- unusable anyway; voiding it too keeps the unique index of 0163 simple).
+  -- unusable anyway; voiding it too keeps the unique index of 0164 simple).
   UPDATE public.magic_link_tokens m SET code_hmac = NULL
     WHERE m.email = p_email AND m.code_hmac IS NOT NULL;
   INSERT INTO public.magic_link_tokens (id, email, token_hash, ip_hmac, created_at, expires_at, code_hmac)
@@ -272,7 +272,7 @@ BEGIN
     DELETE FROM public.email_checks c USING old WHERE c.id = old.id AND c.used_at IS NULL RETURNING 1
   ) SELECT count(*) INTO n_checks FROM gone;
 
-  -- 0163 (ADR-005b §4): a day's wrong-code counts have no reader once the day is over. Not
+  -- 0164 (ADR-005b §4): a day's wrong-code counts have no reader once the day is over. Not
   -- counted, as the WooCommerce sweep: the answer's columns stay as in 0099.
   DELETE FROM public.sign_in_code_wrong w
     WHERE w.day < (pg_catalog.timezone('UTC', t))::date;
