@@ -16,6 +16,9 @@
   queue, and the verifier's steps are fixed. §3.9 is unchanged: a verification's signatures stay
   after an erasure (its payload holds only hashes, verdicts and fixed labels), and nothing is
   signed for an erased org.
+- Amended 25/12/2026 (§9 point 5 decided "publishing as for an action, in a later PR"; C8's
+  proposal, levyrail-ops #5 8062812671 and 8063255151): §3.6a, publishing a verification, its
+  public read and its data. It also amends ADR-017 §2.2 (the route's minimum role, `admin`).
 - Owner of what follows:
   - **C3:** the spec, the contract, the OpenAPI, the verdict table, and the SDK, MCP and n8n
     methods;
@@ -134,7 +137,7 @@ agent) comes from the credential, never from the body (rule 2).
   "wait": "sync",
   "external": {
     "source": "n8n",
-    "action_id": "<the caller's own id, 1–255 printable ASCII>",
+    "action_id": "<the caller's own id, 1–255 printable ASCII characters with no space, `!` to `~`>",
     "trace_id": "<W3C trace-id, 32 lower-case hex>"
   }
 }
@@ -478,11 +481,152 @@ verification leaves enter the daily batch from January 2027; until then a verifi
 signed and not anchored, and nothing public says it is anchored.
 
 **The page.** A verification is private to its org, and the owner sees it at `<app>/v/<id>`. A
-public page needs the same act of publishing as an action's (spec §6.6). It is out of scope here and
-listed in §9. Its words are "Checked by Levyrail. Not run or approved by Levyrail."
+public page needs the same act of publishing as an action's (spec §6.6), as §3.6a sets out. Its
+words are "Checked by Levyrail. Not run or approved by Levyrail."
 
 **When it is signed.** A `201` carries the `verification_id` and `signature: "pending"`. The signer runs
 within seconds of `done`, and `GET` then carries the JWS. Lite does not wait for the signature.
+
+### 3.6a Publishing a verification (amended 25/12/2026)
+
+§9 point 5 decided: a verification may be made public as an action is (api-spec §6.6, ADR-005
+§2.11). Nothing is public until a person publishes it, and a withdrawal ends the link at once.
+
+**The route.** `POST /v1/verifications/{id}/publication`.
+
+- **Who may call it.** A session only, with CSRF. A key gets what it gets on the action's route:
+  an agent key `403 wrong_principal_kind`, a person's key `403 session_required` (spec §6.1). The minimum role is `admin`, as for
+  `POST /v1/actions/{id}/publication`.
+  - This amends ADR-017 §2.2. The route joins the `admin` row there in the route's own PR (C8),
+    together with its probe in `apps/api/test/role-admin-row.pg.test.ts`, which fails for a row
+    route without one. That probe is an edit of a merged test and needs a rule 9 OK from C4 on
+    that PR.
+- **The body.** `{ "public": true | false }`, closed: an unknown field or a body over 1 KiB is
+  `400 validation_failed`. The org and the user come from the session.
+- **The answer.** `200 { "verification_id", "public", "public_id", "occurred_at" }` with
+  `Cache-Control: no-store`.
+  - `public_id` has the action's form: a 128-bit random value in base64url, 22 characters, the last
+    one of `A`, `Q`, `g`, `w`. It is `null` while not public.
+  - `occurred_at` is the time of the publication or withdrawal the answer rests on, or the server's
+    clock for a verification never published.
+- **The table of api-spec §6.6 holds, row for row,** with one difference: it has no sandbox row. A
+  sandbox key cannot make a verification (`422 sandbox_not_verifiable`, §3.2), so none exists.
+  - `true` on one that is eligible and not public mints a new `public_id`. After a withdrawal it
+    mints a new one again, and an old id stays `404` forever.
+  - `true` on one already public and still eligible answers the same `public_id` and writes
+    nothing.
+  - `true` on one that is not eligible is `409 not_publishable` and writes nothing. That includes
+    one whose signature is still pending: `GET /v1/verifications/{id}` says `signature:
+"pending"`, so the page can say "try again in a moment" rather than "cannot be published".
+  - `false` ends the link at once; `false` on one that is not public writes nothing.
+- **Another org's verification, an unknown one and a malformed id** are the generic `404`.
+- **Rule 3:** each publication or withdrawal is a row and an event in the `verification_events`
+  ledger, committed together. The two new types are `verify_only.published` and
+  `verify_only.unpublished`. They are ledger only and never sent as outbound webhooks (§3.5). The
+  `event_types` CHECK gains them in C1's migration.
+- **The owner's read.** `GET /v1/verifications/{id}` gains `public` (boolean) and `public_id`
+  (string or `null`), additive and `planned`, so that `<app>/v/<id>` shows the state without a
+  `POST`. They are `true` and the id only while the public read answers that id; otherwise `false`
+  and `null`, also when the latest row still says public but the verification is no longer
+  eligible (as ADR-031 §2.2). An agent key that may read the verification reads them too: the id
+  opens a subset of what that reader already sees. The fields ride in C8's route PR.
+
+**Eligible.** It is read again at every public read, as §6.6 does for an action:
+
+- the verification is `done` and its verdict is `VERIFIED`;
+- it is not a re-check (`rechecks_of` is `null`). ADR-034 keeps re-checks off public pages, and a
+  re-check's own page needs its own decision;
+- it is signed: a `verification_signatures` row exists whose `kid` is not revoked (ADR-018 §5).
+  Verification receipts are not anchored before January 2027, so with every key revoked nothing is
+  left that a visitor could check: the page becomes the generic `404`. Once the verification is
+  signed again under a current key (ADR-018a §2.5, §2.7), the same `public_id` answers again;
+- the org's content is not erased.
+
+`MISMATCH`, `NOT_FOUND`, `PENDING` and `UNVERIFIABLE` are never public. A page is a claim the org
+publishes about a check it asked for. It is never a public statement that another party's object
+is wrong or missing.
+
+**Drift.** A later re-check does not change the publication, as for an action (ADR-034 §3: drift
+does not change an action's publication). The page shows each check's `checked_at`, so it says
+when the object was as stated, and never that it still is.
+
+**A connector revoke.** A verification rests on its reading account (`account_id`, §3.9), as a
+`connector_read` action receipt does. `GET /v1/connectors/accounts/{id}/public-links` counts
+its public verification pages, and `DELETE …?withdraw_public_links=true` withdraws them too
+(an amendment of ADR-037 §2 and api-spec §6.6a: C1's function, C2's route, C3's spec).
+
+**The public read.** `GET /public/verifications/{public_id}`.
+
+- **No credential,** `Cache-Control: no-store`, and the per-IP rate limit class of
+  `GET /public/receipts/{public_id}`. As ADR-005 §2.11, nothing branches on the id's form beyond a
+  length check, so timing does not tell a malformed id from an unknown one.
+- **The generic `404`,** the same body for each case: unknown, withdrawn, replaced by a newer one,
+  no longer eligible, or another tenant's.
+- **The body** is built by copying an allowlist, never by deleting from the private record. Its
+  `schema` is `levyrail.public_verification.v1`, and it has exactly these fields:
+  - `schema`, `verification_id`, `type`, `provider`, `verdict` (always `VERIFIED`), `since`,
+    `checks` (each `check`, `result` and `checked_at`, as signed) and `tier`;
+  - `object_sha256`;
+  - `signature`: `{ "kid", "jws" }`, the newest stored signature whose `kid` is not revoked (one
+    verification can hold a revoked and a valid one), so that a visitor can check it offline with
+    `verifyVerificationReceipt` / `verify_verification_receipt` and the public keys;
+  - `published_at`: the `occurred_at` of the publishing row that stands (never `since`, which is
+    the caller's time).
+- **Never in it:** `external`, `expected`, the object's id or URL, the account, or any tenant,
+  client, user, agent, key or site id.
+- **Not in this version**, each needing its own amendment:
+  - `anchors`: verification leaves enter the daily batch from January 2027 (§3.6), and until then
+    nothing public says a verification is anchored;
+  - a public evidence pack: ADR-034 §4.1's public pack is an action's;
+  - `confirmations`: ADR-034 §3 lists them on a verification's public page "once that page
+    ships". That list comes with its own amendment of ADR-034, not here.
+
+**What the JWS makes public.** A published JWS shows its whole signed payload (§3.6). Beyond the
+allowlist, that is `iss`, `since_by`, `expected_sha256`, `external_sha256`, `code` and `failed`
+(both `null` for a `VERIFIED` one), `matched_by`, `duplicate_of` and `rechecks_of` (`null` for a
+publishable one).
+
+- These are hashes, fixed labels and verification UUIDs, never a tenant id or free text (ADR-018
+  §2). `expected_sha256` is keyed (§3.5), so it shows nothing about the content.
+- `object_sha256` and `external_sha256` are plain sha256. They bind; they do not hide. A short
+  object id (`wordpress:123`) or a short caller id (`external.action_id` without a `trace_id`) can
+  be found again by trying ids (§9 point 5).
+- Two orgs that check the same object get the same `object_sha256` (§3.6), so their public pages
+  can be matched to one object.
+- `duplicate_of`, when set, shows that the org checked the same object before, and the UUID of
+  that earlier verification, which may not be public. The UUID opens nothing: every route that
+  takes it answers another org with the generic `404`.
+- **The publish dialog says this before the person confirms** (C8 writes it, and C9 reads the
+  words): "Anyone with the link can see this check. A short page or post id, or a short id of your
+  own sent with the check, can be worked out from what the page shows. Another organisation's
+  public check of the same object can be matched to this one, and an earlier check of yours on the
+  same object may show."
+
+**The page.** `<app>/rv/<public_id>` shows the public read. Its words are §3.6's: "Checked by
+Levyrail. Not run or approved by Levyrail." An unknown, withdrawn or ineligible link shows the
+same page.
+
+**The data (C1's migration, at the next free number after ADR-034's groups, 0185 planned; the
+schema is in levyrail#2348).**
+
+- `verification_publications`: append-only and parallel to `receipt_publications` (0097). Each
+  publish and each withdrawal is a row, and the latest by `seq` per verification stands.
+  - **An erasure keeps the rows,** as 0097 keeps its own: they hold ids and times only, and an
+    erased org is never eligible. `erasure_apply` does not change for them.
+  - It has RLS on `org_id` and a same-tenant check of `verification_id` and of the actor.
+  - `public_id` is unique, and set exactly when the row is public.
+- `verification_publishable(id)` is this section's eligibility, in the database.
+- `set_verification_publication(…)` is `set_receipt_publication`'s twin.
+  - It writes the row and its event in one transaction.
+  - It raises `verification_not_found` (another org's or unknown) and `not_publishable`.
+- `public_verification(public_id)` is `SECURITY DEFINER`, revoked from `PUBLIC` and granted to
+  `levyrail_app` only, as `public_receipt_action` (0097); the API calls it with no org in the
+  session. It applies `verification_publishable` again on every read, picks the newest signature
+  whose `kid` is not revoked, and returns the allowlist alone. Every miss is zero rows.
+
+**Owners and gates.** The contract, the OpenAPI (`planned`) and the spec are C3's. The migration
+and functions are C1's, gated by C4. The route, the public read route and `/rv` are C8's, and the
+route is gated by C14.
 
 ### 3.7 The full tier
 
@@ -611,6 +755,37 @@ Every source calls the same route and sets `external.source`:
 15. **Usage:** `GET /v1/usage` counts one per verification and none per replay, and the free quota
     answers `429 quota_exceeded` past its number.
 16. **Verdict once:** an update of a `done` row's verdict is refused by the database.
+17. **Publishing (§3.6a), two orgs, two sites:**
+    - an `admin` of org A publishes A's `VERIFIED`, signed verification; the public read returns
+      exactly the allowlist, with no `anchors` and no `confirmations`, and its JWS verifies offline;
+      the publication row and its `verify_only.published` event commit together;
+    - a second `true` returns the same id and writes nothing; `false` ends the link at once and
+      `false` again writes nothing; `true` again mints a new id, and the old id is the generic
+      `404`;
+    - `MISMATCH`, `NOT_FOUND`, `PENDING`, `UNVERIFIABLE`, a re-check, a pending signature and a
+      revoked `kid` are each `409 not_publishable`; `true` on a published one that became
+      ineligible is `409` too;
+    - one that becomes ineligible after publishing (the org erased, the key revoked) reads as the
+      generic `404`; the `404` body is identical for an unknown, a withdrawn, an ineligible and a
+      malformed id;
+    - org B's session gets the generic `404` for A's verification, and B's public id never shows
+      A's; a `viewer` or `approver` of A gets `403 insufficient_role`; an agent key gets
+      `403 wrong_principal_kind` and a person's key `403 session_required`; a request without CSRF is refused; an unknown field or a body over
+      1 KiB is `400 validation_failed`;
+    - the public body never has `external`, `expected`, an object id or any tenant id; the per-IP
+      limit answers `429` past its number;
+    - in the database, with two orgs: B cannot read or set A's `verification_publications` rows;
+      an `UPDATE` or `DELETE` of the table is refused, and an erasure keeps A's rows while A's page
+      is the generic `404`; `levyrail_worker` and `levyrail_auth` may not run
+      `public_verification`, and `levyrail_app` with no org in the session gets the allowlist and
+      nothing else;
+    - a verification signed under a revoked and under an active `kid` is public and shows the
+      active one; with only a revoked one it is the generic `404`, and the same `public_id`
+      answers again once it is signed under a current key;
+    - the owner's `GET /v1/verifications/{id}` shows `public: true` and the id while the page
+      answers, and `false` and `null` once it no longer does; an agent key's read shows the same;
+    - a connector revoke with `withdraw_public_links=true` withdraws A's verification pages on
+      that account, and the count before it includes them; B's pages are untouched.
 
 ## 7. Plan (rule 11, each PR stands alone)
 
@@ -628,6 +803,10 @@ Every source calls the same route and sets `external.source`:
 8. **C5/C8:** the counter and the owner's page.
 9. **Full:** second sources per type, re-checks, the snapshot opt-in and `PENDING` re-reads, each
    its own PR.
+
+10. **Publishing (§3.6a),** in this order: C3 the contract and spec; C1 the migration and its
+    functions; C8 the route with the ADR-017 row and its probe, then the public read and `/rv`; C1
+    and C2 the connector revoke's count and withdrawal.
 
 Lite (steps 1–7) is due by 12/1 (7887667318). Full follows in the same window where it can.
 
@@ -653,4 +832,4 @@ configuration value; (5) publishing as for an action, in a later PR. The points 
 4. **The free tier's daily number of verifications** (§3.8).
 5. **A public page for a verification:** publishing as for an action (proposed, a later PR), or
    never public. A published page shows `object_sha256`, which a short object id can be recovered
-   from (§3.6).
+   from (§3.6). **Decided: publishing as for an action, set out in §3.6a (25/12/2026).**

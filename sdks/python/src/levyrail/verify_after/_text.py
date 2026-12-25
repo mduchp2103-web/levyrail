@@ -205,11 +205,13 @@ def idempotency_key(run_id: str, call_id: str, attempt: int, since: str) -> str:
 
 
 def call_id_for(framework_id: object) -> str:
-    """The framework's tool-call id when it is 1 to 255 printable ASCII, else a random UUID."""
+    """The framework's tool-call id when it is 1 to 255 visible ASCII characters (``!`` to ``~``),
+    else a random UUID. It is sent as ``external.action_id``, which the contract bounds the same
+    way: an id with a space would be refused (400) and the call never verified (finding T11)."""
     if (
         isinstance(framework_id, str)
         and 1 <= len(framework_id) <= 255
-        and all(0x20 <= ord(c) <= 0x7E for c in framework_id)
+        and all(0x21 <= ord(c) <= 0x7E for c in framework_id)
     ):
         return framework_id
     return str(uuid.uuid4())
