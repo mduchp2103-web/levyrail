@@ -84,11 +84,14 @@ describePg("the confirmations of a receipt (ADR-034 §3, real Postgres)", () => 
     const p = (await r.json()) as { code: string; required_role?: string };
     return [r.status, p.code, ...(p.required_role === undefined ? [] : [p.required_role])];
   };
-  /** The body without `instance`, which names the path that was asked for. */
+  /** Status, headers and the body without `instance`, which names the path that was asked for. */
   const bodyOf = async (r: Response) => {
     const body = (await r.json()) as Record<string, unknown>;
     delete body["instance"];
-    return { status: r.status, headers: Object.fromEntries(r.headers), ...body };
+    const headers = Object.fromEntries(r.headers);
+    // the caller's own session, which differs between callers and never between ids
+    delete headers["levyrail-session"];
+    return { status: r.status, headers, ...body };
   };
   const rows = async () =>
     (
@@ -326,6 +329,8 @@ describePg("the confirmations of a receipt (ADR-034 §3, real Postgres)", () => 
         400,
         "validation_failed",
       ]);
+    // the body is read before the id (ADR-034 §3.2)
+    expect(await codeOf(await post("actions", randomUUID(), who, {}))).toEqual([400, "validation_failed"]); // prettier-ignore
     // another agency's confirmation is none of this receipt's
     const theirs = await w.action(b);
     const other = ConfirmationV1.parse(
