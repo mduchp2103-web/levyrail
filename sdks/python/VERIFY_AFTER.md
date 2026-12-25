@@ -28,7 +28,7 @@ verify = create_verify_after(
     },
 )
 
-run = verify.run(run_id="thread-1")  # one run, one ledger: never shared
+run = verify.run(run_id="thread-1")  # one run, one ledger: never shared; one per user turn
 step = run.start("create_notion_page", args)  # the guard and the record, one step
 if isinstance(step, Refusal):
     reply = step.message  # do not run the tool; give the model this line
@@ -56,6 +56,14 @@ result.raise_if_exhausted()  # no round left: LevyrailGateError, never the model
 - **The end of a run is yours to check.** `run.gate()` never raises: it returns a result. Under
   `required`, loop while `result.must_continue`, then call `result.raise_if_exhausted()` (or use
   `run.finish()`, which does both for streamed output), or the run ends with the model's "done".
+- **Make a new run for each user turn.** A run that has passed its gate would pass again on the same
+  write. `run_with_gate` of `openai_agents` and `langchain` raises `RuntimeError` on a run that has
+  passed its gate, ended with `LevyrailGateError` (a turn limit that ends a run after a verified
+  write included) or had `finish()` called. That is the only place the rule is enforced: calling
+  `run.gate()` or `run.finish()` again yourself, a reused `ClaudeAgentHooks` and your own graph or
+  loop are not stopped. A run paused for an approval, or stopped by the framework's own error
+  before its gate was evaluated, may go on, and the writes it already made still count: end it with
+  `finish()` when you are done with it.
 - **The key** comes from your configuration. The tenant comes from the key on the server.
   `verify.run(api_key=...)` gives one run its own key (a host with several orgs); the runs share
   nothing. A missing per-run key (`None`) is an error, never the configured key: a host with
@@ -200,6 +208,16 @@ with the history and the gate's message as a user turn, then raises `LevyrailGat
   otherwise; call `run.finish()` after the graph ends to raise the error. When the recursion limit
   ends a run first, `run_with_gate` raises `LevyrailGateError` in its place if no write is verified
   (otherwise `GraphRecursionError`); in your own graph catch it and call `run.finish()` yourself.
+- **`interrupt()` inside a mapped tool** (an approval before the write) is a pause, not a failed
+  tool: nothing is sent, the call stays unresolved (the gate does not pass while it waits), and when
+  the graph resumes and runs the tool again with the same call id and arguments, that call replaces
+  it. The repeat guard still refuses the same arguments under another call id. **Put the
+  `interrupt()` before anything the tool writes:** on resume the whole tool runs again, and nothing
+  can tell that it had already written. `graph.invoke` does not raise on an interrupt; it returns
+  the state with `__interrupt__`. `run_with_gate` returns a turn that ends with a call waiting as it
+  is, with no gate, so resume with the same function; with your own graph, call `run.finish()` only
+  after the resumed graph ends. It is checked with langgraph 1.3.6 (`GraphInterrupt`, matched by
+  class name).
 - **A tool you keep using unwrapped is not guarded.** Give the agent only the copies. A tool is
   wrapped once per run; wrapping it again for the same run returns it, and for another run is an
   error. The copy cannot be pickled, so it does not cross a process pool.
