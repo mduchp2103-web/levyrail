@@ -81,14 +81,43 @@ describe("/docs-evidence-pack: the pack as the API serves it", () => {
     );
   });
 
-  it("says the pack is available now and only confirmations are still planned", () => {
+  it("says what is available now and that only the client link request and address are planned", () => {
     expect(t).toContain(
-      "The evidence pack is available now. Confirmations are planned for January 2027",
+      "The evidence pack, the agency's confirmations, the list of confirmations and the client's link page are available now. Asking for a client link and setting the client's address are planned for January 2027",
     );
     const spec = JSON.parse(src("apps/api/openapi.json")) as {
       paths: Record<string, Record<string, { "x-levyrail-status"?: string }>>;
     };
     for (const p of ["/v1/actions/{id}/evidence-pack", "/v1/verifications/{id}/evidence-pack"])
       expect(spec.paths[p]?.get?.["x-levyrail-status"], p).toBe("implemented");
+    for (const p of ["/v1/actions/{id}/confirmations", "/v1/verifications/{id}/confirmations"])
+      expect(spec.paths[p]?.post?.["x-levyrail-status"], p).toBe("implemented");
+    expect(spec.paths["/v1/actions/{id}/confirmation-requests"]?.post?.["x-levyrail-status"]).toBe(
+      "planned",
+    );
+  });
+
+  it("says who confirms for the agency and the codes, as the route does", () => {
+    expect(t).toContain(
+      "A signed-in person with a place in the agency's account and the approver role or above for that client confirms from the receipt page:",
+    );
+    expect(t).toContain("An API key cannot confirm.");
+    expect(t).toContain(
+      "The client confirms through a link e-mailed to it, without signing in to Levyrail.",
+    );
+    expect(t).not.toMatch(/no account|no sign-up/i);
+    const route = src("apps/api/src/routes/confirmations.ts");
+    expect(route).toContain('requireRole(c, session.role, "approver")');
+    expect(src("apps/api/src/routes/signed-in.ts")).toContain('"wrong_principal_kind"');
+    const problems = src("packages/contracts/src/api/problem.ts");
+    for (const code of [
+      "not_confirmable",
+      "already_confirmed",
+      "not_withdrawable",
+      "not_agency_member",
+    ]) {
+      expect(t, code).toContain(code);
+      expect(problems, code).toContain(code);
+    }
   });
 });

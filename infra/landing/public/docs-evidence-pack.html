@@ -84,30 +84,34 @@
             and you hand over one file that anyone can check without Levyrail.
           </p>
           <p>
-            The evidence pack is available now. Confirmations are planned for January 2027: their
-            calls on this page are the planned version 1 and can still change before they open;
-            until then they answer <code>404</code>.
+            The evidence pack, the agency's confirmations, the list of confirmations and the
+            client's link page are available now. Asking for a client link and setting the client's
+            address are planned for January 2027 and can still change; until then those calls answer
+            <code>404</code>.
           </p>
           <h2 id="confirm">Confirmations</h2>
           <p>
             Only a verified receipt with its signature can be confirmed. Anything else answers
             <code>409 not_confirmable</code>. A confirmation says that a person looked at the
-            receipt and confirmed it; it is kept next to the receipt, signed by Levyrail, and never
-            changes it.
+            receipt and confirmed it; it is kept next to the receipt, signed by Levyrail shortly
+            after, and never changes it.
           </p>
           <h3 id="agency">By the agency</h3>
           <p>
-            A person in the agency's workspace who may approve for that client confirms from the
-            receipt page: <code>POST /v1/actions/{id}/confirmations</code> (or
+            A signed-in person with a place in the agency's account and the approver role or above
+            for that client confirms from the receipt page:
+            <code>POST /v1/actions/{id}/confirmations</code> (or
             <code>/v1/verifications/{id}/confirmations</code>) with <code>{"as": "agency"}</code>.
             To take it back, send <code>{"withdraws": "&lt;confirmation id&gt;"}</code>; the first
-            one stays on record.
+            one stays on record. An API key cannot confirm.
           </p>
           <h3 id="client">By the client</h3>
           <p>
-            The client needs no account. An admin of the client workspace sets the address for
-            confirmations; Levyrail e-mails it a 6-digit code, valid for 30 minutes, that the admin
-            enters to check it. Once the address is checked, the agency asks for a link with
+            The client confirms through a link e-mailed to it, without signing in to Levyrail. An
+            agency person with the admin role for that client sets the client's confirmation
+            address; Levyrail e-mails it a 6-digit code, valid for 30 minutes and 5 attempts, that
+            this person enters to check it. Once the address is checked, the agency asks for a link
+            with
             <code>POST /v1/actions/{id}/confirmation-requests</code> (or
             <code>/v1/verifications/{id}/confirmation-requests</code>). Levyrail e-mails the client
             a link that works once and for seven days.
@@ -116,15 +120,25 @@
             <li>Opening the link shows the receipt and its checks. It never confirms by itself.</li>
             <li>The client confirms with one button, or later withdraws through a new link.</li>
             <li>
-              A link that was used, has run out, was replaced or belongs to another receipt shows
-              the same message, and says nothing about the receipt.
+              A link that was used, has run out, was replaced, belongs to another receipt or is for
+              a receipt that has changed since shows the same message, and says nothing about the
+              receipt.
             </li>
           </ul>
           <p>
             Every confirmation lists who confirmed (agency or client), how (signed in or by e-mail
             link), the receipt version it is for, and when. Read them with
             <code>GET /v1/actions/{id}/confirmations</code> (or
-            <code>/v1/verifications/{id}/confirmations</code>).
+            <code>/v1/verifications/{id}/confirmations</code>), with a session or a key that may
+            read receipts.
+          </p>
+          <p>
+            A confirmation answers <code>201</code>. A role below approver is
+            <code>403 insufficient_role</code>, and a person outside the agency is
+            <code>403 not_agency_member</code>. A second agency confirmation while one is active is
+            <code>409 already_confirmed</code>, and withdrawing one that is not active is
+            <code>409 not_withdrawable</code>. An unknown receipt, or another workspace's, is
+            <code>404</code>.
           </p>
           <h2 id="pack">The evidence pack</h2>
           <p>
