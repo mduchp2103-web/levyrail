@@ -128,7 +128,9 @@ describe("the sign-in code field", () => {
     typeCode(PEOPLE[1].code);
     expect((await screen.findByRole("alert")).textContent).toBe(CODE_WORDS.invalid);
     expect(signedIn).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(field());
+    await waitFor(() => {
+      expect(document.activeElement).toBe(field());
+    });
   });
 
   it('a code pasted as "12 34 56" fits the field and is sent as six digits (C7 N2)', async () => {
@@ -188,7 +190,9 @@ describe("the sign-in code field", () => {
     typeCode(PEOPLE[0].code);
     const note = await screen.findByText(CODE_WORDS.off);
     expect(field()).toBeNull();
-    expect(document.activeElement).toBe(note);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(note);
+    });
     expect(document.body.textContent).not.toMatch(/did not work/);
   });
 });
