@@ -598,8 +598,12 @@ function retryable(o: Outcome): boolean {
   return o.state !== "VERIFIED" && o.state !== "READING";
 }
 
-/** The framework's own run or thread id where it has one, else a random UUID. */
+/**
+ * The framework's own run or thread id where it is 1 to 255 printable ASCII (a space included),
+ * else a random UUID. It is only hashed into the idempotency key and never sent, so the contract's
+ * narrower `AsciiId` (no space, finding T11) does not bound it.
+ */
 export const newRunId = (frameworkId?: unknown): string =>
-  frameworkId === undefined || frameworkId === null
-    ? globalThis.crypto.randomUUID()
-    : text.callIdFor(frameworkId);
+  typeof frameworkId === "string" && /^[\x20-\x7e]{1,255}$/.test(frameworkId)
+    ? frameworkId
+    : globalThis.crypto.randomUUID();

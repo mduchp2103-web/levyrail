@@ -182,6 +182,8 @@ PUBLIC = {
         "getPublicAnchor",
         "getPublicAnchorTimestampToken",
         "getPublicAnchorRoot",
+        "listActionConfirmations",
+        "listVerificationConfirmations",
         "getActionEvidencePack",
         "getVerificationEvidencePack",
         "getPublicEvidencePack",
