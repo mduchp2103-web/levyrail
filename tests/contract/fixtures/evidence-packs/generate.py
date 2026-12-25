@@ -264,6 +264,89 @@ PW = {"audience": "private_withheld"}
 case("valid: the snapshot withheld, null size and hash, not in the ZIP", entries(WITHHELD, over=PW), "valid", "private_withheld")
 case("unsigned: no manifest.jws, never a pass", entries(FILES, key=None), "unsigned")
 
+# --- evidence/<check>.json, in the forms of ADR-034 §4.2 (#2426) -------------------------------------
+# One read of a check is an object and more are an array. The verifiers check the file's name, size and
+# hash, never what it says; packages/sdk-ts/test/evidence-pack-evidence-form.test.ts pins the forms.
+
+READ_AT = ["2026-12-16T14:00:05.120Z", "2026-12-16T14:01:05.480Z"]
+
+
+def with_evidence(receipt, reads):
+    """The files of `receipt` with one evidence file per check label of `reads`, as JCS."""
+    checks = {}
+    for r in reads:
+        checks.setdefault(r["check"], []).append(r)
+    return {
+        "README.txt": FILES["README.txt"],
+        "receipt.json": jcs(receipt),
+        **{f"evidence/{c}.json": jcs(all_[0] if len(all_) == 1 else all_) for c, all_ in checks.items()},
+    }
+
+
+def readback(i, result):
+    """An action's `rest_readback` entry: the first read finds another text, the second the approved one."""
+    ok, approved = result == "pass", sha(b"the approved text")
+    return {
+        "result_id": f"0d3f0a1e-6a0e-4c3e-9a51-6b1d2f6e1d0{i}", "check": "rest_readback",
+        "result": result, "checked_at": READ_AT[i],
+        "evidence": {
+            "fetched_at": READ_AT[i], "post_id": "101", "status": "publish",
+            "modified_gmt": "2026-12-16T14:00:00",
+            "content_hash": approved if ok else sha(b"another text"), "expected_content_hash": approved,
+            "checks": {"post_id": True, "published": True, "content": ok},
+            "link": "https://shop-a.example.com/launch/", "error": None,
+        },
+    }  # fmt: skip
+
+
+PAGE = {
+    "result_id": "0d3f0a1e-6a0e-4c3e-9a51-6b1d2f6e1d02", "check": "public_url", "result": "pass",
+    "checked_at": READ_AT[1],
+    "evidence": {
+        "fetched_at": READ_AT[1], "url": "https://shop-a.example.com/launch/",
+        "final_url": "https://shop-a.example.com/launch/", "redirects": [], "http_status": 200,
+        "address_class": "public", "body_bytes": 9, "body_sha256": sha(b"some page"),
+        "markers": {"postid_class": True, "title": True}, "error": None,
+    },
+}  # fmt: skip
+RESULTS = [PAGE, readback(0, "fail"), readback(1, "pass")]  # by check, then result id, as a receipt has them
+ACTION = {"id": RID, "verification": {"status": "VERIFIED", "results": RESULTS}}
+case("valid: an action's evidence, a check read once and one read twice", entries(with_evidence(ACTION, RESULTS)), "valid")
+
+JUDGED = ["error", "failed", "fetched_at", "matched_by", "provider", "verdict"]
+
+
+def source_read(i, result, code, **stored):
+    """A verification's `connector_read`: of a read that did not pass only the judge's own fields are
+    shown, and the others are named, sorted by code unit."""
+    kept = [k for k in stored if result == "pass" or k in JUDGED]
+    return {
+        "check": "connector_read", "result": result, "code": code, "checked_at": READ_AT[i],
+        "evidence": {k: stored[k] for k in kept},
+        "withheld": sorted(k for k in stored if k not in kept),
+    }  # fmt: skip
+
+
+def refund(i, verdict, failed=None, **stored):
+    return {
+        "fetched_at": READ_AT[i], "provider": "stripe", "verdict": verdict, "failed": failed,
+        "matched_by": "reported", "error": None, "object_id": "re_1", "amount_minor": "1200",
+        "currency": "EUR", "created_at": "2026-12-16T13:59:58.000Z", **stored,
+    }  # fmt: skip
+
+
+FAIL = source_read(0, "fail", "amount", **refund(0, "mismatch", "amount", object_status="succeeded", amount_minor="987654"))
+WAITING = source_read(0, "unknown", "pending", **refund(0, "pending", object_status="pending"))
+FOUND = source_read(1, "pass", None, **refund(1, "match", object_status="succeeded"))
+for name, verdict, reads in [
+    ("one read that did not pass", "MISMATCH", [FAIL]),
+    ("one read that passed", "VERIFIED", [FOUND]),
+    ("two reads, the oldest first", "VERIFIED", [WAITING, FOUND]),
+]:
+    OF = {"receipt_kind": "verification", "receipt_id": VID}
+    files = with_evidence({"verification_id": VID, "state": "done", "verdict": verdict}, reads)
+    case(f"valid: a verification's evidence, {name}", entries(files, over=OF), "valid", kind="verification", id=VID)
+
 # --- step 1: the ZIP -------------------------------------------------------------------------------
 
 FORGED = zip_of({**GOOD, "receipt.json": b'{"id":"y"}'})
