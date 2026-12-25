@@ -9,6 +9,7 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  smallint,
   text,
   unique,
   uuid,
@@ -1737,8 +1738,24 @@ export const magicLinkTokens = pgTable(
     identityProvider: text("identity_provider"),
     identitySubject: text("identity_subject"),
     bindingHash: text("binding_hash"),
+    /**
+     * ADR-005b §2.1, §4: HMAC-SHA256 of the address and the six-digit code, computed by the API
+     * (never the digits). Null for a token without a code, a voided code and a code that signed
+     * in. A token whose link was used keeps it: that code is dead because consumed_at is set.
+     */
+    codeHmac: bytea("code_hmac"),
+    /** ADR-005b §2.2: wrong codes tried against this token; the fifth voids the code. */
+    codeAttempts: smallint("code_attempts").notNull().default(0),
   },
   (t) => [
+    check(
+      "magic_link_tokens_code",
+      sql`${t.codeAttempts} BETWEEN 0 AND 5 AND (${t.codeHmac} IS NULL OR (octet_length(${t.codeHmac}) = 32 AND ${t.identityProvider} IS NULL))`,
+    ),
+    /** One live code per address (ADR-005b §2.1): an older token's code is voided first. */
+    uniqueIndex("magic_link_tokens_one_code")
+      .on(t.email)
+      .where(sql`${t.codeHmac} IS NOT NULL`),
     check(
       "magic_link_tokens_identity",
       sql`(${t.identityProvider} IS NULL AND ${t.identitySubject} IS NULL AND ${t.bindingHash} IS NULL) OR (${t.identityProvider} IN ('google', 'github') AND ${t.identitySubject} ~ '^[\x21-\x7e]{1,255}$' AND ${t.bindingHash} ~ '^[0-9a-f]{64}$' AND ${t.expiresAt} <= ${t.createdAt} + interval '60 seconds')`,
@@ -1751,6 +1768,25 @@ export const magicLinkTokens = pgTable(
       sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '1 hour' AND (${t.consumedAt} IS NULL OR ${t.consumedAt} >= ${t.createdAt})`,
     ),
     index("magic_link_tokens_email_idx").on(t.email, t.createdAt),
+  ],
+);
+
+/**
+ * Wrong sign-in codes of one address on one UTC day (ADR-005b §2.2, §4): at most 10. Keyed by the
+ * HMAC of the address, computed by the API (never the address). Function only: no runtime role
+ * has a grant; `auth_housekeeping()` deletes a day's rows once it is over.
+ */
+export const signInCodeWrong = pgTable(
+  "sign_in_code_wrong",
+  {
+    addressHmac: text("address_hmac").notNull(),
+    day: date("day").notNull(),
+    wrong: smallint("wrong").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.addressHmac, t.day] }),
+    hexSha256Check("sign_in_code_wrong", t.addressHmac, "address_hmac"),
+    check("sign_in_code_wrong_count", sql`${t.wrong} BETWEEN 1 AND 10`),
   ],
 );
 
@@ -4892,7 +4928,12 @@ export const ANCHOR_REASONS = [
   "manual_replacement",
   "key_alert_cleared",
 ] as const;
-export const ANCHOR_JOB_KINDS = ["anchor_build", "anchor_send", "anchor_check"] as const;
+export const ANCHOR_JOB_KINDS = [
+  "anchor_build",
+  "anchor_send",
+  "anchor_check",
+  "anchor_timestamp",
+] as const;
 const anchorChainCheck = (table: string, col: AnyPgColumn) =>
   oneOf(table, col, "chain", ANCHOR_CHAINS);
 
@@ -5119,7 +5160,7 @@ export const receiptAnchorJobs = pgTable(
     ),
     check(
       "receipt_anchor_jobs_key",
-      sql`CASE WHEN ${t.kind} = 'anchor_build' THEN ${t.batchId} IS NULL AND ${t.chain} IS NULL ELSE ${t.batchId} IS NOT NULL AND ${t.chain} IS NOT NULL END`,
+      sql`CASE WHEN ${t.kind} = 'anchor_build' THEN ${t.batchId} IS NULL AND ${t.chain} IS NULL WHEN ${t.kind} = 'anchor_timestamp' THEN ${t.batchId} IS NOT NULL AND ${t.chain} IS NULL ELSE ${t.batchId} IS NOT NULL AND ${t.chain} IS NOT NULL END`,
     ),
     check("receipt_anchor_jobs_claims", sql`${t.claims} >= 0`),
     uniqueIndex("receipt_anchor_jobs_one_queued")
@@ -5128,7 +5169,149 @@ export const receiptAnchorJobs = pgTable(
     uniqueIndex("receipt_anchor_jobs_one_queued_build")
       .on(t.kind)
       .where(sql`${t.status} = 'queued' AND ${t.kind} = 'anchor_build'`),
+    // ADR-035 §4: the timestamp of a batch has no chain; its key is the batch.
+    uniqueIndex("receipt_anchor_jobs_one_queued_timestamp")
+      .on(t.batchId)
+      .where(sql`${t.status} = 'queued' AND ${t.kind} = 'anchor_timestamp'`),
     index("receipt_anchor_jobs_due_idx").on(t.status, t.runAfter),
+  ],
+);
+
+// ---------- The timestamp of a batch's root (ADR-035 §3, §4) ----------
+
+export const ANCHOR_TIMESTAMP_OUTCOMES = ["stamped", "rejected", "unknown"] as const;
+/** The closed reasons of ADR-035 §3.3 for `rejected`. */
+export const ANCHOR_TIMESTAMP_REJECTED = [
+  "tsa_refused",
+  "malformed_token",
+  "imprint_mismatch",
+  "nonce_mismatch",
+  "policy_mismatch",
+  "time_out_of_range",
+  "no_signed_attributes",
+  "bad_content_type",
+  "weak_digest",
+  "digest_mismatch",
+  "signer_cert_mismatch",
+  "bad_signature",
+  "bad_eku",
+  "untrusted_tsa",
+] as const;
+export const ANCHOR_TIMESTAMP_UNKNOWN = ["timeout", "network"] as const;
+/** A closed code, never a person's id (ADR-035 §4). */
+export const ANCHOR_TIMESTAMP_MADE_BY = ["worker", "ops"] as const;
+export const ANCHOR_TIMESTAMP_STATES = ["pending", "stamped", "failed"] as const;
+const inList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
+
+/**
+ * One request to the timestamp authority per row, recorded before it is sent (ADR-035 §3.2, §4).
+ * Global: no tenant data. Append-only, except the settled values, set once together from null.
+ */
+export const receiptAnchorTimestamps = pgTable(
+  "receipt_anchor_timestamps",
+  {
+    id: pk(),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
+    /** 1, 2, … per batch, across its series. */
+    attempt: integer("attempt").notNull(),
+    /** The request's 64-bit nonce. */
+    nonce: bytea("nonce").notNull(),
+    /** The anchor_timestamp job that recorded it; only that job settles it freely. */
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => receiptAnchorJobs.id),
+    requestedAt: tstz("requested_at")
+      .notNull()
+      .default(sql`statement_timestamp()`),
+    outcome: text("outcome"),
+    reason: text("reason"),
+    /** The checked token's DER, with `stamped` only. */
+    token: bytea("token"),
+    tokenSha256: bytea("token_sha256"),
+    genTime: tstz("gen_time"),
+    /** The signer's subject, RFC 4514, escaped by the worker to printable ASCII. */
+    tsa: text("tsa"),
+    madeBy: text("made_by").notNull(),
+  },
+  (t) => [
+    unique("receipt_anchor_timestamps_attempt_key").on(t.batchId, t.attempt),
+    unique("receipt_anchor_timestamps_nonce_key").on(t.batchId, t.nonce),
+    check("receipt_anchor_timestamps_attempt", sql`${t.attempt} >= 1`),
+    check("receipt_anchor_timestamps_nonce", sql`octet_length(${t.nonce}) = 8`),
+    check(
+      "receipt_anchor_timestamps_gen_time",
+      sql`${t.genTime} IS NULL OR isfinite(${t.genTime})`,
+    ),
+    check(
+      "receipt_anchor_timestamps_outcome_known",
+      sql`${t.outcome} IS NULL OR ${t.outcome} IN (${inList(ANCHOR_TIMESTAMP_OUTCOMES)})`,
+    ),
+    check(
+      "receipt_anchor_timestamps_reason_known",
+      sql`CASE ${t.outcome} WHEN 'rejected' THEN ${t.reason} IN (${inList(ANCHOR_TIMESTAMP_REJECTED)}) WHEN 'unknown' THEN ${t.reason} IN (${inList(ANCHOR_TIMESTAMP_UNKNOWN)}) ELSE ${t.reason} IS NULL END`,
+    ),
+    check(
+      "receipt_anchor_timestamps_settled",
+      sql`CASE WHEN ${t.outcome} IS NULL THEN ${t.reason} IS NULL AND ${t.token} IS NULL AND ${t.tokenSha256} IS NULL AND ${t.genTime} IS NULL AND ${t.tsa} IS NULL WHEN ${t.outcome} = 'stamped' THEN ${t.token} IS NOT NULL AND ${t.tokenSha256} IS NOT NULL AND ${t.genTime} IS NOT NULL AND ${t.tsa} IS NOT NULL ELSE ${t.reason} IS NOT NULL AND ${t.token} IS NULL AND ${t.tokenSha256} IS NULL AND ${t.genTime} IS NULL AND ${t.tsa} IS NULL END`,
+    ),
+    check(
+      "receipt_anchor_timestamps_token_size",
+      sql`${t.token} IS NULL OR octet_length(${t.token}) BETWEEN 1 AND 16384`,
+    ),
+    check(
+      "receipt_anchor_timestamps_token_sha256",
+      sql`${t.token} IS NULL OR ${t.tokenSha256} = sha256(${t.token})`,
+    ),
+    // Printable ASCII (a regex repeats at most 255 times, so the length is checked apart).
+    check(
+      "receipt_anchor_timestamps_tsa",
+      sql`${t.tsa} IS NULL OR (char_length(${t.tsa}) BETWEEN 1 AND 256 AND ${t.tsa} !~ '[^ -~]')`,
+    ),
+    oneOf("receipt_anchor_timestamps", t.madeBy, "made_by", ANCHOR_TIMESTAMP_MADE_BY),
+    // At most one stamped row per batch (ADR-035 §4).
+    uniqueIndex("receipt_anchor_timestamps_one_stamped")
+      .on(t.batchId)
+      .where(sql`${t.outcome} = 'stamped'`),
+  ],
+);
+
+/**
+ * The state of a batch's timestamp after each settled attempt, and the start of an ops series
+ * (ADR-035 §4). Global, append-only. `attempt` is the attempt settled, or for an ops start the
+ * last attempt before its series.
+ */
+export const receiptAnchorTimestampEvents = pgTable(
+  "receipt_anchor_timestamp_events",
+  {
+    id: pk(),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
+    /** 1, 2, … per batch. */
+    seq: integer("seq").notNull(),
+    state: text("state").notNull(),
+    attempt: integer("attempt").notNull(),
+    madeBy: text("made_by").notNull(),
+    recordedAt: tstz("recorded_at")
+      .notNull()
+      .default(sql`statement_timestamp()`),
+  },
+  (t) => [
+    unique("receipt_anchor_timestamp_events_seq_key").on(t.batchId, t.seq),
+    check("receipt_anchor_timestamp_events_seq", sql`${t.seq} >= 1`),
+    oneOf("receipt_anchor_timestamp_events", t.state, "state", ANCHOR_TIMESTAMP_STATES),
+    oneOf("receipt_anchor_timestamp_events", t.madeBy, "made_by", ANCHOR_TIMESTAMP_MADE_BY),
+    check(
+      "receipt_anchor_timestamp_events_ops",
+      sql`${t.madeBy} = 'worker' OR ${t.state} = 'pending'`,
+    ),
+    foreignKey({
+      name: "receipt_anchor_timestamp_events_attempt_fk",
+      columns: [t.batchId, t.attempt],
+      foreignColumns: [receiptAnchorTimestamps.batchId, receiptAnchorTimestamps.attempt],
+    }),
   ],
 );
 
