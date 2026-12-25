@@ -95,7 +95,14 @@ export const TOOL_INPUTS = {
     type: "object",
     fields: {
       type: { type: "string", description: "The action type, e.g. http.request (spec §4.1)." },
-      execution_mode: { type: "enum", values: ["managed", "delegated"], optional: true },
+      execution_mode: {
+        type: "enum",
+        values: ["managed", "delegated"],
+        optional: true,
+        description:
+          "Leave it out: the default, delegated, means that you do the work yourself. " +
+          "managed is refused to customer keys.",
+      },
       // held to the API's adapter by test/tool-inputs-http-request.test.ts (spec §4.11)
       payload: {
         type: "payload",
@@ -103,11 +110,12 @@ export const TOOL_INPUTS = {
           "The action's payload, as its type defines. For http.request, you make the request " +
           "yourself and Levyrail never sends it. An http.request payload has these required " +
           "fields: `method` (GET, HEAD, POST, PUT, PATCH, DELETE), `url` (https with no query " +
-          "string or fragment) and `summary` (1 to 500 characters, not blank, shown to the " +
-          "person who approves). It may also have `body_sha256` (64 lower-case hex) and " +
-          '`verification`, an object of `check` ("http_check"), `url` (the public https ' +
-          "address Levyrail reads to check the result: a DNS name, also with no query string " +
-          "or fragment) and `expect`, an object of `status` (200 to 299) and, if wanted, " +
+          "string, fragment, user name or password) and `summary` (1 to 500 characters, not " +
+          "blank, shown to the person who approves). It may also have `body_sha256` (64 " +
+          "lower-case hex, the SHA-256 of the body you will send) and `verification`, an " +
+          'object of `check` ("http_check"), `url` (the public https address Levyrail reads, ' +
+          "without signing in, to check the result: a DNS name, and the same rules as for " +
+          "the first address) and `expect`, an object of `status` (200 to 299) and, if wanted, " +
           "`body_contains` (1 to 256 characters) and `body_sha256`. An http.request payload " +
           "takes no other field: never put a header, a body or a key in it. Without " +
           "`verification` its result stays self-reported.",

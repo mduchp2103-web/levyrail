@@ -87,8 +87,13 @@ describe("what propose_action says of an http.request payload", () => {
   });
 
   it("is right about the address and the summary", () => {
-    expect(text).toContain("https with no query string or fragment");
-    for (const url of ["http://a.example/x", "https://a.example/x?y=1", "https://a.example/x#y"])
+    expect(text).toContain("https with no query string, fragment, user name or password");
+    for (const url of [
+      "http://a.example/x",
+      "https://a.example/x?y=1",
+      "https://a.example/x#y",
+      "https://u:p@a.example/x",
+    ])
       expect(code({ ...required, url }), url).toMatch(/invalid_url/);
     expect(text).toContain("1 to 500 characters, not blank");
     expect(code({ ...required, summary: "s".repeat(500) })).toBe("ok");
@@ -97,7 +102,7 @@ describe("what propose_action says of an http.request payload", () => {
   });
 
   it("is right about the hash", () => {
-    expect(text).toContain("`body_sha256` (64 lower-case hex)");
+    expect(text).toContain("`body_sha256` (64 lower-case hex, ");
     for (const h of ["a".repeat(63), "a".repeat(32), "A".repeat(64)])
       expect(code({ ...required, body_sha256: h }), h).toMatch(/invalid_hash/);
   });
@@ -109,11 +114,12 @@ describe("what propose_action says of an http.request payload", () => {
   it("is right about the check: its name, its address and what it may expect", () => {
     expect(text).toContain(`\`check\` ("${HTTP_CHECK}")`);
     expect(check({ check: "http_get" })).toMatch(/invalid_verification/);
-    expect(text).toContain("a DNS name, also with no query string or fragment");
+    expect(text).toContain("a DNS name, and the same rules as for the first address");
     expect(text).toContain("the public https address");
     for (const url of [
       "http://a.example/x",
       "https://a.example/x?id=1",
+      "https://u:p@a.example/x",
       "https://a.example/x#y",
       "https://10.0.0.1/x",
       "https://localhost/x",
@@ -135,10 +141,17 @@ describe("what propose_action says of an http.request payload", () => {
 
   it("says that nothing is sent, and that without verification nothing is checked (rule 6)", () => {
     expect(text).toContain("Levyrail never sends it");
-    expect(httpRequestAdapter.modes).toEqual(["delegated"]);
     expect(httpRequestAdapter.capabilities.execute).toBe(false);
     expect(text).toContain("Without `verification` its result stays self-reported.");
     expect(planned(required)).toEqual([]);
     expect(planned({ ...required, ...optional })).toEqual([HTTP_CHECK]);
+  });
+
+  it("tells the agent to leave execution_mode out: only the default is taken", () => {
+    const mode = TOOL_INPUTS.propose_action.fields.execution_mode;
+    expect(mode.optional).toBe(true);
+    expect(mode.description).toMatch(/^Leave it out: the default, delegated,/);
+    expect(mode.description).toContain("managed is refused to customer keys");
+    expect(httpRequestAdapter.modes).toEqual(["delegated"]);
   });
 });
