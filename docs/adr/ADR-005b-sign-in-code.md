@@ -32,6 +32,12 @@ the page that asked for it removes both problems. The link stays: it is simpler 
 under the link, with the words "or type this code on the sign-in page; do not give it to anyone. Levyrail never asks you for it."
 The e-mail text is the same for a new and a known address.
 
+**One switch** (amended 25/12/2026, levyrail-ops #5 8068976158): the code in the e-mail and its
+verify route (§2.2) are one switch, `LEVYRAIL_SIGNIN_CODE_ENABLED`, off by default; it is turned on
+by hand only after the sign-in page has its code field. Off, the e-mail is the link alone and the
+route is not registered (`404`); a value other than `true` or `false` is refused at start-up. This
+is a switch, not a key: the key of the code stays derived as below.
+
 - **The code:** six decimal digits from the CSPRNG, uniform (no modulo bias), leading zeros allowed.
 - **What is stored:** never the digits. `code_hmac = HMAC-SHA256(key, normalised address ‖ 0x00 ‖
 code)` on the token's row (§4). The key is derived with HKDF-SHA256 from the existing session
