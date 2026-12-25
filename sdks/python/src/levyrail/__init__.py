@@ -33,7 +33,7 @@ from levyrail._evidence_pack_proofs import (
     PackConfirmationCheck,
     verify_evidence_pack_proofs,
 )
-from levyrail._public import get_public_receipt
+from levyrail._public import get_public_evidence_pack, get_public_receipt
 from levyrail._receipt_anchors import (
     AnchorChainCheck,
     AnchorChainTrust,
@@ -139,6 +139,7 @@ __all__ = [
     "compare_receipt",
     "decide_retry",
     "evm_anchor_data",
+    "get_public_evidence_pack",
     "get_public_receipt",
     "inclusion_path",
     "inclusion_path_length",
