@@ -146,7 +146,7 @@ describePg("GET /public/verifications/{public_id} (ADR-032 §3.6a, real Postgres
     via.request(path(id), { headers });
 
   it("serves the allowlist page of the id, no-store, with a JWS that verifies offline; B's id shows only B's", async () => {
-    const { a, b } = await w.pair();
+    const [a, b] = await w.pair();
     const va = await eligible(a);
     const vb = await eligible(b);
     const ida = (await publish(a, va, true)) ?? "";
@@ -166,7 +166,7 @@ describePg("GET /public/verifications/{public_id} (ADR-032 §3.6a, real Postgres
       provider: "notion",
       verdict: "VERIFIED",
       tier: "lite",
-      object_sha256: sha("notion:obj-1"),
+      object_sha256: sha("notion:page-1"),
     });
     expect(page.signature.kid).toBe(live.kid);
 
@@ -180,10 +180,16 @@ describePg("GET /public/verifications/{public_id} (ADR-032 §3.6a, real Postgres
       unknown
     >;
     expect(signed["since"]).toBe(page.since);
-    expect(signed["checks"]).toEqual(
-      expect.arrayContaining(page.checks.map((c) => expect.objectContaining(c))),
+    // The checks as signed, in the signed order, each with only check, result and checked_at.
+    const signedChecks = signed["checks"] as Record<string, unknown>[];
+    expect(page.checks).toEqual(
+      signedChecks.map((c) => ({
+        check: c["check"],
+        result: c["result"],
+        checked_at: c["checked_at"],
+      })),
     );
-    expect(page.checks.map((c) => c.check)).toEqual(["title", "page_found"]);
+    expect(page.checks.map((c) => c.check).sort()).toEqual(["page_found", "title"]);
     expect(signed["object_sha256"]).toBe(page.object_sha256);
 
     // published_at is the publication row's time, never `since`.
@@ -196,7 +202,18 @@ describePg("GET /public/verifications/{public_id} (ADR-032 §3.6a, real Postgres
     expect(page.published_at).not.toBe(page.since);
 
     // Nothing of the tenant, the account or the object: no id of A's, B's, the read's own id or code.
-    for (const secret of [a.org, a.user, a.agent, a.site, a.notion, ...a.keys, b.org, vb, "obj-1"])
+    for (const secret of [
+      a.org,
+      a.user,
+      a.agent,
+      a.site,
+      a.notion,
+      ...a.keys,
+      b.org,
+      vb,
+      "obj-1",
+      "page-1",
+    ])
       expect(text).not.toContain(secret);
     for (const word of ['"external"', '"expected', '"evidence"', '"code"', "n8n", "Launch notes"])
       expect(text).not.toContain(word);
@@ -209,7 +226,7 @@ describePg("GET /public/verifications/{public_id} (ADR-032 §3.6a, real Postgres
   });
 
   it("every refusal is the unknown id's answer, byte for byte, and nothing is logged", async () => {
-    const { a, b } = await w.pair();
+    const [a, b] = await w.pair();
     const unknown = await answer(await get(mint()));
     expect(unknown.status).toBe(404);
     expect(unknown.headers).toContainEqual(["cache-control", "no-store"]);
@@ -246,7 +263,7 @@ describePg("GET /public/verifications/{public_id} (ADR-032 §3.6a, real Postgres
   });
 
   it("reads no credential: a key, a cookie or a CSRF header changes no answer, for its own org or another", async () => {
-    const { a, b } = await w.pair();
+    const [a, b] = await w.pair();
     const va = await eligible(a);
     const ida = (await publish(a, va, true)) ?? "";
     const anon = await answer(await get(ida));
@@ -264,29 +281,48 @@ describePg("GET /public/verifications/{public_id} (ADR-032 §3.6a, real Postgres
   });
 
   it("a revoked kid ends the page, and the same id answers again once the verification is signed under a live key", async () => {
-    const { a } = await w.pair();
+    const [a] = await w.pair();
     const doomed = await addKey(`https://doomed-${randomBytes(3).toString("hex")}.test`);
     const v = await eligible(a, doomed);
     const id = (await publish(a, v, true)) ?? "";
     expect((await get(id)).status).toBe(200);
     const unknown = await answer(await get(mint()));
-    await queryRows(pgx.admin, sql`select revoke_receipt_signing_key(${doomed.kid}, 'compromised')`);
-    expect(await answer(await get(id))).toEqual(unknown);
-    // Signed again (a new sign job, under the live key): the same id, now with the live kid.
     await queryRows(
       pgx.admin,
-      sql`insert into verification_sign_jobs (id, org_id, verification_id, run_after, created_at)
-          values (gen_random_uuid(), ${a.org}::uuid, ${v}::uuid, now(), now())`,
+      sql`select revoke_receipt_signing_key(${doomed.kid}, 'compromised')`,
     );
-    await signWith(v, live);
+    expect(await answer(await get(id))).toEqual(unknown);
+    // Signed again under the live key, as a re-sign after a revocation stores it (ADR-018a §2.5,
+    // §2.7): the same payload, a real signature under the live kid. Today's queue signs a
+    // verification once, so the row is put in as the owner (as in 0185's own test).
+    const [row] = await queryRows<{ payload: Buffer }>(
+      pgx.admin,
+      sql`select payload from verification_signatures where verification_id = ${v}::uuid`,
+    );
+    const payload = Buffer.from(row?.payload ?? Buffer.alloc(0));
+    const header = `{"alg":"EdDSA","kid":"${live.kid}","typ":"levyrail-verification+jws"}`;
+    const resigned = sign(null, Buffer.from(`${b64u(header)}.${b64u(payload)}`), live.priv);
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`insert into verification_signatures (id, org_id, verification_id, kid, payload, payload_sha256, signature, signed_at)
+            select gen_random_uuid(), org_id, verification_id, ${live.kid}, payload, payload_sha256,
+                   ${resigned}, signed_at + interval '1 second'
+              from verification_signatures where verification_id = ${v}::uuid and kid = ${doomed.kid}`,
+      );
+    });
     const back = PublicVerificationV1.parse(await (await get(id)).json());
     expect(back.verification_id).toBe(v);
     expect(back.signature.kid).toBe(live.kid);
+    const [h, p, sig] = back.signature.jws.split(".");
+    expect(
+      verify(null, Buffer.from(`${h}.${p}`), live.pub, Buffer.from(sig ?? "", "base64url")),
+    ).toBe(true);
     expect(logged).toEqual([]);
   });
 
   it("the per-IP limit of /public answers 429, no-store, after the configured number, naming no id", async () => {
-    const { a } = await w.pair();
+    const [a] = await w.pair();
     const id = (await publish(a, await eligible(a), true)) ?? "";
     const limited = createApp({
       db: pgx.app,
@@ -310,7 +346,7 @@ describePg("GET /public/verifications/{public_id} (ADR-032 §3.6a, real Postgres
   });
 
   it("no log line and no answer holds a public id when the read fails unexpectedly", async () => {
-    const { a } = await w.pair();
+    const [a] = await w.pair();
     const id = (await publish(a, await eligible(a), true)) ?? "";
     // A database that is not there: the driver's error names the query and its parameters.
     const url = new URL(process.env.DATABASE_URL ?? "");
