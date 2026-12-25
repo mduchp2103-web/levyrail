@@ -104,8 +104,9 @@ _Planned: these answer `404` until the API serves the routes (spec §6.6i)._
 a published receipt and with no key, `getPublicEvidencePack(publicId, options)` give the pack's ZIP as
 a `Uint8Array`, byte for byte as the API sent it. Keep those bytes: a pack that is unzipped and zipped
 again is another file. **Nothing in the pack is checked by the download.** A pack over 25 MiB is not
-built (`413 pack_too_large`), and an answer that is not a whole `application/zip` file is an
-`invalid_response` error, never bytes.
+built (`413 pack_too_large`). An answer that is not an `application/zip` file is an `invalid_response`
+error, and one that is cut off is a `LevyrailNetworkError`: never bytes. `timeoutMs` (30 seconds by default) covers the
+whole download, and a retry starts again from the first byte: raise it for large packs or a slow line.
 
 ## Checking a receipt signature (off-line)
 

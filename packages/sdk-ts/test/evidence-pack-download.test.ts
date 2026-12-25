@@ -122,6 +122,34 @@ describe.each(KINDS)("the %s pack", (kind) => {
   });
 });
 
+it("the largest pack the API builds, 25 MiB, is read whole", async () => {
+  const pack = await setup([zip(new Uint8Array(25 * MIB).fill(7))]).get.action();
+  expect(pack.byteLength).toBe(25 * MIB);
+});
+
+it("the media type is read as one: any case, parameters aside", async () => {
+  const { get } = setup([zip(BYTES, 200, { "Content-Type": "Application/ZIP; charset=binary" })]);
+  expect([...(await get.action())]).toEqual([...BYTES]);
+});
+
+it("an error over 1 MiB is not read as a file would be", async () => {
+  const { get } = setup([zip(new Uint8Array(MIB + 1), 404)]);
+  await expect(get.action()).rejects.toMatchObject({ status: 404, code: "invalid_response" });
+});
+
+describe("a JSON answer is still decoded as before", () => {
+  const read = async (bytes: number[]) => {
+    const { options } = setup([
+      new Response(Uint8Array.from(bytes), { headers: { "Content-Type": "application/json" } }),
+    ]);
+    return createClient({ ...options, apiKey: KEY }).usage.get();
+  };
+  it("a byte order mark is dropped, and a byte that is not UTF-8 is replaced", async () => {
+    expect(await read([0xef, 0xbb, 0xbf, 0x7b, 0x7d])).toEqual({});
+    expect(await read([0x22, 0xff, 0x22])).toBe("\ufffd");
+  });
+});
+
 describe("who asks", () => {
   it("each client's own key, and none for a public pack", async () => {
     const a = setup([zip(), zip()]);
