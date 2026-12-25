@@ -1,20 +1,29 @@
 -- ADR-034 §4.2: when a receipt's evidence-pack lists are built and signed again. Each row that the lists
 -- cover queues the job in its own transaction (rule 3): a signature of the receipt or of one of its
 -- confirmations, a confirmation or withdrawal before it is signed, and a publication or its withdrawal (the public list, and the PDF's QR). The anchors
--- come with the anchor leaves of verifications and confirmations. A row with no trigger (a cost that is
+-- come with the anchor leaves of verifications and confirmations (evidence_packs_anchored, a later
+-- migration): until then an anchored day asks for no list. A row with no trigger (a cost that is
 -- reconciled later, a key's status in jwks.json) makes the pack unsigned at its next download, and that
 -- download asks for the job (request_evidence_pack).
 --
 -- One queued job per receipt and audience. A change that finds one joins it by an UPDATE, not DO NOTHING:
 -- the row stays locked until the change commits, so a worker cannot claim the job, build the old list and
 -- leave the change with no job. p_change false, a download that asks: it never shortens a job's wait, or
--- every download of a list that cannot be signed would build it again. The audiences go in one order, after every other lock of the transaction.
+-- every download of a list that cannot be signed would build it again. The audiences go in one order.
+-- Lock order: the receipt's row, then the job rows. The insert's reference check locks the receipt's row in
+-- any case, but after the job row: a writer that holds the receipt FOR UPDATE and then queues (a signature,
+-- a publication) would wait for that job row, and each for the other.
 CREATE FUNCTION queue_evidence_packs(p_org uuid, p_action uuid, p_verification uuid,
                                      p_change boolean DEFAULT true) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   who text;
 BEGIN
+  IF p_action IS NOT NULL THEN
+    PERFORM 1 FROM public.actions a WHERE a.id = p_action FOR KEY SHARE;
+  ELSE
+    PERFORM 1 FROM public.verifications v WHERE v.id = p_verification FOR KEY SHARE;
+  END IF;
   FOREACH who IN ARRAY ARRAY['private', 'private_withheld', 'public'] LOOP
     -- a verification has no public page yet (§4.2); an action has a public list while it is published
     CONTINUE WHEN who = 'public' AND (SELECT p.public FROM public.receipt_publications p
@@ -96,7 +105,7 @@ END
 $$;
 --> statement-breakpoint
 -- Whether a list of a receipt of the session's org waits to be built. The job commits with the change, so
--- this is exact: while it is true the stored list, its signature and above all its PDF may show what is no
+-- this is exact for every change that queues one: while it is true the stored list, its signature and above all its PDF may show what is no
 -- longer so (§4.3), even when every other file is the same.
 CREATE FUNCTION evidence_pack_pending(p_kind text, p_receipt uuid, p_audience text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$

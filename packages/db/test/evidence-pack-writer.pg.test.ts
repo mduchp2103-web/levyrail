@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { PUBLIC_PROVIDER_HOSTS } from "@levyrail/contracts/api";
+import { withOrg } from "../src/index.js";
 import { type Client, confirmationWorld } from "./confirmation-fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
@@ -445,6 +446,22 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
         expect((await list(x, BASE))["file_count"]).toBe("3");
       }
     }
+  });
+
+  it("a session that does not see the receipt is told that its signatures are not public", async () => {
+    const [A, B] = await w.clients();
+    const x = await w.action(A);
+    const ask = async (db: Parameters<typeof queryRows>[0], id = x) =>
+      (
+        await queryRows<{ ok: boolean }>(
+          db,
+          sql`select receipt_signatures_public(${id}::uuid) as ok`,
+        )
+      )[0]?.ok;
+    expect(await withOrg(pgx.app, A.org, (tx) => ask(tx))).toBe(true);
+    expect(await withOrg(pgx.app, B.org, (tx) => ask(tx))).toBe(false);
+    expect(await ask(pgx.app)).toBe(false);
+    expect(await ask(pgx.admin, randomUUID())).toBe(false);
   });
 
   it("the database's provider hosts are the contract's", async () => {
