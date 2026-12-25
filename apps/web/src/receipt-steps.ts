@@ -14,7 +14,31 @@ import type { TimelineStep } from "./ui/Timeline.js";
  * only the verifier's verdict may say "signed" (`ReceiptSignature`). The step comes when it can
  * follow that verdict (C9 B1 on #1769).
  */
-type Receipt = Pick<ActionReceipt, "authorization" | "execution" | "verification" | "events">;
+type Receipt = Pick<
+  ActionReceipt,
+  "authorization" | "execution" | "verification" | "events" | "snapshot"
+>;
+
+const record = (v: unknown): Record<string, unknown> | null =>
+  typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+
+/**
+ * True when the approved snapshot is an `http.request` that declares no check: a
+ * `levyrail.action.v1` whose payload is a `levyrail.http_request.v1` without `verification`
+ * (ADR-006 §2.8, the shape `declaredHttpCheck` reads in the contracts). Such an action is never
+ * read back, so "not yet" would wait for ever (C6's quickstart walk, ops #5 8070927616 item 4).
+ * An erased or unreadable snapshot says nothing, so it is false: the page keeps its usual words.
+ */
+export function asksNoCheck(snapshot: { schema: string; content: unknown }): boolean {
+  const content = record(snapshot.content);
+  if (snapshot.schema !== "levyrail.action.v1" || content === null) return false;
+  if (content.payload_schema !== "levyrail.http_request.v1") return false;
+  const payload = record(content.payload);
+  return payload !== null && !Object.hasOwn(payload, "verification");
+}
+
+/** The read-back step's words when the action asked for no check. */
+export const NO_CHECK_ASKED = "No check was asked for";
 
 const AUTH_STOPPED = new Set(["DENIED", "REJECTED", "EXPIRED", "INVALIDATED", "CANCELLED"]);
 const RUNNING = new Set(["QUEUED", "DISPATCHING"]);
@@ -64,7 +88,10 @@ function readBack(r: Receipt, erasedAt: string | null): TimelineStep {
   if (verifiedHolds(r.execution.status, status, results, erasedAt))
     return { ...step, state: "done", ...last, detail: "Stored evidence below" };
   if (status === "FAILED") return { ...step, state: "failed", ...last };
-  if (status === "NOT_CHECKED") return { ...step, state: "pending" };
+  if (status === "NOT_CHECKED")
+    return asksNoCheck(r.snapshot)
+      ? { ...step, state: "pending", detail: NO_CHECK_ASKED }
+      : { ...step, state: "pending" };
   return { ...step, state: "unknown", ...last, detail: "No stored evidence that holds" };
 }
 
