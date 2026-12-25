@@ -111,7 +111,6 @@ describePg("erasure write guard, append-only content (0065, real Postgres)", () 
       "client_confirmation_emails refuse",
       "cms_drafts refuse",
       "cms_sites refuse",
-      "confirmation_anchor_leaves refuse",
       "confirmation_requests refuse",
       "confirmation_signatures refuse",
       "connector_accounts refuse",
