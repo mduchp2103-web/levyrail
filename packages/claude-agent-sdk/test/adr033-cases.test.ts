@@ -297,4 +297,51 @@ describe("inputs that could slip past the ledger", () => {
       await expect(lr.finish()).rejects.toBeInstanceOf(LevyrailGateError);
     },
   );
+
+  it("a mapped tool that ends with no tool_use_id: not confirmed, and the gate fails", async () => {
+    const { p, sent } = port([v("VERIFIED", 1)]);
+    const lr = levyrailHooks({ ...base, verifications: p });
+    await write(lr, "A", "t1");
+    const out = await post(lr, "B", "t2", { tool_use_id: undefined });
+    expect(JSON.stringify(out)).toContain("NOT CONFIRMED");
+    expect(sent).toHaveLength(1);
+    await expect(lr.finish()).rejects.toBeInstanceOf(LevyrailGateError);
+  });
+
+  it("a verifications factory that starts to throw: a rejection, never a synchronous throw", async () => {
+    let made = 0;
+    const lr = levyrailHooks({
+      ...base,
+      apiKey: "lr_test_org_b",
+      verifications: () => {
+        if ((made += 1) > 1) throw new Error("factory down");
+        return port([]).p;
+      },
+    });
+    const threwAtOnce = (f: () => Promise<unknown>) => {
+      try {
+        f().catch(() => undefined);
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    expect(threwAtOnce(() => pre(lr, "A", "t1"))).toBe(false);
+    expect(threwAtOnce(() => lr.finish())).toBe(false);
+    await expect(pre(lr, "A", "t1")).rejects.toThrow("factory down");
+    await expect(lr.finish()).rejects.toThrow("factory down");
+  });
+});
+
+describe("one handle, several user turns", () => {
+  it("the gate's rounds are the handle's: once spent, a later stop goes through and finish() throws", async () => {
+    const bad = v("MISMATCH", 1, "title");
+    const { p } = port([bad, bad, bad, bad, bad, bad, bad, bad]);
+    const lr = levyrailHooks({ ...base, verifications: p, maxGateRounds: 1 });
+    await write(lr, "A", "t1");
+    expect(await stop(lr)).toMatchObject({ decision: "block" });
+    await write(lr, "B", "t2");
+    expect(await stop(lr)).toEqual({});
+    await expect(lr.finish()).rejects.toBeInstanceOf(LevyrailGateError);
+  });
 });

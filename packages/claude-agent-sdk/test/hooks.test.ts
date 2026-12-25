@@ -207,6 +207,7 @@ describe("READING, a failed tool, parallel calls, subagents (§4 cases 6, 9, 13;
       error: "boom",
     });
     expect(context(out)).toMatch(/^\[levyrail\] NOT CONFIRMED notion\.create_page/);
+    expect(lr.run?.calls[0]?.outcome).toMatchObject({ reason: "tool_failed" });
     expect(sent).toHaveLength(0);
     // a post hook after the failure finds nothing: the call is sent at most once (rule 5)
     expect(await post(lr, "mcp__notion__create_page", { title: "X" }, "toolu_f", {})).toEqual({});
