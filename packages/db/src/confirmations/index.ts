@@ -5,7 +5,8 @@ import { sqlStateOf } from "../receipt-signer.js";
 /**
  * Confirmations of a receipt (ADR-034 §3): the TypeScript side of the
  * database functions. They run inside `withOrg(db, orgId, …)` with the org of the session, never of
- * the request (rule 2). A refusal is an outcome, not an error, and stored nothing.
+ * the request (rule 2). A refusal is an outcome, not an error, and stored nothing, with one exception:
+ * a refused request to the client may have closed one that no longer works. So commit on a refusal too.
  */
 export type ConfirmationReceiptKind = "action" | "verification";
 
@@ -53,6 +54,12 @@ async function one(tx: Db, fn: string, query: SQL): Promise<Record<string, unkno
   }
 }
 
+const timeOf = (fn: string, v: unknown): Date => {
+  const d = v instanceof Date ? v : new Date(typeof v === "string" ? v : Number.NaN);
+  if (Number.isNaN(d.getTime())) throw new Error(`${fn}: unexpected answer`);
+  return d;
+};
+
 /**
  * Records that the agency person `userId` confirms the current version of the receipt or, with
  * `withdraws`, takes that confirmation back. The row and its event commit with `tx`.
@@ -77,15 +84,9 @@ export async function confirmReceiptAsAgency(
   if (refusal !== undefined) return { outcome: refusal };
   const id = row?.["confirmation_id"];
   const version = row?.["receipt_version"];
-  const at = row?.["confirmed_at"];
-  const confirmedAt = at instanceof Date ? at : new Date(typeof at === "string" ? at : Number.NaN);
-  if (
-    row?.["outcome"] !== "recorded" ||
-    typeof id !== "string" ||
-    typeof version !== "number" ||
-    Number.isNaN(confirmedAt.getTime())
-  )
+  if (row?.["outcome"] !== "recorded" || typeof id !== "string" || typeof version !== "number")
     throw new Error(`${fn}: unexpected answer`);
+  const confirmedAt = timeOf(fn, row["confirmed_at"]);
   return { outcome: "recorded", confirmationId: id, receiptVersion: version, confirmedAt };
 }
 
@@ -168,4 +169,60 @@ export async function clientConfirmationEmail(
   if (email !== null && typeof email !== "string") throw new Error(`${fn}: unexpected answer`);
   const status = oneOf(fn, ["none", "unchecked", "checked"] as const, row?.["status"]);
   return { outcome: "ok", email, status };
+}
+
+/** Why a request to the client was refused, in the order of ADR-034 §3.2. */
+export const CONFIRMATION_REQUEST_REFUSALS = [
+  "insufficient_role",
+  "not_agency_member",
+  "not_found",
+  "not_confirmable",
+  "confirmation_email_unchecked",
+  "confirmation_request_open",
+  "rate_limited",
+] as const;
+export type ConfirmationRequestRefusal = (typeof CONFIRMATION_REQUEST_REFUSALS)[number];
+export type ConfirmationRequestResult =
+  | {
+      readonly outcome: "requested";
+      readonly requestId: string;
+      readonly createdAt: Date;
+      readonly expiresAt: Date;
+    }
+  | { readonly outcome: ConfirmationRequestRefusal };
+
+/**
+ * Asks the client org's checked address to confirm the receipt, or to withdraw its confirmation while
+ * one is active. The request, its event and the e-mail's outbox row commit with `tx`; the worker
+ * makes the link when it sends it.
+ */
+export async function requestClientConfirmation(
+  tx: Db,
+  i: {
+    readonly userId: string;
+    readonly kind: ConfirmationReceiptKind;
+    readonly receiptId: string;
+  },
+): Promise<ConfirmationRequestResult> {
+  const fn = "request_client_confirmation";
+  const row = await one(
+    tx,
+    fn,
+    sql`select outcome, request_id, created_at, expires_at
+      from request_client_confirmation(${i.userId}::uuid, ${i.kind}, ${i.receiptId}::uuid)`,
+  );
+  const outcome = oneOf(
+    fn,
+    ["requested", ...CONFIRMATION_REQUEST_REFUSALS] as const,
+    row?.["outcome"],
+  );
+  if (outcome !== "requested") return { outcome };
+  const id = row?.["request_id"];
+  if (typeof id !== "string") throw new Error(`${fn}: unexpected answer`);
+  return {
+    outcome,
+    requestId: id,
+    createdAt: timeOf(fn, row?.["created_at"]),
+    expiresAt: timeOf(fn, row?.["expires_at"]),
+  };
 }

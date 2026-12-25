@@ -2,6 +2,7 @@
 // with a role in the client org and (or not) a row in the account org, and receipts that are
 // VERIFIED and signed. Shared by the function tests of §3.
 import { sql, type SQL } from "drizzle-orm";
+import { withOrg } from "../src/index.js";
 import { createOrg } from "./fixtures.js";
 import { startDelegated } from "./delegated-fixtures.js";
 import { type FreshPostgres, queryRows } from "./pg.js";
@@ -74,6 +75,36 @@ export async function confirmationWorld(pgx: FreshPostgres, label: string) {
                    where id = ${c.agency}::uuid`);
     return user;
   };
+  /** A checked confirmation address of `c`, set by `user` (an agency admin), through the functions. */
+  const address = async (c: Client, user: string, email = "client@example.test") => {
+    const mac = "c".repeat(64);
+    const [r] = await withOrg(pgx.app, c.org, async (tx) => {
+      await queryRows(
+        tx,
+        sql`select set_client_confirmation_email(${user}::uuid, ${email}, ${mac})`,
+      );
+      return queryRows<{ r: string }>(
+        tx,
+        sql`select check_client_confirmation_email(${user}::uuid, ${mac}) as r`,
+      );
+    });
+    if (r?.r !== "checked") throw new Error(`the address was not checked: ${String(r?.r)}`);
+  };
+  /** The client's click on the link of request `q`: its row, as the public function will write it. */
+  const clientRow = (q: string, withdraws: string | null = null) =>
+    queryRows<{ id: string }>(
+      pgx.admin,
+      sql`insert into receipt_confirmations (id, org_id, action_id, verification_id, receipt_version,
+            receipt_payload_sha256, party, withdraws, request_id, confirmed_at)
+          select gen_random_uuid(), q.org_id, q.action_id, q.verification_id, q.receipt_version,
+                 r.sha256, 'client', ${withdraws}::uuid, q.id, now()
+            from confirmation_requests q,
+                 lateral (select coalesce(
+                   (select c.receipt_payload_sha256 from receipt_confirmations c where c.id = ${withdraws}::uuid),
+                   (select x.sha256 from confirmation_receipt(q.org_id, case when q.action_id is null
+                      then 'verification' else 'action' end, coalesce(q.action_id, q.verification_id)) x)) as sha256) r
+           where q.id = ${q}::uuid returning id`,
+    ).then((r) => r[0]?.id ?? "");
   /** A verification decided `verdict` by the worker and, unless told not to, signed by the writer. */
   const verification = async (c: Client, verdict = "VERIFIED", signed = true): Promise<string> => {
     const { id } = await w.create(c);
@@ -133,5 +164,5 @@ export async function confirmationWorld(pgx: FreshPostgres, label: string) {
     await signAction(c, id, 1);
     return id;
   };
-  return { ...w, kid, raw, markErased, clients, personOf, join, agent, holder, verification, action, signAction, setAction }; // prettier-ignore
+  return { ...w, kid, raw, markErased, clients, personOf, join, agent, holder, address, clientRow, verification, action, signAction, setAction }; // prettier-ignore
 }

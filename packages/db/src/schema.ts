@@ -5696,6 +5696,52 @@ export const confirmationRequests = pgTable(
   ],
 );
 
+export const CONFIRMATION_MAIL_STATUSES = [
+  "pending",
+  "retry",
+  "unknown",
+  "sent",
+  "failed",
+] as const;
+/**
+ * ADR-034 §3.2: the outbox row of a confirmation request's e-mail; it commits with the request
+ * (rule 3). The worker records its attempt as `unknown` before the call (rule 5): no answer stays
+ * `unknown` and is never sent again. No address and no token here; no tenant role reads it.
+ */
+export const confirmationRequestMails = pgTable(
+  "confirmation_request_mails",
+  {
+    requestId: uuid("request_id")
+      .primaryKey()
+      .references(() => confirmationRequests.id),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    status: text("status").notNull().default("pending"),
+    attempt: integer("attempt").notNull().default(0),
+    nextAttemptAt: tstz("next_attempt_at").notNull(),
+    claimedAt: tstz("claimed_at"),
+    /** A closed word, never the provider's text. */
+    reason: text("reason"),
+    finishedAt: tstz("finished_at"),
+  },
+  (t) => [
+    index("confirmation_request_mails_due_idx")
+      .on(t.nextAttemptAt)
+      .where(sql`${t.status} IN ('pending', 'retry')`),
+    index("confirmation_request_mails_org_idx").on(t.orgId),
+    oneOf("confirmation_request_mails", t.status, "status", CONFIRMATION_MAIL_STATUSES),
+    check(
+      "confirmation_request_mails_shape",
+      sql`${t.attempt} BETWEEN 0 AND 5 AND (${t.status} = 'pending') = (${t.attempt} = 0 AND ${t.finishedAt} IS NULL)
+        AND (${t.claimedAt} IS NULL) = (${t.attempt} = 0)
+        AND (${t.status} NOT IN ('sent', 'failed') OR ${t.finishedAt} IS NOT NULL)
+        AND (${t.status} NOT IN ('pending', 'retry') OR ${t.finishedAt} IS NULL)
+        AND (${t.reason} IS NULL OR ${t.reason} ~ '^[a-z][a-z0-9_]{0,63}$')`,
+    ),
+  ],
+);
+
 /**
  * ADR-034 §3.2: where the client org's confirmation links go. A table of its own, not a column of
  * `organizations`, which every role of the org reads: no tenant role reads or writes this one. The
