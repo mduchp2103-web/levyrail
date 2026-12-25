@@ -121,11 +121,14 @@ describe("every key of the signed payload takes only its own form", () => {
       "1735084800",
       "２０２６-12-24T23:00:00.000Z",
       "2026-12-24T23:00:00,000Z",
+      "0000-01-01T00:00:00.000Z", // year 0: the verifiers refuse it, so the contract does too (C14, 8052436166)
+      "0000-12-31T23:59:59.999Z",
     ])
       // prettier-ignore
       expect(ok(with_("confirmed_at", v)), v).toBe(false);
     expect(ok(with_("confirmed_at", "2024-02-29T00:00:00.000Z"))).toBe(true); // a real leap day
     expect(ok(with_("confirmed_at", "2026-02-29T00:00:00.000Z"))).toBe(false); // not a leap year
+    expect(ok(with_("confirmed_at", "0001-01-01T00:00:00.000Z"))).toBe(true); // the first year the verifiers read
   });
 
   it("the version is a safe positive integer", () => {
