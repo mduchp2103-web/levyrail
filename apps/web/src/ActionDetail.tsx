@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import { isDefiniteRefusal } from "./api.js";
 import {
   approverLabel,
@@ -55,7 +56,7 @@ function Content({ value }: { value: unknown }) {
   const base = useId();
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return (
-      <pre role="group" tabIndex={0} aria-label="Proposed content">
+      <pre role="group" tabIndex={0} aria-label="Proposed content" className="content-field">
         {JSON.stringify(value, null, 2)}
       </pre>
     );
@@ -65,7 +66,16 @@ function Content({ value }: { value: unknown }) {
         <div key={name}>
           <dt id={`${base}-${String(i)}`}>{name}</dt>
           <dd>
-            <pre role="group" tabIndex={0} aria-labelledby={`${base}-${String(i)}`}>
+            {/* Text reads as text: it wraps in the body font, never runs off the card (C12 on #2215).
+                Structured values keep the mono font, wrapped too. */}
+            <pre
+              role="group"
+              tabIndex={0}
+              aria-labelledby={`${base}-${String(i)}`}
+              className={
+                typeof v === "string" ? "content-field content-field--text" : "content-field"
+              }
+            >
               {typeof v === "string" ? v : JSON.stringify(v, null, 2)}
             </pre>
           </dd>
@@ -302,9 +312,10 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   return (
     <article>
       <h1>
-        {receipt.type}
+        {actionTypeWords(receipt.type)}
         {sandbox && ` · ${SANDBOX}`}
       </h1>
+      {hasTypeWords(receipt.type) && <p className="action-type-raw">{receipt.type}</p>}
       {sandbox && <SandboxNote />}
       {notice !== null && (
         <p role="status" ref={noticeRef} tabIndex={-1}>
@@ -325,17 +336,17 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           )}
           <dt>Snapshot hash</dt>
           <dd data-testid="snapshot-hash">{snapshot.hash}</dd>
-          {/* The API's word as given; the tone never carries the meaning alone. */}
+          {/* The state in words, as the Approvals table shows it (C9); the tone never carries the meaning alone. */}
           <dt>Authorization</dt>
-          <dd>
-            <StatusBadge status={status.status.authorization} label={status.status.authorization} />
+          <dd data-status={status.status.authorization}>
+            <StatusBadge status={status.status.authorization} />
           </dd>
           <dt>Execution</dt>
-          <dd>
-            <StatusBadge status={status.status.execution} label={status.status.execution} />
+          <dd data-status={status.status.execution}>
+            <StatusBadge status={status.status.execution} />
           </dd>
           <dt>Verification</dt>
-          <dd>
+          <dd data-status={status.status.verification}>
             <VerificationBadge
               label={verificationLabel(
                 status.status.verification,
