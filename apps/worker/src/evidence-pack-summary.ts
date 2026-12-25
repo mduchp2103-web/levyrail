@@ -158,7 +158,7 @@ const WHO = {
   agency: "by the agency",
   client: "through a link sent to the address the agency registered for the client",
 } as const;
-const CHANGED = " The agency changed that address after the confirmation.";
+const CHANGED = " The address was changed after the confirmation.";
 
 const stateLine = (c: ListedConfirmationRow, current: number | null, withheld: boolean): string => {
   const version = ` · version ${String(c.receiptVersion)}${c.receiptVersion === current ? "" : " (an earlier version)"}`; // prettier-ignore
