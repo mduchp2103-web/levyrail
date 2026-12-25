@@ -274,7 +274,10 @@ verify = create_verify_after(
                   </div>
                 </div>
                 <div class="ctab-panel ctab-p-api">
-                  <p>One HTTP call from any language.</p>
+                  <p>
+                    One HTTP call from any language. <code>since</code> is when your agent started:
+                    UTC, with milliseconds, at most 7 days back.
+                  </p>
                   <div class="code" tabindex="0" role="group" aria-labelledby="ctab-l-api">
                     <pre><code>curl -sS &quot;https://api.levyrail.com/v1/verifications&quot; \
   -H &quot;Authorization: Bearer YOUR_AGENT_KEY&quot; \
