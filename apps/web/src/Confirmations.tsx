@@ -88,7 +88,8 @@ function History({ party, current }: { party: PartyState; current: number | null
     );
   };
   return (
-    <ul className="lr-confirm-history">
+    // role="list": with list-style none, Safari and VoiceOver drop the list role otherwise (C7).
+    <ul role="list" className="lr-confirm-history">
       {party.history.map((item) => (
         <li key={item.confirmed.id}>{line(item)}</li>
       ))}
