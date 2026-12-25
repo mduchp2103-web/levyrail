@@ -106,3 +106,18 @@ def test_a_line_that_is_no_compact_jws_has_no_labels_and_costs_no_proof_tried() 
     lines = [GOOD] + [kinds[n % 3](n) for n in range(1500)]
     v = run(action_pack(lines, entries=[ENTRY] * 5, root=ROOT))
     assert [(a.result, a.signature_index) for a in v.anchors] == [("included", 0)] * 5
+
+
+def test_a_line_over_the_longest_jws_of_its_kind_has_no_labels_and_costs_no_proof_tried() -> None:
+    # TypeScript's test of `jwsLabels` (evidence-pack-proofs.test.ts): the real receipt, then 150
+    # distinct lines with its labels but longer than a receipt JWS can be (22029), and the true
+    # entry twenty times. 150 + 1 lines per entry would be 3020 tries; the long ones have no
+    # labels, so each entry tries one line and all twenty are proven.
+    head, body, _ = GOOD.split(".")
+    longest = 22029
+    lines = [GOOD] + [
+        f"{head}.{body}.{'A' * (longest - len(head) - len(body) - 1)}{n:05d}" for n in range(150)
+    ]
+    assert all(len(line) > longest for line in lines[1:])
+    v = run(action_pack(lines, entries=[ENTRY] * 20, root=ROOT))
+    assert [(a.result, a.signature_index) for a in v.anchors] == [("included", 0)] * 20

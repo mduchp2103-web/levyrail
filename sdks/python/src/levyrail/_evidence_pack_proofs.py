@@ -15,9 +15,16 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from levyrail._anchor import AnchorKind, _int, _json_part, _parse_entry, verify_anchor_proof
+from levyrail._anchor import (
+    _MAX_JWS,
+    AnchorKind,
+    _int,
+    _json_part,
+    _parse_entry,
+    verify_anchor_proof,
+)
 from levyrail._canonical import canonical_bytes
-from levyrail._confirmation import ConfirmationVerdict, verify_confirmation
+from levyrail._confirmation import _MAX_CONFIRMATION_JWS, ConfirmationVerdict, verify_confirmation
 from levyrail._evidence_pack import (
     EvidencePackVerdict,
     _open_pack,
@@ -329,6 +336,8 @@ def _labels(jws: str, kind: AnchorKind) -> tuple[Any, ...] | None:
     confirmation."""
     if _COMPACT.fullmatch(jws) is None:  # a line that is no compact JWS has no labels
         return None
+    if len(jws) > (_MAX_JWS if kind == "receipt" else _MAX_CONFIRMATION_JWS):
+        return None  # nor has one longer than the longest JWS of its kind (TypeScript's jwsLabels)
     parts = jws.split(".")
     header, payload = _json_part(parts[0]), _json_part(parts[1])
     if not isinstance(header, dict) or not isinstance(payload, dict):

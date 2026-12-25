@@ -256,7 +256,7 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   holds. `not_checked` is an entry that may belong to a JWS that was not read here and proves none
   that was: a verification's entry in a pack that holds a `rechecks/<id>/receipt.jws` (a re-check
   is a verification signed by the same key, so its entry names the same `kid`; a folder of
-  re-checks with no JWS leaves nothing unread), and an entry of a JWS file that is over a bound.
+  re-checks with no JWS leaves nothing unread), and an entry of a JWS file that is over a bound or is not ASCII text (one bad line, nothing checked against it).
   Never a pass. Two equal lines are one leaf. An anchor file is read as `JSON.parse` reads it
   (`NaN` or a repeated key: the whole file is `malformed`; a number too long to be an integer
   spoils its entry only). Bounds over the whole pack (ADR-034 §4.2, amended 25/12/2026, the same as the TypeScript verifier's): 4 MiB of
