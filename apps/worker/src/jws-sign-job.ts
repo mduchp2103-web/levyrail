@@ -30,6 +30,11 @@ export interface JwsSubject {
   readonly release: (retrySeconds: number) => Promise<boolean>;
   /** Only after a refusal the database ends a job for (already signed, org erased). */
   readonly end: () => Promise<boolean>;
+  /**
+   * After "content changed": ends the job when nothing is left to sign for good, and says whether it did.
+   * Absent: a change always leaves something to sign.
+   */
+  readonly endIfVoid?: () => Promise<boolean>;
   /** The stored signatures, read after an unknown outcome (rule 5). */
   readonly stored: () => Promise<readonly { readonly kid: string; readonly payload: Uint8Array }[]>;
 }
@@ -40,6 +45,7 @@ export type JwsSignOutcome =
   | "released_content_changed"
   | "ended_already_signed"
   | "ended_org_erased"
+  | "ended_void"
   | "held_too_large"
   | "held_payload_malformed"
   | "self_check_failed"
@@ -48,7 +54,9 @@ export type JwsSignOutcome =
   | "unknown_left";
 
 const RETRY_SECONDS = SIGNING_OFF_DEFER_MS / 1000;
-const CONTENT_CHANGED_RETRY_SECONDS = 60;
+/** After "content changed": a minute, doubled with each claim up to an hour, so a stuck job costs little. */
+const changedRetrySeconds = (claims: number): number =>
+  Math.min(RETRY_SECONDS, 60 * 2 ** Math.min(Math.max(claims, 1) - 1, 6));
 
 const b64u = (b: Uint8Array) => Buffer.from(b).toString("base64url");
 const utf8 = (s: string) => new TextEncoder().encode(s);
@@ -73,6 +81,10 @@ export async function runJwsSign(
     (await subject.release(seconds)) ? o : "unknown_left";
   const end = async (o: JwsSignOutcome): Promise<JwsSignOutcome> =>
     (await subject.end()) ? o : "unknown_left";
+  const changed = async (): Promise<JwsSignOutcome> =>
+    (await subject.endIfVoid?.()) === true
+      ? "ended_void"
+      : release("released_content_changed", changedRetrySeconds(job.claims));
   const held = (reason: string) => {
     signing.log(`signing_held_for_review ${label} kid=${key?.kid ?? "-"} reason=${reason}`);
   };
@@ -88,8 +100,7 @@ export async function runJwsSign(
     input = await subject.input();
   } catch (err) {
     if (refusalOf(err) === "receipt_org_erased") return end("ended_org_erased");
-    if (refusalOf(err) === "receipt_content_changed")
-      return release("released_content_changed", CONTENT_CHANGED_RETRY_SECONDS);
+    if (refusalOf(err) === "receipt_content_changed") return changed();
     throw err;
   }
 
@@ -145,7 +156,7 @@ export async function runJwsSign(
         case "receipt_org_erased":
           return end("ended_org_erased");
         case "receipt_content_changed":
-          return release("released_content_changed", CONTENT_CHANGED_RETRY_SECONDS);
+          return changed();
         case "receipt_key_unusable":
           signing.gate.turnOff(now(), "key_unusable");
           return release("released");
@@ -164,8 +175,7 @@ export async function runJwsSign(
         await subject.input();
       } catch (probe) {
         if (refusalOf(probe) === "receipt_org_erased") return end("ended_org_erased");
-        if (refusalOf(probe) === "receipt_content_changed")
-          return release("released_content_changed", CONTENT_CHANGED_RETRY_SECONDS);
+        if (refusalOf(probe) === "receipt_content_changed") return changed();
         if (claimGone(probe)) return "unknown_left";
         throw probe;
       }
@@ -185,6 +195,7 @@ export async function runJwsSignPass<J extends ClaimedSignJob>(
   deps: { readonly db: Db; readonly signing?: SigningDeps | undefined; readonly now: () => Date },
   claim: (db: Db, limit: number, leaseSeconds: number) => Promise<J[]>,
   run: (db: Db, signing: SigningDeps, job: J, now: () => Date) => Promise<unknown>,
+  release: (db: Db, job: J, retrySeconds: number) => Promise<unknown>,
   leaseSeconds: number,
   batch: number,
   onError: (e: unknown) => void,
@@ -198,9 +209,10 @@ export async function runJwsSignPass<J extends ClaimedSignJob>(
     Math.min(Math.max(1, leaseSeconds), MAX_LEASE_SECONDS),
   );
   for (const job of claimed) {
-    if (stopped()) break;
     try {
-      await run(deps.db, signing, job, deps.now);
+      // A job not started before the stop goes back at once: a lapse would count as a fault of its own.
+      if (stopped()) await release(deps.db, job, 1);
+      else await run(deps.db, signing, job, deps.now);
     } catch (e) {
       onError(e);
     }
