@@ -92,7 +92,9 @@ describe("the kill switch's reason on a phone", () => {
     open("/settings/general", org);
     const section = await screen.findByRole("region", { name: "Kill switch" });
     const reason = await waitFor(() =>
-      within(section).getByRole("textbox", { name: /Reason \(kept in the audit trail\)/ }),
+      within(section).getByRole("textbox", {
+        name: /Reason \(required, kept in the audit trail\)/,
+      }),
     );
     const form = reason.closest("form");
     expect(form?.classList.contains("lr-switch-form")).toBe(true);

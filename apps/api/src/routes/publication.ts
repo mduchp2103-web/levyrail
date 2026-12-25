@@ -8,6 +8,7 @@ import { PublicationRequest, PublicationResponse } from "@levyrail/contracts/api
 import { ReceiptPublicationError, setReceiptPublication, withOrg } from "@levyrail/db";
 import type { Hono } from "hono";
 import type { Env } from "../auth.js";
+import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { checkBody, notFound, readBounded } from "./actions.js";
@@ -22,6 +23,9 @@ export function registerPublicationRoute(app: Hono<Env>, deps: ApiDeps): void {
   app.post("/v1/actions/:id/publication", async (c) => {
     const state = await signedIn(c);
     if (state instanceof Response) return state;
+    // ADR-017 §2.2: publishing or withdrawing a page needs `admin`, read before the body (spec §6.3b).
+    const refused = requireRole(c, state.session.role, "admin");
+    if (refused !== null) return refused;
     // Another org's action, an unknown one and a malformed id are the same generic 404.
     const actionId = c.req.param("id");
     if (!UUID.test(actionId)) return notFound();

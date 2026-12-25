@@ -3,7 +3,11 @@
 // agent, user, session and keys. The provider is a fake `get` that records every request, so each
 // case can say how many requests were made, to which host, and that none was made at all.
 import { randomBytes, randomUUID } from "node:crypto";
-import { ConnectorAccount, ConnectorAccountList } from "@levyrail/contracts/api";
+import {
+  ConnectorAccount,
+  ConnectorAccountList,
+  RevokedConnectorAccount,
+} from "@levyrail/contracts/api";
 import type { KeyCheckAnswer } from "@levyrail/connectors-verified";
 import {
   type ApiKeyScope,
@@ -370,14 +374,14 @@ describePg("connector account routes (F1 §5b, real Postgres)", () => {
 
     const r1 = await send(pa, "DELETE", `${PATH}/${first.id}`);
     expect(r1.status).toBe(200);
-    const revoked = ConnectorAccount.parse(await r1.json());
+    const revoked = RevokedConnectorAccount.parse(await r1.json());
     expect(revoked.id).toBe(first.id);
     expect(revoked.revoked_at).not.toBeNull();
     expect(await stored(a)).toEqual({ accounts: "1", secrets: "0" });
     // Already revoked: the same row again.
     const r2 = await send(pa, "DELETE", `${PATH}/${first.id}`);
     expect(r2.status).toBe(200);
-    expect(ConnectorAccount.parse(await r2.json())).toEqual(revoked);
+    expect(RevokedConnectorAccount.parse(await r2.json())).toEqual(revoked);
 
     const second = await created(pa, { ...STRIPE, label: "New" });
     expect((await list(pa)).data.map((x) => [x.id, x.revoked_at === null])).toEqual([
