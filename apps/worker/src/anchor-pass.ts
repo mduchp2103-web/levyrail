@@ -42,12 +42,17 @@ export function anchorPassDeps(
   };
 }
 
-const runOne = (db: Db, d: AnchorPassDeps, job: AnchorJob): Promise<unknown> => {
+const runOne = (
+  db: Db,
+  d: AnchorPassDeps,
+  job: AnchorJob,
+  stopped: () => boolean,
+): Promise<unknown> => {
   switch (job.kind) {
     case "anchor_build":
       return runAnchorBuild(db, d.build, job, d.now);
     case "anchor_send":
-      return runAnchorSend(db, d.send, job, d.now);
+      return runAnchorSend(db, d.send, job, d.now, stopped);
     case "anchor_check":
       return runAnchorCheck(db, d.check, job, d.now);
   }
@@ -76,7 +81,7 @@ export async function runAnchorPass(
     // not enough lease left: untouched, handed out again when the lease ends
     if (job.leaseUntil.getTime() - d.now().getTime() < ANCHOR_JOB_BUDGET_MS) continue;
     try {
-      await runOne(db, d, job);
+      await runOne(db, d, job, stopped);
       ran++;
     } catch (e) {
       d.log(`anchor_job_error kind=${job.kind} error=${errorLabel(e)}`);
