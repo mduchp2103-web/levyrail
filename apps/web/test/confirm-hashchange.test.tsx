@@ -34,7 +34,8 @@ function client(byToken: Record<string, string>, asked: string[]) {
   return createApiClient(
     (url, init) => {
       const u = url instanceof Request ? url.url : url.toString();
-      const token = (JSON.parse(String(init?.body ?? "{}")) as { token?: string }).token ?? "";
+      const body = typeof init?.body === "string" ? init.body : "{}";
+      const token = (JSON.parse(body) as { token?: string }).token ?? "";
       asked.push(`${u} ${token}`);
       const agency = byToken[token];
       if (u === CONFIRM && agency !== undefined)
@@ -127,7 +128,9 @@ describe("/confirm: a second link in the same tab", () => {
     await screen.findByText("North Agency asks you to confirm this receipt.");
 
     openInSameTab("");
-    await waitFor(() => expect(asked).toHaveLength(1));
+    await waitFor(() => {
+      expect(asked).toHaveLength(1);
+    });
     expect(screen.getByText("North Agency asks you to confirm this receipt.")).toBeTruthy();
   });
 
