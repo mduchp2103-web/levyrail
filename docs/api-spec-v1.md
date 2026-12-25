@@ -2304,18 +2304,18 @@ those operations carry `x-levyrail-audience: dashboard` (§0) and SDKs do not ex
 
 ### 6.1 Credentials
 
-| Routes                                                                                             | Credential                  |
-| -------------------------------------------------------------------------------------------------- | --------------------------- |
-| `POST /v1/auth/magic-link`, `POST /v1/auth/magic-link/verify`, `POST /v1/auth/sign-in-code/verify` | none (Turnstile on request) |
-| `GET /v1/session`, `DELETE /v1/session`, `/v1/api-keys/**`, `…/publication`                        | session only                |
-| `/v1/clients`, `POST /v1/session/client`                                                           | session only                |
-| `/v1/members/**` (§6.3b)                                                                           | session only                |
-| `GET /v1/agents/verified-rate` (§4.18)                                                             | session only                |
-| `/v1/webhooks/**` (§4.19)                                                                          | session only                |
-| `GET /v1/usage`                                                                                    | session or any API key      |
-| every route a human key may call (§3.4, §4.5–§4.8)                                                 | session or human key        |
-| agent routes: propose, token, result                                                               | agent key only              |
-| `GET /public/receipts/{public_id}`, `GET /health`, `GET /ready`                                    | none                        |
+| Routes                                                                                             | Credential                                          |
+| -------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `POST /v1/auth/magic-link`, `POST /v1/auth/magic-link/verify`, `POST /v1/auth/sign-in-code/verify` | none (Turnstile on `POST /v1/auth/magic-link` only) |
+| `GET /v1/session`, `DELETE /v1/session`, `/v1/api-keys/**`, `…/publication`                        | session only                                        |
+| `/v1/clients`, `POST /v1/session/client`                                                           | session only                                        |
+| `/v1/members/**` (§6.3b)                                                                           | session only                                        |
+| `GET /v1/agents/verified-rate` (§4.18)                                                             | session only                                        |
+| `/v1/webhooks/**` (§4.19)                                                                          | session only                                        |
+| `GET /v1/usage`                                                                                    | session or any API key                              |
+| every route a human key may call (§3.4, §4.5–§4.8)                                                 | session or human key                                |
+| agent routes: propose, token, result                                                               | agent key only                                      |
+| `GET /public/receipts/{public_id}`, `GET /health`, `GET /ready`                                    | none                                                |
 
 A **session** is a cookie `__Host-levyrail_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, 8
 hours, no renewal). It acts as a human key of its user's org with the scopes `actions:read`,
@@ -2354,16 +2354,19 @@ normal form (trimmed, lower case); `csrf_token` is opaque, 16 to 256 characters 
 The org `name` is text. `display_name` of a user is text or `null` (a user who has no name), in every
 answer that names a user (session, API keys, the receipt's approver).
 
-`POST /v1/auth/sign-in-code/verify` (ADR-005b §2.2; `planned`) — body `{ "email", "code" }`, no
-credential, no Turnstile (the request for the e-mail passed it). `email` as in
-`POST /v1/auth/magic-link`; `code` is exactly six digits, else `400 validation_failed`. It counts
-in the same per-IP bucket as the link's verify (30 an hour, §6.5). The answer on success is the
-link's: `200 { "user", "org", "csrf_token", "expires_at" }` and the same two cookies, the account
+`POST /v1/auth/sign-in-code/verify` (ADR-005b §2.2; `planned`) — body `application/json`,
+`{ "email", "code" }`, closed (an unknown field is `400 validation_failed`), no credential, no
+Turnstile (the request for the e-mail passed it). `email` as in `POST /v1/auth/magic-link`; `code`
+is exactly six ASCII digits, else `400 validation_failed`. It counts in the same per-IP bucket as
+the link's verify (30 an hour, ADR-005 §2.5). The answer on success is the link's:
+`200 { "user", "org", "csrf_token", "expires_at" }` and the same two cookies, the account
 provisioned on first use. Errors: `400 invalid_code`, one answer with the same body and headers for
 an unknown address, no live code, an expired, used, wrong or voided code, and an address whose
 day's budget of 10 wrong codes is spent; `403 account_locked`; `429 rate_limited` (the per-IP
-bucket, or the sign-up throttle, the token then kept); `503 service_unavailable` as for the link.
-Five wrong codes void a code; the link of the same token stays valid.
+bucket, or the sign-up throttle, the token then kept); `503 service_unavailable` as for the link,
+where "ask for a new link" reads "ask for a new e-mail". Five wrong codes void a code; the link of
+the same token stays valid. `invalid_code` (`400`, not retryable) joins §6.7 and the problem codes
+of the contract with the route.
 
 ### 6.2a Sign-in with a provider (ADR-011 §2.2, §2.6; all `implemented`)
 
