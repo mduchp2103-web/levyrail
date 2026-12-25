@@ -281,20 +281,35 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
     expect(await request(A.org, "verification", v)).toBe(true);
   });
 
-  it("a sandbox action's lists are never queued: not by a change, not by a download (ADR-018a §2.8)", async () => {
-    for (const t of await w.clients()) {
-      const [real, box] = [await w.action(t), await w.action(t)];
-      await clear(real);
-      await clear(box);
-      await w.raw(sql`update actions set sandbox = true where id = ${box}::uuid`);
-      const lists = [];
-      for (const x of [real, box]) {
+  it("the lists of a sandbox action, an open one or an undecided verification are never queued: not by a change, not by a download (ADR-018a §2.5)", async () => {
+    const states = [
+      ["SUCCEEDED", false, true],
+      ["FAILED", false, true],
+      ["UNKNOWN", false, true],
+      ["SUCCEEDED", true, false],
+      ["NOT_STARTED", false, false],
+      ["DISPATCHING", false, false],
+    ] as const;
+    for (const t of await w.clients())
+      for (const [status, sandbox, queued] of states) {
+        const x = await w.action(t);
+        await clear(x);
+        await w.raw(sql`update actions set sandbox = ${sandbox}, execution_status = ${status}, verification_status = 'NOT_CHECKED',
+                          closed_at = ${queued || sandbox ? sql`closed_at` : null} where id = ${x}::uuid`);
         await w.raw(sql`insert into receipt_confirmations (id, org_id, action_id, receipt_version,
             receipt_payload_sha256, party, user_id, confirmed_at)
           values (gen_random_uuid(), ${t.org}::uuid, ${x}::uuid, 1, sha256('x'), 'agency', ${await w.agent(t)}::uuid, now())`);
-        lists.push(await jobs(x), await request(t.org, "action", x), await jobs(x));
+        const want = queued ? two : [];
+        expect([status, await jobs(x), await request(t.org, "action", x), await jobs(x)]).toEqual([status, want, queued, want]); // prettier-ignore
       }
-      expect(lists).toEqual([two, true, two, [], false, []]);
+    for (const t of await w.clients()) {
+      const { id: reading } = await w.create(t);
+      expect([await request(t.org, "verification", reading), await jobs(reading)]).toEqual([
+        false,
+        [],
+      ]);
+      const done = await w.verification(t, "VERIFIED", false);
+      expect([await request(t.org, "verification", done), await jobs(done)]).toEqual([true, two]);
     }
   });
 
