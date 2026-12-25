@@ -163,6 +163,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "expire_execution_token(uuid)",
   "find_api_key(text)",
   "finish_chat_delivery(uuid, integer, text, text, text, integer)",
+  "evidence_pack_pending(text, uuid, text)",
   "finish_chat_press(uuid, text)",
   "finish_chat_prompt_edit(uuid, integer, text, text, integer)",
   "finish_job(uuid, text, uuid)",
