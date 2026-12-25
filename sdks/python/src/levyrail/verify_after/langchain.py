@@ -36,6 +36,7 @@ from levyrail.verify_after._text import clean_name
 SOURCE = "langchain"  # the ``external.source`` of ADR-033 §2.3
 _MARK = "__levyrail_run__"
 _TURN_LIMIT = "GraphRecursionError"
+_PAUSE = "GraphInterrupt"  # also its ``NodeInterrupt``, by the class list
 
 
 @dataclass
@@ -110,8 +111,8 @@ def _wrap(run: Run, inner: Any) -> Any:
         token = _SLOT.set(slot)
         try:
             result = cls.run(self, tool_input, *args, tool_call_id=tool_call_id, **kw)
-        except BaseException:
-            run.tool_failed(step)
+        except BaseException as error:
+            _failed(run, step, error)
             raise
         finally:
             _SLOT.reset(token)
@@ -133,8 +134,8 @@ def _wrap(run: Run, inner: Any) -> Any:
         token = _SLOT.set(slot)
         try:
             result = await cls.arun(self, tool_input, *args, tool_call_id=tool_call_id, **kw)
-        except BaseException:
-            run.tool_failed(step)
+        except BaseException as error:
+            _failed(run, step, error)
             raise
         finally:
             _SLOT.reset(token)
@@ -180,6 +181,15 @@ def _wrap(run: Run, inner: Any) -> Any:
     wrapped = copy.copy(inner)
     object.__setattr__(wrapped, "__class__", sub)
     return wrapped
+
+
+def _failed(run: Run, step: Call, error: BaseException) -> None:
+    """The tool raised. LangGraph's pause (``interrupt()``) is an exception that is not a failure:
+    the call waits and the graph runs the tool again on resume. Matched by name, as the limit is."""
+    if any(c.__name__ == _PAUSE for c in type(error).__mro__):
+        run.pause(step)
+    else:
+        run.tool_failed(step)
 
 
 def _model_args(inner: Any, tool_input: Any) -> Any:
@@ -231,16 +241,26 @@ async def run_with_gate(
 ) -> list[Any]:
     """The outer loop of §2.4: run the agent on ``messages`` (it returns the whole history), check
     the gate, and while ``required`` has a round left run it again with the history and the gate's
-    message as a user turn. Ends with ``LevyrailGateError`` if the gate never passes. A run that has
-    passed its gate or ended with that error has ended: calling this on it again raises
-    ``RuntimeError`` (make a new run for each user turn). When
+    message as a user turn. A turn that ends with a call paused by LangGraph's ``interrupt()`` is
+    returned as it is, with no gate, and the run stays open: resume it with the same function (a
+    call left waiting by an earlier turn does not turn the gate off for a later one). Ends with
+    ``LevyrailGateError`` if the gate never passes. A run that has passed its gate or ended with
+    that error has ended: calling this on it again raises ``RuntimeError`` (make a new run for each
+    user turn). When
     LangGraph's recursion limit ends a run first, ``LevyrailGateError`` is raised in its place if
     the gate has not passed; otherwise the framework's error is raised."""
     run._claim()
     ended = False
     try:
+        before = run._pause_count()
         history = await _turn(run, agent_run, messages)
         while True:
+            # a graph hands back its state on interrupt(): the run waits. Only a pause of this turn
+            # counts: a call left waiting by an earlier turn, and never resumed, meets the gate
+            # (which fails closed on it)
+            if run._pause_count() > before and run._waiting():
+                return history  # not ended: the same run is resumed
+            before = run._pause_count()
             gate = await run.agate()
             if not gate.must_continue:
                 break
