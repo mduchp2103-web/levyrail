@@ -166,3 +166,120 @@ export async function latestEvidencePack(
     pending: r["pending"] !== false,
   };
 }
+
+/** The org of the session, whose rows alone a pack holds. A session without one is an error. */
+export async function sessionOrgId(tx: Db): Promise<string> {
+  const fn = "session_org_id";
+  const [row] = await signCall(tx, fn, sql`select app_current_org_id()::text as org`);
+  if (row === undefined || row["org"] === null) throw new Error("evidence pack: the session has no org"); // prettier-ignore
+  return text(fn, row["org"]);
+}
+
+/** The signed parts of a pack: exactly the ones the writer asks a list of this audience to name. */
+export interface EvidencePackSignatures {
+  /**
+   * The public view of this receipt may hold no signature, since it names the owner's host (ADR-037 §4) or
+   * is a verification's: the lists below are then empty.
+   */
+  readonly withheld: boolean;
+  /** The receipt's compact JWS: newest version first, then oldest signature first (ADR-018 §2). */
+  readonly receipt: readonly string[];
+  /** Each confirmation or withdrawal that is signed, by id, its JWS oldest first (§3.3). */
+  readonly confirmations: readonly {
+    readonly id: string;
+    readonly signatures: readonly string[];
+  }[];
+  /** The keys these JWS name, sorted, each once. */
+  readonly kids: readonly string[];
+  /** The newest time one of them was signed; null when there is none. */
+  readonly newest: Date | null;
+}
+
+/**
+ * Reads them for a receipt of the session's own org (another org's has none). The worker and the pack
+ * route both use this read, each inside its `withOrgSnapshot` with the receipt, so that the same rows
+ * give the same files. Whether the receipt is public is the caller's question (§4.1).
+ */
+export async function evidencePackSignatures(
+  tx: Db,
+  q: EvidencePackOf,
+): Promise<EvidencePackSignatures> {
+  const fn = "evidence_pack_signatures_read";
+  const id = sql`${q.receiptId}::uuid`;
+  const none = { receipt: [], confirmations: [], kids: [], newest: null };
+  if (q.audience === "public") {
+    // Only an action's receipt has a rule for what its public view shows: a verification's is withheld, as
+    // the writer's own answer for one is not "yes" (0178), until its publication has a rule here.
+    if (q.kind !== "action") return { withheld: true, ...none };
+    const shown = await signFlag(
+      tx,
+      "receipt_signatures_public",
+      sql`select receipt_signatures_public(${id}) as ok`,
+    );
+    if (!shown) return { withheld: true, ...none };
+  }
+  const own = await signCall(
+    tx,
+    fn,
+    q.kind === "action"
+      ? sql`select null as confirmation, kid, payload, signature, signed_at from receipt_signatures
+             where action_id = ${id} and org_id = app_current_org_id()
+             order by receipt_version desc, signed_at, kid`
+      : sql`select null as confirmation, kid, payload, signature, signed_at from verification_signatures
+             where verification_id = ${id} and org_id = app_current_org_id() order by signed_at, kid`,
+  );
+  const receipt = q.kind === "action" ? sql`c.action_id` : sql`c.verification_id`;
+  const theirs = await signCall(
+    tx,
+    fn,
+    sql`select c.id as confirmation, s.kid, s.payload, s.signature, s.signed_at
+            from receipt_confirmations c join confirmation_signatures s on s.confirmation_id = c.id
+           where ${receipt} = ${id} and c.org_id = app_current_org_id() order by c.id, s.signed_at, s.kid`,
+  );
+  const mine: string[] = [];
+  const confirmations = new Map<string, string[]>();
+  const kids = new Set<string>();
+  let newest: Date | null = null;
+  for (const r of [...own, ...theirs]) {
+    const signed = {
+      kid: text(fn, r["kid"]),
+      payload: bytes(fn, r["payload"]),
+      signature: bytes(fn, r["signature"]),
+    };
+    kids.add(signed.kid);
+    const at = instant(fn, r["signed_at"]);
+    if (newest === null || at > newest) newest = at;
+    if (r["confirmation"] === null) {
+      const typ = q.kind === "action" ? "levyrail-receipt+jws" : "levyrail-verification+jws";
+      mine.push(compactJws(typ, signed));
+      continue;
+    }
+    const c = text(fn, r["confirmation"]);
+    const list = confirmations.get(c) ?? [];
+    list.push(compactJws("levyrail-confirmation+jws", signed));
+    confirmations.set(c, list);
+  }
+  return {
+    withheld: false,
+    receipt: mine,
+    confirmations: [...confirmations].map(([c, signatures]) => ({ id: c, signatures })),
+    kids: [...kids].sort(),
+    newest,
+  };
+}
+
+/**
+ * The public id of an action's receipt while it is published, in the session's own org; null otherwise.
+ * It is a bearer link: never log it. The rule is that of its page, and of the writer (0178).
+ */
+export async function publishedReceiptId(tx: Db, actionId: string): Promise<string | null> {
+  const fn = "published_receipt_id";
+  // public_receipt_action (0097) also asks that the id is the latest row's and the receipt publishable now.
+  const [row] = await signCall(
+    tx,
+    fn,
+    sql`select p.public_id from receipt_publications p, public_receipt_action(p.public_id) a
+         where p.action_id = ${actionId}::uuid and p.org_id = app_current_org_id() and a.action_id = p.action_id`,
+  );
+  return row === undefined || row["public_id"] === null ? null : text(fn, row["public_id"]);
+}

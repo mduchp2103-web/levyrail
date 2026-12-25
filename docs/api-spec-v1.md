@@ -285,7 +285,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /health`                                       | none    | –                                                   | `implemented` | C2                                        |
 | `GET /v1/actions/{id}`                              | any     | `actions:read`                                      | `implemented` | C1 · lev-002 §2.3                         |
 | `GET /v1/actions/{id}/receipt`                      | any     | `receipts:read`                                     | `implemented` | C1 · lev-002 §2.4, §4                     |
-| `GET /v1/actions/{id}/evidence-pack`                | any     | `receipts:read`                                     | `planned`     | C2 route, C3 spec · ADR-034 §4 (§6.6i)    |
+| `GET /v1/actions/{id}/evidence-pack`                | any     | `receipts:read`                                     | `implemented` | C2 route, C3 spec · ADR-034 §4 (§6.6i)    |
 | `GET /v1/actions/{id}/confirmations`                | any     | `receipts:read`                                     | `planned`     | C2 · ADR-034 §3.2 (§6.6j)                 |
 | `POST /v1/actions/{id}/confirmations`               | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)        |
 | `POST /v1/actions/{id}/confirmation-requests`       | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)        |
@@ -298,7 +298,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/actions/{id}/undo`                        | any     | see §4.1b                                           | `implemented` | C3 · ADR-020 §3.5 (§4.1b)                 |
 | `POST /v1/verifications`                            | any     | `actions:write` (agent), `approvals:decide` (human) | `implemented` | C2 route, C3 spec · ADR-032 (§4.20)       |
 | `GET /v1/verifications/{id}`                        | any     | see §4.20                                           | `implemented` | C2 route, C3 spec · ADR-032 (§4.20)       |
-| `GET /v1/verifications/{id}/evidence-pack`          | any     | `receipts:read`                                     | `planned`     | C2 route, C3 spec · ADR-034 §4 (§6.6i)    |
+| `GET /v1/verifications/{id}/evidence-pack`          | any     | `receipts:read`                                     | `implemented` | C2 route, C3 spec · ADR-034 §4 (§6.6i)    |
 | `POST /v1/verifications/{id}/publication`           | session | –                                                   | `planned`     | C8 route, C3 spec · ADR-032 §3.6a (§6.6k) |
 | `POST /v1/approvals/{action_id}/decision`           | human   | `approvals:decide`                                  | `implemented` | C1 · lev-002 §2.6                         |
 | `POST /v1/workflows`                                | agent   | `workflows:write`                                   | `internal`    | C1 · lev-002 §2.1 (managed demo)          |
@@ -373,10 +373,10 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/connectors/mailchimp/connect`             | session | –                                                   | `planned`     | C2 · D-m1 (§6.6g, dashboard)              |
 | `POST /v1/actions/{id}/publication`                 | session | –                                                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)                 |
 | `GET /public/receipts/{public_id}`                  | none    | –                                                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)                 |
-| `GET /public/receipts/{public_id}/evidence-pack`    | none    | –                                                   | `planned`     | C2 · ADR-034 §4.1 (§6.6i)                 |
+| `GET /public/receipts/{public_id}/evidence-pack`    | none    | –                                                   | `implemented` | C2 · ADR-034 §4.1 (§6.6i)                 |
 | `GET /public/verifications/{public_id}`             | none    | –                                                   | `planned`     | C8 route, C3 spec · ADR-032 §3.6a (§6.6k) |
-| `POST /public/confirmations/view`                   | none    | –                                                   | `planned`     | C2 · ADR-034 §3.2 (§6.6j, dashboard)      |
-| `POST /public/confirmations/confirm`                | none    | –                                                   | `planned`     | C2 · ADR-034 §3.2 (§6.6j, dashboard)      |
+| `POST /public/confirmations/view`                   | none    | –                                                   | `implemented` | C15 · ADR-034 §3.2 (§6.6j, dashboard)     |
+| `POST /public/confirmations/confirm`                | none    | –                                                   | `implemented` | C15 · ADR-034 §3.2 (§6.6j, dashboard)     |
 | `GET /public/metrics`                               | none    | –                                                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)        |
 | `POST /public/plan-reservations`                    | none    | –                                                   | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)        |
 | `GET /.well-known/levyrail-receipt-keys.json`       | none    | –                                                   | `implemented` | C2 · ADR-018 §5 (§6.6d)                   |
@@ -3262,7 +3262,7 @@ route; this route itself reads no table).
 The projection is one function (`apps/api/src/openapi-public.ts`), which the generator of
 `llms-full.txt` shares, so the two cannot disagree.
 
-### 6.6i The evidence pack (ADR-034 §4; `planned`)
+### 6.6i The evidence pack (ADR-034 §4; `implemented`)
 
 A ZIP of one receipt's proofs, for a reader who checks them off-line. The routes assemble it from
 stored rows and stored signatures only: they sign nothing and call no provider (rule 5).
@@ -3288,6 +3288,13 @@ filename="levyrail-evidence-<id>.zip"` (`<id>` is the action or verification id;
   The files, the meaning codes, the verifier's steps and its results (`EvidencePackResult`) are
   ADR-034 §4.2's; this section does not repeat them.
 - **What a pack proves**, and what the EU DSS validator checks in it, is ADR-034 §4.4's.
+- **A revoked key:** while a key that signed the receipt is revoked, the contract cannot list it
+  before its `untrusted_from` (#1401), so the pack is not built: `503 service_unavailable` with
+  `Retry-After: 60` and `Cache-Control: no-store`. The answer and the log name neither the key nor
+  the id. If only the key of the **stored list** is revoked, the pack is built without that list:
+  it is served unsigned (the stored signature is not served) and a new list is queued. The same
+  `503` answers while the issuer is not configured, but only for a receipt the caller may read: any
+  other id is the generic `404`.
 - `pack_too_large` is added to the problem codes with the routes.
 
 ### 6.6j Confirmations by agency and client (ADR-034 §3; `planned`)
@@ -3325,7 +3332,10 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   confirmation of the current version, and consumes the token. Its answer says `withdrawn` and
   carries no id. The view's `client_confirmed_version` decides the button: "Withdraw the
   confirmation" or "Confirm as the client". A foreign, used, expired or voided token, or a receipt with a
-  newer version, is the same `404`. Both are rate-limited per IP.
+  newer version, is the same `404`. Both are rate-limited per IP. A body that is not exactly
+  `{ "token" }` with 22 characters of base64url, or is over 1 KiB, is `400 validation_failed`, which says
+  nothing about a link. What the two routes answer, and the `429`, is `Cache-Control: no-store`. A confirm that ends in a `5xx` or with
+  no answer may have been recorded: it is not sent again, and the page says so.
 - **The signed record,** `levyrail.confirmation.v1` (header `typ` `levyrail-confirmation+jws`,
   at most 22036 characters): exactly `iss`, `schema`, `confirmation_id`, `receipt_kind`,
   `receipt_id`, `receipt_version` (an integer; `1` for a verification), `receipt_payload_sha256`,
