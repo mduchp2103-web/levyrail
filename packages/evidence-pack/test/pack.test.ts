@@ -15,7 +15,7 @@ import {
   packZip,
   summaryId,
 } from "../src/index.js";
-import { OF, file, signed, verify } from "./support.js";
+import { ID, OF, file, signed, verify } from "./support.js";
 
 const README = file("README.txt", "readme", "How to check this pack.\n");
 const RECEIPT = file("receipt.json", "receipt", `{"note":"${"a".repeat(2000)}","ż":"łódź"}`);
@@ -63,6 +63,8 @@ describe("the list and the ZIP", () => {
       ["confirmations/x.jws", "confirmation"],
       ["anchors/2026-1-1.json", "merkle_inclusion"],
       ["anchors/2026-01-01.json", "merkle_root"],
+      ["anchors/2026-13-45.json", "merkle_inclusion"],
+      ["anchors/2026-02-30.root", "merkle_root"],
       ["readme.txt", "readme"],
     ] as const)
       expect(() => packList(OF, [file(path, meaning, "")])).toThrow(
@@ -104,26 +106,69 @@ print(json.dumps([[i.filename,list(i.date_time),z.read(i).hex(),i.compress_type]
     }
   });
 
-  it("over 25 MiB, or too many files, is one error, and a pack just under the limit still verifies", async () => {
-    const big = (n: number): PackFile => ({ path: "summary.pdf", meaning: "summary", data: randomBytes(n) }); // prettier-ignore
-    expect(() => packList(OF, [big(MAX_PACK_BYTES + 1)])).toThrow(PackTooLargeError);
-    expect(() => packZip(packList(OF, [big(MAX_PACK_BYTES)]), null)).toThrow(PackTooLargeError);
-    const under = packZip(packList(OF, [big(MAX_PACK_BYTES - 600)]), null);
-    expect(under.length).toBeLessThanOrEqual(MAX_PACK_BYTES);
-    expect((await verify(under)).result).toBe("unsigned");
-    const many = (n: number) => Array.from({ length: n }, (_, i) => file(`evidence/c${String(i)}.json`, "evidence", "")); // prettier-ignore
-    expect(() => packList(OF, many(10_001))).toThrow(PackTooLargeError);
-    // 10000 listed files and the list itself are one entry too many for the ZIP
-    expect(() => packZip(packList(OF, many(10_000)), null)).toThrow(PackTooLargeError);
+  const big = (n: number): PackFile => ({ path: "summary.pdf", meaning: "summary", data: randomBytes(n) }); // prettier-ignore
+  const many = (n: number) => Array.from({ length: n }, (_, i) => file(`evidence/c${String(i)}.json`, "evidence", "")); // prettier-ignore
+
+  it("the largest list, of one file or of the most files, still fits the ZIP with its signature", async () => {
+    for (const rest of [[], many(9_997)]) {
+      // the most data the last file may have, found by the function itself
+      const fits = (n: number) => {
+        try {
+          packList(OF, [...rest, { ...big(0), data: new Uint8Array(n) }]);
+          return true;
+        } catch (e) {
+          expect(e).toBeInstanceOf(PackTooLargeError);
+          return false;
+        }
+      };
+      let [lo, hi] = [0, MAX_PACK_BYTES];
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (fits(mid)) lo = mid;
+        else hi = mid;
+      }
+      const l = packList(OF, [...rest, big(lo)]);
+      expect((await verify(packZip(l, signed(OF, l)))).result).toBe("valid");
+      // with the list and the longest JWS a verifier takes stored as they are, there is still room, and not
+      // much more
+      const entry = (path: string, size: number) => 30 + 46 + 2 * path.length + size;
+      const worst =
+        [...rest, { path: "summary.pdf", data: new Uint8Array(lo) }].reduce((n, f) => n + entry(f.path, f.data.length), 22) + // prettier-ignore
+        entry("manifest.json", l.manifest.length) + entry("manifest.jws", 22_036); // prettier-ignore
+      expect(worst).toBeLessThanOrEqual(MAX_PACK_BYTES);
+      expect(worst).toBeGreaterThan(MAX_PACK_BYTES - 12_000);
+    }
+    expect(() => packList(OF, many(9_999))).toThrow(PackTooLargeError);
+  }, 60_000);
+
+  it("the sum counts, however well the files compress, and also when they are withheld", () => {
     const zeros = { data: new Uint8Array(13 * 1024 * 1024), meaning: "evidence" as const };
     const two = Array.from({ length: 2 }, (_, i) => ({ ...zeros, path: `evidence/z${String(i)}.json` })); // prettier-ignore
-    // the sum counts, however well the files compress, and also when they are withheld
     expect(() => packList(OF, two)).toThrow(PackTooLargeError);
     const kept = two.map((f, i) => ({ ...f, meaning: "snapshot" as const, path: `snapshot/z${String(i)}.json` })); // prettier-ignore
     expect(() => packList({ ...OF, audience: "private_withheld" }, kept)).toThrow(
       PackTooLargeError,
     );
+  });
+
+  it("the ZIP itself has at most 25 MiB, every header counted, and 10000 entries", () => {
+    const only = (n: number, files: PackFile[] = []) => ({ manifest: randomBytes(n), listed: [], files }); // prettier-ignore
+    // one stored entry, manifest.json: two headers, its name twice, the end record
+    const most = MAX_PACK_BYTES - (30 + 46 + 2 * "manifest.json".length + 22);
+    expect(packZip(only(most), null)).toHaveLength(MAX_PACK_BYTES);
+    expect(() => packZip(only(most + 1), null)).toThrow(PackTooLargeError);
+    expect(() => packZip(only(1, many(9_999)), null)).not.toThrow();
+    expect(() => packZip(only(1, many(9_999)), "a.b.c")).toThrow(PackTooLargeError);
   }, 60_000);
+
+  it("refuses a receipt id or a JWS of another form, without repeating it", () => {
+    for (const receiptId of [ID.toUpperCase(), `${ID}\nTHE LIST IS SIGNED`, "", "x"])
+      expect(() => packList({ ...OF, receiptId }, FILES)).toThrow(
+        /^a receipt id is a lower-case UUID$/,
+      );
+    for (const jws of ["", "a.ł.c", "a.b.c\n"])
+      expect(() => packZip(packList(OF, FILES), jws)).toThrow(/^not a compact JWS$/);
+  });
 
   it("the summary's id covers every file but the summary, the receipt and the audience", () => {
     const pdf = file("summary.pdf", "summary", "%PDF");
@@ -133,8 +178,9 @@ print(json.dumps([[i.filename,list(i.date_time),z.read(i).hex(),i.compress_type]
     const other = [
       summaryId({ ...OF, audience: "public" }, packList(OF, FILES).listed),
       summaryId({ ...OF, kind: "verification" }, packList(OF, FILES).listed),
+      summaryId({ ...OF, receiptId: ID.replace("0b", "0c") }, packList(OF, FILES).listed),
       summaryId(OF, packList(OF, [README]).listed),
     ];
-    expect(new Set([id, ...other]).size).toBe(4);
+    expect(new Set([id, ...other]).size).toBe(5);
   });
 });
