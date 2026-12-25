@@ -514,23 +514,22 @@ case("receipt: another org's receipt, truly signed, reused in this pack", entrie
 case("receipt: another org's receipt reused in an unsigned pack", entries({**BASE, "receipt.jws": lines(FOREIGN)}, key=None), "unsigned", proofs={"signatures": ["malformed"]})
 case("receipt: a blank line and a carriage return are lines of their own", entries({**BASE, "receipt.jws": lines(RECEIPT, "", RECEIPT + "\r")}), "valid", proofs={"signatures": ["valid", "malformed", "malformed"]})
 case("receipt: a verification's pack", entries({**FILES, "receipt.jws": lines(VRECEIPT)}, over={"receipt_kind": "verification", "receipt_id": VID}), "valid", kind="verification", id=VID, proofs={**OK, "anchors": []})
+OTHER_V = sign(ACTIVE, {**json.loads(jws.base64.urlsafe_b64decode(VRECEIPT.split(".")[1] + "===")), "verification_id": OTHER_RID}, typ="levyrail-verification+jws").decode()
+case("receipt: another verification, truly signed, in this one's pack", entries({**FILES, "receipt.jws": lines(OTHER_V)}, over={"receipt_kind": "verification", "receipt_id": VID}), "valid", kind="verification", id=VID, proofs={"signatures": ["malformed"], "anchors": []})
 case("receipt: an action's signature in a verification's pack", entries(BASE, over={"receipt_kind": "verification", "receipt_id": VID}), "valid", kind="verification", id=VID, proofs={"signatures": ["malformed"], "anchors": []})
 
-# Bounds on the work a small pack can ask for: a JWS file has at most 64 lines of 22036 characters.
-MANY = {"receipt.jws": b"\n" * 64}
-case("receipt: 64 lines, each its own", entries({**BASE, **MANY}), "valid", proofs={"signatures": ["malformed"] * 64})
-case("receipt: 65 lines are one that is malformed", entries({**BASE, "receipt.jws": b"\n" * 65}), "valid", proofs={"signatures": ["malformed"]})
+# Bounds on the work a small pack can ask for: 2000 lines and 4 MiB over all JWS files of a pack.
+case("receipt: 65 lines, each its own", entries({**BASE, "receipt.jws": b"\n" * 65}), "valid", proofs={"signatures": ["malformed"] * 65})
+case("receipt: 2001 lines are one that is malformed", entries({**BASE, "receipt.jws": b"\n" * 2001}), "valid", proofs={"signatures": ["malformed"]})
 
 
 def with_deflated(files, path, body, raw):
     return {**entries({**files, path: body}), path: deflated(body, raw)}
 
 
-OVER = b"\nA" + b"A" * (258 * 5467)  # over 64 * 22037 bytes, in two lines
-OVER_RAW = fixed(b"\nA", 5467)
-case("receipt: a file over 64 lines of the longest JWS is one that is malformed", with_deflated(FILES, "receipt.jws", OVER, OVER_RAW), "valid", proofs={"signatures": ["malformed"]})
-case("confirmation: a file over 64 lines of the longest JWS is one that is malformed", with_deflated(BASE, f"confirmations/{CID}.jws", OVER, OVER_RAW), "valid", proofs={**OK, "confirmations": confirmed(CID, ("malformed", None))})
 PADDED = b"[] " + b" " * (258 * 16257)
+case("receipt: a file over 4 MiB is one line that is malformed", with_deflated(FILES, "receipt.jws", PADDED, fixed(b"[] ", 16257)), "valid", proofs={"signatures": ["malformed"]})
+case("confirmation: a file over 4 MiB is one line that is malformed", with_deflated(BASE, f"confirmations/{CID}.jws", PADDED, fixed(b"[] ", 16257)), "valid", proofs={**OK, "confirmations": confirmed(CID, ("malformed", None))})
 case("anchor: a file over 4 MiB", with_deflated(BASE, IN, PADDED, fixed(b"[] ", 16257)), "valid", proofs={**OK, "anchors": anchored(("too_many", None))})
 anchor_case("over 10000 objects and arrays in one entry", [("too_many", None)], b"[[" + b"{}," * 9999 + b"0]]")
 anchor_case("10000 objects and arrays in one entry", [("malformed", None)], b"[[" + b"{}," * 9998 + b"0]]")
@@ -551,6 +550,9 @@ anchor_case("an unknown schema", [("malformed", None)], [{**ENTRY, "schema": "le
 anchor_case("a receipt's entry under another kind's schema, for that entry alone", [("malformed", None), ("included", 0)], [{**ENTRY, "schema": "levyrail.confirmation_anchor.v1"}, ENTRY])
 anchor_case("not a list of entries", [("malformed", None)], ENTRY)
 anchor_case("a repeated key", [("malformed", None)], json.dumps([ENTRY]).replace('"tree_size": 16', '"tree_size": 16, "tree_size": 16').encode())
+anchor_case("a repeated key, once with an escape", [("malformed", None)], json.dumps([ENTRY]).replace('"tree_size": 16', '"tree_size": 16, "tree_siz\\u0065": 16').encode())
+anchor_case("the same entry twice: each has its own result", [("included", 0), ("included", 0)], [ENTRY, ENTRY])
+anchor_case("a receipt.jws over a bound: its entry is not checked", [("not_checked", None)], [ENTRY], {"receipt.jws": lines(RECEIPT) + b"\n" * 2000}, signatures=("malformed",))
 anchor_case("more than 1000 entries", [("too_many", None)], b"[" + b"0," * 1000 + b"0]")
 FLIPPED = jws.flip_payload_byte(RECEIPT)  # the same labels, and a signature that fails
 FLIPPED_LEAF = trees.batch([(trees.det("salt flipped"), FLIPPED)], 16, "flipped")[FLIPPED]
@@ -568,6 +570,9 @@ confirm_case("signed again: one verdict per line", lines(confirmation(key=RETIRE
 confirm_case("of other content of this receipt", lines(confirmation(receipt_version=2)), ("valid", False))
 confirm_case("under another confirmation's file name", lines(confirmation()), ("malformed", None), cid=CID2)
 confirm_case("of another receipt, truly signed", lines(confirmation(receipt_id=OTHER_RID)), ("malformed", None))
+confirm_case("of a verification with this receipt's id", lines(confirmation(receipt_kind="verification")), ("malformed", None))
+SECOND = jws.with_payload(receipt_version=2)
+confirm_case("of the second version, which the pack holds", lines(confirmation(receipt_version=2, receipt_payload_sha256=sha(SECOND))), ("valid", True), receipt=lines(ACTIVE.sign(SECOND)))
 confirm_case("a receipt's signature in its place", lines(RECEIPT), ("malformed", None))
 confirm_case("a revoked key", lines(confirmation(key=REVOKED)), ("key_revoked", None))
 confirm_case("an empty file", b"", ("malformed", None))
@@ -621,6 +626,9 @@ kinds_case("a verification's entry with a receipt_version", [("malformed", None)
 kinds_case("a receipt's entry in a verification's pack", [("malformed", None)], [trees.entry(RECEIPT, KINDS[RECEIPT])], kind="verification")
 kinds_case("a verification's entry in an action's pack with no re-check", [("malformed", None)], [V_ENTRY])
 kinds_case("a verification's entry beside a re-check, not read yet", [("not_checked", None), ("included", 0)], [V_ENTRY, trees.entry(RECEIPT, KINDS[RECEIPT])], {f"rechecks/{VID}/receipt.jws": lines(VRECEIPT)})
+RECHECKED = {f"rechecks/{OTHER_RID}/receipt.jws": lines(OTHER_V)}
+kinds_case("a re-check's entry in a verification's pack is not checked, its own is", [("included", 0), ("not_checked", None), ("malformed", None)], [V_ENTRY, {**V_ENTRY, "path": ["0" * 64, *V_ENTRY["path"][1:]]}, {**V_ENTRY, "receipt_version": 1}], RECHECKED, kind="verification")
+kinds_case("a confirmation file over a bound: its entry is not checked", [("not_checked", None, CID)], [C_ENTRY], {f"confirmations/{CID}.jws": lines(CONFIRMED) + b"\n" * 2000}, held={CID: [(CONFIRMED, "malformed", None)]})
 kinds_case("a confirmation's entry", [("included", 0, CID)], [C_ENTRY], held=HELD)
 kinds_case("a receipt's and a confirmation's entry in one file", [("included", 0), ("included", 0, CID)], [trees.entry(RECEIPT, KINDS[RECEIPT]), C_ENTRY], held=HELD)
 kinds_case("a confirmation signed again, each entry proves its own line", [("included", 1, CID), ("included", 0, CID)], [C_ENTRY, kind_entry(CONFIRMED_RETIRED, "confirmation")], held={CID: [(CONFIRMED_RETIRED, "valid_key_retired", True), (CONFIRMED, "valid", True)]})
@@ -630,6 +638,13 @@ kinds_case("a confirmation's entry of another kid", [("malformed", None, CID)], 
 kinds_case("a confirmation's entry with no confirmation_id", [("malformed", None)], [{k: v for k, v in C_ENTRY.items() if k != "confirmation_id"}], held=HELD)
 kinds_case("a confirmation whose key is revoked never counts as included", [("signature_not_valid", 0, CID)], [kind_entry(CONFIRMED_REVOKED, "confirmation")], held={CID: [(CONFIRMED_REVOKED, "key_revoked", None)]})
 kinds_case("a confirmation's entry under another root file", [("root_mismatch", None, CID)], [C_ENTRY], {ROOT_AT: ROOT}, held=HELD)
+
+# --- two periods, written out of order --------------------------------------------------------------
+
+LATER = "2026-12-17"
+TWO = entries({**BASE, IN: json.dumps([ENTRY]).encode(), ROOT_AT: ROOT, f"anchors/{LATER}.json": json.dumps([ENTRY]).encode(), f"anchors/{LATER}.root": ROOT})
+TWO_ROWS = anchored(("included", 0)) + anchored(("period_mismatch", None), period=LATER)
+case("anchor: two periods, in the order of their dates, not of the ZIP", dict(reversed(TWO.items())), "valid", proofs={**OK, "anchors": TWO_ROWS})
 
 doc = {
     "_about": "Evidence packs (ADR-034 §4.2): each case gives a ZIP in base64, the trusted JWKS (from "
