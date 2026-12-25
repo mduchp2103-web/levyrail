@@ -199,7 +199,7 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     await screen.findByText("Authorized");
     for (const deliver of late) deliver();
     await new Promise((r) => setTimeout(r, 0));
-    expect(term("Authorization")).toBe("AUTHORIZED");
+    expect(term("Authorization")).toBe("Authorized");
     expect(screen.queryByText("Winter opening hours")).toBeNull();
   });
 

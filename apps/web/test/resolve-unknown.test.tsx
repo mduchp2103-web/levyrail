@@ -82,7 +82,7 @@ describe("the settle form", () => {
         api.decideApproval(id, body),
     };
     open(without); // a caller that cannot settle does not get the form
-    await screen.findByText("UNKNOWN");
+    await screen.findByText("Unknown");
     expect(screen.queryByRole("form", { name: "Settle the unknown outcome" })).toBeNull();
   });
 

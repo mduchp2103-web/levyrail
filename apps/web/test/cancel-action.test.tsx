@@ -53,7 +53,7 @@ describe("cancel from the action page (docs/lev-005/screen-cancel.md)", () => {
     cleanup();
     // ACTION_A2 is AUTHORIZED and QUEUED in the fixtures.
     render(<ActionDetail api={api} id={ACTION_A2} />);
-    await screen.findByText("QUEUED");
+    await screen.findByText("Queued");
     expect(cancelButton()).not.toBeNull();
   });
 
@@ -65,7 +65,7 @@ describe("cancel from the action page (docs/lev-005/screen-cancel.md)", () => {
     view.unmount();
     for (const execution of ["DISPATCHING", "SUCCEEDED"] as const) {
       render(<ActionDetail api={{ ...api, ...withExecution(api, execution) }} id={ACTION_A2} />);
-      await screen.findByText(execution);
+      await screen.findByText({ DISPATCHING: "Dispatching", SUCCEEDED: "Succeeded" }[execution]);
       expect(cancelButton()).toBeNull();
       cleanup();
     }
@@ -87,7 +87,7 @@ describe("cancel from the action page (docs/lev-005/screen-cancel.md)", () => {
       snapshot_hash: (await fake.getAction(ACTION_A1)).snapshot_hash,
     });
     render(<ActionDetail api={api} id={ACTION_A1} />);
-    await screen.findByText("REJECTED");
+    await screen.findByText("Rejected");
     expect(cancelButton()).toBeNull();
   });
 
