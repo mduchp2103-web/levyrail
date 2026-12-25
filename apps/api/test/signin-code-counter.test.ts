@@ -41,6 +41,21 @@ describe("the ring of minutes of the sign-in code count", () => {
     }
   });
 
+  it("a clock that steps back ignores the slots of the future until time catches up, and never throws", () => {
+    let now = 7_000 * MIN;
+    const c = new SignInCodeCounter(() => now);
+    c.record();
+    now -= 10 * MIN; // back ten minutes: the first record is now in the future
+    expect(c.count()).toBe(0);
+    c.record();
+    expect(c.count()).toBe(1);
+    now = 7_000 * MIN; // caught up: both are inside the hour
+    expect(c.count()).toBe(2);
+    now = -5 * MIN; // before the epoch: still a valid slot index
+    c.record();
+    expect(c.count()).toBe(1);
+  });
+
   it("a slot reused by a later hour starts again from zero", () => {
     let now = 100 * MIN;
     const c = new SignInCodeCounter(() => now);
