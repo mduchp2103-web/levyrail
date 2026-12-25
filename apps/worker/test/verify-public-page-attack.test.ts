@@ -13,24 +13,34 @@ import { runInNewContext } from "node:vm";
  * Runs `f` with a watchdog: a parse that does not finish in `ms` is stopped (so a quadratic parser makes
  * this test red in seconds and does not hold the worker for minutes), and `seconds` is what it took.
  */
-function timed<T>(f: () => T, ms = 20_000): { out: T; seconds: number } {
-  const t = process.hrtime.bigint();
+function timed<T>(f: () => T, ms = 25_000): { out: T; seconds: number } {
+  const t = cpuSeconds();
   const out = runInNewContext("f()", { f }, { timeout: ms }) as T;
-  return { out, seconds: Number(process.hrtime.bigint() - t) / 1e9 };
+  return { out, seconds: cpuSeconds() - t };
 }
 
-const BUDGET = 5; // seconds, for a 2 MB page on a shared runner
+/**
+ * CPU seconds of this process (user + system). A runner that shares its cores with other test packages stretches
+ * the wall clock of a parse (a plain 2 MB page took 9.7 s of wall time in CI against 0.2 s here) but not the
+ * work it does, and the work is what a quadratic parser multiplies.
+ */
+function cpuSeconds(): number {
+  const u = process.cpuUsage();
+  return (u.user + u.system) / 1e6;
+}
+
+const BUDGET = 5; // CPU seconds, for a 2 MB page
 
 /** What the reader did with a page: its markers, or the error it threw. */
 function outcome(
   html: string,
 ): { ok: true; seconds: number } | { ok: false; error: Error; seconds: number } {
-  const t = process.hrtime.bigint();
+  const t = cpuSeconds();
   try {
     timed(() => pageMarkers(html));
-    return { ok: true, seconds: Number(process.hrtime.bigint() - t) / 1e9 };
+    return { ok: true, seconds: cpuSeconds() - t };
   } catch (e) {
-    return { ok: false, error: e as Error, seconds: Number(process.hrtime.bigint() - t) / 1e9 };
+    return { ok: false, error: e as Error, seconds: cpuSeconds() - t };
   }
 }
 
@@ -56,8 +66,11 @@ describe("the bounds are exact", () => {
 
   it("a page is read up to MAX_PAGE_NODES elements and comments and refused past it, counted the same for both", () => {
     const find = (unit: string, prefix = "<body>") => {
-      let lo = 1;
-      let hi = MAX_PAGE_NODES + 1_000;
+      // html, head and body are counted too: the bound lies within a few units of MAX_PAGE_NODES
+      let lo = MAX_PAGE_NODES - 9;
+      let hi = MAX_PAGE_NODES + 1;
+      expect(outcome(prefix + unit.repeat(lo)).ok, `${lo} units`).toBe(true);
+      expect(outcome(prefix + unit.repeat(hi)).ok, `${hi} units`).toBe(false);
       while (lo < hi) {
         const mid = (lo + hi) >> 1;
         if (outcome(prefix + unit.repeat(mid)).ok) lo = mid + 1;
@@ -67,11 +80,9 @@ describe("the bounds are exact", () => {
     };
     const elements = find("<p>x</p>");
     const comments = find("<!--c-->");
-    // html, head and body are counted: a handful short of the bound, and the same bound for either unit
-    expect(elements).toBeLessThanOrEqual(MAX_PAGE_NODES);
-    expect(elements).toBeGreaterThan(MAX_PAGE_NODES - 10);
-    expect(comments).toBeLessThanOrEqual(MAX_PAGE_NODES);
-    expect(comments).toBeGreaterThan(MAX_PAGE_NODES - 10);
+    // html, head and body are counted too, so exactly three short of the bound, for either unit
+    expect(elements).toBe(MAX_PAGE_NODES - 3);
+    expect(comments).toBe(MAX_PAGE_NODES - 3);
   });
 
   it("text, attributes and raw-text elements do not count as nodes", () => {
