@@ -145,7 +145,7 @@ END
 $$;
 --> statement-breakpoint
 -- The claim a signing call holds, as confirmation_sign_claim, and no job of an erased org. No job is ever
--- queued for a sandbox action, refused here too (defence in depth, as 0117).
+-- queued for an action that has no signed list, refused here too (defence in depth, as 0117).
 CREATE FUNCTION evidence_pack_sign_claim(p_job uuid, p_claim uuid) RETURNS evidence_pack_sign_jobs
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -159,8 +159,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = j.org_id) THEN
     RAISE EXCEPTION 'receipt_org_erased' USING ERRCODE = 'LRR02';
   END IF;
-  IF j.action_id IS NOT NULL
-     AND (SELECT a.sandbox FROM public.actions a WHERE a.id = j.action_id) IS NOT FALSE THEN
+  IF NOT public.evidence_pack_signable(j.action_id) THEN
     RAISE EXCEPTION 'evidence_pack: this action is not signed' USING ERRCODE = 'check_violation';
   END IF;
   RETURN j;
@@ -235,8 +234,9 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
--- The claim holder ends a job that has nothing to sign: the org is erased, the action is a sandbox one, or
--- the public list's receipt is no longer public. Any other job is still signable (an error); a stale claim changes nothing (false).
+-- The claim holder ends a job that has nothing to sign: the org is erased, the receipt has no
+-- signed list, or the public list's receipt is no longer public. Any other job is still signable (an error);
+-- a stale claim changes nothing (false).
 CREATE FUNCTION end_evidence_pack_sign_job(p_job uuid, p_claim uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -248,7 +248,7 @@ BEGIN
     RETURN false;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = j.org_id)
-     AND NOT EXISTS (SELECT 1 FROM public.actions a WHERE a.id = j.action_id AND a.sandbox)
+     AND public.evidence_pack_signable(j.action_id)
      AND (j.audience <> 'public' OR public.evidence_pack_is_public(j.action_id)) THEN
     RAISE EXCEPTION 'job %: still signable, not ended', p_job USING ERRCODE = 'check_violation';
   END IF;
