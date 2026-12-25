@@ -157,6 +157,28 @@ describePg("the anchors of an evidence pack (real Postgres)", () => {
     expect(text).toContain("fingerprint on Base");
   });
 
+  it("the day's stamp asks for the packs again; the token is in them, and the summary names it", async () => {
+    const [, o] = orgs;
+    if (o === undefined) throw new Error("no tenant");
+    expect((await pack(o)).text).not.toContain("time stamp");
+    const token = Buffer.from("the token's DER");
+    const job = randomUUID();
+    await setup(
+      sql`insert into receipt_anchor_jobs (id, kind, batch_id, status, run_after) values (${job}::uuid, 'anchor_timestamp', ${batch}::uuid, 'done', now())`,
+    );
+    await setup(sql`insert into receipt_anchor_timestamps (id, batch_id, attempt, nonce, job_id, outcome, token, token_sha256, gen_time, tsa, made_by)
+      values (gen_random_uuid(), ${batch}::uuid, 1, '\\x0102030405060708', ${job}::uuid, 'stamped', ${token}, sha256(${token}), '2098-12-31T23:30:00.5Z', 'CN=Test TSA', 'worker')`);
+    await pgx.adminPool.query("alter table receipt_anchor_timestamp_events enable always trigger evidence_packs_anchored"); // prettier-ignore
+    await setup(sql`insert into receipt_anchor_timestamp_events (id, batch_id, seq, state, attempt, made_by)
+      values (gen_random_uuid(), ${batch}::uuid, 1, 'stamped', 1, 'worker')`);
+    const { proofs, jobs, content, text } = await pack(o);
+    expect(jobs).toHaveLength(4);
+    expect(proofs.not_checked).toContain(`anchors/${content.anchors[0]?.period ?? ""}.tst`);
+    expect(Buffer.from(content.anchors[0]?.token ?? []).equals(token)).toBe(true);
+    expect(content.stateAsOf).toBe("2098-12-31T23:30:00.500Z");
+    expect(text).toContain("EU time stamp on that fingerprint");
+  });
+
   it("a public pack whose signature is withheld names no day either; the other tenant's does", async () => {
     const [mine, other] = orgs;
     if (mine === undefined || other === undefined) throw new Error("no tenant");
