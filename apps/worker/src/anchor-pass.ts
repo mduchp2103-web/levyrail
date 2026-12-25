@@ -46,7 +46,7 @@ export function anchorPassDeps(
 ): AnchorPassDeps | null {
   if (setup.chains.length === 0) return null;
   return {
-    build: { chains: setup.chains, dayBudgetMs: ANCHOR_JOB_BUDGET_MS / 2, log },
+    build: { chains: setup.chains, dayBudgetMs: ANCHOR_JOB_BUDGET_MS / 2, timestamps: tsa !== null, log }, // prettier-ignore
     send: { senders: setup.senders, log },
     check: { readers: setup.readers, log },
     timestamp: { tsa, log },
