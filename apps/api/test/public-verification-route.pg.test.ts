@@ -40,6 +40,7 @@ import {
   sealSession,
 } from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
+import { awaitSafeWindow } from "./auth/window-guard.js";
 import { PEPPER } from "./actions-harness.js";
 
 interface Key {
@@ -398,6 +399,8 @@ describePg("GET /public/verifications/{public_id} (ADR-032 §3.6a, real Postgres
         logger: { error: (...x: unknown[]) => void logged.push(x) },
       },
     });
+    // The window is a fixed minute: start well inside one, so the four requests share it (C14).
+    await awaitSafeWindow();
     expect((await get(id, limited)).status).toBe(200);
     expect((await get(mint(), limited)).status).toBe(404);
     expect((await get(id, limited)).status).toBe(200);
