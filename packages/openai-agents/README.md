@@ -27,7 +27,7 @@ const levyrail = levyrailAgents({
 const createNotionPage = tool({
   name: "create_notion_page",
   description: "Create a Notion page",
-  parameters: z.object({ parent: z.string(), title: z.string() }),
+  parameters: z.object({ parent: z.object({ page_id: z.string() }), title: z.string() }),
   execute: levyrail.execute("create_notion_page", async ({ parent, title }) =>
     notion.pages.create({ parent, title }),
   ),
