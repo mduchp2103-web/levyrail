@@ -101,7 +101,11 @@ const sweptDelegated = new Set([
  * an unknown id and a non-uuid all give the generic `not_found` 404, while the owner's own reads
  * answer 200 (C4 OK verify-served).
  */
-const sweptVerifications = new Set(["GET /v1/verifications/{id}"]);
+// The pack of a verification (ADR-034 §4.1): apps/api/test/evidence-pack-verification.pg.test.ts.
+const sweptVerifications = new Set([
+  "GET /v1/verifications/{id}",
+  "GET /v1/verifications/{id}/evidence-pack",
+]);
 /**
  * The public receipt (ADR-005 §2.11, api-spec §6.6): no credential, so no tenant to cross; the
  * id is the capability (a 22-character secret, looked up with no org in the session). Its real
@@ -139,9 +143,6 @@ const notServed = [
   "GET /public/anchors/{period}",
   "GET /public/anchors/{period}.tst",
   "GET /public/anchors/{period}.root",
-  // ADR-034 §4 (spec §6.6i): the evidence pack of a verification, planned by C3 in #2206; its route
-  // PR moves it to `sweptVerifications`. The action's and the public one are swept above.
-  "GET /v1/verifications/{id}/evidence-pack",
   // ADR-034 §3: the confirmations, planned by C3 in #2210; the route PR moves them to a sweep.
   "GET /v1/actions/{id}/confirmations",
   "POST /v1/actions/{id}/confirmations",
