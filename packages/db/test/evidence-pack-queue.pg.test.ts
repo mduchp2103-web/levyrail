@@ -281,6 +281,23 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
     expect(await request(A.org, "verification", v)).toBe(true);
   });
 
+  it("a sandbox action's lists are never queued: not by a change, not by a download (ADR-018a §2.8)", async () => {
+    for (const t of await w.clients()) {
+      const [real, box] = [await w.action(t), await w.action(t)];
+      await clear(real);
+      await clear(box);
+      await w.raw(sql`update actions set sandbox = true where id = ${box}::uuid`);
+      const lists = [];
+      for (const x of [real, box]) {
+        await w.raw(sql`insert into receipt_confirmations (id, org_id, action_id, receipt_version,
+            receipt_payload_sha256, party, user_id, confirmed_at)
+          values (gen_random_uuid(), ${t.org}::uuid, ${x}::uuid, 1, sha256('x'), 'agency', ${await w.agent(t)}::uuid, now())`);
+        lists.push(await jobs(x), await request(t.org, "action", x), await jobs(x));
+      }
+      expect(lists).toEqual([two, true, two, [], false, []]);
+    }
+  });
+
   const pending = async (org: string, kind: string, receipt: string, audience = "private") =>
     (
       await withOrg(pgx.app, org, (tx) =>
