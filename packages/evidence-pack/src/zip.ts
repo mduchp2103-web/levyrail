@@ -29,7 +29,7 @@ const u32 = (n: number): Buffer => {
 /**
  * The ZIP of ADR-034 §4.2: `manifest.json`, then `manifest.jws` when the list is signed, then the files
  * in the list's order. No data descriptor, ZIP64, comment or extra field; sizes up front; fixed times.
- * Over 25 MiB it throws and nothing is built in part; a list of `packList` is never over it.
+ * Over 25 MiB it throws and nothing is built in part.
  */
 export const packZip = (list: PackList, jws: string | null): Uint8Array => {
   // Another character would be lost without a word below.
