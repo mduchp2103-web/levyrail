@@ -169,6 +169,9 @@ describe("summary.pdf", () => {
     expect(wide.pages[0]).toContain("kid");
     const last = await read({ signature: [{ text: "Signed" }, { text: "k".repeat(64), mono: true }, { text: "to ".repeat(35) }] }); // prettier-ignore
     expect(last.pages[0]).toContain(`${"k".repeat(64)} `);
+    // an empty piece is no word: one space, not two
+    const empty = await read({ signature: [{ text: "Signed" }, { text: " " }, { text: "here" }] });
+    expect(empty.pages[0]).toContain("Signed here");
     // a key longer than a line has no line of its own: broken as any text, never past the edge
     const long = await read({ signature: [{ text: "Signed" }, { text: "k".repeat(300), mono: true }] }); // prettier-ignore
     expect(long.pages[0]?.filter((l) => /k{20}/.test(l)).length).toBeGreaterThan(1);
@@ -181,6 +184,12 @@ describe("summary.pdf", () => {
     expect(all).toContain("that x is y.");
     expect(all.join(" ")).not.toContain("that the action happened");
     expect((await read({})).pages.flat()).toContain("that the action happened at that time;");
+    // a mark stands on the page of its text, also where the text has more lines than are left
+    for (let n = 0; n < 40; n++) {
+      const receipt = Array.from({ length: n }, () => ({ label: "Row", value: "v" }));
+      const long = await read({ receipt, notShown: ["word ".repeat(60).trim()] });
+      for (const page of long.pages) expect(page.at(-2)).not.toMatch(/^•/);
+    }
   });
 
   it("a label of two lines has a row of two lines", async () => {
@@ -210,6 +219,7 @@ describe("summary.pdf", () => {
     const bad: Partial<PackSummary>[] = [
       { receiptId: "x".repeat(300) },
       { status: "verified" },
+      { status: "  " },
       { files: [{ path: "a", size: "1", sha256: "ab" }] },
       { files: [file("a", "1".repeat(12))] },
       { publicUrl: `https://x.example/${"a".repeat(3_000)}` },
