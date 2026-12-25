@@ -323,9 +323,14 @@ export function PublicReceiptPage({
         {passed.map((c, i) => (
           <li key={i}>
             {c.check === "connector_read" ? (
-              <>
-                Read at the source, <UtcTime at={c.checked_at} />
-              </>
+              // A time that is not a real instant is shown as given, never as "NaN" (C7 nit).
+              isInstant(c.checked_at) ? (
+                <>
+                  Read at the source, <UtcTime at={c.checked_at} />
+                </>
+              ) : (
+                `Read at the source, ${c.checked_at}`
+              )
             ) : isInstant(c.checked_at) ? (
               // One element holds the whole line, so it reads (and matches) as one sentence.
               <time dateTime={c.checked_at}>{checkLine(c.check, absoluteUtc(c.checked_at))}</time>
