@@ -129,6 +129,7 @@ describePg("erasure write guard, append-only content (0065, real Postgres)", () 
       "report_export_events refuse",
       "users refuse",
       "vat_info_blocks tombstone block",
+      "verification_anchor_leaves refuse",
       "verification_checks tombstone evidence",
       "verification_results tombstone evidence",
       "verifications tombstone external,payload",
