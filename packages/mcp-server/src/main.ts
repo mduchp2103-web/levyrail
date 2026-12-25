@@ -5,7 +5,7 @@
  */
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { ConfigError, loadConfig, verifyOffered, type Config } from "./config.js";
-import { createServer, verificationsOffered } from "./server.js";
+import { confirmationsOffered, createServer, verificationsOffered } from "./server.js";
 
 let config: Config;
 try {
@@ -18,7 +18,11 @@ try {
 }
 // verify is offered only once the API serves verifications (ADR-032; rule 10), unless
 // LEVYRAIL_MCP_VERIFY says on or off
-const verify = await verifyOffered(config.verify, () => verificationsOffered(config.client));
-await createServer(config.client, { apiKey: config.apiKey, verify }).connect(
+const [verify, confirmations] = await Promise.all([
+  verifyOffered(config.verify, () => verificationsOffered(config.client)),
+  // the address was checked by loadConfig
+  confirmationsOffered(process.env.LEVYRAIL_API_URL ?? ""),
+]);
+await createServer(config.client, { apiKey: config.apiKey, verify, confirmations }).connect(
   new StdioServerTransport(),
 );

@@ -1,12 +1,13 @@
 /**
  * The HTTP entry (docs/integrations/mcp-server.md, "The HTTP entry"): the same tools as the stdio
  * entry (plus `verify` and `get_verification` when the API serves verifications, as `verifyOffered`
- * decides per request) over the MCP streamable-HTTP transport, stateless, with the agent key in
+ * decides per request, and `get_confirmations` when it serves confirmations) over the MCP streamable-HTTP transport, stateless, with the agent key in
  * `Authorization: Bearer`. It forwards the key to the API and never verifies, stores or logs it.
  * Nothing survives a request: the SDK client and the server are built from that request's key and
  * dropped when it ends, so two requests in one process can never share a key, a client or an
- * idempotency record. The only thing that lives between requests is the rate limiter's counters
- * (`rate-limit.ts`), kept by the SHA-256 of the key and by address.
+ * idempotency record. Two things live between requests: the rate limiter's counters
+ * (`rate-limit.ts`), kept by the SHA-256 of the key and by address, and whether the API serves
+ * confirmations, which its public document says to everyone alike.
  */
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createClient } from "@levyrail/sdk";
@@ -18,7 +19,7 @@ import {
   type VerifyMode,
 } from "./config.js";
 import { DEFAULT_RATE, clientAddress, createRateLimiter, type RateConfig } from "./rate-limit.js";
-import { createServer, verificationsOffered } from "./server.js";
+import { confirmationsOffered, createServer, verificationsOffered } from "./server.js";
 
 const VERIFY_TOOLS = new Set(["verify", "get_verification"]);
 /**
@@ -35,6 +36,28 @@ export function asksAboutVerify(body: unknown): boolean {
   if (method !== "tools/call" || typeof params !== "object" || params === null) return false;
   const name = (params as { name?: unknown }).name;
   return typeof name === "string" && VERIFY_TOOLS.has(name);
+}
+
+/** Whether this message can see `get_confirmations`: the tool list, or a call of that tool. */
+export function asksAboutConfirmations(body: unknown): boolean {
+  if (typeof body !== "object" || body === null) return false;
+  const { method, params } = body as { method?: unknown; params?: unknown };
+  if (method === "tools/list") return true;
+  if (method !== "tools/call" || typeof params !== "object" || params === null) return false;
+  return (params as { name?: unknown }).name === "get_confirmations";
+}
+
+/** As long as the API lets its OpenAPI document be cached (spec §6.6h: five minutes). */
+export const OFFER_TTL_MS = 300_000;
+
+/** `ask`, at most once per `OFFER_TTL_MS`: calls at the same time share one answer. */
+export function remembered(ask: () => Promise<boolean>, now: () => number): () => Promise<boolean> {
+  let last: { readonly until: number; readonly answer: Promise<boolean> } | undefined;
+  return () => {
+    if (last === undefined || now() >= last.until)
+      last = { until: now() + OFFER_TTL_MS, answer: ask() };
+    return last.answer;
+  };
 }
 
 export const MAX_BODY_BYTES = 1_048_576;
@@ -132,6 +155,10 @@ export function createHttpHandler(
 ): (req: Request, connection?: ConnectionInfo) => Promise<Response> {
   const rate = options.rate ?? DEFAULT_RATE;
   const limiter = createRateLimiter(rate, options.now);
+  const serveConfirmations = remembered(
+    () => confirmationsOffered(config.baseUrl),
+    options.now ?? Date.now,
+  );
   return async (req, connection = {}) => {
     const path = new URL(req.url).pathname;
     if (path === HEALTH_PATH)
@@ -178,10 +205,11 @@ export function createHttpHandler(
       const client = createClient({ apiKey, baseUrl: config.baseUrl, ...CALL_LIMITS });
       // verify is offered only once the API serves verifications (ADR-032; rule 10), unless
       // LEVYRAIL_MCP_VERIFY says on or off
-      const verify =
-        asksAboutVerify(parsed) &&
-        (await verifyOffered(config.verify, () => verificationsOffered(client)));
-      const server = createServer(client, { apiKey, verify });
+      const [verify, confirmations] = await Promise.all([
+        asksAboutVerify(parsed) && verifyOffered(config.verify, () => verificationsOffered(client)),
+        asksAboutConfirmations(parsed) && serveConfirmations(),
+      ]);
+      const server = createServer(client, { apiKey, verify, confirmations });
       const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
       await server.connect(transport);
       const headers = new Headers(req.headers);

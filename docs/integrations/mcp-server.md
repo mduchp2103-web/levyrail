@@ -311,6 +311,30 @@ The Python SDK has the same two tools for function calling: `definitions(verify=
 `verify_available(client)` asking `/v1/usage` for the same `verifications` object, within the
 client's own timeouts ([function calling](function-calling.md)).
 
+## `get_confirmations` (ADR-034 §7, spec §6.6j; the routes are `planned`)
+
+Which side, the agency or the client, confirmed a receipt.
+
+| Tool                | Calls                                                                              | Input                                                          | Result                                       |
+| ------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------- |
+| `get_confirmations` | `GET /v1/actions/{id}/confirmations` or `GET /v1/verifications/{id}/confirmations` | `action_id` or `verification_id` (a UUID), exactly one of them | the API's JSON, then one fixed text (rule 2) |
+
+Rules:
+
+1. **Offered only when the API serves both lists.** The server reads the API's public document,
+   `GET /openapi.json`, which names only what is implemented (spec §6.6h), and sends no key with it.
+   Over stdio it is read once, at start-up; over HTTP when a request can see the tool (`tools/list`,
+   or a call of it), at most once every five minutes per process. A failure, or no answer within 5
+   seconds, reads as no.
+2. **A confirmation verifies nothing.** Every answer says so: it is a person's statement that they
+   have seen the receipt and confirm it, and only the receipt's own verdict says whether the action
+   was done. It also says that `active` means not withdrawn, for the `receipt_version` on its row.
+3. **Read only.** No tool confirms, withdraws or asks for a confirmation: a person does that.
+4. **No evidence-pack tool.** A pack is a ZIP of up to 25 MiB, which a model cannot read. The SDKs
+   download it.
+
+Tests: `test/confirmations-tool.test.ts`.
+
 ## Errors and the unknown outcome
 
 A failed call is a tool result with `isError: true` whose text is JSON with `code`, `status` (`null`
