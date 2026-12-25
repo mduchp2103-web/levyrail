@@ -365,6 +365,7 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
     await expectDbError(input(k, jcs(manifest(k, BASE))), /not a live signing claim/);
     expect(await end(k)).toBe(false);
     expect(await packs(j.receipt)).toEqual([]);
+    await w.raw(sql`delete from evidence_pack_sign_jobs where id = ${k.job}::uuid`); // else claimed next
   });
 
   it("a public list is signed only while the receipt is public, and holds no evidence", async () => {
