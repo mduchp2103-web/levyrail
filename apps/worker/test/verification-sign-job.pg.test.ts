@@ -192,6 +192,23 @@ describePg("verification signing job (real Postgres)", () => {
     expect(await jobStatus(jb.jobId)).toBe("done");
   };
 
+  it("a claim gone before the input is read (#2358): the run leaves the job, never throws; one signature, in each tenant", async () => {
+    const [a, b] = await w.pair();
+    const s = await signer();
+    for (const t of [a, b]) {
+      const j = await signable(t);
+      // another run of the same job signs it and ends the job before this one reads its input
+      expect(await run(s, j)).toBe("signed");
+      expect(await jobStatus(j.jobId)).toBe("done");
+      expect(await run(s, j)).toBe("unknown_left");
+      expect(lines.at(-1)).toBe(
+        `verification_claim_gone verification=${j.verificationId} step=input`,
+      );
+      expect(await jobStatus(j.jobId)).toBe("done");
+      expect(await storedRows(j.verificationId)).toHaveLength(1);
+    }
+  });
+
   it("signs a decided verification in each tenant: the JWS verifies with the published key, has the exact header and the 18 keys; only its org reads it", async () => {
     const [a, b] = await w.pair();
     const s = await signer();

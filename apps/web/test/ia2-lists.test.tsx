@@ -23,7 +23,7 @@ describe.each([
 ])("%s", (_org, id, site, hash) => {
   it("Approvals: the row's one link is the row link, and the offer's end is a <time>", async () => {
     render(<ActionQueue api={rowsOf(id, site, hash)} />);
-    const link = await screen.findByRole("link", { name: "cms.publish_post" });
+    const link = await screen.findByRole("link", { name: "Publish a WordPress post" });
     expect(link.hasAttribute("data-row-link")).toBe(true);
     expect(link.getAttribute("href")).toBe(`/actions/${id}`);
     const row = link.closest("tr");
@@ -54,7 +54,7 @@ describe.each([
         empty="No actions yet."
       />,
     );
-    const link = await screen.findByRole("link", { name: "cms.publish_post" });
+    const link = await screen.findByRole("link", { name: "Publish a WordPress post" });
     expect(link.hasAttribute("data-row-link")).toBe(true);
   });
 });

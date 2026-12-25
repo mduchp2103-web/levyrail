@@ -1,0 +1,43 @@
+{
+  "name": "@levyrail/openai-agents",
+  "version": "0.1.0",
+  "description": "Levyrail verify-after for the OpenAI Agents SDK: every mapped function tool is verified at its source, and a run does not end as done without a verified write (ADR-033).",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mduchp2103-web/levyrail.git",
+    "directory": "packages/openai-agents"
+  },
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@levyrail/sdk": "workspace:*"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  },
+  "devDependencies": {
+    "@openai/agents-core": "0.25.0",
+    "zod": "^4.6.7"
+  }
+}
