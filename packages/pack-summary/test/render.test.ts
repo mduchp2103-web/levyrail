@@ -160,6 +160,22 @@ describe("summary.pdf", () => {
     expect(all.pages.flat().filter((l) => l.endsWith("…"))).toHaveLength(10);
   });
 
+  it("a piece may stand close to the one before it, on one line and wrapped", async () => {
+    const signature = [{ text: "Signed (key" }, { text: "kid", mono: true }, { text: ").", close: true }]; // prettier-ignore
+    expect((await read({ signature })).pages[0]?.join("|")).toContain("Signed (key |kid|).");
+    const wide = await read({ signature: [{ text: "Signed ".repeat(20) }, ...signature.slice(1)] });
+    expect(wide.pages[0]?.join("")).toContain("kid).");
+  });
+
+  it("a verification has its own words: the status before a verdict, and what is not shown", async () => {
+    const { pages } = await read({ status: "NO VERDICT", notShown: ["that x is y."] });
+    const all = pages.flat();
+    expect(all).toContain("NO VERDICT");
+    expect(all).toContain("that x is y.");
+    expect(all.join(" ")).not.toContain("that the action happened");
+    expect((await read({})).pages.flat()).toContain("that the action happened at that time;");
+  });
+
   it("a label of two lines has a row of two lines", async () => {
     const rows = (label: string) => read({ receipt: [{ label, value: "v" }, { label: "Next", value: "w" }] }); // prettier-ignore
     const [one, two] = [await rows("Cost"), await rows("Approved by the agency owner role at the time")]; // prettier-ignore
@@ -186,7 +202,7 @@ describe("summary.pdf", () => {
   it("refuses what is no id, status, hash or size, by a rejection", async () => {
     const bad: Partial<PackSummary>[] = [
       { receiptId: "x".repeat(300) },
-      { status: "W W" },
+      { status: "verified" },
       { files: [{ path: "a", size: "1", sha256: "ab" }] },
       { files: [file("a", "1".repeat(12))] },
       { publicUrl: `https://x.example/${"a".repeat(3_000)}` },

@@ -220,7 +220,7 @@ describePg("the evidence pack of an action receipt (real Postgres)", () => {
     await setup(sql`update receipt_signatures set payload = p, payload_sha256 = sha256(p)
       from (select convert_to('{"receipt_version":2}', 'UTF8') as p) x where action_id = ${o.id}::uuid`);
     const text = (await pack(o, "private")).pages.flat().join(" ").replace(/ +/g, " ");
-    expect(text).toContain(`Not signed yet. What is shown changed after the signature of version 2 · key ${kid}`); // prettier-ignore
+    expect(text).toContain(`Not signed yet: this receipt changed after Levyrail signed version 2 (key ${kid} ).`); // prettier-ignore
     expect(text).not.toContain("Signed by Levyrail");
   });
 
