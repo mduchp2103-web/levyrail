@@ -62,6 +62,7 @@ export function VerificationSignatureLine({
           <Button
             variant="ghost"
             size="sm"
+            icon={<Icon name="refresh-cw" />}
             onClick={() => {
               setAttempt((n) => n + 1);
             }}

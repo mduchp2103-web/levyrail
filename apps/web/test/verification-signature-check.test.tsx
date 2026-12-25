@@ -182,6 +182,7 @@ describe("the owner's page checks the signature in the browser", () => {
     await screen.findByText("The signature could not be checked right now.");
     const again = screen.getByRole("button", { name: "Try again" });
     expect(again.className).toContain("lr-btn"); // C12 S1: the token Button
+    expect(again.querySelector("svg")).not.toBeNull(); // with refresh-cw (C12 8052419921)
     again.click();
     await screen.findByText("The signature checks out in this browser.");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
