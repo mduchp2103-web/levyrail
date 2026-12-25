@@ -30,8 +30,8 @@ import { signedInPerson } from "./person-session.js";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
- * The database counts 20 requests per org per hour and says only "refused", not when the window
- * ends. An hour is the window, so this can be early, never late.
+ * The database counts 20 requests per org in a sliding hour and says only "refused", not when the
+ * oldest one leaves it. That is always within the hour, so a full hour can be late, never early.
  */
 export const REQUEST_RETRY_AFTER_SECONDS = 3600;
 
