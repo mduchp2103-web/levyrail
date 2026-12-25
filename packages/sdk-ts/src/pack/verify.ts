@@ -115,10 +115,10 @@ export const checkPack = async (
   const listed = manifest.files.filter((e) => e.size !== null);
   let differs: string | undefined;
   for (const { path, size, sha256: hash } of listed) {
-    const body = zip.read(path, Number(size));
+    // another size is not the listed file: step 4's result, and its data is not read
+    const body = zip.size(path) === Number(size) ? zip.read(path, Number(size)) : undefined;
     if (body === "broken") return malformed(`${path} is not what its ZIP headers say`);
-    const same =
-      body instanceof Uint8Array && body.length === Number(size) && (await sha256(body)) === hash;
+    const same = body instanceof Uint8Array && (await sha256(body)) === hash;
     if (!same) differs ??= path;
   }
 
