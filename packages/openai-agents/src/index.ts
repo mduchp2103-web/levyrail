@@ -94,7 +94,10 @@ export interface LevyrailAgents {
     runner: (input: I | unknown[]) => Promise<R>,
     input: I,
   ): Promise<{ result: R; gate: GateResult | null }>;
-  /** The end of a streamed run: one gate, `LevyrailGateError` if `required` did not pass. */
+  /**
+   * The end of a streamed run: one gate, `LevyrailGateError` if `required` did not pass. It ends
+   * the handle: a second call throws, as does one during `runWithGate`.
+   */
   finish(): Promise<GateResult>;
 }
 
@@ -152,6 +155,12 @@ export function levyrailAgents(
   const viaExecute = new Set<string>();
   /** One handle is one run: a second one would pass on the first one's writes. */
   let state: "open" | "running" | "ended" = "open";
+  const claim = (to: "running" | "ended"): void => {
+    if (state === "ended")
+      throw new Error("this run has ended: make a new handle for the next one");
+    if (state === "running") throw new Error("this handle is already running");
+    state = to;
+  };
 
   function execute<A, R>(name: string, fn: Execute<A, R>, eo?: { structured?: boolean }) {
     if (!mapped.has(name)) throw new TypeError(`execute: "${name.slice(0, 80)}" is not mapped`);
@@ -210,10 +219,7 @@ export function levyrailAgents(
         return refusing(t);
       }),
     async runWithGate(runner, input) {
-      if (state === "ended")
-        throw new Error("this run has ended: make a new handle for the next one");
-      if (state === "running") throw new Error("this handle is already running");
-      state = "running";
+      claim("running");
       let next: Parameters<typeof runner>[0] = input;
       try {
         for (;;) {
@@ -242,8 +248,8 @@ export function levyrailAgents(
         if (state === "running") state = "open";
       }
     },
-    finish: () => {
-      state = "ended";
+    async finish() {
+      claim("ended");
       return run.finish();
     },
   };

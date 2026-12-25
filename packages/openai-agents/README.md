@@ -100,5 +100,5 @@ if (gate === null) {
 - **The repeat guard compares exact arguments.** A model that changes one argument (a title's case)
   gets past it.
 - **One handle is one run.** Every agent that gets these tools shares it; open a new one for the
-  next run. Once a run has ended, `runWithGate` throws: its writes must not count for the next one.
+  next run. Once a run has ended, `runWithGate` and `finish` throw: its writes must not count for the next one.
 - **Nothing is guessed from a tool's name:** only the tools you map are verified.
