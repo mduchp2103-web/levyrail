@@ -1,6 +1,7 @@
 # ADR-027 — The weekly report e-mail and the audit export
 
 - Status: **Accepted** on 18/12/2026, as written (levyrail-ops #4, 7835787166). Wave 2, weekly report and audit export.
+- Amended 25/12/2026: §2.8 adds the invisible characters `U+200B`, `U+2060` and `U+FEFF` (finding T19).
 - Date: 2026-12-16
 - Ticket: wave 2 · hard rules 1, 2, 3, 5, 7, 8, 10 and 16
 - Follows:
@@ -258,7 +259,16 @@ they do. A window that is not a whole week or a whole month is only for the test
   - the bidirectional controls and marks `U+061C`, `U+200E`, `U+200F`, `U+202A`–`U+202E` and
     `U+2066`–`U+2069`;
   - the line and paragraph separators `U+2028` and `U+2029`;
-  - the tag characters `U+E0000`–`U+E007F` (spec §4.12a already refuses them in a name).
+  - the tag characters `U+E0000`–`U+E007F` (spec §4.12a already refuses them in a name);
+  - the invisible characters `U+200B` (zero width space), `U+2060` (word joiner) and `U+FEFF`
+    (zero width no-break space, a byte order mark inside text) (amended 25/12/2026, finding T19).
+    They show nothing and join or split nothing that a reader needs, so they could hide text in a
+    name or a cell. `U+200C` and `U+200D` (zero width non-joiner and joiner) stay, because emoji
+    sequences and some scripts (Persian, the Indic scripts) need them to read right.
+
+  The places that clean a name with this set (`packages/contracts/src/api/common.ts`,
+  `apps/api/src/report-csv.ts`, `apps/web/src/branding.ts`, `packages/notify/src/weekly-report.ts`)
+  use the same list.
 
   A cell therefore never shows other text than it holds, and a row is always one line. This step
   comes **first**.
@@ -370,8 +380,8 @@ A test names the case it covers. Every database, worker or route test uses two o
   gets it. A field that starts with a carriage return or a line feed starts with `U+FFFD` and is
   not quoted twice.
 - **AC-F2.** Every character of §2.8's replacement list becomes `U+FFFD`, `U+061C`, `U+200E`,
-  `U+200F`, `U+2028`, `U+2029` and the tag range included; a line feed inside a field never
-  produces a second line.
+  `U+200F`, `U+2028`, `U+2029`, `U+200B`, `U+2060`, `U+FEFF` and the tag range included; a line
+  feed inside a field never produces a second line. `U+200C` and `U+200D` stay as they are.
 - **AC-F6.** `null` is an empty field, booleans are `true` and `false`, and `cost_currency` is empty
   exactly when the amount is.
 - **AC-F3.** Quotes and commas stay inside one field; a round trip through an RFC 4180 parser gives
