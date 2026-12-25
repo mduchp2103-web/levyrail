@@ -145,6 +145,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "cms_site_secret_for(uuid)",
   "confirm_chat_identity(uuid, uuid)",
   "confirm_email_check(text)",
+  "confirm_receipt_as_agency(uuid, text, uuid, uuid)",
   "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea)",
   "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea, text[], text, text[])",
   "connect_connector_binding(uuid, uuid, text, text, text, text[])",
