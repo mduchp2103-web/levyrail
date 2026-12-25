@@ -202,7 +202,7 @@ describe("publishing and withdrawing, in the app", () => {
     expect(screen.getByText(PUBLISH_CONFIRM)).toBeTruthy();
     // The confirm is inline (no dialog), and focus is on its safe choice.
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Keep it private" }));
     expect(sent).toEqual([]);
     await click("Make public");
     const link = await within(status()).findByRole("link");
@@ -218,11 +218,11 @@ describe("publishing and withdrawing, in the app", () => {
     );
   });
 
-  it("Cancel sends nothing and returns focus to the button", async () => {
+  it("Keep it private sends nothing and returns focus to the button", async () => {
     vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
     const { sent } = open(`/v/${ID_A}`, "a", () => json(200, answer(ID_A, PUB_A)));
     await click("Make a public link");
-    await click("Cancel");
+    await click("Keep it private");
     expect(screen.queryByText(PUBLISH_CONFIRM)).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Make a public link" }));
     expect(sent).toEqual([]);
@@ -236,9 +236,9 @@ describe("publishing and withdrawing, in the app", () => {
     await within(status()).findByRole("link");
     await click("Withdraw the public link");
     expect(screen.getByText(WITHDRAW_CONFIRM)).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Keep it" }));
-    // "Keep it" changes nothing: the link stays.
-    await click("Keep it");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Keep it public" }));
+    // "Keep it public" changes nothing: the link stays.
+    await click("Keep it public");
     expect(within(status()).getByRole("link").getAttribute("href")).toBe(`/rv/${PUB_A}`);
     expect(sent).toHaveLength(1);
     await click("Withdraw the public link");
@@ -326,6 +326,17 @@ describe("one press, one request", () => {
   });
 });
 
+describe("the words (C9, ops #4 8053038129)", () => {
+  it("the asks say what a link shows and what withdrawing does, as literals", () => {
+    expect(PUBLISH_CONFIRM).toBe(
+      "Anyone with the link can see this check's result, its type and times, and its signed receipt. The receipt holds a fingerprint of the object, and a short object id can be found from it by trying ids.",
+    );
+    expect(WITHDRAW_CONFIRM).toBe(
+      "Withdraw the public link? The page stops working at once. Copies someone already saved stay as they are.",
+    );
+  });
+});
+
 describe("refusals keep what stood", () => {
   it("409 on publish: a line says why, no link, and the button stays", async () => {
     vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
@@ -333,7 +344,9 @@ describe("refusals keep what stood", () => {
     await click("Make a public link");
     await click("Make public");
     const alert = await within(region()).findByRole("alert");
-    expect(alert.textContent).toMatch(/cannot be made public/);
+    expect(alert.textContent).toBe(
+      "This check cannot be made public: only a finished check that was verified and is signed can be.",
+    );
     expect(within(region()).queryByRole("link")).toBeNull();
     expect(screen.getByRole("button", { name: "Make a public link" })).toBeTruthy();
     expect(sent).toHaveLength(1);

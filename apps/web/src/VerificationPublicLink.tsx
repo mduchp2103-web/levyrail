@@ -19,9 +19,9 @@ type State =
   | { readonly kind: "busy"; readonly asked: boolean; readonly before: Settled };
 
 export const PUBLISH_CONFIRM =
-  "Anyone with the link can see that this check passed, its type and times, and its signed receipt. The signed receipt holds a fingerprint of the object, from which a short object id can be recovered.";
+  "Anyone with the link can see this check's result, its type and times, and its signed receipt. The receipt holds a fingerprint of the object, and a short object id can be found from it by trying ids.";
 export const WITHDRAW_CONFIRM =
-  "Withdraw the public link? The page stops working; copies already saved stay.";
+  "Withdraw the public link? The page stops working at once. Copies someone already saved stay as they are.";
 
 export type Copy = (text: string) => Promise<void>;
 const writeToClipboard: Copy = (text) => navigator.clipboard.writeText(text);
@@ -31,7 +31,7 @@ function refusal(err: unknown, asked: boolean): string {
   if (isDefiniteRefusal(err)) {
     const { code, status } = err.problem;
     if (status === 409 && asked)
-      return "This check cannot be made public: only a finished check that passed and is signed can be.";
+      return "This check cannot be made public: only a finished check that was verified and is signed can be.";
     if (code === "insufficient_role")
       return "Your role in this workspace cannot change the public link.";
     if (status === 404)
@@ -198,7 +198,7 @@ export function VerificationPublicLink({
               {pending.asked ? "Make public" : "Withdraw"}
             </Button>{" "}
             <Button data-focus="safe" disabled={busy} onClick={cancel}>
-              {pending.asked ? "Cancel" : "Keep it"}
+              {pending.asked ? "Keep it private" : "Keep it public"}
             </Button>
           </div>
         ) : canWithdraw ? (
