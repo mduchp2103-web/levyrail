@@ -42,7 +42,7 @@ describe.each(RECEIPTS)("public receipt $pub", ({ pub, body }) => {
       () => "",
     );
     render(<Root client={client} humanCheck={() => Promise.reject(new Error("not used"))} />);
-    const h1 = await screen.findByRole("heading", { name: "Levyrail receipt" });
+    await screen.findByRole("heading", { name: "Levyrail receipt" });
     expect(screen.getByText(body.target.host)).toBeTruthy();
     const lead = document.querySelector(".public-receipt-lead");
     expect(lead?.textContent).toBe(
