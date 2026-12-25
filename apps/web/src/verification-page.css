@@ -49,3 +49,11 @@
 .verification-verdict:not([data-verdict="VERIFIED"]) .verification-mark {
   color: var(--lr-color-danger);
 }
+
+/* The browser's own check of the signature, beside "Signed, key …": quiet unless it fails. */
+.verification-signature-check {
+  color: var(--lr-color-text-muted);
+}
+.verification-signature-check[data-tone="warning"] {
+  color: var(--warn);
+}

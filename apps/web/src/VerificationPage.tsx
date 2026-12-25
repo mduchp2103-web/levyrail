@@ -6,6 +6,8 @@ import { Icon, type IconName } from "./ui/Icon.js";
 import { PageHeader } from "./ui/PageHeader.js";
 import { Time } from "./ui/Time.js";
 import type { Verdict, Verification, VerificationApi } from "./verification.js";
+import type { VerificationSignatureApi } from "./verification-check.js";
+import { VerificationSignatureLine } from "./VerificationSignatureLine.js";
 import "./verification-page.css";
 
 /** Each verdict in words (ADR-032 §3.3). Only `VERIFIED` is a pass; nothing else reads as one. */
@@ -110,8 +112,11 @@ export function VerificationPage({
   id,
   now = Date.now(),
   signWaits = SIGN_WAITS,
+  signatureCheck,
 }: {
   api: VerificationApi;
+  /** The browser's check of the signature; none (no issuer in this build): no line. */
+  signatureCheck?: VerificationSignatureApi | undefined;
   id: string;
   now?: number;
   signWaits?: readonly number[];
@@ -190,7 +195,13 @@ export function VerificationPage({
         <LoadFailed onRetry={again}>Could not load the verification.</LoadFailed>
       )}
       {state.kind === "ready" && (
-        <Shown v={state.value} now={now} onAgain={again} signing={wait !== undefined} />
+        <Shown
+          v={state.value}
+          now={now}
+          onAgain={again}
+          signing={wait !== undefined}
+          check={signatureCheck}
+        />
       )}
     </>
   );
@@ -201,12 +212,14 @@ function Shown({
   now,
   onAgain,
   signing,
+  check,
 }: {
   v: Verification;
   now: number;
   onAgain: () => void;
   /** The page is still reading again by itself for the signature. */
   signing: boolean;
+  check: VerificationSignatureApi | undefined;
 }) {
   const verdict = v.verdict === null ? null : VERDICT[v.verdict];
   const counts = Object.entries(v.counts);
@@ -308,6 +321,16 @@ function Shown({
               ) : (
                 <>
                   Signed, key <code>{v.signature.kid}</code>
+                  {check !== undefined && (
+                    <>
+                      {" "}
+                      <VerificationSignatureLine
+                        check={check}
+                        jws={v.signature.jws}
+                        id={v.verification_id}
+                      />
+                    </>
+                  )}
                 </>
               )}
             </dd>
