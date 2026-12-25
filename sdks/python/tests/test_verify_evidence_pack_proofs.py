@@ -262,9 +262,10 @@ def test_the_entries_of_other_kinds_are_not_checked_here_and_are_not_a_tamper() 
 def test_the_work_of_all_the_anchor_files_of_a_pack_is_bounded() -> None:
     import time
 
-    # entries that do not hold are tried against every signature line; 64 lines, 64 entries a file
+    # entries that do not hold are tried against every line that has their labels: 64 lines (each
+    # one's own signature part, so 64 leaves, not one), 64 entries a file
     broken = {**ENTRY, "root": "00" * 32}
-    lines = [GOOD] * 64
+    lines = [GOOD[:-4] + f"{i:04d}" for i in range(64)]
     files = {"receipt.jws": "".join(f"{x}\n" for x in lines).encode()}
     meanings = {"receipt.jws": "receipt_signature"}
     for d in range(1, 31):

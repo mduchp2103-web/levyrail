@@ -35,6 +35,13 @@ from levyrail._verify_receipt import (
 )
 
 _MAX_LINES = 64
+#: One anchor file: at most this many bytes, and at most this many objects and arrays in it (a few
+#: kilobytes of ZIP inflate to millions of them, each costing work and a result); past either,
+#: the file is one `too_many` (bounds of this module's, as the TypeScript verifier's).
+_MAX_ANCHORS_BYTES = 4 * 1024 * 1024
+_MAX_ANCHORS_NODES = 10_000
+#: Anchor results over a whole pack; a file that would pass it is one `too_many`.
+_MAX_ROWS = 4096
 #: More entries than this in one file are `too_many` (ADR-034 §4.2: a receipt's `anchors[]` cap).
 _MAX_ENTRIES = 1000
 #: Proofs tried in all, over every anchor file of a pack: an entry costs one for each usable line of
@@ -204,19 +211,56 @@ def _confirmations(
     ]
 
 
-def _entries_of(raw: bytes) -> list[Any] | None:
+def _no_constant(name: str) -> Any:
+    raise ValueError(f"{name} is not JSON")
+
+
+def _number(text: str) -> Any:
+    """A JSON integer as JSON.parse reads it: one too long to be an int is a float (so not one)."""
+    return int(text) if len(text) < 400 else float("inf")
+
+
+def _entries_of(raw: bytes) -> list[Any] | Literal["malformed", "too_many"]:
+    """The entries of an anchor file, or the one result of the whole file: as JSON.parse reads it
+    (no NaN or Infinity, a repeated key refused), and what one number or one file may cost."""
+    if len(raw) > _MAX_ANCHORS_BYTES or raw.count(b"[") + raw.count(b"{") > _MAX_ANCHORS_NODES:
+        return "too_many"
     try:
-        doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs)
+        doc = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_pairs,
+            parse_int=_number,
+            parse_constant=_no_constant,
+        )
     except (ValueError, RecursionError):
-        return None
-    return doc if isinstance(doc, list) else None
+        return "malformed"
+    return doc if isinstance(doc, list) else "malformed"
+
+
+#: The lines of `receipt.jws` an entry can name, by their labels: each distinct line once (two equal
+#: lines are one leaf, as a tree holds it once), as (line index, line).
+Pool = dict[tuple[str, int], list[tuple[int, str]]]
+
+
+def _pool(lines: list[str | None]) -> Pool:
+    """Read once, before any entry: an entry costs a lookup, not a decode of every line."""
+    pool: Pool = {}
+    seen: set[str] = set()
+    for i, line in enumerate(lines):
+        if line is None or line in seen:
+            continue
+        seen.add(line)
+        labels = _labels(line)
+        if labels is not None:
+            pool.setdefault(labels, []).append((i, line))
+    return pool
 
 
 def _anchor(
     period: str,
     index: int,
     entry: Any,
-    lines: list[str | None],
+    pool: Pool,
     root: bytes | None,
     tries: list[int],
 ) -> PackAnchorCheck:
@@ -225,10 +269,8 @@ def _anchor(
     # ADR-034 §4.2: the entry is checked against the JWS of the pack whose labels it names; an entry
     # that names none is malformed, and the one it names is the only one tried
     named = _labels_of(entry)
-    usable = [
-        (i, line) for i, line in enumerate(lines) if line is not None and _labels(line) == named
-    ]
-    if named is None or not usable:
+    usable = pool.get(named, []) if named is not None else []
+    if not usable:
         return PackAnchorCheck(period, index, "malformed")
     if tries[0] < len(usable):
         return PackAnchorCheck(period, index, "too_many")
@@ -243,7 +285,7 @@ def _anchor(
             return PackAnchorCheck(period, index, "period_mismatch")
         if root is None:
             return PackAnchorCheck(period, index, "no_root")
-        if root.hex() != proof.root:
+        if root[:33].hex() != proof.root:
             return PackAnchorCheck(period, index, "root_mismatch")
         return PackAnchorCheck(period, index, "included", i)
     if "not_included" in seen:
@@ -340,21 +382,22 @@ def _read_proofs(
         return EvidencePackProofs(verdict, signatures, None, confirmations)
     anchors: list[PackAnchorCheck] = []
     tries = [_MAX_TRIES]
+    pool = _pool(lines)
     for name in sorted(opened.names):
         m = _ANCHORS.fullmatch(name)
         if m is None:
             continue
         period = m.group(1)
-        found = _entries_of(opened.get(name) or b"")
+        found = _entries_of(opened.get(name) or b"") if len(anchors) < _MAX_ROWS else "too_many"
         root = opened.get(f"anchors/{period}.root")
-        if found is None:
-            anchors.append(PackAnchorCheck(period, 0, "malformed"))
+        if not isinstance(found, list):
+            anchors.append(PackAnchorCheck(period, 0, found))
             continue
-        if len(found) > _MAX_ENTRIES:
+        if len(found) > _MAX_ENTRIES or len(anchors) + len(found) > _MAX_ROWS:
             anchors.append(PackAnchorCheck(period, 0, "too_many"))
             continue
         for i, entry in enumerate(found):
-            check = _anchor(period, i, entry, lines, root, tries)
+            check = _anchor(period, i, entry, pool, root, tries)
             if check.result == "included" and not _holds(signatures, check.signature_index):
                 check = PackAnchorCheck(period, i, "signature_not_valid", check.signature_index)
             anchors.append(check)
