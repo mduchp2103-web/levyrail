@@ -147,6 +147,20 @@ another verification is `malformed`, never `valid`. It runs the shared cases of
 Needs Web Crypto Ed25519: Node 22 or later, or a current Chrome, Firefox or Safari. Without it,
 `verifyReceipt` throws.
 
+## Checking an evidence pack (off-line)
+
+`await verifyEvidencePack(bytes, jwks, { expectedKind, expectedReceiptId, expectedIssuer })` checks
+an evidence pack's ZIP, its list `manifest.json`, the signature `manifest.jws` and every file against
+the list (ADR-034 §4.2), for the receipt you expect. `jwks` is the issuer's key set you saved, never
+the pack's own `jwks.json`. The first step that fails is the `result`: `malformed`, a signature
+result as above, `manifest_mismatch` or `file_mismatch`; then `unsigned` (nobody signed the list:
+never a pass), `valid` or `valid_key_retired`. A pass says only that Levyrail's key signed this list
+of files: it does not date the list or show that it is the latest, and says nothing of the receipt. The
+answer names the `audience` the list claims, which is signed only when the pack passes. **Read `result`
+only:** `signature` is what `manifest.jws` gave alone, so `valid` there can sign another list, or stand
+beside a changed file. It never throws for a bad pack. Without `expectedKind` and `expectedReceiptId`
+(lower case, as in the list) it throws a `TypeError`, and without Web Crypto Ed25519 it throws too.
+
 ## Checking a webhook
 
 `await verifyWebhook(headers, rawBody, { secrets })` checks a webhook from Levyrail (ADR-028; spec
