@@ -203,6 +203,21 @@ describePg("the client's confirmation address (real Postgres)", () => {
     expect(await row(A)).toEqual(before);
   });
 
+  it("the read of the address takes no lock: it works in a read-only transaction and beside a change", async () => {
+    const [A] = await w.clients();
+    const user = await w.agent(A, "admin");
+    await set(A, user, "a@example.test");
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`select 1 from users where org_id = ${A.org}::uuid for update`);
+      const got = await withOrg(pgx.app, A.org, async (r) => {
+        await r.execute(sql`set transaction read only`);
+        await r.execute(sql`set local lock_timeout = '500ms'`);
+        return clientConfirmationEmail(r, user);
+      });
+      expect(got).toEqual({ outcome: "ok", email: "a@example.test", status: "unchecked" });
+    });
+  });
+
   it("waits at the erasure's gate without a lock the erasure needs", async () => {
     const [A] = await w.clients();
     const user = await w.agent(A, "admin");

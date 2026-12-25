@@ -57,7 +57,8 @@ CREATE TRIGGER confirmation_request_mails_no_truncate BEFORE TRUNCATE ON "confir
 --> statement-breakpoint
 -- POST …/confirmation-requests: asks the client org's checked address to confirm the receipt or, while
 -- the client has an active confirmation, to withdraw it (§3.2 step 5): the request then names the
--- version that was confirmed. The request, its event and its outbox row commit together.
+-- version that was confirmed. The request, its event and its outbox row commit together. A refusal makes
+-- no request; closing a dead one of the same receipt stays.
 -- `outcome`, in the ADR's order: insufficient_role, not_agency_member, not_found, not_confirmable,
 -- confirmation_email_unchecked, confirmation_request_open, rate_limited (20 in an hour per org), or
 -- `requested` with the request.
@@ -76,6 +77,7 @@ DECLARE
 BEGIN
   PERFORM public.confirmation_org_lock(o);
   PERFORM public.confirmation_enter(o, p_receipt);
+  PERFORM public.confirmation_agency_hold(o, p_user);
   who := public.confirmation_agency_person(o, p_user, 'approver');
   t := pg_catalog.clock_timestamp();
   IF who = 'ok' THEN
@@ -87,13 +89,16 @@ BEGIN
   IF who = 'ok' THEN
     SELECT * INTO a FROM public.confirmation_active(o, p_receipt, 'client');
     SELECT * INTO m FROM public.client_confirmation_emails x WHERE x.org_id = o;
-    -- a link that ran out no longer holds the receipt's one place
+    -- a link that ran out, or whose version is no longer the one to act on (versions only grow, so it can
+    -- never work again), no longer holds the receipt's one place
     WITH gone AS (
-      UPDATE public.confirmation_requests x SET status = 'expired', closed_at = t
-       WHERE x.org_id = o AND (x.action_id = p_receipt OR x.verification_id = p_receipt)
-         AND x.status = 'open' AND x.expires_at <= t RETURNING x.id)
+      UPDATE public.confirmation_requests x
+         SET status = CASE WHEN x.expires_at <= t THEN 'expired' ELSE 'voided' END, closed_at = t
+       WHERE x.org_id = o AND (x.action_id = p_receipt OR x.verification_id = p_receipt) AND x.status = 'open'
+         AND (x.expires_at <= t OR x.receipt_version IS DISTINCT FROM coalesce(a.receipt_version, r.version))
+       RETURNING x.id, x.status)
     INSERT INTO public.confirmation_events (id, org_id, type, request_id, occurred_at)
-      SELECT pg_catalog.gen_random_uuid(), o, 'confirmation.request_expired', gone.id, t FROM gone;
+      SELECT pg_catalog.gen_random_uuid(), o, 'confirmation.request_' || gone.status, gone.id, t FROM gone;
     IF r.confirmable IS NOT TRUE AND a.receipt_payload_sha256 IS NULL THEN
       who := 'not_confirmable';
     ELSIF m.checked_at IS NULL THEN
