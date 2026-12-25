@@ -186,11 +186,12 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   if (deps.auth !== undefined) {
     if ("disabled" in deps.auth) registerSignInDisabled(app as unknown as Hono);
     else {
+      // The key of the sign-in code is derived from the session secret (ADR-005b §2.1). Only where
+      // the code is switched on (LEVYRAIL_SIGNIN_CODE_ENABLED, default off) and its verify route
+      // exists too: a code that no route accepts is never sent, whatever the caller passed in.
+      const { signInCodeSecret: _ignored, ...requestDeps } = deps.auth;
       registerMagicLinkRequest(app as unknown as Hono, {
-        ...deps.auth,
-        // The key of the sign-in code is derived from the session secret (ADR-005b §2.1).
-        // Only where the code is switched on (LEVYRAIL_SIGNIN_CODE_ENABLED, default off) and its
-        // verify route exists too: a code that no route accepts is never sent.
+        ...requestDeps,
         ...(deps.session === undefined || deps.auth.verify?.signInCode !== true
           ? {}
           : { signInCodeSecret: deps.session.sessionSecret }),

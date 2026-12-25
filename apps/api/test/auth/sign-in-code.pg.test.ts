@@ -57,13 +57,18 @@ describePg("the six-digit sign-in code on real Postgres", () => {
   /** The three routes on one app, each test on its own client address (its own per-IP bucket). */
   const build = (
     perHour = 100,
-    over: { signupsOpen?: boolean; signupsPerIpDay?: number; ip?: string } = {},
+    over: {
+      signupsOpen?: boolean;
+      signupsPerIpDay?: number;
+      ip?: string;
+      db?: typeof pgx.app;
+    } = {},
   ) => {
     const app = new Hono();
     const ip = over.ip ?? `203.0.113.${String(++ipN)}`;
     const common = {
       authDb: auth,
-      db: pgx.app,
+      db: over.db ?? pgx.app,
       sessionSecret: SECRET,
       ipHashKey: KEY,
       signupsPerIpDay: over.signupsPerIpDay ?? 500,
@@ -419,6 +424,44 @@ describePg("the six-digit sign-in code on real Postgres", () => {
     expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
     const linkLimited = await verifyLink(app, token);
     expect(linkLimited.status).toBe(429);
+  });
+
+  it("the sign-in commits but the new session cannot be read: 503 that says to ask for a new e-mail, no cookie, the session is ended, the code is spent", async () => {
+    // The first transaction of the tenant pool (the read of the new session) fails; the next ones
+    // (the end of the session) work.
+    let calls = 0;
+    const flaky = new Proxy(pgx.app, {
+      get(target, prop, receiver) {
+        if (prop !== "transaction") return Reflect.get(target, prop, receiver) as unknown;
+        return (...args: unknown[]) =>
+          calls++ === 0
+            ? Promise.reject(new Error("read failed"))
+            : (target.transaction as (...a: unknown[]) => Promise<unknown>)(...args);
+      },
+    });
+    const app = build(100, { db: flaky });
+    const [ann, bob] = [fresh("ann"), fresh("bob")]; // a second person, a second org
+    const a = await request(app, ann);
+    const b = await request(app, bob);
+    const liveSessions = async (): Promise<number> => {
+      const r: unknown = await pgx.admin.execute(
+        sql`select count(*)::int as n from sessions where revoked_at is null`,
+      );
+      return (r as { rows: { n: number }[] }).rows[0]?.n ?? -1;
+    };
+    const [liveBefore, allBefore] = [await liveSessions(), await sessions()];
+    const res = await verifyCode(app, ann, a.code);
+    expect(res.status).toBe(503);
+    expect(res.headers.getSetCookie()).toEqual([]);
+    expect(((await res.json()) as { title: string }).title).toBe(
+      "Sign-in could not be completed; ask for a new e-mail",
+    );
+    // A session was made (one more row) and is ended: nobody holds its secret.
+    expect(await sessions()).toBe(allBefore + 1);
+    expect(await liveSessions()).toBe(liveBefore);
+    // Ann's code is spent; Bob's is untouched and signs in on the next call.
+    expect((await verifyCode(app, ann, a.code)).status).toBe(400);
+    expect((await verifyCode(app, bob, b.code)).status).toBe(200);
   });
 
   it("a database failure whose detail holds the address, the HMAC and the secrets is a 503 that prints none of them; the code stays good", async () => {

@@ -132,6 +132,14 @@ export function registerSignInCodeVerify(
       counter.record();
       return invalidCode();
     }
-    return newSessionResponse(deps, signedIn, secret, secretHash, undefined, "sign-in code verify");
+    return newSessionResponse(
+      deps,
+      signedIn,
+      secret,
+      secretHash,
+      undefined,
+      "sign-in code verify",
+      "e-mail",
+    );
   });
 }

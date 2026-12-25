@@ -132,6 +132,28 @@ describe("the sign-in code through createApp", () => {
     },
   );
 
+  it("a signInCodeSecret passed in by the caller does not send a code while the switch is off", async () => {
+    const off = createApp({
+      db,
+      apiKey: { pepper: "p".repeat(40) },
+      session: SESSION,
+      auth: {
+        authDb: db,
+        limitDb: db,
+        humanCheck: fakeHumanCheck(),
+        emailSender: mail,
+        ipHashKey: "k".repeat(32),
+        appOrigin: "https://app.example.com",
+        socketAddress: () => "203.0.113.7",
+        signInCodeSecret: "x".repeat(40),
+        verify: { signupsPerIpDay: 50, freeBudgetMicros: 5_000_000n },
+      } satisfies AuthDeps,
+    });
+    for (const who of ["ann@example.com", "bob@example.com"]) {
+      expect(codeOf(await ask(off, who))).toBeUndefined();
+    }
+  });
+
   it("with the switch on (a second person, a second org): the e-mail has the code and the route exists", async () => {
     const on = app();
     expect(routes(on)).toContain("POST /v1/auth/sign-in-code/verify");

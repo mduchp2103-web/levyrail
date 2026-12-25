@@ -431,6 +431,8 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
   const enabled = env.LEVYRAIL_SIGNUPS_ENABLED ?? "true";
   if (enabled !== "true" && enabled !== "false" && enabled !== "existing")
     throw new AuthConfigError("LEVYRAIL_SIGNUPS_ENABLED must be true, false or existing");
+  // Read before anything can return: a wrong value is refused whether sign-in is on or not.
+  const signInCodeEnabled = flag(env, "LEVYRAIL_SIGNIN_CODE_ENABLED");
 
   const check = env.LEVYRAIL_HUMAN_CHECK ?? "turnstile";
   if (check !== "fake" && check !== "turnstile")
@@ -489,7 +491,7 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
     humanCheck,
     signupsPerIpDay: int(env, "LEVYRAIL_SIGNUPS_PER_IP_DAY", 5, 1, 10_000),
     signupsOpen: enabled === "true",
-    signInCodeEnabled: flag(env, "LEVYRAIL_SIGNIN_CODE_ENABLED"),
+    signInCodeEnabled,
     freeBudgetMicros: micros(
       env,
       "LEVYRAIL_FREE_BUDGET_MICROS",

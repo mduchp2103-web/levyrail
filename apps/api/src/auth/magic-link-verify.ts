@@ -170,6 +170,8 @@ export async function newSessionResponse(
   secretHash: string,
   binding: string | undefined,
   label: string,
+  /** What the person asks for again when the new session cannot be read: the link's text or the code's. */
+  askFor: "link" | "e-mail" = "link",
 ): Promise<Response> {
   // The session is committed. Read what the answer shows, as the session's own org.
   try {
@@ -210,7 +212,7 @@ export async function newSessionResponse(
     return problemResponse(
       503,
       "service_unavailable",
-      "Sign-in could not be completed; ask for a new link",
+      `Sign-in could not be completed; ask for a new ${askFor}`,
       false,
     );
   }

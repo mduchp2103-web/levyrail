@@ -45,4 +45,11 @@ describe("LEVYRAIL_SIGNIN_CODE_ENABLED (ADR-005b)", () => {
       expect(message).toBe("LEVYRAIL_SIGNIN_CODE_ENABLED must be true or false");
     },
   );
+
+  it("a wrong value is refused even while sign-ups are off", () => {
+    expect(() =>
+      load({ LEVYRAIL_SIGNUPS_ENABLED: "false", LEVYRAIL_SIGNIN_CODE_ENABLED: "yes" }),
+    ).toThrow("LEVYRAIL_SIGNIN_CODE_ENABLED must be true or false");
+    expect(load({ LEVYRAIL_SIGNUPS_ENABLED: "false" })).toBeNull();
+  });
 });
