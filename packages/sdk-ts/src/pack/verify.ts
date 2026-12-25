@@ -34,8 +34,8 @@ export type EvidencePackResult =
 export interface EvidencePackVerdict {
   /**
    * `valid` and `valid_key_retired`: Levyrail's key signed exactly this list of files, and every
-   * file is the one listed. It says nothing of the receipt inside,
-   * does not date the list, and does not show that it is the latest: an older pack, without
+   * file is the one listed. It says nothing of the receipt inside (`verifyEvidencePackProofs`
+   * does), does not date the list, and does not show that it is the latest: an older pack, without
    * a later confirmation or withdrawal, still verifies. `unsigned` is never a pass: the files match
    * a list that nobody signed.
    */

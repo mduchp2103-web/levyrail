@@ -119,6 +119,25 @@ payload with the receipt you show (ADR-018 §6).
 Needs Web Crypto Ed25519: Node 22 or later, or a current Chrome, Firefox or Safari. Without it,
 `verifyReceipt` throws.
 
+## Checking a confirmation (off-line)
+
+`await verifyConfirmation(jws, jwks, { expectedConfirmationId, expectedIssuer })` checks the JWS of one
+confirmation (ADR-034 §3.3): a person's statement that they saw a receipt, recorded and signed by
+Levyrail. The results, the keys and the issuer are as for `verifyReceipt`. `expectedConfirmationId` is required, in
+lower case as signed; a JWS of another confirmation is `malformed`. `valid` says that Levyrail
+signed this row, and no more:
+
+- **It may be a withdrawal.** When `payload.withdraws` is set, the row withdraws that confirmation and
+  confirms nothing.
+- **It is not "still confirmed".** A later withdrawal is another row, so `status_not_checked` is always
+  `true`. Read the receipt's live list or a newer pack.
+- **It is not tied to the receipt you hold.** Compare `receipt_kind`, `receipt_id`, `receipt_version`
+  and `receipt_payload_sha256` (the SHA-256 of the payload bytes of that receipt's own verified JWS).
+- **`as: "client"` does not say who clicked.** It means: confirmed through a link sent to the address
+  the agency registered for the client. Whether the agency changed that address later is on the
+  receipt's list, not in the JWS.
+- **It is not that person's signature,** and it holds no name, address or id of theirs.
+
 ## Checking an evidence pack (off-line)
 
 `await verifyEvidencePack(bytes, jwks, { expectedKind, expectedReceiptId, expectedIssuer })` checks
@@ -127,7 +146,18 @@ the list (ADR-034 §4.2), for the receipt you expect. `jwks` is the issuer's key
 the pack's own `jwks.json`. The first step that fails is the `result`: `malformed`, a signature
 result as above, `manifest_mismatch` or `file_mismatch`; then `unsigned` (nobody signed the list:
 never a pass), `valid` or `valid_key_retired`. A pass says only that Levyrail's key signed this list
-of files: it does not date the list or show that it is the latest, and says nothing of the receipt. It never throws for a bad pack.
+of files: it does not date the list or show that it is the latest, and says nothing of the receipt.
+
+`await verifyEvidencePackProofs(…)`, with the same arguments, then checks what is inside, each with a
+result of its own: `signatures` (one per line of `receipt.jws`), `confirmations` (one per line) and
+`anchors` (one per entry, up to the period's root file). `not_checked` names the files whose content
+it did not check, `receipt.json` and the timestamp token among them. An anchor entry is checked against
+the signature it names, of the receipt or of a confirmation: `included` needs both the proof and that
+signature to hold. A verification's entry beside re-check receipts is `not_checked`, since those are not
+read yet. Neither function throws for a bad pack. A pack has at most 25 MiB, 64 lines in a JWS file,
+1000 entries in an anchor file and 4096 anchor results: more is one `malformed` line or one `too_many`
+entry. A hostile pack of that size can still take seconds of CPU, so keep packs from strangers away
+from a thread that must answer.
 
 ## Checking a webhook
 
@@ -156,6 +186,12 @@ an anchor shows only that the JWS existed by the block's time once you have also
 transaction on chain, and it never turns an invalid signature into a valid one. `treeHash`,
 `inclusionPath` and `rootFromInclusionPath` are the RFC 9162 functions it uses. Receipts carry
 `anchors[]` only once anchoring runs on production.
+
+A verification receipt and a confirmation have entries of their own (ADR-023 §4.1). Say which one you
+hold: `verifyAnchorProof(jws, anchor, { kind: "verification" })`, or `"confirmation"`. A verification's
+label is `kid` alone, and a confirmation's are `confirmation_id` and `kid`. An entry of another
+kind, or a JWS whose header names one, is `malformed`. Neither is anchored yet, and
+`checkAnchorOnChain` reads receipt entries only.
 
 ## Checking an anchor on chain
 
