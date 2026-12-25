@@ -185,6 +185,9 @@ finding. Items grow from `docs/escapes.md`.
       signers, including those applied where their work is created (sandbox, not finished, erased
       org, unusable key), each with a red-first test, or does its ADR say why one does not apply
       (pattern 30)?
+- [ ] Does every step of a claimed job that reads or writes under its claim (not only the write)
+      handle the claim being gone (`55P03`) the same way, with a deterministic test that ends the
+      job before that step (escape of 25/12/2026, #2358, #2398)?
 
 ## 10. Known bug patterns
 
