@@ -1170,6 +1170,13 @@
       "when": 1798165213591,
       "tag": "0166_verification_anchor_leaves",
       "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1798165583409,
+      "tag": "0167_verification_anchor_kinds",
+      "breakpoints": true
     }
   ]
 }
