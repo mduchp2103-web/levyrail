@@ -112,9 +112,19 @@ or less than the page.
    - that no receipt was left out;
    - that nothing changed after the time in the footer.
 
-   Then one fixed line (C9 8052479679): "The signed files in this pack, checked with an open
-   verifier, are the proof; this page is a copy." It names no signature, anchor or timestamp, so it
-   stays true for an unsigned or unanchored receipt. The fourth bullet waits for C9's yes.
+   Then one line, assembled from what the pack holds (C9 8052499552): "The proof is in the signed
+   files of this pack, checked with an open verifier: `<parts>`." The parts are joined with commas
+   and "and", and only the parts present are named:
+
+   | The pack has                               | Part                                                 |
+   | ------------------------------------------ | ---------------------------------------------------- |
+   | `receipt.jws`                              | "Levyrail's signature on the receipt"                |
+   | `confirmations/`                           | "the signed confirmations"                           |
+   | `manifest.jws`                             | "the signed list of files"                           |
+   | `anchors/<period>.root` with its inclusion | "the receipt's place in a daily fingerprint on Base" |
+   | `anchors/<period>.tst`                     | "an EU time stamp on that fingerprint"               |
+
+   With no `manifest.jws` (pending), the line ends with "The list of files is not signed yet."
 
 **Re-check history** (§2.6) is left out until re-checks ship after the debut (maintainer
 8048068809). It then goes between 6 and 7, in the private pack only.
