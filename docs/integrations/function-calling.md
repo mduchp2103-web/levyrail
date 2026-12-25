@@ -45,10 +45,10 @@ The two verification tools are in
 ## Anthropic Messages API
 
 The loop below was run with a scripted model, not with a live one; the model name is yours. The
-tools do not tell the model what a proposal must hold. Give it the action type, that type's payload
-fields (for `http.request`: `method`, `url` and `summary`; without `summary` the answer is
-`422 invalid_payload`), the currency and today's date (for `expires_at`), for example in a system text
-(the sample below leaves that to you). The loop:
+tools name the payload fields of `http.request` only. Tell the model the action type, the currency and
+today's date (for `expires_at`), for example in a system text (the sample below leaves that to you). For
+any other type, also give it that type's payload fields: a wrong payload is `422 invalid_payload`, which
+names no field. The loop:
 
 ```python
 import os
