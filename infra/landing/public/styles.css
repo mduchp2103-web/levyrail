@@ -595,7 +595,7 @@ td.us {
 .faq details p {
   color: var(--muted);
   margin: 4px 0 8px;
-  max-width: 760px;
+  max-width: 52ch;
 }
 .faq details + p > a {
   display: inline-block;
