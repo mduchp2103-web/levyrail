@@ -189,16 +189,10 @@ describePg("the account's holder (real Postgres)", () => {
   });
 
   it("the runbook's query lists an account with no holder and one live owner, and only that", async () => {
-    const [list] =
-      /```sql\n(select a\.id[\s\S]*?);\n```/
-        .exec(
-          readFileSync(
-            join(import.meta.dirname, "../../../docs/runbook/account-holder.md"),
-            "utf8",
-          ),
-        )
-        ?.slice(1) ?? [];
-    if (list === undefined) throw new Error("the runbook has no query");
+    const text = readFileSync(join(import.meta.dirname, "../../../docs/runbook/account-holder.md"), "utf8"); // prettier-ignore
+    const [list, left] = [...text.matchAll(/```sql\n(select a\.id[\s\S]*?);\n```/g)].map((m) => m[1]); // prettier-ignore
+    if (list === undefined || left === undefined)
+      throw new Error("the runbook has not both queries");
     const [one, two, gone, admin] = [
       await account(pgx.admin, "one", 2),
       await account(pgx.admin, "two"),
@@ -212,16 +206,24 @@ describePg("the account's holder (real Postgres)", () => {
     await enter(pgx.admin, gone.clients[0], await person(pgx.admin, true));
     await enter(pgx.admin, admin.clients[0], await person(pgx.admin), "admin");
     const listed = async () => {
-      const rows = await queryRows<{ account_id: string; person_id: string }>(
-        pgx.admin,
-        sql.raw(list),
-      );
+      const rows = await queryRows<{ account_id: string; person_id: string; holds_another: boolean }>(pgx.admin, sql.raw(list)); // prettier-ignore
       const mine = new Set([one, two, gone, admin].map((t) => t.org));
       return rows.filter((r) => mine.has(r.account_id));
     };
-    expect(await listed()).toEqual([{ account_id: one.org, person_id: who }]);
+    expect(await listed()).toEqual([{ account_id: one.org, person_id: who, holds_another: false }]);
     await set(one.org, who);
     expect(await listed()).toEqual([]);
+    // the step after it says who is still without a holder, which the first query never lists
+    const still = async () =>
+      (await queryRows<{ account_id: string; live_owners: number }>(pgx.admin, sql.raw(left)))
+        .filter((r) => [one, two, gone, admin].some((t) => t.org === r.account_id))
+        .map((r) => [r.account_id, r.live_owners]);
+    expect((await still()).sort()).toEqual([[two.org, 2], [gone.org, 0], [admin.org, 0]].sort()); // prettier-ignore
+    // one who holds an account already is flagged: a second is not named without asking
+    const again = await account(pgx.admin, "again");
+    await enter(pgx.admin, again.clients[0], who);
+    const rows = await queryRows<{ account_id: string; holds_another: boolean }>(pgx.admin, sql.raw(list)); // prettier-ignore
+    expect(rows.find((r) => r.account_id === again.org)?.holds_another).toBe(true);
   });
 
   it("no runtime role may call the operator's command or the guard", async () => {
