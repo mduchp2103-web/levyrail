@@ -26,6 +26,12 @@ const LEVELS: Readonly<Record<string, string>> = {
   self_reported: "Self-reported by the customer: not checked by Levyrail",
 };
 
+/** A read with no stored evidence never reads as a pass (template §2a); hard rule 6. */
+const withEvidence = <R extends { result: string; evidence?: unknown }>(
+  results: readonly R[],
+): (Omit<R, "result"> & { result: string })[] =>
+  results.map((x) => ({ ...x, result: x.result === "pass" && Object.keys(x.evidence ?? {}).length === 0 ? "No stored evidence" : x.result })); // prettier-ignore
+
 /** Hard rule 6, as the page's `evidenced`: at least one result, and every one passes on stored evidence (`{}` is none). */
 const evidenced = (r: ActionReceiptV1): boolean =>
   r.verification.results.length > 0 &&
@@ -128,7 +134,7 @@ const privateParts = (r: ActionReceiptV1) => {
       ...checkedRow(status, r.verification.results),
       costOf(r.cost),
     ],
-    checks: r.verification.results,
+    checks: withEvidence(r.verification.results),
   };
 };
 
@@ -201,7 +207,7 @@ const signatureOf = (
   // With signatures, only `null` says that the content shown is the signed one (ADR-018 §4).
   return receipt.unsigned_reason === null
     ? { current: version, line: [{ text: "Signed by Levyrail · key" }, kid, { text: `· Version ${String(version)}` }] } // prettier-ignore
-    : { current: null, line: [{ text: `${why}. What is shown changed after the signature of version ${String(version)} · key` }, kid] }; // prettier-ignore
+    : { current: null, line: [{ text: `${why}${why.includes(":") ? ". This" : ": this"} receipt changed after Levyrail signed version ${String(version)} (key` }, kid, { text: ").", close: true }] }; // prettier-ignore
 };
 
 const joined = (parts: readonly string[]): string =>

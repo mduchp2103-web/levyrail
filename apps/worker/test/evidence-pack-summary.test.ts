@@ -60,6 +60,8 @@ it("VERIFIED without passing evidence for every check is UNKNOWN, checked and wi
     expect(rows).not.toHaveProperty("Verified");
     expect(rows).not.toHaveProperty("Evidence level");
     expect("Checked" in rows).toBe(results.length > 0);
+    // nor does a check without its evidence read as a pass beside it
+    expect(summary(r).checks.map((x) => x.result)).toEqual(results.map((x) => (x.result === "pass" && Object.keys(x.evidence ?? {}).length === 0 ? "No stored evidence" : x.result))); // prettier-ignore
   }
   // nor does a level say verified of what did not run
   const failed = { ...receipt, execution: { status: "FAILED", closed_at: AT } };
@@ -118,10 +120,12 @@ it("an unsigned current content is never under a Signed line, and no confirmatio
   };
   const line = "Confirmed by the agency, 24 Dec 2026, 21:40 UTC · version 3";
   expect(of(null, [JWS])).toEqual(["Signed by Levyrail · key lr-202612-0a1b2c3d · Version 3", `${line}.`]); // prettier-ignore
-  const older = "What is shown changed after the signature of version 3 · key lr-202612-0a1b2c3d";
-  expect(of("not_signed_yet", [JWS])).toEqual([`Not signed yet. ${older}`, `${line} (an earlier version).`]); // prettier-ignore
-  expect(of("held_for_review", [JWS])[0]).toBe(`Not signed: held for review by Levyrail. ${older}`);
-  expect(of("a_new_reason", [JWS])[0]).toBe(`Not signed. ${older}`);
+  const older = "his receipt changed after Levyrail signed version 3 (key lr-202612-0a1b2c3d ).";
+  expect(of("not_signed_yet", [JWS])).toEqual([`Not signed yet: t${older}`, `${line} (an earlier version).`]); // prettier-ignore
+  expect(of("held_for_review", [JWS])[0]).toBe(
+    `Not signed: held for review by Levyrail. T${older}`,
+  );
+  expect(of("a_new_reason", [JWS])[0]).toBe(`Not signed: t${older}`);
   expect(of("not_signed_yet", [])[0]).toBe("Not signed yet");
   expect(of("before_signing_started", [])[0]).toBe("Not signed: issued before receipt signing started"); // prettier-ignore
   expect(of("toString", [])[0]).toBe("Not signed");
