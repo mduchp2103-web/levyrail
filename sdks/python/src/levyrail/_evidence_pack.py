@@ -539,7 +539,7 @@ def verify_evidence_pack(
         except UnicodeDecodeError:
             text = ""
         sig = _verify_jws(
-            text[:-1] if text.endswith("\n") else text,
+            text,
             jwks,
             LEVYRAIL_ISSUER if expected_issuer is None else expected_issuer,
             typ=_TYP,

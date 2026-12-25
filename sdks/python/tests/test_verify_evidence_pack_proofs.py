@@ -241,11 +241,11 @@ def test_an_entry_with_no_signature_line_has_nothing_to_prove() -> None:
 
 
 def test_too_many_entries_in_one_file_is_its_own_result_not_a_tamper() -> None:
-    v = run(action_pack(entries=[ENTRY] * 65, root=ROOT))
+    # ADR-034 §4.2 (amended): more than 1000 entries, the cap of a receipt's `anchors[]`
+    v = run(action_pack(entries=[ENTRY] * 1001, root=ROOT))
     assert [a.result for a in v.anchors] == ["too_many"]
-    assert [a.result for a in run(action_pack(entries=[ENTRY] * 64, root=ROOT)).anchors] == [
-        "included"
-    ] * 64
+    ok = run(action_pack(entries=[ENTRY] * 1000, root=ROOT)).anchors
+    assert [a.result for a in ok] == ["included"] * 1000
 
 
 def test_the_entries_of_other_kinds_are_not_checked_here_and_are_not_a_tamper() -> None:
