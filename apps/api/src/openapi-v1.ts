@@ -1038,20 +1038,30 @@ const DEFS: readonly Def[] = [
     method: "put",
     path: "/v1/client-org/confirmation-email",
     id: "putConfirmationEmail",
-    status: "planned",
+    status: "implemented",
     summary:
       "Set the client org's confirmation address; stored unchecked until its e-mailed 6-digit code is checked (session, admin; spec §6.6j; ADR-034 §3.2)",
     credential: "session",
     audience: "dashboard",
     request: "PutConfirmationEmailRequest",
     forbiddenCodes: CONFIRM_EMAIL_403,
-    ok: [["200", "The address, unchecked", "ConfirmationEmailV1"]],
+    ok: [
+      [
+        "200",
+        "The address in its normal form: `unchecked` (a new 6-digit code is e-mailed once, after the commit), or `checked` when it was the checked address already (nothing is sent, nothing changes)",
+        "ConfirmationEmailV1",
+      ],
+    ],
+    errors: {
+      "429":
+        "rate_limited (5 code e-mails per client org and 3 per address an hour, counted after the role and the membership; a PUT that ends unchanged counts; Retry-After)",
+    },
   },
   {
     method: "post",
     path: "/v1/client-org/confirmation-email/check",
     id: "checkConfirmationEmail",
-    status: "planned",
+    status: "implemented",
     summary:
       "Check the address with its code: valid 30 minutes, 5 attempts (session, admin; spec §6.6j; ADR-034 §3.2)",
     credential: "session",

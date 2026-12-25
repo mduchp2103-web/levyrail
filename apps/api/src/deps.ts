@@ -22,6 +22,7 @@ import type { ConnectOAuthDeps } from "./routes/connect-oauth.js";
 import type { WoocommerceConnectStore } from "./woocommerce-connect/flow.js";
 import type { MailchimpNetwork } from "./mailchimp-connect/checks.js";
 import type { SlackInstallDeps, SlackSeal } from "./routes/slack-install.js";
+import type { ConfirmationEmailRouteDeps } from "./routes/confirmation-email.js";
 import type { EmailCheckRouteDeps } from "./routes/email-checks.js";
 
 export interface ApiDeps {
@@ -175,6 +176,11 @@ export interface ApiDeps {
    * link (the same as the sign-in link's). Absent → the e-mail check routes are not registered.
    */
   readonly emailChecks?: EmailCheckRouteDeps;
+  /**
+   * The client org's confirmation address (ADR-034 §3.2): the sender of the code mail and its limits.
+   * Absent → the routes exist and the `PUT` answers `503` and stores nothing (no code could be sent).
+   */
+  readonly confirmationEmail?: ConfirmationEmailRouteDeps;
   /**
    * The report branding of the org (F3 §3, api-spec §4.12a). Absent → the two routes are not
    * registered.
