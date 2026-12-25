@@ -38,27 +38,34 @@ function row(name: string) {
 }
 
 const ROWS = ["Authorization", "Execution", "Verification"];
+const IN_WORDS = "org %s: a badge whose text is the status in words; the code stays in data-status";
+/** Each row's text and its data-status, as main's statusLabel reads them (rule 9 – 8054975809). */
+const WORDS: Record<string, [string, string]> = {
+  Authorization: ["Pending", "PENDING"],
+  Execution: ["Not run yet", "NOT_STARTED"],
+  Verification: ["Not checked", "NOT_CHECKED"],
+};
 
 describe("action page: the three states as badges (C12 components)", () => {
   it.each([
     [ORG_A, ACTION_A1],
     [ORG_B, ACTION_B1],
-  ])("org %s: each state is a badge whose text is the API's word", async (org, id) => {
+  ])(IN_WORDS, async (org, id) => {
     render(<ActionDetail api={signedIn(org)} id={id} />);
     await screen.findByText("Authorization", { selector: "dt" });
     for (const name of ROWS) {
       const { dd, badge } = row(name);
       expect(badge).not.toBeNull();
       expect(badge?.textContent).toBe(dd.textContent);
-      expect(dd.textContent).toMatch(/^[A-Z_]+$/);
+      expect([dd.textContent, (dd as HTMLElement).dataset.status]).toEqual(WORDS[name]);
     }
     expect(row("Authorization").badge?.classList.contains("lr-badge--warning")).toBe(true);
     expect(document.querySelector(".lr-badge--success")).toBeNull();
   });
 
   it.each([
-    [[passing], "VERIFIED", "lr-badge--success"],
-    [[], /^UNKNOWN \(/, "lr-badge--warning"],
+    [[passing], "Verified", "lr-badge--success"],
+    [[], /^Outcome unknown \(/, "lr-badge--warning"],
   ])("VERIFIED with %j as evidence reads %s in a %s badge", async (results, text, tone) => {
     const api = signedIn(ORG_A, (real) => ({
       getAction: async (id) => {
@@ -82,7 +89,7 @@ describe("action page: the three states as badges (C12 components)", () => {
     const { dd, badge } = row("Verification");
     expect(badge?.classList.contains(tone)).toBe(true);
     // The pill carries the state word only; a reason sits outside it (C12 V1: no sideways scroll).
-    expect(badge?.textContent).toMatch(/^[A-Z_]+$/);
+    expect(badge?.textContent).toMatch(/^(Verified|Outcome unknown)$/);
     if (typeof text === "string") expect(dd.textContent).toBe(text);
     else expect(dd.textContent).toMatch(text);
   });

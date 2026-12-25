@@ -18,6 +18,8 @@ const receipt = (id: string, host: string) => ({
   verification: {
     checks: [{ check: "public_url", result: "pass", checked_at: "2026-12-01T00:00:01Z" }],
   },
+  signatures: [{ kid: "k", jws: "a.b.c" }],
+  unsigned_reason: null,
 });
 const RECEIPTS = [
   { pub: "pub_a", body: receipt("00000000-0000-4000-8000-000000000a01", "blog-a.example") },
@@ -40,9 +42,9 @@ describe.each(RECEIPTS)("public receipt $pub", ({ pub, body }) => {
       () => "",
     );
     render(<Root client={client} humanCheck={() => Promise.reject(new Error("not used"))} />);
-    const h1 = await screen.findByRole("heading", { name: "Levyrail receipt" });
+    await screen.findByRole("heading", { name: "Levyrail receipt" });
     expect(screen.getByText(body.target.host)).toBeTruthy();
-    const lead = h1.nextElementSibling;
+    const lead = document.querySelector(".public-receipt-lead");
     expect(lead?.textContent).toBe(
       "A record of one action an AI agent took: who allowed it, what happened, and how it was checked.",
     );

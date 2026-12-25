@@ -1,10 +1,14 @@
 # Levyrail TypeScript SDK (`@levyrail/sdk`)
 
 Typed calls of the public v1 API ([`docs/api-spec-v1.md`](../../docs/api-spec-v1.md)) with the retry
-rule of §1.8. No runtime dependency (Node 20+: global `fetch` and `crypto`); the types are generated from
+rule of §1.8. No runtime dependency (Node 20+ for the API calls: global `fetch` and `crypto`; Node 22+ for the
+signature checks below); the types are generated from
 [`apps/api/openapi.json`](../../apps/api/openapi.json) (`pnpm --filter @levyrail/sdk generate`).
-MIT. Published to npm as `@levyrail/sdk` once the founder approves the first release
-(`.github/workflows/publish.yml`); until then use it from this repository.
+Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to npm as `@levyrail/sdk` once the first release is approved
+(`.github/workflows/publish.yml`); until then use it from this repository. Its `exports` point at the TypeScript source, so a plain
+Node project cannot install the folder itself: build and pack it
+(`pnpm --filter @levyrail/sdk build && (cd packages/sdk-ts && pnpm pack --pack-destination <folder outside the repository>)`),
+then install the tarball.
 
 ## Quickstart (against the local mock)
 
@@ -54,11 +58,11 @@ A problem's own members come with it: `scope` of a `kill_switch_active`, and `li
 
 - Any `GET` is resent after a network error, a timeout, a problem with `retryable: true` or a gateway
   429/502/503/504 with no problem body.
-- A call that creates (`actions.propose`, `actions.issueExecutionToken`, `actions.reportResult`)
-  carries an `Idempotency-Key` (made for you, or `{ idempotencyKey }`), the **same** on every
-  attempt, so a resend is safe.
+- A call that creates (`actions.propose`, `actions.undo`, `actions.issueExecutionToken`,
+  `actions.reportResult`, `verify`) carries an `Idempotency-Key` (made for you, or
+  `{ idempotencyKey }`), the **same** on every attempt, so a resend is safe.
 - A call that changes state and has no key (`cancel`, `decide`, `resolveUnknown`, `policy.publish`,
-  `killSwitch.set`) is **never** resent.
+  `policy.put`, `killSwitch.set`, `anomaly.setSettings`) is **never** resent.
 - **No answer is an unknown outcome**: after a network error or a timeout of a call that changes
   state, `outcomeUnknown` is `true`, because the server may have done it. The same holds for an answer
   that is not the API's own (a gateway's 5xx), a 5xx of the API that does not say "nothing was
@@ -74,7 +78,7 @@ A problem's own members come with it: `scope` of a `kill_switch_active`, and `li
   the retrying.
 - It never follows a redirect (`LevyrailError`, code `unexpected_redirect`), refuses an id that is not
   a UUID before sending, makes `listAll` throw `invalid_response` at a repeated or empty cursor, and does not read an answer over
-  1 MiB.
+  1 MiB (an evidence pack: 25 MiB).
 
 `tests/contract/vectors/retry.json` lists every case of the retry rule and `retry-after.json` how
 the header is read; the Python SDK ([`sdks/python`](../../sdks/python/README.md)) passes the same ones.
@@ -87,6 +91,19 @@ the header is read; the Python SDK ([`sdks/python`](../../sdks/python/README.md)
 request, so `baseUrl` must be `https://` (or `http://` to `localhost`, `127.0.0.1` or `[::1]`) with no
 user name, query or fragment.
 
+## Verify a write you made yourself
+
+`client.verify(body)` (spec §4.20) asks Levyrail to read the source after your agent wrote there with its
+own tools, and `client.getVerification(id)` reads the answer again.
+
+- **Only `verdict: "VERIFIED"` means it happened as claimed.** After any other answer, do not repeat the
+  write: `MISMATCH`, `NOT_FOUND`, `PENDING` and `UNVERIFIABLE` are answers, not errors.
+- **`state: "reading"` (a `202`) has no verdict yet:** read it again with `getVerification`.
+- **It is a write call with a key,** so the rules above hold. After an unknown outcome, resend with the
+  same `idempotencyKey`.
+
+[Verify after every write tool](#verify-after-every-write-tool) does this for an agent's tools.
+
 ## The public receipt
 
 `getPublicReceipt(publicId, { baseUrl, fetch, maxRetries, maxWaitMs, timeoutMs })` reads
@@ -96,28 +113,138 @@ has the link. It takes **no key and no client**, and the request carries no cred
 before a request is made. It is retried as every read is; a `404` (`not_found`) is the same for an
 id that was never public, was withdrawn or is no longer eligible, and is not retried.
 
+## Confirmations
+
+_Planned: these answer `404` until the API serves the routes (spec §6.6j)._
+
+`client.actions.confirmations(actionId)` and `client.getVerificationConfirmations(verificationId)` list
+which side (`agency` or `client`) confirmed a receipt. `data` has every confirmation and withdrawal,
+oldest first, with its signatures once signed. `state` says for each confirmation whether it is `active`
+or `withdrawn`. No person and no address is in the answer.
+
+- **A confirmation is a person's statement that they have seen the receipt.** It is not that person's
+  signature, and it verifies nothing: the receipt's own verdict does.
+- **Read `state`, not the signature.** A withdrawn confirmation still has a valid signature.
+- **`active` means not withdrawn, not current.** A confirmation is of the `receipt_version` on its row.
+  Show an action's receipt as confirmed only when that equals the receipt's
+  `signatures[0].receipt_version` and the receipt's `unsigned_reason` is `null`: with any other reason,
+  or neither field, the content shown is not the signed version. A verification has one version, `1`.
+- **`as: "client"` means** "Confirmed through a link sent to the address the agency registered for the
+  client", and no more. When a withdrawal has `address_changed_since_confirmation: true`, the
+  address was changed after the confirmation: show that too.
+- **No API key can confirm.** The agency confirms in the dashboard, and the client through the link.
+
+## The evidence pack
+
+_Planned: these answer `404` until the API serves the routes (spec §6.6i)._
+
+`client.actions.evidencePack(actionId)`, `client.getVerificationEvidencePack(verificationId)` and, for
+a published receipt and with no key, `getPublicEvidencePack(publicId, options)` give the pack's ZIP as
+a `Uint8Array`, byte for byte as the API sent it. Keep those bytes: a pack that is unzipped and zipped
+again is another file. **Nothing in the pack is checked by the download.** A pack over 25 MiB is not
+built (`413 pack_too_large`). An answer that is not an `application/zip` file is an `invalid_response`
+error, and one that is cut off is a `LevyrailNetworkError`: never bytes. One case is not seen: an answer with
+neither a length nor chunks that the connection cuts short, because `fetch` reports it as complete. A pack
+cut there fails its check. `timeoutMs` (30 seconds by default) covers the
+whole download, and a retry starts again from the first byte: raise it for large packs or a slow line.
+
 ## Checking a receipt signature (off-line)
 
 `await verifyReceipt(jws, jwks, { expectedIssuer })` checks one entry of a receipt's `signatures[]`
-(ADR-018 §6) against a JWKS you saved from `GET /.well-known/levyrail-receipt-keys.json`. It makes no
+(ADR-018 §6) against a JWKS you saved from `GET /.well-known/levyrail-receipt-keys.json`, passed as the parsed
+JSON object (passing the file's text gives `unknown_kid`, not an error). It makes no
 request and never follows a URL from the JWS. `expectedIssuer` defaults to `LEVYRAIL_ISSUER`
 (`https://api.levyrail.com`); the JWKS's `issuer` and the payload's `iss` must both equal it.
 
 It returns one `result`, never throws for a bad input: `valid`, `valid_key_retired`, `key_revoked`,
-`unknown_kid`, `invalid_signature`, `malformed` or `wrong_issuer`. `payload` is set only for `valid`
-and `valid_key_retired`. The stricter of a key's `status` label and its timestamps wins: `revoked_at` set,
+`unknown_kid`, `invalid_signature`, `malformed` or `wrong_issuer`. It comes with the header's `kid` once readable, and
+the `payload` only for `valid` and `valid_key_retired`. For `key_revoked` and `wrong_issuer` there is an
+`untrusted_payload` instead: what the JWS says, never to be shown as signed. The stricter of a key's `status` label and its timestamps wins: `revoked_at` set,
 or a missing or unknown `status`, means revoked; otherwise `retired_at` set or `status` `retired`
 means retired. A key is absent (`unknown_kid`) unless it is the only one with that `kid` and has
 `kty` `OKP`, `crv` `Ed25519`, `alg` `EdDSA` and a canonical 32-byte `x` that is not of small order. A signature says Levyrail recorded the receipt as signed; it is not
-`VERIFIED` and makes no compliance, tax or legal claim. `verifyReceiptSignatures(receipt, jwks)`
-gives the verdict for a whole receipt, and `compareReceipt(payload, receipt)` compares a signed
-payload with the receipt you show (ADR-018 §6).
+`VERIFIED` and makes no compliance, tax or legal claim.
+
+`await verifyReceiptSignatures(receipt, jwks, { expectedIssuer })` gives the verdict of a whole receipt
+(ADR-018 §6) from its `signatures[]`: each entry is verified, the newest version decides, and its payload
+is compared with the receipt you show. `result` is `unsigned`, one of the results above,
+`payload_mismatch` or `older_version_signed` (or `key_revoked_anchored_before`, only with `anchors`: see
+[Anchors of a whole receipt](#anchors-of-a-whole-receipt)). Beside it are the deciding `receipt_version`,
+the receipt's `unsigned_reason` and, where they apply, `kid`, `payload`, `signed_result` (the signature's
+own result under `payload_mismatch` and `older_version_signed`), `fields` (what differs) and
+`earlier_revoked`. `valid` and `valid_key_retired` cover only the compared fields: show nothing else on the receipt (cost,
+approval, the evidence link) as signed, and a host as signed only from `payload.target`.
+
+`compareReceipt(payload, receipt, { fixedOnly })` is that compare alone, for a payload you have already
+verified. It returns `{ result: "match" }` or `{ result: "payload_mismatch", fields }`. `fixedOnly` compares
+only what no later version can change: use it when the receipt's own `unsigned_reason` is
+anything but `null` or absent.
+
+`await verifyVerificationReceipt(jws, jwks, { expectedVerificationId, expectedIssuer })` is the same
+check for the receipt of a verification (ADR-032 §3.6: schema `levyrail.verification_receipt.v1`,
+header type `levyrail-verification+jws`) and returns the same `result`, `kid`, and `payload` or
+`untrusted_payload`. It is its own entry point, never one call for both kinds: an action receipt's JWS is `malformed` here at the header, and a
+verification receipt's JWS is `malformed` in `verifyReceipt`. `expectedVerificationId` is required:
+without a string it **throws a `TypeError`**, unlike `verifyReceipt`; a receipt validly signed for
+another verification is `malformed`, never `valid`. It runs the shared cases of
+`tests/contract/fixtures/verification-receipts/jws.json`, as the Python SDK does.
 
 `canonicalize(value)` is the RFC 8785 canonicalizer that makes the signed bytes, and
 `checkSignedReceiptPayload(value)` checks a payload of `levyrail.signed_receipt.v1` or `v2`.
 
 Needs Web Crypto Ed25519: Node 22 or later, or a current Chrome, Firefox or Safari. Without it,
 `verifyReceipt` throws.
+
+## Checking a confirmation (off-line)
+
+`await verifyConfirmation(jws, jwks, { expectedConfirmationId, expectedIssuer })` checks the JWS of one
+confirmation (ADR-034 §3.3): a person's statement that they saw a receipt, recorded and signed by
+Levyrail. The results, the keys and the issuer are as for `verifyReceipt`. `expectedConfirmationId` is required, in
+lower case as signed; a JWS of another confirmation is `malformed`. `valid` says that Levyrail
+signed this row, and no more:
+
+- **It may be a withdrawal.** When `payload.withdraws` is set, the row withdraws that confirmation and
+  confirms nothing.
+- **It is not "still confirmed".** A later withdrawal is another row, so `status_not_checked` is always
+  `true`. Read the receipt's live list or a newer pack.
+- **It is not tied to the receipt you hold.** Compare `receipt_kind`, `receipt_id`, `receipt_version`
+  and `receipt_payload_sha256` (the SHA-256 of the payload bytes of that receipt's own verified JWS).
+- **`as: "client"` does not say who clicked.** It means: confirmed through a link sent to the address
+  the agency registered for the client. Whether the agency changed that address later is on the
+  receipt's list, not in the JWS.
+- **It is not that person's signature,** and it holds no name, address or id of theirs.
+
+## Checking an evidence pack (off-line)
+
+`await verifyEvidencePack(bytes, jwks, { expectedKind, expectedReceiptId, expectedIssuer })` checks
+an evidence pack's ZIP, its list `manifest.json`, the signature `manifest.jws` and every file against
+the list (ADR-034 §4.2), for the receipt you expect. `jwks` is the issuer's key set you saved, never
+the pack's own `jwks.json`. The first step that fails is the `result`: `malformed`, a signature
+result as above, `manifest_mismatch` or `file_mismatch`; then `unsigned` (nobody signed the list:
+never a pass), `valid` or `valid_key_retired`. A pass says only that Levyrail's key signed this list
+of files: it does not date the list or show that it is the latest, and says nothing of the receipt. The
+answer names the `audience` the list claims, which is signed only when the pack passes. **Read `result`
+only:** `signature` is what `manifest.jws` gave alone, so `valid` there can sign another list, or stand
+beside a changed file.
+
+`await verifyEvidencePackProofs(…)`, with the same arguments, then checks what is inside, each with a
+result of its own: `signatures` (one per line of `receipt.jws`), `confirmations` (one per line) and
+`anchors` (one per entry, up to the period's root file). `not_checked` names the files whose content
+it did not check, `receipt.json` and the timestamp token among them. An anchor entry is checked against
+the signature it names, of the receipt or of a confirmation: `included` needs both the proof and that
+signature to hold. An entry that may belong to a JWS not read here, such as a re-check's, is
+`not_checked`.
+
+Neither function throws for a bad pack. Without `expectedKind` and `expectedReceiptId` (lower case, as in
+the list) both throw a `TypeError`, and without Web Crypto Ed25519 both throw too.
+Both read the key set while they run: pass plain JSON, and do not change it before the promise settles.
+
+The proofs step reads at most 4 MiB and 2000 lines of JWS files over a pack, 4 MiB and 2000 entries of
+anchor files (1000 entries, and 10 000 `{` and `[` characters, in one file), and tries at most 2000 proofs.
+A JWS file past that, or not ASCII, is one `malformed` line, and an anchor file or entry past it one
+`too_many`; `not_checked` names every such file. Within these bounds, and the 25 MiB of a pack, a
+hostile one can still take ten to fifteen seconds of CPU, so check packs from strangers in a worker,
+away from a thread that must answer.
 
 ## Checking a webhook
 
@@ -147,6 +274,12 @@ transaction on chain, and it never turns an invalid signature into a valid one. 
 `inclusionPath` and `rootFromInclusionPath` are the RFC 9162 functions it uses. Receipts carry
 `anchors[]` only once anchoring runs on production.
 
+A verification receipt and a confirmation have entries of their own (ADR-023 §4.1). Say which one you
+hold: `verifyAnchorProof(jws, anchor, { kind: "verification" })`, or `"confirmation"`. A verification's
+label is `kid` alone, and a confirmation's are `confirmation_id` and `kid`. An entry of another
+kind, or a JWS whose header names one, is `malformed`. Neither is anchored yet, and
+`checkAnchorOnChain` reads receipt entries only.
+
 ## Checking an anchor on chain
 
 `await checkAnchorOnChain(anchor, chainEntry, { rpcUrl, expectedAnchorAddress, from, until })`
@@ -174,3 +307,21 @@ can come from an anchor under a key already untrusted. An anchor never makes an 
 valid. Pass the result as
 `verifyReceiptSignatures(receipt, jwks, { anchors })` to use it in the receipt verdict; anchors
 made for another receipt or JWKS throw a `TypeError`. Without `anchors` the verdict is unchanged.
+
+## Verify after every write tool
+
+`createVerifyAfter(options)` is the TypeScript form of the Python SDK's `create_verify_after` (ADR-033):
+after an agent's write tool runs, it asks Levyrail whether the object is really at the source, and its gate
+refuses a "done" that has no verified write. The Python guide
+([`VERIFY_AFTER.md`](../../sdks/python/VERIFY_AFTER.md)) explains the steps and what is not live yet. The
+option and method names are the same here in camel case, except:
+
+- **A tool in the map is a plain object** (type `MappedTool`): there is no `Tool` class.
+- **`after`, `gate` and `finish` return promises:** await them. There is no `aafter` or `agate`.
+- **There is no `raiseIfExhausted`.** After your loop on `gate()`, throw
+  `new LevyrailGateError(result)` when `result.exhausted` is `true`, or the run ends with the model's
+  "done". `await run.finish()` is for streamed output: it runs the gate once, with no further round, and
+  throws that error itself when a `required` gate does not pass.
+- **`source` is `sdk_ts` by default.**
+
+The framework adapters in that guide are for Python. In TypeScript you call the core yourself.
