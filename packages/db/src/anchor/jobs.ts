@@ -235,13 +235,14 @@ export async function deferAnchorJob(
 }
 
 /**
- * The kind of a leaf (0167; ADR-023 §2.1 amended): a receipt signature or a verification signature.
- * Each kind's JWS carries its own header (`levyrail-receipt+jws`, `levyrail-verification+jws`), so
- * the leaves of two kinds never hash the same bytes.
+ * The kind of a leaf (0167; ADR-023 §2.1 amended): the signature of a receipt, a verification or a
+ * confirmation. Each kind's JWS carries its own header (`levyrail-receipt+jws`,
+ * `levyrail-verification+jws`, `levyrail-confirmation+jws`), so the leaves of two kinds never hash the
+ * same bytes. Code that knows a kind is deployed before the migration that hands it out.
  */
-export type AnchorLeafKind = "receipt" | "verification";
+export type AnchorLeafKind = "receipt" | "verification" | "confirmation";
 
-const LEAF_KINDS: readonly string[] = ["receipt", "verification"];
+const LEAF_KINDS: readonly string[] = ["receipt", "verification", "confirmation"];
 
 /**
  * One eligible signature for the next batch: its id, its JWS as the database rebuilds it for its
