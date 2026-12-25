@@ -22,6 +22,7 @@ const SHOWN: [string, string, string][] = [
   ["en", "Wordpress & friends", "WordPress &#038; friends"],
   ["en", "``quoted'' text", "&#8220;quoted&#8221; text"],
   ["en", 'Q&A: "now" or "later"?', "Q&#038;A: &#8220;now&#8221; or &#8220;later&#8221;?"],
+  ["en", "the dogs’''", "the dogs’&#8221;"],
   ["de", "The \"best\" of 'both' worlds", "The &#8222;best&#8220; of &#8218;both&#8216; worlds"],
   [
     "de",
