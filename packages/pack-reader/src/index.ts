@@ -27,6 +27,14 @@ export interface PackSettings {
   readonly currency: string;
 }
 
+/** A key the pack needs is revoked: the contract cannot list one before `untrusted_from` (#1401). */
+export class RevokedKeyError extends Error {
+  override readonly name = "RevokedKeyError";
+  constructor(readonly kid: string) {
+    super("evidence pack: a key is revoked and cannot be listed yet");
+  }
+}
+
 /** The keys the pack's JWS name, as `/.well-known/levyrail-receipt-keys.json` lists them, or an error. */
 const keysOf = (
   issuer: string,
@@ -35,6 +43,8 @@ const keysOf = (
 ) => {
   const keys = rows.filter((k) => kids.has(k.kid));
   if (keys.length !== kids.size) throw new Error("evidence pack: a signature names a key that is not listed"); // prettier-ignore
+  const revoked = keys.find((k) => k.revokedAt !== null);
+  if (revoked !== undefined) throw new RevokedKeyError(revoked.kid);
   const body = ReceiptKeysResponse.safeParse({ issuer, keys: keys.map(publicKeyJwk) });
   if (!body.success) throw new Error("evidence pack: a key does not meet the contract");
   return body.data;

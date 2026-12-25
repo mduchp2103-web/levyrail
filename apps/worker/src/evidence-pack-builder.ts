@@ -6,12 +6,22 @@ import {
   withOrgSnapshot,
 } from "@levyrail/db";
 import type { PackContent } from "@levyrail/evidence-pack";
-import { type PackSettings, readActionPack, readVerificationPack } from "@levyrail/pack-reader";
+import {
+  type PackSettings,
+  RevokedKeyError,
+  readActionPack,
+  readVerificationPack,
+} from "@levyrail/pack-reader";
 import { renderSummary } from "@levyrail/pack-summary";
 import { projectPublicReceipt } from "@levyrail/receipt";
 import type { ActionReceiptV1 } from "@levyrail/contracts/api";
-import { NoPackError, type PackBuilder } from "./evidence-pack-sign-job.js";
+import { KeyUnusableError, NoPackError, type PackBuilder } from "./evidence-pack-sign-job.js";
 import { type SummaryFacts, actionSummary, verificationSummary } from "./evidence-pack-summary.js";
+
+/** The signer decides what a revoked key means for the job; it depends on no reader. */
+const unusable = (e: unknown): never => {
+  throw e instanceof RevokedKeyError ? new KeyUnusableError(e.kid) : e;
+};
 
 /** The pack of a job and its summary, from one snapshot of its org (ADR-034 §4.2, §4.3). */
 export const packBuilder = (
@@ -38,7 +48,7 @@ export const packBuilder = (
           confirmations: await listConfirmations(tx, { kind, receiptId }),
         },
       };
-    }),
+    }).catch(unusable),
   summary: (of, content, list) =>
     renderSummary((of.kind === "action" ? actionSummary : verificationSummary)(of, content, list)),
 });

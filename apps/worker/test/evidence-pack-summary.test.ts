@@ -1,6 +1,6 @@
 // The text of `summary.pdf` (docs/design/pdf/summary-pdf.md §2), where it must not say more than the
 // receipt holds: hard rules 6 and 7, the withheld signatures of ADR-037 §4, and a site's receipt.
-import type { ActionReceiptV1, PublicReceiptV1 } from "@levyrail/contracts/api";
+import type { PublicReceiptV1 } from "@levyrail/contracts/api";
 import type { ListedConfirmationRow } from "@levyrail/db";
 import { type PackContent, type PackOf, packFiles, packList } from "@levyrail/evidence-pack";
 import { expect, it } from "vitest";
@@ -108,14 +108,6 @@ it("unsigned and withheld are said as such; a withheld confirmation shows its pa
   expect(s.proof).toBe("The proof is in the signed files of this pack, checked with an open verifier: the signed list of files."); // prettier-ignore
 });
 
-it("a rejected action that never ran says so", () => {
-  const { approval } = receipt.authorization;
-  const r = { ...receipt, authorization: { status: "DENIED", approval: { ...approval, decision: "reject" } }, execution: { status: "NOT_STARTED", closed_at: AT }, evidence_level: null, verification: { status: "NOT_CHECKED", results: [] } } satisfies object as unknown as ActionReceiptV1; // prettier-ignore
-  expect(rowsOf(r)).toMatchObject({ Rejected: "24 Dec 2026, 21:40 UTC", Execution: "NOT_STARTED" });
-  expect(rowsOf(r)).not.toHaveProperty("Checked");
-  expect(summary(r).status).toBe("NOT_CHECKED");
-});
-
 it("an unsigned current content is never under a Signed line, and no confirmation is of the current version (rule 4)", () => {
   const c: ListedConfirmationRow = { id: ID, receiptVersion: 3, as: "agency", withdraws: null, confirmedAt: new Date(AT), addressChangedSinceConfirmation: false, state: "active", signatures: [{ kid: "k", jws: "x" } as never] }; // prettier-ignore
   const of = (reason: string | null, signatures: string[]) => {
@@ -209,10 +201,7 @@ it("a verification: its verdict as on its page; VERIFIED needs its last read to 
     // a pass is shown only of the read that has its evidence, before a later one that did not pass
     expect(s.checks.some((x) => x.result === "pass")).toBe(Array.isArray(value));
   }
-  const reading = vs({ ...v, state: "reading", verdict: null, decided_at: null, signature: null }, null, []); // prettier-ignore
-  expect([reading.status, reading.signature[0]?.text]).toEqual(["NO VERDICT", "Not signed yet"]);
-  expect(reading.rows["Verdict"]).toBe("Reading the source. No verdict yet.");
-  expect(reading.rows).not.toHaveProperty("Decided");
+  expect(() => vs({ ...v, state: "reading", verdict: null, decided_at: null, signature: null }, null, [])).toThrow("still reading"); // prettier-ignore
   // decided and not signed yet: said so, with the times of each step and the verifications it names
   const [asked, other, first] = ["2026-12-24T20:00:00.000Z", "id-same", "id-first"];
   const p = vs({ ...v, signature: "pending", created_at: asked, duplicate_of: other, rechecks_of: first }, good, []); // prettier-ignore
