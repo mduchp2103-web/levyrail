@@ -398,7 +398,7 @@ describe("one press, one request", () => {
 describe("the words (C9, ops #4 8053038129)", () => {
   it("the asks say what a link shows and what withdrawing does, as literals", () => {
     expect(PUBLISH_CONFIRM).toBe(
-      "Anyone with the link can see this check's result, its type and times, and its signed receipt. The receipt holds a fingerprint of the object, and a short object id can be found from it by trying ids.",
+      "Anyone with the link can see this check. A short page or post id, or a short id of your own sent with the check, can be worked out from what the page shows. Another organisation's public check of the same object can be matched to this one, and an earlier check of yours on the same object may show.",
     );
     expect(WITHDRAW_CONFIRM).toBe(
       "Withdraw the public link? The page stops working at once. Copies someone already saved stay as they are.",
