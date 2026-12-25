@@ -4,7 +4,9 @@ the pack's (ADR-034 §4.2): the signatures of `receipt.jws` (one per line) and t
 files hold (`verify_evidence_pack`: `valid`, `valid_key_retired` or `unsigned`), with the same
 trusted keys. No network, and the timestamp token is not read (DSS's work, §4.4). Anchors are read
 for an action receipt only: a verification's and a confirmation's anchor entries have their own
-schemas, which the ADR-023 amendment has yet to publish."""
+schemas (ADR-023 §4.1 as amended), which this version does not check: such an entry is
+`not_checked`, not even for its form (a later layer reads them, and then an entry that names no JWS
+of the pack is `malformed`)."""
 
 from __future__ import annotations
 
