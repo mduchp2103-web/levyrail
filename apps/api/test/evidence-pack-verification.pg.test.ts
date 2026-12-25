@@ -2,7 +2,7 @@
 // Two tenants (A, B), each with its own verification. The audience of the list follows the caller (a
 // session of approver or above reads `private`; a viewer session and every API key read
 // `private_withheld`); the other tenant's id, an unknown id and a sandbox key's read of a real
-// verification are the same 404; a list that is not signed yet is served unsigned and asks the worker
+// verification and another agent's are the same 404; a list that is not signed yet is served unsigned and asks the worker
 // for a signature, only in the caller's own org; with no issuer the lookup still comes first.
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -22,6 +22,7 @@ import { type Org, verificationWorld } from "../../../packages/db/test/verificat
 import { SESSION_COOKIE, newSessionSecret, sealSession } from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
 import { PEPPER } from "./actions-harness.js";
+import { clearPackJobs, decidedVerification } from "./verification-decided.js";
 
 const SECRET = "s".repeat(40);
 const ISS = "https://api.pack-verification.example";
@@ -110,46 +111,79 @@ describePg("the evidence pack route of a verification (ADR-034 §4.1, real Postg
       })
     ).key;
 
-  it("the audience follows the caller; a person's key is a key; the other tenant's id, an unknown id and a sandbox key are the same 404; nothing is queued in the other org", async () => {
-    const [a, b]: [Org, Org] = await w.pair();
-    const { id } = await w.create(a);
-    const approver = await session(a.org, "approver");
-    const viewer = await session(a.org, "viewer");
-    const outsider = await session(b.org, "owner");
+  it("the audience follows the caller: a session of approver reads `private`, a viewer session and an agent key `private_withheld`", async () => {
+    const [a] = await w.pair();
+    const id = await decidedVerification(pgx, w, a);
     const path = `/v1/verifications/${id}/evidence-pack`;
-
-    const full = await zipOf(await get(path, approver));
+    const full = await zipOf(await get(path, await session(a.org, "approver")));
     expect(full.manifest.audience).toBe("private");
     expect(full.names).not.toContain("manifest.jws");
-    expect((await zipOf(await get(path, viewer))).manifest.audience).toBe("private_withheld");
+    const viewer = await zipOf(await get(path, await session(a.org, "viewer")));
+    expect(viewer.manifest.audience).toBe("private_withheld");
     const agent = await zipOf(await get(path, { Authorization: `Bearer ${await agentKey(a)}` }));
     expect(agent.manifest.audience).toBe("private_withheld");
-    // The list is not signed yet: served unsigned, and the worker is asked in A's org only.
-    expect(await jobsOf(b.org)).toBe(0);
+  });
 
-    const crossed = await get(path, outsider);
-    const unknown = await get(`/v1/verifications/${randomUUID()}/evidence-pack`, outsider);
-    const other = await get(path, { Authorization: `Bearer ${await agentKey(b)}` });
-    expect([crossed.status, unknown.status, other.status]).toEqual([404, 404, 404]);
-    // The same answer but for the path it names as its `instance`.
-    const noInstance = async (r: Response) => ({
-      ...((await r.json()) as Record<string, unknown>),
-      instance: undefined,
-    });
-    const [bodyCrossed, bodyUnknown, bodyOther] = [
-      await noInstance(crossed),
-      await noInstance(unknown),
-      await noInstance(other),
-    ];
-    expect(bodyCrossed).toEqual(bodyUnknown);
-    expect(bodyOther).toEqual(bodyUnknown);
+  it("an unsigned list asks the worker for a signature, in the verification's own org only", async () => {
+    const [a, b]: [Org, Org] = await w.pair();
+    const [ida, idb] = [await decidedVerification(pgx, w, a), await decidedVerification(pgx, w, b)];
+    await clearPackJobs(pgx, a.org);
+    await clearPackJobs(pgx, b.org);
+    const approver = await session(a.org, "approver");
+    await zipOf(await get(`/v1/verifications/${ida}/evidence-pack`, approver));
+    expect(await jobsOf(a.org)).toBeGreaterThan(0);
     expect(await jobsOf(b.org)).toBe(0);
-    // A sandbox key never reads a real verification (ADR-014 §2.3).
-    expect((await get(path, { Authorization: `Bearer ${await agentKey(a, true)}` })).status).toBe(
-      404,
+    // B's own download queues in B's org, never in A's.
+    await clearPackJobs(pgx, a.org);
+    await zipOf(
+      await get(`/v1/verifications/${idb}/evidence-pack`, await session(b.org, "approver")),
     );
-    // A malformed id, no credential, a key without the scope.
-    expect((await get("/v1/verifications/not-a-uuid/evidence-pack", approver)).status).toBe(404);
+    expect(await jobsOf(b.org)).toBeGreaterThan(0);
+    expect(await jobsOf(a.org)).toBe(0);
+  });
+
+  it("the other tenant's id, an unknown id, a sandbox key and another agent of the same org are the same 404; nothing is queued", async () => {
+    const [a, b]: [Org, Org] = await w.pair();
+    const id = await decidedVerification(pgx, w, a);
+    await clearPackJobs(pgx, a.org);
+    await clearPackJobs(pgx, b.org);
+    const path = `/v1/verifications/${id}/evidence-pack`;
+    // A second agent of org A, with its own key: it reads its own verifications only (ADR-032 §3.2).
+    const second = randomUUID();
+    await pgx.admin.execute(
+      sql`insert into action_agents (id, org_id, name) values (${second}::uuid, ${a.org}::uuid, 'second')`,
+    );
+    const secondKey = (
+      await createApiKey(pgx.admin, a.org, ["receipts:read"], { pepper: PEPPER, agentId: second })
+    ).key;
+    const calls = {
+      crossed: await get(path, await session(b.org, "owner")),
+      unknown: await get(`/v1/verifications/${randomUUID()}/evidence-pack`, await session(b.org, "owner")), // prettier-ignore
+      otherKey: await get(path, { Authorization: `Bearer ${await agentKey(b)}` }),
+      sandbox: await get(path, { Authorization: `Bearer ${await agentKey(a, true)}` }),
+      otherAgent: await get(path, { Authorization: `Bearer ${secondKey}` }),
+    };
+    // The same answer but for the path it names as its `instance`.
+    const bodies: Record<string, unknown>[] = [];
+    for (const r of Object.values(calls)) {
+      expect(r.status).toBe(404);
+      bodies.push({ ...((await r.json()) as Record<string, unknown>), instance: undefined });
+    }
+    for (const body of bodies) expect(body).toEqual(bodies[1]);
+    expect(await jobsOf(a.org)).toBe(0);
+    expect(await jobsOf(b.org)).toBe(0);
+    // The agent that owns it still reads it.
+    expect((await get(path, { Authorization: `Bearer ${await agentKey(a)}` })).status).toBe(200);
+  });
+
+  it("a malformed id, no credential and a key without the scope are refused", async () => {
+    const [a] = await w.pair();
+    const id = await decidedVerification(pgx, w, a);
+    const path = `/v1/verifications/${id}/evidence-pack`;
+    expect(
+      (await get("/v1/verifications/not-a-uuid/evidence-pack", await session(a.org, "approver")))
+        .status,
+    ).toBe(404);
     expect((await get(path)).status).toBe(401);
     const weak = (
       await createApiKey(pgx.admin, a.org, ["actions:read"], { pepper: PEPPER, agentId: a.agent })
@@ -159,8 +193,9 @@ describePg("the evidence pack route of a verification (ADR-034 §4.1, real Postg
 
   it("without an issuer the route is 503 for the caller's own verification and the generic 404 for any other id, and queues nothing", async () => {
     const [a, b]: [Org, Org] = await w.pair();
-    const { id } = await w.create(a);
-    const { id: idb } = await w.create(b);
+    const [id, idb] = [await decidedVerification(pgx, w, a), await decidedVerification(pgx, w, b)];
+    await clearPackJobs(pgx, a.org);
+    await clearPackJobs(pgx, b.org);
     const noIssuer = createApp({
       db: pgx.app,
       apiKey: { pepper: PEPPER },
@@ -171,6 +206,7 @@ describePg("the evidence pack route of a verification (ADR-034 §4.1, real Postg
     const own = await get(`/v1/verifications/${id}/evidence-pack`, approver, noIssuer);
     expect(own.status).toBe(503);
     expect(own.headers.get("Retry-After")).toBe("60");
+    expect(own.headers.get("Cache-Control")).toBe("no-store");
     const crossed = await get(`/v1/verifications/${idb}/evidence-pack`, approver, noIssuer);
     const unknown = await get(
       `/v1/verifications/${randomUUID()}/evidence-pack`,
