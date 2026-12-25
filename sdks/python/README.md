@@ -318,7 +318,7 @@ of `tests/contract/fixtures/webhooks/vectors.json`, as the TypeScript SDK does.
 `root` the entry names. It returns a frozen `AnchorProofVerdict`: `result` (`included`,
 `not_included`, `label_mismatch` or `malformed`) and, for `included`, `root`, `period` and
 `tree_size`. `kind` (`"receipt"`, `"verification"` or `"confirmation"`) names the JWS and so the schema the
-entry must have: an entry of another schema is `malformed`. Standard library only; bad input is a result, never an exception. It does not check
+entry must have: an entry of another schema is `malformed`. An entry may carry the day's `timestamp` (ADR-035 §3.4: `status` `pending`, `stamped` or `failed`, with `gen_time`, `tsa` and `token_sha256` set exactly when stamped); it is read in the contract's closed form, any other form is `malformed`, and it never changes whether a proof is `included`: the token itself is not checked here. Standard library only; bad input is a result, never an exception. It does not check
 the signature (use `verify_receipt`) and reads no chain: an anchor shows only that the JWS existed
 by the block's time once you have also checked the transaction on chain, and it never turns an
 invalid signature into a valid one. `leaf_hash` and `root_from_inclusion_path` are the RFC 9162
