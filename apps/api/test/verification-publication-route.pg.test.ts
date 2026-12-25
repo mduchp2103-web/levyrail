@@ -207,11 +207,11 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
       sql`select * from record_verification_read(${job?.job_id ?? ""}::uuid, ${job?.claim_token ?? ""}::uuid,
             ${JSON.stringify(read())}::jsonb, 'VERIFIED', null, null, 'reported', 'obj-1')`,
     );
-    // Its own key, so that revoking it leaves the other cases' key live.
+    // Its own key, of its own issuer, so that revoking it leaves the other cases' key live.
     const [k] = await queryRows<{ kid: string }>(
       pgx.admin,
       sql`select (add_receipt_signing_key('lr-202612-' || left(encode(sha256(decode(repeat('33', 32), 'hex')), 'hex'), 8),
-                  decode(repeat('33', 32), 'hex'), 'https://levyrail.test')).kid`,
+                  decode(repeat('33', 32), 'hex'), 'https://doomed.test')).kid`,
     );
     const doomed = k?.kid ?? "";
     const payload = Buffer.from('{"schema":"levyrail.verification_receipt.v1"}');
