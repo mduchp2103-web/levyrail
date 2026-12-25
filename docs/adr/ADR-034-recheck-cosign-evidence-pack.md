@@ -448,7 +448,23 @@ No name, address, user id or org id is in it (ADR-018 §2).
     listed";
   - a compression method other than stored (0) or deflate (8), any ZIP64 record, a data descriptor
     whose sizes differ from the central directory's, and an archive comment or any byte after the
-    end-of-central-directory record.
+    end-of-central-directory record;
+  - **one reading of the archive** (so every parser reads the same files): the
+    end-of-central-directory record is the last 22 bytes, its disk numbers are 0, both entry
+    counts equal the entries in the central directory, and `cd_offset + cd_size` is the length
+    minus 22; the local entries (header, name, extra, data, descriptor) tile bytes 0 to
+    `cd_offset` in the central directory's order, with no byte before, between or after them;
+  - **a local header that says otherwise:** its flags, method, CRC and sizes equal the central
+    directory's (with bit 3 set, zeros there and a descriptor that gives the directory's values),
+    and each refusal above applies to it too; also a directory attribute (`0x10`) or flag bit 13;
+  - **an extra field** that is not whole records, or that holds a ZIP64 (`0x0001`) or Info-ZIP
+    Unicode path or comment (`0x7075`, `0x6375`) record, in the directory or the local header;
+  - **more than 10 000 entries,** or listed sizes that add up to more than 10 times 25 MiB.
+    `manifest.json` is checked against these bounds before it is parsed.
+
+  Names are compared as raw bytes, never decoded first, so a NUL or another encoding cannot turn a
+  name into a listed one. `manifest.jws` is exactly the compact JWS, ASCII, with no other byte: a
+  trailing line feed is `malformed`.
 
   It does not require the order. It never inflates an entry past its listed `size` plus one byte,
   nor past 25 MiB: an entry that would is `file_mismatch` (a listed file) or `malformed`
@@ -484,7 +500,17 @@ No name, address, user id or org id is in it (ADR-018 §2).
      pass), `valid` or `valid_key_retired` (ADR-018 §6).
 
   The answer names the `audience` of the list it checked. A pass says only what §4.4 says the
-  manifest proves. Each JWS in the pack (the receipt, each confirmation) keeps its own verifier and
+  manifest proves.
+
+  **The anchor files** list entries of each kind (ADR-023 §4.1 as amended with the
+  confirmation signing: receipt, verification, confirmation). Each entry is checked, by its own schema, against the JWS in the pack whose kind
+  and labels it names (ADR-023 §4.2). An entry that names no JWS in the pack is `malformed`, since
+  the file lists only the entries of the pack's own JWS. A verifier version that cannot check a
+  kind yet answers `not_checked` for that entry alone, says so per entry, and never counts it as
+  anchored. A file with more than 1000 entries (the cap of a receipt's `anchors[]`) is
+  `too_many`, a result of its own, never a pass.
+
+  Each JWS in the pack (the receipt, each confirmation) keeps its own verifier and
   its own result, whatever the pack's.
 
 **It is signed by the worker,** not by a request; ADR-018a §2.5 says the API never signs.
@@ -656,7 +682,10 @@ audience)`.
     - a `private_withheld` signature over a list with a `snapshot` hash is refused, as is the
       reverse;
     - shared vectors pin each ZIP refusal of §4.2 (method, ZIP64, data descriptor, trailing bytes,
-      a name outside the grammar, an entry inflating past its `size`);
+      a name outside the grammar, an entry inflating past its `size`; bytes before the archive, a
+      hidden local entry, a local header that differs, each refused extra, a NUL in a name, the
+      totals, a line feed after `manifest.jws`), and each anchor-entry result (`malformed`,
+      `not_checked`, `too_many`), under `tests/contract/fixtures/evidence-packs/`, run by both SDKs;
     - shared vectors give each result of §4.2's verifier, `unsigned`, `manifest_mismatch` and
       `file_mismatch` included, and an unsigned pack with a changed file gives `file_mismatch`.
 15. **The public pack:**
