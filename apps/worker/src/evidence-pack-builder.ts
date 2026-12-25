@@ -27,7 +27,7 @@ export const packBuilder = (
       const { kind, receiptId, audience } = job;
       // The receipt of a verification has its reader once its JSON has one builder for both apps.
       if (kind !== "action") throw new NoPackError("evidence pack: no reader for this receipt yet");
-      const content = await readActionPack(tx, job.orgId, { kind, receiptId, audience }, settings, kid); // prettier-ignore
+      const content = await readActionPack(tx, { kind, receiptId, audience }, settings, kid); // prettier-ignore
       if (content === null) throw new NoPackError("evidence pack: the receipt is not public");
       // A QR only for a page that opens: a public pack's receipt is the public one already.
       const open = audience === "public" || projectPublicReceipt(content.receipt as ActionReceiptV1) !== null; // prettier-ignore

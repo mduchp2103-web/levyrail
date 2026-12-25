@@ -125,7 +125,7 @@ describePg("the evidence pack of an action receipt (real Postgres)", () => {
     const of = { kind: "action", receiptId: o.id, audience } as const;
     const { zip, current, pdf } = await withOrgSnapshot(pgx.app, o.t.org, async (tx) => {
       const stored = await latestEvidencePack(tx, of);
-      const content = await readActionPack(tx, o.t.org, of, SETTINGS, stored?.kid ?? null);
+      const content = await readActionPack(tx, of, SETTINGS, stored?.kid ?? null);
       if (content === null || stored?.summaryPdf == null) throw new Error("no stored pack");
       return { ...servePack(of, content, stored), pdf: Buffer.from(stored.summaryPdf) };
     });
