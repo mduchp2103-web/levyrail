@@ -3274,8 +3274,8 @@ stored rows and stored signatures only: they sign nothing and call no provider (
 - **The answer:** `200 application/zip`, `Content-Disposition: attachment;
 filename="levyrail-evidence-<id>.zip"` (`<id>` is the action or verification id; on the public
   route, the `public_id`, never the action id), `Cache-Control: no-store`,
-  `X-Content-Type-Options: nosniff`. A pack over 25 MiB, as a ZIP or as its files added
-  up before compression (ADR-034 §4.1), is `413 pack_too_large` and is never built in part.
+  `X-Content-Type-Options: nosniff`. A pack over 25 MiB, as a ZIP or as the sum of the
+  listed `size` values of the served list (ADR-034 §4.1), is `413 pack_too_large` and is never built in part.
 - **The public pack** carries every confirmation of the receipt, so publishing shows them. A pack
   once downloaded cannot be recalled: withdrawing the publication stops new downloads only.
 - **The list:** `snapshot/` files go only to a session of `approver` or above (list `private`).
