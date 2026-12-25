@@ -5,7 +5,7 @@
 > against the contract mock of this repository
 > ([`tests/contract/mock`](https://github.com/mduchp2103-web/levyrail/tree/main/tests/contract/mock)). It was not run against a
 > live Levyrail account, the Connector node was not run, and the importable workflow below was not
-> imported. n8n's verification scanner (`@n8n/scan-community-package`) does not pass yet: the package
+> imported. n8n's verification scanner (`@n8n/scan-community-package`) does not pass yet: the package's
 > bundled SDK uses timers the scanner restricts.
 
 Two nodes for the public v1 API of Levyrail ([`docs/api-spec-v1.md`](https://github.com/mduchp2103-web/levyrail/blob/main/docs/api-spec-v1.md),
@@ -92,7 +92,9 @@ key (for example because it was typed into a payload), that text is replaced wit
 
 - A read is safe to repeat. The four keyed calls (propose, execution token, result, verify) are resent by
   the SDK with the **same** `Idempotency-Key` and body, at most twice, after a network error, a
-  timeout, an answer with `retryable: true` or a gateway's 429, 502, 503 or 504 (spec §1.6–§1.8). The API answers a resend with the stored reply.
+  timeout or an answer with `retryable: true` (spec §1.6–§1.8), and by the SDK also after a gateway's
+  429, 502, 503 or 504 (not for a `Retry-After` over 10 seconds). The API answers a resend with the
+  stored reply (for a verification: its current state).
 - Without an Idempotency Key parameter, the node **derives the key** from n8n's execution ID, the
   node, its run index, the item's position and the request itself (for a proposal without its
   expiry, for a token without its TTL: the API compares neither on a replay). So n8n's **Retry On Fail**
@@ -102,7 +104,8 @@ key (for example because it was typed into a payload), that text is replaced wit
   set the Idempotency Key to an expression built from a stable ID (for example
   `{{ $json.order_id }}-propose`) if that must not make a second proposal.
 - A key you write yourself is sent as it is for **every item**: a constant is shared by all of them
-  (for a proposal or a verification the API then answers the first item's stored reply, or a 409,
+  (for a proposal or a verification the API then answers the first item's stored reply (a
+  verification's current state), or a 409,
   for the others; the key of a token or a result is one action's). Build it from
   something that differs per item, such as `{{ $json.order_id }}`.
 - When one item fails and **Continue On Fail** (named **On Error** in newer n8n versions: set it to
