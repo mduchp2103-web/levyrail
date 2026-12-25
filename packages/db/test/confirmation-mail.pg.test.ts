@@ -182,10 +182,24 @@ describePg("the e-mail of a client's link (real Postgres)", () => {
 
   it("two workers never take one e-mail, and an erasure is waited for without a deadlock", async () => {
     const [A, B] = await w.clients();
+    const [A2, B2] = await w.clients();
     const a = await ready(A, "a@example.test");
     const b = await ready(B, "b@example.test");
     const got = await Promise.all([claim(), claim(), claim()]);
     expect(got.map(idOf).filter((x) => x !== null).sort()).toEqual([a.id, b.id].sort()); // prettier-ignore
+    // a row another worker holds is passed over, not waited for
+    const [d, e] = [await ready(A2, "d@example.test"), await ready(B2, "e@example.test")];
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(
+        sql`select 1 from confirmation_request_mails where request_id = ${d.id}::uuid for update`,
+      );
+      const other = await Promise.race([
+        claim(),
+        new Promise((r) => setTimeout(r, 2_000, "waited")),
+      ]);
+      expect(other).toMatchObject({ requestId: e.id });
+    });
+    expect((await claimed()).requestId).toBe(d.id);
     const c = await ready((await w.clients())[0], "c@example.test");
     const org = (await queryRows<{ o: string }>(pgx.admin, sql`select org_id as o from confirmation_requests where id = ${c.id}::uuid`))[0]?.o; // prettier-ignore
     let late: ReturnType<typeof claim> = Promise.resolve(null);
