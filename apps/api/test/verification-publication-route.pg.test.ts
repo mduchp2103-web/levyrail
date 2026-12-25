@@ -127,7 +127,7 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
         ? sql`select * from record_verification_read(${job?.job_id ?? ""}::uuid, ${job?.claim_token ?? ""}::uuid,
                 ${JSON.stringify(read())}::jsonb, 'VERIFIED', null, null, 'reported', 'obj-1')`
         : sql`select * from record_verification_read(${job?.job_id ?? ""}::uuid, ${job?.claim_token ?? ""}::uuid,
-                ${JSON.stringify([{ ...read()[0], result: "fail" }])}::jsonb, 'MISMATCH', 'title_differs', 'title', 'reported', 'obj-1')`,
+                ${JSON.stringify([{ ...read()[0], result: "fail" }])}::jsonb, 'MISMATCH', 'title_mismatch', 'title', 'reported', 'obj-1')`,
     );
     if (signed) {
       const payload = Buffer.from('{"schema":"levyrail.verification_receipt.v1"}');
