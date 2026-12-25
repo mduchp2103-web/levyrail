@@ -1,8 +1,9 @@
 # ADR-017 — Roles in a client org: who may do what
 
-- Status: **Proposed** (wave 2, coordinator 10/12/2026, issue #278 comment 7602694652: "nhóm + vai
-  trò (mời người, ai duyệt gì)"; the founder asked for an ADR first because it touches auth and
-  RLS, 7604715563)
+- Status: **Accepted** on 25/12/2026 by the maintainer (levyrail-ops #5, 8062655440). Proposed in
+  wave 2 (coordinator 10/12/2026, issue #278 comment 7602694652: "nhóm + vai trò (mời người, ai
+  duyệt gì)"; the founder asked for an ADR first because it touches auth and RLS, 7604715563).
+  ADR-017a is not part of this acceptance.
 - Date: 2026-12-11
 - Ticket: wave 2 · hard rules 2, 3, 4 and 16
 - Amends: ADR-005 §2.3 ("what a session is": every user holds every human scope), §2.9 (who may
