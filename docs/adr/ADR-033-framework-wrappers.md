@@ -2,6 +2,8 @@
 
 - Status: **Accepted** on 23/12/2026 (levyrail-ops #4, 7987562826); §8 records the maintainer's
   decisions. Proposed on 23/12/2026. This is pre-debut must-have 2 (levyrail-ops #4, 7886360251).
+- Amended 25/12/2026: §2.4, a framework pause (LangGraph's `interrupt()`) is not a failure
+  (levyrail-ops #4, C16 8053621536, C14 8053667378, C11 8053388405).
 - Date: 2026-12-23
 - Ticket: pre-Product-Hunt item 2, framework wrappers · hard rules 2, 5, 6, 8, 10 and 16
 - Depends on: **ADR-032** (verify only, #1845). Every wrapper calls only `POST /v1/verifications`
@@ -225,6 +227,17 @@ Then, for each mapped call of the run, the **latest attempt** decides (below).
 **Streaming.** With streamed output, the model's last text may reach the user before the gate runs.
 In that mode `required` can only end the stream with `LevyrailGateError` after the text. Each
 README says so, and recommends buffered output where "never shown as done" matters (rule 10).
+
+**A framework pause** (amended 25/12/2026). A pause raised inside a mapped tool by the framework
+itself (LangGraph's `interrupt()`, recognised by its own error class or name; any other exception
+stays `tool_failed`) is not a failure:
+
+- the entry stays without an outcome, so the gate does not pass while it is there;
+- when the framework runs the **identical** call again (same tool, call id and arguments), that call
+  replaces the entry and the repeat guard does not refuse it; any other call meets the repeat guard
+  as before;
+- a pause that is cancelled, or resumed with edited arguments, keeps the gate failing for that run.
+  Each README says so.
 
 **Fixing a `MISMATCH`, and later attempts.** A verification's verdict is written once (ADR-032
 §3.3), so the same attempt can never change. When the gate does not pass, it verifies each
