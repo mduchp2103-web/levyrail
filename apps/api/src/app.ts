@@ -25,6 +25,7 @@ import { withSecurityHeaders } from "./security-headers.js";
 import { registerReadyRoute } from "./ready.js";
 import { registerActionWriteRoutes } from "./routes/actions.js";
 import { registerActionReadRoutes } from "./routes/actions-read.js";
+import { registerConfirmationEmailRoutes } from "./routes/confirmation-email.js";
 import { registerConfirmationRequestRoutes } from "./routes/confirmation-requests.js";
 import { registerEvidencePackRoutes } from "./routes/evidence-pack.js";
 import { registerUndoRoute } from "./routes/undo.js";
@@ -365,6 +366,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   if (deps.clients !== undefined) registerClientRoutes(app, deps, deps.clients);
   // E-mail checks send mail: they exist only with a sender and the dashboard origin (§4.15).
   if (deps.emailChecks !== undefined) registerEmailCheckRoutes(app, deps, deps.emailChecks);
+  registerConfirmationEmailRoutes(app, deps, deps.confirmationEmail);
   // Self-service API keys are session only (ADR-005 §2.9): they exist with the session routes.
   if (deps.session !== undefined)
     registerApiKeyRoutes(app as unknown as Hono, {
