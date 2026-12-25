@@ -765,8 +765,13 @@ audience)`.
    - the manifest store.
 4. **C1:** the re-check scheduler, the confirmation and manifest signer jobs, and the pack builder.
 5. **C2:** the routes and the link page's API.
-6. **C3:** the verifiers' new schemas with shared vectors, and the SDK, MCP and n8n methods for the
-   pack and the history.
+6. **C3 (specs) and C16 (code, from 25/12/2026):** the verifiers' new schemas with shared vectors,
+   and the SDK, MCP and n8n methods for the pack and the history. Their shapes (amended 25/12/2026):
+   - **n8n:** two operations, each for an action or a verification: "Get Evidence Pack" gives the
+     ZIP as the item's binary data, "Get Confirmations" the list as JSON;
+   - **MCP:** one read tool, `get_confirmations`, offered only once the API serves the route; its
+     answer says that a confirmation is a person's statement and verifies nothing. No pack tool: a
+     pack is up to 25 MiB of ZIP, which a model cannot read.
 7. **C5/C8:** the history and confirmation parts of the receipt page, and the client's link page.
 8. **Must-have 4's owner:** the `.tst` files, once the timestamp ships.
 
