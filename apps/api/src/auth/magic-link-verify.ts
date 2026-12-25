@@ -94,16 +94,12 @@ const badRequest = (detail: string) => {
   });
 };
 
-/**
- * The SQLSTATE of a database error, through driver wrappers; never its message. An errno of a broken
- * connection (`EPIPE`, `E2BIG`) has the same shape and is not one: as `../sql-state.ts` (#2419). This
- * copy takes that file's place once #2330 is on main.
- */
+/** The SQLSTATE of a database error, through driver wrappers; never its message. */
 function sqlState(e: unknown): string | undefined {
   let x: unknown = e;
   for (let depth = 0; depth < 8 && typeof x === "object" && x !== null; depth++) {
     const code = (x as { code?: unknown }).code;
-    if (typeof code === "string" && /^[0-9A-DF-Z][0-9A-Z]{4}$/.test(code)) return code;
+    if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
     x = (x as { cause?: unknown }).cause;
   }
   return undefined;
