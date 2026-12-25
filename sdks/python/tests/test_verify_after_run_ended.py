@@ -234,15 +234,61 @@ def test_a_recursion_limit_that_ends_with_the_gates_error_has_ended_the_run() ->
         asyncio.run(lc.run_with_gate(run, inner, [("user", "go")]))
 
 
-def test_a_turn_limit_after_a_verified_write_is_the_frameworks_error_and_the_run_goes_on() -> None:
+@pytest.mark.parametrize("kind", ["openai", "langchain"])
+def test_a_turn_limit_after_a_verified_write_is_the_frameworks_error_and_ends_the_run(
+    kind: str,
+) -> None:
     run = run_of()
-    inner = oa_agent(run, [True, True])
+    agent: Any
+    call: Any
+    first: Any
+    limit: Any
+    if kind == "openai":
+        agent, call, first, limit = (
+            oa_agent(run, [True, True]),
+            oa.run_with_gate,
+            "go",
+            MaxTurnsExceeded,
+        )
+    else:
+        agent = lc_agent(run, [True, True])
+        call, first, limit = lc.run_with_gate, [("user", "go")], GraphRecursionError
 
     async def limited(inp: Any) -> Any:
-        await inner(inp)
-        raise MaxTurnsExceeded("max turns")
+        await agent(inp)
+        raise limit("limit")
 
-    # the SDK's own error: the gate had passed (a verified write), so the error is the SDK's
-    with pytest.raises(MaxTurnsExceeded):
-        asyncio.run(oa.run_with_gate(run, limited, "go"))
-    asyncio.run(oa.run_with_gate(run, inner, "go"))  # the run has not ended: it goes on
+    # the gate had passed (a verified write), so the error is the framework's own ...
+    with pytest.raises(limit):
+        asyncio.run(call(run, limited, first))
+    assert run.gate_result is not None and run.gate_result.passed
+    # ... and the run has ended: the next turn would pass on that old write
+    with pytest.raises(RuntimeError, match="this run has ended"):
+        asyncio.run(call(run, agent, first))
+
+
+def test_finish_inside_the_agent_is_not_undone_by_a_later_framework_error() -> None:
+    run = run_of()
+    agent = oa_agent(run, [True, False])
+
+    async def finishing(inp: Any) -> Any:
+        await agent(inp)
+        run.finish()
+        raise ConnectionError("network")
+
+    with pytest.raises(ConnectionError):
+        asyncio.run(oa.run_with_gate(run, finishing, "go"))
+    with pytest.raises(RuntimeError, match="this run has ended"):
+        asyncio.run(oa.run_with_gate(run, agent, "go"))
+
+
+def test_a_framework_error_stops_a_langchain_run_that_may_go_on() -> None:
+    run = run_of()
+
+    async def broken(messages: list[Any]) -> list[Any]:
+        raise ConnectionError("network")
+
+    with pytest.raises(ConnectionError):
+        asyncio.run(lc.run_with_gate(run, broken, [("user", "go")]))
+    asyncio.run(lc.run_with_gate(run, lc_agent(run, [True]), [("user", "go")]))
+    assert run.gate_result is not None and run.gate_result.passed

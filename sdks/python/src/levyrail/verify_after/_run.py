@@ -409,7 +409,12 @@ class Run:
         """The end of an outer loop: ended when a gate result (or its error) closed it; open again
         when it was paused for an approval or the framework's own error stopped it."""
         with self._lock:
-            self._state = "ended" if ended else "open"
+            if self._state == "running":  # a finish() inside the loop has ended it already
+                self._state = "ended" if ended else "open"
+
+    def _end(self) -> None:
+        with self._lock:
+            self._state = "ended"
 
     def _read_reading(self) -> None:
         for call in list(self.calls):

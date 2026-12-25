@@ -147,6 +147,7 @@ async def _turn(run: Run, agent_run: Callable[[Any], Awaitable[Any]], items: Any
         if not any(c.__name__ == _TURN_LIMIT for c in type(error).__mro__):
             raise
         (await run.agate(can_continue=False)).raise_if_exhausted()  # the gate's error comes first
+        run._end()  # the gate passed on a verified write: the framework's error ends this run
         raise
 
 
