@@ -24,6 +24,7 @@ from levyrail._anchor_onchain import (
 )
 from levyrail._canonical import CanonicalizeError, canonical_bytes, canonicalize
 from levyrail._client import Client
+from levyrail._confirmation import ConfirmationVerdict, verify_confirmation
 from levyrail._evidence_pack import EvidencePackResult, EvidencePackVerdict, verify_evidence_pack
 from levyrail._public import get_public_receipt
 from levyrail._receipt_anchors import (
@@ -97,6 +98,7 @@ __all__ = [
     "Client",
     "ComparedField",
     "Comparison",
+    "ConfirmationVerdict",
     "EvidencePackResult",
     "EvidencePackVerdict",
     "Failure",
@@ -139,6 +141,7 @@ __all__ = [
     "tools",
     "tree_hash",
     "verify_anchor_proof",
+    "verify_confirmation",
     "verify_evidence_pack",
     "verify_receipt",
     "verify_receipt_anchors",
