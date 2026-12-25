@@ -85,7 +85,9 @@ CREATE INDEX "receipt_confirmations_org_idx" ON "receipt_confirmations" USING bt
 --   org's rows; no runtime role writes: owner functions insert, on the database clock.
 -- * confirmation_requests: no tenant role reads or writes it (RLS on, no policy, no grant): it
 --   holds the client's address and the hash of the link token.
--- * The rules of the ledger are in the guard, so an owner function cannot break them either.
+-- * The rules of the ledger are in the guards, so an owner function cannot break them either.
+-- * Lock order: the receipt's advisory lock, the erasure gate (erasure_pass), then rows. An erasure
+--   holds the gate and then takes rows, so a row lock before the gate could deadlock with it.
 -- * Erasure: the address, the token hash and the payload hashes go; the rows (who, when) stay.
 REVOKE ALL ON "receipt_confirmations", "confirmation_events", "confirmation_requests" FROM PUBLIC;
 --> statement-breakpoint
@@ -134,6 +136,9 @@ BEGIN
       RAISE EXCEPTION 'confirmation_requests: a new request is open, has an address and no link yet'
         USING ERRCODE = 'check_violation';
     END IF;
+    -- the database's clock, and 7 days (§3.2)
+    NEW.created_at := pg_catalog.clock_timestamp();
+    NEW.expires_at := NEW.created_at + interval '7 days';
     RETURN NEW;
   END IF;
   IF (NEW.id, NEW.org_id, NEW.action_id, NEW.verification_id, NEW.receipt_version,
@@ -154,6 +159,16 @@ BEGIN
      OR (NEW.token_hash IS NULL AND OLD.token_hash IS NOT NULL) THEN
     RAISE EXCEPTION 'confirmation_requests: a closed request, and its address, never change'
       USING ERRCODE = 'restrict_violation';
+  END IF;
+  -- `used` comes with its confirmation (rule 3), `expired` with its time. A link's hash may be
+  -- replaced while the request is open: a send that provably failed is retried with a new token.
+  IF NEW.status = 'used' AND NOT EXISTS (SELECT 1 FROM public.receipt_confirmations c WHERE c.request_id = NEW.id)
+     OR NEW.status = 'expired' AND NEW.expires_at > pg_catalog.clock_timestamp() THEN
+    RAISE EXCEPTION 'confirmation_requests: used needs its confirmation, expired its time'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.status <> 'open' THEN
+    NEW.closed_at := pg_catalog.clock_timestamp();
   END IF;
   RETURN NEW;
 END
@@ -197,6 +212,7 @@ BEGIN
       USING ERRCODE = 'check_violation';
   END IF;
   PERFORM public.confirmation_lock(coalesce(NEW.action_id, NEW.verification_id));
+  PERFORM public.erasure_pass(NEW.org_id); -- before the request's row lock; zz_erasure_guard refuses
   NEW.confirmed_at := pg_catalog.clock_timestamp();
   IF NEW.withdraws IS NOT NULL THEN
     -- of the same receipt, version and party; a confirmation, not a withdrawal; UNIQUE (withdraws)
@@ -218,7 +234,7 @@ BEGIN
   END IF;
   IF NEW.request_id IS NOT NULL THEN
     SELECT * INTO q FROM public.confirmation_requests x WHERE x.id = NEW.request_id FOR UPDATE;
-    IF NOT FOUND OR q.status <> 'open'
+    IF NOT FOUND OR q.status <> 'open' OR q.expires_at <= NEW.confirmed_at
        OR (q.org_id, q.action_id, q.verification_id) IS DISTINCT FROM (NEW.org_id, NEW.action_id, NEW.verification_id)
        OR (NEW.withdraws IS NULL AND q.receipt_version <> NEW.receipt_version) THEN
       RAISE EXCEPTION 'receipt_confirmations: a client confirms through an open request of this receipt'
@@ -234,6 +250,19 @@ $$;
 --> statement-breakpoint
 CREATE TRIGGER receipt_confirmations_0_guard BEFORE INSERT OR UPDATE OR DELETE ON "receipt_confirmations"
   FOR EACH ROW EXECUTE FUNCTION receipt_confirmations_guard();
+--> statement-breakpoint
+-- A token's use commits with its confirmation (rule 3).
+CREATE FUNCTION receipt_confirmations_use_request() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  UPDATE public.confirmation_requests q SET status = 'used', closed_at = NEW.confirmed_at
+   WHERE q.id = NEW.request_id;
+  RETURN NULL;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER receipt_confirmations_use_request AFTER INSERT ON "receipt_confirmations"
+  FOR EACH ROW WHEN (NEW.request_id IS NOT NULL) EXECUTE FUNCTION receipt_confirmations_use_request();
 --> statement-breakpoint
 CREATE TRIGGER receipt_confirmations_no_truncate BEFORE TRUNCATE ON "receipt_confirmations"
   FOR EACH STATEMENT EXECUTE FUNCTION reject_append_only_change();
@@ -278,6 +307,9 @@ DECLARE
   n bigint;
   c jsonb := '{}'::jsonb;
 BEGIN
+  INSERT INTO public.confirmation_events (id, org_id, type, request_id, occurred_at)
+    SELECT pg_catalog.gen_random_uuid(), q.org_id, 'confirmation.request_voided', q.id, pg_catalog.clock_timestamp()
+      FROM public.confirmation_requests q WHERE q.org_id = ANY (p_orgs) AND q.status = 'open';
   UPDATE public.confirmation_requests q
      SET email = NULL, token_hash = NULL,
          closed_at = coalesce(q.closed_at, pg_catalog.clock_timestamp()),
@@ -293,7 +325,7 @@ END
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION confirmation_lock(uuid), confirmation_requests_guard(), receipt_confirmations_guard(),
-  confirmation_events_writer(), confirmation_erase(uuid[]) FROM PUBLIC;
+  receipt_confirmations_use_request(), confirmation_events_writer(), confirmation_erase(uuid[]) FROM PUBLIC;
 --> statement-breakpoint
 -- erasure_apply (0151) with one addition: the call of confirmation_erase.
 CREATE OR REPLACE FUNCTION erasure_apply(p_person uuid, p_orgs uuid[], p_by text, p_reason text, p_counts jsonb)

@@ -85,10 +85,10 @@ describePg("receipt_confirmations and its requests (real Postgres)", () => {
     );
     return x?.id ?? "";
   };
-  const close = (id: string, status = "used") =>
+  const close = (id: string, status = "voided") =>
     queryRows(
       pgx.admin,
-      sql`update confirmation_requests set status = ${status}, closed_at = now() where id = ${id}::uuid`,
+      sql`update confirmation_requests set status = ${status}, closed_at = '2001-01-01T00:00:00Z' where id = ${id}::uuid`,
     );
   const event = (t: Org, type: string, c: string | null, q: string | null) =>
     queryRows(
@@ -127,13 +127,79 @@ describePg("receipt_confirmations and its requests (real Postgres)", () => {
     expect(t?.n).toBe("0");
   });
 
-  it("two confirmations of one receipt at the same time leave one", async () => {
-    const a = await action(A);
-    const got = await Promise.allSettled([1, 2, 3, 4].map(() => confirm(A, { action: a })));
-    expect(got.filter((g) => g.status === "fulfilled")).toHaveLength(1);
-    const v = (await w.create(B)).id;
-    const both = await Promise.allSettled([1, 2].map(() => confirm(B, { verification: v })));
-    expect(both.filter((g) => g.status === "fulfilled")).toHaveLength(1);
+  /** Runs `first` and holds it open; `second` must wait for it. Commits `first`, returns `second`. */
+  const overlap = async (
+    first: (tx: Db) => Promise<unknown>,
+    second: (tx: Db) => Promise<unknown>,
+  ) => {
+    let release = () => undefined as void;
+    const held = new Promise<void>((r) => (release = r));
+    let ready = () => undefined as void;
+    const started = new Promise<void>((r) => (ready = r));
+    const one = pgx.admin.transaction(async (tx) => {
+      await first(tx);
+      ready();
+      await held;
+    });
+    await started;
+    let settled = false;
+    const two = pgx.admin
+      .transaction((tx) => second(tx))
+      .then(
+        () => "stored",
+        (e: unknown) => {
+          for (let x = e; x instanceof Error; x = x.cause)
+            if ("code" in x && typeof x.code === "string") return x.code;
+          throw e;
+        },
+      )
+      .finally(() => (settled = true));
+    await new Promise((r) => setTimeout(r, 300));
+    const waited = !settled;
+    release();
+    await one;
+    return { waited, second: await two };
+  };
+
+  it("a second confirmation of one receipt waits for the first, then is refused", async () => {
+    for (const on of [{ action: await action(A) }, { verification: (await w.create(A)).id }]) {
+      const go = (tx: Db) => confirm(A, on, tx);
+      expect(await overlap(go, go)).toEqual({ waited: true, second: "23505" });
+    }
+    // under a snapshot that cannot see the first, not at all
+    const a = await action(B);
+    await expectDbError(
+      pgx.admin.transaction((tx) => confirm(B, { action: a }, tx), {
+        isolationLevel: "repeatable read",
+      }),
+      /READ COMMITTED/,
+    );
+  });
+
+  it("an erasure and a client's confirmation wait for each other without a deadlock", async () => {
+    const [X] = await w.pair();
+    const a = await action(X);
+    const q = await request(X, { action: a });
+    const got = await overlap(
+      async (tx) => {
+        await tx.execute(sql`select erasure_lock(${X.org}::uuid)`);
+        await new Promise((r) => setTimeout(r, 200));
+      },
+      (tx) => confirm(X, { action: a, party: "client", request: q }, tx),
+    );
+    expect(got).toEqual({ waited: true, second: "stored" });
+    // the confirmation at the gate holds no lock on the request, which the erasure takes next
+    const a2 = await action(X);
+    const q2 = await request(X, { action: a2 });
+    let two: Promise<unknown> = Promise.resolve();
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`select erasure_lock(${X.org}::uuid)`);
+      two = confirm(X, { action: a2, party: "client", request: q2 });
+      await new Promise((r) => setTimeout(r, 300));
+      await tx.execute(sql`set local lock_timeout = '500ms'`);
+      await tx.execute(sql`select 1 from confirmation_requests where id = ${q2}::uuid for update`);
+    });
+    await two;
   });
 
   it("refuses a withdrawal of another party, receipt, version or org", async () => {
@@ -165,11 +231,9 @@ describePg("receipt_confirmations and its requests (real Postgres)", () => {
     await expectDbError(confirm(A, { action: a1, version: 2, party: "client", request: q }), no);
     await expectDbError(confirm(B, { action: b, party: "client", request: q }), no);
     const c = await confirm(A, { action: a1, party: "client", request: q });
-    await close(q);
     // a withdrawal names the confirmed version, also when the request was made at a later one
     const q2 = await request(A, { action: a1, version: 2 });
     await confirm(A, { action: a1, party: "client", request: q2, withdraws: c });
-    await close(q2);
     await expectDbError(confirm(A, { action: a1, party: "client", request: q2 }), no);
     // each party's own column, never the other's
     await expectDbError(confirm(A, { action: a2, party: "client", user: A.user }), /_shape/);
@@ -194,7 +258,6 @@ describePg("receipt_confirmations and its requests (real Postgres)", () => {
         const q1 = await request(t, { action: a }, { checked: later });
         const c = await confirm(t, { action: a, party: "client", request: q1 });
         expect(await flag(c)).toBe(false);
-        await close(q1);
         const q2 = await request(t, { action: a }, checked === undefined ? {} : { checked });
         const back = await confirm(t, { action: a, party: "client", withdraws: c, request: q2 });
         expect(await flag(back)).toBe(expected);
@@ -211,6 +274,48 @@ describePg("receipt_confirmations and its requests (real Postgres)", () => {
       );
       expect(x?.f).toBe(false);
     }
+  });
+
+  it("each table refuses a row of a wrong shape, by its own constraint", async () => {
+    const a = await action(A);
+    const q = await request(A, { action: a });
+    // the constraints alone: the guards are off
+    const broken = async (table: string, id: string, change: string, name: RegExp) =>
+      expectDbError(
+        pgx.admin.transaction(async (tx) => {
+          await tx.execute(sql`set local session_replication_role = replica`);
+          await tx.execute(sql.raw(`update ${table} set ${change} where id = '${id}'`));
+        }),
+        name,
+      );
+    const R = "confirmation_requests";
+    await broken(R, q, "token_hash = 'x'", /_shape/);
+    await broken(R, q, "email = 'A@example.test'", /_shape/);
+    await broken(R, q, "email = 'nobody'", /_shape/);
+    await broken(R, q, "expires_at = created_at + interval '8 days'", /_shape/);
+    await broken(R, q, "status = 'voided'", /_shape/);
+    await broken(R, q, "status = 'gone', closed_at = now()", /_status_known/);
+    await broken(R, q, "action_id = null", /_receipt/);
+    const v = (await w.create(A)).id;
+    await request(A, { verification: v });
+    await expectDbError(request(A, { verification: v }), /one_open_verification/);
+    const c = await confirm(A, { action: a });
+    await broken("receipt_confirmations", c, "party = 'x'", /_party_known|_shape/);
+    const own = await confirm(A, { action: a, party: "client", request: q });
+    await broken("receipt_confirmations", c, `party = 'client', user_id = null, request_id = '${q}'`, /_request_id_key/); // prettier-ignore
+    expect(own).not.toBe("");
+    await expectDbError(event(A, "confirmation.other", c, null), /_type_known|_refs/);
+    await expectDbError(event(A, "confirmation.confirmed", null, q), /_refs/);
+    await expectDbError(event(A, "confirmation.requested", c, q), /_refs/);
+    await expectDbError(event(A, "confirmation.email_set", null, q), /_refs/);
+    await expectDbError(event(A, "confirmation.requested", null, null), /_refs/);
+    await event(A, "confirmation.email_set", null, null);
+    const [n] = await queryRows<{ n: number }>(
+      pgx.admin,
+      sql`select count(*)::int as n from confirmation_events where occurred_at < now() - interval '1 hour'`,
+    );
+    expect(n?.n).toBe(0);
+    await expectDbError(queryRows(pgx.admin, sql`truncate confirmation_requests cascade`), /never deleted|append-only/); // prettier-ignore
   });
 
   it("refuses a parent of the other tenant in every reference", async () => {
@@ -238,6 +343,42 @@ describePg("receipt_confirmations and its requests (real Postgres)", () => {
     await expectDbError(confirm(A, { action: a, version: 0 }), /_receipt/);
     await expectDbError(confirm(A, { action: a, sha: null }), /names the bytes/);
     await expectDbError(confirm(A, { action: a, sha: "ab" }), /_shape/);
+  });
+
+  it("a link is used with its confirmation, and only before its 7 days are over", async () => {
+    const state = async (id: string) =>
+      (
+        await queryRows<Record<string, unknown>>(
+          pgx.admin,
+          sql`select status, extract(epoch from expires_at - created_at)::int as ttl,
+                     closed_at > now() - interval '1 hour' as closed_now from confirmation_requests where id = ${id}::uuid`,
+        )
+      )[0];
+    for (const t of [A, B]) {
+      const a = await action(t);
+      const q = await request(t, { action: a });
+      expect(await state(q)).toEqual({ status: "open", ttl: 604800, closed_now: null });
+      await expectDbError(close(q, "used"), /used needs its confirmation/);
+      await expectDbError(close(q, "expired"), /expired its time/);
+      await confirm(t, { action: a, party: "client", request: q });
+      expect(await state(q)).toEqual({ status: "used", ttl: 604800, closed_now: true });
+
+      const b = await action(t);
+      const old = await request(t, { action: b });
+      await pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.execute(
+          sql`update confirmation_requests set created_at = created_at - interval '7 days',
+                expires_at = expires_at - interval '7 days' where id = ${old}::uuid`,
+        );
+      });
+      await expectDbError(
+        confirm(t, { action: b, party: "client", request: old }),
+        /through an open request/,
+      );
+      await close(old, "expired");
+      expect(await state(old)).toMatchObject({ status: "expired", closed_now: true });
+    }
   });
 
   it("one open request per receipt, born without a link; a closed one never changes", async () => {
@@ -323,16 +464,18 @@ describePg("receipt_confirmations and its requests (real Postgres)", () => {
       );
       made.set(t.org, { q, c });
     }
-    // not without the marker, even with the erasure's switch on
-    const erase = (org: string) =>
+    // each table on its own: not without the marker, even with the erasure's switch on
+    const switched = (q: ReturnType<typeof sql>) =>
       pgx.admin.transaction(async (tx) => {
         await tx.execute(sql`select set_config('levyrail.erasure', 'on', true)`);
-        return queryRows<{ r: unknown }>(
-          tx,
-          sql`select confirmation_erase(array[${org}::uuid]) as r`,
-        );
+        return queryRows(tx, q);
       });
-    await expectDbError(erase(X.org), /never change|append-only/);
+    const ids = made.get(X.org);
+    const redactQ = sql`update confirmation_requests set email = null, token_hash = null, status = 'voided',
+                          closed_at = now() where id = ${ids?.q ?? ""}::uuid`;
+    const redactC = sql`update receipt_confirmations set receipt_payload_sha256 = null where id = ${ids?.c ?? ""}::uuid`;
+    await expectDbError(switched(redactQ), /never change/);
+    await expectDbError(switched(redactC), /append-only/);
     const person = await w.person(X, "owner");
     const [p] = await queryRows<{ person_id: string }>(
       pgx.admin,
@@ -363,6 +506,25 @@ describePg("receipt_confirmations and its requests (real Postgres)", () => {
       status: "open",
       no_sha: false,
     });
+    const [v] = await queryRows<{ n: number }>(
+      pgx.admin,
+      sql`select count(*)::int as n from confirmation_events where request_id = ${ids?.q ?? ""}::uuid
+           and type = 'confirmation.request_voided' and actor_user_id is null`,
+    );
+    expect(v?.n).toBe(1);
+    // an erased org's row changes in nothing else, also with the switch on
+    await expectDbError(
+      switched(
+        sql`update receipt_confirmations set receipt_payload_sha256 = null, receipt_version = 2 where id = ${ids?.c ?? ""}::uuid`,
+      ),
+      /append-only/,
+    );
+    await expectDbError(
+      switched(
+        sql`update confirmation_requests set status = 'used' where id = ${ids?.q ?? ""}::uuid`,
+      ),
+      /never change/,
+    );
     const a = made.get(X.org);
     const [act] = await queryRows<{ action_id: string }>(
       pgx.admin,
