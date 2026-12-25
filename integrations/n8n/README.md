@@ -110,11 +110,11 @@ key (for example because it was typed into a payload), that text is replaced wit
 - Without an Idempotency Key parameter, the node **derives the key** from n8n's execution ID, the
   node, its run index, the item's position and the request itself (for a proposal without its
   expiry, for a token without its TTL: the API compares neither on a replay; for a result only the
-  action ID, so a changed report of the same action is a `409 idempotency_key_mismatch`; for a
-  verification without Wait and the external ID, which never change within one execution). So n8n's **Retry On Fail**
+  action ID, so a changed report from the same item and run is a `409 idempotency_key_mismatch`; for a
+  verification without Wait and the execution ID it sends as `external.action_id`, which never change within one execution). So n8n's **Retry On Fail**
   (which runs the node again in the same run, items already done included) sends the same key and
-  body, and the API answers with the stored reply: no second action. A different request, item, loop
-  turn or execution is a different key. **Re-running a failed execution** in n8n is a new execution:
+  body, and the API answers with the stored reply: no second action. Apart from those exceptions, a different request is a different key, and a different item, loop
+  turn or execution always is. **Re-running a failed execution** in n8n is a new execution:
   set the Idempotency Key to an expression built from a stable ID (for example
   `{{ $json.order_id }}-propose`) if that must not make a second proposal.
 - A key you write yourself is sent as it is for **every item**: a constant is shared by all of them
