@@ -143,6 +143,7 @@ export function SignIn({
               Or type the six-digit code from the e-mail
               <input
                 ref={codeField}
+                className="sign-in-code"
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 maxLength={7}
