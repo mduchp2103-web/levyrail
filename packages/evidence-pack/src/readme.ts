@@ -28,7 +28,7 @@ const FILES: readonly (readonly [PackMeaning, string, string])[] = [
   [
     "snapshot",
     "snapshot/<check>.json",
-    "the object as it was read, where the organisation opted in",
+    "the object as it was read, where the organization opted in",
   ],
   [
     "confirmation",
@@ -87,6 +87,8 @@ export const readmeText = (r: ReadmeOf): string => {
       "  checks the list, its signature and every file against the list.",
       "verifyEvidencePackProofs, with the same arguments, checks the signatures of the receipt and of",
       "  the confirmations, and their places in the day's tree.",
+      "With the Python package levyrail: verify_evidence_pack and verify_evidence_pack_proofs, with",
+      "  the same arguments as expected_kind, expected_receipt_id and expected_issuer.",
     ]),
     ...(has("timestamp_token")
       ? section("CHECK THE TIMESTAMP WITH THE EU DSS VALIDATOR", [
@@ -97,7 +99,8 @@ export const readmeText = (r: ReadmeOf): string => {
         ])
       : []),
     ...section("WHAT THIS PACK DOES NOT SHOW", [
-      "That the receipt is true.",
+      "That what the receipt says is true: the signatures show only that Levyrail issued it and that",
+      "  it was not changed.",
       "That the action happened at that time.",
       "That no receipt was left out.",
       "The time of the list: the manifest is not dated.",
@@ -107,6 +110,7 @@ export const readmeText = (r: ReadmeOf): string => {
     ...(r.of.audience === "public"
       ? section("A PUBLIC PACK CANNOT BE RECALLED", [
           "Withdrawing the publication only stops new downloads and the page.",
+          "A copy already downloaded still verifies.",
         ])
       : []),
   ];
