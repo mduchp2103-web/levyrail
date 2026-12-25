@@ -4,6 +4,7 @@
 // rules 6 and 10). The list has the receipt's own visibility. The agency confirms in a session, with the
 // CSRF header; org and user come from the session, never from the request (hard rule 2), and the database
 // decides who is of the agency and what may be confirmed (migration 0169). The worker signs later.
+import { randomUUID } from "node:crypto";
 import {
   type ConfirmationList as ConfirmationListV1,
   ConfirmationList,
@@ -11,6 +12,7 @@ import {
   CreateConfirmationRequest,
 } from "@levyrail/contracts/api";
 import {
+  type AgencyConfirmationRefusal,
   type ConfirmationReceiptKind,
   type Db,
   type VerifiedApiKey,
@@ -22,7 +24,7 @@ import {
   withOrg,
   withOrgSnapshot,
 } from "@levyrail/db";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { type Env, requireScope } from "../auth.js";
 import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
@@ -98,6 +100,12 @@ async function listOf(
   });
 }
 
+/** The answer of a refusal of the database; `not_found` is the generic 404 of every other id. */
+const refusal = (c: Context<Env>, why: AgencyConfirmationRefusal): Response =>
+  why === "not_found"
+    ? notFound()
+    : problemResponse(c, why, why === "insufficient_role" ? { required_role: "approver" } : {});
+
 export function registerConfirmationRoutes(app: Hono<Env>, deps: ApiDeps): void {
   const signedIn = signedInGate(deps);
 
@@ -120,11 +128,15 @@ export function registerConfirmationRoutes(app: Hono<Env>, deps: ApiDeps): void 
       if (state instanceof Response) return state;
       const refused = requireRole(c, state.session.role, "approver");
       if (refused !== null) return refused;
-      // Another org's receipt, an unknown one and a malformed id are the same generic 404.
-      const receiptId = c.req.param("id");
-      if (!UUID.test(receiptId)) return notFound();
       const { orgId, userId } = state.session;
-
+      const say = (id: string, withdraws: string | null) =>
+        withOrg(deps.db, orgId, (tx) =>
+          confirmReceiptAsAgency(tx, { userId, kind, receiptId: id, withdraws }),
+        );
+      // Who is not of the agency is told so before the id and the body are read (ADR-034 §3.2). The
+      // database answers that before it looks for a receipt, so it is asked about an id that no receipt has.
+      const person = (await say(randomUUID(), null)).outcome;
+      if (person !== "recorded" && person !== "not_found") return refusal(c, person);
       const tooLarge = () => problemResponse(c, "validation_failed", { detail: "body too large" });
       if (Number(c.req.header("Content-Length") ?? "0") > MAX_BODY) return tooLarge();
       const text = await readBounded(c.req.raw, MAX_BODY);
@@ -139,14 +151,12 @@ export function registerConfirmationRoutes(app: Hono<Env>, deps: ApiDeps): void 
       if (input instanceof Response) return input;
       const withdraws = "withdraws" in input ? input.withdraws.toLowerCase() : null;
 
+      // Another org's receipt, an unknown one and a malformed id are the same generic 404.
+      const receiptId = c.req.param("id");
+      if (!UUID.test(receiptId)) return notFound();
       // The role and the agency membership are read again here, in the transaction that writes.
-      const said = await withOrg(deps.db, orgId, (tx) =>
-        confirmReceiptAsAgency(tx, { userId, kind, receiptId, withdraws }),
-      );
-      if (said.outcome === "not_found") return notFound();
-      if (said.outcome === "insufficient_role")
-        return problemResponse(c, "insufficient_role", { required_role: "approver" });
-      if (said.outcome !== "recorded") return problemResponse(c, said.outcome);
+      const said = await say(receiptId, withdraws);
+      if (said.outcome !== "recorded") return refusal(c, said.outcome);
       const body = ConfirmationV1.parse({
         id: said.confirmationId,
         receipt_kind: kind,

@@ -88,7 +88,7 @@ describePg("the confirmations of a receipt (ADR-034 §3, real Postgres)", () => 
   const bodyOf = async (r: Response) => {
     const body = (await r.json()) as Record<string, unknown>;
     delete body["instance"];
-    return { status: r.status, ...body };
+    return { status: r.status, headers: Object.fromEntries(r.headers), ...body };
   };
   const rows = async () =>
     (
@@ -242,12 +242,15 @@ describePg("the confirmations of a receipt (ADR-034 §3, real Postgres)", () => 
     }
   });
 
-  it("a sandbox key reads no verification, its own agent's included", async () => {
-    const id = await w.verification(a);
-    const { key } = await createApiKey(pgx.admin, a.org, ["receipts:read"], { pepper: PEPPER, agentId: a.agent, sandbox: true }); // prettier-ignore
-    const r = await list("verifications", id, { Authorization: `Bearer ${key}` });
-    expect(await codeOf(r)).toEqual([404, "not_found"]);
-  });
+  it.each(["actions", "verifications"] as const)(
+    "%s: a sandbox key reads no real receipt, its own agent's included",
+    async (kind) => {
+      const id = await receipt(kind, a);
+      const { key } = await createApiKey(pgx.admin, a.org, ["receipts:read"], { pepper: PEPPER, agentId: a.agent, sandbox: true }); // prettier-ignore
+      const r = await list(kind, id, { Authorization: `Bearer ${key}` });
+      expect(await codeOf(r)).toEqual([404, "not_found"]);
+    },
+  );
 
   it.each(["actions", "verifications"] as const)(
     "%s: who may confirm: a session with CSRF, approver or above, of the agency, for the session's own org",
@@ -265,6 +268,16 @@ describePg("the confirmations of a receipt (ADR-034 §3, real Postgres)", () => 
       const outsider = await session(a, await w.person(a, "owner"));
       expect(await codeOf(await post(kind, id, outsider))).toEqual([403, "not_agency_member"]);
       expect(await codeOf(await post(kind, randomUUID(), outsider))).toEqual([403, "not_agency_member"]); // prettier-ignore
+
+      // before the id and the body, too
+      expect(await codeOf(await post(kind, "not-a-uuid", outsider))).toEqual([403, "not_agency_member"]); // prettier-ignore
+      expect(await codeOf(await post(kind, id, outsider, "{"))).toEqual([403, "not_agency_member"]);
+      // the account org itself is the parent of the client org: its own session names no client's receipt
+      const parent = await session({ ...a, org: a.agency }, await w.join(a.agency, await w.personOf(await w.person(a, "viewer")), "owner")); // prettier-ignore
+      const [real, none] = [await post(kind, id, parent), await post(kind, randomUUID(), parent)];
+      expect(real.status).toBe(403);
+      expect(await bodyOf(real)).toEqual(await bodyOf(none));
+      expect((await list(kind, id, parent)).status).toBe(404);
 
       const unknown = await bodyOf(await post(kind, randomUUID(), who));
       expect(unknown).toMatchObject({ status: 404, code: "not_found" });
