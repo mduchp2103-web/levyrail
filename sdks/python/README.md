@@ -101,7 +101,7 @@ contract has none) is read as a `Decimal`, never a `float`.
   you (`e.retry_after_seconds`), and one it cannot read ends the retrying.
 - It never follows a redirect (code `unexpected_redirect`), refuses an id that is not a UUID before
   sending, makes `list_all` raise `invalid_response` at a repeated or empty cursor, and does not read an
-  answer over 1 MiB. Only an `application/problem+json` answer is taken for the API's own.
+  answer over 1 MiB (an evidence pack: 25 MiB). Only an `application/problem+json` answer is taken for the API's own.
 
 The tests run the shared cases of `tests/contract/vectors/retry.json` and `retry-after.json`, and the
 sample workflow against the mock (skipped without node and pnpm, never in CI).
@@ -129,6 +129,19 @@ person chose to publish, for anyone who has the link. It takes **no key and no c
 request carries no `Authorization` header. The id is 22 characters of base64url; anything else is a
 `ValueError` before a request is made. It is retried as every read is; a `404` (`not_found`) is the
 same for an id that was never public, was withdrawn or is no longer eligible, and is not retried.
+
+## The evidence pack
+
+_Planned: these answer `404` until the API serves the routes (spec §6.6i)._
+
+`client.actions.evidence_pack(action_id)`, `client.get_verification_evidence_pack(verification_id)`
+and, for a published receipt and with no key, `levyrail.get_public_evidence_pack(public_id, ...)`
+(the options of `get_public_receipt`) give the pack's ZIP as `bytes`, exactly as the API sent it.
+Keep those bytes: a pack that is unzipped and zipped again is another file. **Nothing in the pack is
+checked by the download.** A pack over 25 MiB is not built (`413 pack_too_large`). An answer that is not
+an `application/zip` file is an `invalid_response` error; one that is cut off, or whose end cannot be
+known, is a `LevyrailNetworkError`: never bytes. `timeout_ms` (30 seconds by default) covers the whole
+download, and a retry starts again from the first byte: raise it for large packs or a slow line.
 
 ## The signed receipt payload (off-line)
 
@@ -190,6 +203,25 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   token inside, it does not date the list, and it does not show that the list is the latest (an
   older pack, before a confirmation or its withdrawal, still verifies; read the live receipt for
   the current state). Needs the `verify` extra.
+
+- `levyrail.verify_evidence_pack_proofs(pack, jwks, ...)` takes the same arguments, runs
+  `verify_evidence_pack` and then, for a pack whose list holds (`valid`,
+  `valid_key_retired` or `unsigned`), reads the pack's own proofs, each with its own result: one
+  `verify_receipt` (or `verify_verification_receipt`) result per line of `receipt.jws`, where a
+  signature for another receipt is `malformed`, and, for an action receipt, each anchor entry of
+  `anchors/<period>.json`: it is checked against the line of `receipt.jws` whose `kid` and
+  `receipt_version` it names, and one that names none is `malformed`. `included` when its
+  leaf-to-root path (ADR-023 §4.2) proves that line and its period and root are the file's and
+  `anchors/<period>.root`'s, else `not_included`, `period_mismatch`, `root_mismatch` or `no_root`;
+  `signature_not_valid` when it proves a line whose signature does not hold (an anchor is not a
+  signature); an entry of a verification or a confirmation (ADR-023 §4.1) is `not_checked` in this
+  version, not even for its form, which is neither a pass nor a tamper. Two equal lines are one
+  leaf. An anchor file is read as `JSON.parse` reads it (`NaN` or a repeated key: the whole file is
+  `malformed`; a number too long to be an integer spoils its entry only). More than 1000 entries in a
+  file, a file over 4 MiB or with over 10 000 objects and arrays, more than 4096 results over all the
+  files, or more than 4096 tries, is `too_many` (bounds of this library's). An anchor never turns an
+  invalid signature into a valid one. The
+  timestamp token (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4).
 
 - `levyrail.verify_receipt_signatures(receipt, jwks, expected_issuer=...)` gives the verdict of a
   whole receipt (ADR-018 §6) from its `signatures[]`: each entry is verified, the newest version
