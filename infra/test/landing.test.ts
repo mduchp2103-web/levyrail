@@ -708,6 +708,13 @@ describe("landing pages: what the page may and may not say", () => {
         readFileSync(resolve(dir, "../../../sdks/python/src/levyrail/tools.json"), "utf8"),
       ) as { name: string }[]
     ).map((t) => t.name);
+    tools.push(
+      ...(
+        JSON.parse(
+          readFileSync(resolve(dir, "../../../sdks/python/src/levyrail/tools_verify.json"), "utf8"),
+        ) as { name: string }[]
+      ).map((t) => t.name),
+    );
     const named = [
       ...read("docs-mcp.html").matchAll(/<th scope="row"><code>([a-z_]+)<\/code>/g),
     ].map((m) => m[1]);

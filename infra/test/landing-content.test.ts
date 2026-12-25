@@ -227,14 +227,21 @@ describe("landing content pages", () => {
     expect(t).not.toMatch(/Every action is counted|tokens not yet used/);
   });
 
-  it("the MCP page names exactly the four tools of the server, none that approves, and its honest limit", () => {
+  it("the MCP page names exactly the tools of the server, none that approves, and its honest limit", () => {
     const m = main(read("mcp-agent-approval.html"));
     const tools = (
       JSON.parse(
         readFileSync(resolve(dir, "../../../sdks/python/src/levyrail/tools.json"), "utf8"),
       ) as { name: string }[]
     ).map((t) => t.name);
-    const named = [...new Set([...m.matchAll(/<code>([a-z]+_[a-z_]+)<\/code>/g)].map((x) => x[1]))];
+    tools.push(
+      ...(
+        JSON.parse(
+          readFileSync(resolve(dir, "../../../sdks/python/src/levyrail/tools_verify.json"), "utf8"),
+        ) as { name: string }[]
+      ).map((t) => t.name),
+    );
+    const named = [...new Set([...m.matchAll(/<code>([a-z][a-z_]*)<\/code>/g)].map((x) => x[1]))];
     expect(named.sort()).toEqual([...tools].sort());
     const t = text(m);
     expect(t).toContain("Levyrail cannot stop an agent that never asks.");

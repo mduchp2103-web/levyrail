@@ -58,7 +58,7 @@ describe("C5 docs pages match the beta scope", () => {
       "If your agent tool reads an mcpServers block, the block looks like this:",
     );
     expect(text("docs")).toMatch(
-      /MCP server\s*: seven tools for an agent tool that can use a remote MCP server\./,
+      /MCP server\s*: nine tools for an agent tool that can use a remote MCP server\./,
     );
   });
 
