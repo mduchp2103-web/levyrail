@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import type { ActionStatus } from "./levyrail-api.js";
 import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
@@ -217,9 +218,17 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
               <tr role="row" key={a.action_id}>
                 <td role="cell" data-label="Action">
                   <Link className="go" rowLink to={`/actions/${encodeURIComponent(a.action_id)}`}>
-                    {a.type}
+                    {actionTypeWords(a.type)}
                   </Link>
-                  {isSandbox(a) && ` · ${SANDBOX}`}
+                  {hasTypeWords(a.type) ? (
+                    // The exact type on its own line, the sandbox mark with it (C12 8064769961).
+                    <span className="row-type-raw">
+                      {a.type}
+                      {isSandbox(a) && ` · ${SANDBOX}`}
+                    </span>
+                  ) : (
+                    isSandbox(a) && ` · ${SANDBOX}`
+                  )}
                 </td>
                 <td role="cell" data-label="Site">
                   {a.site_id ?? "none"}
