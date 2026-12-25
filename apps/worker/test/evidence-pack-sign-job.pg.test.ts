@@ -203,6 +203,24 @@ describePg("the evidence-pack signing job (real Postgres)", () => {
     expect([drawn, (await status(j))?.status]).toEqual([[], "queued"]);
   });
 
+  it("a list that is never signed: the job of an erased org ends; one of a signable receipt waits", async () => {
+    const [A, B] = await w.clients();
+    const erased: PackBuilder = {
+      ...builder,
+      read: async (_db, job) => ({ ...(await read(job)), orgErased: true }),
+    };
+    const ja = await one(A);
+    await w.markErased(A.org);
+    expect(await run(ja, {}, undefined, erased)).toBe("ended_void");
+    expect(await status(ja)).toMatchObject({ status: "cancelled", n: 0 });
+    // read as open while the database says that it can be signed: the other tenant's job is not over
+    const jb = await one(B);
+    const signing = await signer();
+    expect(await run(jb, {}, signing, erased)).toBe("held_no_pack");
+    expect(await status(jb)).toMatchObject({ status: "queued", n: 0 });
+    expect(signing.gate.on).toBe(true);
+  });
+
   it("a confirmation signed during the build is never left out: the list waits and is built again", async () => {
     const [A] = await w.clients();
     const j = await one(A);
