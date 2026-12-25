@@ -207,9 +207,10 @@ canonicalizer and the payload check need no crypto library; checking the signatu
   is neither a pass nor a tamper, and more than 1000 entries in a file, or more tries than 4096 over
   all the files, is `too_many`. An anchor never turns an invalid signature into a valid one. The
   timestamp token (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4). Each
-  `confirmations/<uuid>.jws` gets a `verify_confirmation` result for the id in its name and the
-  receipt the pack is for (a confirmation of another receipt is `malformed`), with
-  `status_not_checked` true and `receipt_match`: whether it names the version and payload hash of a
+  line of a `confirmations/<uuid>.jws` (a re-signing adds a line, as in `receipt.jws`) gets its own
+  `PackConfirmationCheck` with a `line` number and a `verify_confirmation` result for the id in the
+  file's name and the receipt the pack is for (a confirmation of another receipt is `malformed`),
+  with `status_not_checked` true and `receipt_match`: whether it names the version and payload hash of a
   signature of `receipt.jws` that verifies (`None` when it cannot be said). A withdrawal is read from
   `payload["withdraws"]` across the pack's confirmations, which this check does not do for you.
 

@@ -159,7 +159,6 @@ def test_a_receipt_or_pack_jws_in_the_place_of_a_confirmation_is_malformed() -> 
         b"\n",
         b"\xff\xfe",
         "é".encode(),
-        b"a.b.c\na.b.c\n",
         b"a" * 30000,
         b"a.b.c\r\n",
     ],
@@ -192,12 +191,58 @@ def test_an_unsigned_pack_still_has_its_confirmations_checked() -> None:
     assert results(unsigned) == [(CID, "valid")]
 
 
-def test_a_real_jws_with_anything_but_one_line_feed_after_it_is_malformed() -> None:
+def lined(data: bytes) -> list[tuple[int, str]]:
+    v = run(data)
+    assert v.confirmations is not None
+    return [(c.line, c.verdict.result) for c in v.confirmations]
+
+
+def test_a_real_jws_with_a_carriage_return_or_a_space_after_it_is_malformed() -> None:
     good = jws()
-    for tail in ("\r\n", "\n\n", "\r", " ", "\n" + good + "\n"):
+    for tail in ("\r\n", "\r", " "):
         data = with_confirmations({f"confirmations/{CID}.jws": good + tail})
         assert results(data) == [(CID, "malformed")], repr(tail)
     assert results(with_confirmations({f"confirmations/{CID}.jws": good})) == [(CID, "valid")]
+    assert results(with_confirmations({f"confirmations/{CID}.jws": good + "\n"})) == [
+        (CID, "valid")
+    ]
+
+
+def test_each_line_of_a_confirmation_file_has_its_own_verdict_as_in_receipt_jws() -> None:
+    # ADR-034 §4.2: a re-signing adds a line; the verdicts come one per line, in order
+    good = jws()
+    name = f"confirmations/{CID}.jws"
+    data = with_confirmations({name: good + "\n" + good + "\n"})
+    assert lined(data) == [(0, "valid"), (1, "valid")]
+    assert results(data) == [(CID, "valid"), (CID, "valid")]
+    # a bad line does not hide the good ones, and a blank line is a line that is malformed
+    data = with_confirmations({name: good + "\n" + "junk\n" + good + "\n\n" + good})
+    assert lined(data) == [
+        (0, "valid"),
+        (1, "malformed"),
+        (2, "valid"),
+        (3, "malformed"),
+        (4, "valid"),
+    ]
+    # a re-signing is checked for the same receipt: a line of another receipt is malformed alone
+    other = jws(receipt_id="1c7a4d2f-6e1b-4b63-8b6f-3c2a7d4e8fa1")
+    data = with_confirmations({name: good + "\n" + other + "\n"})
+    assert lined(data) == [(0, "valid"), (1, "malformed")]
+
+
+def test_a_file_of_more_lines_than_receipt_jws_allows_is_one_malformed_verdict() -> None:
+    good = jws()
+    name = f"confirmations/{CID}.jws"
+    assert len(lined(with_confirmations({name: (good + "\n") * 64}))) == 64
+    assert lined(with_confirmations({name: (good + "\n") * 65})) == [(0, "malformed")]
+
+
+def test_every_line_of_a_re_signed_confirmation_is_matched_to_the_receipt_on_its_own() -> None:
+    version, sha = _receipt_facts(with_confirmations({}))
+    name = f"confirmations/{CID}.jws"
+    right = jws(receipt_version=version, receipt_payload_sha256=sha)
+    wrong = jws(receipt_version=version, receipt_payload_sha256="00" * 32)
+    assert _match(with_confirmations({name: right + "\n" + wrong + "\n"})) == [True, False]
 
 
 def test_a_confirmation_of_another_receipt_is_malformed_even_when_it_is_not_trusted() -> None:
@@ -276,7 +321,7 @@ def test_the_longest_confirmation_in_a_pack_is_22036_characters_and_one_line_fee
     for content in (_padded(22036), _padded(22036) + "\n"):
         got = verdict(content)
         assert (got.result, got.kid is not None) == ("invalid_signature", True)  # read, not cut
-    for content in (_padded(22037), _padded(22037) + "\n", _padded(22036) + "\n\n"):
+    for content in (_padded(22037), _padded(22037) + "\n"):
         got = verdict(content)
         assert (got.result, got.kid) == ("malformed", None)
 

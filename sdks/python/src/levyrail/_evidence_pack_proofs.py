@@ -42,7 +42,8 @@ _MAX_TRIES = 64 * 64
 #: The entry schemas of the other kinds of JWS in a pack (ADR-023 §4.1, amended): theirs are read by
 #: their own verifiers, so here they are neither a pass nor a tamper.
 _OTHER_SCHEMAS = ("levyrail.verification_anchor.v1", "levyrail.confirmation_anchor.v1")
-_MAX_CONFIRMATION_FILE = 22036 + 1  # the longest JWS and one line feed
+_MAX_CONFIRMATION_JWS = 22036
+_MAX_CONFIRMATION_FILE = _MAX_LINES * (_MAX_CONFIRMATION_JWS + 1)  # a JWS and a line feed, per line
 _CONFIRMATION = re.compile(
     r"confirmations/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jws"
 )
@@ -76,9 +77,10 @@ class PackAnchorCheck:
 
 @dataclass(frozen=True)
 class PackConfirmationCheck:
-    """One `confirmations/<uuid>.jws`: its `verdict` for the id in its name, the receipt the pack is
-    for and the trusted keys. `status_not_checked` is on it: whether a later withdrawal exists is
-    in the pack's other confirmations or the live list, never in this one's signature."""
+    """One line of a `confirmations/<uuid>.jws`: its `verdict` for the id in its name, the receipt
+    the pack is for and the trusted keys. A re-signing adds a line (ADR-034 §4.2), so a file has
+    one check per line, in order. `status_not_checked` is on it: whether a later withdrawal exists
+    is in the pack's other confirmations or the live list, never in this one's signature."""
 
     confirmation_id: str
     verdict: ConfirmationVerdict
@@ -87,12 +89,15 @@ class PackConfirmationCheck:
     #: verifies. `None` when it cannot be said: the confirmation is not valid, or no line of
     #: `receipt.jws` verifies. A `False` is a confirmation of other content, not a forgery.
     receipt_match: bool | None = None
+    #: The line of the file this check is of, counted from 0.
+    line: int = 0
 
 
 @dataclass(frozen=True)
 class EvidencePackProofs:
     """`pack` is the list's verdict. `signatures` has one result per line of `receipt.jws`,
-    `anchors` one per entry and `confirmations` one per `confirmations/<uuid>.jws`, by path; all
+    `anchors` one per entry and `confirmations` one per line of each `confirmations/<uuid>.jws`, by
+    path; all
     three are None when the pack's list did not hold, and `anchors` is None for a verification
     pack."""
 
@@ -156,25 +161,46 @@ def _receipt_facts(signatures: list[SignatureVerdict]) -> set[tuple[int, str]]:
 
 def _confirmation(
     cid: str,
-    raw: bytes | None,
+    line_no: int,
+    line: str | None,
     jwks: Any,
     kind: str,
     receipt_id: str,
     issuer: str | None,
     facts: set[tuple[int, str]],
 ) -> PackConfirmationCheck:
-    # One JWS and at most one line feed; anything else (a second line, a carriage return, a byte
-    # that is not ASCII) is no compact JWS, and `verify_confirmation` refuses it as `malformed`.
-    text = _ascii(raw) if raw is not None and len(raw) <= _MAX_CONFIRMATION_FILE else None
-    line = "" if text is None else text.removesuffix("\n")
-    v = verify_confirmation(line, jwks, expected_confirmation_id=cid, expected_issuer=issuer)
+    # A blank line, a carriage return or a line past the longest JWS is no compact JWS, and
+    # `verify_confirmation` refuses it as `malformed`.
+    text = line if line is not None and len(line) <= _MAX_CONFIRMATION_JWS else ""
+    v = verify_confirmation(text, jwks, expected_confirmation_id=cid, expected_issuer=issuer)
     said = v.payload if v.payload is not None else v.untrusted_payload
     if said is not None and (said["receipt_kind"], said["receipt_id"]) != (kind, receipt_id):
-        return PackConfirmationCheck(cid, ConfirmationVerdict("malformed", v.kid))
+        return PackConfirmationCheck(cid, ConfirmationVerdict("malformed", v.kid), None, line_no)
     if v.payload is None or not facts:
-        return PackConfirmationCheck(cid, v)
+        return PackConfirmationCheck(cid, v, None, line_no)
     named = (v.payload["receipt_version"], v.payload["receipt_payload_sha256"])
-    return PackConfirmationCheck(cid, v, named in facts)
+    return PackConfirmationCheck(cid, v, named in facts, line_no)
+
+
+def _confirmations(
+    cid: str,
+    raw: bytes | None,
+    jwks: Any,
+    kind: str,
+    receipt_id: str,
+    issuer: str | None,
+    facts: set[tuple[int, str]],
+) -> list[PackConfirmationCheck]:
+    """One check per line of the file, as `receipt.jws` has one result per line; a file that is
+    empty, too long or not plain ASCII text is one `malformed` check."""
+    if raw is not None and len(raw) > _MAX_CONFIRMATION_FILE:
+        lines: list[str | None] = [None]
+    else:
+        lines = _lines(raw) or [None]
+    return [
+        _confirmation(cid, i, line, jwks, kind, receipt_id, issuer, facts)
+        for i, line in enumerate(lines)
+    ]
 
 
 def _entries_of(raw: bytes) -> list[Any] | None:
@@ -268,7 +294,10 @@ def _read_proofs(
     ]
     facts = _receipt_facts(signatures)
     confirmations = [
-        _confirmation(
+        check
+        for name in sorted(opened.names)
+        if (m := _CONFIRMATION.fullmatch(name)) is not None
+        for check in _confirmations(
             m.group(1),
             opened.get(name, _MAX_CONFIRMATION_FILE),
             jwks,
@@ -277,8 +306,6 @@ def _read_proofs(
             expected_issuer,
             facts,
         )
-        for name in sorted(opened.names)
-        if (m := _CONFIRMATION.fullmatch(name)) is not None
     ]
     if expected_kind != "action":
         return EvidencePackProofs(verdict, signatures, None, confirmations)
