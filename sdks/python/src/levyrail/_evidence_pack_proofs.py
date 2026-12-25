@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from levyrail._anchor import verify_anchor_proof
+from levyrail._anchor import _int, _json_part, verify_anchor_proof
 from levyrail._evidence_pack import (
     EvidencePackVerdict,
     _open_pack,
@@ -45,12 +45,11 @@ _PASSES = ("valid", "valid_key_retired", "unsigned")
 PackAnchorResult = Literal[
     "included",
     "not_included",
-    "label_mismatch",
     "malformed",
+    "signature_not_valid",
     "period_mismatch",
     "root_mismatch",
     "no_root",
-    "no_signature",
     "not_checked",
     "too_many",
 ]
@@ -128,9 +127,14 @@ def _anchor(
 ) -> PackAnchorCheck:
     if isinstance(entry, dict) and entry.get("schema") in _OTHER_SCHEMAS:
         return PackAnchorCheck(period, index, "not_checked")
-    usable = [(i, line) for i, line in enumerate(lines) if line is not None]
-    if not usable:
-        return PackAnchorCheck(period, index, "no_signature")
+    # ADR-034 §4.2: the entry is checked against the JWS of the pack whose labels it names; an entry
+    # that names none is malformed, and the one it names is the only one tried
+    named = _labels_of(entry)
+    usable = [
+        (i, line) for i, line in enumerate(lines) if line is not None and _labels(line) == named
+    ]
+    if named is None or not usable:
+        return PackAnchorCheck(period, index, "malformed")
     if tries[0] < len(usable):
         return PackAnchorCheck(period, index, "too_many")
     tries[0] -= len(usable)
@@ -147,10 +151,33 @@ def _anchor(
         if root.hex() != proof.root:
             return PackAnchorCheck(period, index, "root_mismatch")
         return PackAnchorCheck(period, index, "included", i)
-    for result in ("label_mismatch", "not_included"):
-        if result in seen:
-            return PackAnchorCheck(period, index, result)
+    if "not_included" in seen:
+        return PackAnchorCheck(period, index, "not_included")
     return PackAnchorCheck(period, index, "malformed")
+
+
+def _holds(signatures: list[SignatureVerdict], index: int | None) -> bool:
+    """The line an anchor proves has a signature that holds (ADR-023 §4.2: a caller checks both)."""
+    return index is not None and signatures[index].result in ("valid", "valid_key_retired")
+
+
+def _labels(jws: str) -> tuple[str, int] | None:
+    """The labels an anchor entry points at in a receipt's JWS: its `kid` and `receipt_version`."""
+    parts = jws.split(".")
+    if len(parts) != 3:
+        return None
+    header, payload = _json_part(parts[0]), _json_part(parts[1])
+    if not isinstance(header, dict) or not isinstance(payload, dict):
+        return None
+    kid, version = header.get("kid"), _int(payload.get("receipt_version"))
+    return (kid, version) if isinstance(kid, str) and version is not None else None
+
+
+def _labels_of(entry: Any) -> tuple[str, int] | None:
+    if not isinstance(entry, dict):
+        return None
+    kid, version = entry.get("kid"), _int(entry.get("receipt_version"))
+    return (kid, version) if isinstance(kid, str) and version is not None else None
 
 
 def verify_evidence_pack_proofs(
@@ -217,5 +244,8 @@ def _read_proofs(
             anchors.append(PackAnchorCheck(period, 0, "too_many"))
             continue
         for i, entry in enumerate(found):
-            anchors.append(_anchor(period, i, entry, lines, root, tries))
+            check = _anchor(period, i, entry, lines, root, tries)
+            if check.result == "included" and not _holds(signatures, check.signature_index):
+                check = PackAnchorCheck(period, i, "signature_not_valid", check.signature_index)
+            anchors.append(check)
     return EvidencePackProofs(verdict, signatures, anchors)
