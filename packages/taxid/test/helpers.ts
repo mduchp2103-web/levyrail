@@ -1,17 +1,12 @@
 import { readFileSync } from "node:fs";
-import { PGlite } from "@electric-sql/pglite";
-import { type Db, MIGRATIONS_FOLDER, organizations, parties, partyTaxIds } from "@levyrail/db";
-import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "drizzle-orm/pglite/migrator";
+import type { PGlite } from "@electric-sql/pglite";
+import { type Db, organizations, parties, partyTaxIds } from "@levyrail/db";
+import { freshPglite } from "../../db/test/pglite.js";
 import type { Clock, ViesClient, ViesReply, ViesRequest } from "../src/index.js";
 
-/** Fresh in-memory Postgres (PGlite) with all migrations applied. */
+/** Fresh in-memory Postgres (PGlite) with all migrations applied (a clone of one migrated data dir per file). */
 export async function freshDb(): Promise<{ client: PGlite; db: Db }> {
-  const client = new PGlite();
-  const db = drizzle(client);
-  await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
-  // The service only uses the query builder, never the relational API, so no schema is needed.
-  return { client, db: db as unknown as Db };
+  return freshPglite();
 }
 
 /** A clock that only moves when told to; `sleep` moves it. */
