@@ -20,14 +20,14 @@ Cursor connects to Levyrail's remote MCP server over HTTP. Nothing to install.
 ## Add the server (remote, recommended)
 
 Open your global Cursor MCP file, `~/.cursor/mcp.json` (in your home folder, not in a project), in a
-text editor and add this entry. Replace `lr_your_agent_key` with your key:
+text editor and add this entry. Replace `lr_live_your_agent_key` with your key:
 
 ```json
 {
   "mcpServers": {
     "levyrail": {
       "url": "https://mcp.levyrail.com/mcp",
-      "headers": { "Authorization": "Bearer lr_your_agent_key" }
+      "headers": { "Authorization": "Bearer lr_live_your_agent_key" }
     }
   }
 }
@@ -71,7 +71,7 @@ started** page (for example `https://api.levyrail.com` once live).
       "args": ["-y", "@levyrail/mcp-server"],
       "env": {
         "LEVYRAIL_API_URL": "https://api.levyrail.com",
-        "LEVYRAIL_API_KEY": "lr_your_agent_key"
+        "LEVYRAIL_API_KEY": "lr_live_your_agent_key"
       }
     }
   }
@@ -88,8 +88,9 @@ started** page (for example `https://api.levyrail.com` once live).
 
 ## What the agent can do
 
-Six tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_receipt` and
-`report_result`. None of them approves an action. A person approves in the dashboard.
+Seven tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_receipt`,
+`report_result` and `undo_action` (it proposes the undo of an action; a person approves it). None of
+them approves an action. A person approves in the dashboard.
 
 ## Check that it works
 
