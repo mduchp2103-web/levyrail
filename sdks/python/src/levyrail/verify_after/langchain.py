@@ -29,6 +29,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
+from levyrail.verify_after._gate import LevyrailGateError
 from levyrail.verify_after._run import Call, Refusal, Run
 from levyrail.verify_after._text import clean_name
 
@@ -230,17 +231,28 @@ async def run_with_gate(
 ) -> list[Any]:
     """The outer loop of §2.4: run the agent on ``messages`` (it returns the whole history), check
     the gate, and while ``required`` has a round left run it again with the history and the gate's
-    message as a user turn. Ends with ``LevyrailGateError`` if the gate never passes. When
+    message as a user turn. Ends with ``LevyrailGateError`` if the gate never passes. A run that has
+    passed its gate or ended with that error has ended: calling this on it again raises
+    ``RuntimeError`` (make a new run for each user turn). When
     LangGraph's recursion limit ends a run first, ``LevyrailGateError`` is raised in its place if
     the gate has not passed; otherwise the framework's error is raised."""
-    history = await _turn(run, agent_run, messages)
-    while True:
-        gate = await run.agate()
-        if not gate.must_continue:
-            break
-        history = await _turn(run, agent_run, [*history, ("user", gate.message)])
-    gate.raise_if_exhausted()
-    return history
+    run._claim()
+    ended = False
+    try:
+        history = await _turn(run, agent_run, messages)
+        while True:
+            gate = await run.agate()
+            if not gate.must_continue:
+                break
+            history = await _turn(run, agent_run, [*history, ("user", gate.message)])
+        ended = True
+        gate.raise_if_exhausted()
+        return history
+    except LevyrailGateError:
+        ended = True
+        raise
+    finally:
+        run._release(ended=ended)
 
 
 async def _turn(
