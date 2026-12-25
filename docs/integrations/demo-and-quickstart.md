@@ -250,7 +250,7 @@ else console.log(v.verdict); // VERIFIED, or MISMATCH, NOT_FOUND, PENDING, UNVER
 ```
 
 The SDK makes the `Idempotency-Key` that the route requires (ADR-032 §3.2). The Python file,
-`examples/quickstart/verify.py`, is the same.
+`examples/quickstart/verify.py`, will be the same; it does not exist yet (§3.6).
 
 ### 3.6 What the reader needs that does not exist yet
 
