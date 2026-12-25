@@ -288,6 +288,12 @@ services:
       # The same switch as on levyrail-api (ADR-019a §3a.7).
       - key: LEVYRAIL_X402_MAINNET
         value: "off"
+      # The currency of the cost lines (ISO 4217, three capitals): the SAME value as on levyrail-api, so the two
+      # services never name two currencies for one org (rule 1). The API sets the currency of receipt cost lines
+      # with it today; the worker's evidence-pack builder reads it once that code is on main, and until then it
+      # has no effect here (maintainer, levyrail-ops #5 8071361791, 25/12).
+      - key: LEVYRAIL_COST_CURRENCY
+        value: USD
       # The managed proposal script (apps/worker/src/propose-managed.ts, LEV-005, run by hand in this service's
       # shell) counts the org's daily actions as the API does (ADR-005 §2.10): ONE quota per org, so the SAME value
       # as on levyrail-api (whole digits, at most six; unset means 100, the same as the API's value in this file). Nothing else
