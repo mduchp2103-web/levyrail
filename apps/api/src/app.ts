@@ -185,7 +185,10 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       registerMagicLinkRequest(app as unknown as Hono, {
         ...deps.auth,
         // The key of the sign-in code is derived from the session secret (ADR-005b §2.1).
-        ...(deps.session === undefined ? {} : { signInCodeSecret: deps.session.sessionSecret }),
+        // Only where the verify route exists too: a code that no route accepts is never sent.
+        ...(deps.session === undefined || deps.auth.verify === undefined
+          ? {}
+          : { signInCodeSecret: deps.session.sessionSecret }),
       });
       const verify = deps.auth.verify;
       if (verify !== undefined) {

@@ -1,0 +1,102 @@
+// ADR-005b through `createApp`, as production wires it: the code is in the e-mail and the verify
+// route exists exactly when the session secret and the verify settings are both there. PGlite with
+// all migrations. Two people, two orgs (hard rule 16).
+import type { PGlite } from "@electric-sql/pglite";
+import type { Db } from "@levyrail/db";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { freshPglite } from "../../../../packages/db/test/pglite.js";
+import { FakeEmailSender } from "../../src/auth/email-sender.js";
+import { fakeHumanCheck } from "../../src/auth/human-check.js";
+import type { AuthDeps } from "../../src/auth/magic-link.js";
+import { createApp } from "../../src/index.js";
+
+let client: PGlite;
+let db: Db;
+let mail: FakeEmailSender;
+beforeEach(async () => {
+  ({ client, db } = await freshPglite());
+  mail = new FakeEmailSender();
+});
+afterEach(async () => {
+  await client.close();
+});
+
+const SESSION = { sessionSecret: "s".repeat(40) };
+const VERIFY = { signupsPerIpDay: 50, freeBudgetMicros: 5_000_000n };
+const app = (over: { session?: boolean; verify?: boolean } = {}) =>
+  createApp({
+    db,
+    apiKey: { pepper: "p".repeat(40) },
+    ...(over.session === false ? {} : { session: SESSION }),
+    auth: {
+      authDb: db,
+      limitDb: db,
+      humanCheck: fakeHumanCheck(),
+      emailSender: mail,
+      ipHashKey: "k".repeat(32),
+      appOrigin: "https://app.example.com",
+      socketAddress: () => "203.0.113.7",
+      ...(over.verify === false ? {} : { verify: VERIFY }),
+    } satisfies AuthDeps,
+  });
+const post = (a: ReturnType<typeof app>, route: string, body: unknown) =>
+  a.request(route, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+const ask = async (a: ReturnType<typeof app>, email: string) => {
+  const before = mail.sent.length;
+  const res = await post(a, "/v1/auth/magic-link", { email, turnstile_token: "fake-human-token" });
+  expect(res.status).toBe(202);
+  await expect.poll(() => mail.sent.length).toBe(before + 1);
+  return mail.sent.at(-1)?.text ?? "";
+};
+const codeOf = (text: string) => /type this code on the sign-in page: (\d{6})/.exec(text)?.[1];
+const routes = (a: ReturnType<typeof app>) =>
+  a.routes.filter((r) => r.path.startsWith("/v1/auth/")).map((r) => `${r.method} ${r.path}`);
+
+describe("the sign-in code through createApp", () => {
+  it("with the session secret and the verify settings: the e-mail has a code and it signs in, for two people in two orgs", async () => {
+    const a = app();
+    expect(routes(a)).toContain("POST /v1/auth/sign-in-code/verify");
+    const ann = await ask(a, "ann@example.com");
+    const bob = await ask(a, "bob@example.com");
+    const [annCode, bobCode] = [codeOf(ann), codeOf(bob)];
+    expect(annCode).toMatch(/^\d{6}$/);
+    expect(bobCode).toMatch(/^\d{6}$/);
+    const ra = await post(a, "/v1/auth/sign-in-code/verify", {
+      email: "ann@example.com",
+      code: annCode,
+    });
+    const rb = await post(a, "/v1/auth/sign-in-code/verify", {
+      email: "bob@example.com",
+      code: bobCode,
+    });
+    expect([ra.status, rb.status]).toEqual([200, 200]);
+    const orgA = ((await ra.json()) as { org: { id: string } }).org.id;
+    const orgB = ((await rb.json()) as { org: { id: string } }).org.id;
+    expect(orgA).not.toBe(orgB);
+  });
+
+  it("without the verify settings the e-mail is the link alone and the route does not exist", async () => {
+    const a = app({ verify: false });
+    expect(routes(a)).not.toContain("POST /v1/auth/sign-in-code/verify");
+    const text = await ask(a, "ann@example.com");
+    expect(codeOf(text)).toBeUndefined();
+    expect(text).toContain("/auth/callback#token=");
+    expect(text).not.toMatch(/\b\d{6}\b/);
+    const res = await post(a, "/v1/auth/sign-in-code/verify", {
+      email: "ann@example.com",
+      code: "123456",
+    });
+    expect(res.status).toBe(404);
+  });
+
+  it("without the session secret the e-mail is the link alone", async () => {
+    const a = app({ session: false, verify: false });
+    const text = await ask(a, "ann@example.com");
+    expect(codeOf(text)).toBeUndefined();
+    expect(routes(a)).not.toContain("POST /v1/auth/sign-in-code/verify");
+  });
+});
