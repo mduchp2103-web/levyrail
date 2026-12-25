@@ -84,7 +84,10 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   // closed gate carry them too.
   app.use("*", async (c: Context<Env>, next) => {
     await next();
-    c.res = withSecurityHeaders(c.res);
+    // Assigned only when a copy was made: under `serve()` the lightweight `Response` loses the headers
+    // set in place before (RateLimit-*, Levyrail-Session) when `c.res` is assigned (review of #2271).
+    const out = withSecurityHeaders(c.res);
+    if (out !== c.res) c.res = out;
   });
 
   // An answer to a live session names that session (`Levyrail-Session`, ADR-005 §9), whatever its

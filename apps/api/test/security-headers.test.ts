@@ -10,6 +10,14 @@ const hanging: unknown = new Proxy(function hang() {}, {
   get: (_t, prop) => (prop === "then" ? () => undefined : hanging),
   apply: () => hanging,
 });
+const broken: unknown = new Proxy(function fail() {}, {
+  get: () => {
+    throw new Error("database canary-77");
+  },
+  apply: () => {
+    throw new Error("database canary-77");
+  },
+});
 const app = (over: Partial<ApiDeps> = {}) =>
   createApp({
     db: hanging,
@@ -45,6 +53,15 @@ describe("security headers on every answer of the API", () => {
     });
     expect(slow.status).toBe(503);
     expectAll(slow, "time budget");
+  });
+
+  it("an unexpected error (500, the onError path) carries them too, and the canary stays out", async () => {
+    const res = await app({ db: broken as never }).request("/v1/usage", {
+      headers: { Authorization: `Bearer lr_test_aaaaaaaa_${"a".repeat(43)}` },
+    });
+    expect(res.status).toBe(500);
+    expectAll(res, "500");
+    expect(await res.text()).not.toContain("canary-77");
   });
 
   it("the values are the ones the pen test asks for", () => {
