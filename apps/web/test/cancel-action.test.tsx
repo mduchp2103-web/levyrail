@@ -65,7 +65,7 @@ describe("cancel from the action page (docs/lev-005/screen-cancel.md)", () => {
     view.unmount();
     for (const execution of ["DISPATCHING", "SUCCEEDED"] as const) {
       render(<ActionDetail api={{ ...api, ...withExecution(api, execution) }} id={ACTION_A2} />);
-      await screen.findByText({ DISPATCHING: "Dispatching", SUCCEEDED: "Succeeded" }[execution]);
+      await screen.findByText({ DISPATCHING: "Sending", SUCCEEDED: "Succeeded" }[execution]);
       expect(cancelButton()).toBeNull();
       cleanup();
     }
