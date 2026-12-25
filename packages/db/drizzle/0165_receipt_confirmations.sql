@@ -89,6 +89,10 @@ CREATE INDEX "receipt_confirmations_org_idx" ON "receipt_confirmations" USING bt
 -- * Lock order: the receipt's advisory lock, the erasure gate (erasure_pass), then rows. An erasure
 --   holds the gate and then takes rows, so a row lock before the gate could deadlock with it.
 -- * Erasure: the address, the token hash and the payload hashes go; the rows (who, when) stay.
+--   `user_id` stays too: it names a users row, and that person's own erasure clears their address in
+--   people.
+-- * At most one active confirmation per receipt and side, in any version (ADR-034 §3.2, as amended):
+--   a side withdraws the one it gave before it confirms a newer version.
 REVOKE ALL ON "receipt_confirmations", "confirmation_events", "confirmation_requests" FROM PUBLIC;
 --> statement-breakpoint
 GRANT SELECT ON "receipt_confirmations", "confirmation_events" TO levyrail_app;
