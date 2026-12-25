@@ -451,6 +451,10 @@ case("files: a withheld snapshot that is in the ZIP", {**entries(WITHHELD, over=
 BOMB = b"0" * (1 + 258 * 4064)
 case("files: a listed file that inflates to 1 MiB", {**GOOD, R: deflated(BOMB, fixed(b"0", 4064))}, MISMATCH)
 case("files: an unlisted file that inflates to 1 MiB", {**GOOD, "evidence/extra.json": deflated(BOMB, fixed(b"0", 4064))}, MISMATCH)
+# not the listed file by its name or its header's size, so its data is not judged: ADR-034 §4.2
+case("files: a damaged file that is not listed", {**GOOD, "evidence/extra.json": (b"{}", {"crc": 1})}, MISMATCH)
+case("files: a damaged file of a longer size than listed", {**GOOD, R: (FILES[R] + b" ", {"crc": 1})}, MISMATCH)
+case("files: a damaged file of a shorter size than listed", {**GOOD, R: (FILES[R][:-1], {"crc": 1})}, MISMATCH)
 case("files: unsigned, and one changed", {**entries(FILES, key=None), R: CHANGED[R]}, MISMATCH, signature=None)
 case("files: unsigned, and one not listed", {**entries(FILES, key=None), "evidence/extra.json": b"{}"}, MISMATCH, signature=None)
 
