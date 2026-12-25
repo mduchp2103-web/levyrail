@@ -280,6 +280,10 @@ label is `kid` alone, and a confirmation's are `confirmation_id` and `kid`. An e
 kind, or a JWS whose header names one, is `malformed`. Neither is anchored yet, and
 `checkAnchorOnChain` reads receipt entries only.
 
+An entry may carry `timestamp`, what Levyrail states of the day's timestamp token (ADR-035 §3.4). Only its
+form is checked: it is outside every signature, so it changes no result and proves no time. A
+`timestamp` out of form makes the entry `malformed`.
+
 ## Checking an anchor on chain
 
 `await checkAnchorOnChain(anchor, chainEntry, { rpcUrl, expectedAnchorAddress, from, until })`
