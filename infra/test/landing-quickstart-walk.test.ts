@@ -25,10 +25,13 @@ describe("the quickstart as a new user follows it", () => {
 
   it("says how the agent waits for a person", () => {
     expect(t).toContain(
-      "To wait for you, the agent reads the action with get_action until it is AUTHORIZED, and stops if it is REJECTED, EXPIRED or CANCELLED.",
+      "To wait for you, the agent reads the action with get_action while it is PENDING, goes on when it is AUTHORIZED, and stops on any other state, such as REJECTED, EXPIRED, CANCELLED or INVALIDATED.",
     );
     const mcp = read("packages/mcp-server/src/server.ts");
     expect(mcp).toContain('"get_action"');
     expect(mcp).toContain("authorization_status");
+    const status = read("packages/contracts/src/api/status.ts");
+    for (const s of ["PENDING", "AUTHORIZED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"])
+      expect(status).toContain(`"${s}"`);
   });
 });

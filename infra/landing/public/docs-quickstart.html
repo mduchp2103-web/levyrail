@@ -106,10 +106,11 @@
             <li>
               <strong>Ask the agent for real work.</strong> Before it acts, it proposes the action
               to Levyrail. If your policy asks for a person, approve it in the dashboard. To wait
-              for you, the agent reads the action with <code>get_action</code> until it is
-              <code>AUTHORIZED</code>, and stops if it is <code>REJECTED</code>,
-              <code>EXPIRED</code> or <code>CANCELLED</code>. Tell your agent to act only after an
-              <code>ALLOW</code> or your approval: over MCP, the permission is checked when the
+              for you, the agent reads the action with <code>get_action</code> while it is
+              <code>PENDING</code>, goes on when it is <code>AUTHORIZED</code>, and stops on any
+              other state, such as <code>REJECTED</code>, <code>EXPIRED</code>,
+              <code>CANCELLED</code> or <code>INVALIDATED</code>. Tell your agent to act only after
+              an <code>ALLOW</code> or your approval: over MCP, the permission is checked when the
               agent reports, not before it acts.
             </li>
             <li>
