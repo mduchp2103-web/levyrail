@@ -18,6 +18,7 @@
     "@levyrail/contracts": "workspace:*",
     "@levyrail/db": "workspace:*",
     "@levyrail/notify": "workspace:*",
+    "@levyrail/rfc3161": "workspace:*",
     "@levyrail/sdk": "workspace:*",
     "@levyrail/taxid": "workspace:*",
     "@levyrail/vat-info": "workspace:*",
@@ -28,6 +29,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.16",
     "@levyrail/wordpress-fake": "workspace:*",
-    "@types/pg": "^8.23.1"
+    "@types/pg": "^8.23.1",
+    "asn1js": "4.1.0"
   }
 }
