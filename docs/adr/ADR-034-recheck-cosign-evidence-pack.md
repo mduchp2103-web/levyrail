@@ -305,7 +305,7 @@ rule, and no confirmation builder can copy it.
      never in the database.
    - **An unknown outcome is never sent again.** The request then stays open until it expires, not
      voided, since a token that may have arrived must still work; meanwhile `409
-confirmation_request_open` blocks the agency, and the list shows the request as sent. Only a
+confirmation_request_open` blocks the agency. Only a
      provable permanent failure (the provider refused the address) voids it, so the agency can ask
      again.
    - **Its form:** the 16 random bytes in base64url without padding, 22 characters. The stored hash
