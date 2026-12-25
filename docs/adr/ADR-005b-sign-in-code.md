@@ -1,11 +1,12 @@
 # ADR-005b — A six-digit sign-in code next to the magic link
 
-- Status: **Proposed** on 23/12/2026; needs maintainer approval (§8). It is one item of the debut
-  feature list (levyrail-ops #4, 7872929060 and 7987562826 group B). The source says only "six-digit
-  sign-in code"; this ADR fixes what that means (§8 point 1 asks to confirm it).
+- Status: **Accepted** on 25/12/2026 by the maintainer (levyrail-ops #5 8065972582); proposed on
+  23/12/2026. It is one item of the debut feature list (levyrail-ops #4, 7872929060 and 7987562826
+  group B), not part of the 28/12 release. The source says only "six-digit sign-in code"; this ADR
+  fixes what that means.
 - Date: 2026-12-23
 - Ticket: pre-debut feature list, sign-in code · hard rules 2, 8 and 16
-- Amends, once accepted: ADR-005 §2.1 (the e-mail and one more verify route), ADR-005 §2.5 (one more
+- Amends: ADR-005 §2.1 (the e-mail and one more verify route), ADR-005 §2.5 (one more
   limit), ADR-005a §2 (one more sign-in function for the auth role), and api-spec §6.1 (the route).
 - Owner of what follows:
   - **C3:** the contract and OpenAPI for the new route (`planned` until it is live);
@@ -93,8 +94,10 @@ is higher, because an attacker can cause codes to exist:
 - **The system's bound is per address, not per IP.** Whatever the number of IPs, each address faces
   at most 1 in 100,000 a day; across _k_ addresses that have a live code, the expected hits a day
   are at most _k_ × 10⁻⁵. The per-IP figure above is only what one IP can do.
-- **Alarm:** the operator metric `signin_code_wrong_total` is exported (ADR-022); a rate above
-  100 an hour across all addresses is an alert (the reviewer-set number may change in the PR).
+- **Alarm:** the API counts the codes it refused in the last hour, per process, and shows the
+  number on `/ready` (header `Levyrail-Signin-Code-Wrong-1h`, issue #2235); the probe alerts above
+  100 an hour across all addresses. It is a health gauge for the alarm, not a public metric of
+  ADR-022: nothing is exported and nothing but the number is stored.
 - **What a failed attack costs the victim:** five wrong tries by anyone void the victim's code, and
   the daily budget can make the code unusable for the day. **The link and a new e-mail still work**
   (a new e-mail is subject to ADR-005 §2.5, 3 an hour; an attacker who has used that quota can make
@@ -157,10 +160,10 @@ new table for the code itself. An erased person's rows go with the existing eras
 - **SMS or an authenticator app:** a new channel, a new provider and a new data class; later.
 - **A code that works for every live token of an address:** each token would add guesses.
 
-## 8. Needs maintainer decision
+## 8. Decided
 
-1. **Link plus code in one e-mail** (proposed), or the code instead of the link.
-2. **Five tries per code and ten wrong codes a day per address** (proposed), or other numbers; §2.3 has
-   the resulting bounds.
-3. **Key by HKDF from the session secret** (proposed, no new variable), or a separate
-   `LEVYRAIL_SIGNIN_CODE_KEY` that the maintainer sets on Render.
+Accepted as proposed on 25/12/2026 (levyrail-ops #5 8065972582):
+
+1. **Link plus code in one e-mail.**
+2. **Five tries per code and ten wrong codes a day per address**; §2.3 has the resulting bounds.
+3. **Key by HKDF from the session secret**, no new variable.

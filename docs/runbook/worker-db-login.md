@@ -4,7 +4,7 @@ Dành cho Đức. Làm **một lần**, khi đợt deploy có migration B của 
 bước 1 và 2 vô hại: không đổi gì. Lý do: chỉ worker được ghi kết quả kiểm chứng (hard rule 6); API không được. Hai bên
 phải dùng hai login khác nhau (docs/adr/ADR-015-who-writes-verification-evidence.md §2.4).
 
-Không dùng Blueprint Sync. Mọi biến nhập tay, _Save only_, rồi _Deploy a specific commit_ đúng commit Điều phối nêu.
+Không dùng Blueprint Sync. Mọi biến nhập tay, _Save only_, rồi _Deploy a specific commit_ đúng commit Điều phối nêu (dịch vụ web và worker; cron job như `levyrail-migrate` đặt _Branch_ = `release-<8 ký tự đầu>` rồi _Deploy latest commit_).
 
 ## Trước đợt deploy có migration B
 
