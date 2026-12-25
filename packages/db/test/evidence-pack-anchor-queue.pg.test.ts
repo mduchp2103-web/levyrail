@@ -144,7 +144,7 @@ describePg("the evidence packs of an anchored day (real Postgres)", () => {
     await receipt("A", batch, 0);
     const mine = lists("A", x.ten.A.action);
     // another day's stamp says nothing of this one
-    await x.raw(async (c) => c.query("insert into receipt_anchor_timestamp_events (id, batch_id, seq, state, attempt, made_by) values (gen_random_uuid(), $1, 0, 'failed', 1, 'worker')", [await x.ownerBatch()])); // prettier-ignore
+    await x.raw(async (c) => c.query("insert into receipt_anchor_timestamp_events (id, batch_id, seq, state, attempt, made_by) values (gen_random_uuid(), $1, 1, 'failed', 1, 'worker')", [await x.ownerBatch()])); // prettier-ignore
     // pending is what the job itself reads as, from the build on
     for (const [n, [state, l]] of (
       [
@@ -156,7 +156,7 @@ describePg("the evidence packs of an anchored day (real Postgres)", () => {
         ["stamped", mine],
       ] as const
     ).entries()) {
-      await x.raw((c) => c.query("insert into receipt_anchor_timestamp_events (id, batch_id, seq, state, attempt, made_by) values (gen_random_uuid(), $1, $2, $3, 1, 'worker')", [batch, n + 1, state])); // prettier-ignore
+      await x.raw((c) => c.query("insert into receipt_anchor_timestamp_events (id, batch_id, seq, state, attempt, made_by) values (gen_random_uuid(), $1, $2, $3, 1, 'worker')", [batch, n + 2, state])); // prettier-ignore
       expect([n, await queued()]).toEqual([n, l]);
       await x.raw((c) => c.query("delete from evidence_pack_sign_jobs"));
     }
