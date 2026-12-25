@@ -37,24 +37,26 @@ with a budget in one currency (the estimate is `0`, but a proposal with no budge
    header = "X-Shopify-Access-Token: shpat_xxxxxxxx"
    ```
 
-   Likewise `agent.curl` (`header = "Authorization: Bearer lr_test_..."`) and `human.curl`.
+   Create these files in an editor, not with `echo` (shell history). Likewise `agent.curl` (`header = "Authorization: Bearer lr_test_..."`) and `human.curl`.
    `<shop>` is `<name>.myshopify.com`, `<api>` the staging API origin: type them, paste them nowhere.
 
 ## 2. Connect the reader token
 
-**Do not use the Connect button for this run.** The button asks Shopify for `read_orders` only
+**Do not use the OAuth connect route for this run** (the dashboard has no Shopify Connect button; only the API route exists). It asks Shopify for `read_orders` only
 (`apps/api/src/routes/connect-providers.ts`, `SHOPIFY_SCOPE`), so an account made with it holds no content scope
 and every content read ends `unknown` / `scope_missing`. The route that takes a pasted token is
 `POST /v1/connectors/accounts` (F1 §5b, §5c), with the body `provider: "shopify"`, `label`, `host` (the shop),
 `secret` (the reader token) and `read_only_confirmed: true`.
 
 **This step is blocked today:** the route needs a signed-in session and a CSRF header (a human API key is
-`403 session_required`), and the dashboard has no Shopify form (only Notion and WooCommerce; the Mailchimp form
+`403 session_required`), and the dashboard has no Shopify form (it has forms for Notion, WooCommerce and Mailchimp; the Mailchimp form
 is the model). Start this run when a form exists, or when C2 writes down a safe session procedure. Do not
 improvise with a cookie copied into a shell.
 
-1. Expect `201`. Refused cases worth seeing once: the writer token is `422 credential_can_write`; a token
-   with `read_customers` is `422 credential_refused`; a second live Shopify account is `409 connector_exists`.
+1. Expect `201`. Refused cases worth seeing once, **before** the `201` (afterwards every call answers
+   `409 connector_exists`, because the live-account check runs first): a throwaway write token (not the
+   agent's own) is `422 credential_can_write`; a token with `read_customers` is `422 credential_refused`.
+   A second live Shopify account is `409 connector_exists`.
 2. Write on the tracker only the status codes, not the answers' bodies.
 
 ## 3. The flow of one run
@@ -71,6 +73,7 @@ request with the **same** key (a new key on the token or the result is `409`).
 3. **Token** (agent): `POST /v1/actions/<action_id>/execution-token`. **Wait at least 3 seconds after this
    answer.** The proof is a `published_at` after the token **by the second**; the same second is
    `unknown` / `same_second_as_token`, which is a correct answer and not the one you are looking for.
+   Save the answer to a `chmod 600` file (`curl -o token.json`), not the terminal; the token goes from it into `result.json`.
 4. **Write as the agent**, with `writer.curl`, directly to Shopify (the part Levyrail never does). Publish a
    product: `PUT https://<shop>/admin/api/2025-01/products/<id>.json` with
    `{"product":{"id":<id>,"status":"active","published":true}}` _(to check: the body that sets `published_at`)_.
@@ -118,13 +121,13 @@ One line each, no host, handle, title or token.
 
 ## 6. Clean up
 
-Revoke the Levyrail account (a signed-in session, as in §2: `DELETE /v1/connectors/accounts/<id>`; the revoked row stays listed); revoke both Shopify tokens
+Revoke the Levyrail account (the Revoke button on the Connections page, which needs the admin role; or a signed-in session, as in §2: `DELETE /v1/connectors/accounts/<id>`; the revoked row stays listed); revoke both Shopify tokens
 and delete both apps; delete the `*.curl` files and `result.json`; revoke the two API keys; delete the test products and the blog.
 On staging stay the receipts of the actions (the evidence) and the revoked account's row.
 
 ## 7. What this run does not show
 
-- The body of the product or article is not checked (D-c3); the receipt says so.
+- The body of the product or article is not checked (D-c3); the dashboard's receipt view says so on a pass (the `GET` receipt of step 6 does not carry the line).
 - A person who publishes the object by hand after the token, with the approved title, passes (F1c §4,
   "known limits (b)").
-- It does not exercise the refund type; run `docs/debut/f1-connectors-spec.md` §5b's refund check separately if wanted.
+- It does not exercise the refund type; run `docs/debut/f1-connectors-spec.md` §4a's refund check separately if wanted.
