@@ -374,7 +374,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/actions/{id}/publication`                 | session | –                                                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)                 |
 | `GET /public/receipts/{public_id}`                  | none    | –                                                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)                 |
 | `GET /public/receipts/{public_id}/evidence-pack`    | none    | –                                                   | `planned`     | C2 · ADR-034 §4.1 (§6.6i)                 |
-| `GET /public/verifications/{public_id}`             | none    | –                                                   | `planned`     | C8 route, C3 spec · ADR-032 §3.6a (§6.6k) |
+| `GET /public/verifications/{public_id}`             | none    | –                                                   | `implemented` | C8 route, C3 spec · ADR-032 §3.6a (§6.6k) |
 | `POST /public/confirmations/view`                   | none    | –                                                   | `planned`     | C2 · ADR-034 §3.2 (§6.6j, dashboard)      |
 | `POST /public/confirmations/confirm`                | none    | –                                                   | `planned`     | C2 · ADR-034 §3.2 (§6.6j, dashboard)      |
 | `GET /public/metrics`                               | none    | –                                                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)        |
