@@ -138,6 +138,7 @@ function Version({ policy, readAt }: { policy: PolicyVersion; readAt: string | n
   const { document } = policy;
   return (
     <>
+      {document.rules.length === 0 && <NoRules fallback={document.default} />}
       <p>
         Version {policy.version}, published <UtcTime at={policy.created_at} />. Hash{" "}
         <code title={policy.document_hash}>{policy.document_hash.slice(0, 12)}…</code>.
@@ -153,20 +154,52 @@ function Version({ policy, readAt }: { policy: PolicyVersion; readAt: string | n
         action already proposed.
       </p>
       <p>When no rule matches: {effectWords(document.default)}</p>
-      <p>
-        When several rules match, the most restrictive effect wins (DENY over REQUIRE_APPROVAL over
-        ALLOW), whatever the order. A condition that cannot be checked (no estimate, another
-        currency, no target) never makes an ALLOW rule match and always makes a DENY or
-        REQUIRE_APPROVAL rule match. Rules in the order of the document:
-      </p>
-      <ul>
-        {document.rules.map((rule) => (
-          <li key={rule.id} data-rule={rule.id}>
-            <Rule rule={rule} />
-          </li>
-        ))}
-      </ul>
+      {document.rules.length > 0 && (
+        <>
+          <p>
+            When several rules match, the most restrictive effect wins (DENY over REQUIRE_APPROVAL
+            over ALLOW), whatever the order. A condition that cannot be checked (no estimate,
+            another currency, no target) never makes an ALLOW rule match and always makes a DENY or
+            REQUIRE_APPROVAL rule match. Rules in the order of the document:
+          </p>
+          <ul>
+            {document.rules.map((rule) => (
+              <li key={rule.id} data-rule={rule.id}>
+                <Rule rule={rule} />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </>
+  );
+}
+
+/**
+ * A policy with no rules (a fresh workspace's is one: sign-up publishes `REQUIRE_APPROVAL` with
+ * none) says in words what every action gets, and shows no empty list of rules. An effect this
+ * page does not know is named as sent, never read as one it knows.
+ */
+const NO_RULES: Readonly<Record<string, readonly [string, string]>> = {
+  REQUIRE_APPROVAL: [
+    "Ask before every action.",
+    "This policy has no rules, so every action waits for a person's approval.",
+  ],
+  DENY: ["Refuse every action.", "This policy has no rules, so every action is refused."],
+  ALLOW: [
+    "Allow every action without asking.",
+    "This policy has no rules, so no action waits for a person.",
+  ],
+};
+
+function NoRules({ fallback }: { fallback: string }) {
+  const words = Object.hasOwn(NO_RULES, fallback) ? NO_RULES[fallback] : undefined;
+  if (words === undefined)
+    return <p data-policy-summary="">This policy has no rules: every action gets {fallback}.</p>;
+  return (
+    <p data-policy-summary="">
+      <strong>{words[0]}</strong> {words[1]}
+    </p>
   );
 }
 
