@@ -36,7 +36,7 @@ export function createClient(options: ClientOptions) {
   const { send } = createSender(options);
   const pack = (path: string, id: string) =>
     send<Uint8Array>({ method: "GET", path, id, file: "application/zip" });
-  /** A route: `creates` marks the three that take an `Idempotency-Key`. */
+  /** A route: `creates` marks those that take an `Idempotency-Key`. */
   const get = <T>(path: string, query?: object, id?: string) =>
     send<T>({
       method: "GET",
@@ -114,7 +114,7 @@ export function createClient(options: ClientOptions) {
       cancel: (actionId: string, body?: Body<"cancelAction">) =>
         post<Reply<"cancelAction">>("/v1/actions/{id}/cancel", body, actionId),
       /**
-       * Propose the undo of an action (spec §4.1b, ADR-020; `planned`): a new action that reverses
+       * Propose the undo of an action (spec §4.1b, ADR-020): a new action that reverses
        * it, through approval and verification like any other. An agent key, for its own actions; a
        * person's key for managed ones. `summary` is shown to the approver. Takes a key, like propose.
        */
@@ -155,7 +155,7 @@ export function createClient(options: ClientOptions) {
         post<Reply<"publishPolicy">>("/v1/policy/versions", body),
       /**
        * Publish only if the org is still at `if_version` (`null`: no policy yet); a person only
-       * (spec §4.5b, `planned`). A `409 policy_version_conflict` wrote nothing: read the policy and
+       * (spec §4.5b). A `409 policy_version_conflict` wrote nothing: read the policy and
        * decide again. Never sent again by itself.
        */
       put: (body: Body<"putPolicy">) => put<Reply<"putPolicy">>("/v1/policy", body),

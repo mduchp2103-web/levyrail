@@ -196,6 +196,86 @@ describePg("the signing calls of confirmations and evidence packs (real Postgres
     expect(row?.signatures).toHaveLength(1);
   });
 
+  const confirmed = async (t: Client) => {
+    const receiptId = await w.verification(t);
+    const userId = await w.agent(t);
+    const r = await withOrg(pgx.app, t.org, (tx) =>
+      confirmReceiptAsAgency(tx, { userId, kind: "verification", receiptId, withdraws: null }),
+    );
+    if (r.outcome !== "recorded") throw new Error(r.outcome);
+    return r.confirmationId;
+  };
+  /** Seconds from the database's now, which one transaction may make a little old. */
+  const near = (at: Date | undefined, seconds: number) => {
+    expect(Math.abs((at?.getTime() ?? 0) - Date.now() - seconds * 1000)).toBeLessThan(30_000);
+  };
+  const runAfter = async (jobs: "confirmation_sign_jobs" | "evidence_pack_sign_jobs", id: string) =>
+    (
+      await queryRows<{ status: string; at: string }>(
+        pgx.admin,
+        sql`select status, run_after::text as at from ${sql.identifier(jobs)} where id = ${id}::uuid`,
+      )
+    )[0];
+
+  it("a claim takes the count and the lease asked for; a live one is given back until the time asked for", async () => {
+    const [A, B] = await w.clients();
+    await w.raw(sql`delete from evidence_pack_sign_jobs`);
+    await w.raw(sql`delete from confirmation_sign_jobs`);
+    for (const t of [A, B]) {
+      await confirmed(t);
+      const receiptId = await w.action(t);
+      await withOrg(pgx.app, t.org, (tx) => requestEvidencePack(tx, "action", receiptId));
+    }
+    const c = await claimConfirmationSignJobs(pgx.worker, 1, 600);
+    const p = await claimEvidencePackSignJobs(pgx.worker, 1, 600);
+    expect([c.length, p.length]).toEqual([1, 1]);
+    for (const j of [c[0], p[0]]) near(j?.leaseUntil, 600);
+    const [cj, pj] = [c[0], p[0]];
+    if (cj === undefined || pj === undefined) throw new Error("no job was claimed");
+    expect(await releaseConfirmationSignJob(pgx.worker, cj, 1200)).toBe(true);
+    expect(await releaseEvidencePackSignJob(pgx.worker, pj, 1200)).toBe(true);
+    for (const row of [
+      await runAfter("confirmation_sign_jobs", cj.jobId),
+      await runAfter("evidence_pack_sign_jobs", pj.jobId),
+    ]) {
+      expect(row?.status).toBe("queued");
+      near(new Date(row?.at ?? ""), 1200);
+    }
+    // given back: the claim is gone
+    expect(await releaseConfirmationSignJob(pgx.worker, cj, 1200)).toBe(false);
+    expect(await releaseEvidencePackSignJob(pgx.worker, pj, 1200)).toBe(false);
+  });
+
+  it("the read after a lost answer is of that confirmation only; one signed by the same key is refused as signed", async () => {
+    const [A, B] = await w.clients();
+    await w.raw(sql`delete from confirmation_sign_jobs`);
+    const [one, two, other] = [await confirmed(A), await confirmed(A), await confirmed(B)];
+    const jobs = await claimConfirmationSignJobs(pgx.worker, 100, 60);
+    const job = (id: string) => {
+      const j = jobs.find((x) => x.confirmationId === id);
+      if (j === undefined) throw new Error("no job was claimed");
+      return j;
+    };
+    const sign = async (id: string) => {
+      const payload = await jcs({ ...(await confirmationSignInput(pgx.worker, job(id))), iss: ISS }); // prettier-ignore
+      return { payload, kid: w.kid, signature };
+    };
+    const stored = async (c: Client, id: string) =>
+      (await withOrg(pgx.worker, c.org, (tx) => storedConfirmationSignatures(tx, id))).map((x) => sha(x.payload)); // prettier-ignore
+    const [first, foreign] = [await sign(one), await sign(other)];
+    await recordConfirmationSignature(pgx.worker, job(one), first);
+    await recordConfirmationSignature(pgx.worker, job(other), foreign);
+    expect([await stored(A, one), await stored(A, two)]).toEqual([[sha(first.payload)], []]);
+    expect([await stored(B, other), await stored(B, one)]).toEqual([[sha(foreign.payload)], []]);
+    // a signature of this key is there already, while the job is still claimed
+    const again = await sign(two);
+    await w.raw(sql`insert into confirmation_signatures (id, org_id, confirmation_id, kid, payload, payload_sha256, signature)
+      values (gen_random_uuid(), ${A.org}::uuid, ${two}::uuid, ${w.kid}, ${again.payload}, ${createHash("sha256").update(again.payload).digest()}, ${Buffer.from(signature)})`);
+    await refused(recordConfirmationSignature(pgx.worker, job(two), again), "receipt_already_signed"); // prettier-ignore
+    expect(await endConfirmationSignJob(pgx.worker, job(two))).toBe(true);
+    expect(await endConfirmationSignJob(pgx.worker, job(two))).toBe(false);
+  });
+
   it("an erased org's jobs come back as that refusal, and end", async () => {
     const [A] = await w.clients();
     const receiptId = await w.action(A);
