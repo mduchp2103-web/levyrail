@@ -82,13 +82,13 @@ No operation confirms or withdraws.
 
 **Get Evidence Pack** (_planned: the API answers `404` until it serves the routes, spec §6.6i_) gives
 the ZIP of a receipt's proofs; pick **Receipt Of** an action or a verification. The file is the
-item's binary field `data`, at most 25 MiB, and the JSON holds its name and its size. Pass it on as it
+item's binary field `data`, at most 25 MiB, and the JSON holds `receipt_of`, `id`, `file_name` and `bytes` (the size). Pass it on as it
 is, for example to a node that writes a file: a pack that is unzipped and zipped again is another
 file. Nothing in it is checked by the download. One attempt takes at most 30
 seconds, download included. There are at most three, with a wait of up to 10 seconds before the second
 and the third: on a slow line the item fails with `timeout`, never with a part of the file. **Use this
 operation as a step of the workflow, not as a tool of an AI agent:** n8n gives an agent only the JSON
-(the name and the size) and leaves the file out.
+(`receipt_of`, `id`, `file_name` and `bytes`) and leaves the file out.
 
 It does not approve, deny or touch the kill switch. **The approval step is a person's**: they
 decide in the dashboard as themselves, never with the agent's key, and never from a workflow.
@@ -109,7 +109,9 @@ key (for example because it was typed into a payload), that text is replaced wit
   stored reply (for a verification: its current state).
 - Without an Idempotency Key parameter, the node **derives the key** from n8n's execution ID, the
   node, its run index, the item's position and the request itself (for a proposal without its
-  expiry, for a token without its TTL: the API compares neither on a replay). So n8n's **Retry On Fail**
+  expiry, for a token without its TTL: the API compares neither on a replay; for a result only the
+  action ID, so a changed report of the same action is a `409 idempotency_key_mismatch`; for a
+  verification without Wait and the external ID, which never change within one execution). So n8n's **Retry On Fail**
   (which runs the node again in the same run, items already done included) sends the same key and
   body, and the API answers with the stored reply: no second action. A different request, item, loop
   turn or execution is a different key. **Re-running a failed execution** in n8n is a new execution:
