@@ -33,6 +33,10 @@ import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { ClientPicker } from "./ClientPicker.js";
 import { createClientsApi } from "./clients.js";
+import {
+  createVerificationSignatureApi,
+  type VerificationSignatureApi,
+} from "./verification-check.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
 import {
   EMAIL_CHECK_PATH,
@@ -60,6 +64,11 @@ import { REPORT_PATH, Report } from "./Report.js";
 import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
 import { VerificationPage } from "./VerificationPage.js";
 import { createVerificationApi, verificationIdOf, type VerificationApi } from "./verification.js";
+import {
+  createVerificationPublicationApi,
+  verificationPublicationOn,
+  type VerificationPublicationApi,
+} from "./verification-publication.js";
 import { Overview } from "./Overview.js";
 import { OVERVIEW_PATH } from "./overview.js";
 import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
@@ -296,7 +305,10 @@ export function App({ client, humanCheck }: AppProps) {
       ...createWebhookDeliveriesApi(api),
       ...createVerifiedRateApi(api),
       ...createVerificationApi(api),
+      ...createVerificationPublicationApi(api),
       ...createReportExportApi(api),
+      // The owner's check of a verification's signature: none when the build names no issuer.
+      verificationSignature: createVerificationSignatureApi(api),
     }),
     [api, planned],
   );
@@ -754,8 +766,9 @@ function route(
     WebhookDeliveriesApi &
     VerifiedRateApi &
     VerificationApi &
+    VerificationPublicationApi &
     ReportExportApi &
-    OnboardingApi,
+    OnboardingApi & { readonly verificationSignature: VerificationSignatureApi | undefined },
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -814,7 +827,15 @@ function route(
   if (path === VERIFIED_RATE_PAGE && verifiedRateOn()) return <VerifiedRate api={api} />;
   const verification = verificationIdOf(path);
   if (verification !== undefined)
-    return <VerificationPage key={verification} api={api} id={verification} />;
+    return (
+      <VerificationPage
+        key={verification}
+        api={api}
+        id={verification}
+        signatureCheck={api.verificationSignature}
+        publication={verificationPublicationOn() ? api : undefined}
+      />
+    );
   if (path === NOTIFICATIONS_PATH)
     return (
       <NotificationSettings
