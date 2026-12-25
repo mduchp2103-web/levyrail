@@ -15,6 +15,7 @@ import type { KillSwitchEventsReport } from "./kill-switch-events.js";
 import type { WebhookSendReport } from "./webhook-send.js";
 import { errorFrames, errorLabel } from "./error-label.js";
 import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
+import { runConfirmationSignPass } from "./confirmation-sign-job.js";
 import { runVerificationSignPass } from "./verification-sign-job.js";
 
 /** The longest the loop waits for one heartbeat write before going on to its jobs. */
@@ -559,11 +560,12 @@ export async function runLoop(
         report("job", e, job.kind);
       }
     }
-    // ADR-032 §3.6: verification signing, only while the signing gate is on.
+    // ADR-032 §3.6, ADR-034 §3.3: the signing queues, only while the signing gate is on.
     let signed = 0;
-    if (!stopped()) {
+    for (const signPass of [runVerificationSignPass, runConfirmationSignPass]) {
+      if (stopped()) break;
       try {
-        signed = await runVerificationSignPass(
+        signed += await signPass(
           deps,
           settings.leaseSeconds,
           settings.batch,
