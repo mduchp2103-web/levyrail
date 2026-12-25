@@ -121,7 +121,7 @@ export function registerEvidencePackRoutes(app: Hono<Env>, deps: ApiDeps): void 
       const served = await withOrgSnapshot(deps.db, key.orgId, async (tx) => {
         if ((await findOwnedAction(tx, principal, id)) === undefined) return null;
         const stored = await latestEvidencePack(tx, of);
-        const content = await readActionPack(tx, key.orgId, of, s, stored?.kid ?? null);
+        const content = await readActionPack(tx, of, s, stored?.kid ?? null);
         return content === null ? null : servePack(of, content, asStored(stored));
       });
       if (served === null) return notFound();
@@ -157,7 +157,7 @@ export function registerEvidencePackRoutes(app: Hono<Env>, deps: ApiDeps): void 
       const of = { kind: "action", receiptId: actionId, audience: "public" } as const;
       const served = await withOrgSnapshot(deps.db, orgId, async (tx) => {
         const stored = await latestEvidencePack(tx, of);
-        const content = await readActionPack(tx, orgId, of, s, stored?.kid ?? null);
+        const content = await readActionPack(tx, of, s, stored?.kid ?? null);
         return content === null ? null : servePack(of, content, asStored(stored));
       });
       if (served === null) return refused();
