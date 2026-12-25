@@ -16,7 +16,7 @@ const app = createApp({
     emailSender: {} as never,
     ipHashKey: "k".repeat(32),
     appOrigin: "https://app.example.test",
-    verify: { signupsPerIpDay: 5, freeBudgetMicros: 5_000_000n },
+    verify: { signupsPerIpDay: 5, freeBudgetMicros: 5_000_000n, signInCode: true },
   },
   chat: { codeKey: new Uint8Array(32) },
   emailChecks: { emailSender: {} as never, appOrigin: "https://app.example.test" },
