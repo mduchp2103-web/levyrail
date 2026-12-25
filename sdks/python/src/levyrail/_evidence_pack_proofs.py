@@ -8,12 +8,14 @@ signatures only: the entries of a verification and of a confirmation have their 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from levyrail._anchor import verify_anchor_proof
+from levyrail._canonical import canonical_bytes
 from levyrail._confirmation import ConfirmationVerdict, verify_confirmation
 from levyrail._evidence_pack import (
     EvidencePackVerdict,
@@ -80,6 +82,11 @@ class PackConfirmationCheck:
 
     confirmation_id: str
     verdict: ConfirmationVerdict
+    #: Whether this confirmation names the receipt content the pack holds: its `receipt_version`
+    #: and `receipt_payload_sha256` (ADR-034 §3.3) are those of a signature of `receipt.jws` that
+    #: verifies. `None` when it cannot be said: the confirmation is not valid, or no line of
+    #: `receipt.jws` verifies. A `False` is a confirmation of other content, not a forgery.
+    receipt_match: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -134,8 +141,27 @@ def _ascii(raw: bytes) -> str | None:
         return None
 
 
+def _receipt_facts(signatures: list[SignatureVerdict]) -> set[tuple[int, str]]:
+    """The (version, sha256 of the canonical payload) of each signature of the receipt that
+    verifies; a re-signing gives the same pair (ADR-034 §3.3)."""
+    return {
+        (
+            int(v.payload.get("receipt_version", 1)),
+            hashlib.sha256(canonical_bytes(v.payload)).hexdigest(),
+        )
+        for v in signatures
+        if v.payload is not None
+    }
+
+
 def _confirmation(
-    cid: str, raw: bytes | None, jwks: Any, kind: str, receipt_id: str, issuer: str | None
+    cid: str,
+    raw: bytes | None,
+    jwks: Any,
+    kind: str,
+    receipt_id: str,
+    issuer: str | None,
+    facts: set[tuple[int, str]],
 ) -> PackConfirmationCheck:
     # One JWS and at most one line feed; anything else (a second line, a carriage return, a byte
     # that is not ASCII) is no compact JWS, and `verify_confirmation` refuses it as `malformed`.
@@ -145,7 +171,10 @@ def _confirmation(
     said = v.payload if v.payload is not None else v.untrusted_payload
     if said is not None and (said["receipt_kind"], said["receipt_id"]) != (kind, receipt_id):
         return PackConfirmationCheck(cid, ConfirmationVerdict("malformed", v.kid))
-    return PackConfirmationCheck(cid, v)
+    if v.payload is None or not facts:
+        return PackConfirmationCheck(cid, v)
+    named = (v.payload["receipt_version"], v.payload["receipt_payload_sha256"])
+    return PackConfirmationCheck(cid, v, named in facts)
 
 
 def _entries_of(raw: bytes) -> list[Any] | None:
@@ -237,6 +266,7 @@ def _read_proofs(
         _signature(line, jwks, expected_kind, expected_receipt_id, expected_issuer)
         for line in lines
     ]
+    facts = _receipt_facts(signatures)
     confirmations = [
         _confirmation(
             m.group(1),
@@ -245,6 +275,7 @@ def _read_proofs(
             expected_kind,
             expected_receipt_id,
             expected_issuer,
+            facts,
         )
         for name in sorted(opened.names)
         if (m := _CONFIRMATION.fullmatch(name)) is not None

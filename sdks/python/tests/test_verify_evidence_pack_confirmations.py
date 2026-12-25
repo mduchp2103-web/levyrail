@@ -6,11 +6,12 @@ only."""
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 import pytest
 
-from levyrail import LEVYRAIL_ISSUER, verify_evidence_pack_proofs
+from levyrail import LEVYRAIL_ISSUER, canonical_bytes, verify_evidence_pack_proofs
 from test_verify_evidence_pack import KID, SIGNER, key_pair, sign
 from test_verify_evidence_pack_proofs import (
     ACTION_ID,
@@ -208,3 +209,97 @@ def test_a_confirmation_of_another_receipt_is_malformed_even_when_it_is_not_trus
     assert results(data) == [(CID, "malformed")]
     data = with_confirmations({f"confirmations/{CID}.jws": jws(iss="https://evil.example")})
     assert results(data) == [(CID, "wrong_issuer")]
+
+
+def _receipt_facts(data: bytes) -> tuple[int, str]:
+    """The version and canonical payload hash of the pack's own signed receipt."""
+    said = run(data).signatures[0].payload
+    assert said is not None
+    return int(said.get("receipt_version", 1)), hashlib.sha256(canonical_bytes(said)).hexdigest()
+
+
+def _match(data: bytes) -> list[bool | None]:
+    v = run(data)
+    assert v.confirmations is not None
+    return [c.receipt_match for c in v.confirmations]
+
+
+def test_a_confirmation_says_whether_it_names_the_receipt_the_pack_holds() -> None:
+    version, sha = _receipt_facts(with_confirmations({}))
+    name = f"confirmations/{CID}.jws"
+    ok = with_confirmations({name: jws(receipt_version=version, receipt_payload_sha256=sha)})
+    assert results(ok) == [(CID, "valid")] and _match(ok) == [True]
+    wrong_hash = with_confirmations(
+        {name: jws(receipt_version=version, receipt_payload_sha256="00" * 32)}
+    )
+    assert results(wrong_hash) == [(CID, "valid")] and _match(wrong_hash) == [False]
+    wrong_version = with_confirmations(
+        {name: jws(receipt_version=version + 1, receipt_payload_sha256=sha)}
+    )
+    assert _match(wrong_version) == [False]
+
+
+def test_the_match_is_unknown_when_nothing_proves_it() -> None:
+    version, sha = _receipt_facts(with_confirmations({}))
+    name = f"confirmations/{CID}.jws"
+    # a confirmation that is not valid says nothing about the receipt it names
+    bad = with_confirmations(
+        {name: jws(key=key_pair(99), receipt_version=version, receipt_payload_sha256=sha)}
+    )
+    assert results(bad) == [(CID, "invalid_signature")] or results(bad)[0][1] != "valid"
+    assert _match(bad) == [None]
+    # a pack whose receipt signature does not verify holds no payload to compare with
+    data = make(
+        {
+            "receipt.jws": b"a.b.c\n",
+            name: jws(receipt_version=version, receipt_payload_sha256=sha).encode(),
+        },
+        {"receipt.jws": "receipt_signature", name: "confirmation"},
+    )
+    assert _match(data) == [None]
+
+
+def _padded(length: int) -> str:
+    """The header and signature of a real confirmation JWS around junk, `length` characters long."""
+    h, _, signature = jws().split(".")
+    return h + "." + "A" * (length - len(h) - len(signature) - 2) + "." + signature
+
+
+def test_the_longest_confirmation_in_a_pack_is_22036_characters_and_one_line_feed() -> None:
+    name = f"confirmations/{CID}.jws"
+
+    def verdict(content: str) -> Any:
+        v = run(with_confirmations({name: content}))
+        assert v.confirmations is not None
+        return v.confirmations[0].verdict
+
+    for content in (_padded(22036), _padded(22036) + "\n"):
+        got = verdict(content)
+        assert (got.result, got.kid is not None) == ("invalid_signature", True)  # read, not cut
+    for content in (_padded(22037), _padded(22037) + "\n", _padded(22036) + "\n\n"):
+        got = verdict(content)
+        assert (got.result, got.kid) == ("malformed", None)
+
+
+def test_a_verification_pack_matches_a_confirmation_at_version_1_by_the_payload_hash() -> None:
+    over: dict[str, Any] = {"expected_kind": "verification", "expected_receipt_id": VID}
+    name = f"confirmations/{CID}.jws"
+    base = with_confirmations({}, kind="verification", receipt_id=VID)
+    said = run(base, **over).signatures[0].payload
+    assert said is not None
+    sha = hashlib.sha256(canonical_bytes(said)).hexdigest()
+    fields: dict[str, Any] = {
+        "receipt_kind": "verification",
+        "receipt_id": VID,
+        "receipt_version": 1,
+    }
+
+    def match(**more: Any) -> Any:
+        content = jws(**{**fields, **more})
+        data = with_confirmations({name: content}, kind="verification", receipt_id=VID)
+        v = run(data, **over)
+        assert v.confirmations is not None
+        return v.confirmations[0].receipt_match
+
+    assert match(receipt_payload_sha256=sha) is True
+    assert match(receipt_payload_sha256="00" * 32) is False

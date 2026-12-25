@@ -209,7 +209,9 @@ canonicalizer and the payload check need no crypto library; checking the signatu
   timestamp token (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4). Each
   `confirmations/<uuid>.jws` gets a `verify_confirmation` result for the id in its name and the
   receipt the pack is for (a confirmation of another receipt is `malformed`), with
-  `status_not_checked` true.
+  `status_not_checked` true and `receipt_match`: whether it names the version and payload hash of a
+  signature of `receipt.jws` that verifies (`None` when it cannot be said). A withdrawal is read from
+  `payload["withdraws"]` across the pack's confirmations, which this check does not do for you.
 
 - `levyrail.verify_receipt_signatures(receipt, jwks, expected_issuer=...)` gives the verdict of a
   whole receipt (ADR-018 §6) from its `signatures[]`: each entry is verified, the newest version
