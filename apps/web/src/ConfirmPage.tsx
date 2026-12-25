@@ -195,8 +195,8 @@ export function ConfirmPage({
       </p>
       {confirmed !== null && (
         <p className="confirm-muted">
-          To confirm a newer version, withdraw this confirmation, then ask the agency for a new
-          link.
+          To confirm a newer version, if there is one, withdraw this confirmation, then ask the
+          agency for a new link.
         </p>
       )}
       <section className="confirm-card" aria-label="Receipt">

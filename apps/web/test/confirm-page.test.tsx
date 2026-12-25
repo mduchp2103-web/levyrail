@@ -352,7 +352,7 @@ describe("the link page, C12 delta (#2203 §2)", () => {
   const LEAD =
     "Version 2 of this receipt was confirmed through a link sent to the address the agency registered for the client.";
   const NEWER =
-    "To confirm a newer version, withdraw this confirmation, then ask the agency for a new link.";
+    "To confirm a newer version, if there is one, withdraw this confirmation, then ask the agency for a new link.";
   const confirmedPage = (answers: (() => Response)[] = []) =>
     open(AGENCIES[1].token, {
       [VIEW]: [() => json(200, view(AGENCIES[1], 2))],
