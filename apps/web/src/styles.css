@@ -2030,3 +2030,15 @@ code.lr-secret {
 .lr-offer-none {
   color: var(--lr-color-text-muted);
 }
+
+/* Proposed content on the action page: a person reads all of it before deciding (hard rule 4),
+   so it wraps and is never cut off at the card's edge; text in the body font (C12 on #2215). */
+.content-field {
+  overflow-x: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.content-field--text {
+  font-family: var(--lr-font-sans);
+  font-size: var(--lr-text-md);
+}
