@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 const ORG = "11111111-1111-4111-8111-111111111111";
 const ACTION = "22222222-2222-4222-8222-222222222222";
 
-const mode = { v: "large" as "large" | "read_fails" };
+const mode = { v: "large" as "large" | "read_fails" | "request_fails" };
 vi.mock("@levyrail/db", async (orig) => ({
   ...(await orig<typeof import("@levyrail/db")>()),
   findPublicReceiptAction: () => Promise.resolve({ orgId: ORG, actionId: ACTION }),
@@ -18,7 +18,10 @@ vi.mock("@levyrail/db", async (orig) => ({
       return Promise.reject(new Error("select ... where public_id = 'SECRETPUBLICID12345678'"));
     return Promise.resolve(null);
   },
-  requestEvidencePack: () => Promise.resolve(true),
+  requestEvidencePack: () =>
+    mode.v === "request_fails"
+      ? Promise.reject(new Error("insert ... SECRETPUBLICID12345678"))
+      : Promise.resolve(true),
 }));
 vi.mock("@levyrail/pack-reader", () => ({
   readActionPack: () => Promise.resolve({}),
@@ -29,6 +32,7 @@ vi.mock("@levyrail/evidence-pack", async (orig) => {
   return {
     ...real,
     servePack: () => {
+      if (mode.v === "request_fails") return { zip: new Uint8Array([80, 75]), current: false };
       throw new real.PackTooLargeError("the pack is over 25 MiB");
     },
   };
@@ -70,5 +74,19 @@ describe("the public evidence pack route, limits and failures", () => {
       expect(line).not.toContain(ID);
       expect(line).not.toContain("SECRET");
     }
+  });
+
+  it("a failed signing request is not the answer: the unsigned pack is still 200, nothing of the id is logged", async () => {
+    mode.v = "request_fails";
+    const logged: string[] = [];
+    const r = await app(logged).request(`/public/receipts/${ID}/evidence-pack`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("Content-Disposition")).toBe(
+      `attachment; filename="levyrail-evidence-${ID}.zip"`,
+    );
+    expect(r.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(r.headers.get("Cache-Control")).toBe("no-store");
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).not.toContain("SECRET");
   });
 });

@@ -96,7 +96,10 @@ describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
   const zipOf = async (res: Response) => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("application/zip");
-    expect(res.headers.get("Content-Disposition")).toMatch(/^attachment; filename="[\w.-]+"$/);
+    expect(res.headers.get("Content-Disposition")).toMatch(
+      /^attachment; filename="levyrail-evidence-[\w-]+\.zip"$/,
+    );
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     return unzip(Buffer.from(await res.arrayBuffer()));
   };
@@ -142,6 +145,12 @@ describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
     expect(manifestOf(asViewer).audience).toBe("private_withheld");
     const asKey = await zipOf(await get(path, { Authorization: `Bearer ${await agentKey(a)}` }));
     expect(manifestOf(asKey).audience).toBe("private_withheld");
+    // A person's key, even of an owner, is a key and not a session: the snapshot is withheld too.
+    const personKey = (
+      await createApiKey(pgx.admin, a.org, ["receipts:read"], { pepper: PEPPER, userId: a.user })
+    ).key;
+    const asPersonKey = await zipOf(await get(path, { Authorization: `Bearer ${personKey}` }));
+    expect(manifestOf(asPersonKey).audience).toBe("private_withheld");
     // A withheld list never names more files than the full one.
     for (const n of asViewer.names.filter((x) => x.startsWith("snapshot/")))
       expect(asApprover.names).toContain(n);
@@ -186,6 +195,15 @@ describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
       instance: undefined,
     });
     expect(await noInstance(crossed)).toEqual(await noInstance(unknown));
+    // A sandbox key never reads a real verification.
+    const sandbox = (
+      await createApiKey(pgx.admin, a.org, ["receipts:read"], {
+        pepper: PEPPER,
+        agentId: a.agent,
+        sandbox: true,
+      })
+    ).key;
+    expect((await get(path, { Authorization: `Bearer ${sandbox}` })).status).toBe(404);
     // A verification has no public pack (ADR-034 §4.2).
     expect((await get(`/public/receipts/${"a".repeat(22)}/evidence-pack`)).status).toBe(404);
   });

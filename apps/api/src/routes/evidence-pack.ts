@@ -31,6 +31,7 @@ import { agentPrincipal } from "./agent-principal.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const NO_STORE = { "Cache-Control": "no-store" } as const;
+const NO_SNIFF = { "X-Content-Type-Options": "nosniff" } as const;
 
 /** The pack as a download: `application/zip`, an attachment, never stored. */
 const zipResponse = (zip: Uint8Array, name: string): Response =>
@@ -40,6 +41,7 @@ const zipResponse = (zip: Uint8Array, name: string): Response =>
       "Content-Type": "application/zip",
       "Content-Disposition": `attachment; filename="${name}"`,
       ...NO_STORE,
+      ...NO_SNIFF,
     },
   });
 
@@ -114,7 +116,7 @@ export function registerEvidencePackRoutes(app: Hono<Env>, deps: ApiDeps): void 
       });
       if (served === null) return notFound();
       if (!served.current) await requestSigning(deps, key.orgId, "action", id, "evidence pack");
-      return zipResponse(served.zip, `levyrail-action-${id}.zip`);
+      return zipResponse(served.zip, `levyrail-evidence-${id}.zip`);
     } catch (e) {
       if (e instanceof PackTooLargeError) return tooLarge(c);
       throw e;
@@ -154,7 +156,7 @@ export function registerEvidencePackRoutes(app: Hono<Env>, deps: ApiDeps): void 
         if (served === null) return problemResponse(c, "not_found");
         if (!served.current)
           await requestSigning(deps, key.orgId, "verification", id, "evidence pack");
-        return zipResponse(served.zip, `levyrail-verification-${id}.zip`);
+        return zipResponse(served.zip, `levyrail-evidence-${id}.zip`);
       } catch (e) {
         if (e instanceof PackTooLargeError) return tooLarge(c);
         throw e;
@@ -191,7 +193,7 @@ export function registerEvidencePackRoutes(app: Hono<Env>, deps: ApiDeps): void 
       if (served === null) return refused();
       if (!served.current)
         await requestSigning(deps, orgId, "action", actionId, "public evidence pack");
-      return zipResponse(served.zip, "levyrail-evidence-pack.zip");
+      return zipResponse(served.zip, `levyrail-evidence-${publicId}.zip`);
     } catch (e) {
       if (e instanceof PackTooLargeError) return problemResponse(c, "pack_too_large");
       // The driver's error names the query and its parameters, the public id among them: neither the
