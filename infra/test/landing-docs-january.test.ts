@@ -109,7 +109,7 @@ describe("/docs-evidence-pack: the pack as the API serves it", () => {
     const route = src("apps/api/src/routes/confirmations.ts");
     expect(route).toContain('requireRole(c, session.role, "approver")');
     expect(src("apps/api/src/routes/signed-in.ts")).toContain('"wrong_principal_kind"');
-    const problems = src("packages/contracts/src/api/problem.ts");
+    const problems = src("packages/contracts/src/problem.ts");
     for (const code of [
       "not_confirmable",
       "already_confirmed",
