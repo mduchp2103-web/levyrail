@@ -458,13 +458,14 @@ describe("limits and first-week values (ADR-005 §2.5, §2.10, spec §10)", () =
   });
 
   it("LEVYRAIL_COST_CURRENCY is USD on the worker, the same value as on the API (maintainer, levyrail-ops #5 8071361791)", () => {
-    // One currency per org (hard rule 1): a worker that priced in another currency than the API would
-    // meter one org in two. A value, not a secret: no `sync: false`.
+    // One currency per org (hard rule 1): the two services must not name two currencies for one org.
+    // A value, not a secret: no `sync: false`. The worker's evidence-pack builder reads it once that
+    // code is on main; until then it has no effect.
     expect(valueOf("levyrail-worker", "LEVYRAIL_COST_CURRENCY")).toBe("USD");
     expect(valueOf("levyrail-worker", "LEVYRAIL_COST_CURRENCY")).toBe(
       api("LEVYRAIL_COST_CURRENCY"),
     );
-    // The other services do not carry it: the API and the worker are the two that price.
+    // The other services do not carry it: the API and the worker are the two that read it.
     for (const name of ["levyrail-mcp", "levyrail-migrate", "levyrail-probe"])
       expect([name, valueOf(name, "LEVYRAIL_COST_CURRENCY")]).toEqual([name, undefined]);
   });
