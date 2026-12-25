@@ -21,6 +21,7 @@ import {
   memberRole,
   users,
   verificationOf,
+  verificationSignature,
   withOrg,
   connectorAccountFor,
   type ConnectorProvider,
@@ -66,7 +67,10 @@ const fail = (c: Context<Env>, code: ProblemCode, detail?: string) =>
   problemResponse(c, code, detail === undefined ? {} : { detail });
 
 /** The record as the API shows it, checked against its contract before it is sent (§3.2–§3.8). */
-export function verificationBody(v: VerificationRow): VerificationV1 {
+export function verificationBody(
+  v: VerificationRow,
+  signature: { kid: string; jws: string } | null = null,
+): VerificationV1 {
   const done = v.state === "done";
   return VerificationV1.parse({
     verification_id: v.id,
@@ -88,11 +92,23 @@ export function verificationBody(v: VerificationRow): VerificationV1 {
     rechecks_of: v.rechecksOf,
     external: v.external ?? null,
     cost: { state: "known", amount_micros: "0" },
-    // The signer (C1) comes later: a decided record says so rather than claiming a signature.
-    signature: done ? "pending" : null,
+    // A decided record carries its signature once the signer has written it (§3.6) and says
+    // "pending" until then; nothing is signed while it is read.
+    signature: done ? (signature ?? "pending") : null,
     created_at: v.createdAt.toISOString(),
     decided_at: v.decidedAt === null ? null : v.decidedAt.toISOString(),
   });
+}
+
+/** The record for this reader and, once it is decided, its signature, in the one transaction. */
+async function readWithSignature(
+  tx: Parameters<typeof verificationOf>[0],
+  id: string,
+  agentId: string | null,
+): Promise<{ row: VerificationRow; signature: { kid: string; jws: string } | null } | null> {
+  const row = await verificationOf(tx, id, { agentId });
+  if (row === null) return null;
+  return { row, signature: row.state === "done" ? await verificationSignature(tx, id) : null };
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -315,24 +331,25 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
 
       const read = () =>
         withOrg(deps.db, orgId, (tx) =>
-          verificationOf(tx, made.verificationId, { agentId: key.agentId ?? null }),
+          readWithSignature(tx, made.verificationId, key.agentId ?? null),
         );
-      let row = await read();
+      let found = await read();
       // `sync` waits for the worker's read, up to the limit; the answer is never a guess (§3.2).
       if (!made.replayed && body.wait === "sync") {
         const until = Date.now() + syncWaitMs;
         while (
-          row !== null &&
-          row.state !== "done" &&
+          found !== null &&
+          found.row.state !== "done" &&
           Date.now() < until &&
           !c.req.raw.signal.aborted
         ) {
           await sleep(pollMs);
-          row = await read();
+          found = await read();
         }
       }
-      if (row === null) throw new Error("verification not found after create");
-      const answer = verificationBody(row);
+      if (found === null) throw new Error("verification not found after create");
+      const { row } = found;
+      const answer = verificationBody(row, found.signature);
       const status = made.replayed ? 200 : row.state === "done" ? 201 : 202;
       return c.json(answer, status, {
         "Cache-Control": "no-store",
@@ -354,11 +371,13 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
       // A sandbox key never reads a real verification, its own agent's included: the same generic
       // 404 as an unknown id (ADR-014 §2.3; ADR-032 §3.2 follows the action read).
       if (key.sandbox === true) return problemResponse(c, "not_found");
-      const row = await withOrg(deps.db, key.orgId, (tx) =>
-        verificationOf(tx, id, { agentId: key.agentId ?? null }),
+      const found = await withOrg(deps.db, key.orgId, (tx) =>
+        readWithSignature(tx, id, key.agentId ?? null),
       );
-      if (row === null) return problemResponse(c, "not_found");
-      return c.json(verificationBody(row), 200, { "Cache-Control": "no-store" });
+      if (found === null) return problemResponse(c, "not_found");
+      return c.json(verificationBody(found.row, found.signature), 200, {
+        "Cache-Control": "no-store",
+      });
     },
   );
 }
