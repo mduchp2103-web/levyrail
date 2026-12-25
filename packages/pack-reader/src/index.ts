@@ -34,6 +34,13 @@ const keysOf = (
 const newest = (times: readonly string[]): string =>
   new Date(Math.max(...times.map((t) => Date.parse(t)))).toISOString();
 
+/** One file per check: its result, or the list of them where a check has more than one. */
+const evidenceOf = (results: readonly { readonly check: string }[]): PackContent["evidence"] => {
+  const byCheck = new Map<string, unknown[]>();
+  for (const r of results) byCheck.set(r.check, [...(byCheck.get(r.check) ?? []), r]);
+  return [...byCheck].map(([check, all]) => ({ check, value: all.length === 1 ? all[0] : all }));
+};
+
 /**
  * The files of an action receipt's pack but its summary, or null when there is no such pack: a public
  * one of a receipt that is not public. `tx` is a `withOrgSnapshot` of `orgId`, so that every file is of
@@ -76,7 +83,7 @@ export async function readActionPack(
     // No contract for a pack's anchors yet: a period's files come with their reader (ADR-034 §7).
     anchors: [],
     // The contract's own fields, never the stored row.
-    evidence: isPublic ? [] : results.map((r) => ({ check: r.check, value: r })),
+    evidence: isPublic ? [] : evidenceOf(results),
     // An action has no opted-in read of the object (ADR-032 §3.7 part 3 is of verifications).
     snapshots: [],
     confirmations: signed.confirmations,
