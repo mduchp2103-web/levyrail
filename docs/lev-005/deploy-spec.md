@@ -95,6 +95,8 @@ lists each one). Non-secret values are plain `value:` entries.
 | `LEVYRAIL_FREE_BUDGET_MICROS`, `LEVYRAIL_RL_VERIFY_IP_PER_HOUR`                             | api                         | no                                       | not set: ADR-005 defaults `5000000` (bigint, micro-units) and `30` (#512)                                                                                           |
 | `LEVYRAIL_MODEL_ID`, `LEVYRAIL_GEN_*`, `LEVYRAIL_COST_CURRENCY`, worker timings             | as LEV-005 §1.4             | no                                       | as in LEV-005 §1.4                                                                                                                                                  |
 
+**The sign-in code switch (ADR-005b):** `LEVYRAIL_SIGNIN_CODE_ENABLED` (api, not a secret) is `false` when unset and is not in `render.yaml`: the six-digit code in the sign-in e-mail and `POST /v1/auth/sign-in-code/verify` exist together or not at all. It is set to `true` by hand only after the sign-in page has its code field (the web build flag `VITE_LEVYRAIL_SIGNIN_CODE=1` goes with it); any other value stops the start-up.
+
 **The worker's login (ADR-015 §2.4):** in the table, `DATABASE_URL` is the API's runtime login `levyrail_runtime`. The worker uses its
 own login `levyrail_worker_runtime` from migration 0107, with a third password, `LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD` on
 `levyrail-migrate` (different from the runtime, auth and owner passwords; required from 0107, the job stops without it). The API
