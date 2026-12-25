@@ -213,6 +213,11 @@ https://challenges.cloudflare.com/turnstile/v0/siteverify` with `LEVYRAIL_TURNST
 
 - Stored about a person: the e-mail address, sign-in times, and HMACs of IPs (never the IP in
   clear). No name, no password, no phone. `LEVYRAIL_IP_HASH_KEY` is a server secret.
+  - Amendment (ADR-005b §4.1, once ADR-005b is accepted): the daily wrong-code counter of the
+    sign-in code is keyed by the hash of an **address** (the helper's `email` purpose, as the
+    e-mail buckets of §2.5). It holds that keyed hash, the UTC day and a count, and nothing else; it
+    is removed by `auth_housekeeping()` once its UTC day has passed and is not reached by account
+    erasure.
 - Retention: magic-link tokens deleted 24 h after expiry; rate-limit buckets after 1 day;
   sessions and `auth_events` (account creation, sign-in, sign-out, key create/revoke, lock/unlock,
   receipt publish/withdraw, client add and switch (§12), operator link (below): append-only) deleted

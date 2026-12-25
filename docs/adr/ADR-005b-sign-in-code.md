@@ -1,8 +1,9 @@
 # ADR-005b — A six-digit sign-in code next to the magic link
 
-- Status: **Proposed** on 23/12/2026; needs maintainer approval (§8). It is one item of the debut
-  feature list (levyrail-ops #4, 7872929060 and 7987562826 group B). The source says only "six-digit
-  sign-in code"; this ADR fixes what that means (§8 point 1 asks to confirm it).
+- Status: **Accepted** on 25/12/2026, subject to the C4 gate on the pull request that changes this
+  line: the maintainer approved all three points of §8 as proposed (levyrail-ops #4, 8052225047).
+  Proposed on 23/12/2026. It is one item of the debut feature list (levyrail-ops #4, 7872929060 and
+  7987562826 group B). The source says only "six-digit sign-in code"; this ADR fixes what that means.
 - Date: 2026-12-23
 - Ticket: pre-debut feature list, sign-in code · hard rules 2, 8 and 16
 - Amends, once accepted: ADR-005 §2.1 (the e-mail and one more verify route), ADR-005 §2.5 (one more
@@ -67,7 +68,7 @@ AND code_attempts < 5 RETURNING …` compares, counts and consumes together. A w
   link of the same token stays valid.
 - **Every refusal is one answer:** unknown address, no live code, expired, used, wrong code and
   voided code all give `400 invalid_code`, with the same body and headers. The claim is about the
-  answer, not the timing: a live code causes one row write that a dead one does not, so a very
+  answer, not the timing: a live code causes row writes that a dead one does not, so a very
   careful observer could tell that **a sign-in is pending for an address** (never whether an account
   exists, because an unknown address also gets a token). A dummy HMAC compare is done when no row
   is found, to remove the cheapest difference.
@@ -118,7 +119,28 @@ by the existing cleanup). `create_magic_link` gains the code HMAC argument and t
 one new `SECURITY DEFINER` function `verify_sign_in_code(address, code_hmac)` consumes, provisions
 and creates the session as the link's function does (ADR-005a §2.1), and is added to
 `AUTH_ROLE_FUNCTIONS` and to the auth-role sweep test. ADR-005a gets a one-line amendment for it. No
-new table for the code itself. An erased person's rows go with the existing erasure.
+new table for the code itself. The code HMAC on a token goes with the token's rows and with the
+existing erasure. The daily wrong-code counter does not: it holds only the keyed address hash (§4.1
+point 1) and a count, no address; erasure cannot find it, and the auth housekeeping removes it once
+its UTC day has passed (the sweep is hourly and removes past days, so a row outlives an erasure by
+about 25 hours while the worker runs; C1's review, levyrail-ops #4, 8051951684). The other way, the
+operator's erasure script computing the HMAC and passing it to the erasure function, was rejected: the
+script would need `LEVYRAIL_IP_HASH_KEY` for a counter with no address in it.
+
+### 4.1 Choices made in the database part (C1, reviewed; they fix what §2 left open)
+
+1. **The address HMAC** the route passes is the keyed hash of the normalised address, in hex: the
+   `email` purpose of the existing helper with `LEVYRAIL_IP_HASH_KEY` (ADR-005 §2.8). The database
+   cannot check it against the address; C4 reads this at the gate of the route.
+2. **What counts against the daily 10:** a wrong code, only while a live code exists for the address.
+   An unknown address, an expired or a voided code writes nothing, and nothing is written once the 10
+   are spent, even with a live code. §2.2 already admits that a live code causes writes (the token's
+   try count, and this counter) that a dead one does not.
+3. **The day and the limits:** the UTC day. The 10 a day and the 5 tries per code are constants of the
+   function and are also capped by table checks (`code_attempts` 0 to 5, the day's count 1 to 10), so
+   changing either is a later migration of both (§8 point 2 confirms them or asks for other numbers).
+4. **Voiding:** a new request that stores a token voids every earlier code of the address, from either form of
+   `create_magic_link`: a request that sends no code (the 5-argument form) also voids an old code.
 
 ## 5. Acceptance tests (two people, two orgs)
 
@@ -157,7 +179,9 @@ new table for the code itself. An erased person's rows go with the existing eras
 - **SMS or an authenticator app:** a new channel, a new provider and a new data class; later.
 - **A code that works for every live token of an address:** each token would add guesses.
 
-## 8. Needs maintainer decision
+## 8. Maintainer decisions (25/12/2026, levyrail-ops #4, 8052225047)
+
+All three points follow the proposal. The points as they were put:
 
 1. **Link plus code in one e-mail** (proposed), or the code instead of the link.
 2. **Five tries per code and ten wrong codes a day per address** (proposed), or other numbers; §2.3 has
