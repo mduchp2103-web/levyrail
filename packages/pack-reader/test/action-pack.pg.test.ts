@@ -1,7 +1,12 @@
 // REAL POSTGRES: the files of an action receipt's pack (ADR-034 §4.2), read as the API and as the worker,
 // in two tenants. The receipt file is the API's own answer, and nothing comes from a row unmapped.
 import { randomBytes } from "node:crypto";
-import { type EvidencePackAudience, createApiKey, withOrgSnapshot } from "@levyrail/db";
+import {
+  type EvidencePackAudience,
+  createApiKey,
+  publishedReceiptId,
+  withOrgSnapshot,
+} from "@levyrail/db";
 import { packFiles } from "@levyrail/evidence-pack";
 import { buildReceipt, projectPublicReceipt } from "@levyrail/receipt";
 import { sql } from "drizzle-orm";
@@ -173,10 +178,14 @@ describePg("the files of an action receipt's pack (real Postgres)", () => {
     for (const { t, id } of orgs) {
       await publish(t.org, id, true);
       const page = async () => (await pgx.adminPool.query("select 1 from receipt_publications p, public_receipt_action(p.public_id) where p.action_id = $1", [id])).rowCount; // prettier-ignore
+      // the summary's QR asks this alone, so it is held to the page's rule without the projection
+      const qr = async (db = pgx.app) => (await withOrgSnapshot(db, t.org, (tx) => publishedReceiptId(tx, id))) !== null; // prettier-ignore
       expect([await page(), (await read(t.org, id, "public")) !== null]).toEqual([1, true]);
+      expect([await qr(), await qr(pgx.worker)]).toEqual([true, true]);
       await raw(sql`insert into org_content_erasures (org_id, erased_at, erasure_request_id) values (${t.org}::uuid, now(), gen_random_uuid())`); // prettier-ignore
       try {
         expect([await page(), await read(t.org, id, "public")]).toEqual([0, null]);
+        expect([await qr(), await qr(pgx.worker)]).toEqual([false, false]);
         expect(await read(t.org, id, "private")).not.toBeNull();
       } finally {
         await raw(sql`delete from org_content_erasures where org_id = ${t.org}::uuid`);
