@@ -83,7 +83,7 @@ describe("StatusBadge", () => {
   it("always shows the word, readable or as given", () => {
     expect(statusLabel("NOT_CHECKED")).toBe("Not checked");
     render(<StatusBadge status="UNKNOWN" />);
-    expect(screen.getByText("Unknown").closest(".lr-badge--warning")).not.toBeNull();
+    expect(screen.getByText("Outcome unknown").closest(".lr-badge--warning")).not.toBeNull();
     cleanup();
     render(<StatusBadge status="PENDING" label="Waiting for approval" />);
     expect(screen.getByText("Waiting for approval")).not.toBeNull();
