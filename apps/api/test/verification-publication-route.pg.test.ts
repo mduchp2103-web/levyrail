@@ -150,20 +150,31 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
     expect(r1.status).toBe(200);
     expect(r1.headers.get("Cache-Control")).toBe("no-store");
     const b1 = VerificationPublicationResponse.parse(await r1.json());
-    expect(Object.keys(b1).sort()).toEqual(["occurred_at", "public", "public_id", "verification_id"]);
+    expect(Object.keys(b1).sort()).toEqual([
+      "occurred_at",
+      "public",
+      "public_id",
+      "verification_id",
+    ]);
     expect(b1.verification_id).toBe(id);
     expect(b1.public).toBe(true);
     expect(b1.public_id).toMatch(ID);
 
     // A double click does not rotate the link.
-    const b2 = VerificationPublicationResponse.parse(await (await send(pa, id, { public: true })).json());
+    const b2 = VerificationPublicationResponse.parse(
+      await (await send(pa, id, { public: true })).json(),
+    );
     expect(b2.public_id).toBe(b1.public_id);
     expect(await rows(id)).toBe(1);
 
     // Withdrawn: the id is gone; publishing again mints a new one, never the old.
-    const off = VerificationPublicationResponse.parse(await (await send(pa, id, { public: false })).json());
+    const off = VerificationPublicationResponse.parse(
+      await (await send(pa, id, { public: false })).json(),
+    );
     expect([off.public, off.public_id]).toEqual([false, null]);
-    const again = VerificationPublicationResponse.parse(await (await send(pa, id, { public: true })).json());
+    const again = VerificationPublicationResponse.parse(
+      await (await send(pa, id, { public: true })).json(),
+    );
     expect(again.public_id).toMatch(ID);
     expect(again.public_id).not.toBe(b1.public_id);
   });
@@ -221,7 +232,9 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
           values (gen_random_uuid(), ${a.org}::uuid, ${id}::uuid, ${doomed}, ${payload},
                   sha256(${payload}), decode(repeat('22', 64), 'hex'))`,
     );
-    const on = VerificationPublicationResponse.parse(await (await send(pa, id, { public: true })).json());
+    const on = VerificationPublicationResponse.parse(
+      await (await send(pa, id, { public: true })).json(),
+    );
     expect(on.public_id).toMatch(ID);
 
     await queryRows(pgx.admin, sql`select revoke_receipt_signing_key(${doomed}, 'compromised')`);
@@ -229,7 +242,9 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
     expect([r.status, r.code]).toEqual([409, "not_publishable"]);
     expect(r.text).not.toContain(on.public_id ?? "-");
     // Withdrawing still works, and answers no id.
-    const off = VerificationPublicationResponse.parse(await (await send(pa, id, { public: false })).json());
+    const off = VerificationPublicationResponse.parse(
+      await (await send(pa, id, { public: false })).json(),
+    );
     expect([off.public, off.public_id]).toEqual([false, null]);
   });
 
