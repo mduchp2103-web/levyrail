@@ -149,11 +149,12 @@ describe("(e) the description", () => {
     ]);
   const names = (props: readonly INodeProperties[]) => fields(props).map((f) => f.name);
 
-  it("has exactly the nine operations, none of them a decision or the kill switch", () => {
+  it("has exactly the ten operations, none of them a decision or the kill switch", () => {
     const values = (operation?.options ?? []).map((o) => (o as { value: string }).value);
     expect(values.sort()).toEqual([
       "get",
       "getBudget",
+      "getConfirmations",
       "getReceipt",
       "getVerification",
       "issueExecutionToken",
