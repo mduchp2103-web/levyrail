@@ -55,6 +55,35 @@ const holder = async (db: Db, org: string) =>
     )
   )[0]?.h;
 
+/** Runs `fn` on a new database that stops before this migration; `up` applies it. */
+const before = async (fn: (db: Db, up: () => Promise<void>) => Promise<void>) => {
+  const dir = mkdtempSync(join(tmpdir(), "mig-"));
+  cpSync(MIGRATIONS_FOLDER, dir, { recursive: true });
+  const file = join(dir, "meta", "_journal.json");
+  const journal = JSON.parse(readFileSync(file, "utf8")) as { entries: { tag: string }[] };
+  const at = journal.entries.findIndex((e) => e.tag.endsWith("account_holder"));
+  expect(at).toBeGreaterThan(0);
+  writeFileSync(file, JSON.stringify({ ...journal, entries: journal.entries.slice(0, at) }));
+
+  const name = `levyrail_test_${randomBytes(6).toString("hex")}`;
+  const url = new URL(process.env.DATABASE_URL ?? "");
+  const root = new pg.Client({ connectionString: url.toString() });
+  await root.connect();
+  await root.query(`create database ${name}`);
+  url.pathname = `/${name}`;
+  const pool = new pg.Pool({ connectionString: url.toString(), max: 3 });
+  pool.on("error", () => undefined);
+  try {
+    const db = drizzle(pool, { schema }) as unknown as Db;
+    await migrate(db as never, { migrationsFolder: dir });
+    await fn(db, () => migrate(db as never, { migrationsFolder: MIGRATIONS_FOLDER }));
+  } finally {
+    await pool.end();
+    await root.query(`drop database ${name} with (force)`);
+    await root.end();
+  }
+};
+
 describePg("the account's holder (real Postgres)", () => {
   let pgx: FreshPostgres;
   beforeAll(async () => {
@@ -168,26 +197,7 @@ describePg("the account's holder (real Postgres)", () => {
   });
 
   it("the backfill takes the one person of an account's clients, and leaves every other account null", async () => {
-    const tag = "account_holder";
-    const dir = mkdtempSync(join(tmpdir(), "mig-"));
-    cpSync(MIGRATIONS_FOLDER, dir, { recursive: true });
-    const file = join(dir, "meta", "_journal.json");
-    const journal = JSON.parse(readFileSync(file, "utf8")) as { entries: { tag: string }[] };
-    const at = journal.entries.findIndex((e) => e.tag.endsWith(tag));
-    expect(at).toBeGreaterThan(0);
-    writeFileSync(file, JSON.stringify({ ...journal, entries: journal.entries.slice(0, at) }));
-
-    const name = `levyrail_test_${randomBytes(6).toString("hex")}`;
-    const url = new URL(process.env.DATABASE_URL ?? "");
-    const root = new pg.Client({ connectionString: url.toString() });
-    await root.connect();
-    await root.query(`create database ${name}`);
-    url.pathname = `/${name}`;
-    const pool = new pg.Pool({ connectionString: url.toString(), max: 3 });
-    pool.on("error", () => undefined);
-    try {
-      const db = drizzle(pool, { schema }) as unknown as Db;
-      await migrate(db as never, { migrationsFolder: dir });
+    await before(async (db, up) => {
       const [one, two, gone] = [await person(db), await person(db), await person(db, true)];
       const single = await account(db, "single", 2); // one person in both clients, and a user without one
       await enter(db, single.clients[0], one);
@@ -200,7 +210,7 @@ describePg("the account's holder (real Postgres)", () => {
       await enter(db, erased.clients[0], gone);
       const nobody = await account(db, "nobody");
       await enter(db, nobody.clients[0], null);
-      await migrate(db as never, { migrationsFolder: MIGRATIONS_FOLDER });
+      await up();
       expect(await holder(db, single.org)).toBe(one);
       for (const t of [shared, erased, nobody]) expect(await holder(db, t.org)).toBeNull();
       const [n] = await queryRows<{ n: number }>(
@@ -208,10 +218,58 @@ describePg("the account's holder (real Postgres)", () => {
         sql`select count(*)::int as n from organizations where holder_person_id is not null`,
       );
       expect(n?.n).toBe(1);
-    } finally {
-      await pool.end();
-      await root.query(`drop database ${name} with (force)`);
-      await root.end();
+    });
+  });
+
+  it.each([
+    ["writes people, then organizations", 200],
+    ["writes people, then organizations", 1_500],
+    ["locks a person's row, then writes organizations", 1_500],
+  ])("the migration and a session that %s after %i ms both finish", async (what, ms) => {
+    await before(async (db, up) => {
+      const who = await person(db);
+      const t = await account(db, "live");
+      await enter(db, t.clients[0], who);
+      let migrated: Promise<unknown> = Promise.resolve();
+      const org = await db.transaction(async (tx) => {
+        if (what.startsWith("writes")) await person(tx);
+        else await tx.execute(sql`select 1 from people where id = ${who}::uuid for update`);
+        migrated = up();
+        migrated.catch(() => undefined);
+        await new Promise((r) => setTimeout(r, ms));
+        return createOrg(tx, "signed up meanwhile", "platform");
+      });
+      await migrated;
+      expect(await holder(db, t.org)).toBe(who);
+      expect(await holder(db, org)).toBeNull();
+    });
+  });
+
+  it("set_account_holder takes its locks in the order of an erasure, so neither is a deadlock's victim", async () => {
+    const t = await account(pgx.admin, "E");
+    const who = await person(pgx.admin);
+    await enter(pgx.admin, t.clients[0], who);
+    // the steps of erase_account, in its order, with set_account_holder arriving after each
+    const steps = [
+      sql`select erasure_lock(${t.org}::uuid)`,
+      sql`select 1 from people where id = ${who}::uuid for no key update`,
+      sql`select 1 from organizations where id = ${t.org}::uuid for no key update`,
+    ];
+    for (let at = 1; at <= steps.length; at++) {
+      let late: Promise<unknown> = Promise.resolve();
+      let settled = false;
+      await pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local lock_timeout = '500ms'`);
+        for (const q of steps.slice(at - 1, at)) await tx.execute(q);
+        late = set(t.org, who).finally(() => (settled = true));
+        late.catch(() => undefined);
+        await new Promise((r) => setTimeout(r, 200));
+        expect(settled).toBe(false);
+        for (const q of steps.slice(at)) await tx.execute(q);
+        await tx.execute(sql`select 1 from users where person_id = ${who}::uuid for update`);
+      });
+      await late;
+      expect(await holder(pgx.admin, t.org)).toBe(who);
     }
   });
 });

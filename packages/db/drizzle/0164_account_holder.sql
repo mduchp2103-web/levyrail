@@ -1,6 +1,9 @@
 -- ADR-017 §2.5: `organizations.holder_person_id`, the person who holds an account. Only an account org
 -- (kind `platform`) has one. First the lock, taken as 0131 does and for its reasons: each try is
 -- NOWAIT, so no writer waits behind the migration; after 100 tries it stops ("busy": safe to rerun).
+-- `people` is locked in the same try: the foreign key and the backfill need it, and a sign-in writes
+-- `people` before `organizations`, so waiting for it while holding `organizations` would deadlock.
+-- EXCLUSIVE also keeps out a session that has a person row locked. Reads of `people` go on.
 DO $$
 DECLARE
   tries integer := 0;
@@ -8,11 +11,12 @@ BEGIN
   LOOP
     BEGIN
       LOCK TABLE organizations IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE people IN EXCLUSIVE MODE NOWAIT;
       EXIT;
     EXCEPTION WHEN lock_not_available THEN
       tries := tries + 1;
       IF tries >= 100 THEN
-        RAISE EXCEPTION 'account holder: organizations stayed busy for % tries; rerun later', tries
+        RAISE EXCEPTION 'account holder: organizations or people stayed busy for % tries; rerun later', tries
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(0.05 + random() * 0.1);
@@ -60,17 +64,20 @@ CREATE TRIGGER organizations_holder_guard AFTER INSERT OR UPDATE ON "organizatio
 --> statement-breakpoint
 -- The operator's command, run as the table owner (no role is granted it): names or changes the holder
 -- of an account. The person must be live and an active owner (§2.1) in one of the account's clients.
+-- Its locks are in erase_account's order: the erasure gate, the person, the account org, then users.
 CREATE FUNCTION set_account_holder(p_org uuid, p_person uuid) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
-  PERFORM 1 FROM public.organizations a WHERE a.id = p_org AND a.kind = 'platform' FOR UPDATE;
-  IF NOT FOUND THEN
+  IF p_org IS NULL OR NOT EXISTS (SELECT 1 FROM public.organizations a WHERE a.id = p_org AND a.kind = 'platform') THEN
     RAISE EXCEPTION 'set_account_holder: no such account org' USING ERRCODE = 'no_data_found';
   END IF;
+  PERFORM public.erasure_pass(p_org);
+  PERFORM 1 FROM public.people p WHERE p.id = p_person FOR SHARE;
+  PERFORM 1 FROM public.organizations a WHERE a.id = p_org FOR NO KEY UPDATE;
   PERFORM 1 FROM public.users u
     JOIN public.organizations o ON o.id = u.org_id AND o.parent_org_id = p_org AND o.kind = 'seller'
     JOIN public.people p ON p.id = u.person_id AND p.deleted_at IS NULL
-   WHERE u.person_id = p_person AND u.role = 'owner' FOR SHARE OF u, p;
+   WHERE u.person_id = p_person AND u.role = 'owner' FOR SHARE OF u;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'set_account_holder: the person is not an active owner in a client of this account'
       USING ERRCODE = 'check_violation';
