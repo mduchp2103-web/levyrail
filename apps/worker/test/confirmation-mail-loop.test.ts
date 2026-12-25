@@ -87,6 +87,17 @@ it("a pass that hangs is one pass, never holds the jobs of two tenants, and is w
   expect(run.mock.calls[0]?.[1]()).toBe(true);
 });
 
+it("a pass in flight ends before the loop does, within its wait", async () => {
+  let ended = false;
+  const run = vi.fn<Mail["run"]>().mockImplementation(async () => {
+    await new Promise((r) => setTimeout(r, 100));
+    ended = true;
+    return { sent: 1, retry: 0, unknown: 0, failed: 0, unrecorded: 0 };
+  });
+  await drive([1, 1], { run });
+  expect(ended).toBe(true);
+});
+
 it("a pass that fails is reported by class only and tried again", async () => {
   const run = vi.fn<Mail["run"]>().mockRejectedValue(new Error("client@example.test"));
   await drive([CHAT_SEND_EVERY_MS, CHAT_SEND_EVERY_MS, 1], { run });
