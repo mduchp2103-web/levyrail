@@ -3,18 +3,25 @@
 // database queued with it, and `receipt.json` is held to the bytes of the route's answer.
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 import {
+  anchorBatchInput,
   type EvidencePackSignJob,
   claimEvidencePackSignJobs,
   claimVerificationJobs,
   claimVerificationSignJobs,
   createApiKey,
   latestEvidencePack,
+  recordAnchorBatch,
   recordVerificationRead,
   withOrgSnapshot,
 } from "@levyrail/db";
 import { packFiles, servePack } from "@levyrail/evidence-pack";
 import { readVerificationPack } from "@levyrail/pack-reader";
-import { type JsonValue, canonicalBytes, verifyEvidencePack } from "@levyrail/sdk";
+import {
+  type JsonValue,
+  canonicalBytes,
+  verifyAnchorProof,
+  verifyEvidencePack,
+} from "@levyrail/sdk";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createApp } from "../../api/src/index.js";
@@ -22,6 +29,7 @@ import { PEPPER, call } from "../../api/test/actions-harness.js";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
 import { type Org, verificationWorld } from "../../../packages/db/test/verification-fixtures.js";
 import { readPdf } from "../../../packages/pack-summary/test/read-pdf.js";
+import { buildAnchorTree } from "../src/anchor-tree.js";
 import { packBuilder } from "../src/evidence-pack-builder.js";
 import { runEvidencePackSign } from "../src/evidence-pack-sign-job.js";
 import { SigningGate, readSigningConfig } from "../src/receipt-signing.js";
@@ -284,6 +292,26 @@ describePg("the evidence pack of a verification (real Postgres)", () => {
       expect(all.slice(1, 3)).toEqual(["Verification", "MISMATCH"]);
       const passed = await readAs(t, await decided(t));
       expect(passed?.evidence).toMatchObject([{ value: { evidence: { title_sha256: "ab" }, withheld: [] } }]); // prettier-ignore
+    }
+  });
+
+  it("its place in a day's tree is in the pack, by its own kind of entry (ADR-023 §4.1)", async () => {
+    const ids = [await decided(orgs[0]), await decided(orgs[1])] as const;
+    await setup(sql`update verification_signatures set signed_at = date_trunc('day', now(), 'UTC') - interval '1 hour'`); // prettier-ignore
+    const claim = { jobId: randomUUID(), claimToken: randomUUID() };
+    await setup(sql`insert into receipt_anchor_jobs (id, kind, status, run_after, lease_until, claim_token, claims)
+      values (${claim.jobId}::uuid, 'anchor_build', 'claimed', now(), now() + interval '10 minutes', ${claim.claimToken}::uuid, 1)`);
+    const input = await anchorBatchInput(pgx.worker, claim);
+    if (input === null) throw new Error("nothing to anchor");
+    await recordAnchorBatch(pgx.worker, claim, { cutAt: input.cutAt, chains: ["eip155:8453"], ...buildAnchorTree(input.rows) }); // prettier-ignore
+    for (const [i, id] of ids.entries()) {
+      const c = await readAs(orgs[i] as Org, id);
+      expect(c?.anchors).toHaveLength(1);
+      expect(c?.anchors[0]?.entries).toHaveLength(1);
+      const [entry] = c?.anchors[0]?.entries ?? [];
+      const [jws = ""] = c?.signatures ?? [];
+      expect((await verifyAnchorProof(jws, entry, { kind: "verification" })).result).toBe("included"); // prettier-ignore
+      expect((await verifyAnchorProof(jws, entry)).result).toBe("malformed");
     }
   });
 });
