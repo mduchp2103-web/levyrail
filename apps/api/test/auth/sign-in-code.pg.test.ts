@@ -209,6 +209,53 @@ describePg("the six-digit sign-in code on real Postgres", () => {
     expect((JSON.parse(used.body) as { code: string }).code).toBe("invalid_code");
   });
 
+  it("every refusal is one answer: expired, five wrong, ten wrong in a day, used, unknown, voided: the same status, body and the whole header set", async () => {
+    const app = build();
+    const full = async (res: Response) => ({
+      status: res.status,
+      body: await res.text(),
+      // Every header but the ones that differ by request: the limit window and the date.
+      headers: [...res.headers.entries()]
+        .filter(([k]) => !/^(date|ratelimit|retry-after|levyrail-session)/i.test(k))
+        .sort(([a], [b]) => a.localeCompare(b)),
+      cookies: res.headers.getSetCookie(),
+    });
+    const answers: Awaited<ReturnType<typeof full>>[] = [];
+    // unknown address
+    answers.push(await full(await verifyCode(app, fresh("nobody"), "123456")));
+    // used
+    const ann = fresh("ann");
+    const a = await request(app, ann);
+    expect((await verifyCode(app, ann, a.code)).status).toBe(200);
+    answers.push(await full(await verifyCode(app, ann, a.code)));
+    // expired: the stored expiry moved into the past by the owner of the table
+    const bob = fresh("bob");
+    const b = await request(app, bob);
+    await pgx.admin.execute(
+      sql`update magic_link_tokens set created_at = now() - interval '2 minutes', expires_at = now() - interval '1 minute' where email = ${bob}`,
+    );
+    answers.push(await full(await verifyCode(app, bob, b.code)));
+    // five wrong codes void the code: the right one is then refused
+    const cy = fresh("cy");
+    const c = await request(app, cy);
+    for (let i = 0; i < 5; i++) await verifyCode(app, cy, wrongCode(c.code));
+    answers.push(await full(await verifyCode(app, cy, c.code)));
+    // ten wrong codes of the day spent: a live right code is refused
+    const dee = fresh("dee");
+    for (let round = 0; round < 2; round++) {
+      const r = await request(app, dee);
+      for (let i = 0; i < 5; i++) await verifyCode(app, dee, wrongCode(r.code));
+    }
+    const live = await request(app, dee);
+    answers.push(await full(await verifyCode(app, dee, live.code)));
+    expect(answers).toHaveLength(5);
+    for (const refused of answers) {
+      expect(refused.status).toBe(400);
+      expect(refused.cookies).toEqual([]);
+      expect(refused).toEqual(answers[0]);
+    }
+  });
+
   it("five wrong codes void the code, even the right one is then refused, and the link of the same token still works", async () => {
     const app = build();
     const ann = fresh("ann");
@@ -235,8 +282,9 @@ describePg("the six-digit sign-in code on real Postgres", () => {
     const app = build();
     const ann = fresh("ann");
     const first = await request(app, ann);
-    const second = await request(app, ann);
-    expect(second.code).not.toBe(first.code);
+    let second = await request(app, ann);
+    // Two draws of six digits are equal about once in a million: ask again rather than flake.
+    while (second.code === first.code) second = await request(app, ann);
     expect((await verifyCode(app, ann, first.code)).status).toBe(400);
     expect((await verifyLink(app, first.token)).status).toBe(200);
     // The second token is its own: using the first link does not touch it.
