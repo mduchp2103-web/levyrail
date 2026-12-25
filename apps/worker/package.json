@@ -22,7 +22,7 @@
     "@levyrail/taxid": "workspace:*",
     "@levyrail/vat-info": "workspace:*",
     "drizzle-orm": "^0.45.4",
-    "parse5": "8.0.1",
+    "parse5": "8.1.1",
     "pg": "^8.23.1"
   },
   "devDependencies": {
