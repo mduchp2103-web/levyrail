@@ -131,6 +131,20 @@ describe("the sign-in code field", () => {
     expect(document.activeElement).toBe(field());
   });
 
+  it('a code pasted as "12 34 56" fits the field and is sent as six digits (C7 N2)', async () => {
+    const { api, calls } = client(() =>
+      Promise.reject(new ApiProblem({ status: 400, code: "invalid_code" })),
+    );
+    await sent(api, PEOPLE[0].email);
+    expect(Number(field()?.getAttribute("maxlength"))).toBeGreaterThanOrEqual("12 34 56".length);
+    typeCode("12 34 56");
+    await screen.findByRole("alert");
+    expect(calls.find((c) => c.path === "/v1/auth/sign-in-code/verify")?.body).toEqual({
+      email: PEOPLE[0].email,
+      code: "123456",
+    });
+  });
+
   it("six digits are asked for before anything is sent", async () => {
     const { api, calls } = client(() => Promise.reject(new Error("never")));
     await sent(api, PEOPLE[0].email);

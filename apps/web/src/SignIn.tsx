@@ -146,7 +146,7 @@ export function SignIn({
                 className="sign-in-code"
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                maxLength={7}
+                maxLength={11}
                 value={code}
                 aria-invalid={codeState === "error"}
                 onChange={(e) => {
