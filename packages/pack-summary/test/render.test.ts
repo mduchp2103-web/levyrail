@@ -165,6 +165,13 @@ describe("summary.pdf", () => {
     expect((await read({ signature })).pages[0]?.join("|")).toContain("Signed (key |kid|).");
     const wide = await read({ signature: [{ text: "Signed ".repeat(20) }, ...signature.slice(1)] });
     expect(wide.pages[0]?.join("")).toContain("kid).");
+    // the key keeps its own font on the next line, and what stands close to it stays with it
+    expect(wide.pages[0]).toContain("kid");
+    const last = await read({ signature: [{ text: "Signed" }, { text: "k".repeat(64), mono: true }, { text: "to ".repeat(35) }] }); // prettier-ignore
+    expect(last.pages[0]).toContain(`${"k".repeat(64)} `);
+    // a key longer than a line has no line of its own: broken as any text, never past the edge
+    const long = await read({ signature: [{ text: "Signed" }, { text: "k".repeat(300), mono: true }] }); // prettier-ignore
+    expect(long.pages[0]?.filter((l) => /k{20}/.test(l)).length).toBeGreaterThan(1);
   });
 
   it("a verification has its own words: the status before a verdict, and what is not shown", async () => {
