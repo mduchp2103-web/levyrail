@@ -119,7 +119,7 @@ describePg("the anchors of an evidence pack (real Postgres)", () => {
     const of = { kind: "action", receiptId: o.id, audience: "private" } as const;
     const { zip, current, pdf, content } = await withOrgSnapshot(pgx.app, o.t.org, async (tx) => {
       const stored = await latestEvidencePack(tx, of);
-      const c = await readActionPack(tx, o.t.org, of, SETTINGS, stored?.kid ?? null);
+      const c = await readActionPack(tx, of, SETTINGS, stored?.kid ?? null);
       if (c === null || stored?.summaryPdf == null) throw new Error("no stored pack");
       return { ...servePack(of, c, stored), pdf: Buffer.from(stored.summaryPdf), content: c };
     });
@@ -231,7 +231,7 @@ describePg("the anchors of an evidence pack (real Postgres)", () => {
       );
     const days = (o: typeof mine, audience: "private" | "public") =>
       withOrgSnapshot(pgx.app, o.t.org, async (tx) => {
-        const c = await readActionPack(tx, o.t.org, { kind: "action", receiptId: o.id, audience }, SETTINGS, null); // prettier-ignore
+        const c = await readActionPack(tx, { kind: "action", receiptId: o.id, audience }, SETTINGS, null); // prettier-ignore
         return [c?.signaturesWithheld, c?.anchors.length];
       });
     expect(await days(mine, "public")).toEqual([true, 0]);

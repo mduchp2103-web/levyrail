@@ -150,6 +150,11 @@ export const PROBLEMS = {
     title: "The sign-in link is invalid, expired or already used",
     retryable: false,
   },
+  invalid_code: {
+    status: 400,
+    title: "The sign-in code is not valid",
+    retryable: false,
+  },
   ambiguous_credentials: {
     status: 400,
     title: "Send either a session cookie or an API key, not both",

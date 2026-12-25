@@ -2090,3 +2090,12 @@ table.action-queue td {
 .action-card dd > .content-field {
   margin-block: 0;
 }
+
+/* The e-mail's six-digit code reads as a code, in a box its size: six digits, or a pasted
+   "123 456", at every width (C12 on #2408). */
+.sign-in-code {
+  font-family: var(--lr-font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.1em;
+  inline-size: calc(10ch + 2 * var(--lr-space-3));
+}
