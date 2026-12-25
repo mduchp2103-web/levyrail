@@ -70,11 +70,19 @@ ALTER TABLE "receipt_anchor_jobs" ADD CONSTRAINT "receipt_anchor_jobs_key" CHECK
 --   LRA09 anchor_timestamp_open     the batch's last attempt is not settled; DETAIL attempt=N names
 --                                   it, and the worker settles it (unknown, timeout) first;
 --   LRA10 anchor_timestamp_series_done  5 attempts in the current series: the job ends; a person
---                                   may start one more series;
+--                                   may start another series by hand after each failed;
 --   LRA11 anchor_timestamp_not_yours  settle by a job other than the one that recorded the attempt,
 --                                   other than unknown/timeout after STALE_AFTER (below).
---   Bad input is check_violation; a claim that is not live is 55P03 (anchor_job_claim, 0123).
+--   LRA14 anchor_timestamp_time_out_of_range  a stamped settle whose gen_time is outside the
+--                                   window below (§3.3 6); the attempt stays open and the worker
+--                                   settles it rejected, time_out_of_range. Raised after every
+--                                   input check. (LRA12 and LRA13 are part 2's.)
+--   Bad input is check_violation (a stamped token without this batch's imprint included); an
+--   attempt that is not open is check_violation too; a claim that is not live is 55P03
+--   (anchor_job_claim, 0123).
 -- * Only the batch's last attempt is ever open, so settle names it; a settled row is refused.
+-- * A lost reply: record_anchor_timestamp_attempt with the open attempt's own job and nonce returns
+--   that attempt's number and records nothing; another nonce or another job is LRA09.
 -- * An attempt names the job that recorded it (job_id, never changed). That job settles it with
 --   any outcome. Another job of the batch (the recording one was lost and a new one queued) may
 --   settle it only as unknown/timeout, and only once it was recorded more than STALE_AFTER =
@@ -82,7 +90,15 @@ ALTER TABLE "receipt_anchor_jobs" ADD CONSTRAINT "receipt_anchor_jobs_key" CHECK
 --   never discarded by a second job.
 -- * A refused settle writes nothing: the attempt stays open. A stamped settle refused for its
 --   gen_time is settled again by the worker as rejected, time_out_of_range.
+-- * A stamped token holds the batch's imprint: position(sha256(root) in token) > 0, else bad
+--   input (written pg_catalog.position(token, imprint), the function form of position(imprint in
+--   token)). No CMS parsing here; the worker checks the token in full (§3.3). This only ties the
+--   stored token to its batch, so a token answered for another batch is never stored as this one's.
 -- * gen_time is finite (no 'infinity'), in the function and in the table.
+-- * gen_time's window (LRA14): not before built_at (next point), not after the database's
+--   clock_timestamp() + 10 minutes, not before the attempt's requested_at - 10 minutes (an answer
+--   to a nonce recorded before the send is not older than the send). 10 minutes is the
+--   checker's tolerance (packages/rfc3161).
 -- * gen_time (§3.3 6, as amended by #2038): a gen_time without a fraction of a second is compared
 --   with date_trunc('second', built_at), one with a fraction with built_at itself. "Without a
 --   fraction" is gen_time = date_trunc('second', gen_time): the column keeps microseconds, so a
@@ -247,6 +263,11 @@ BEGIN
   END IF;
   SELECT * INTO last_ FROM public.receipt_anchor_timestamps t
    WHERE t.batch_id = j.batch_id ORDER BY t.attempt DESC LIMIT 1;
+  -- A lost reply: the same job asking again with the same nonce gets its open attempt back, and
+  -- nothing new is recorded. Another nonce or another job is refused while it is open.
+  IF FOUND AND last_.outcome IS NULL AND last_.job_id = j.id AND last_.nonce = p_nonce THEN
+    RETURN last_.attempt;
+  END IF;
   IF FOUND AND last_.outcome IS NULL THEN
     RAISE EXCEPTION 'anchor_timestamp_open' USING ERRCODE = 'LRA09',
       DETAIL = 'attempt=' || last_.attempt::text;
@@ -273,7 +294,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp 
 DECLARE
   j public.receipt_anchor_jobs%ROWTYPE;
   a public.receipt_anchor_timestamps%ROWTYPE;
-  built timestamptz;
+  b public.receipt_anchor_batches%ROWTYPE;
   n integer;
   state_ text;
 BEGIN
@@ -301,19 +322,29 @@ BEGIN
     RAISE EXCEPTION 'settle_anchor_timestamp: % (%) is not an outcome with these values',
       coalesce(p_outcome, 'no outcome'), coalesce(p_reason, 'no reason') USING ERRCODE = 'check_violation';
   END IF;
+  -- A stamped token is this batch's: it holds the imprint, sha256 of the batch's 32-byte root
+  -- (§3.3 3 is the worker's full check; this ties the stored token to its batch).
+  SELECT * INTO b FROM public.receipt_anchor_batches rb WHERE rb.id = j.batch_id;
+  IF p_outcome = 'stamped' AND pg_catalog.position(p_token, pg_catalog.sha256(b.root)) = 0 THEN
+    RAISE EXCEPTION 'settle_anchor_timestamp: the token does not hold the imprint of this batch''s root'
+      USING ERRCODE = 'check_violation';
+  END IF;
   -- Another job settles it only as unknown/timeout, after STALE_AFTER (60 s, see the header).
   IF a.job_id <> j.id AND (p_outcome IS DISTINCT FROM 'unknown' OR p_reason IS DISTINCT FROM 'timeout'
        OR a.requested_at >= pg_catalog.clock_timestamp() - interval '60 seconds') THEN
     RAISE EXCEPTION 'anchor_timestamp_not_yours' USING ERRCODE = 'LRA11';
   END IF;
-  -- §3.3 6: not before built_at, to the second for a gen_time without a fraction. Refused, the
-  -- attempt stays open: the worker settles it rejected, time_out_of_range.
-  SELECT b.built_at INTO built FROM public.receipt_anchor_batches b WHERE b.id = j.batch_id;
-  IF p_outcome = 'stamped' AND p_gen_time < (CASE
+  -- §3.3 6 and the window: not before built_at (to the second for a gen_time without a fraction),
+  -- not more than 10 minutes after the database's clock, not more than 10 minutes before the
+  -- attempt was recorded. Refused with its own code (LRA14), after every input check, so bad
+  -- input is never taken for the TSA's fault; the attempt stays open and the worker settles it
+  -- rejected, time_out_of_range.
+  IF p_outcome = 'stamped' AND (p_gen_time < (CASE
        WHEN p_gen_time = pg_catalog.date_trunc('second', p_gen_time)
-         THEN pg_catalog.date_trunc('second', built) ELSE built END) THEN
-    RAISE EXCEPTION 'settle_anchor_timestamp: gen_time is before the batch was built'
-      USING ERRCODE = 'check_violation';
+         THEN pg_catalog.date_trunc('second', b.built_at) ELSE b.built_at END)
+     OR p_gen_time > pg_catalog.clock_timestamp() + interval '10 minutes'
+     OR p_gen_time < a.requested_at - interval '10 minutes') THEN
+    RAISE EXCEPTION 'anchor_timestamp_time_out_of_range' USING ERRCODE = 'LRA14';
   END IF;
   UPDATE public.receipt_anchor_timestamps
      SET outcome = p_outcome, reason = p_reason, token = p_token,

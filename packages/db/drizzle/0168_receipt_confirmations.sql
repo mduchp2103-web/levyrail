@@ -88,6 +88,8 @@ CREATE INDEX "receipt_confirmations_org_idx" ON "receipt_confirmations" USING bt
 -- * The rules of the ledger are in the guards, so an owner function cannot break them either.
 -- * Lock order: the receipt's advisory lock, the erasure gate (erasure_pass), then rows. An erasure
 --   holds the gate and then takes rows, so a row lock before the gate could deadlock with it.
+--   One exception, in the worker's claim of a link's e-mail: the outbox row comes before the gate. No
+--   other function locks an outbox row, and the erasure never touches one.
 -- * Erasure: the address, the token hash and the payload hashes go; the rows (who, when) stay.
 --   `user_id` stays too: it names a users row, and that person's own erasure clears their address in
 --   people.
@@ -471,11 +473,6 @@ BEGIN
   DELETE FROM public.receipt_anchor_leaves l WHERE l.org_id = ANY (p_orgs);
   GET DIAGNOSTICS n = ROW_COUNT;
   c := c || jsonb_build_object('receipt_anchor_leaves_deleted', n);
-  -- 0166 (ADR-023 §2.1 and §6, ADR-032 §3.9): the orgs' verification leaves and their salts (and,
-  -- by the leaves' own trigger, their slots); the verification signatures stay.
-  DELETE FROM public.verification_anchor_leaves l WHERE l.org_id = ANY (p_orgs);
-  GET DIAGNOSTICS n = ROW_COUNT;
-  c := c || jsonb_build_object('verification_anchor_leaves_deleted', n);
   -- 0151 (ADR-032 §3.9): what the orgs' verifications held of the caller's content, the payload
   -- and the caller's own ids; the hashes, verdicts and links stay.
   UPDATE public.verifications v

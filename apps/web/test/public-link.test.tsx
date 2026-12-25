@@ -81,7 +81,7 @@ describe("the public link of a receipt", () => {
     [
       "409 not_publishable",
       new ApiProblem({ status: 409, code: "not_publishable" }),
-      "This receipt cannot be made public: it does not meet the conditions, which include a succeeded execution verified with stored evidence, read from a public address or at the source with the org's connected read-only account.",
+      "This receipt cannot be made public: only a succeeded action verified with stored evidence, read from a public address, can be.",
     ],
     [
       "409 sandbox_receipt_not_public",
