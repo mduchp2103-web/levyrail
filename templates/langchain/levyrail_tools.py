@@ -16,8 +16,9 @@ instead of the run raising. The key is never part of an answer. The tenant comes
 only from the key: no tool has a field for an organisation, a client or an agent, and a field a tool
 does not have is refused rather than dropped.
 
-Not tested inside a LangChain agent: the tests call the tools directly, against a local stand-in of
-the API and against the mock of the repository. Check it in your own project.
+Tried by hand in an agent with a scripted model (README.md). The tests call the tools directly,
+against a local stand-in of the API and against the mock of the repository. Check it in your own
+project.
 
 Needs ``langchain-core`` and the ``levyrail`` package (``sdks/python``).
 """

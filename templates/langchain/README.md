@@ -1,7 +1,8 @@
 # Levyrail in LangChain: three tools that ask before the agent acts
 
-Not tested inside a LangChain agent. The tools are called directly in the tests, against a local
-stand-in of the API and against the mock of this repository; check them in your own project.
+Tried by hand in an agent of `langchain` 1.7.1 (`create_agent`), with a scripted model in place of a real
+one and against the mock of this repository. The tests call the tools directly, against a local stand-in
+of the API and against that mock; check them in your own project.
 
 This is a template, not an official LangChain integration and not a published package: copy
 [`levyrail_tools.py`](levyrail_tools.py) into your project. It gives an agent three tools over the
@@ -20,6 +21,10 @@ from levyrail_tools import levyrail_tools
 tools = levyrail_tools()  # LEVYRAIL_API_KEY, and LEVYRAIL_BASE_URL if you run your own
 agent = create_agent(model, tools)  # whichever LangChain agent constructor you use
 ```
+
+The `payload` of an `http.request` needs `method`, `url` and a `summary` for the person who approves; the
+[quickstart](../../docs/integrations/quickstart.md) has every field. Say so in your prompt: without the
+`summary` the tool answers `invalid_payload` and names the field.
 
 ## What the tools do not do
 
