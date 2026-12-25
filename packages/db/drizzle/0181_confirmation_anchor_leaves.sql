@@ -26,7 +26,7 @@ ALTER TABLE "anchor_leaf_slots" ADD CONSTRAINT "anchor_leaf_slots_kind" CHECK ("
 --> statement-breakpoint
 -- Hand-written from here. ADR-034 §3.3 (anchoring; its text in ADR-023 §2.1) and ADR-023 §6: the
 -- leaves of confirmation signatures in the daily batch, in the form of verification_anchor_leaves
--- (0166), with its rules: the app reads its org's rows; insert by the owner functions only; one org for
+-- (0179), with its rules: the app reads its org's rows; insert by the owner functions only; one org for
 -- the signature, the confirmation and the leaf; signed before the batch's cut; fits its tree; never
 -- updated or truncated. Nothing writes a leaf yet: the kind-aware writer comes in the next migration.
 -- * A leaf takes its slot in anchor_leaf_slots by the trigger every leaf table has, under the kind
@@ -42,7 +42,7 @@ GRANT SELECT ON "confirmation_anchor_leaves" TO levyrail_app;
 CREATE POLICY confirmation_anchor_leaves_read ON "confirmation_anchor_leaves" FOR SELECT TO levyrail_app
   USING (app_org_visible(org_id));
 --> statement-breakpoint
--- 0166 with the third leaf table: what it deletes, and what keeps a slot.
+-- 0179 with the third leaf table: what it deletes, and what keeps a slot.
 CREATE OR REPLACE FUNCTION anchor_leaf_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
