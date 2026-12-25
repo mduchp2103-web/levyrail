@@ -11,6 +11,7 @@ import {
   withOrg,
 } from "@levyrail/db";
 import {
+  NeverSignedError,
   type PackContent,
   type PackList,
   type PackOf,
@@ -133,7 +134,8 @@ export const runEvidencePackSign = async <C extends PackContent>(
       ...over,
     });
   } catch (e) {
-    if (e instanceof NoPackError) {
+    // No pack, or one that is never signed: the receipt changed, or its org was erased, since the claim.
+    if (e instanceof NoPackError || e instanceof NeverSignedError) {
       if (await endIfVoid(db, job)) return "ended_void";
       signing.log(`signing_held_for_review ${label} reason=no_pack`);
       await releaseEvidencePackSignJob(db, job, SIGNING_OFF_DEFER_MS / 1000);

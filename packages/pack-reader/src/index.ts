@@ -1,6 +1,7 @@
 import { ReceiptKeysResponse } from "@levyrail/contracts/api";
 import {
   actions,
+  contentErasedAt,
   type Db,
   type EvidencePackOf,
   evidencePackSignatures,
@@ -98,6 +99,7 @@ export async function readActionPack(
     snapshots: [],
     confirmations: signed.confirmations,
     signaturesWithheld: signed.withheld,
+    orgErased: (await contentErasedAt(tx, orgId)) !== null,
     stateAsOf: newest([
       ...(state.length === 0 && row !== undefined ? [row.at.toISOString()] : state),
       ...confirmed,
