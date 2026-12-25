@@ -96,7 +96,20 @@ export const TOOL_INPUTS = {
     fields: {
       type: { type: "string", description: "The action type, e.g. http.request (spec §4.1)." },
       execution_mode: { type: "enum", values: ["managed", "delegated"], optional: true },
-      payload: { type: "payload", description: "The action's payload, as the type defines." },
+      // held to the API's adapter by test/tool-inputs-http-request.test.ts (spec §4.11)
+      payload: {
+        type: "payload",
+        description:
+          "The action's payload, as its type defines. For http.request, you make the request " +
+          "yourself and Levyrail never sends it. Required: `method` (GET, HEAD, POST, PUT, " +
+          "PATCH, DELETE), `url` (https with no query string or fragment) and `summary` (1 to " +
+          "500 characters, shown to the person who approves). Optional: `body_sha256` (64 " +
+          'hex) and `verification`, an object of `check` ("http_check"), `url` (a public ' +
+          "https address Levyrail may read) and `expect`, an object of `status` (200 to 299) " +
+          "and, if wanted, `body_contains` and `body_sha256`. No other field is taken: never " +
+          "put a header, a body or a key in the payload. Without `verification` the result " +
+          "stays self-reported.",
+      },
       estimate: {
         type: "object",
         fields: {
