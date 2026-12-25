@@ -124,6 +124,24 @@ describePg("the files of an action receipt's pack (real Postgres)", () => {
     }
   });
 
+  it("a confirmation no key has signed yet is the newest state of its own receipt only, for both readers", async () => {
+    const [a, b] = orgs;
+    if (a === undefined || b === undefined) throw new Error("two tenants");
+    const states = async (o: typeof a) => [
+      (await read(o.t.org, o.id, "private"))?.stateAsOf,
+      (await read(o.t.org, o.id, "private", LIST_KID, pgx.worker))?.stateAsOf,
+    ];
+    const before = await states(b);
+    const at = "2097-01-01T00:00:00.000Z";
+    await raw(sql`insert into receipt_confirmations (id, org_id, action_id, receipt_version, receipt_payload_sha256, party, user_id, confirmed_at)
+      select gen_random_uuid(), org_id, action_id, receipt_version, payload_sha256, 'agency', ${a.t.user}::uuid, ${at}::timestamptz
+        from receipt_signatures where action_id = ${a.id}::uuid`);
+    expect((await read(a.t.org, a.id, "private"))?.confirmations).toEqual([]);
+    expect(await states(a)).toEqual([at, at]);
+    expect(await states(b)).toEqual(before);
+    await raw(sql`delete from receipt_confirmations where action_id = ${a.id}::uuid`);
+  });
+
   it("in public it is the public receipt without evidence; the state is that of the newest row", async () => {
     const [{ t, id } = orgs[0]!, other] = orgs; // eslint-disable-line @typescript-eslint/no-non-null-assertion
     await publish(t.org, id, true);
