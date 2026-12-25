@@ -109,12 +109,18 @@ class PackConfirmationCheck:
 class EvidencePackProofs:
     """`pack` is the list's verdict. `signatures` has one result per line of `receipt.jws`,
     `anchors` one per entry and `confirmations` one per line of each `confirmations/<uuid>.jws`, by
-    path; all three are None when the pack's list did not hold."""
+    path; all three are None when the pack's list did not hold. `not_checked` names the files of the
+    list whose content nothing here checked, or not all of it, sorted: `receipt.json` (against the
+    signatures: `verify_receipt_signatures` does that), `jwks.json`, timestamp tokens, evidence, the
+    summary, re-checks, a JWS or anchor file over a bound, a JWS file that is not ASCII, an anchor
+    file with an entry that was not checked, and a period's root no entry used. It is None when the
+    list did not hold (ADR-034 §4.2)."""
 
     pack: EvidencePackVerdict
     signatures: list[SignatureVerdict] | None = None
     anchors: list[PackAnchorCheck] | None = None
     confirmations: list[PackConfirmationCheck] | None = None
+    not_checked: list[str] | None = None
 
 
 @dataclass
@@ -262,6 +268,11 @@ def _pool(lines: list[str | None], kind: AnchorKind) -> Pool:
             pool.setdefault(labels, []).append((i, line))
     return pool
 
+
+#: The results that say something of the period's root file, and those of an entry that nothing
+#: here checked (the same sets as the TypeScript verifier's).
+_USES_ROOT = frozenset({"included", "signature_not_valid", "root_mismatch"})
+_UNCHECKED = frozenset({"not_checked", "too_many"})
 
 _KIND_OF_SCHEMA: dict[str, AnchorKind] = {
     "levyrail.receipt_anchor.v1": "receipt",
@@ -433,9 +444,14 @@ def _read_proofs(
 ) -> EvidencePackProofs:
     jws_left = _Budget()
 
+    checked: set[str] = set()
+
     def jws_lines(name: str) -> list[str | None] | Literal["too_many", "not_ascii"]:
         raw = _read(opened, name, jws_left)
-        return raw if isinstance(raw, str) else _lines_of(raw or b"", jws_left)
+        read = raw if isinstance(raw, str) else _lines_of(raw or b"", jws_left)
+        if not isinstance(read, str):
+            checked.add(name)
+        return read
 
     read_own = jws_lines("receipt.jws")
     lines: list[str | None] = [None] if isinstance(read_own, str) else read_own
@@ -475,11 +491,14 @@ def _read_proofs(
         raw = _read(opened, name, anchors_left)
         found = "too_many" if isinstance(raw, str) else _entries_of(raw or b"", anchors_left)
         if not isinstance(found, list):
+            if found != "too_many":
+                checked.add(name)
             anchors.append(PackAnchorCheck(period, 0, found))
             continue
         # a root file that is not 32 bytes is no root: "" equals none
         root_bytes = opened.get(f"anchors/{period}.root", 32)
         root = None if root_bytes is None else root_bytes.hex() if len(root_bytes) <= 32 else ""
+        here: list[str] = []
         for i, entry in enumerate(found):
             check = _anchor(
                 period, i, entry, own, own_pool, confirmation_pools, has_rechecks, root, tries
@@ -489,4 +508,10 @@ def _read_proofs(
                     period, i, "signature_not_valid", check.signature_index, check.confirmation_id
                 )
             anchors.append(check)
-    return EvidencePackProofs(verdict, signatures, anchors, confirmations)
+            here.append(check.result)
+        if any(result in _USES_ROOT for result in here):
+            checked.add(f"anchors/{period}.root")
+        if not any(result in _UNCHECKED for result in here):
+            checked.add(name)
+    not_checked = sorted(path for path in verdict.files or [] if path not in checked)
+    return EvidencePackProofs(verdict, signatures, anchors, confirmations, not_checked)
