@@ -54,6 +54,7 @@ const HANDLED = [
   "chat_identities",
   "chat_link_codes",
   "chat_prompt_edits",
+  "client_confirmation_emails",
   "email_checks",
   "notification_destinations",
   "oauth_flows",
