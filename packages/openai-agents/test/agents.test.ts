@@ -340,6 +340,30 @@ describe("runWithGate, the outer loop (§2.4; §4 cases 2, 3, 5)", () => {
     await expect(lr.runWithGate(() => Promise.reject(limit), "go")).rejects.toBe(limit);
   });
 
+  it("one handle is one run: a second run never passes on the first one's write", async () => {
+    const lr = make(port([v("VERIFIED", 1)]).p);
+    const { run, inputs } = runner(lr, ["A"]);
+    const first = lr.runWithGate(run, "go");
+    await expect(lr.runWithGate(run, "at once")).rejects.toThrow(/already running/);
+    expect((await first).gate?.passed).toBe(true);
+    await expect(lr.runWithGate(run, "again")).rejects.toThrow(/has ended/);
+    expect(inputs).toHaveLength(1);
+    const failed = make(port([]).p, { maxGateRounds: 0 });
+    const idle = () => Promise.resolve({ history: [] });
+    await expect(failed.runWithGate(idle, "go")).rejects.toBeInstanceOf(LevyrailGateError);
+    await expect(failed.runWithGate(idle, "go")).rejects.toThrow(/has ended/);
+    const streamed = make(port([]).p, { minVerified: 0 });
+    await streamed.finish();
+    await expect(streamed.runWithGate(idle, "go")).rejects.toThrow(/has ended/);
+  });
+
+  it("a run that the SDK's own error stopped may go on", async () => {
+    const lr = make(port([v("VERIFIED", 1)]).p);
+    const down = () => Promise.reject(new Error("model down"));
+    await expect(lr.runWithGate(down, "go")).rejects.toThrow("model down");
+    expect((await lr.runWithGate(runner(lr, ["A"]).run, "go")).gate?.passed).toBe(true);
+  });
+
   it("finish(): the end of a streamed run", async () => {
     const lr = make(port([v("PENDING", 1, "not_published")]).p);
     await call(page(lr), { title: "A" }, "c1");
