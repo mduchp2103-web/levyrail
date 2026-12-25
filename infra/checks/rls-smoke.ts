@@ -860,6 +860,9 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
   // A second one, the same way: `erasure_holds` carries `guard_erasure_hold()` (migration 0064,
   // ADR-010 §2.2), which refuses every UPDATE and DELETE except the one change of `erased` from
   // false to true while the org's marker row exists.
+  // A third: `receipt_confirmations` carries `receipt_confirmations_guard()` (migration 0164,
+  // ADR-034 §3.3), which refuses every UPDATE and DELETE except the erasure's change of
+  // `receipt_payload_sha256` to null, for an org with a marker row.
   const appendOnly = await c.query<{
     tbl: string;
     rows_ok: boolean;
@@ -882,7 +885,8 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
         and (p.proname = 'reject_append_only_change'
              or (p.pronamespace = 'public'::regnamespace
                  and (p.proname, c.relname) in (('auth_events_guard', 'auth_events'),
-                                                ('guard_erasure_hold', 'erasure_holds'))))
+                                                ('guard_erasure_hold', 'erasure_holds'),
+                                                ('receipt_confirmations_guard', 'receipt_confirmations'))))
       group by c.oid, c.relname
      having bool_or(full_row) order by 1`,
   );
