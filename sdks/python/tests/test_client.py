@@ -176,6 +176,10 @@ PUBLIC = {
     and op["operationId"]
     not in (
         "getPublicReceipt",
+        # a ZIP, no JSON type: tests/test_evidence_pack_download.py proves these three routes
+        "getActionEvidencePack",
+        "getVerificationEvidencePack",
+        "getPublicEvidencePack",
         "getReceiptKeys",
         "getAnchorAddresses",
         "listPublicAnchors",
