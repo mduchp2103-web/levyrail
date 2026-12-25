@@ -137,8 +137,9 @@ describePg("the evidence pack of an action receipt (real Postgres)", () => {
     for (const o of [org(0), org(1)]) {
       const { pages, raw: bytes } = await pack(o, "private");
       const all = pages.flat();
-      expect(all.slice(1, 4)).toEqual(["http.request", "VERIFIED", `Signed by Levyrail · key ${kid} · Version 2`]); // prettier-ignore
-      const rows = between(all, `Signed by Levyrail · key ${kid} · Version 2`, "Checks");
+      expect(all.slice(1, 4)).toEqual(["http.request", "VERIFIED", "Signed by Levyrail · key "]); // prettier-ignore
+      expect(all[4]).toBe(`${kid} `);
+      const rows = between(all, "· Version 2", "Checks");
       const row = (label: string) => rows[rows.indexOf(label) + 1];
       expect(row("Target (as approved)")).toBe("api.example.com");
       expect(row("URL")).toBe("https://api.example.com/v1/orders");
@@ -165,10 +166,10 @@ describePg("the evidence pack of an action receipt (real Postgres)", () => {
     const { pages } = await pack(o, "private_withheld");
     const text = between(pages.flat(), "State", "Files in this pack").join(" ").replace(/ +/g, " ");
     expect(text).toBe(
-      "Agency Confirmed by the agency, 1 Jan 2099, 10:00 UTC, version 1 (an earlier version). " +
-        "Confirmed by the agency, 2 Jan 2099, 10:00 UTC, version 2. " +
-        "Withdrawn by the agency, 3 Jan 2099, 10:00 UTC, version 2, not signed yet. " +
-        "Client Confirmed through a link sent to the address the agency registered for the client, 4 Jan 2099, 10:00 UTC, version 2. The agency changed that address after the confirmation.",
+      "Agency Withdrawn by the agency, 3 Jan 2099, 10:00 UTC · version 2 · not signed yet. " +
+        "Confirmed by the agency, 2 Jan 2099, 10:00 UTC · version 2. " +
+        "Confirmed by the agency, 1 Jan 2099, 10:00 UTC · version 1 (an earlier version). " +
+        "Client Confirmed through a link sent to the address the agency registered for the client, 4 Jan 2099, 10:00 UTC · version 2. The agency changed that address after the confirmation.",
     );
     expect(pages.flat().at(-1)).toContain("State as of 4 Jan 2099, 10:00 UTC");
     expect(pages.flat().join(" ")).toContain(

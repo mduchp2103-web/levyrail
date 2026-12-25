@@ -127,12 +127,12 @@ const WHO = {
 const CHANGED = " The agency changed that address after the confirmation.";
 
 const stateLine = (c: ListedConfirmationRow, current: number | null, withheld: boolean): string => {
-  const version = `, version ${String(c.receiptVersion)}${c.receiptVersion === current ? "" : " (an earlier version)"}`; // prettier-ignore
+  const version = ` · version ${String(c.receiptVersion)}${c.receiptVersion === current ? "" : " (an earlier version)"}`; // prettier-ignore
   const parts = [
     `${c.withdraws === null ? "Confirmed" : "Withdrawn"} ${WHO[c.as]}, ${at(c.confirmedAt)}`,
     // A confirmation without its signature shows its party, time and state only (`host_private`).
     withheld ? "" : version,
-    withheld || c.signatures.length > 0 ? "" : ", not signed yet",
+    withheld || c.signatures.length > 0 ? "" : " · not signed yet",
     ".",
     c.addressChangedSinceConfirmation ? CHANGED : "",
   ];
@@ -172,9 +172,13 @@ export const actionSummary = (
     signature:
       newest === undefined
         ? c.signaturesWithheld
-          ? "Signatures withheld from this pack"
-          : "Not signed"
-        : `Signed by Levyrail · key ${String(part(newest, 0)["kid"])} · Version ${String(version)}`,
+          ? [{ text: "Signatures withheld from this pack" }]
+          : [{ text: "Not signed" }]
+        : [
+            { text: "Signed by Levyrail · key" },
+            { text: String(part(newest, 0)["kid"]), mono: true },
+            { text: `· Version ${String(version)}` },
+          ],
     publicUrl: facts.publicUrl,
     receipt: [{ label: "Receipt", value: of.receiptId, mono: true }, ...rows],
     checks: checks.map((x) => ({ check: x.check, result: x.result, checkedAt: at(x.checked_at) })),
@@ -182,6 +186,7 @@ export const actionSummary = (
       party: party === "agency" ? "Agency" : "Client",
       lines: facts.confirmations
         .filter((x) => x.as === party)
+        .toReversed()
         .map((x) => stateLine(x, version, c.signaturesWithheld)),
     })),
     files: list.listed.map((f) => ({ path: f.path, size: f.size, sha256: f.sha256 })),
