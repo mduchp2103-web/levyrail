@@ -130,6 +130,27 @@ request carries no `Authorization` header. The id is 22 characters of base64url;
 `ValueError` before a request is made. It is retried as every read is; a `404` (`not_found`) is the
 same for an id that was never public, was withdrawn or is no longer eligible, and is not retried.
 
+## Confirmations
+
+_Planned: these answer `404` until the API serves the routes (spec §6.6j)._
+
+`client.actions.confirmations(action_id)` and `client.get_verification_confirmations(verification_id)` list
+which side (`agency` or `client`) confirmed a receipt. `data` has every confirmation and withdrawal,
+oldest first, with its signatures once signed. `state` says for each confirmation whether it is `active`
+or `withdrawn`. No person and no address is in the answer.
+
+- **A confirmation is a person's statement that they have seen the receipt.** It is not that person's
+  signature, and it verifies nothing: the receipt's own verdict does.
+- **Read `state`, not the signature.** A withdrawn confirmation still has a valid signature.
+- **`active` means not withdrawn, not current.** A confirmation is of the `receipt_version` on its row.
+  Show an action's receipt as confirmed only when that equals the receipt's
+  `signatures[0]["receipt_version"]` and the receipt's `unsigned_reason` is `None`: with any other reason,
+  or neither field, the content shown is not the signed version. A verification has one version, `1`.
+- **`"as": "client"` means** "Confirmed through a link sent to the address the agency registered for the
+  client", and no more. When a withdrawal has `address_changed_since_confirmation` true, the
+  address was changed after the confirmation: show that too.
+- **No API key can confirm.** The agency confirms in the dashboard, and the client through the link.
+
 ## The evidence pack
 
 _Planned: these answer `404` until the API serves the routes (spec §6.6i)._
