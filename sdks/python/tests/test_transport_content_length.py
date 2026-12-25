@@ -51,6 +51,7 @@ DIFFERENT = [
     pytest.param(("14", "15"), id="the whole one first"),
     pytest.param(("14", "999999999999"), id="a huge second"),
     pytest.param(("14", "+14"), id="a sign is another spelling"),
+    pytest.param(("5, 14",), id="one line with two values"),
 ]
 
 
@@ -71,6 +72,7 @@ def test_a_pack_with_two_different_lengths_is_never_bytes(
         pytest.param(("5", "11"), id="the short one first"),
         pytest.param(("11", "12"), id="the whole one first"),
         pytest.param(("11", "+11"), id="a sign is another spelling"),
+        pytest.param(("5, 11",), id="one line with two values"),
     ],
 )
 def test_a_json_answer_with_two_different_lengths_is_no_answer(
@@ -86,3 +88,26 @@ def test_the_same_length_twice_or_once_is_read_as_before(fake: Fake, kind: str) 
     for lengths in (("14",), ("14", "14")):
         fake.default = raw(answer(b"application/zip", PACK, *lengths))
         assert GET[kind](fake) == PACK
+
+
+def test_a_write_with_two_lengths_may_have_been_done_and_is_sent_again_only_with_its_key(
+    fake: Fake,
+) -> None:
+    """Hard rule 5: the head arrived, the answer is unreadable, so the write may be done; it is
+    resent with the same key (the API answers the stored reply), never as a new write."""
+    fake.default = raw(answer(b"application/json", JSON, "11", "12"))
+    with pytest.raises(LevyrailNetworkError) as e:
+        client(fake).actions.propose(
+            {
+                "type": "http.request",
+                "payload": {"method": "POST", "url": "https://api.example.com/", "summary": "x"},
+                "estimate": {"amount_micros": "1", "currency": "USD"},
+                "expires_at": "2099-01-01T00:00:00.000Z",
+            }
+        )
+    assert e.value.outcome_unknown is True
+    keys = {
+        next((v for k, v in r.headers.items() if k.lower() == "idempotency-key"), None)
+        for r in fake.seen
+    }
+    assert len(keys) == 1 and None not in keys  # every attempt carried the one key
