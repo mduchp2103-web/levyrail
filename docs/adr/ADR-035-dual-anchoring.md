@@ -98,7 +98,7 @@ record.
   every request, and its cost, is accounted for; a timed-out attempt is `unknown` and the next
   attempt is a new request with a new nonce. At most 5 attempts per series, spaced 5, 15, 60 and 240
   minutes; after the fifth the batch's stamp is `failed` with an alert, and an operator may start
-  one more series by hand (`record_anchor_timestamp_manual`, §4).
+  another series by hand after each `failed` (`record_anchor_timestamp_manual`, §4).
 
 ### 3.3 Checking the answer before it is stored (rule 6)
 

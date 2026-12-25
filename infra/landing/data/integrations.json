@@ -28,7 +28,7 @@
             "rule": "Notion's rule: the marks (the cube is named) may be used to describe accurately how a product relates to Notion, with a line that they belong to Notion; no hint of partnership.",
             "sha256": "483846a85e43e22879445047b83b22033e70fcc25ab34809ebadb7f856507ee0"
           },
-          "checks": "After an agent updates a Notion page, Levyrail reads the page back with the read-only Notion connection you set up, and records what it found. Page updates only, for now."
+          "checks": "After an agent creates or updates a Notion page, Levyrail reads the page back with the read-only Notion connection you set up, and records what it found."
         },
         {
           "name": "WordPress",
