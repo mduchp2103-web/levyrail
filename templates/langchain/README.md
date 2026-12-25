@@ -1,8 +1,9 @@
 # Levyrail in LangChain: three tools that ask before the agent acts
 
-Tried by hand in an agent of `langchain` 1.7.1 (`create_agent`), with a scripted model in place of a real
-one and against the mock of this repository. The tests call the tools directly, against a local stand-in
-of the API and against that mock; check them in your own project.
+Not tested inside a LangChain agent. The tools are called directly in the tests, against a local
+stand-in of the API and against the mock of this repository; check them in your own project. (Tried once
+by hand in `create_agent` of `langchain` 1.7.1, with a scripted model and that mock; no automated test
+does this.)
 
 This is a template, not an official LangChain integration and not a published package: copy
 [`levyrail_tools.py`](levyrail_tools.py) into your project. It gives an agent three tools over the
