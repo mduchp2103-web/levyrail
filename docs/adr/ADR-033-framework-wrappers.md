@@ -229,15 +229,23 @@ In that mode `required` can only end the stream with `LevyrailGateError` after t
 README says so, and recommends buffered output where "never shown as done" matters (rule 10).
 
 **A framework pause** (amended 25/12/2026). A pause raised inside a mapped tool by the framework
-itself (LangGraph's `interrupt()`, recognised by its own error class or name; any other exception
-stays `tool_failed`) is not a failure:
+itself (LangGraph's `interrupt()`, recognized by the framework's own error name: `GraphInterrupt`,
+`NodeInterrupt`, `GraphDrained`; any other exception stays `tool_failed`) is not a failure:
 
-- the entry stays without an outcome, so the gate does not pass while it is there;
-- when the framework runs the **identical** call again (same tool, call id and arguments), that call
-  replaces the entry and the repeat guard does not refuse it; any other call meets the repeat guard
-  as before;
-- a pause that is cancelled, or resumed with edited arguments, keeps the gate failing for that run.
-  Each README says so.
+- **The entry stays without an outcome.** The run handle shows it as `READING` with no
+  `verification_id`, the state of a call still running, and the gate does not pass while it is
+  there. A run that ends paused, or whose pause is cancelled, ends with that entry; the gate's
+  result lists it as `READING`, as it lists every call with its state.
+- **Only the identical call takes its place:** the same tool, call id and exact arguments, compared
+  as the repeat guard compares them (below). That call replaces the entry and the repeat guard does
+  not refuse it; any other call meets the repeat guard as before. A resume with edited arguments
+  is another call, so the paused entry stays and the gate keeps failing for that run.
+- **A write before the pause happens twice.** On resume LangGraph runs the tool again from its
+  start, so a write the tool made before `interrupt()` runs a second time, and the wrapper cannot
+  tell. Rule 5 concerns Levyrail's own resends, but the risk is the same, so each README says:
+  call `interrupt()` before any write in the tool.
+
+A name alone can be copied; this fails closed, since a paused entry never passes the gate.
 
 **Fixing a `MISMATCH`, and later attempts.** A verification's verdict is written once (ADR-032
 §3.3), so the same attempt can never change. When the gate does not pass, it verifies each
