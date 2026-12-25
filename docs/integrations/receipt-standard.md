@@ -189,7 +189,7 @@ diagnostic `untrusted_payload` may be returned, which must never be shown as sig
      payload (the payload may hold more, since the public receipt shows passing checks only).
 
    **`unsigned_reason` is any other value** (an unknown one too): the content shown is newer than
-   what is signed. Only `action_id`, `type`, `snapshot.hash`, `target.host` and `undoes` are compared, and
+   what is signed. Only `action_id`, `type`, `snapshot.hash`, `target.host` (with the generic exception above) and `undoes` are compared, and
    the execution status and `closed_at` when the signed status is `SUCCEEDED` or `FAILED`. A
    difference is `payload_mismatch`; otherwise the verdict is `older_version_signed`, with the
    signed version's number, its verdict and its payload. It never reads as "signed": what is
