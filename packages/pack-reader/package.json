@@ -13,9 +13,7 @@
     "@levyrail/contracts": "workspace:*",
     "@levyrail/db": "workspace:*",
     "@levyrail/evidence-pack": "workspace:*",
-    "@levyrail/receipt": "workspace:*"
-  },
-  "devDependencies": {
+    "@levyrail/receipt": "workspace:*",
     "drizzle-orm": "^0.45.4"
   }
 }
