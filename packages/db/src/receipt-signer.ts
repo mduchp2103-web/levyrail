@@ -13,7 +13,8 @@ import type { Db } from "./db.js";
  * - `ReceiptSignRefused`: one of the five classes; nothing stored.
  * - `ReceiptSignerDbError` with a `code` (a SQLSTATE): the database answered; nothing stored. 55P03
  *   (`lock_not_available`, from the claim check) means the claim is gone (a doubled call, or the
- *   job is already done): read back what is stored, never call again.
+ *   job is already done), at the input read as at the record: the worker leaves the job
+ *   (`unknown_left`, #2358) and never calls again; whatever is stored is read back.
  * - Anything else out of the enclosing transaction, with no SQLSTATE (a lost connection, above all
  *   a failed COMMIT of `withOrg`, which never passes through these wrappers): the outcome is
  *   unknown. Reconcile by a read of `receipt_signatures`, never by a resend.
@@ -69,17 +70,20 @@ export class ReceiptSignerDbError extends Error {
 }
 
 const SQLSTATE = /^[0-9A-Z]{5}$/;
+/** A Node errno of five letters (EPIPE, EPERM, EBUSY): no SQLSTATE class starts with `E`. */
+const ERRNO = /^E[A-Z]{4}$/;
 
 /**
  * The SQLSTATE of a database error, anywhere on its `cause` chain (drizzle wraps pg's error). Only
- * five digits or capital letters count: a socket error's `code` (ECONNRESET, EPIPE, ETIMEDOUT) is
- * no answer from the database.
+ * five digits or capital letters count, and never `E` and four letters: a socket error's `code`
+ * (ECONNRESET, EPIPE, ETIMEDOUT) is no answer from the database. A lost answer must be read back,
+ * never taken as a refusal.
  */
 export function sqlStateOf(err: unknown): string | undefined {
   let e: unknown = err;
   for (let i = 0; i < 8 && e !== null && typeof e === "object"; i++) {
     const c = (e as { code?: unknown }).code;
-    if (typeof c === "string" && SQLSTATE.test(c)) return c;
+    if (typeof c === "string" && SQLSTATE.test(c) && !ERRNO.test(c)) return c;
     e = (e as { cause?: unknown }).cause;
   }
   return undefined;
