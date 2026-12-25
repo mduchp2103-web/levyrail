@@ -45,7 +45,7 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 - **No state between requests.** Every request builds its own SDK client and its own server from its
   own key and drops them when it ends: request A then request B in one process never share a client,
   a key or an idempotency record. No `Mcp-Session-Id` is issued. Two things are kept in memory, and
-  neither is a tenant's: the counters of the rate limits below, and whether the API serves
+  neither holds a tenant's data: the counters of the rate limits below, and whether the API serves
   confirmations ("`get_confirmations`", rule 1).
 - **`Origin`.** A browser page cannot be allowed to drive a visitor's agent key through DNS
   rebinding: a request with an `Origin` header is refused (`403`) unless that origin is listed in
