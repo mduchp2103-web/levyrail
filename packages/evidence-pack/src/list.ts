@@ -4,8 +4,11 @@ import { canonicalBytes } from "@levyrail/sdk";
 /** The pack's largest size, and so the largest file in it: 25 MiB (ADR-034 §4.1). */
 export const MAX_PACK_BYTES = 25 * 1024 * 1024;
 export const MAX_PACK_FILES = 10_000;
-/** What a list may add up to (ADR-034 §4.2). */
-export const MAX_LISTED_BYTES = 10 * MAX_PACK_BYTES;
+/**
+ * What the files may add up to before they are compressed. A verifier takes ten times this (ADR-034 §4.2);
+ * the builder does not, so that one pack never costs the worker or the API more work or memory than this.
+ */
+export const MAX_LISTED_BYTES = MAX_PACK_BYTES;
 
 export interface PackOf {
   readonly kind: "action" | "verification";
@@ -102,15 +105,12 @@ export const packList = (of: PackOf, files: readonly PackFile[]): PackList => {
     if (!PATHS[f.meaning].test(f.path)) throw new Error(`not a path of ${f.meaning}`);
     if (f.path === sorted[i - 1]?.path) throw new Error(`${f.path} is in the pack twice`);
   });
+  // Before any file is hashed; a withheld one counts too, since it was read.
+  const total = sorted.reduce((n, f) => n + f.data.length, 0);
+  if (sorted.length > MAX_PACK_FILES || total > MAX_LISTED_BYTES)
+    throw new PackTooLargeError("the pack is over a limit of its list");
   const listed = listFiles(of, sorted);
   const kept = sorted.filter((_, i) => listed[i]?.size !== null);
-  const total = kept.reduce((n, f) => n + f.data.length, 0);
-  if (
-    sorted.length > MAX_PACK_FILES ||
-    kept.some((f) => f.data.length > MAX_PACK_BYTES) ||
-    total > MAX_LISTED_BYTES
-  )
-    throw new PackTooLargeError("the pack is over a limit of its list");
   const manifest = canonicalBytes({
     schema: "levyrail.evidence_pack_manifest.v1",
     receipt_kind: of.kind,

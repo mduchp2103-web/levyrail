@@ -72,6 +72,8 @@ export function scanForAnomalies(db: Db, timeoutMs: number): Promise<AnomalyScan
 
 /** Chat deliveries are sent at start-up and then at most once per this interval, single flight. */
 export const CHAT_SEND_EVERY_MS = 2_000;
+/** After an e-mail that the provider did not take: an outage then costs one e-mail a minute. */
+export const CONFIRMATION_MAIL_PAUSE_MS = 60_000;
 /** On stop, the loop waits this long for a pass that is in flight to write its verdicts. */
 export const CHAT_SEND_STOP_WAIT_MS = 15_000;
 
@@ -282,6 +284,7 @@ export async function runLoop(
   // The same for the confirmation e-mails.
   let mailing: Promise<void> | undefined;
   let lastMail: number | undefined;
+  let mailWait = CHAT_SEND_EVERY_MS;
   let lastQueued: number | undefined;
   // The queueing pass in flight, if any: single flight, as for the chat sender.
   let queueing: Promise<void> | undefined;
@@ -408,12 +411,13 @@ export async function runLoop(
     const cm = settings.confirmationMail;
     if (cm !== undefined && mailing === undefined) {
       const at = deps.now().getTime();
-      if (lastMail === undefined || at - lastMail >= CHAT_SEND_EVERY_MS || at < lastMail) {
+      if (lastMail === undefined || at - lastMail >= mailWait || at < lastMail) {
         lastMail = at;
         // Never a gate for the jobs, as the chat sender. Counts only: never an address or a token.
         mailing = cm
           .run(deps.db, stopped)
           .then((r) => {
+            mailWait = r.unknown + r.retry > 0 ? CONFIRMATION_MAIL_PAUSE_MS : CHAT_SEND_EVERY_MS;
             if (r.sent + r.retry + r.unknown + r.failed + r.unrecorded > 0)
               console.log(
                 `worker confirmation mail: sent=${String(r.sent)} retry=${String(r.retry)} unknown=${String(r.unknown)} failed=${String(r.failed)} unrecorded=${String(r.unrecorded)}`,

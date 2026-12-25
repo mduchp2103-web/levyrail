@@ -17,7 +17,7 @@ vi.mock("../src/run.js", async (actual) => ({
   enoughLeaseLeft: () => true,
   runJob,
 }));
-const { CHAT_SEND_EVERY_MS, runLoop } = await import("../src/loop.js");
+const { CHAT_SEND_EVERY_MS, CONFIRMATION_MAIL_PAUSE_MS, runLoop } = await import("../src/loop.js");
 const { confirmationMailSettings } = await import("../src/main.js");
 type Settings = Parameters<typeof runLoop>[1];
 type Mail = NonNullable<Settings["confirmationMail"]>;
@@ -56,12 +56,24 @@ const drive = async (steps: readonly number[], confirmationMail: Mail, batch: un
 };
 
 it("runs at start-up and once per interval; logs counts only when an e-mail was handled", async () => {
-  const run = vi.fn<Mail["run"]>().mockResolvedValueOnce({ ...quiet, sent: 2, retry: 1 }).mockResolvedValue(quiet); // prettier-ignore
+  const run = vi.fn<Mail["run"]>().mockResolvedValueOnce({ ...quiet, sent: 2, failed: 1 }).mockResolvedValue(quiet); // prettier-ignore
   await drive([1, 1, CHAT_SEND_EVERY_MS, 1], { run });
   expect(run).toHaveBeenCalledTimes(2);
   expect(lines).toEqual([
-    "worker confirmation mail: sent=2 retry=1 unknown=0 failed=0 unrecorded=0",
+    "worker confirmation mail: sent=2 retry=0 unknown=0 failed=1 unrecorded=0",
   ]);
+});
+
+it("after an e-mail the provider did not take the next pass waits a minute, once", async () => {
+  for (const bad of [{ unknown: 1 }, { retry: 1 }]) {
+    const run = vi.fn<Mail["run"]>().mockResolvedValueOnce({ ...quiet, ...bad }).mockResolvedValue(quiet); // prettier-ignore
+    await drive([1, CHAT_SEND_EVERY_MS, CONFIRMATION_MAIL_PAUSE_MS - CHAT_SEND_EVERY_MS - 9, 1], { run }); // prettier-ignore
+    expect(run).toHaveBeenCalledTimes(1);
+    run.mockClear();
+    run.mockResolvedValueOnce({ ...quiet, ...bad });
+    await drive([1, CONFIRMATION_MAIL_PAUSE_MS, CHAT_SEND_EVERY_MS, 1], { run });
+    expect(run).toHaveBeenCalledTimes(3);
+  }
 });
 
 it("a pass that hangs is one pass, never holds the jobs of two tenants, and is waited for a bounded time", async () => {
