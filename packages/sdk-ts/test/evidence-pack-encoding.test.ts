@@ -75,3 +75,12 @@ describe.each(Object.entries(kinds))("the %s pack's Content-Encoding", (_kind, g
     await expect(get()).rejects.toThrow(); // which error is the runtime's: some fail in `fetch`
   });
 });
+
+it("only a file is asked for unencoded: a JSON answer may be compressed as before", async () => {
+  asked = [];
+  answer = { body: ZIP };
+  const client = createClient({ apiKey: "lr_test_a", baseUrl });
+  await client.actions.get(ID).catch(() => undefined); // not JSON here: only the request matters
+  expect(asked).toHaveLength(1);
+  expect(asked).not.toContain("identity");
+});

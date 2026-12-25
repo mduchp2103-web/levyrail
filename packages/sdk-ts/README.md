@@ -146,7 +146,8 @@ built (`413 pack_too_large`). An answer that is not an `application/zip` file, o
 has a `Content-Encoding` other than `identity`, is an `invalid_response` error, and one that is cut off is a
 `LevyrailNetworkError`: never bytes. One case is not seen: an answer with
 neither a length nor chunks that the connection cuts short, because `fetch` reports it as complete. A pack
-cut there fails its check. `timeoutMs` (30 seconds by default) covers the
+cut there fails its check. In a browser, a page of another origin may not be able to see `Content-Encoding`:
+an encoded answer is then not refused, and the check of the pack is what tells. `timeoutMs` (30 seconds by default) covers the
 whole download, and a retry starts again from the first byte: raise it for large packs or a slow line.
 
 ## Checking a receipt signature (off-line)
