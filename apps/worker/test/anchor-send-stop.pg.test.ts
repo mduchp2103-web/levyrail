@@ -11,7 +11,6 @@ import { type FreshPostgres, describePg, freshPostgres } from "../../../packages
 import { CDP_SIGN_TIMEOUT_MS } from "../src/anchor-cdp.js";
 import {
   type AnchorChainSender,
-  type AnchorRecordFields,
   type SignedAnchorAttempt,
   runAnchorSend,
 } from "../src/anchor-send-job.js";
@@ -37,7 +36,7 @@ class SlowSigner implements AnchorChainSender {
   finalizedNonce() {
     return Promise.resolve(7n);
   }
-  sign(_record: AnchorRecordFields, _nonce: bigint | null): Promise<SignedAnchorAttempt> {
+  sign(): Promise<SignedAnchorAttempt> {
     this.calls.push("sign");
     this.duringSign();
     return Promise.resolve({
@@ -47,7 +46,7 @@ class SlowSigner implements AnchorChainSender {
       lastValidBlockHeight: null,
     });
   }
-  send(_s: SignedAnchorAttempt): Promise<void> {
+  send(): Promise<void> {
     this.calls.push("send");
     return Promise.resolve();
   }
