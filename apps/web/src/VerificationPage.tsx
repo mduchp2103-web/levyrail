@@ -172,7 +172,10 @@ export function VerificationPage({
       clearTimeout(timer);
     };
   }, [wait, tries, api, id, signWaits.length]);
+  // The pressed "Check again" goes away while the page reads; the body keeps the focus (C7 nit).
+  const body = useRef<HTMLDivElement>(null);
   const again = useCallback(() => {
+    body.current?.focus();
     setTries(0);
     load();
   }, [load]);
@@ -187,22 +190,24 @@ export function VerificationPage({
             : undefined
         }
       />
-      {state.kind === "loading" && <Loading>Loading the verification…</Loading>}
-      {state.kind === "not-found" && (
-        <p>Not found. The verification does not exist or is not visible to you.</p>
-      )}
-      {state.kind === "failed" && (
-        <LoadFailed onRetry={again}>Could not load the verification.</LoadFailed>
-      )}
-      {state.kind === "ready" && (
-        <Shown
-          v={state.value}
-          now={now}
-          onAgain={again}
-          signing={wait !== undefined}
-          publication={publication}
-        />
-      )}
+      <div ref={body} tabIndex={-1} className="verification-body">
+        {state.kind === "loading" && <Loading>Loading the verification…</Loading>}
+        {state.kind === "not-found" && (
+          <p>Not found. The verification does not exist or is not visible to you.</p>
+        )}
+        {state.kind === "failed" && (
+          <LoadFailed onRetry={again}>Could not load the verification.</LoadFailed>
+        )}
+        {state.kind === "ready" && (
+          <Shown
+            v={state.value}
+            now={now}
+            onAgain={again}
+            signing={wait !== undefined}
+            publication={publication}
+          />
+        )}
+      </div>
     </>
   );
 }
@@ -313,20 +318,26 @@ function Shown({
           <>
             <dt>Signature</dt>
             <dd>
-              {v.signature === "pending" ? (
-                signing ? (
-                  <span role="status">Not signed yet. This page checks again by itself.</span>
+              {/* One region, mounted while the value changes, so "signed" is announced (C7 nit). */}
+              <span role="status">
+                {v.signature === "pending" ? (
+                  signing ? (
+                    "Not signed yet. This page checks again by itself."
+                  ) : (
+                    "Not signed yet."
+                  )
                 ) : (
                   <>
-                    Not signed yet.{" "}
-                    <button type="button" onClick={onAgain}>
-                      Check again
-                    </button>
+                    Signed, key <code>{v.signature.kid}</code>
                   </>
-                )
-              ) : (
+                )}
+              </span>
+              {v.signature === "pending" && !signing && (
                 <>
-                  Signed, key <code>{v.signature.kid}</code>
+                  {" "}
+                  <button type="button" onClick={onAgain}>
+                    Check again
+                  </button>
                 </>
               )}
             </dd>
