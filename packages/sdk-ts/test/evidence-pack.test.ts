@@ -141,7 +141,7 @@ describe("hostile bytes and arguments", () => {
     expect(await resultOf(Buffer.from(good))).toBe("valid");
     const keys: unknown = runInNewContext(`JSON.parse(${JSON.stringify(JSON.stringify(jwks))})`);
     expect((await verifyEvidencePack(foreign, keys, options)).result).toBe("valid");
-    const held = Object.assign(new (class Keys {})(), jwks);
+    const held = Object.assign(new URLSearchParams(), jwks); // an instance of a class
     expect((await verifyEvidencePack(good, held, options)).result).toBe("valid");
     const clamped = new Uint8ClampedArray(good) as unknown as Uint8Array;
     expect((await verifyEvidencePack(clamped, jwks, options)).problem).toBe(
