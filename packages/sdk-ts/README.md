@@ -58,11 +58,11 @@ A problem's own members come with it: `scope` of a `kill_switch_active`, and `li
 
 - Any `GET` is resent after a network error, a timeout, a problem with `retryable: true` or a gateway
   429/502/503/504 with no problem body.
-- A call that creates (`actions.propose`, `actions.issueExecutionToken`, `actions.reportResult`)
-  carries an `Idempotency-Key` (made for you, or `{ idempotencyKey }`), the **same** on every
-  attempt, so a resend is safe.
+- A call that creates (`actions.propose`, `actions.undo`, `actions.issueExecutionToken`,
+  `actions.reportResult`, `verify`) carries an `Idempotency-Key` (made for you, or
+  `{ idempotencyKey }`), the **same** on every attempt, so a resend is safe.
 - A call that changes state and has no key (`cancel`, `decide`, `resolveUnknown`, `policy.publish`,
-  `killSwitch.set`) is **never** resent.
+  `policy.put`, `killSwitch.set`, `anomaly.setSettings`) is **never** resent.
 - **No answer is an unknown outcome**: after a network error or a timeout of a call that changes
   state, `outcomeUnknown` is `true`, because the server may have done it. The same holds for an answer
   that is not the API's own (a gateway's 5xx), a 5xx of the API that does not say "nothing was
@@ -78,7 +78,7 @@ A problem's own members come with it: `scope` of a `kill_switch_active`, and `li
   the retrying.
 - It never follows a redirect (`LevyrailError`, code `unexpected_redirect`), refuses an id that is not
   a UUID before sending, makes `listAll` throw `invalid_response` at a repeated or empty cursor, and does not read an answer over
-  1 MiB.
+  1 MiB (an evidence pack: 25 MiB).
 
 `tests/contract/vectors/retry.json` lists every case of the retry rule and `retry-after.json` how
 the header is read; the Python SDK ([`sdks/python`](../../sdks/python/README.md)) passes the same ones.
@@ -91,6 +91,19 @@ the header is read; the Python SDK ([`sdks/python`](../../sdks/python/README.md)
 request, so `baseUrl` must be `https://` (or `http://` to `localhost`, `127.0.0.1` or `[::1]`) with no
 user name, query or fragment.
 
+## Verify a write you made yourself
+
+`client.verify(body)` (spec §4.20) asks Levyrail to read the source after your agent wrote there with its
+own tools, and `client.getVerification(id)` reads the answer again.
+
+- **Only `verdict: "VERIFIED"` means it happened as claimed.** After any other answer, do not repeat the
+  write: `MISMATCH`, `NOT_FOUND`, `PENDING` and `UNVERIFIABLE` are answers, not errors.
+- **`state: "reading"` (a `202`) has no verdict yet:** read it again with `getVerification`.
+- **It is a write call with a key,** so the rules above hold. After an unknown outcome, resend with the
+  same `idempotencyKey`.
+
+[Verify after every write tool](#verify-after-every-write-tool) does this for an agent's tools.
+
 ## The public receipt
 
 `getPublicReceipt(publicId, { baseUrl, fetch, maxRetries, maxWaitMs, timeoutMs })` reads
@@ -100,6 +113,27 @@ has the link. It takes **no key and no client**, and the request carries no cred
 before a request is made. It is retried as every read is; a `404` (`not_found`) is the same for an
 id that was never public, was withdrawn or is no longer eligible, and is not retried.
 
+## Confirmations
+
+_Planned: these answer `404` until the API serves the routes (spec §6.6j)._
+
+`client.actions.confirmations(actionId)` and `client.getVerificationConfirmations(verificationId)` list
+which side (`agency` or `client`) confirmed a receipt. `data` has every confirmation and withdrawal,
+oldest first, with its signatures once signed. `state` says for each confirmation whether it is `active`
+or `withdrawn`. No person and no address is in the answer.
+
+- **A confirmation is a person's statement that they have seen the receipt.** It is not that person's
+  signature, and it verifies nothing: the receipt's own verdict does.
+- **Read `state`, not the signature.** A withdrawn confirmation still has a valid signature.
+- **`active` means not withdrawn, not current.** A confirmation is of the `receipt_version` on its row.
+  Show an action's receipt as confirmed only when that equals the receipt's
+  `signatures[0].receipt_version` and the receipt's `unsigned_reason` is `null`: with any other reason,
+  or neither field, the content shown is not the signed version. A verification has one version, `1`.
+- **`as: "client"` means** "Confirmed through a link sent to the address the agency registered for the
+  client", and no more. When a withdrawal has `address_changed_since_confirmation: true`, the
+  address was changed after the confirmation: show that too.
+- **No API key can confirm.** The agency confirms in the dashboard, and the client through the link.
+
 ## The evidence pack
 
 _Planned: these answer `404` until the API serves the routes (spec §6.6i)._
@@ -108,10 +142,12 @@ _Planned: these answer `404` until the API serves the routes (spec §6.6i)._
 a published receipt and with no key, `getPublicEvidencePack(publicId, options)` give the pack's ZIP as
 a `Uint8Array`, byte for byte as the API sent it. Keep those bytes: a pack that is unzipped and zipped
 again is another file. **Nothing in the pack is checked by the download.** A pack over 25 MiB is not
-built (`413 pack_too_large`). An answer that is not an `application/zip` file is an `invalid_response`
-error, and one that is cut off is a `LevyrailNetworkError`: never bytes. One case is not seen: an answer with
+built (`413 pack_too_large`). An answer that is not an `application/zip` file, or that
+has a `Content-Encoding` other than `identity`, is an `invalid_response` error, and one that is cut off is a
+`LevyrailNetworkError`: never bytes. One case is not seen: an answer with
 neither a length nor chunks that the connection cuts short, because `fetch` reports it as complete. A pack
-cut there fails its check. `timeoutMs` (30 seconds by default) covers the
+cut there fails its check. In a browser, a page of another origin may not be able to see `Content-Encoding`:
+an encoded answer is then not refused, and the check of the pack is what tells. `timeoutMs` (30 seconds by default) covers the
 whole download, and a retry starts again from the first byte: raise it for large packs or a slow line.
 
 ## Checking a receipt signature (off-line)
@@ -246,6 +282,10 @@ label is `kid` alone, and a confirmation's are `confirmation_id` and `kid`. An e
 kind, or a JWS whose header names one, is `malformed`. Neither is anchored yet, and
 `checkAnchorOnChain` reads receipt entries only.
 
+An entry may carry `timestamp`, what Levyrail states of the day's timestamp token (ADR-035 §3.4). Only its
+form is checked: one out of form makes the entry `malformed`. It is outside every signature, so a
+well-formed one changes no result and proves no time.
+
 ## Checking an anchor on chain
 
 `await checkAnchorOnChain(anchor, chainEntry, { rpcUrl, expectedAnchorAddress, from, until })`
@@ -290,4 +330,7 @@ option and method names are the same here in camel case, except:
   throws that error itself when a `required` gate does not pass.
 - **`source` is `sdk_ts` by default.**
 
-The framework adapters in that guide are for Python. In TypeScript you call the core yourself.
+The framework adapters in that guide are for Python. For TypeScript there are
+[`@levyrail/claude-agent-sdk`](../claude-agent-sdk/README.md),
+[`@levyrail/openai-agents`](../openai-agents/README.md), [`@levyrail/ai-sdk`](../ai-sdk/README.md) and
+[`@levyrail/langchain`](../langchain/README.md); with any other framework, call the core yourself.

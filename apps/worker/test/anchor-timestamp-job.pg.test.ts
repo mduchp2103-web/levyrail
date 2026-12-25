@@ -18,7 +18,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
 import { anchorPassDeps, runAnchorPass } from "../src/anchor-pass.js";
 import { type AnchorTimestampDeps, genTimeRfc3339, runAnchorTimestamp } from "../src/anchor-timestamp-job.js"; // prettier-ignore
-import { type TsaSetup, tsaSetup } from "../src/anchor-tsa.js";
+import { TSA_TIMEOUT_MS, type TsaSetup, tsaSetup } from "../src/anchor-tsa.js";
 import { anchorTimestampSetup } from "../src/main.js";
 import { FAKE_POLICY, type FakeTsa, TSA_HOST, startFakeTsa } from "./tsa-fake.js";
 
@@ -207,7 +207,13 @@ describePg("anchor_timestamp job (ADR-035 §3.2–§3.4, real Postgres)", () => 
     (await q<{ state: string }>("select state from receipt_anchor_timestamp_events where batch_id = $1 order by seq", [b])).rows.map((r) => r.state); // prettier-ignore
   const jobOf = async (b: string) =>
     (await q<{ status: string; run_after: Date }>("select status, run_after from receipt_anchor_jobs where batch_id = $1 and kind = 'anchor_timestamp'", [b])).rows[0]; // prettier-ignore
-  const setup = (path: string, env: Record<string, string> = {}, timeoutMs = 2_000): TsaSetup => {
+  // The production deadline, so a slow shared runner does not turn a case that expects an answer into
+  // `unknown` (by design for a passed deadline); the timeout cases pass their own short one ("/hang").
+  const setup = (
+    path: string,
+    env: Record<string, string> = {},
+    timeoutMs = TSA_TIMEOUT_MS,
+  ): TsaSetup => {
     const s = tsaSetup(
       { LEVYRAIL_TSA_URL: `${fake.url(path)}?${URL_MARK}`, LEVYRAIL_TSA_AUTH: AUTH, LEVYRAIL_TSA_TRUST: fake.trustPem, ...env }, // prettier-ignore
       { ...fake.options, timeoutMs },
@@ -642,6 +648,28 @@ describePg("anchor_timestamp job (ADR-035 §3.2–§3.4, real Postgres)", () => 
     expect(await rows(b)).toEqual([expect.objectContaining({ attempt: 1, outcome: "unknown", reason: "timeout" })]); // prettier-ignore
     expect(fake.seen).toEqual([]);
     expect((await jobOf(b))?.status).toBe("queued");
+  });
+
+  it("a claim with less lease left than two request deadlines records no attempt and sends nothing; the job stays claimed until its lease ends", async () => {
+    const b = await batch();
+    const job = await claim();
+    const statusBefore = (await jobOf(b))?.status;
+    // a caller that reaches the job late: a millisecond short of two deadlines left (the guard reads only
+    // the claim's lease_until and the clock)
+    const at = new Date();
+    const late = { ...job, leaseUntil: new Date(at.getTime() + 2 * TSA_TIMEOUT_MS - 1) };
+    expect(await runAnchorTimestamp(pgx.worker, deps(setup("/ts")), late, () => at)).toBe("lease_short"); // prettier-ignore
+    expect(await rows(b)).toEqual([]);
+    expect(await states(b)).toEqual([]);
+    expect(fake.seen).toEqual([]);
+    expect(lines).toEqual(["anchor_timestamp_skipped reason=lease_short"]);
+    // the claim is untouched: not deferred, not ended, handed out again when its lease ends
+    expect((await jobOf(b))?.status).toBe(statusBefore);
+    // exactly two deadlines left: the same claim asks
+    const fresh = new Date();
+    const exact = { ...job, leaseUntil: new Date(fresh.getTime() + 2 * TSA_TIMEOUT_MS) };
+    expect(await runAnchorTimestamp(pgx.worker, deps(setup("/ts")), exact, () => fresh)).toBe("stamped"); // prettier-ignore
+    expect(fake.seen).toHaveLength(1);
   });
 
   it("a job claimed while the URL is unset records no attempt, makes no call and is deferred", async () => {

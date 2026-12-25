@@ -28,7 +28,8 @@
   - the MCP server (`@levyrail/mcp-server`, unpublished as an npm package), also served at the
     remote endpoint `https://mcp.levyrail.com/mcp` (`examples/claude-mcp/README.md`);
   - the n8n package (`integrations/n8n`, unpublished), with the `Levyrail` node
-    (nine operations: seven of the propose-first flow, plus `Verify` and `Get Verification`) and the `LevyrailConnector` node;
+    (eleven operations: seven of the propose-first flow, plus `Verify`, `Get Verification`,
+    `Get Evidence Pack` and `Get Confirmations`) and the `LevyrailConnector` node;
   - the TS and Python SDKs.
 
   All of them propose first. Since this section was written, `verify` is on `main` (25/12/2026) in
@@ -249,7 +250,8 @@ else console.log(v.verdict); // VERIFIED, or MISMATCH, NOT_FOUND, PENDING, UNVER
 ```
 
 The SDK makes the `Idempotency-Key` that the route requires (ADR-032 §3.2). The Python file,
-`examples/quickstart/verify.py`, is the same.
+`examples/quickstart/verify.py`, will be the same. Neither file exists yet: `examples/quickstart/`
+(TS and Python) comes with §7 step 1.
 
 ### 3.6 What the reader needs that does not exist yet
 

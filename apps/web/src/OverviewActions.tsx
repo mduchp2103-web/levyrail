@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import type { ActionStatus } from "./levyrail-api.js";
 import { noAccessState, LoadFailed, NoAccess } from "./PageState.js";
 import type { PlannedApi } from "./planned.js";
@@ -77,9 +78,12 @@ export function OverviewActions({
       key: "action",
       header: "Action",
       cell: (a) => (
-        <Link to={`/actions/${encodeURIComponent(a.action_id)}`} className="go" rowLink>
-          {a.type}
-        </Link>
+        <>
+          <Link to={`/actions/${encodeURIComponent(a.action_id)}`} className="go" rowLink>
+            {actionTypeWords(a.type)}
+          </Link>
+          {hasTypeWords(a.type) && <span className="row-type-raw">{a.type}</span>}
+        </>
       ),
     },
     {

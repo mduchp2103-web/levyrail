@@ -108,6 +108,9 @@ finding. Items grow from `docs/escapes.md`.
       workflow and scope script, so a change there can shrink or skip its own checks: read every
       such line, and check that a push to `main` still runs the full suite once per commit (a
       shared concurrency group cancels pending runs; review of #463, 1/12/2026).
+- [ ] Does every fallback of a CI step (an error branch, a "could not be read" path) run at least
+      what the normal path runs, with the services it needs (PostgreSQL, the test shards)? A fallback
+      that runs less is a skipped check (escape 2026-12-25-2468).
 - [ ] Does a `buildCommand`, `startCommand` or `dockerCommand` in `render.yaml` modify the image
       itself (global binaries or anything under `/usr`), for example `corepack enable` or
       `npm i -g`? Prefer one that does not, such as `corepack pnpm …`. A command that has never run
@@ -185,6 +188,10 @@ finding. Items grow from `docs/escapes.md`.
       signers, including those applied where their work is created (sandbox, not finished, erased
       org, unusable key), each with a red-first test, or does its ADR say why one does not apply
       (pattern 30)?
+- [ ] Does every step of a claimed job that reads or writes under its claim handle the claim being
+      gone (for signer and anchor claims, `55P03`) as the write step does, with a deterministic test
+      that makes the claim gone (ended, or its lease lapsed) before that step (escape of
+      25/12/2026, #2358, #2398)?
 
 ## 10. Known bug patterns
 

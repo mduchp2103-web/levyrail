@@ -41,6 +41,7 @@ export const APPEND_ONLY_REVIEWED = [
   "approvals",
   "auth_events",
   "cms_sites",
+  "confirmation_events",
   "connector_account_events",
   "connector_evidence_keys",
   "cost_alerts",
@@ -78,6 +79,7 @@ export const APPEND_ONLY_REVIEWED = [
   "quote_bindings",
   "quote_events",
   "raw_events",
+  "receipt_confirmations",
   "receipt_publications",
   "report_branding_events",
   "settlements",
@@ -96,6 +98,7 @@ export const APPEND_ONLY_REVIEWED = [
   "verification_checks",
   "verification_events",
   "verification_mismatches",
+  "verification_publications",
   "verification_results",
   "verification_signatures",
   "wallet_limit_events",
@@ -129,20 +132,26 @@ const GLOBAL_TABLES = new Set([
  * is a finding until review adds it here. The test compares this list with the catalog both ways.
  */
 export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
+  "anchor_records(uuid[])",
   "app_org_visible(uuid)",
   "assert_job_claim(uuid, uuid, text, uuid, uuid, timestamp with time zone)",
   "assign_cms_draft(uuid, uuid, timestamp with time zone)",
   "auth_housekeeping()",
   "begin_chat_press(uuid, uuid)",
   "chat_alert_switch(uuid)",
+  "check_client_confirmation_email(uuid, text)",
   "claim_chat_deliveries(integer)",
   "claim_chat_prompt_edits(integer)",
   "claim_due_deliveries(integer)",
   "claim_jobs(integer, timestamp with time zone, integer)",
   "claim_jobs(integer, timestamp with time zone, integer, text[])",
+  "client_confirmation_email(uuid)",
   "cms_site_secret_for(uuid)",
   "confirm_chat_identity(uuid, uuid)",
   "confirm_email_check(text)",
+  "confirm_receipt_as_agency(uuid, text, uuid, uuid)",
+  "confirmation_confirm(text)",
+  "confirmation_view(text)",
   "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea)",
   "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea, text[], text, text[])",
   "connect_connector_binding(uuid, uuid, text, text, text, text[])",
@@ -156,6 +165,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "expire_execution_token(uuid)",
   "find_api_key(text)",
   "finish_chat_delivery(uuid, integer, text, text, text, integer)",
+  "evidence_pack_pending(text, uuid, text)",
   "finish_chat_press(uuid, text)",
   "finish_chat_prompt_edit(uuid, integer, text, text, integer)",
   "finish_job(uuid, text, uuid)",
@@ -176,6 +186,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "offer_chat_approval(uuid, boolean)",
   "operator_settle_unknown(uuid, uuid, text, text)",
   "public_receipt_action(text)",
+  "public_verification(text)",
   "purge_expired_idempotency(timestamp with time zone)",
   "rate_limit_hit(text, integer, integer)",
   "receipt_unsigned_reason(uuid, text)",
@@ -186,6 +197,8 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "record_verification_mismatch(uuid, text[], integer)",
   "release_hold(uuid, text)",
   "report_execution_result(uuid, uuid, text, uuid, text, text, jsonb, text, text, boolean)",
+  "request_client_confirmation(uuid, text, uuid)",
+  "request_evidence_pack(text, uuid)",
   "reserve_plan(text, text, integer, boolean, text)",
   "resolve_chat_press(uuid, text, text)",
   "resolve_session(uuid, text)",
@@ -201,10 +214,12 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "scan_anomalies()",
   "send_webhook_ping(uuid, uuid)",
   "set_anomaly_settings(uuid, boolean, integer, boolean, boolean, integer, boolean, boolean)",
+  "set_client_confirmation_email(uuid, text, text)",
   "set_kill_switch(text, uuid, text, uuid, text)",
   "set_notification_settings(uuid, boolean, bigint, text, jsonb)",
   "set_receipt_publication(uuid, uuid, boolean, text)",
   "set_report_branding(uuid, text, text, text, text)",
+  "set_verification_publication(uuid, uuid, boolean, text)",
   "set_wallet_limit(uuid, text, text, text, numeric, numeric, numeric, text[], integer)",
   "set_webhook_endpoint_active(uuid, uuid, boolean)",
   "shred_pii_subject(uuid, text, text, timestamp with time zone)",
@@ -858,6 +873,9 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
   // A second one, the same way: `erasure_holds` carries `guard_erasure_hold()` (migration 0064,
   // ADR-010 §2.2), which refuses every UPDATE and DELETE except the one change of `erased` from
   // false to true while the org's marker row exists.
+  // A third: `receipt_confirmations` carries `receipt_confirmations_guard()` (its migration,
+  // ADR-034 §3.3), which refuses every UPDATE and DELETE except the erasure's change of
+  // `receipt_payload_sha256` to null, for an org with a marker row.
   const appendOnly = await c.query<{
     tbl: string;
     rows_ok: boolean;
@@ -880,7 +898,8 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
         and (p.proname = 'reject_append_only_change'
              or (p.pronamespace = 'public'::regnamespace
                  and (p.proname, c.relname) in (('auth_events_guard', 'auth_events'),
-                                                ('guard_erasure_hold', 'erasure_holds'))))
+                                                ('guard_erasure_hold', 'erasure_holds'),
+                                                ('receipt_confirmations_guard', 'receipt_confirmations'))))
       group by c.oid, c.relname
      having bool_or(full_row) order by 1`,
   );

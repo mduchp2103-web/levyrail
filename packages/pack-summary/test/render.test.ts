@@ -122,6 +122,17 @@ describe("summary.pdf", () => {
     expect(long.pages.flat().filter((l) => /^(x+…?|…)$/.test(l)).join("")).toBe(`${"x".repeat(2000)}…`); // prettier-ignore
   });
 
+  it("the longest result of a check stays on one line", async () => {
+    const { pages } = await read({ checks: [{ check: "c".repeat(400), result: "No stored evidence", checkedAt: "24 Dec 2026, 21:40 UTC" }] }); // prettier-ignore
+    expect(pages.flat()).toContain("No stored evidence");
+  });
+
+  it("the public address at the product's own host breaks after a slash", async () => {
+    const id = URL_.slice(-22);
+    const { pages } = await read({ publicUrl: `https://app.levyrail.com/r/${id}` });
+    expect(pages.flat()).toContain("app.levyrail.com/r/");
+  });
+
   it("a long table repeats its head, never splits a row, and ends with how many files are missing", async () => {
     const files = Array.from({ length: MAX_FILE_ROWS + 1_234 }, (_, i) => file(`evidence/c${String(i)}.json`)); // prettier-ignore
     const { pages, raw } = await read({ files });

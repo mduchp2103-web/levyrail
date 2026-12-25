@@ -167,6 +167,7 @@ const REQUESTS = {
   SetAnomalySettingsRequest: api.SetAnomalySettingsRequest,
   MagicLinkRequest: api.MagicLinkRequest,
   VerifyRequest: api.VerifyRequest,
+  SignInCodeVerifyRequest: api.SignInCodeVerifyRequest,
   CreateApiKeyRequest: api.CreateApiKeyRequest,
   SwitchClientRequest: api.SwitchClientRequest,
   CreateClientRequest: api.CreateClientRequest,
@@ -175,6 +176,7 @@ const REQUESTS = {
   SetWebhookEndpointStateRequest: api.SetWebhookEndpointStateRequest,
   ResendWebhookDeliveryRequest: api.ResendWebhookDeliveryRequest,
   PublicationRequest: api.PublicationRequest,
+  VerificationPublicationRequest: api.VerificationPublicationRequest,
   VatFacts: api.VatFacts,
   SetWalletLimitRequest: api.SetWalletLimitRequest,
   X402Report: api.X402Report,
@@ -234,6 +236,8 @@ const RESPONSES = {
   UsageResponse: api.UsageResponse,
   PublicationResponse: api.PublicationResponse,
   PublicReceiptV1: api.PublicReceiptV1,
+  VerificationPublicationResponse: api.VerificationPublicationResponse,
+  PublicVerificationV1: api.PublicVerificationV1,
   ActionStatusV1: api.ActionStatusV1,
   ApiKeyV1: api.ApiKeyV1,
   MoneyAmountV1: api.MoneyAmountV1,
@@ -1064,7 +1068,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/actions/{id}/evidence-pack",
     id: "getActionEvidencePack",
-    status: "planned",
+    status: "implemented",
     summary:
       "An action receipt's evidence pack (spec §6.6i; ADR-034 §4): `snapshot/` only for a session of approver or above, else listed as withheld",
     credential: "any",
@@ -1091,13 +1095,15 @@ const DEFS: readonly Def[] = [
     errors: {
       "404": "not_found (outside the receipt's visibility, spec §1.4)",
       "413": "pack_too_large (over 25 MiB; never built in part)",
+      "503":
+        "service_unavailable (a key that signed the receipt is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
     },
   },
   {
     method: "get",
     path: "/v1/verifications/{id}/evidence-pack",
     id: "getVerificationEvidencePack",
-    status: "planned",
+    status: "implemented",
     summary:
       "A verification receipt's evidence pack (spec §6.6i; ADR-034 §4): `snapshot/` only for a session of approver or above, else listed as withheld",
     credential: "any",
@@ -1124,6 +1130,8 @@ const DEFS: readonly Def[] = [
     errors: {
       "404": "not_found (outside the receipt's visibility, spec §1.4)",
       "413": "pack_too_large (over 25 MiB; never built in part)",
+      "503":
+        "service_unavailable (a key that signed the receipt is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
     },
   },
   {
@@ -1868,6 +1876,37 @@ const DEFS: readonly Def[] = [
     },
   },
   {
+    method: "post",
+    path: "/v1/auth/sign-in-code/verify",
+    id: "verifySignInCode",
+    setsSession: true,
+    status: "implemented",
+    summary:
+      "Exchange the six-digit code of the sign-in e-mail for a session (spec §6.2; ADR-005b §2.2)",
+    credential: "none",
+    audience: "dashboard",
+    request: "SignInCodeVerifyRequest",
+    ok: [
+      [
+        "200",
+        "Signed in; cookies set",
+        "VerifyResponse",
+        {
+          "Set-Cookie": {
+            description:
+              "The session cookie `__Host-levyrail_session` (HttpOnly, Secure, SameSite=Strict, 8 hours) and the second cookie of spec §6.2; one header for each.",
+            schema: { type: "string" },
+          },
+        },
+      ],
+    ],
+    errors: {
+      "400":
+        "invalid_code (one answer for every refusal of a well-formed code) or validation_failed",
+      "403": "account_locked",
+    },
+  },
+  {
     method: "get",
     path: "/v1/session",
     id: "getSession",
@@ -2289,10 +2328,52 @@ const DEFS: readonly Def[] = [
     },
   },
   {
+    method: "post",
+    path: "/v1/verifications/{id}/publication",
+    id: "setVerificationPublication",
+    status: "planned",
+    summary:
+      "Publish or withdraw the public page of a VERIFIED, signed verification that is not a re-check (spec §6.6k; ADR-032 §3.6a)",
+    credential: "session",
+    audience: "dashboard",
+    params: [pathParam("id", undefined, "The verification_id.")],
+    request: "VerificationPublicationRequest",
+    forbiddenCodes:
+      "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
+    ok: [["200", "Recorded", "VerificationPublicationResponse"]],
+    errors: {
+      "409":
+        "not_publishable (not done, not VERIFIED, a re-check, not yet signed, its key revoked, or the org's content erased)",
+    },
+  },
+  {
+    method: "get",
+    path: "/public/verifications/{public_id}",
+    id: "getPublicVerification",
+    status: "planned",
+    summary:
+      "The public page of a published verification; the same 404 for anything else (spec §6.6k; ADR-032 §3.6a)",
+    credential: "none",
+    params: [pathParam("public_id", { type: "string" })],
+    ok: [
+      [
+        "200",
+        "The public verification",
+        "PublicVerificationV1",
+        {
+          "Cache-Control": {
+            description: "`no-store` (spec §6.6k).",
+            schema: { type: "string", const: "no-store" },
+          },
+        },
+      ],
+    ],
+  },
+  {
     method: "get",
     path: "/public/receipts/{public_id}/evidence-pack",
     id: "getPublicEvidencePack",
-    status: "planned",
+    status: "implemented",
     summary:
       "The public evidence pack of a public action receipt, with the public files only (spec §6.6i; ADR-034 §4.1); the same 404 for anything else",
     credential: "none",
@@ -2318,6 +2399,8 @@ const DEFS: readonly Def[] = [
     errors: {
       "404": "not_found (the same answer for anything that is not a public action receipt)",
       "413": "pack_too_large (over 25 MiB; never built in part)",
+      "503":
+        "service_unavailable (a key that signed the receipt is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
       "429": "rate_limited",
     },
   },

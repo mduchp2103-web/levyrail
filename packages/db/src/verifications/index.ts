@@ -419,4 +419,5 @@ export const recordVerificationRead = async (
     if (outcome !== "done" && outcome !== "reread") throw new Error(`${fn}: unexpected outcome`);
     return { outcome, duplicateOf: strOrNull(fn, row?.duplicate_of ?? null) };
   });
+export * from "./publication.js";
 export * from "./sign.js";
