@@ -95,15 +95,6 @@ const bytesOf = (x: unknown): Uint8Array | string => {
   return "the pack is not bytes";
 };
 
-/** A copy of the key set as the JSON it is, so of any realm or class; `null` when it is not JSON. */
-export const keysOf = (jwks: unknown): unknown => {
-  try {
-    return JSON.parse(JSON.stringify(jwks)) as unknown;
-  } catch {
-    return null;
-  }
-};
-
 export interface CheckedPack {
   readonly verdict: EvidencePackVerdict;
   /** The opened ZIP, only when the list holds: `valid`, `valid_key_retired` or `unsigned`. */
@@ -120,10 +111,9 @@ export const checkPack = async (
   const malformed = (problem: string): CheckedPack => ({
     verdict: { result: "malformed", audience: null, signature: null, problem },
   });
-  // Private copies: the caller's bytes or keys changing while this awaits cannot reach the verdict.
+  // A private copy: the caller's bytes changing while this awaits cannot reach the verdict.
   const bytes = bytesOf(pack);
   if (typeof bytes === "string") return malformed(bytes);
-  const keys = keysOf(jwks);
   const zip = openPack(bytes);
   if (typeof zip === "string") return malformed(zip);
   const raw = zip.read("manifest.json", MAX_PACK_BYTES);
@@ -155,7 +145,7 @@ export const checkPack = async (
     // Step 2: ADR-018 §6. Each byte is one character: any but a compact JWS's is `malformed`.
     signature = await verifyCompact(
       jws.length > MAX_JWS ? "" : String.fromCharCode(...jws),
-      keys,
+      jwks,
       expected.issuer,
       { typ: TYP, maxJws: MAX_JWS, asciiOnly: true, check: checkEvidencePackPayload },
     );
@@ -192,7 +182,7 @@ export const checkPack = async (
  * `manifest.jws`, when there is one, as ADR-018 §6; the signed payload against the list
  * (`manifest_mismatch`); each file against its entry (`file_mismatch`). Then `unsigned`, `valid` or
  * `valid_key_retired`. `jwks` is the issuer's live key set or one the caller pinned, never the
- * pack's own `jwks.json`.
+ * pack's own `jwks.json`; do not change it before the promise settles.
  */
 export const verifyEvidencePack = async (
   pack: Uint8Array,
