@@ -783,6 +783,27 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
     expect((await events(b)).length).toBe(5);
   });
 
+  it("search_path: temporary tables of the same names in levyrail_ops's session change nothing in the manual series", async () => {
+    const b = await batch();
+    await fail5(b, await claimed(b));
+    const id = await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql.raw("set local role levyrail_ops"));
+      for (const t of [
+        "receipt_anchor_jobs (id uuid, kind text, batch_id uuid, status text)",
+        "receipt_anchor_batches (id uuid)",
+        "receipt_anchor_timestamps (id uuid, batch_id uuid, attempt integer)",
+        "receipt_anchor_timestamp_events (id uuid, batch_id uuid, state text)",
+      ])
+        await tx.execute(sql.raw(`create temp table ${t} on commit drop`));
+      const r = await queryRows<{ id: string }>(tx, sql`select record_anchor_timestamp_manual(${b}::uuid)::text as id`); // prettier-ignore
+      return r[0]?.id ?? "";
+    });
+    expect(id).not.toBe("");
+    const j = await q<{ kind: string; status: string }>("select kind, status from receipt_anchor_jobs where id = $1", [id]); // prettier-ignore
+    expect(j.rows).toEqual([{ kind: "anchor_timestamp", status: "queued" }]);
+    expect((await events(b)).length).toBe(6);
+  });
+
   it("record_anchor_timestamp_manual is refused before failed (LRA13 not_failed), for no batch (no_batch), and once a series runs", async () => {
     expect(await refusal(manual(randomUUID()))).toEqual(["LRA13", "no_batch"]);
     expect(await refusal(manual(null))).toEqual(["LRA13", "no_batch"]);
