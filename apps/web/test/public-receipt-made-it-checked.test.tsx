@@ -21,7 +21,7 @@ const ORGS = [
   { org: "a", host: "acme-a.notion.site" },
   { org: "b", host: "shop-b.myshopify.com" },
 ] as const;
-const receipt = (org: string, host: string) => ({
+const receipt = (org: string, host: string, over: Record<string, unknown> = {}) => ({
   schema: "levyrail.public_receipt.v1",
   action_id: `00000000-0000-4000-8000-0000000000${org}${org}`,
   type: "notion.update_page",
@@ -32,6 +32,7 @@ const receipt = (org: string, host: string) => ({
   },
   signatures: [{ receipt_version: 1, kid: "k1", jws: "h.p.s", signed_at: "2026-12-23T10:03:00Z" }],
   unsigned_reason: null,
+  ...over,
 });
 const valid = (verdict: "valid" | "valid_key_retired", host: string) => ({
   verdict,
@@ -47,13 +48,13 @@ const valid = (verdict: "valid" | "valid_key_retired", host: string) => ({
   },
 });
 
-function show(org: string, host: string, verifier: ReceiptVerifier | undefined) {
+function clientFor(org: string, host: string, over: Record<string, unknown> = {}) {
   const id = `pub_${org}`;
   const client = createApiClient(
     (url) => {
       const key = url instanceof Request ? url.url : url.toString();
       const body =
-        key === `/public/receipts/${id}` ? receipt(org, host) : key === KEYS ? JWKS : null;
+        key === `/public/receipts/${id}` ? receipt(org, host, over) : key === KEYS ? JWKS : null;
       return body === null
         ? Promise.reject(new TypeError("network"))
         : Promise.resolve(
@@ -65,14 +66,23 @@ function show(org: string, host: string, verifier: ReceiptVerifier | undefined) 
     },
     () => "",
   );
-  render(
+  return client;
+}
+function show(
+  org: string,
+  host: string,
+  verifier: ReceiptVerifier | undefined,
+  over: Record<string, unknown> = {},
+) {
+  return render(
     <PublicReceiptPage
-      client={client}
-      publicId={id}
+      client={clientFor(org, host, over)}
+      publicId={`pub_${org}`}
       signatureCheck={verifier && { verifier, expectedIssuer: ISS }}
     />,
   );
 }
+const HOW = /^Anyone can check this receipt/;
 const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 0)));
 const page = () => document.body.textContent;
 
@@ -98,6 +108,54 @@ describe.each(ORGS)("org $org: the made-it clause needs a passing check", ({ org
 
   it("while checking: the plain sentence", async () => {
     show(org, host, () => new Promise(() => undefined));
+    await screen.findByText("Checking the signature…");
+    expect(screen.getByText(`${LIMIT}.`)).toBeTruthy();
+    expect(page()).not.toContain("made it");
+  });
+});
+
+describe.each(ORGS)("org $org: 'Anyone can check…' only on a signed receipt", ({ org, host }) => {
+  it("signed: the line is there", async () => {
+    show(org, host, undefined);
+    await screen.findByText(`${LIMIT}.`);
+    expect(screen.getByText(HOW)).toBeTruthy();
+  });
+
+  it("unsigned (no signatures): no line", async () => {
+    show(org, host, undefined, { signatures: undefined, unsigned_reason: undefined });
+    await screen.findByText(`${LIMIT}.`);
+    expect(screen.queryByText(HOW)).toBeNull();
+  });
+
+  it("host_private: no line, its own sentence instead", async () => {
+    show(org, host, undefined, { signatures: [], unsigned_reason: "host_private" });
+    await screen.findByText(`${LIMIT}. The signature is held privately by the owner.`);
+    expect(screen.queryByText(HOW)).toBeNull();
+  });
+});
+
+describe("C13: another receipt in the same page starts with no claim", () => {
+  it("org a passed; org b, still checking, gets the plain sentence", async () => {
+    let n = 0;
+    const verifier: ReceiptVerifier = () =>
+      ++n === 1 ? Promise.resolve(valid("valid", ORGS[0].host)) : new Promise(() => undefined);
+    const check = { verifier, expectedIssuer: ISS };
+    const { rerender } = render(
+      <PublicReceiptPage
+        client={clientFor("a", ORGS[0].host)}
+        publicId="pub_a"
+        signatureCheck={check}
+      />,
+    );
+    await screen.findByText(MADE_IT);
+    rerender(
+      <PublicReceiptPage
+        client={clientFor("b", ORGS[1].host)}
+        publicId="pub_b"
+        signatureCheck={check}
+      />,
+    );
+    await screen.findByText(ORGS[1].host);
     await screen.findByText("Checking the signature…");
     expect(screen.getByText(`${LIMIT}.`)).toBeTruthy();
     expect(page()).not.toContain("made it");

@@ -266,10 +266,13 @@ export function PublicReceiptPage({
         A record of one action an AI agent took: who allowed it, what happened, and how it was
         checked.
       </p>
-      <p className="public-receipt-how">
-        Anyone can check this receipt&apos;s signature with Levyrail&apos;s{" "}
-        <a href={PUBLIC_KEYS_URL}>public keys</a>. <a href={STANDARD_URL}>How to check it</a>
-      </p>
+      {/* Only when there is a signature to check (C7 8052412117); `host_private` says why not. */}
+      {signed && (
+        <p className="public-receipt-how">
+          Anyone can check this receipt&apos;s signature with Levyrail&apos;s{" "}
+          <a href={PUBLIC_KEYS_URL}>public keys</a>. <a href={STANDARD_URL}>How to check it</a>
+        </p>
+      )}
       <VerifiedBadge publicId={publicId} checks={passed} copy={copy} />
       <dl>
         <dt>Action</dt>
