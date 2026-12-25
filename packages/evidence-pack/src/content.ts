@@ -63,6 +63,11 @@ export const contentFor = <C extends PackContent>(of: PackOf, c: C): C => ({
         : c.snapshots,
 });
 
+/** The list of this receipt, as it is now, is not one Levyrail signs: a signing job has nothing to do. */
+export class NeverSignedError extends Error {
+  override readonly name = "NeverSignedError";
+}
+
 const UNSIGNABLE: Record<NeverSigned, string> = {
   sandbox: "a sandbox action",
   not_ended: "an action whose execution has not ended",
@@ -141,7 +146,7 @@ export const packFiles = (of: PackOf, c: PackContent, signed: boolean): PackFile
     throw new Error("signatures are withheld from a public pack only, and all of them");
   const neverSigned = neverSignedAs(of, c);
   if (signed && neverSigned !== null)
-    throw new Error(`the list of ${UNSIGNABLE[neverSigned]} is not signed`);
+    throw new NeverSignedError(`the list of ${UNSIGNABLE[neverSigned]} is not signed`);
   const readme = readmeText({
     neverSigned,
     signaturesWithheld: c.signaturesWithheld,

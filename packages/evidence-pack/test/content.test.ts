@@ -1,6 +1,7 @@
 // The files of a pack and what is served (ADR-034 §4.1, §4.2, §4.4).
 import { describe, expect, it } from "vitest";
 import {
+  NeverSignedError,
   type PackContent,
   type PackOf,
   contentFor,
@@ -197,6 +198,9 @@ describe("a pack whose list has nothing final to sign yet (ADR-034 §4.2, test 1
         expect(t).not.toContain(promise);
       expect(() => signedPackList(of, erased, PDF)).toThrow("an erased organization");
     }
+  });
+  it("the refusal to sign has its own class, so that a job can end on it", () => {
+    expect(() => signedPackList(OF, open, PDF)).toThrow(NeverSignedError);
   });
   it.each(["SUCCEEDED", "FAILED", "UNKNOWN"])("an action that ended %s is signed", (status) => {
     const c = { ...bare, receipt: { id: ID, sandbox: false, execution: { status } } };
