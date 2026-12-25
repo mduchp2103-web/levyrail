@@ -265,8 +265,8 @@ describe("the answer on the wire: a framing that lies is a network error, never 
   );
 
   // (a coding that the runtime decodes itself, such as gzip, fails on this body, which is not gzip:
-  // that is a network error from the runtime and not this rule; these are codings it does not decode)
-  it.each(["zstd", "unknown-coding", "identity, gzip"])(
+  // that is a network error from the runtime and not this rule; these are codings no runtime decodes; zstd is left out as a newer Node decodes it too)
+  it.each(["x-made-up", "unknown-coding", "identity, gzip"])(
     "an answer marked as encoded (%s) on the wire is refused, after one request",
     async (coding) => {
       const { url, asked } = await serve(
