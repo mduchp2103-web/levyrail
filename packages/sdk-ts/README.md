@@ -96,6 +96,19 @@ has the link. It takes **no key and no client**, and the request carries no cred
 before a request is made. It is retried as every read is; a `404` (`not_found`) is the same for an
 id that was never public, was withdrawn or is no longer eligible, and is not retried.
 
+## Confirmations
+
+_Planned: these answer `404` until the API serves the routes (spec §6.6j)._
+
+`client.actions.confirmations(actionId)` and `client.getVerificationConfirmations(verificationId)` list
+who confirmed a receipt: `data` has every confirmation and withdrawal, oldest first, with its signatures
+once signed, and `state` says for each confirmation whether it is `active` or `withdrawn`.
+
+- **A confirmation is a person's statement that they have seen the receipt.** It is not that person's
+  signature, and it verifies nothing: the receipt's own verdict does.
+- **Read `state`, not the signature.** A withdrawn confirmation still has a valid signature.
+- **An agent cannot confirm.** The agency confirms in the dashboard, and the client through a link.
+
 ## Checking a receipt signature (off-line)
 
 `await verifyReceipt(jws, jwks, { expectedIssuer })` checks one entry of a receipt's `signatures[]`

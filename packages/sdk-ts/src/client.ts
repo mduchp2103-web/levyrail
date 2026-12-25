@@ -88,6 +88,18 @@ export function createClient(options: ClientOptions) {
       },
       receipt: (actionId: string) =>
         get<Reply<"getActionReceipt">>("/v1/actions/{id}/receipt", undefined, actionId),
+      /**
+       * Who confirmed the receipt (spec §6.6j, ADR-034 §3; `planned`): every confirmation and
+       * withdrawal, oldest first, and the state of each confirmation. A confirmation is a person's
+       * statement that Levyrail recorded; it adds no verification. A withdrawn one still has a
+       * valid signature: read `state`. Making one is a person's, in the dashboard, not here.
+       */
+      confirmations: (actionId: string) =>
+        get<Reply<"listActionConfirmations">>(
+          "/v1/actions/{id}/confirmations",
+          undefined,
+          actionId,
+        ),
       /** No key (cancel is idempotent by its action): so no automatic resend. */
       cancel: (actionId: string, body?: Body<"cancelAction">) =>
         post<Reply<"cancelAction">>("/v1/actions/{id}/cancel", body, actionId),
@@ -170,6 +182,13 @@ export function createClient(options: ClientOptions) {
       ),
     getVerification: (verificationId: string) =>
       get<Reply<"getVerification">>("/v1/verifications/{id}", undefined, verificationId),
+    /** A verification's confirmations, as `actions.confirmations` (`planned`). */
+    getVerificationConfirmations: (verificationId: string) =>
+      get<Reply<"listVerificationConfirmations">>(
+        "/v1/verifications/{id}/confirmations",
+        undefined,
+        verificationId,
+      ),
     /** The same two calls as one port, for the verify-after core (ADR-033 §2.1). */
     verifications: {
       create: (body: Body<"createVerification">, options: CallOptions = {}) =>
