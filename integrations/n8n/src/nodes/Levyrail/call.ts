@@ -109,6 +109,11 @@ const LIST_FILTERS: Record<string, string> = {
 interface Call {
   readonly run: () => Promise<unknown>;
   readonly key: string | null;
+  /** Set when `run` gives the bytes of a file, not JSON: the item then carries it as binary data. */
+  readonly file?: {
+    readonly of: { readonly kind: string; readonly id: string };
+    readonly name: string;
+  };
 }
 
 /** Reads the parameters of one item and makes its call; it sends nothing. */
@@ -294,6 +299,17 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
           : client.getVerificationConfirmations(of.id),
       );
     }
+    case "getEvidencePack": {
+      const of = receipt();
+      return {
+        key: null,
+        run: () =>
+          of.kind === "action"
+            ? client.actions.evidencePack(of.id)
+            : client.getVerificationEvidencePack(of.id),
+        file: { of, name: `levyrail-evidence-${of.id}.zip` },
+      };
+    }
     default:
       throw new ParameterError(`unknown operation ${operation}`);
   }
@@ -388,7 +404,18 @@ export async function runItem(
   try {
     const call = build(ctx, conn.client, i);
     key = call.key;
-    return { json: clean(await call.run()) as IDataObject, pairedItem: { item: i } };
+    const reply = await call.run();
+    if (call.file === undefined)
+      return { json: clean(reply) as IDataObject, pairedItem: { item: i } };
+    // a signed file: its bytes are never changed, so nothing in it is redacted
+    const { of, name } = call.file;
+    const u8 = reply as Uint8Array;
+    const bytes = Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength); // a view, not a copy
+    return {
+      json: { receipt_of: of.kind, id: of.id, file_name: name, bytes: bytes.byteLength },
+      binary: { data: await ctx.helpers.prepareBinaryData(bytes, name, "application/zip") },
+      pairedItem: { item: i },
+    };
   } catch (e) {
     const f = clean(failure(e, key)) as Record<string, unknown>;
     if (ctx.continueOnFail()) return { json: { error: f }, pairedItem: { item: i } };
