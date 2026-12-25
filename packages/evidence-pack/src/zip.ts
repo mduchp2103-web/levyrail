@@ -1,5 +1,11 @@
 import { crc32, deflateRawSync } from "node:zlib";
-import { MAX_PACK_BYTES, MAX_PACK_FILES, PackTooLargeError, type PackList } from "./list.js";
+import {
+  MAX_PACK_BYTES,
+  MAX_PACK_FILES,
+  type PackList,
+  PackSignatureError,
+  PackTooLargeError,
+} from "./list.js";
 
 /** 1 January 1980, 00:00: the earliest time a ZIP can hold. The pack's entry times say nothing. */
 const DOS_DATE = 0x0021;
@@ -26,20 +32,39 @@ const u32 = (n: number): Buffer => {
   return b;
 };
 
+/** The longest JWS a verifier reads. */
+const MAX_JWS = 22_025;
+
+/** Whether the payload says it is of this list. The signature itself is the verifier's to check. */
+const isOf = (list: PackList, jws: string): boolean => {
+  let said: unknown;
+  try {
+    said = JSON.parse(Buffer.from(jws.split(".")[1] ?? "", "base64url").toString());
+  } catch {
+    return false;
+  }
+  if (said === null || typeof said !== "object") return false;
+  const p = said as Record<string, unknown>;
+  return Object.entries(list.signs).every(([k, v]) => p[k] === v);
+};
+
 /**
  * The ZIP of ADR-034 §4.2: `manifest.json`, then `manifest.jws` when the list is signed, then the files
  * in the list's order. No data descriptor, ZIP64, comment or extra field; sizes up front; fixed times.
- * Over 25 MiB it throws and nothing is built in part.
+ * Over 25 MiB, or with the signature of another list, it throws and nothing is built in part.
  */
 export const packZip = (list: PackList, jws: string | null): Uint8Array => {
   // Another character would be lost without a word below.
-  if (jws !== null && !/^[A-Za-z0-9_.-]+$/.test(jws)) throw new Error("not a compact JWS");
+  if (jws !== null && (jws.length > MAX_JWS || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(jws)))
+    throw new Error("not a compact JWS");
   const entries: { readonly path: string; readonly data: Uint8Array }[] = [
     { path: "manifest.json", data: list.manifest },
     ...(jws === null ? [] : [{ path: "manifest.jws", data: Buffer.from(jws, "ascii") }]),
     ...list.files,
   ];
   if (entries.length > MAX_PACK_FILES) throw new PackTooLargeError("over 10000 entries");
+  if (jws !== null && !isOf(list, jws))
+    throw new PackSignatureError("the signature of another list");
   const parts: Uint8Array[] = [];
   const directory: Uint8Array[] = [];
   let at = 0;
