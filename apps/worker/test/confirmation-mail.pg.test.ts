@@ -164,7 +164,8 @@ describePg("the sender of the link e-mails (real Postgres)", () => {
   it("a refused address voids the request, and the next e-mail still goes out", async () => {
     const [A, B] = await w.clients();
     const [a, b] = [await ask(A, "a@example.test"), await ask(B, "b@example.test")];
-    expect(await pass(provider(answer(422)).email)).toEqual({ ...none, failed: 1, sent: 1 });
+    const refused = answer(422, { name: "validation_error", message: "Invalid `to` field." });
+    expect(await pass(provider(refused).email)).toEqual({ ...none, failed: 1, sent: 1 });
     expect(await state(a)).toMatchObject({ status: "voided", mail: "failed", reason: "refused" });
     expect(await state(b)).toMatchObject({ status: "open", mail: "sent" });
   });
@@ -183,19 +184,32 @@ describePg("the sender of the link e-mails (real Postgres)", () => {
     }
   });
 
-  it("a refusal of our own key or domain voids nothing: the e-mail is tried again in an hour", async () => {
-    const [A] = await w.clients();
+  it("a refusal that does not name the address is ours: tried again in an hour, and the others wait", async () => {
+    const [A, B] = await w.clients();
     const id = await ask(A, "a@example.test");
-    for (const status of [401, 403]) {
-      expect(await pass(provider(answer(status)).email)).toEqual({ ...none, retry: 1 });
+    const other = await ask(B, "b@example.test");
+    for (const refusal of [
+      answer(401),
+      answer(403, { message: "The domain is not verified" }),
+      answer(422, { name: "invalid_from_address", message: "Invalid `from` field." }),
+      answer(404, { message: "Invalid `to` field." }),
+    ]) {
+      expect(await pass(provider(refusal).email)).toEqual({ ...none, retry: 1 });
+      expect(await state(other)).toMatchObject({ status: "open", mail: "pending" });
       expect(await state(id)).toMatchObject({ status: "open", mail: "retry", reason: "sender_refused" }); // prettier-ignore
       const [r] = await queryRows<{ wait: number }>(
         pgx.admin,
-        sql`select extract(epoch from next_attempt_at - now())::int as wait from confirmation_request_mails`,
+        sql`select extract(epoch from next_attempt_at - now())::int as wait from confirmation_request_mails
+             where request_id = ${id}::uuid`,
       );
       expect(r?.wait).toBeGreaterThan(3500);
-      await due();
+      // due again, and first in the queue
+      await w.raw(sql`update confirmation_request_mails set next_attempt_at = now() - interval '1 day'
+                       where request_id = ${id}::uuid`);
     }
+    // the fifth attempt that provably sent nothing voids it
+    expect(await pass(provider(answer(401)).email)).toMatchObject({ sent: 0 });
+    expect(await state(id)).toMatchObject({ status: "voided", reason: "retries_exhausted" });
     expect(await pass(provider().email)).toEqual({ ...none, sent: 1 });
   });
 
@@ -211,21 +225,22 @@ describePg("the sender of the link e-mails (real Postgres)", () => {
     expect([(await state(a))?.["mail"], (await state(b))?.["mail"]]).toEqual(["failed", "sent"]);
   });
 
-  /** The worker's pool, whose nth statement commits and then loses its answer. */
-  const losing = (nth: number): Db => {
+  /** The worker's pool, whose nth statement commits (or is never run) and then loses its answer. */
+  const losing = (nth: number, commits = true): Db => {
     let n = 0;
     return new Proxy(pgx.worker, {
       get: (target, prop, receiver) =>
         prop === "execute"
           ? async (q: Parameters<Db["execute"]>[0]) => {
-              const r = await target.execute(q);
-              if (++n === nth) throw new Error("Connection terminated unexpectedly");
+              const lost = ++n === nth;
+              const r = lost && !commits ? null : await target.execute(q);
+              if (lost) throw new Error("Connection terminated unexpectedly");
               return r;
             }
           : (Reflect.get(target, prop, receiver) as unknown),
     });
   };
-  it("a claim whose answer is lost sends nothing, then or later; a lost verdict stays unknown or as stored", async () => {
+  it("a claim whose answer is lost sends nothing, then or later; a verdict whose answer is lost is as stored", async () => {
     const [A, B] = await w.clients();
     const a = await ask(A, "a@example.test");
     const p = provider();
@@ -234,18 +249,31 @@ describePg("the sender of the link e-mails (real Postgres)", () => {
     expect(await pass(p.email)).toEqual(none);
     expect([p.got.length, (await state(a))?.["mail"]]).toEqual([0, "unknown"]);
     const b = await ask(B, "b@example.test");
-    expect(await pass(p.email, { db: losing(2) })).toEqual({ ...none, unrecorded: 1 });
+    expect(await pass(p.email, { db: losing(2) })).toEqual({ ...none, sent: 1 });
     await due();
     expect(await pass(p.email)).toEqual(none);
     expect([p.got.length, (await state(b))?.["mail"]]).toEqual([1, "sent"]);
   });
 
-  it("a wrong app address sends nothing and voids; a stopping loop claims nothing more; a pass is bounded", async () => {
+  it("a verdict that was not written is written once more: a send that did not happen is not left unknown", async () => {
+    const [A] = await w.clients();
+    const id = await ask(A, "a@example.test");
+    const down = { provider: "email", outcome: "network_error", stage: "connect" } as const;
+    expect(await pass(provider(down).email, { db: losing(2, false) })).toEqual({ ...none, retry: 1 }); // prettier-ignore
+    expect(await state(id)).toMatchObject({
+      status: "open",
+      mail: "retry",
+      reason: "not_connected",
+    });
+  });
+
+  it("a wrong app address sends nothing and voids nothing; a stopping loop claims nothing more; a pass is bounded", async () => {
     const [A, B] = await w.clients();
     const a = await ask(A, "a@example.test");
     const p = provider();
-    expect(await pass(p.email, { appOrigin: "ftp://x" })).toEqual({ ...none, failed: 1 });
-    expect([p.got.length, (await state(a))?.["reason"]]).toEqual([0, "not_built"]);
+    expect(await pass(p.email, { appOrigin: "ftp://x" })).toEqual({ ...none, retry: 1 });
+    expect(p.got).toHaveLength(0);
+    expect(await state(a)).toMatchObject({ status: "open", mail: "retry", reason: "not_built" });
     for (const t of [A, B]) await ask(t, "c@example.test");
     let asked = 0;
     expect(await pass(p.email, { stopped: () => asked++ > 0 })).toEqual({ ...none, sent: 1 });
