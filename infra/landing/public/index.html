@@ -549,12 +549,13 @@ verify = create_verify_after(
             </p>
             <!-- strip:end -->
             <p class="strips-more">
-              <a href="/integrations">See what is live today <span aria-hidden="true">→</span></a>
+              <!-- prettier-ignore -->
+              <a href="/integrations">See where each integration stands <span aria-hidden="true">→</span></a>
             </p>
           </div>
           <p class="connect-sources">
-            At launch, Levyrail reads back Notion pages and checks any public page you name, such as
-            a WordPress post. Shopify comes next.
+            At launch, Levyrail reads back Notion pages. To have a public page such as a WordPress
+            post checked, propose the change as an action first. Shopify comes next.
           </p>
           <p class="connect-free">
             Free during launch: 20 verifications a day with a free account, counted apart from
@@ -597,7 +598,7 @@ verify = create_verify_after(
               <li class="flow-node fn2">
                 <span class="flow-k">Run</span>
                 <span class="flow-s"
-                  >The action runs once, with its cost checked against your budget.</span
+                  >The action runs, with its cost checked against your budget first.</span
                 >
                 <span class="flow-v">Within the budget.</span>
               </li>
@@ -773,10 +774,10 @@ verify = create_verify_after(
             </article>
             <article class="card" id="guard-kill">
               <p class="tag">Kill switch</p>
-              <h3>One switch stops every agent</h3>
+              <h3>One switch refuses every new action</h3>
               <p>
-                Stop one agent key or the whole organization at once. A stopped agent never runs
-                again by itself.
+                Refuse new actions for one agent key or the whole organization at once, and revoke
+                the tokens already issued. Levyrail never lets a stopped agent run again by itself.
               </p>
               <p class="card-link">
                 <a href="/ai-agent-kill-switch">A kill switch for AI agents</a>
@@ -853,7 +854,7 @@ verify = create_verify_after(
                   <td>No, it reports afterwards</td>
                   <td>Rarely</td>
                   <td>Rarely</td>
-                  <td class="us">Yes, checked before the action</td>
+                  <td class="us">Yes, for an agent that asks first</td>
                 </tr>
                 <tr>
                   <th scope="row">One receipt per action</th>

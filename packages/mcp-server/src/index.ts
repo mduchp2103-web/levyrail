@@ -1,6 +1,7 @@
 export {
   CALL_LIMITS,
   ConfigError,
+  REPORT_START_LIMIT_MS,
   loadConfig,
   verifyModeOf,
   verifyOffered,
