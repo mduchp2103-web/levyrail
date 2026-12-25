@@ -352,6 +352,8 @@ receipt need not be published:
 
 - `type`, the verdict, each check's `check`, `result` and `checked_at`;
 - the receipt's signature status;
+- these lines are of the version the click acts on: the confirmed one when
+  `client_confirmed_version` is set, else the current one. Either way it is `VERIFIED` and signed;
 - the agency's display name;
 - `client_confirmed_version` (step 5).
 
