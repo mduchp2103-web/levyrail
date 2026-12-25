@@ -3,9 +3,11 @@
 // is held to the API's own adapter: what it says is required, optional and allowed must be so there.
 import { describe, expect, it } from "vitest";
 import {
+  HTTP_CHECK,
   HTTP_REQUEST_METHODS,
   httpRequestAdapter,
 } from "../../actions-core/src/adapters/http-request.js";
+import { ACTION_SNAPSHOT_SCHEMA } from "../../actions-core/src/snapshot.js";
 import { TOOL_INPUTS } from "../src/index.js";
 
 const text = TOOL_INPUTS.propose_action.fields.payload.description;
@@ -29,6 +31,9 @@ const code = (payload: Record<string, unknown>): string => {
 
 const required = { method: "POST", url: "https://api.example.com/v1/orders", summary: "Order 1" };
 const sha = "a".repeat(64);
+/** The answer for a payload whose `verification` has these fields changed. */
+const check = (change: Record<string, unknown>): string =>
+  code({ ...required, verification: { ...optional.verification, ...change } });
 const optional = {
   body_sha256: sha,
   verification: {
@@ -38,9 +43,20 @@ const optional = {
   },
 };
 
+/** The checks the adapter plans for a payload. */
+const planned = (payload: Record<string, unknown>): string[] => {
+  const prepared = httpRequestAdapter.prepare(payload as Payload);
+  const snapshot = { schema: ACTION_SNAPSHOT_SCHEMA, ...prepared };
+  return httpRequestAdapter
+    .verification_plan(
+      snapshot as unknown as Parameters<typeof httpRequestAdapter.verification_plan>[0],
+    )
+    .map((c) => c.check);
+};
+
 describe("what propose_action says of an http.request payload", () => {
   it("names the required fields, and the API refuses a payload without any one of them", () => {
-    expect(named("Required:", "Optional:")).toEqual(Object.keys(required));
+    expect(named("these required fields", "It may also have")).toEqual(Object.keys(required));
     expect(code(required)).toBe("ok");
     for (const k of Object.keys(required))
       expect(
@@ -50,7 +66,7 @@ describe("what propose_action says of an http.request payload", () => {
   });
 
   it("names the optional fields at every level, and the API takes them all", () => {
-    expect(named("Optional:", "No other field")).toEqual([
+    expect(named("It may also have", "takes no other field")).toEqual([
       ...Object.keys(optional),
       ...Object.keys(optional.verification),
       ...Object.keys(optional.verification.expect),
@@ -61,6 +77,9 @@ describe("what propose_action says of an http.request payload", () => {
   it("is right that no other field is taken", () => {
     expect(code({ ...required, headers: {} })).toMatch(/unknown_field/);
     expect(code({ ...required, body: "x" })).toMatch(/unknown_field/);
+    expect(code({ ...required, note: "x" })).toMatch(/unknown_field/);
+    expect(check({ note: "x" })).toMatch(/unknown_field/);
+    expect(check({ expect: { status: 200, note: "x" } })).toMatch(/unknown_field/);
   });
 
   it("lists every method the API takes", () => {
@@ -71,24 +90,55 @@ describe("what propose_action says of an http.request payload", () => {
     expect(text).toContain("https with no query string or fragment");
     for (const url of ["http://a.example/x", "https://a.example/x?y=1", "https://a.example/x#y"])
       expect(code({ ...required, url }), url).toMatch(/invalid_url/);
-    expect(text).toContain("1 to 500 characters");
+    expect(text).toContain("1 to 500 characters, not blank");
     expect(code({ ...required, summary: "s".repeat(500) })).toBe("ok");
     expect(code({ ...required, summary: "s".repeat(501) })).toMatch(/invalid_summary/);
     expect(code({ ...required, summary: " " })).toMatch(/invalid_summary/);
   });
 
-  it("is right about the status it may expect", () => {
-    expect(text).toContain("200 to 299");
-    const at = (status: number) =>
-      code({
-        ...required,
-        verification: { ...optional.verification, expect: { status } },
-      });
-    expect([at(199), at(200), at(299), at(300)]).toEqual([
-      expect.stringMatching(/invalid_verification/),
-      "ok",
-      "ok",
-      expect.stringMatching(/invalid_verification/),
+  it("is right about the hash", () => {
+    expect(text).toContain("`body_sha256` (64 lower-case hex)");
+    for (const h of ["a".repeat(63), "a".repeat(32), "A".repeat(64)])
+      expect(code({ ...required, body_sha256: h }), h).toMatch(/invalid_hash/);
+  });
+
+  it("is right about the method's case", () => {
+    expect(code({ ...required, method: "post" })).toMatch(/invalid_method/);
+  });
+
+  it("is right about the check: its name, its address and what it may expect", () => {
+    expect(text).toContain(`\`check\` ("${HTTP_CHECK}")`);
+    expect(check({ check: "http_get" })).toMatch(/invalid_verification/);
+    expect(text).toContain("a DNS name, also with no query string or fragment");
+    expect(text).toContain("the public https address");
+    for (const url of [
+      "http://a.example/x",
+      "https://a.example/x?id=1",
+      "https://a.example/x#y",
+      "https://10.0.0.1/x",
+      "https://localhost/x",
+    ])
+      expect(check({ url }), url).toMatch(/invalid_verification/);
+    expect(text).toContain("`status` (200 to 299)");
+    expect([199, 200, 299, 300].map((status) => check({ expect: { status } }) === "ok")).toEqual([
+      false,
+      true,
+      true,
+      false,
     ]);
+    expect(check({ expect: {} })).toMatch(/invalid_verification/);
+    expect(text).toContain("`body_contains` (1 to 256 characters)");
+    const contains = (n: number) =>
+      check({ expect: { status: 200, body_contains: "b".repeat(n) } });
+    expect([0, 1, 256, 257].map((n) => contains(n) === "ok")).toEqual([false, true, true, false]);
+  });
+
+  it("says that nothing is sent, and that without verification nothing is checked (rule 6)", () => {
+    expect(text).toContain("Levyrail never sends it");
+    expect(httpRequestAdapter.modes).toEqual(["delegated"]);
+    expect(httpRequestAdapter.capabilities.execute).toBe(false);
+    expect(text).toContain("Without `verification` its result stays self-reported.");
+    expect(planned(required)).toEqual([]);
+    expect(planned({ ...required, ...optional })).toEqual([HTTP_CHECK]);
   });
 });
