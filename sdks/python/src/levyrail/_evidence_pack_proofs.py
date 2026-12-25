@@ -2,9 +2,9 @@
 the pack's (ADR-034 §4.2): the signatures of `receipt.jws` (one per line) and the anchor entries of
 `anchors/<period>.json` against `anchors/<period>.root`. It runs only on a pack whose list and
 files hold (`verify_evidence_pack`: `valid`, `valid_key_retired` or `unsigned`), with the same
-trusted keys. No network, and the timestamp token is not read (DSS's work, §4.4). Anchors are read
-for an action receipt only: a verification's and a confirmation's anchor entries have their own
-schemas, which the ADR-023 amendment has yet to publish."""
+trusted keys, and the confirmations of `confirmations/<uuid>.jws` (ADR-034 §3.3). No network, and
+the timestamp token is not read (DSS's work, §4.4). Anchors are read for an action receipt's
+signatures only: the entries of a verification and of a confirmation have their own schemas."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from levyrail._anchor import verify_anchor_proof
+from levyrail._confirmation import ConfirmationVerdict, verify_confirmation
 from levyrail._evidence_pack import (
     EvidencePackVerdict,
     _open_pack,
@@ -31,6 +32,10 @@ from levyrail._verify_receipt import (
 
 _MAX_LINES = 64
 _MAX_ENTRIES = 64
+_MAX_CONFIRMATION_FILE = 22036 + 1  # the longest JWS and one line feed
+_CONFIRMATION = re.compile(
+    r"confirmations/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jws"
+)
 _ANCHORS = re.compile(r"anchors/([0-9]{4}-[0-9]{2}-[0-9]{2})\.json")
 _PASSES = ("valid", "valid_key_retired", "unsigned")
 
@@ -58,14 +63,26 @@ class PackAnchorCheck:
 
 
 @dataclass(frozen=True)
+class PackConfirmationCheck:
+    """One `confirmations/<uuid>.jws`: its `verdict` for the id in its name, the receipt the pack is
+    for and the trusted keys. `status_not_checked` is on it: whether a later withdrawal exists is
+    in the pack's other confirmations or the live list, never in this one's signature."""
+
+    confirmation_id: str
+    verdict: ConfirmationVerdict
+
+
+@dataclass(frozen=True)
 class EvidencePackProofs:
-    """`pack` is the list's verdict. `signatures` has one result per line of `receipt.jws`, and
-    `anchors` one per entry; both are None when the pack's list did not hold, and `anchors` is None
-    for a verification pack."""
+    """`pack` is the list's verdict. `signatures` has one result per line of `receipt.jws`,
+    `anchors` one per entry and `confirmations` one per `confirmations/<uuid>.jws`, by path; all
+    three are None when the pack's list did not hold, and `anchors` is None for a verification
+    pack."""
 
     pack: EvidencePackVerdict
     signatures: list[SignatureVerdict] | None = None
     anchors: list[PackAnchorCheck] | None = None
+    confirmations: list[PackConfirmationCheck] | None = None
 
 
 def _lines(raw: bytes | None) -> list[str | None]:
@@ -98,6 +115,27 @@ def _signature(
     if said is not None and said.get("action_id") != receipt_id:
         return SignatureVerdict("malformed", v.kid)
     return v
+
+
+def _ascii(raw: bytes) -> str | None:
+    try:
+        return raw.decode("ascii")
+    except UnicodeDecodeError:
+        return None
+
+
+def _confirmation(
+    cid: str, raw: bytes | None, jwks: Any, kind: str, receipt_id: str, issuer: str | None
+) -> PackConfirmationCheck:
+    # One JWS and at most one line feed; anything else (a second line, a carriage return, a byte
+    # that is not ASCII) is no compact JWS, and `verify_confirmation` refuses it as `malformed`.
+    text = _ascii(raw) if raw is not None and len(raw) <= _MAX_CONFIRMATION_FILE else None
+    line = "" if text is None else text.removesuffix("\n")
+    v = verify_confirmation(line, jwks, expected_confirmation_id=cid, expected_issuer=issuer)
+    said = v.payload if v.payload is not None else v.untrusted_payload
+    if said is not None and (said["receipt_kind"], said["receipt_id"]) != (kind, receipt_id):
+        return PackConfirmationCheck(cid, ConfirmationVerdict("malformed", v.kid))
+    return PackConfirmationCheck(cid, v)
 
 
 def _entries_of(raw: bytes) -> list[Any] | None:
@@ -179,8 +217,20 @@ def _read_proofs(
         _signature(line, jwks, expected_kind, expected_receipt_id, expected_issuer)
         for line in lines
     ]
+    confirmations = [
+        _confirmation(
+            m.group(1),
+            opened.get(name, _MAX_CONFIRMATION_FILE),
+            jwks,
+            expected_kind,
+            expected_receipt_id,
+            expected_issuer,
+        )
+        for name in sorted(opened.names)
+        if (m := _CONFIRMATION.fullmatch(name)) is not None
+    ]
     if expected_kind != "action":
-        return EvidencePackProofs(verdict, signatures)
+        return EvidencePackProofs(verdict, signatures, None, confirmations)
     anchors: list[PackAnchorCheck] = []
     for name in sorted(opened.names):
         m = _ANCHORS.fullmatch(name)
@@ -194,4 +244,4 @@ def _read_proofs(
             continue
         for i, entry in enumerate(found):
             anchors.append(_anchor(period, i, entry, lines, root))
-    return EvidencePackProofs(verdict, signatures, anchors)
+    return EvidencePackProofs(verdict, signatures, anchors, confirmations)

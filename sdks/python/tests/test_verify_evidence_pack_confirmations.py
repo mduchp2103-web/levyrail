@@ -1,0 +1,210 @@
+"""verify_evidence_pack_proofs, third part (ADR-034 §4.2, §3.3): the confirmations of a pack,
+`confirmations/<uuid>.jws`, each checked by `verify_confirmation` for the id in its file name, the
+receipt the pack is for, and the pack's own trusted keys. A confirmation proves a person's
+statement was recorded by Levyrail, never that it still stands (`status_not_checked`). TEST KEYS
+only."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from levyrail import LEVYRAIL_ISSUER, verify_evidence_pack_proofs
+from test_verify_evidence_pack import KID, SIGNER, key_pair, sign
+from test_verify_evidence_pack_proofs import (
+    ACTION_ID,
+    GOOD,
+    KEYS,
+    VGOOD,
+    VID,
+    action_pack,
+    make,
+    run,
+)
+
+CID = "2d8b5e3a-7f2c-4c74-9c7a-4d3b8e5f9ab2"
+CID2 = "3e9c6f4b-8a3d-4d85-8d8b-5e4c9f6a0bc3"
+TYP = "levyrail-confirmation+jws"
+
+
+def payload(cid: str = CID, **kw: Any) -> dict[str, Any]:
+    return {
+        "iss": LEVYRAIL_ISSUER,
+        "schema": "levyrail.confirmation.v1",
+        "confirmation_id": cid,
+        "receipt_kind": "action",
+        "receipt_id": ACTION_ID,
+        "receipt_version": 1,
+        "receipt_payload_sha256": "ab" * 32,
+        "as": "agency",
+        "channel": "session",
+        "withdraws": None,
+        "confirmed_at": "2026-12-25T10:00:00.123Z",
+        **kw,
+    }
+
+
+def jws(cid: str = CID, key: Any = SIGNER, **kw: Any) -> str:
+    return sign(payload(cid, **kw), key, typ=TYP)
+
+
+def with_confirmations(
+    files: dict[str, str | bytes], *, kind: str = "action", receipt_id: str = ACTION_ID
+) -> bytes:
+    body = {
+        "receipt.jws": (f"{GOOD}\n" if kind == "action" else f"{VGOOD}\n").encode(),
+    }
+    meanings = {"receipt.jws": "receipt_signature"}
+    for name, content in files.items():
+        body[name] = content if isinstance(content, bytes) else content.encode()
+        meanings[name] = "confirmation"
+    return make(body, meanings, kind=kind, receipt_id=receipt_id)
+
+
+def results(data: bytes, **over: Any) -> list[tuple[str, str]]:
+    v = run(data, **over)
+    assert v.confirmations is not None
+    return [(c.confirmation_id, c.verdict.result) for c in v.confirmations]
+
+
+def test_a_confirmation_is_checked_for_the_id_in_its_name() -> None:
+    data = with_confirmations({f"confirmations/{CID}.jws": jws() + "\n"})
+    v = run(data)
+    assert v.pack.result == "valid"
+    assert results(data) == [(CID, "valid")]
+    assert v.confirmations is not None
+    assert v.confirmations[0].verdict.status_not_checked is True
+    assert v.confirmations[0].verdict.payload == payload()
+
+
+def test_two_confirmations_are_listed_by_path_and_a_withdrawal_shows_what_it_withdraws() -> None:
+    withdrawal = jws(CID2, withdraws=CID, **{"as": "client", "channel": "email_link"})
+    data = with_confirmations(
+        {f"confirmations/{CID2}.jws": withdrawal, f"confirmations/{CID}.jws": jws()}
+    )
+    assert results(data) == [(CID, "valid"), (CID2, "valid")]
+    v = run(data)
+    assert v.confirmations is not None
+    said = v.confirmations[1].verdict.payload
+    assert said is not None and said["withdraws"] == CID
+
+
+def test_a_pack_with_no_confirmation_has_an_empty_list_not_none() -> None:
+    assert results(action_pack()) == []
+
+
+def test_a_name_that_is_not_the_confirmations_id_is_malformed() -> None:
+    data = with_confirmations({f"confirmations/{CID2}.jws": jws(CID)})
+    assert results(data) == [(CID2, "malformed")]
+
+
+def test_a_confirmation_of_another_receipt_is_malformed_never_valid() -> None:
+    other = "1c7a4d2f-6e1b-4b63-8b6f-3c2a7d4e8fa1"
+    assert results(with_confirmations({f"confirmations/{CID}.jws": jws(receipt_id=other)})) == [
+        (CID, "malformed")
+    ]
+    verification = jws(receipt_kind="verification", receipt_version=1)
+    assert results(with_confirmations({f"confirmations/{CID}.jws": verification})) == [
+        (CID, "malformed")
+    ]
+
+
+def test_a_verification_pack_checks_confirmations_of_that_verification() -> None:
+    mine = jws(receipt_kind="verification", receipt_id=VID, receipt_version=1)
+    data = with_confirmations(
+        {f"confirmations/{CID}.jws": mine}, kind="verification", receipt_id=VID
+    )
+    assert results(data, expected_kind="verification", expected_receipt_id=VID) == [(CID, "valid")]
+    # an action confirmation in a verification pack is for another receipt
+    theirs = jws()
+    data = with_confirmations(
+        {f"confirmations/{CID}.jws": theirs}, kind="verification", receipt_id=VID
+    )
+    assert results(data, expected_kind="verification", expected_receipt_id=VID) == [
+        (CID, "malformed")
+    ]
+
+
+def test_each_signature_result_is_kept() -> None:
+    foreign = jws(key=key_pair(9))
+    data = with_confirmations({f"confirmations/{CID}.jws": foreign})
+    assert results(data) == [(CID, "invalid_signature")]
+
+
+def test_a_retired_key_is_read_and_says_so_for_the_pack_and_the_confirmation() -> None:
+    retired = {
+        **KEYS,
+        "keys": [{**k, "status": "retired"} if k["kid"] == KID else k for k in KEYS["keys"]],
+    }
+    data = with_confirmations({f"confirmations/{CID}.jws": jws()})
+    v = verify_evidence_pack_proofs(
+        data, retired, expected_kind="action", expected_receipt_id=ACTION_ID
+    )
+    assert v.pack.result == "valid_key_retired"
+    assert v.confirmations is not None
+    assert [c.verdict.result for c in v.confirmations] == ["valid_key_retired"]
+
+
+def test_a_receipt_or_pack_jws_in_the_place_of_a_confirmation_is_malformed() -> None:
+    data = with_confirmations({f"confirmations/{CID}.jws": GOOD})
+    assert results(data) == [(CID, "malformed")]
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"",
+        b"\n",
+        b"\xff\xfe",
+        "é".encode(),
+        b"a.b.c\na.b.c\n",
+        b"a" * 30000,
+        b"a.b.c\r\n",
+    ],
+)
+def test_content_that_is_not_one_jws_is_malformed_and_never_raises(raw: bytes) -> None:
+    assert results(with_confirmations({f"confirmations/{CID}.jws": raw})) == [(CID, "malformed")]
+
+
+def test_a_confirmation_never_changes_the_packs_own_result() -> None:
+    data = with_confirmations({f"confirmations/{CID}.jws": b"junk"})
+    v = run(data)
+    assert v.pack.result == "valid"
+    assert [s.result for s in v.signatures or []] == ["valid"]
+
+
+def test_a_pack_whose_list_does_not_hold_reads_no_confirmation() -> None:
+    data = with_confirmations({f"confirmations/{CID}.jws": jws()})
+    v = run(data, expected_receipt_id="1c7a4d2f-6e1b-4b63-8b6f-3c2a7d4e8fa1")
+    assert v.pack.result == "malformed"
+    assert v.confirmations is None
+
+
+def test_an_unsigned_pack_still_has_its_confirmations_checked() -> None:
+    unsigned = make(
+        {"receipt.jws": f"{GOOD}\n".encode(), f"confirmations/{CID}.jws": jws().encode()},
+        {"receipt.jws": "receipt_signature", f"confirmations/{CID}.jws": "confirmation"},
+        signed=False,
+    )
+    assert run(unsigned).pack.result == "unsigned"
+    assert results(unsigned) == [(CID, "valid")]
+
+
+def test_a_real_jws_with_anything_but_one_line_feed_after_it_is_malformed() -> None:
+    good = jws()
+    for tail in ("\r\n", "\n\n", "\r", " ", "\n" + good + "\n"):
+        data = with_confirmations({f"confirmations/{CID}.jws": good + tail})
+        assert results(data) == [(CID, "malformed")], repr(tail)
+    assert results(with_confirmations({f"confirmations/{CID}.jws": good})) == [(CID, "valid")]
+
+
+def test_a_confirmation_of_another_receipt_is_malformed_even_when_it_is_not_trusted() -> None:
+    # a wrong issuer would be its own result; for another receipt it is malformed first
+    other = "1c7a4d2f-6e1b-4b63-8b6f-3c2a7d4e8fa1"
+    data = with_confirmations(
+        {f"confirmations/{CID}.jws": jws(receipt_id=other, iss="https://evil.example")}
+    )
+    assert results(data) == [(CID, "malformed")]
+    data = with_confirmations({f"confirmations/{CID}.jws": jws(iss="https://evil.example")})
+    assert results(data) == [(CID, "wrong_issuer")]
