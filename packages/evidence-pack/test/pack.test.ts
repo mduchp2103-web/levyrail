@@ -1,61 +1,27 @@
 // The list and the ZIP of an evidence pack (ADR-034 §4.2), read back by the SDK's own verifier and by
 // two other readers (unzip and Python's zipfile): what this package writes, every reader reads alike.
 import { execFileSync } from "node:child_process";
-import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { canonicalize, verifyEvidencePack } from "@levyrail/sdk";
 import { describe, expect, it } from "vitest";
 import {
   MAX_PACK_BYTES,
   type PackFile,
-  type PackList,
   type PackOf,
   PackTooLargeError,
   packList,
   packZip,
   summaryId,
 } from "../src/index.js";
+import { ID, OF, file, signed, verify } from "./support.js";
 
-const ISS = "https://api.pack.example";
-const ID = "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01";
-const OF: PackOf = { kind: "action", receiptId: ID, audience: "private" };
-const file = (path: string, meaning: PackFile["meaning"], text: string): PackFile => ({
-  path,
-  meaning,
-  data: new TextEncoder().encode(text),
-});
 const README = file("README.txt", "readme", "How to check this pack.\n");
 const RECEIPT = file("receipt.json", "receipt", `{"note":"${"a".repeat(2000)}","ż":"łódź"}`);
 const SNAPSHOT = file("snapshot/title.json", "snapshot", '{"title":"Secret draft"}');
 const EVIDENCE = file("evidence/title.json", "evidence", '{"title_sha256":"00"}');
 const FILES = [RECEIPT, SNAPSHOT, README, EVIDENCE];
-
-const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-const x = publicKey.export({ format: "jwk" }).x ?? "";
-const kid = `lr-202612-${createHash("sha256").update(Buffer.from(x, "base64url")).digest("hex").slice(0, 8)}`;
-const jwks = { issuer: ISS, keys: [{ kty: "OKP", crv: "Ed25519", alg: "EdDSA", kid, x, status: "active" }] }; // prettier-ignore
-const b64 = (s: string) => Buffer.from(s).toString("base64url");
-const signed = (of: PackOf, l: PackList): string => {
-  const payload = canonicalize({
-    iss: ISS,
-    schema: "levyrail.evidence_pack.v1",
-    receipt_kind: of.kind,
-    receipt_id: of.receiptId,
-    audience: of.audience,
-    files_sha256: createHash("sha256").update(canonicalize(l.listed)).digest("hex"),
-    file_count: String(l.listed.length),
-  });
-  const input = `${b64(canonicalize({ alg: "EdDSA", kid, typ: "levyrail-pack+jws" }))}.${b64(payload)}`;
-  return `${input}.${sign(null, Buffer.from(input), privateKey).toString("base64url")}`;
-};
-const verify = (zip: Uint8Array, of: PackOf = OF) =>
-  verifyEvidencePack(zip, jwks, {
-    expectedKind: of.kind,
-    expectedReceiptId: of.receiptId,
-    expectedIssuer: ISS,
-  });
 
 describe("the list and the ZIP", () => {
   it("a signed pack verifies as valid; without the JWS it is unsigned", async () => {
@@ -85,6 +51,25 @@ describe("the list and the ZIP", () => {
     const all = Buffer.concat([zip, l.manifest]).toString("latin1");
     for (const s of ["Secret draft", createHash("sha256").update(SNAPSHOT.data).digest("hex")])
       expect(all).not.toContain(s);
+  });
+
+  it("a path its code may not name is refused, and the error does not repeat it", () => {
+    for (const [path, meaning] of [
+      ["evidence/../../etc/passwd.json", "evidence"],
+      ["evidence/Title.json", "evidence"],
+      ["evidence/title.json\n", "evidence"],
+      ["evidence/title.json", "snapshot"],
+      ["snapshot/a/b.json", "snapshot"],
+      ["confirmations/x.jws", "confirmation"],
+      ["anchors/2026-1-1.json", "merkle_inclusion"],
+      ["anchors/2026-01-01.json", "merkle_root"],
+      ["anchors/2026-13-45.json", "merkle_inclusion"],
+      ["anchors/2026-02-30.root", "merkle_root"],
+      ["readme.txt", "readme"],
+    ] as const)
+      expect(() => packList(OF, [file(path, meaning, "")])).toThrow(
+        new Error(`not a path of ${meaning}`),
+      );
   });
 
   it("a public pack refuses evidence and snapshots; a path twice is refused", () => {
@@ -121,21 +106,69 @@ print(json.dumps([[i.filename,list(i.date_time),z.read(i).hex(),i.compress_type]
     }
   });
 
-  it("over 25 MiB, or too many files, is one error, and a pack just under the limit still verifies", async () => {
-    const big = (n: number): PackFile => ({ path: "summary.pdf", meaning: "summary", data: randomBytes(n) }); // prettier-ignore
-    expect(() => packList(OF, [big(MAX_PACK_BYTES + 1)])).toThrow(PackTooLargeError);
-    expect(() => packZip(packList(OF, [big(MAX_PACK_BYTES)]), null)).toThrow(PackTooLargeError);
-    const under = packZip(packList(OF, [big(MAX_PACK_BYTES - 600)]), null);
-    expect(under.length).toBeLessThanOrEqual(MAX_PACK_BYTES);
-    expect((await verify(under)).result).toBe("unsigned");
-    const many = (n: number) => Array.from({ length: n }, (_, i) => file(`evidence/c${String(i)}.json`, "evidence", "")); // prettier-ignore
-    expect(() => packList(OF, many(10_001))).toThrow(PackTooLargeError);
-    // 10000 listed files and the list itself are one entry too many for the ZIP
-    expect(() => packZip(packList(OF, many(10_000)), null)).toThrow(PackTooLargeError);
-    const zeros = { data: new Uint8Array(MAX_PACK_BYTES), meaning: "evidence" as const };
-    const eleven = Array.from({ length: 11 }, (_, i) => ({ ...zeros, path: `evidence/z${String(i)}.json` })); // prettier-ignore
-    expect(() => packList(OF, eleven)).toThrow(PackTooLargeError);
+  const big = (n: number): PackFile => ({ path: "summary.pdf", meaning: "summary", data: randomBytes(n) }); // prettier-ignore
+  const many = (n: number) => Array.from({ length: n }, (_, i) => file(`evidence/c${String(i)}.json`, "evidence", "")); // prettier-ignore
+
+  it("the largest list, of one file or of the most files, still fits the ZIP with its signature", async () => {
+    for (const rest of [[], many(9_997)]) {
+      // the most data the last file may have, found by the function itself
+      const fits = (n: number) => {
+        try {
+          packList(OF, [...rest, { ...big(0), data: new Uint8Array(n) }]);
+          return true;
+        } catch (e) {
+          expect(e).toBeInstanceOf(PackTooLargeError);
+          return false;
+        }
+      };
+      let [lo, hi] = [0, MAX_PACK_BYTES];
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (fits(mid)) lo = mid;
+        else hi = mid;
+      }
+      const l = packList(OF, [...rest, big(lo)]);
+      expect((await verify(packZip(l, signed(OF, l)))).result).toBe("valid");
+      // with the list and the longest JWS a verifier takes stored as they are, there is still room, and not
+      // much more
+      const entry = (path: string, size: number) => 30 + 46 + 2 * path.length + size;
+      const worst =
+        [...rest, { path: "summary.pdf", data: new Uint8Array(lo) }].reduce((n, f) => n + entry(f.path, f.data.length), 22) + // prettier-ignore
+        entry("manifest.json", l.manifest.length) + entry("manifest.jws", 22_036); // prettier-ignore
+      expect(worst).toBeLessThanOrEqual(MAX_PACK_BYTES);
+      expect(worst).toBeGreaterThan(MAX_PACK_BYTES - 12_000);
+    }
+    expect(() => packList(OF, many(9_999))).toThrow(PackTooLargeError);
   }, 60_000);
+
+  it("the sum counts, however well the files compress, and also when they are withheld", () => {
+    const zeros = { data: new Uint8Array(13 * 1024 * 1024), meaning: "evidence" as const };
+    const two = Array.from({ length: 2 }, (_, i) => ({ ...zeros, path: `evidence/z${String(i)}.json` })); // prettier-ignore
+    expect(() => packList(OF, two)).toThrow(PackTooLargeError);
+    const kept = two.map((f, i) => ({ ...f, meaning: "snapshot" as const, path: `snapshot/z${String(i)}.json` })); // prettier-ignore
+    expect(() => packList({ ...OF, audience: "private_withheld" }, kept)).toThrow(
+      PackTooLargeError,
+    );
+  });
+
+  it("the ZIP itself has at most 25 MiB, every header counted, and 10000 entries", () => {
+    const only = (n: number, files: PackFile[] = []) => ({ manifest: randomBytes(n), listed: [], files }); // prettier-ignore
+    // one stored entry, manifest.json: two headers, its name twice, the end record
+    const most = MAX_PACK_BYTES - (30 + 46 + 2 * "manifest.json".length + 22);
+    expect(packZip(only(most), null)).toHaveLength(MAX_PACK_BYTES);
+    expect(() => packZip(only(most + 1), null)).toThrow(PackTooLargeError);
+    expect(() => packZip(only(1, many(9_999)), null)).not.toThrow();
+    expect(() => packZip(only(1, many(9_999)), "a.b.c")).toThrow(PackTooLargeError);
+  }, 60_000);
+
+  it("refuses a receipt id or a JWS of another form, without repeating it", () => {
+    for (const receiptId of [ID.toUpperCase(), `${ID}\nTHE LIST IS SIGNED`, "", "x"])
+      expect(() => packList({ ...OF, receiptId }, FILES)).toThrow(
+        /^a receipt id is a lower-case UUID$/,
+      );
+    for (const jws of ["", "a.ł.c", "a.b.c\n"])
+      expect(() => packZip(packList(OF, FILES), jws)).toThrow(/^not a compact JWS$/);
+  });
 
   it("the summary's id covers every file but the summary, the receipt and the audience", () => {
     const pdf = file("summary.pdf", "summary", "%PDF");
@@ -145,8 +178,9 @@ print(json.dumps([[i.filename,list(i.date_time),z.read(i).hex(),i.compress_type]
     const other = [
       summaryId({ ...OF, audience: "public" }, packList(OF, FILES).listed),
       summaryId({ ...OF, kind: "verification" }, packList(OF, FILES).listed),
+      summaryId({ ...OF, receiptId: ID.replace("0b", "0c") }, packList(OF, FILES).listed),
       summaryId(OF, packList(OF, [README]).listed),
     ];
-    expect(new Set([id, ...other]).size).toBe(4);
+    expect(new Set([id, ...other]).size).toBe(5);
   });
 });
