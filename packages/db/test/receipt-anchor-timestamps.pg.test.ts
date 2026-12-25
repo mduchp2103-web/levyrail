@@ -1015,6 +1015,37 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
     expect((await events(b)).slice(-2)).toEqual([[5, "failed", 5, "worker"], [6, "pending", 5, "ops"]]); // prettier-ignore
   });
 
+  it("record_anchor_timestamp_manual, three at once after failed: one starts (one ops event, one queued job), two are LRA13", async () => {
+    const b = await batch();
+    await fail5(b, await claimed(b));
+    // Each call's refusal, or null for the one that started (refusal throws when a call succeeds).
+    const got = await Promise.all([1, 2, 3].map(() => refusal(manual(b)).catch(() => null)));
+    expect(got.filter((r) => r === null).length).toBe(1);
+    expect(got.filter((r) => r !== null)).toEqual([["LRA13", "not_failed"], ["LRA13", "not_failed"]]); // prettier-ignore
+    expect((await events(b)).filter((e) => e[3] === "ops")).toEqual([[6, "pending", 5, "ops"]]);
+    expect((await jobs(b)).filter((x) => x[0] === "queued")).toEqual([["queued", 0]]);
+  });
+
+  it("record_anchor_timestamp_manual writes its ops event and its job together (rule 3): a failing job insert leaves neither", async () => {
+    const b = await batch();
+    await fail5(b, await claimed(b));
+    const before = await events(b);
+    await q(`create function public.test_no_timestamp_job() returns trigger language plpgsql as $$
+             begin raise exception 'no job' using errcode = 'P0001'; end $$`);
+    await q("create trigger zz_test_no_timestamp_job before insert on receipt_anchor_jobs for each row when (new.kind = 'anchor_timestamp') execute function public.test_no_timestamp_job()"); // prettier-ignore
+    try {
+      expect(await refusal(manual(b))).toEqual(["P0001", null]);
+    } finally {
+      await q("drop trigger zz_test_no_timestamp_job on receipt_anchor_jobs");
+      await q("drop function public.test_no_timestamp_job()");
+    }
+    expect(await events(b)).toEqual(before);
+    expect((await jobs(b)).filter((x) => x[0] === "queued")).toEqual([]);
+    // Without the fault the same call starts the series.
+    expect(await manual(b)).toMatch(/^[0-9a-f-]{36}$/);
+    expect((await events(b)).at(-1)).toEqual([6, "pending", 5, "ops"]);
+  });
+
   it("the state, its event and the next job commit together (rule 3): a failing event leaves all three as they were", async () => {
     const b = await batch();
     const j = await claimed(b);
