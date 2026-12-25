@@ -1878,7 +1878,7 @@ const DEFS: readonly Def[] = [
     path: "/v1/auth/sign-in-code/verify",
     id: "verifySignInCode",
     setsSession: true,
-    status: "planned",
+    status: "implemented",
     summary:
       "Exchange the six-digit code of the sign-in e-mail for a session (spec §6.2; ADR-005b §2.2)",
     credential: "none",

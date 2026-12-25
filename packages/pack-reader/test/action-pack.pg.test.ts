@@ -1,7 +1,12 @@
 // REAL POSTGRES: the files of an action receipt's pack (ADR-034 §4.2), read as the API and as the worker,
 // in two tenants. The receipt file is the API's own answer, and nothing comes from a row unmapped.
 import { randomBytes } from "node:crypto";
-import { type EvidencePackAudience, createApiKey, withOrgSnapshot } from "@levyrail/db";
+import {
+  type EvidencePackAudience,
+  createApiKey,
+  publishedReceiptId,
+  withOrgSnapshot,
+} from "@levyrail/db";
 import { packFiles } from "@levyrail/evidence-pack";
 import { buildReceipt, projectPublicReceipt } from "@levyrail/receipt";
 import { sql } from "drizzle-orm";
@@ -10,7 +15,7 @@ import { PEPPER, call } from "../../../apps/api/test/actions-harness.js";
 import { verifiedAction } from "../../../apps/api/test/verified-action.js";
 import { createApp } from "../../../apps/api/src/index.js";
 import { type DelegatedTenant, delegatedTenant } from "../../db/test/delegated-fixtures.js";
-import { type FreshPostgres, describePg, freshPostgres } from "../../db/test/pg.js";
+import { type FreshPostgres, describePg, freshPostgres, queryRows } from "../../db/test/pg.js";
 import { readActionPack } from "../src/index.js";
 
 const ISS = "https://api.pack-reader.example";
@@ -55,7 +60,7 @@ describePg("the files of an action receipt's pack (real Postgres)", () => {
   ) =>
     // prettier-ignore
     withOrgSnapshot(db, org, (tx) =>
-      readActionPack(tx, org, { kind: "action", receiptId, audience }, SETTINGS, listKid),
+      readActionPack(tx, { kind: "action", receiptId, audience }, SETTINGS, listKid),
     );
   const files = async (
     org: string,
@@ -132,9 +137,80 @@ describePg("the files of an action receipt's pack (real Postgres)", () => {
       const checked = own.verification.results[0]?.checked_at ?? "";
       expect((await read(t.org, id, "public"))?.stateAsOf).toBe(at > checked ? at : checked);
     }
+    // an event after the last check is a newer state of what the private receipt shows
+    const late = "2098-01-01T00:00:00.000Z";
+    await raw(
+      sql`update action_events set occurred_at = ${late}::timestamptz where action_id = ${id}::uuid and seq = (select max(seq) from action_events where action_id = ${id}::uuid)`,
+    );
+    expect((await read(t.org, id, "private"))?.stateAsOf).toBe(late);
+    expect((await read(t.org, id, "public"))?.stateAsOf).not.toBe(late);
     // the other tenant's receipt is not found, whoever reads
     for (const db of [pgx.app, pgx.worker])
       await expect(read(t.org, other?.id ?? "", "private", null, db)).rejects.toThrow("action not found"); // prettier-ignore
+  });
+
+  it("a parent's session gets no pack of its client, private or public; neither does another tenant", async () => {
+    const [A, B] = orgs;
+    if (A === undefined || B === undefined) throw new Error("two tenants");
+    const parent = (of: string | null) =>
+      raw(sql`update organizations set parent_org_id = ${of}::uuid where id = ${B.t.org}::uuid`);
+    await publish(B.t.org, B.id, true);
+    try {
+      for (const of of [null, A.t.org]) {
+        await parent(of);
+        const [seen] = await withOrgSnapshot(pgx.app, A.t.org, (tx) =>
+          queryRows<{ n: string }>(tx, sql`select count(*) as n from actions where id = ${B.id}::uuid`)); // prettier-ignore
+        expect(Number(seen?.n)).toBe(of === null ? 0 : 1);
+        for (const db of [pgx.app, pgx.worker]) {
+          await expect(read(A.t.org, B.id, "private", null, db)).rejects.toThrow("action not found"); // prettier-ignore
+          expect(await read(A.t.org, B.id, "public", null, db)).toBeNull();
+        }
+        expect(await read(B.t.org, B.id, "public")).not.toBeNull();
+      }
+      await expect(readActionPack(pgx.app, { kind: "action", receiptId: B.id, audience: "private" }, SETTINGS, null)).rejects.toThrow("no org"); // prettier-ignore
+    } finally {
+      await parent(null);
+      await raw(sql`delete from receipt_publications where action_id = ${B.id}::uuid`);
+    }
+  });
+
+  it("a published receipt that may no longer be shown has no public pack: the rule of its page", async () => {
+    for (const { t, id } of orgs) {
+      await publish(t.org, id, true);
+      const page = async () => (await pgx.adminPool.query("select 1 from receipt_publications p, public_receipt_action(p.public_id) where p.action_id = $1", [id])).rowCount; // prettier-ignore
+      // the summary's QR asks this alone, so it is held to the page's rule without the projection
+      const qr = async (db = pgx.app) => (await withOrgSnapshot(db, t.org, (tx) => publishedReceiptId(tx, id))) !== null; // prettier-ignore
+      expect([await page(), (await read(t.org, id, "public")) !== null]).toEqual([1, true]);
+      expect([await qr(), await qr(pgx.worker)]).toEqual([true, true]);
+      await raw(sql`insert into org_content_erasures (org_id, erased_at, erasure_request_id) values (${t.org}::uuid, now(), gen_random_uuid())`); // prettier-ignore
+      try {
+        expect([await page(), await read(t.org, id, "public")]).toEqual([0, null]);
+        expect([await qr(), await qr(pgx.worker)]).toEqual([false, false]);
+        expect(await read(t.org, id, "private")).not.toBeNull();
+      } finally {
+        await raw(sql`delete from org_content_erasures where org_id = ${t.org}::uuid`);
+        await raw(sql`delete from receipt_publications where action_id = ${id}::uuid`);
+      }
+    }
+  });
+
+  it("a public pack leaves out a signature that names the owner's host, and says so; the private one holds it", async () => {
+    const { t, id } = orgs[0] ?? { t: { org: "" }, id: "" };
+    await publish(t.org, id, true);
+    // a connector read that the verdict does not cite: the receipt stays public (ADR-037 §4)
+    const extra = "00000000-0000-7000-8000-00000000000b";
+    await raw(sql`insert into verification_results (id, org_id, action_id, job_id, "check", result, evidence, checked_at, recorded_at)
+      values (${extra}::uuid, ${t.org}::uuid, ${id}::uuid, gen_random_uuid(), 'connector_read', 'pass', '{}', now(), now())`);
+    try {
+      const f = await files(t.org, id, "public");
+      expect(Object.keys(f)).toEqual(["README.txt", "receipt.json", "jwks.json"]);
+      expect(f["README.txt"]).toContain("It names the owner's own address");
+      expect(await read(t.org, id, "public")).toMatchObject({ signaturesWithheld: true, signatures: [], confirmations: [] }); // prettier-ignore
+      expect(await read(t.org, id, "private")).toMatchObject({ signaturesWithheld: false, signatures: [expect.any(String)] }); // prettier-ignore
+    } finally {
+      await raw(sql`delete from verification_results where id = ${extra}::uuid`);
+      await raw(sql`delete from receipt_publications where action_id = ${id}::uuid`);
+    }
   });
 
   it("names only the keys of its own JWS; a key that is not listed is an error, never a gap", async () => {

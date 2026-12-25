@@ -167,11 +167,19 @@ export async function latestEvidencePack(
   };
 }
 
+/** The org of the session, whose rows alone a pack holds. A session without one is an error. */
+export async function sessionOrgId(tx: Db): Promise<string> {
+  const fn = "session_org_id";
+  const [row] = await signCall(tx, fn, sql`select app_current_org_id()::text as org`);
+  if (row === undefined || row["org"] === null) throw new Error("evidence pack: the session has no org"); // prettier-ignore
+  return text(fn, row["org"]);
+}
+
 /** The signed parts of a pack: exactly the ones the writer asks a list of this audience to name. */
 export interface EvidencePackSignatures {
   /**
-   * The public view of this receipt may hold no signature, since it names the owner's host (ADR-037 §4):
-   * the lists below are then empty.
+   * The public view of this receipt may hold no signature, since it names the owner's host (ADR-037 §4) or
+   * is a verification's: the lists below are then empty.
    */
   readonly withheld: boolean;
   /** The receipt's compact JWS: newest version first, then oldest signature first (ADR-018 §2). */
@@ -199,7 +207,10 @@ export async function evidencePackSignatures(
   const fn = "evidence_pack_signatures_read";
   const id = sql`${q.receiptId}::uuid`;
   const none = { receipt: [], confirmations: [], kids: [], newest: null };
-  if (q.audience === "public" && q.kind === "action") {
+  if (q.audience === "public") {
+    // Only an action's receipt has a rule for what its public view shows: a verification's is withheld, as
+    // the writer's own answer for one is not "yes" (0178), until its publication has a rule here.
+    if (q.kind !== "action") return { withheld: true, ...none };
     const shown = await signFlag(
       tx,
       "receipt_signatures_public",
@@ -259,15 +270,16 @@ export async function evidencePackSignatures(
 
 /**
  * The public id of an action's receipt while it is published, in the session's own org; null otherwise.
- * It is a bearer link: never log it. Whether the receipt may still be public is the projection's answer.
+ * It is a bearer link: never log it. The rule is that of its page, and of the writer (0178).
  */
 export async function publishedReceiptId(tx: Db, actionId: string): Promise<string | null> {
   const fn = "published_receipt_id";
+  // public_receipt_action (0097) also asks that the id is the latest row's and the receipt publishable now.
   const [row] = await signCall(
     tx,
     fn,
-    sql`select public_id from receipt_publications
-         where action_id = ${actionId}::uuid and org_id = app_current_org_id() order by seq desc limit 1`,
+    sql`select p.public_id from receipt_publications p, public_receipt_action(p.public_id) a
+         where p.action_id = ${actionId}::uuid and p.org_id = app_current_org_id() and a.action_id = p.action_id`,
   );
   return row === undefined || row["public_id"] === null ? null : text(fn, row["public_id"]);
 }
