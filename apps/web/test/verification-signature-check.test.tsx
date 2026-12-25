@@ -106,6 +106,7 @@ describe("the owner's page checks the signature in the browser", () => {
     open(ORG_A, vector("valid: an active key"));
     await screen.findByText("The signature checks out in this browser.");
     expect(document.querySelector("dl")?.textContent).toContain("Signed, key lr-202612-1a61e8bc");
+    expect(line()?.querySelector("svg")).toBeNull();
     expect(line()?.getAttribute("data-tone")).toBeNull();
   });
 
@@ -125,7 +126,7 @@ describe("the owner's page checks the signature in the browser", () => {
   it("a revoked key: no longer trusted, with the key set's day, as a warning", async () => {
     open(ORG_A, vector("a revoked key"));
     const text = await screen.findByText(/^Signature no longer trusted: Levyrail revoked this key/);
-    expect(text.textContent).toBe(
+    expect(text.textContent.trim()).toBe(
       "Signature no longer trusted: Levyrail revoked this key on 2026-12-20.",
     );
     expect(line()?.getAttribute("data-tone")).toBe("warning");
@@ -164,10 +165,12 @@ describe("the owner's page checks the signature in the browser", () => {
         />,
       );
       await screen.findByText(
-        "The signature is valid, but it does not match what this page shows.",
+        "The signature checks out, but it is not for what this page shows. Treat this page as not signed.",
       );
       expect(screen.queryByText(/checks out in this browser/)).toBeNull();
       expect(line()?.getAttribute("data-tone")).toBe("warning");
+      // C12 S3: the warning is not by colour alone.
+      expect(line()?.querySelector("svg")).not.toBeNull();
     },
   );
 
@@ -177,7 +180,9 @@ describe("the owner's page checks the signature in the browser", () => {
       ++n === 1 ? new Response("", { status: 503 }) : keys(),
     );
     await screen.findByText("The signature could not be checked right now.");
-    screen.getByRole("button", { name: "Try again" }).click();
+    const again = screen.getByRole("button", { name: "Try again" });
+    expect(again.className).toContain("lr-btn"); // C12 S1: the token Button
+    again.click();
     await screen.findByText("The signature checks out in this browser.");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });

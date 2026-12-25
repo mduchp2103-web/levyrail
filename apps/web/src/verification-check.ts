@@ -114,7 +114,7 @@ export function signatureWords(o: SignatureOutcome | { readonly kind: "checking"
     case "bad":
       return "This signature does not check out.";
     case "differs":
-      return "The signature is valid, but it does not match what this page shows.";
+      return "The signature checks out, but it is not for what this page shows. Treat this page as not signed.";
     case "unchecked":
       return "The signature could not be checked right now.";
   }

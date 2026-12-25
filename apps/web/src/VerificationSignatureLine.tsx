@@ -5,6 +5,8 @@ import {
   type SignatureOutcome,
   type VerificationSignatureApi,
 } from "./verification-check.js";
+import { Button } from "./ui/Button.js";
+import { Icon } from "./ui/Icon.js";
 
 /**
  * One polite line under "Signed, key …": the browser's own check of the JWS. It keeps its place
@@ -46,19 +48,26 @@ export function VerificationSignatureLine({
         className="verification-signature-check"
         data-tone={warning ? "warning" : undefined}
       >
+        {/* Not by colour alone (C12 S3): the icon is decoration, the words carry the meaning. */}
+        {warning && (
+          <>
+            <Icon name="triangle-alert" />{" "}
+          </>
+        )}
         {signatureWords(outcome)}
       </span>
       {outcome.kind === "unchecked" && (
         <>
           {" "}
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => {
               setAttempt((n) => n + 1);
             }}
           >
             Try again
-          </button>
+          </Button>
         </>
       )}
     </>
