@@ -86,7 +86,10 @@ function checkLine(check: string, at: string): string {
 
 /** A strict UTC instant that `absoluteUtc()` can write for people; anything else shows as given. */
 function isInstant(t: string): boolean {
-  return INSTANT.test(t) && !Number.isNaN(Date.parse(t));
+  if (!INSTANT.test(t) || Number.isNaN(Date.parse(t))) return false;
+  // A date the calendar does not have (30 Feb, 31 Apr, T24:00) is rolled over by `Date.parse`,
+  // not refused: it must read back as itself (C10 T18), as in receipt-verdict.ts.
+  return new Date(Date.parse(t)).toISOString().slice(0, 19) === t.slice(0, 19);
 }
 function closedAtOf(r: PublicReceipt): string | null {
   const t = field(r.execution, "closed_at");

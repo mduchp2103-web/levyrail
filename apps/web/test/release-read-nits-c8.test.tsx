@@ -71,7 +71,14 @@ describe.each(WORKSPACES)("/v $id", ({ id, kid }) => {
 });
 
 describe.each(WORKSPACES)("/r of $host", ({ host }) => {
-  it("a connector read whose time is not a real instant: shown as given, no NaN", async () => {
+  it.each([
+    "2026-13-45T99:99:99Z",
+    // Days the calendar does not have, which `Date.parse` rolls over (C10 T18).
+    "2026-02-30T10:00:00Z",
+    "2026-04-31T10:00:00Z",
+    "2026-02-29T10:00:00Z",
+    "2026-12-24T24:00:00Z",
+  ])("a connector read at %s: shown as given, never another date or NaN", async (at) => {
     const body = {
       schema: "levyrail.public_receipt.v1",
       action_id: "00000000-0000-4000-8000-000000000a01",
@@ -79,7 +86,7 @@ describe.each(WORKSPACES)("/r of $host", ({ host }) => {
       snapshot: { hash: "a".repeat(64) },
       target: { host },
       verification: {
-        checks: [{ check: "connector_read", result: "pass", checked_at: "2026-13-45T99:99:99Z" }],
+        checks: [{ check: "connector_read", result: "pass", checked_at: at }],
       },
     };
     const client = createApiClient(
@@ -97,6 +104,7 @@ describe.each(WORKSPACES)("/r of $host", ({ host }) => {
     render(<PublicReceiptPage client={client} publicId="pub_x" />);
     await screen.findByText(host);
     expect(document.body.textContent).not.toContain("NaN");
-    expect(screen.getByText("Read at the source, 2026-13-45T99:99:99Z")).toBeTruthy();
+    expect(screen.getByText(`Read at the source, ${at}`)).toBeTruthy();
+    expect(document.querySelector("time")).toBeNull();
   });
 });
