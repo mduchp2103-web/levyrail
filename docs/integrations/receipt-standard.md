@@ -118,7 +118,8 @@ Levyrail members:
       "created_at": "…",
       "activated_at": "…",
       "retired_at": null,
-      "revoked_at": null
+      "revoked_at": null,
+      "untrusted_from": null
     }
   ]
 }
@@ -223,7 +224,8 @@ Levyrail. Not run or approved by Levyrail."
     checked after the payload's form and before the issuer;
   - a JWS longer than 22036 characters is `malformed` with no `kid`, before its header is read;
   - after the signature is checked, a payload byte above 0x7F is `malformed`;
-  - `provider` is `[a-z][a-z0-9_]{0,31}`; `code` and `failed` are `[a-z][a-z0-9_]{0,63}`;
+  - `provider` is `[a-z][a-z0-9_]{0,31}`; `code` and `failed`, when not `null`, are
+    `[a-z][a-z0-9_]{0,63}`;
   - two relations only: `code` is `null` exactly for `VERIFIED`, and `matched_by` is never `null`
     for `VERIFIED`. Other relations are the builder's, the only source of this schema.
 - **The two kinds never cross.** `verifyReceipt` / `verify_receipt` refuse a verification
@@ -370,10 +372,12 @@ Shared by both libraries:
   test keys made for the vectors and marked so;
 - `tests/contract/fixtures/verification-receipts/` (on `main`, run by both): the JWS results of §5.2
   (`jws.json`), both cross-kind cases included, on the same test keys;
-- `tests/contract/fixtures/receipt-anchors/` (planned): proofs for `included`, `not_included`,
-  `label_mismatch` and `malformed`, plus the transparency-dev Merkle reference vectors.
+- `tests/contract/fixtures/receipt-anchors/` (on `main`, run by both): proofs for `included`,
+  `not_included`, `label_mismatch` and `malformed` (`anchors.json`), and the receipt verdicts with
+  anchors, `key_revoked_anchored_before` included (`verdicts.json`); the transparency-dev Merkle
+  reference data is in each library's own anchor test, not in this folder.
 
-A verifier in another language should pass both sets.
+A verifier in another language should pass these sets.
 
 ## 8. Versions
 
@@ -384,16 +388,16 @@ A verifier in another language should pass both sets.
 
 ## 9. Status of each part
 
-| Part                                                       | Status                                                                                        |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Signed payload v1/v2, JWS, JWKS (ADR-018, 018a, 020)       | Specified; signing not live                                                                   |
-| `verifyReceipt` (TypeScript)                               | Written, JWS level; not published                                                             |
-| `verify_receipt` (Python, `levyrail[verify]`)              | Written, JWS level; not published                                                             |
-| Verification receipt (ADR-032 §3.6)                        | Specified; signing not live; not anchored before January 2027                                 |
-| `verifyVerificationReceipt`, `verify_verification_receipt` | Written; not published                                                                        |
-| Anchoring (ADR-023)                                        | Specified; not live                                                                           |
-| Anchor addresses document                                  | Specified; no address published                                                               |
-| Test vectors                                               | JWS level for both kinds, receipt level for action receipts, on `main`; anchor proofs planned |
+| Part                                                       | Status                                                                                   |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Signed payload v1/v2, JWS, JWKS (ADR-018, 018a, 020)       | Specified; signing not live                                                              |
+| `verifyReceipt`, `verifyReceiptSignatures` (TypeScript)    | Written, JWS level and receipt level; not published                                      |
+| `verify_receipt`, `verify_receipt_signatures` (Python)     | Written, JWS level and receipt level; not published                                      |
+| Verification receipt (ADR-032 §3.6)                        | Specified; signing not live; not anchored before January 2027                            |
+| `verifyVerificationReceipt`, `verify_verification_receipt` | Written; not published                                                                   |
+| Anchoring (ADR-023)                                        | Specified; not live                                                                      |
+| Anchor addresses document                                  | Specified; no address published                                                          |
+| Test vectors                                               | JWS level for both kinds, receipt level and anchor proofs for action receipts, on `main` |
 
 This table is updated in the same PR that makes a part live. Public pages say "signed" or "anchored"
 only once that part runs on production.
