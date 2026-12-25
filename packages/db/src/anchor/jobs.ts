@@ -18,7 +18,7 @@ import { sqlStateOf } from "../receipt-signer.js";
  *   calling again with the same tree.
  */
 
-/** The refusal classes of ADR-023 §6.1, one fixed SQLSTATE each (0125, 0126). */
+/** The refusal classes of ADR-023 §6.1 and ADR-035 §4, one fixed SQLSTATE each (0125, 0126, 0164). */
 export type AnchorRefusal =
   | "anchor_attempt_live"
   | "anchor_address_busy"
@@ -26,7 +26,12 @@ export type AnchorRefusal =
   | "anchor_key_nonce_ahead"
   | "anchor_nonce_stale"
   | "anchor_batch_too_large"
-  | "anchor_batch_mismatch";
+  | "anchor_batch_mismatch"
+  | "anchor_timestamp_stamped"
+  | "anchor_timestamp_open"
+  | "anchor_timestamp_series_done"
+  | "anchor_timestamp_not_yours"
+  | "anchor_timestamp_time_out_of_range";
 
 const REFUSALS: Readonly<Record<string, AnchorRefusal>> = {
   LRA01: "anchor_attempt_live",
@@ -36,12 +41,21 @@ const REFUSALS: Readonly<Record<string, AnchorRefusal>> = {
   LRA05: "anchor_nonce_stale",
   LRA06: "anchor_batch_too_large",
   LRA07: "anchor_batch_mismatch",
+  LRA08: "anchor_timestamp_stamped",
+  LRA09: "anchor_timestamp_open",
+  LRA10: "anchor_timestamp_series_done",
+  LRA11: "anchor_timestamp_not_yours",
+  LRA14: "anchor_timestamp_time_out_of_range",
 };
 
 /** A refusal of ADR-023 §6.1: the database answered and nothing was stored. */
 export class AnchorRefused extends Error {
   override readonly name = "AnchorRefused";
-  constructor(readonly refusal: AnchorRefusal) {
+  constructor(
+    readonly refusal: AnchorRefusal,
+    /** With `anchor_timestamp_open`: the open attempt's number, to settle before asking again. */
+    readonly attempt?: number,
+  ) {
     super(refusal);
   }
 }
@@ -75,13 +89,25 @@ export class AnchorBatchTooLargeToSend extends Error {
   }
 }
 
+/** The `attempt=N` of a refusal's DETAIL (LRA09), if any. */
+function attemptOf(err: unknown): number | undefined {
+  let e: unknown = err;
+  for (let i = 0; i < 8 && e !== null && typeof e === "object"; i++) {
+    const d = (e as { detail?: unknown }).detail;
+    const m = typeof d === "string" ? /^attempt=([1-9][0-9]{0,8})$/.exec(d) : null;
+    if (m !== null) return Number(m[1]);
+    e = (e as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
 async function call<T>(fn: string, run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (err) {
     const code = sqlStateOf(err);
     if (code !== undefined && Object.hasOwn(REFUSALS, code)) {
-      throw new AnchorRefused(REFUSALS[code] as AnchorRefusal);
+      throw new AnchorRefused(REFUSALS[code] as AnchorRefusal, attemptOf(err));
     }
     const inner = err instanceof DrizzleQueryError ? err.cause : err;
     throw new AnchorDbError(fn, code, inner);
@@ -522,4 +548,118 @@ export async function recordAnchorState(
   const seq = rowsOf(r)[0]?.seq;
   if (typeof seq !== "number") throw new Error(`${fn}: unexpected column type`);
   return seq;
+}
+
+/**
+ * `record_anchor_timestamp_attempt` (0164, ADR-035 §3.2, §4): the request to the timestamp
+ * authority, recorded before it is sent, as the claimed `anchor_timestamp` job's batch. `nonce` is
+ * the request's fresh 8 bytes. Returns the attempt's number; called again after a lost reply with
+ * the same claim's job and the same nonce, it returns the open attempt's number and records
+ * nothing. Refusals: `anchor_timestamp_stamped` (nothing more to ask), `anchor_timestamp_open`
+ * (another nonce or job while an attempt is open: settle it, `AnchorRefused.attempt`, first) and
+ * `anchor_timestamp_series_done` (5 in the series: the job ends).
+ */
+export async function recordAnchorTimestampAttempt(
+  db: Db,
+  claim: AnchorClaim,
+  nonce: Uint8Array,
+): Promise<number> {
+  const fn = "record_anchor_timestamp_attempt";
+  if (nonce.length !== 8) throw new TypeError(`${fn}: the nonce is 8 bytes`);
+  const r = await call(fn, () =>
+    db.execute(
+      sql`select record_anchor_timestamp_attempt(${claim.jobId}::uuid, ${claim.claimToken}::uuid,
+            ${Buffer.from(nonce)}::bytea) as n`,
+    ),
+  );
+  const n = rowsOf(r)[0]?.n;
+  if (typeof n !== "number") throw new Error(`${fn}: unexpected column type`);
+  return n;
+}
+
+/** The reasons of ADR-035 §3.3 for an answer that was checked and not stored. */
+export type AnchorTimestampRejected =
+  | "tsa_refused"
+  | "malformed_token"
+  | "imprint_mismatch"
+  | "nonce_mismatch"
+  | "policy_mismatch"
+  | "time_out_of_range"
+  | "no_signed_attributes"
+  | "bad_content_type"
+  | "weak_digest"
+  | "digest_mismatch"
+  | "signer_cert_mismatch"
+  | "bad_signature"
+  | "bad_eku"
+  | "untrusted_tsa";
+
+/** How an attempt ended (ADR-035 §3.3, §4). */
+export type AnchorTimestampOutcome =
+  | {
+      readonly outcome: "stamped";
+      /** The checked token's DER, 1 byte to 16 KiB. */
+      readonly token: Uint8Array;
+      /**
+       * `TSTInfo.genTime` at the precision the token gives (§3.3 6), as RFC 3339 UTC:
+       * `YYYY-MM-DDTHH:MM:SS[.f]Z` with 1 to 6 fraction digits. A `Date` would cut it to
+       * milliseconds (a `.0004` read as no fraction); more than microseconds is refused, as the
+       * column cannot keep it.
+       */
+      readonly genTime: string;
+      /** The signer's subject, RFC 4514, escaped to printable ASCII, at most 256 characters. */
+      readonly tsa: string;
+    }
+  | { readonly outcome: "rejected"; readonly reason: AnchorTimestampRejected }
+  | { readonly outcome: "unknown"; readonly reason: "timeout" | "network" };
+
+const GEN_TIME = /^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.[0-9]{1,6})?Z$/;
+
+/** RFC 3339 UTC, 1 to 6 fraction digits or none, a real calendar time (no leap second). */
+function isGenTime(v: unknown): v is string {
+  const m = typeof v === "string" ? GEN_TIME.exec(v) : null;
+  if (m === null) return false;
+  const d = new Date(`${m[1]}Z`);
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 19) === m[1];
+}
+
+/** The batch's stamp state after a settle (§3.4): `pending` means a retry is queued. */
+export type AnchorTimestampState = "pending" | "stamped" | "failed";
+
+/**
+ * `settle_anchor_timestamp` (0164): the outcome of the claimed job's open attempt, its state event
+ * and the job (done, or deferred 5, 15, 60 or 240 minutes) in one transaction (rule 3). Anything
+ * outside §4's closed sets, or a stamped `token` that does not hold sha256 of the batch's root, is
+ * `AnchorDbError` 23514 and writes nothing. A `genTime` before the batch was built, more than 10
+ * minutes after the database's clock or more than 10 minutes before the attempt was recorded is
+ * `AnchorRefused("anchor_timestamp_time_out_of_range")` (LRA14, checked after every input check)
+ * and writes nothing either. Either refusal leaves the attempt open: a stamped settle
+ * refused for its `genTime` is settled again as `rejected`, `time_out_of_range`. Only the job that recorded the
+ * attempt settles it freely; another job of the batch may settle it only as `unknown`, `timeout`,
+ * 60 s after it was recorded (else `AnchorRefused("anchor_timestamp_not_yours")`). A `genTime`
+ * that is not RFC 3339 UTC with at most 6 fraction digits, or not a calendar time, is a
+ * `TypeError` and nothing is sent; it goes to the database as text, every digit kept.
+ */
+export async function settleAnchorTimestamp(
+  db: Db,
+  claim: AnchorClaim,
+  attempt: number,
+  o: AnchorTimestampOutcome,
+): Promise<AnchorTimestampState> {
+  const fn = "settle_anchor_timestamp";
+  const stamped = o.outcome === "stamped";
+  if (stamped && !isGenTime(o.genTime))
+    throw new TypeError(`${fn}: genTime is RFC 3339 UTC, at most microseconds`);
+  const r = await call(fn, () =>
+    db.execute(
+      sql`select settle_anchor_timestamp(${claim.jobId}::uuid, ${claim.claimToken}::uuid,
+            ${attempt}::integer, ${o.outcome}, ${stamped ? null : o.reason},
+            ${stamped ? Buffer.from(o.token) : null}::bytea,
+            ${stamped ? o.genTime : null}::text::timestamptz, ${stamped ? o.tsa : null}) as s`,
+    ),
+  );
+  const st = rowsOf(r)[0]?.s;
+  if (st !== "pending" && st !== "stamped" && st !== "failed")
+    throw new Error(`${fn}: unknown state`);
+  return st;
 }
