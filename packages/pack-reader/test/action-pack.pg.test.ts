@@ -115,6 +115,20 @@ describePg("the files of an action receipt's pack (real Postgres)", () => {
     expect(await read(t.org, id, "private", null)).toMatchObject({ keys: null, signatures: [] });
   });
 
+  it("two results of one check are one evidence file, a list of both", async () => {
+    const { t, id } = orgs[1] ?? { t: { org: "" }, id: "" };
+    const again = "00000000-0000-7000-8000-00000000000a";
+    await raw(sql`insert into verification_results
+      select (jsonb_populate_record(null::verification_results, to_jsonb(r) || jsonb_build_object('id', ${again}::text))).*
+        from verification_results r where action_id = ${id}::uuid limit 1`);
+    await raw(sql`update action_events set data = jsonb_set(data, '{results}', data->'results' || to_jsonb(${again}::text))
+                   where action_id = ${id}::uuid and jsonb_typeof(data->'results') = 'array'`);
+    const f = await files(t.org, id, "private");
+    const { results } = (JSON.parse(f["receipt.json"] ?? "") as { verification: { results: { result_id: string }[] } }).verification; // prettier-ignore
+    expect(results.map((r) => r.result_id)).toHaveLength(2);
+    expect(JSON.parse(f["evidence/http_check.json"] ?? "")).toEqual(results);
+  });
+
   it("a receipt that is not public has no public pack, and one with no check yet still has its time", async () => {
     const { t, id } = orgs[1] ?? { t: { org: "" }, id: "" };
     expect(await read(t.org, id, "public")).not.toBeNull();
