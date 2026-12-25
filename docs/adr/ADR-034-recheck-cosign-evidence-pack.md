@@ -446,6 +446,7 @@ No name, address, user id or org id is in it (ADR-018 §2).
   - a name that is not byte for byte a `path` of the grammar above, or `manifest.json` or
     `manifest.jws` (no `./`, no backslash, no trailing `/`); such a name is never merely "not
     listed";
+  - a general-purpose flag other than bits 1, 2 and 11 (amended 25/12/2026);
   - a compression method other than stored (0) or deflate (8), any ZIP64 record, flag bit 3
     (a data descriptor, in either of its forms: Levyrail writes the sizes up front, so nothing
     honest sets it), and an archive comment or any byte after the
@@ -524,13 +525,22 @@ No name, address, user id or org id is in it (ADR-018 §2).
   Amended 25/12/2026 (C16, C13, C11 and C14 on #2255):
   - **A verification entry beside re-checks.** A `levyrail.verification_anchor.v1` entry is parsed
     by its schema first; a garbled one is `malformed`. A well-formed one that **proves** none of
-    the lines of `receipt.jws` is `not_checked` when `rechecks/` holds at least one JWS file, in a
+    the lines of `receipt.jws` is `not_checked` when the pack holds a `rechecks/<id>/receipt.jws`, in a
     pack of either kind, since its only label is `kid` and a re-check signed with the same key
-    names the same line. Without such a file it is `malformed`. A receipt or confirmation entry
+    names the same line. Without such a file it has its usual result: `not_included` when it names a line of `receipt.jws` that it does not prove (ADR-023 §4.2), `malformed` when it names none. A receipt or confirmation entry
     has its own id labels, so one that names no JWS of the pack stays `malformed` in every pack.
-  - **Bounds.** A JWS file over a bound is one `malformed` line, and a well-formed entry that may
+  - **Bounds.** All bounds count over one pack. JWS files: 4 MiB and 2000 lines, `receipt.jws`
+    first, then the confirmations by name. Anchor files, by name: 4 MiB and 2000 entries, and in
+    one file 1000 entries and 10 000 `{` and `[` bytes. Proofs tried: 2000; an entry past that is
+    `too_many`. A file that does not fit in what is left is refused whole, and a smaller file after
+    it is still read. A file refused for its bytes uses up nothing; one refused for its lines or
+    entries uses up its bytes. A JWS file over a bound is one `malformed` line, and a well-formed entry that may
     belong to it is `not_checked`. An anchor file over a bound is one `too_many` entry. A JWS file
     that is not ASCII is one `malformed` line.
+  - **Results** are listed by file name, byte-wise, then by line or entry. An anchor entry's
+    result is one of `included`, `not_included`, `no_root`, `root_mismatch`, `period_mismatch`,
+    `signature_not_valid`, `malformed`, `not_checked` or `too_many`, as the shared vectors pin each;
+    only `included` counts as anchored.
 
   Each JWS in the pack (the receipt, each confirmation) keeps its own verifier and
   its own result, whatever the pack's.
@@ -737,7 +747,7 @@ audience)`.
     - the amended lines of §4.2: an unlisted or wrongly sized file, damaged or not, is
       `file_mismatch`, and a listed file of the listed size with damaged data is `malformed`; a
       garbled verification entry beside `rechecks/` is `malformed`, a well-formed one proving no
-      line is `not_checked`, the same entry with no `rechecks/` or an empty one is `malformed`; a
+      line is `not_checked`, the same entry with no `rechecks/<id>/receipt.jws` (no folder, or an empty one) is `not_included` in a verification's pack and `malformed` in an action's; a
       JWS file over a bound or not ASCII is one `malformed` line;
 15. **The public pack:**
     - it has no `evidence/`, `snapshot/` or `rechecks/` and no client name;
