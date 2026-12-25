@@ -38,7 +38,7 @@ function unreachableLine(retryAfterSeconds: number | null, now: number): string 
 type Load =
   | { readonly kind: "loading" }
   | { readonly kind: "ready"; readonly view: ConfirmationView }
-  | Exclude<LinkOutcome<never>, { kind: "ok" }>;
+  | Exclude<LinkOutcome<never>, { kind: "ok" } | { kind: "unknown" }>;
 
 type Act =
   | { readonly kind: "idle" }
@@ -47,12 +47,23 @@ type Act =
   | { readonly kind: "done"; readonly done: ConfirmationDone }
   | Exclude<LinkOutcome<never>, { kind: "ok" }>;
 
-/** The frame every state shares: one landmark, one heading, the mark. */
-function Frame({ children }: { children: React.ReactNode }) {
+/**
+ * The frame every state shares: one landmark, one heading, the mark. Every state renders it at the
+ * same place, so the heading stays mounted and can hold the focus while the page reads again.
+ */
+function Frame({
+  children,
+  heading,
+}: {
+  children: React.ReactNode;
+  heading: React.RefObject<HTMLHeadingElement | null>;
+}) {
   return (
     <main className="confirm-page">
       <img className="confirm-mark" src="/favicon.svg" alt="" width={32} height={32} />
-      <h1>Confirm a receipt</h1>
+      <h1 tabIndex={-1} ref={heading}>
+        Confirm a receipt
+      </h1>
       {children}
     </main>
   );
@@ -72,6 +83,13 @@ export function ConfirmPage({
   const [act, setAct] = useState<Act>({ kind: "idle" });
   const [attempt, setAttempt] = useState(0);
   const slot = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  /** Read the view again; the pressed button goes away, so the heading takes the focus (C7 nit). */
+  const readAgain = () => {
+    heading.current?.focus();
+    setAct({ kind: "idle" });
+    setAttempt((n) => n + 1);
+  };
 
   useEffect(() => {
     let current = true;
@@ -82,7 +100,14 @@ export function ConfirmPage({
     setLoad({ kind: "loading" });
     void api.view(token).then((o) => {
       if (!current) return;
-      setLoad(o.kind === "ok" ? { kind: "ready", view: o.value } : o);
+      // A read is never "unknown"; were it so, it is a read that did not answer.
+      setLoad(
+        o.kind === "ok"
+          ? { kind: "ready", view: o.value }
+          : o.kind === "unknown"
+            ? { kind: "unreachable", retryAfterSeconds: null }
+            : o,
+      );
     });
     return () => {
       current = false;
@@ -99,13 +124,18 @@ export function ConfirmPage({
 
   // The result replaces the button: the focus goes to it (WCAG 2.4.3).
   useEffect(() => {
-    if (act.kind === "done" || act.kind === "unusable" || act.kind === "unreachable")
+    if (
+      act.kind === "done" ||
+      act.kind === "unusable" ||
+      act.kind === "unreachable" ||
+      act.kind === "unknown"
+    )
       slot.current?.focus();
   }, [act.kind]);
 
   if (load.kind === "loading")
     return (
-      <Frame>
+      <Frame heading={heading}>
         <div className="confirm-card" aria-busy="true">
           <Loading>Loading the receipt…</Loading>
           <Skeleton shape="title" width="3/4" />
@@ -119,7 +149,7 @@ export function ConfirmPage({
     );
   if (load.kind === "unusable")
     return (
-      <Frame>
+      <Frame heading={heading}>
         <p role="alert" className="confirm-note">
           {UNUSABLE}
         </p>
@@ -127,24 +157,18 @@ export function ConfirmPage({
     );
   if (load.kind === "unreachable")
     return (
-      <Frame>
+      <Frame heading={heading}>
         <p role="alert" className="confirm-note">
           {unreachableLine(load.retryAfterSeconds, now())}
         </p>
-        <Button
-          onClick={() => {
-            setAttempt((n) => n + 1);
-          }}
-        >
-          Try again
-        </Button>
+        <Button onClick={readAgain}>Try again</Button>
       </Frame>
     );
 
   const { view } = load;
   const confirmed = view.client_confirmed_version;
   return (
-    <Frame>
+    <Frame heading={heading}>
       <p className="confirm-lead">
         {confirmed === null
           ? `${view.agency_display_name} asks you to confirm this receipt.`
@@ -201,16 +225,19 @@ export function ConfirmPage({
             <p role="alert" className="confirm-note">
               {unreachableLine(act.retryAfterSeconds, now())}
             </p>
-            {/* Never a second confirm whose first outcome is unknown (rule 5): read the view again,
-                which shows whether the confirmation was recorded. */}
-            <Button
-              onClick={() => {
-                setAct({ kind: "idle" });
-                setAttempt((n) => n + 1);
-              }}
-            >
-              Try again
-            </Button>
+            {/* Refused by the rate limit: nothing was recorded, the view is read again. */}
+            <Button onClick={readAgain}>Try again</Button>
+          </>
+        ) : act.kind === "unknown" ? (
+          <>
+            {/* Never a second confirm whose outcome is unknown (rule 5), and no claim that the
+                link still works: the click may have used it. Words: placeholder for C9. */}
+            <p role="alert" className="confirm-note">
+              {confirmed === null
+                ? "We could not tell whether your confirmation was recorded. Your agency can see it on the receipt."
+                : "We could not tell whether your withdrawal was recorded. Your agency can see it on the receipt."}
+            </p>
+            <Button onClick={readAgain}>Check again</Button>
           </>
         ) : confirmed === null ? (
           <>

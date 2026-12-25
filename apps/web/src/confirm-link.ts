@@ -51,7 +51,13 @@ const isObject = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
 const exactly = (x: Record<string, unknown>, keys: readonly string[]) =>
   Object.keys(x).length === keys.length && keys.every((k) => Object.hasOwn(x, k));
-const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
+const INSTANT_FORM = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
+/** A real UTC instant, not only its form: `2026-13-45T99:99:99Z` is refused (C7 nit). */
+const isInstant = (v: unknown): v is string =>
+  typeof v === "string" &&
+  INSTANT_FORM.test(v) &&
+  !Number.isNaN(Date.parse(v)) &&
+  new Date(Date.parse(v)).toISOString().slice(0, 19) === v.slice(0, 19);
 const TYPE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
 const CHECK = /^[a-z][a-z0-9_]{0,63}$/;
 const VIEW_KEYS = [
@@ -86,7 +92,7 @@ export function readView(x: unknown): ConfirmationView | null {
     if (!isObject(c) || !exactly(c, ["check", "result", "checked_at"])) return null;
     if (typeof c["check"] !== "string" || !CHECK.test(c["check"])) return null;
     if (c["result"] !== "pass" && c["result"] !== "fail" && c["result"] !== "unknown") return null;
-    if (typeof c["checked_at"] !== "string" || !INSTANT.test(c["checked_at"])) return null;
+    if (!isInstant(c["checked_at"])) return null;
   }
   return x as unknown as ConfirmationView;
 }
@@ -95,7 +101,7 @@ export function readView(x: unknown): ConfirmationView | null {
 export function readDone(x: unknown): ConfirmationDone | null {
   if (!isObject(x) || !exactly(x, ["as", "withdrawn", "confirmed_at"])) return null;
   if (x["as"] !== "client" || typeof x["withdrawn"] !== "boolean") return null;
-  if (typeof x["confirmed_at"] !== "string" || !INSTANT.test(x["confirmed_at"])) return null;
+  if (!isInstant(x["confirmed_at"])) return null;
   return x as unknown as ConfirmationDone;
 }
 
@@ -106,17 +112,24 @@ export function readDone(x: unknown): ConfirmationDone | null {
 export type LinkOutcome<T> =
   | { readonly kind: "ok"; readonly value: T }
   | { readonly kind: "unusable" }
-  | { readonly kind: "unreachable"; readonly retryAfterSeconds: number | null };
+  | { readonly kind: "unreachable"; readonly retryAfterSeconds: number | null }
+  /**
+   * A confirm (or withdrawal) with no definite answer: the click may have been recorded and the
+   * token used up in the same transaction (ADR-034 §3.2 step 4). Never sent again (rule 5).
+   */
+  | { readonly kind: "unknown" };
 
-function outcomeOf(err: unknown): LinkOutcome<never> {
+function outcomeOf(err: unknown, write: boolean): LinkOutcome<never> {
   if (err instanceof ApiProblem) {
     const { status, retryAfterSeconds } = err.problem;
     if (status === 404) return { kind: "unusable" };
+    // Refused by the rate limit before anything was done: the link still works.
     if (status === 429)
       return { kind: "unreachable", retryAfterSeconds: retryAfterSeconds ?? null };
   }
-  // No answer, a 5xx, or an answer that is not the shape: the link may still work.
-  return { kind: "unreachable", retryAfterSeconds: null };
+  // No answer, a 5xx, or an answer that is not the shape. A read: the link may still work. A
+  // write: whether it was recorded is not known.
+  return write ? { kind: "unknown" } : { kind: "unreachable", retryAfterSeconds: null };
 }
 
 export interface ConfirmLinkApi {
@@ -132,19 +145,19 @@ export function createConfirmLinkApi(client: ApiClient): ConfirmLinkApi {
     path: string,
     token: string,
     read: (x: unknown) => T | null,
+    write: boolean,
   ): Promise<LinkOutcome<T>> => {
     if (!TOKEN.test(token)) return { kind: "unusable" };
     try {
       const value = read(await client.request<unknown>("POST", path, { token }));
-      return value === null
-        ? { kind: "unreachable", retryAfterSeconds: null }
-        : { kind: "ok", value };
+      if (value !== null) return { kind: "ok", value };
+      return write ? { kind: "unknown" } : { kind: "unreachable", retryAfterSeconds: null };
     } catch (err) {
-      return outcomeOf(err);
+      return outcomeOf(err, write);
     }
   };
   return {
-    view: (token) => call("/public/confirmations/view", token, readView),
-    confirm: (token) => call("/public/confirmations/confirm", token, readDone),
+    view: (token) => call("/public/confirmations/view", token, readView, false),
+    confirm: (token) => call("/public/confirmations/confirm", token, readDone, true),
   };
 }

@@ -66,6 +66,8 @@ function client(answers: Record<string, (() => Response)[]>, calls: Call[]) {
   );
 }
 const VIEW = "/public/confirmations/view";
+const UNUSABLE =
+  "This link has been used or is no longer valid. Your agency can show you the receipt, or send a new link.";
 const CONFIRM = "/public/confirmations/confirm";
 
 function open(token: string | null, answers: Record<string, (() => Response)[]>) {
@@ -172,6 +174,13 @@ describe("the view", () => {
     ["no checks", { ...view(AGENCIES[0]), checks: [] }],
     ["an empty agency name", { ...view(AGENCIES[0]), agency_display_name: " " }],
     ["version 0", { ...view(AGENCIES[0]), client_confirmed_version: 0 }],
+    [
+      "an impossible time",
+      {
+        ...view(AGENCIES[0]),
+        checks: [{ check: "title", result: "pass", checked_at: "2026-13-45T99:99:99Z" }],
+      },
+    ],
   ])("an answer with %s is not shown", async (_c, body) => {
     expect(readView(body)).toBeNull();
     open(AGENCIES[0].token, { [VIEW]: [() => json(200, body)] });
@@ -226,19 +235,60 @@ describe("confirm and withdraw", () => {
     expect(calls.filter((c) => c.url === CONFIRM)).toHaveLength(1);
   });
 
-  it("rule 5: a confirm with no answer is never sent again; Try again reads the view", async () => {
+  it("C7 S1, rule 5: a lost confirm answer is said as unknown, never resent; the used token is 404", async () => {
     const calls = open(AGENCIES[0].token, {
-      [VIEW]: [() => json(200, view(AGENCIES[0])), () => json(200, view(AGENCIES[0], 1))],
+      // As the server does: the click used the token, so the same token's view is now the 404.
+      [VIEW]: [() => json(200, view(AGENCIES[0])), () => problem(404, "not_found")],
       [CONFIRM]: [() => problem(503, "unavailable")],
     });
     await screen.findByText(`${AGENCIES[0].name} asks you to confirm this receipt.`);
     fireEvent.click(button("Confirm as the client"));
-    await screen.findByText(/Levyrail could not be reached/);
-    fireEvent.click(button("Try again"));
-    // The view says the confirmation was recorded: the page shows it, and no second confirm.
-    await screen.findByText("You confirmed version 1 of this receipt.");
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "We could not tell whether your confirmation was recorded. Your agency can see it on the receipt.",
+    );
+    expect(document.body.textContent).not.toContain("still works");
+    fireEvent.click(button("Check again"));
+    expect((await screen.findByRole("alert")).textContent).toBe(UNUSABLE);
     expect(calls.filter((c) => c.url === CONFIRM)).toHaveLength(1);
     expect(calls.filter((c) => c.url === VIEW)).toHaveLength(2);
+  });
+
+  it("a lost withdrawal answer: its own unknown line", async () => {
+    open(AGENCIES[1].token, {
+      [VIEW]: [() => json(200, view(AGENCIES[1], 3))],
+      [CONFIRM]: [() => json(200, { as: "client", withdrawn: true })],
+    });
+    await screen.findByText("You confirmed version 3 of this receipt.");
+    fireEvent.click(button("Withdraw the confirmation"));
+    fireEvent.click(screen.getByRole("button", { name: /^Withdraw$/ }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "We could not tell whether your withdrawal was recorded. Your agency can see it on the receipt.",
+    );
+  });
+
+  it("a confirm refused by the rate limit: the link still works, Try again reads the view", async () => {
+    const calls = open(AGENCIES[1].token, {
+      [VIEW]: [() => json(200, view(AGENCIES[1])), () => json(200, view(AGENCIES[1]))],
+      [CONFIRM]: [() => problem(429, "rate_limited", { "Retry-After": "60" })],
+    });
+    await screen.findByText(`${AGENCIES[1].name} asks you to confirm this receipt.`);
+    fireEvent.click(button("Confirm as the client"));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Levyrail could not be reached. Your link still works. Try again after 25 Dec 2026, 10:01 UTC.",
+    );
+    fireEvent.click(button("Try again"));
+    expect(document.activeElement?.tagName).toBe("H1");
+    await screen.findByRole("button", { name: /Confirm as the client/ });
+    expect(calls.filter((c) => c.url === CONFIRM)).toHaveLength(1);
+  });
+
+  it("C7 nit: Try again keeps the focus on the page (the heading), not <body>", async () => {
+    open(AGENCIES[0].token, {
+      [VIEW]: [() => problem(503, "unavailable")],
+    });
+    await screen.findByText(/Levyrail could not be reached/);
+    fireEvent.click(button("Try again"));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
   });
 
   it("a confirm answered 404: the unusable line", async () => {
