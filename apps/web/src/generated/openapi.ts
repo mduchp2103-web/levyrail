@@ -5072,7 +5072,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description rate_limited (20 requests per org per hour) */
+            /** @description rate_limited (20 requests per org per hour; Retry-After 3600, the window) */
             429: {
                 headers: {
                     /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
@@ -5402,7 +5402,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description rate_limited (20 requests per org per hour) */
+            /** @description rate_limited (20 requests per org per hour; Retry-After 3600, the window) */
             429: {
                 headers: {
                     /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */

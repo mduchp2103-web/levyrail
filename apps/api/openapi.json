@@ -2376,7 +2376,7 @@
       "post": {
         "operationId": "createActionConfirmationRequest",
         "summary": "E-mail the client org's checked address a single-use link to confirm the action receipt; the client is the receipt's own org (session; spec §6.6j; ADR-034 §3.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -2558,7 +2558,7 @@
             }
           },
           "429": {
-            "description": "rate_limited (20 requests per org per hour)",
+            "description": "rate_limited (20 requests per org per hour; Retry-After 3600, the window)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3100,7 +3100,7 @@
       "post": {
         "operationId": "createVerificationConfirmationRequest",
         "summary": "E-mail the client org's checked address a single-use link to confirm the verification receipt; the client is the receipt's own org (session; spec §6.6j; ADR-034 §3.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -3282,7 +3282,7 @@
             }
           },
           "429": {
-            "description": "rate_limited (20 requests per org per hour)",
+            "description": "rate_limited (20 requests per org per hour; Retry-After 3600, the window)",
             "content": {
               "application/problem+json": {
                 "schema": {

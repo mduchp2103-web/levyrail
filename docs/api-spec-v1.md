@@ -288,10 +288,10 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/actions/{id}/evidence-pack`                | any     | `receipts:read`                                     | `implemented` | C2 route, C3 spec · ADR-034 §4 (§6.6i)    |
 | `GET /v1/actions/{id}/confirmations`                | any     | `receipts:read`                                     | `planned`     | C2 · ADR-034 §3.2 (§6.6j)                 |
 | `POST /v1/actions/{id}/confirmations`               | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)        |
-| `POST /v1/actions/{id}/confirmation-requests`       | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)        |
+| `POST /v1/actions/{id}/confirmation-requests`       | session | approver, and a row in the account org              | `implemented` | C2 · ADR-034 §3 (§6.6j, dashboard)        |
 | `GET /v1/verifications/{id}/confirmations`          | any     | `receipts:read`                                     | `planned`     | C2 · ADR-034 §3.2 (§6.6j)                 |
 | `POST /v1/verifications/{id}/confirmations`         | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)        |
-| `POST /v1/verifications/{id}/confirmation-requests` | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)        |
+| `POST /v1/verifications/{id}/confirmation-requests` | session | approver, and a row in the account org              | `implemented` | C2 · ADR-034 §3 (§6.6j, dashboard)        |
 | `PUT /v1/client-org/confirmation-email`             | session | admin, and a row in the account org                 | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)        |
 | `POST /v1/client-org/confirmation-email/check`      | session | admin, and a row in the account org                 | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)        |
 | `POST /v1/actions/{id}/cancel`                      | any     | see §3.3                                            | `implemented` | C1 · lev-002 §2.5                         |
@@ -3319,6 +3319,11 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   At most one open request per receipt (`409 confirmation_request_open`) and 20 per org per hour
   (`429`); with no checked address it is `409 confirmation_email_unchecked`. The token is the 16
   random bytes in base64url without padding; only the SHA-256 of those 22 characters is stored.
+- **The request's answer** (`implemented`): `201` with `{ id, receipt_kind, receipt_id, status: "open",
+created_at, expires_at }`: no address, no token, no link. The route sends no mail: the request, its
+  event and the mail's outbox row commit together and the worker makes the link when it sends it. A
+  limit of 20 per org per hour is `429 rate_limited` with `Retry-After: 3600` (the window, since the
+  database says only "refused"). A malformed id and another org's receipt are the generic `404`.
 - **The address** (`admin` only): `PUT /v1/client-org/confirmation-email` stores it unchecked and
   e-mails a 6-digit code; `POST …/confirmation-email/check` checks it (30 minutes, 5 attempts). A
   wrong, an expired and an exhausted code give the same `409 code_invalid`.
@@ -3352,8 +3357,19 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   recalled: a reader learns of a withdrawal only from the page or a newer pack.
 - **Not here yet:** the public receipt's `confirmations` field. A published action receipt gains the
   same list; on a `host_private` receipt (`signatures: []`) each item is `PublicConfirmation`, its
-  state only. It comes with the public receipt's contract. The new codes join the problem codes
-  with the routes.
+  state only. It comes with the public receipt's contract. The codes below are in the problem
+  table (none retryable):
+
+  | Code                           | Status | When                                                                                      |
+  | ------------------------------ | ------ | ----------------------------------------------------------------------------------------- |
+  | `not_agency_member`            | 403    | a person with a role in the client org but no row in the account org (no `required_role`) |
+  | `not_confirmable`              | 409    | confirming, or asking the client, for a receipt that is not `VERIFIED` and signed         |
+  | `already_confirmed`            | 409    | an agency confirmation of the receipt is active                                           |
+  | `not_withdrawable`             | 409    | `withdraws` names no active agency confirmation of this receipt                           |
+  | `confirmation_email_unchecked` | 409    | the client org has no checked confirmation address                                        |
+  | `confirmation_request_open`    | 409    | a request for the receipt is already open                                                 |
+  | `code_invalid`                 | 409    | a wrong, an expired or an exhausted address code (one body)                               |
+
 - These follow ADR-034 §3.2 as amended by the signing amendment, which is under review.
 
 ### 6.6k Publishing a verification (ADR-032 §3.6a; `planned`)
