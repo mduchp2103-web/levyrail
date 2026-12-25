@@ -173,6 +173,24 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   `execution` or `cost`, because Levyrail ran and approved nothing. It runs the shared cases of
   `tests/contract/fixtures/verification-receipts/jws.json`, the same file the TypeScript SDK runs.
 
+- `levyrail.verify_evidence_pack(pack, jwks, ...)` checks an evidence pack off-line (ADR-034 §4.2),
+  from the bytes you downloaded and for the receipt you expect (`expected_kind`,
+  `expected_receipt_id`; `expected_issuer` as for `verify_receipt`). The ZIP is read as every reader reads it (25 MiB; the end
+  record, the central directory and each local header agree, the entries tile the file with no
+  byte before, between or after them, no path that
+  leaves it, no link, no ZIP64, no extra field over 256 bytes); `manifest.json` must be in its exact form; `manifest.jws` must verify with a key of
+  `jwks`, a key set from outside the pack (never the pack's own `jwks.json`) and sign this very
+  list; every listed file must be present and exact, and no other (a file is read only if it is
+  listed and its header size is the listed size, and then its data must be exactly its sizes and CRC, or the pack is `malformed`; any other
+  file is `file_mismatch`, whether or not its data is damaged). `result` is the first failing
+  step: `malformed`, a signature result (`unknown_kid`, `invalid_signature`, `wrong_issuer`,
+  `key_revoked`), `manifest_mismatch`, `file_mismatch`, then `unsigned` (no `manifest.jws`: never a
+  pass), `valid` or `valid_key_retired`. A pass says only that Levyrail's key signed this list and
+  the files are the listed ones: it does not check the receipt, its anchors or the timestamp
+  token inside, it does not date the list, and it does not show that the list is the latest (an
+  older pack, before a confirmation or its withdrawal, still verifies; read the live receipt for
+  the current state). Needs the `verify` extra.
+
 - `levyrail.verify_receipt_signatures(receipt, jwks, expected_issuer=...)` gives the verdict of a
   whole receipt (ADR-018 §6) from its `signatures[]`: each entry is verified, the newest version
   decides, and its payload is compared with the receipt shown. It returns a frozen
