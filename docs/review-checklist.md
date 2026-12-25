@@ -177,6 +177,10 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] For a new function or writer that another step must call, is there a production caller (in
       the diff or on `main`), and a test that reaches it through that caller rather than calling it
       directly (escape of 18/12/2026, LEV-021 mismatch writer)?
+- [ ] Does a script or test that reads a table of the repo's own tooling (for example the drizzle
+      journal) run at least once against the repo's real data of that table, not only against a
+      hand-made fixture, and does that run happen in CI rather than being skipped (escape of
+      30/11/2026, #309)?
 
 ## 10. Known bug patterns
 
