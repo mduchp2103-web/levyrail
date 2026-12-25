@@ -3352,8 +3352,8 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   recalled: a reader learns of a withdrawal only from the page or a newer pack.
 - **Not here yet:** the public receipt's `confirmations` field. A published action receipt gains the
   same list; on a `host_private` receipt (`signatures: []`) each item is `PublicConfirmation`, its
-  state only. It comes with the public receipt's contract. The new codes join the problem codes
-  with the routes.
+  state only. It comes with the public receipt's contract. The new codes are
+  problem codes.
 - These follow ADR-034 §3.2 as amended by the signing amendment, which is under review.
 
 ### 6.6k Publishing a verification (ADR-032 §3.6a; `planned`)

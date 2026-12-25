@@ -136,7 +136,8 @@ export function registerConfirmationRoutes(app: Hono<Env>, deps: ApiDeps): void 
       // Who is not of the agency is told so before the id and the body are read (ADR-034 §3.2). The
       // database answers that before it looks for a receipt, so it is asked about an id that no receipt has.
       const person = (await say(randomUUID(), null)).outcome;
-      if (person !== "recorded" && person !== "not_found") return refusal(c, person);
+      if (person === "recorded") throw new Error("a confirmation of an unknown receipt");
+      if (person !== "not_found") return refusal(c, person);
       const tooLarge = () => problemResponse(c, "validation_failed", { detail: "body too large" });
       if (Number(c.req.header("Content-Length") ?? "0") > MAX_BODY) return tooLarge();
       const text = await readBounded(c.req.raw, MAX_BODY);
