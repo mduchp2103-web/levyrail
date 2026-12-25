@@ -264,6 +264,30 @@ describe("the answer on the wire: a framing that lies is a network error, never 
     },
   );
 
+  // (a coding that the runtime decodes itself, such as gzip, fails on this body, which is not gzip:
+  // that is a network error from the runtime and not this rule; these are codings it does not decode)
+  it.each(["zstd", "unknown-coding", "identity, gzip"])(
+    "an answer marked as encoded (%s) on the wire is refused, after one request",
+    async (coding) => {
+      const { url, asked } = await serve(
+        wire(`Content-Encoding: ${coding}\r\nContent-Length: ${n}\r\n\r\n`, GOOD),
+      );
+      const c = createClient({ apiKey: KEY_A, baseUrl: url, maxRetries: 0 });
+      const r = await outcome(() => c.actions.evidencePack(ID));
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect((r.error as LevyrailError).code).toBe("invalid_response");
+      expect(asked()).toBe(1);
+    },
+  );
+
+  it("identity is the bytes untouched", async () => {
+    const { url } = await serve(
+      wire(`Content-Encoding: identity\r\nContent-Length: ${n}\r\n\r\n`, GOOD),
+    );
+    const c = createClient({ apiKey: KEY_A, baseUrl: url, maxRetries: 0 });
+    expect([...(await c.actions.evidencePack(ID))]).toEqual([...BYTES]);
+  });
+
   it("a cut answer then a whole one gives exactly the second body", async () => {
     const whole = wire(`Content-Length: ${n}\r\n\r\n`, GOOD);
     const cut = whole.subarray(0, -3);
