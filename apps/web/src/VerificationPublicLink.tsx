@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiProblem, isDefiniteRefusal } from "./api.js";
 import { Button } from "./ui/Button.js";
+import { Icon } from "./ui/Icon.js";
 import {
   publicVerificationPath,
   type VerificationPublicationApi,
@@ -152,25 +153,28 @@ export function VerificationPublicLink({
   const url = path === null ? null : `${window.location.origin}${path}`;
   const canWithdraw = settled.kind === "public" || settled.kind === "unsure";
   return (
-    <section aria-label="Public link" className="verification-public">
+    <section aria-label="Public link" className="lr-card receipt-card verification-public">
       <h2>Public link</h2>
       {/* One live region, always present, so each change is announced. */}
-      <p role="status">
-        {busy && "Working…"}
+      <p role="status" className="verification-public-status">
+        {busy && (pending?.asked === true ? "Making it public…" : "Withdrawing…")}
         {path !== null && url !== null && (
           <>
-            Public at <a href={path}>{url}</a>
+            Public at{" "}
+            <a className="verification-public-url" href={path}>
+              {url}
+            </a>
           </>
         )}
         {state.kind === "withdrawn" &&
           'The public link is withdrawn; it now answers "not found". Making it public again gives a new link.'}
       </p>
-      {error !== null && <p role="alert">{error}</p>}
       <div ref={box}>
         {url !== null && (
           <p>
             <Button
               size="sm"
+              icon={<Icon name="copy" />}
               aria-label="Copy the public link"
               onClick={() => {
                 copyLink(url);
@@ -191,7 +195,8 @@ export function VerificationPublicLink({
           <div role="group" aria-label={pending.asked ? "Make public?" : "Withdraw?"}>
             <p>{pending.asked ? PUBLISH_CONFIRM : WITHDRAW_CONFIRM}</p>
             <Button
-              variant={pending.asked ? "primary" : "danger"}
+              variant={pending.asked ? "secondary" : "danger"}
+              icon={<Icon name={pending.asked ? "check" : "x"} />}
               loading={busy}
               onClick={() => void send(pending.asked)}
             >
@@ -204,6 +209,7 @@ export function VerificationPublicLink({
         ) : canWithdraw ? (
           <Button
             data-focus="trigger"
+            icon={<Icon name="x" />}
             onClick={() => {
               ask(false);
             }}
@@ -213,6 +219,8 @@ export function VerificationPublicLink({
         ) : (
           <Button
             data-focus="trigger"
+            // Lucide's link drawing is already the "connectors" icon; one drawing, one name.
+            icon={<Icon name="connectors" />}
             onClick={() => {
               ask(true);
             }}
@@ -221,6 +229,8 @@ export function VerificationPublicLink({
           </Button>
         )}
       </div>
+      {/* Under the buttons, so a refusal moves nothing above them (C12). */}
+      {error !== null && <p role="alert">{error}</p>}
     </section>
   );
 }

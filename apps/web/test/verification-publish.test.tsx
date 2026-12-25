@@ -270,6 +270,75 @@ describe("publishing and withdrawing, in the app", () => {
   });
 });
 
+describe("the card (C12, 8053038178)", () => {
+  const icon = (name: string) =>
+    screen.getByRole("button", { name }).querySelector(".lr-btn-icon svg");
+
+  it("sits in the receipt's card frame, with a status line that holds its height while empty", async () => {
+    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
+    open(`/v/${ID_A}`, "a", () => json(200, answer(ID_A, PUB_A)));
+    await screen.findByRole("button", { name: "Make a public link" });
+    expect(region().classList.contains("lr-card")).toBe(true);
+    expect(region().classList.contains("receipt-card")).toBe(true);
+    expect(status().textContent).toBe("");
+    expect(status().classList.contains("verification-public-status")).toBe(true);
+  });
+
+  it("each control has its icon, the safe choice none, and Make public is not the page's primary", async () => {
+    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
+    open(`/v/${ID_A}`, "a", (on) => json(200, answer(ID_A, on ? PUB_A : null)));
+    await screen.findByRole("button", { name: "Make a public link" });
+    expect(icon("Make a public link")).not.toBeNull();
+    await click("Make a public link");
+    expect(icon("Make public")).not.toBeNull();
+    expect(icon("Keep it private")).toBeNull();
+    const make = screen.getByRole("button", { name: "Make public" });
+    expect(make.className).toContain("lr-btn--secondary");
+    expect(make.className).not.toContain("lr-btn--primary");
+    await click("Make public");
+    const link = await within(status()).findByRole("link");
+    expect(link.classList.contains("verification-public-url")).toBe(true);
+    expect(icon("Copy the public link")).not.toBeNull();
+    expect(icon("Withdraw the public link")).not.toBeNull();
+    await click("Withdraw the public link");
+    expect(icon("Withdraw")).not.toBeNull();
+    expect(icon("Keep it public")).toBeNull();
+  });
+
+  it("a refusal shows under the buttons, so it moves nothing above them", async () => {
+    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
+    open(`/v/${ID_A}`, "a", () => problem(409, "not_publishable"));
+    await click("Make a public link");
+    await click("Make public");
+    const alert = await within(region()).findByRole("alert");
+    const button = screen.getByRole("button", { name: "Make a public link" });
+    expect(button.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("while a withdrawal is sent, the line says so", async () => {
+    let settle: (p: VerificationPublication) => void = () => undefined;
+    let calls = 0;
+    const set = vi.fn<VerificationPublicationApi["setVerificationPublication"]>((_id, on) => {
+      calls += 1;
+      if (calls === 1) return Promise.resolve(answer(ID_A, on ? PUB_A : null));
+      return new Promise((resolve) => {
+        settle = resolve;
+      });
+    });
+    show(done(ID_A), { setVerificationPublication: set });
+    await click("Make a public link");
+    await click("Make public");
+    await within(status()).findByRole("link");
+    await click("Withdraw the public link");
+    await click("Withdraw");
+    expect(within(status()).getByText("Withdrawing…")).toBeTruthy();
+    await act(async () => {
+      settle(answer(ID_A, null));
+      await Promise.resolve();
+    });
+  });
+});
+
 describe("one press, one request", () => {
   it("a double click on Make public sends one request", async () => {
     let settle: (p: VerificationPublication) => void = () => undefined;
@@ -294,7 +363,7 @@ describe("one press, one request", () => {
     });
     expect(set).toHaveBeenCalledTimes(1);
     expect(set).toHaveBeenCalledWith(ID_A, true);
-    expect(within(status()).getByText("Working…")).toBeTruthy();
+    expect(within(status()).getByText("Making it public…")).toBeTruthy();
     expect(press.getAttribute("aria-busy")).toBe("true");
     await act(async () => {
       settle(answer(ID_A, PUB_A));
