@@ -42,7 +42,7 @@
                 "name": "What is Levyrail?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail checks the result itself and issues a receipt that says whether the work was verified or only reported by the agent."
+                  "text": "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail checks the result itself where it can read it back, and issues a receipt that says whether the work was verified or only reported by the agent."
                 }
               },
               {
@@ -58,7 +58,7 @@
                 "name": "How is it different from other agent approval tools?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Most tools stop at “approve before”. Levyrail also verifies after: it reads back the outcome itself and marks each receipt as verified or self-reported, so you are not relying on the agent's own word."
+                  "text": "Most tools stop at “approve before”. Levyrail also verifies after: where it can read the outcome back, it does so itself, and each receipt says whether the result was verified or only reported by the agent."
                 }
               },
               {
@@ -66,7 +66,7 @@
                 "name": "How does it work?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail, checked against your policy and spending limits, approved in the dashboard when needed, executed with a short-lived token, then verified. A kill switch stops all agents of an organisation at once."
+                  "text": "Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail, checked against your policy and spending limits, approved in the dashboard when needed, executed with a short-lived token, then verified. A kill switch refuses every new action of an organisation at once and revokes the tokens already issued."
                 }
               },
               {
@@ -74,7 +74,7 @@
                 "name": "Where is my data?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The API, workers and database run in Frankfurt, Germany. API keys are stored only as keyed hashes. WordPress access uses a dedicated Author-only account you can revoke at any time. At launch, you can ask for your account and its data to be deleted."
+                  "text": "The API, workers and database run in Frankfurt, Germany. API keys are stored only as keyed hashes. During the beta, Levyrail does not sign in to your WordPress site or hold its password. At launch, you can ask for your account to be closed and its personal data deleted or redacted."
                 }
               },
               {
@@ -98,7 +98,7 @@
                 "name": "How was it built?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Levyrail is built by a solo founder running a team of AI coding agents under the same rules Levyrail enforces: every change is proposed, reviewed by a separate reviewer before it merges, tested by an independent tester, and the whole system is audited before release. Every design decision is recorded as an architecture decision record."
+                  "text": "Levyrail is built by a solo founder running a team of AI coding agents under the same rules Levyrail enforces: every change is proposed, tested, and reviewed by a separate reviewer before it merges, and samples are audited after. Design decisions are recorded in writing."
                 }
               },
               {
@@ -106,7 +106,7 @@
                 "name": "Is it hard to build something like this?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The hard parts are the ones users never see: making approvals impossible to bypass, keeping each customer's data isolated at the database level, handling payments and spending limits safely, and verifying results instead of trusting them. Levyrail has hundreds of tests that try to break these protections, including tests written by an independent tester."
+                  "text": "The hard parts are the ones users never see: making approvals hard to get around for every action that goes through Levyrail, keeping each customer's data isolated at the database level, keeping payments within spending limits, and verifying results instead of trusting them. Levyrail has hundreds of tests that try to break these protections, including tests written by an independent tester."
                 }
               }
             ]
@@ -132,16 +132,16 @@
       <div class="wrap">
         <h1>Frequently asked questions</h1>
         <p class="lead">
-          Levyrail lets you approve what your AI agents do before they act, and gives you verified
-          proof of what they actually did after.
+          Levyrail lets you approve what your AI agents do before they act, and gives you a receipt
+          of what they did after, verified where Levyrail can read the result back.
         </p>
         <h2 id="q1">What is Levyrail?</h2>
         <p>
           Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing
           a post, issuing a refund, paying for an API), Levyrail checks it against your rules and,
           when needed, asks a person to approve. After the action, Levyrail checks the result itself
-          and issues a receipt that says whether the work was verified or only reported by the
-          agent.
+          where it can read it back, and issues a receipt that says whether the work was verified or
+          only reported by the agent.
         </p>
         <h2 id="q2">Who is it for?</h2>
         <p>
@@ -150,22 +150,23 @@
         </p>
         <h2 id="q3">How is it different from other agent approval tools?</h2>
         <p>
-          Most tools stop at “approve before”. Levyrail also verifies after: it reads back the
-          outcome itself and marks each receipt as verified or self-reported, so you are not relying
-          on the agent's own word.
+          Most tools stop at “approve before”. Levyrail also verifies after: where it can read the
+          outcome back, it does so itself, and each receipt says whether the result was verified or
+          only reported by the agent.
         </p>
         <h2 id="q4">How does it work?</h2>
         <p>
           Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail,
           checked against your policy and spending limits, approved in the dashboard when needed,
-          executed with a short-lived token, then verified. A kill switch stops all agents of an
-          organisation at once.
+          executed with a short-lived token, then verified. A kill switch refuses every new action
+          of an organisation at once and revokes the tokens already issued.
         </p>
         <h2 id="q5">Where is my data?</h2>
         <p>
           The API, workers and database run in Frankfurt, Germany. API keys are stored only as keyed
-          hashes. WordPress access uses a dedicated Author-only account you can revoke at any time.
-          At launch, you can ask for your account and its data to be deleted.
+          hashes. During the beta, Levyrail does not sign in to your WordPress site or hold its
+          password. At launch, you can ask for your account to be closed and its personal data
+          deleted or redacted.
         </p>
         <h2 id="q6">How much does it cost?</h2>
         <p>Free during launch, with a daily action limit. Paid plans follow after launch.</p>
@@ -174,17 +175,17 @@
         <h2 id="q8">How was it built?</h2>
         <p>
           Levyrail is built by a solo founder running a team of AI coding agents under the same
-          rules Levyrail enforces: every change is proposed, reviewed by a separate reviewer before
-          it merges, tested by an independent tester, and the whole system is audited before
-          release. Every design decision is recorded as an architecture decision record.
+          rules Levyrail enforces: every change is proposed, tested, and reviewed by a separate
+          reviewer before it merges, and samples are audited after. Design decisions are recorded in
+          writing.
         </p>
         <h2 id="q9">Is it hard to build something like this?</h2>
         <p>
-          The hard parts are the ones users never see: making approvals impossible to bypass,
-          keeping each customer's data isolated at the database level, handling payments and
-          spending limits safely, and verifying results instead of trusting them. Levyrail has
-          hundreds of tests that try to break these protections, including tests written by an
-          independent tester.
+          The hard parts are the ones users never see: making approvals hard to get around for every
+          action that goes through Levyrail, keeping each customer's data isolated at the database
+          level, keeping payments within spending limits, and verifying results instead of trusting
+          them. Levyrail has hundreds of tests that try to break these protections, including tests
+          written by an independent tester.
         </p>
         <div class="actions">
           <a class="btn btn-p" href="/early-access">Get early access</a>

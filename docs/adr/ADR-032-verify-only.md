@@ -134,7 +134,7 @@ agent) comes from the credential, never from the body (rule 2).
   "wait": "sync",
   "external": {
     "source": "n8n",
-    "action_id": "<the caller's own id, 1–255 printable ASCII>",
+    "action_id": "<the caller's own id, 1–255 printable ASCII characters with no space, `!` to `~`>",
     "trace_id": "<W3C trace-id, 32 lower-case hex>"
   }
 }

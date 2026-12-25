@@ -24,6 +24,11 @@ export interface NewMagicLink {
   readonly ipHmac: string;
   readonly ttlSeconds: number;
   readonly maxLive: number;
+  /**
+   * ADR-005b §2.1: HMAC-SHA256 (32 bytes) of the address and the six-digit code, never the digits.
+   * Every earlier code of the address is voided in the same transaction, with or without it.
+   */
+  readonly codeHmac?: Uint8Array;
 }
 
 /**
@@ -40,8 +45,12 @@ export interface NewMagicLink {
 export async function createMagicLink(db: Db, link: NewMagicLink): Promise<boolean> {
   const [r] = await rows<{ created: boolean }>(
     db,
-    sql`select create_magic_link(${link.email}, ${link.tokenHash}, ${link.ipHmac},
-          make_interval(secs => ${link.ttlSeconds}), ${link.maxLive}) as created`,
+    link.codeHmac === undefined
+      ? sql`select create_magic_link(${link.email}, ${link.tokenHash}, ${link.ipHmac},
+          make_interval(secs => ${link.ttlSeconds}), ${link.maxLive}) as created`
+      : sql`select create_magic_link(${link.email}, ${link.tokenHash}, ${link.ipHmac},
+          make_interval(secs => ${link.ttlSeconds}), ${link.maxLive},
+          ${Buffer.from(link.codeHmac)}::bytea) as created`,
   );
   return r?.created === true;
 }
@@ -108,32 +117,16 @@ const IDENTITY_CONFLICT = "LRS03";
  * `budgetCurrency` is `USD` in the beta (ADR-005 §2.2); it is a parameter so that the currency
  * is the caller's configuration, not a constant of the database.
  */
-export async function signInWithMagicLink(db: Db, input: SignInInput): Promise<SignedIn | null> {
-  if (!Number.isInteger(input.sessionTtlSeconds) || !Number.isInteger(input.signupsPerIpDay)) {
-    throw new RangeError("sessionTtlSeconds and signupsPerIpDay are integers");
-  }
-  type Row = {
-    session_id: string;
-    org_id: string;
-    user_id: string;
-    person_id: string;
-    created: boolean;
-    expires_at: Date | string;
-  };
-  let r: Row | undefined;
-  try {
-    [r] = await rows<Row>(
-      db,
-      sql`select session_id, org_id, user_id, person_id, created, expires_at
-          from sign_in_with_magic_link(${input.tokenHash}, ${input.sessionSecretHash}, ${input.ipHmac},
-            make_interval(secs => ${input.sessionTtlSeconds}), ${input.signupsPerIpDay},
-            ${input.budgetLimitMicros.toString()}::numeric, ${input.budgetCurrency},
-            ${input.bindingHash ?? null}::text)`,
-    );
-  } catch (e) {
-    if (sqlstateOf(e) === IDENTITY_CONFLICT) return null;
-    throw e;
-  }
+type SignInRow = {
+  session_id: string;
+  org_id: string;
+  user_id: string;
+  person_id: string;
+  created: boolean;
+  expires_at: Date | string;
+};
+
+const signedIn = (r: SignInRow | undefined): SignedIn | null => {
   if (r === undefined) return null;
   const expiresAt = new Date(r.expires_at);
   if (Number.isNaN(expiresAt.getTime())) throw new Error("sign-in returned an unreadable row");
@@ -145,4 +138,58 @@ export async function signInWithMagicLink(db: Db, input: SignInInput): Promise<S
     created: r.created,
     expiresAt,
   };
+};
+
+export async function signInWithMagicLink(db: Db, input: SignInInput): Promise<SignedIn | null> {
+  if (!Number.isInteger(input.sessionTtlSeconds) || !Number.isInteger(input.signupsPerIpDay)) {
+    throw new RangeError("sessionTtlSeconds and signupsPerIpDay are integers");
+  }
+  let r: SignInRow | undefined;
+  try {
+    [r] = await rows<SignInRow>(
+      db,
+      sql`select session_id, org_id, user_id, person_id, created, expires_at
+          from sign_in_with_magic_link(${input.tokenHash}, ${input.sessionSecretHash}, ${input.ipHmac},
+            make_interval(secs => ${input.sessionTtlSeconds}), ${input.signupsPerIpDay},
+            ${input.budgetLimitMicros.toString()}::numeric, ${input.budgetCurrency},
+            ${input.bindingHash ?? null}::text)`,
+    );
+  } catch (e) {
+    if (sqlstateOf(e) === IDENTITY_CONFLICT) return null;
+    throw e;
+  }
+  return signedIn(r);
+}
+
+export interface SignInCodeInput extends Omit<SignInInput, "tokenHash" | "bindingHash"> {
+  /** Normalised address (ADR-005 §2.1 step 3). */
+  readonly email: string;
+  /** HMAC-SHA256 (32 bytes) of the address and the typed code, as at `createMagicLink`. */
+  readonly codeHmac: Uint8Array;
+  /** Hex HMAC of the address (never the address): the key of the daily wrong-code count. */
+  readonly addressHmac: string;
+}
+
+/**
+ * ADR-005b §2.2: checks a typed sign-in code and, when it is right, signs in exactly as
+ * `signInWithMagicLink` does (same transaction, same answer, same `SIGNUP_THROTTLED` and
+ * `ACCOUNT_LOCKED` errors, after which nothing was written and the code still works). `null` is
+ * every refusal (unknown address, no live code, expired, used, wrong, voided, the address' ten
+ * wrong codes of the day spent): answer `400 invalid_code` for all. A wrong code is counted and
+ * committed by this call, so call it as its own statement on the auth pool (READ COMMITTED) and
+ * never inside a transaction that a `null` would roll back.
+ */
+export async function verifySignInCode(db: Db, input: SignInCodeInput): Promise<SignedIn | null> {
+  if (!Number.isInteger(input.sessionTtlSeconds) || !Number.isInteger(input.signupsPerIpDay)) {
+    throw new RangeError("sessionTtlSeconds and signupsPerIpDay are integers");
+  }
+  const [r] = await rows<SignInRow>(
+    db,
+    sql`select session_id, org_id, user_id, person_id, created, expires_at
+        from verify_sign_in_code(${input.email}, ${Buffer.from(input.codeHmac)}::bytea,
+          ${input.addressHmac}, ${input.sessionSecretHash}, ${input.ipHmac},
+          make_interval(secs => ${input.sessionTtlSeconds}), ${input.signupsPerIpDay},
+          ${input.budgetLimitMicros.toString()}::numeric, ${input.budgetCurrency})`,
+  );
+  return signedIn(r);
 }
