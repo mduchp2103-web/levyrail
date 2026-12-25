@@ -23,8 +23,9 @@ it takes the caller's `Authorization: Bearer` key; see docs/integrations/mcp-ser
   only when the API's usage answer says it serves them; `on` offers them without asking; `off`
   never does. Any other value stops the start. See docs/integrations/mcp-server.md.
 
-One tool call takes at most 35 s (two attempts of 15 s, one wait of at most 5 s), under the 60 s an
-MCP client waits by default, so an unknown outcome always reaches the agent with its key. These
+One call of the API takes at most 35 s (two attempts of 15 s, one wait of at most 5 s). `report_result`
+makes two, and starts the second only within 20 s: 55 s at most. Both are under the 60 s an MCP client
+waits by default, so an unknown outcome always reaches the agent with its key. These
 limits are fixed. A missing or invalid value stops the process at start with exit code 2 and a message on stderr that
 never contains the key.
 

@@ -225,6 +225,12 @@ Rules:
    **not** accepted: an `x402.payment` action cannot report its payment through this tool. Every input
    refuses extra fields.
 
+9. **It answers before the client gives up.** An MCP client waits 60 s by default. Each of the two
+   calls takes at most 35 s, so the tool starts the report only within 20 s of its own start: 55 s at
+   most. After that it sends no report and returns `code: "report_not_sent"` with
+   `outcome_unknown: false`; the agent repeats the same call with the same input, which rule 2 makes
+   safe while the token lives (`test/report-time.test.ts`).
+
 Tests that define done (in process, SDK mock API, real MCP client; `test/report-result.test.ts` and
 `sdks/python/tests/test_report_result.py`): `tools/list` returns the tools
 with strict inputs and no `execution_token` or `ttl_seconds` field; a report after an authorized action
