@@ -674,7 +674,19 @@ No name, address, user id or org id is in it (ADR-018 §2).
   is signed separately; a verification has no `public` list until its public page ships.
 - **What a pack serves:** the latest stored list and JWS. If the rows changed after the last
   signature, the pack carries the new list unsigned, with no `manifest.jws`, and `README.txt` says
-  the signature is pending. The next job run signs it; no list is too large to sign.
+  the signature is pending. The next job run signs it (except as below); no list is too large to
+  sign.
+- **Only for a receipt kind that Levyrail signs** (amended 25/12/2026, levyrail-ops #5
+  8064672599): a list is never signed where the receipt signers already refuse to sign. That is
+  a sandbox action (ADR-018a §2.4 step 2 and §2.5), an action whose execution is not closed (not
+  `SUCCEEDED`, `FAILED` or `UNKNOWN`; migration 0117), a verification still `reading` (ADR-032
+  §3.6), and an erased org (§4.3, "Erasure"). Such a pack is served unsigned, with no
+  `manifest.jws`, no `summary.pdf` entry and no PDF. Its `README.txt` gives the reason and promises
+  neither a signature nor a summary: a sandbox action's pack stays unsigned however late it is
+  downloaded, and an open action's or a `reading` verification's list is signed once the action
+  closes or the verification is `done`.
+  - A closed, real action's list is signed whatever its receipt's own signature state
+    (`held_for_review`, `not_signed_yet`, ADR-018a §2.4), with `receipt.jws` as stored.
 - **The builder** is a fourth source of ADR-018a §2.5, `evidence_pack_sign_input(kind, id,
 audience)`.
 - **What the manifest proves:** only that Levyrail's key signed this list of files. It is re-signed
@@ -712,7 +724,8 @@ audience)`.
 - **Between a change and the next signing** (§4.2, "What a pack serves"), the unsigned new list has
   no `summary.pdf` entry and the pack no PDF: a stored PDF of the older rows would show what is no
   longer true (a withdrawn confirmation, the QR of a withdrawn publication). `README.txt` says the
-  summary comes with the signature. No verifier needs the file.
+  summary comes with the signature, except for a pack whose list is never signed (§4.2, "Only for
+  a receipt kind that Levyrail signs"), whose README promises no summary. No verifier needs the file.
 - **The PDF's `/ID`** is the sha256 of the JCS of
   `{ "audience", "files", "receipt_id", "receipt_kind" }`, where `files` is the list's `files`
   without the `summary.pdf` entry, so the same rows give the same PDF.
@@ -922,9 +935,15 @@ audience)`.
     - it has no `evidence/`, `snapshot/` or `rechecks/` and no client name;
     - a withdrawn public id is the generic `404`;
     - the public route is rate-limited.
-16. **Pending signature:** a confirmation added after the last manifest signature gives a pack with
+16. **Pending and refused signatures:** a confirmation added after the last manifest signature gives a pack with
     no `manifest.jws` and a README that says so; the verifier answers `unsigned`. The next job
     run signs it.
+    With two orgs: the pack of a sandbox action, of an open action and of a verification still
+    `reading` is unsigned (no list job is queued, and the list's signing claim refuses one), with
+    no `summary.pdf`, a README that gives the reason and does not say "pending", and the verifier
+    answers `unsigned`; once the action closes or the verification is `done`, its list is signed;
+    a real closed action, including one `held_for_review`, gets its signed list; nothing of the
+    other org changes.
 17. **Deterministic:** two packs from the same rows have identical files.
 18. **DSS** (a CI job of its own, with a pinned DSS version, once must-have 4 ships): a pack's
     `.root` and `.tst` from a test timestamp authority validate as a valid timestamp. A test
