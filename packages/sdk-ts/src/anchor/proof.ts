@@ -70,7 +70,6 @@ const ENTRY_KEYS = [
 const CHAIN_KEYS = ["chain", "tx", "status", "block", "block_time"] as const;
 
 /** A date that exists, year 0001 or later, written as `toISOString` writes it. */
-/** A date that exists, year 0001 or later, written as `toISOString` writes it. */
 export const isDate = (p: string): boolean => isTime(`${p}T00:00:00.000Z`);
 const isTime = (t: string): boolean => {
   const d = new Date(t);
