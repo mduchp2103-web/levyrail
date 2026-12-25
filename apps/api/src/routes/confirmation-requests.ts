@@ -9,8 +9,9 @@
 // session's and nothing in the request can change it (rules 2 and 16). The answer holds no address.
 //
 // Order (ADR-034 §3.2, spec §6.3b): the credential, the lock, the session tag and CSRF (`signedInPerson`),
-// the per-session limit, the role, the body, the generic `404` of a malformed id, then the database function, which decides the
-// membership before it reads the receipt, so a refusal of the person never tells whether the receipt exists.
+// the per-session limit, the role, the person (the database decides the membership before it reads any
+// receipt, so it is asked about an id no receipt has), the body, the generic `404` of a malformed id, then
+// the function again with the real id. A refusal of the person never tells whether the receipt exists.
 import { ConfirmationLinkRequestV1, CreateConfirmationLinkRequest } from "@levyrail/contracts/api";
 import {
   type ConfirmationReceiptKind,

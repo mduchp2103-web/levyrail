@@ -3313,7 +3313,7 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   `withdraws` that names no active agency confirmation is `409 not_withdrawable`. A role below
   `approver` is `403 insufficient_role`, and a person with no row in the account org is
   `403 not_agency_member` (no `required_role`), both before the receipt is read.
-- **As the client:** an agency person asks with `POST …/confirmation-requests` and an empty body.
+- **As the client:** an agency person asks with `POST …/confirmation-requests` and `{}` or no body.
   The client is the receipt's own org and is never named in a request. Levyrail e-mails the client
   org's checked address a single-use link, valid 7 days, with a 128-bit token in the URL fragment.
   At most one open request per receipt (`409 confirmation_request_open`) and 20 per org per hour
@@ -3323,7 +3323,8 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
 created_at, expires_at }`: no address, no token, no link. The route sends no mail: the request, its
   event and the mail's outbox row commit together and the worker makes the link when it sends it. A
   limit of 20 per org per hour is `429 rate_limited` with `Retry-After: 3600` (the window, since the
-  database says only "refused"). A malformed id and another org's receipt are the generic `404`.
+  database says only "refused"; it can be late, never early). The per-session limit answers
+  `429 rate_limited` too, with its own `Retry-After`. A malformed id and another org's receipt are the generic `404`.
 - **The address** (`admin` only): `PUT /v1/client-org/confirmation-email` stores it unchecked and
   e-mails a 6-digit code; `POST …/confirmation-email/check` checks it (30 minutes, 5 attempts). A
   wrong, an expired and an exhausted code give the same `409 code_invalid`.

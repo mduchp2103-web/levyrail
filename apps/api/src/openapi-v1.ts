@@ -975,7 +975,8 @@ const DEFS: readonly Def[] = [
       "404": "not_found (generic body: another org's receipt, or no such id)",
       "409":
         "not_confirmable (not VERIFIED and signed, and the client has no active confirmation to withdraw), confirmation_email_unchecked or confirmation_request_open",
-      "429": "rate_limited (20 requests per org per hour; Retry-After 3600, the window)",
+      "429":
+        "rate_limited (20 requests per org per hour: Retry-After 3600, late but never early; or the per-session limit, with its own Retry-After)",
     },
   },
   {
@@ -1031,7 +1032,8 @@ const DEFS: readonly Def[] = [
       "404": "not_found (generic body: another org's receipt, or no such id)",
       "409":
         "not_confirmable (not VERIFIED and signed, and the client has no active confirmation to withdraw), confirmation_email_unchecked or confirmation_request_open",
-      "429": "rate_limited (20 requests per org per hour; Retry-After 3600, the window)",
+      "429":
+        "rate_limited (20 requests per org per hour: Retry-After 3600, late but never early; or the per-session limit, with its own Retry-After)",
     },
   },
   {

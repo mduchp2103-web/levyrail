@@ -2558,7 +2558,7 @@
             }
           },
           "429": {
-            "description": "rate_limited (20 requests per org per hour; Retry-After 3600, the window)",
+            "description": "rate_limited (20 requests per org per hour: Retry-After 3600, late but never early; or the per-session limit, with its own Retry-After)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3282,7 +3282,7 @@
             }
           },
           "429": {
-            "description": "rate_limited (20 requests per org per hour; Retry-After 3600, the window)",
+            "description": "rate_limited (20 requests per org per hour: Retry-After 3600, late but never early; or the per-session limit, with its own Retry-After)",
             "content": {
               "application/problem+json": {
                 "schema": {

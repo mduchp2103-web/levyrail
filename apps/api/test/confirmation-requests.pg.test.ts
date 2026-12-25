@@ -271,6 +271,117 @@ describePg("the request to the client (ADR-034 §3.2, real Postgres)", () => {
     expect(await requests(A.org)).toEqual([]);
   });
 
+  it("a second client of the same agency is no more reachable than another agency's: the org is the session's", async () => {
+    const [A1, A2] = await w.clients(true);
+    for (const c of [A1, A2])
+      await pgx.admin.insert(cmsSites).values({
+        orgId: c.org,
+        kind: "wordpress",
+        baseUrl: `https://rq-${String(++n)}-4.example`,
+        credentialRef: "WP_DEMO",
+      });
+    const [adm1, adm2] = [await w.agent(A1, "admin"), await w.agent(A2, "admin")];
+    await w.address(A1, adm1, "a1-client@example.test");
+    await w.address(A2, adm2, "a2-client@example.test");
+    const p1 = await signIn(A1.org, await w.agent(A1, "approver"));
+    for (const kind of KINDS) {
+      const other = await receipt(kind, A2);
+      const res = await post(kind, other, p1);
+      expect(res.status).toBe(404);
+      expect(await problem(res)).toEqual(await problem(await post(kind, randomUUID(), p1)));
+    }
+    expect(await requests(A1.org)).toEqual([]);
+    expect(await requests(A2.org)).toEqual([]);
+    // its own client's receipt is fine
+    expect((await post("action", await receipt("action", A1), p1)).status).toBe(201);
+    expect(await requests(A2.org)).toEqual([]);
+  });
+
+  it("the person is decided before the malformed id and before the body", async () => {
+    const { A, pa } = await world();
+    const staff = await signIn(A.org, await w.person(A, "admin"));
+    for (const kind of KINDS) {
+      const refused = await post(kind, "not-a-uuid", staff, { body: "not json" });
+      expect(refused.status).toBe(403);
+      expect((await problem(refused)).code).toBe("not_agency_member");
+      // the agency person with a bad body and a malformed id: the body is read first
+      const bad = await post(kind, "not-a-uuid", pa, { body: "not json" });
+      expect(bad.status).toBe(400);
+    }
+  });
+
+  it("the per-session limit comes before the role: a viewer is 403 twice, then 429", async () => {
+    const { A } = await world();
+    const limited = createApp({
+      db: pgx.app,
+      apiKey: { pepper: PEPPER },
+      session: { sessionSecret: SECRET },
+      rateLimit: {
+        keyPerMinute: 2,
+        ipHashKey: "k".repeat(40),
+        socketAddress: () => "203.0.113.5",
+      },
+    });
+    const viewer = await signIn(A.org, await w.agent(A, "viewer"));
+    // a minute's window is cut at the full minute: do not straddle it
+    const left = 60_000 - (Date.now() % 60_000);
+    if (left < 5_000) await new Promise((r) => setTimeout(r, left + 200));
+    const send = () =>
+      limited.request(pathOf("action", randomUUID()), {
+        method: "POST",
+        headers: {
+          Cookie: viewer.cookie,
+          "X-CSRF-Token": viewer.csrf,
+          "Content-Type": "application/json",
+        },
+      });
+    expect((await send()).status).toBe(403);
+    expect((await send()).status).toBe(403);
+    const third = await send();
+    expect(third.status).toBe(429);
+    expect((await problem(third)).code).toBe("rate_limited");
+  });
+
+  it("a lock that is not free in time is 503 with Retry-After 1, and nothing is written", async () => {
+    const { A, pa } = await world();
+    const id = await w.action(A);
+    // The app's transactions give up on a lock after 200 ms (the production setting is the database's).
+    const quick = {
+      transaction: (f: never, c?: never) =>
+        (
+          pgx.app as unknown as { transaction: (f: unknown, c?: unknown) => Promise<unknown> }
+        ).transaction(async (tx: { execute: (q: unknown) => Promise<unknown> }) => {
+          await tx.execute(sql`set local lock_timeout = '200ms'`);
+          return (f as (t: unknown) => Promise<unknown>)(tx);
+        }, c),
+    };
+    const blocked = createApp({
+      db: new Proxy(pgx.app, {
+        get: (target, prop, receiver) =>
+          prop === "transaction"
+            ? quick.transaction
+            : (Reflect.get(target, prop, receiver) as unknown),
+      }),
+      apiKey: { pepper: PEPPER },
+      session: { sessionSecret: SECRET },
+    });
+    let res: Response | undefined;
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`confirmation_org:${A.org}`}, 0))`,
+      );
+      res = await blocked.request(pathOf("action", id), {
+        method: "POST",
+        headers: { Cookie: pa.cookie, "X-CSRF-Token": pa.csrf, "Content-Type": "application/json" },
+      });
+    });
+    expect(res?.status).toBe(503);
+    expect(res?.headers.get("Retry-After")).toBe("1");
+    expect(await requests(A.org)).toEqual([]);
+    // and once the lock is free the same request goes through
+    expect((await post("action", id, pa)).status).toBe(201);
+  });
+
   it("each refusal of the function is its own answer and writes nothing", async () => {
     const [A, B] = await w.clients();
     for (const c of [A, B])
