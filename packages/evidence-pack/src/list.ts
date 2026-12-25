@@ -3,13 +3,8 @@ import { canonicalBytes } from "@levyrail/sdk";
 
 /** The pack's largest size, and so the largest file in it: 25 MiB (ADR-034 §4.1). */
 export const MAX_PACK_BYTES = 25 * 1024 * 1024;
+/** The ZIP's entries, `manifest.json` and `manifest.jws` among them. */
 export const MAX_PACK_FILES = 10_000;
-/**
- * What the files may add up to before they are compressed. A verifier takes ten times this (ADR-034 §4.2);
- * the builder does not, so that one pack never costs the worker or the API more work or memory than this.
- */
-export const MAX_LISTED_BYTES = MAX_PACK_BYTES;
-
 export interface PackOf {
   readonly kind: "action" | "verification";
   /** The action's or the verification's id, lower case. */
@@ -58,6 +53,7 @@ export class PackTooLargeError extends Error {
 }
 
 const NOT_PUBLIC: readonly PackMeaning[] = ["evidence", "snapshot"];
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const byPath = (a: PackFile, b: PackFile): number =>
   a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
 
@@ -78,13 +74,23 @@ const PATHS: Readonly<Record<PackMeaning, RegExp>> = {
   summary: /^summary\.pdf$/,
 };
 
-/** The entries of the list. A `private_withheld` list withholds every snapshot, whoever built it. */
+/** `anchors/<day>.…` of a day that exists: a verifier and the database refuse another. */
+const onADay = (path: string): boolean => {
+  const day = path.slice("anchors/".length, "anchors/".length + 10);
+  const at = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(day);
+};
+
+/** A `private_withheld` list withholds every snapshot, whoever built it. */
+const withheld = (of: PackOf, meaning: PackMeaning): boolean =>
+  of.audience === "private_withheld" && meaning === "snapshot";
+
+/** The entries of the list. */
 const listFiles = (of: PackOf, files: readonly PackFile[]): ListedFile[] =>
   files.map(({ path, meaning, data }) => {
     if (of.audience === "public" && NOT_PUBLIC.includes(meaning))
       throw new Error(`a public pack holds no ${meaning}`);
-    if (of.audience === "private_withheld" && meaning === "snapshot")
-      return { path, meaning, size: null, sha256: null };
+    if (withheld(of, meaning)) return { path, meaning, size: null, sha256: null };
     return {
       path,
       meaning,
@@ -95,19 +101,25 @@ const listFiles = (of: PackOf, files: readonly PackFile[]): ListedFile[] =>
 
 /**
  * The list of these files, in any order: `manifest.json` (ADR-034 §4.2), the RFC 8785 form of the
- * object. The same files give the same bytes. A path twice, one its
- * code may not name, or a file the audience may not have, throws.
+ * object. The same files give the same bytes. A receipt id of another form, a path twice, one its code may
+ * not name, or a file the audience may not have, throws.
+ *
+ * The files that the audience gets add up to at most 25 MiB before they are compressed (§4.1): a withheld
+ * one does not count. `packZip` holds the ZIP to the same limit, which files that do not compress can reach
+ * first: whoever signs a list opens its ZIP before the signature is stored.
  */
 export const packList = (of: PackOf, files: readonly PackFile[]): PackList => {
+  if (!UUID.test(of.receiptId)) throw new Error("a receipt id is a lower-case UUID");
   const sorted = [...files].sort(byPath);
   sorted.forEach((f, i) => {
     // The path is not in the error: it could be a tenant's text.
-    if (!PATHS[f.meaning].test(f.path)) throw new Error(`not a path of ${f.meaning}`);
+    if (!PATHS[f.meaning].test(f.path) || (f.path.startsWith("anchors/") && !onADay(f.path)))
+      throw new Error(`not a path of ${f.meaning}`);
     if (f.path === sorted[i - 1]?.path) throw new Error(`${f.path} is in the pack twice`);
   });
-  // Before any file is hashed; a withheld one counts too, since it was read.
-  const total = sorted.reduce((n, f) => n + f.data.length, 0);
-  if (sorted.length > MAX_PACK_FILES || total > MAX_LISTED_BYTES)
+  // Before any file is hashed.
+  const size = sorted.reduce((n, f) => n + (withheld(of, f.meaning) ? 0 : f.data.length), 0);
+  if (sorted.length > MAX_PACK_FILES - 2 || size > MAX_PACK_BYTES)
     throw new PackTooLargeError("the pack is over a limit of its list");
   const listed = listFiles(of, sorted);
   const kept = sorted.filter((_, i) => listed[i]?.size !== null);

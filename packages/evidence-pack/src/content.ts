@@ -37,13 +37,15 @@ export interface PackContent {
    * `signatures`, `anchors` and `confirmations` are then empty, and `README.txt` says why.
    */
   readonly signaturesWithheld: boolean;
+  /** The org's content was erased: nothing is signed for it any more (ADR-034 §4.2, §4.3). */
+  readonly orgErased: boolean;
   /** The newest time among those rows, RFC 3339 UTC. */
   readonly stateAsOf: string;
 }
 
 const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
 const lines = (jws: readonly string[]): Uint8Array => utf8(jws.map((j) => `${j}\n`).join(""));
-/** As JSON carries it: an absent (`undefined`) member is left out, as in the API's answer. */
+/** For plain JSON values, as the API answers with: an absent (`undefined`) member is left out. */
 const json = (v: unknown): Uint8Array => canonicalBytes(JSON.parse(JSON.stringify(v)) as JsonValue);
 
 /**
@@ -61,17 +63,24 @@ export const contentFor = <C extends PackContent>(of: PackOf, c: C): C => ({
         : c.snapshots,
 });
 
+/** The list of this receipt, as it is now, is not one Levyrail signs: a signing job has nothing to do. */
+export class NeverSignedError extends Error {
+  override readonly name = "NeverSignedError";
+}
+
 const UNSIGNABLE: Record<NeverSigned, string> = {
   sandbox: "a sandbox action",
   not_ended: "an action whose execution has not ended",
   reading: "a verification that is still reading",
+  erased: "an erased organization",
 };
 const ENDED = ["SUCCEEDED", "FAILED", "UNKNOWN"];
 const field = (o: unknown, name: string): unknown =>
   typeof o === "object" && o !== null ? (o as Record<string, unknown>)[name] : undefined;
 
 /** Why the list of this receipt, as it is now, is never signed (ADR-034 §4.2); null: it is signed. */
-const neverSignedAs = (of: PackOf, receipt: unknown): NeverSigned | null => {
+const neverSignedAs = (of: PackOf, { receipt, orgErased }: PackContent): NeverSigned | null => {
+  if (orgErased) return "erased";
   if (of.kind === "verification") return field(receipt, "state") === "reading" ? "reading" : null;
   if (field(receipt, "sandbox") === true) return "sandbox";
   const status = field(field(receipt, "execution"), "status");
@@ -81,6 +90,7 @@ const neverSignedAs = (of: PackOf, receipt: unknown): NeverSigned | null => {
 /** The files of a pack but its summary (ADR-034 §4.2). A confirmation nobody signed yet has no file. */
 export const packFiles = (of: PackOf, c: PackContent, signed: boolean): PackFile[] => {
   const isPublic = of.audience === "public";
+  if (c.anchors.some((a) => a.root.length !== 32)) throw new Error("a tree's root is 32 bytes");
   const files: PackFile[] = [
     { path: "receipt.json", meaning: "receipt", data: json(c.receipt) },
     ...(c.signatures.length === 0
@@ -134,9 +144,9 @@ export const packFiles = (of: PackOf, c: PackContent, signed: boolean): PackFile
       meanings.has("confirmation"))
   )
     throw new Error("signatures are withheld from a public pack only, and all of them");
-  const neverSigned = neverSignedAs(of, c.receipt);
+  const neverSigned = neverSignedAs(of, c);
   if (signed && neverSigned !== null)
-    throw new Error(`the list of ${UNSIGNABLE[neverSigned]} is not signed`);
+    throw new NeverSignedError(`the list of ${UNSIGNABLE[neverSigned]} is not signed`);
   const readme = readmeText({
     neverSigned,
     signaturesWithheld: c.signaturesWithheld,
@@ -166,8 +176,8 @@ export interface StoredPack {
 
 /**
  * What a pack serves (ADR-034 §4.2): the stored list and its JWS while the rows still give exactly that
- * list; otherwise the new list, unsigned and without a summary. `current` false: ask the worker for a
- * new signature. Over 25 MiB it throws `PackTooLargeError`.
+ * list; otherwise the new list, unsigned and without a summary. `current` false: there is no signature of
+ * this list yet, or never will be; the queue knows which (0177). Over 25 MiB it throws `PackTooLargeError`.
  */
 export const servePack = (
   of: PackOf,

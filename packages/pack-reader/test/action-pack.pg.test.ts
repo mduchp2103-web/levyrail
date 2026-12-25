@@ -86,6 +86,18 @@ describePg("the files of an action receipt's pack (real Postgres)", () => {
     }
   });
 
+  it("says that the org was erased, to both readers, and of that org only", async () => {
+    const [a, b] = orgs;
+    if (a === undefined || b === undefined) throw new Error("two tenants");
+    const erased = async (o: typeof a, db = pgx.app) =>
+      (await read(o.t.org, o.id, "private", null, db))?.orgErased;
+    expect([await erased(a), await erased(b)]).toEqual([false, false]);
+    await raw(sql`insert into org_content_erasures (org_id, erased_at, erasure_request_id) values (${b.t.org}::uuid, now(), gen_random_uuid())`); // prettier-ignore
+    for (const db of [pgx.app, pgx.worker])
+      expect([await erased(a, db), await erased(b, db)]).toEqual([false, true]);
+    await raw(sql`delete from org_content_erasures where org_id = ${b.t.org}::uuid`);
+  });
+
   it("in public it is the public receipt without evidence; the state is that of the newest row", async () => {
     const [{ t, id } = orgs[0]!, other] = orgs; // eslint-disable-line @typescript-eslint/no-non-null-assertion
     const f = await files(t.org, id, "public");

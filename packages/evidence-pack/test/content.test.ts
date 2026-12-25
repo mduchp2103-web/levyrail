@@ -1,6 +1,7 @@
 // The files of a pack and what is served (ADR-034 §4.1, §4.2, §4.4).
 import { describe, expect, it } from "vitest";
 import {
+  NeverSignedError,
   type PackContent,
   type PackOf,
   contentFor,
@@ -24,7 +25,7 @@ const content: PackContent = {
   anchors: [
     // prettier-ignore
     { period: "2026-12-24", entries: [{ schema: "x" }], root: new Uint8Array(32).fill(7), token: null },
-    { period: "2026-12-25", entries: [{ schema: "x" }], root: new Uint8Array(32).fill(8), token: new Uint8Array([48, 0]) },
+    { period: "2026-12-25", entries: [{ schema: "y" }], root: new Uint8Array(32).fill(8), token: new Uint8Array([48, 0]) },
   ], // prettier-ignore
   evidence: [{ check: "title", value: { title_sha256: "ab" } }],
   snapshots: [{ check: "title", value: { title: "Secret draft" } }],
@@ -33,6 +34,7 @@ const content: PackContent = {
     { id: C2, signatures: [] },
   ],
   signaturesWithheld: false,
+  orgErased: false,
   stateAsOf: "2026-12-25T03:00:00.000Z",
 };
 const text = (files: readonly { path: string; data: Uint8Array }[], path: string) =>
@@ -59,6 +61,17 @@ describe("the files", () => {
     expect(text(f, "receipt.json")).toBe(`{"id":"${ID}","note":"żółw","status":"VERIFIED"}`);
     expect(text(f, "receipt.jws")).toBe("h.p2.s\nh.p1.s\n");
     expect(text(f, `confirmations/${C1}.jws`)).toBe("h.c1.s\nh.c1b.s\n");
+    expect(JSON.parse(text(f, "jwks.json"))).toEqual(jwks);
+    expect(text(f, "evidence/title.json")).toBe('{"title_sha256":"ab"}');
+    expect(text(f, "snapshot/title.json")).toBe('{"title":"Secret draft"}');
+    const bytes = (path: string) => [...(f.find((x) => x.path === path)?.data ?? [])];
+    expect(text(f, "anchors/2026-12-24.json")).toBe('[{"schema":"x"}]');
+    expect(text(f, "anchors/2026-12-25.json")).toBe('[{"schema":"y"}]');
+    expect(bytes("anchors/2026-12-24.root")).toEqual(Array<number>(32).fill(7));
+    expect(bytes("anchors/2026-12-25.root")).toEqual(Array<number>(32).fill(8));
+    expect(bytes("anchors/2026-12-25.tst")).toEqual([48, 0]);
+    const short = [{ period: "2026-12-24", entries: [], root: new Uint8Array(31), token: null }];
+    expect(() => packFiles(OF, { ...content, anchors: short }, true)).toThrow("32 bytes");
   });
 
   it("an unsigned receipt has no receipt.jws, no keys and no anchors", () => {
@@ -92,6 +105,35 @@ describe("README.txt", () => {
         expect(t.includes("withheld from this pack")).toBe(of === WITHHELD);
         expect(t.includes("snapshot")).toBe(of !== PUBLIC);
       }
+  });
+  it("names the pack, the keys' address and what the verifier is to expect", () => {
+    for (const [of, id] of [
+      [OF, ID],
+      [{ ...PUBLIC, kind: "verification" as const, receiptId: C1 }, C1],
+    ] as const) {
+      const t = readme(of);
+      expect(t).toContain(`Receipt: ${id} (${of.kind})\nPack: ${of.audience}\n`);
+      expect(t).toContain(`  ${ISS}/.well-known/levyrail-receipt-keys.json\n`);
+      expect(t).toContain(
+        `verifyEvidencePack(zip, keys, { expectedKind: "${of.kind}",\n    expectedReceiptId: "${id}",\n    expectedIssuer: "${ISS}" })`,
+      );
+      expect(t).toContain("That no receipt was left out.");
+    }
+  });
+  it("without a place in the tree it does not say that one is checked", () => {
+    const t = readme(OF, true, { ...content, anchors: [] });
+    expect(t).toContain("checks each signature in this pack's .jws\n  files.\n");
+    expect(t).not.toContain("day's tree");
+  });
+  it("an issuer or a time of another form is refused: neither can add a line", () => {
+    for (const stateAsOf of [
+      "now\n\nTHE LIST IS SIGNED",
+      "2026-12-25",
+      "2026-12-25T03:00:00+01:00",
+    ])
+      expect(() => readme(OF, true, { ...content, stateAsOf })).toThrow("RFC 3339 in UTC");
+    for (const issuer of ["https://łódź.example", `${ISS}/`, `${ISS}\nx`, "levyrail"])
+      expect(() => readme(OF, true, { ...content, issuer })).toThrow("is an origin");
   });
   it("says of an action only that its time is not shown", () => {
     const line = "That the action happened at that time.";
@@ -142,6 +184,23 @@ describe("a pack whose list has nothing final to sign yet (ADR-034 §4.2, test 1
     for (const promise of ["NOT SIGNED YET", "The summary comes", "summary.pdf", "pending"])
       expect(t).not.toContain(promise);
     expect(() => signedPackList(of, c, PDF)).toThrow("is not signed");
+  });
+  it("an erased org's pack: whatever the receipt, nothing more is signed", () => {
+    for (const [of, c] of [
+      [OF, content],
+      [OF, { ...bare, receipt: { id: ID, sandbox: true } }],
+      [VERIFICATION, { ...bare, receipt: { id: ID, state: "done" } }],
+    ] as const) {
+      const erased = { ...c, orgErased: true };
+      const t = text(packFiles(of, erased, false), "README.txt");
+      expect(t).toContain("content was erased. Levyrail signs nothing for it any more.");
+      for (const promise of ["NOT SIGNED YET", "The summary comes", "summary.pdf"])
+        expect(t).not.toContain(promise);
+      expect(() => signedPackList(of, erased, PDF)).toThrow("an erased organization");
+    }
+  });
+  it("the refusal to sign has its own class, so that a job can end on it", () => {
+    expect(() => signedPackList(OF, open, PDF)).toThrow(NeverSignedError);
   });
   it.each(["SUCCEEDED", "FAILED", "UNKNOWN"])("an action that ended %s is signed", (status) => {
     const c = { ...bare, receipt: { id: ID, sandbox: false, execution: { status } } };

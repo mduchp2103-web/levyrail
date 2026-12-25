@@ -34,7 +34,7 @@ const receipt = {
 type Over = Partial<PackContent> & { facts?: Partial<SummaryFacts>; audience?: PackOf["audience"] };
 const summary = (r: object, over: Over = {}) => {
   const of: PackOf = { kind: "action", receiptId: ID, audience: over.audience ?? "private" };
-  const c: PackContent = { issuer: "https://x.example", receipt: r, signatures: [JWS], keys: { keys: [] }, anchors: [], evidence: [], snapshots: [], confirmations: [], signaturesWithheld: false, stateAsOf: AT, ...over }; // prettier-ignore
+  const c: PackContent = { issuer: "https://x.example", receipt: r, signatures: [JWS], keys: { keys: [] }, anchors: [], evidence: [], snapshots: [], confirmations: [], signaturesWithheld: false, orgErased: false, stateAsOf: AT, ...over }; // prettier-ignore
   const facts = { publicUrl: null, confirmations: [], ...over.facts };
   return actionSummary(of, { ...c, facts }, packList(of, packFiles(of, c, true)));
 };
@@ -167,7 +167,7 @@ it("a verification: its verdict as on its page; VERIFIED needs its last read to 
   };
   const of: PackOf = { kind: "verification", receiptId: ID, audience: "private" };
   const vs = (r: object, value: unknown, signatures = [JWS]) => {
-    const c: PackContent = { issuer: "https://x.example", receipt: r, signatures, keys: { keys: [] }, anchors: [], evidence: value === null ? [] : [{ check: "page_found", value }], snapshots: [], confirmations: [], signaturesWithheld: false, stateAsOf: AT }; // prettier-ignore
+    const c: PackContent = { issuer: "https://x.example", receipt: r, signatures, keys: { keys: [] }, anchors: [], evidence: value === null ? [] : [{ check: "page_found", value }], snapshots: [], confirmations: [], signaturesWithheld: false, orgErased: false, stateAsOf: AT }; // prettier-ignore
     const s = verificationSummary(of, { ...c, facts: { publicUrl: null, confirmations: [] } }, packList(of, packFiles(of, c, true))); // prettier-ignore
     return { ...s, rows: Object.fromEntries(s.receipt.map((x) => [x.label, x.value])) };
   };
@@ -281,7 +281,7 @@ it("a verification's one version is in a day's tree by its own entry", () => {
   const v = { verification_id: ID, state: "done", type: "notion.create_page", provider: "notion", object_id: null, since: AT, tier: "full", verdict: "NOT_FOUND", code: null, matched_by: null, duplicate_of: null, rechecks_of: null, signature: { kid: "k", jws: JWS }, created_at: AT, decided_at: AT }; // prettier-ignore
   const of: PackOf = { kind: "verification", receiptId: ID, audience: "private" };
   const entry = { schema: "levyrail.verification_anchor.v1", kid: "k", chains: [{ chain: "eip155:8453", status: "anchored" }] }; // prettier-ignore
-  const c: PackContent = { issuer: "https://x.example", receipt: v, signatures: [JWS], keys: { keys: [] }, anchors: [{ period: "2026-12-24", entries: [entry], root: new Uint8Array(32), token: null }], evidence: [], snapshots: [], confirmations: [], signaturesWithheld: false, stateAsOf: AT }; // prettier-ignore
+  const c: PackContent = { issuer: "https://x.example", receipt: v, signatures: [JWS], keys: { keys: [] }, anchors: [{ period: "2026-12-24", entries: [entry], root: new Uint8Array(32), token: null }], evidence: [], snapshots: [], confirmations: [], signaturesWithheld: false, orgErased: false, stateAsOf: AT }; // prettier-ignore
   const s = verificationSummary(of, { ...c, facts: { publicUrl: null, confirmations: [] } }, packList(of, packFiles(of, c, true))); // prettier-ignore
   expect(s.proof).toContain("the receipt's place in a daily fingerprint on Base.");
 });

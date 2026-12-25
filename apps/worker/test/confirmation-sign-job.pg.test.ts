@@ -6,6 +6,7 @@ import {
   type ConfirmationSignJob,
   type Db,
   ReceiptSignRefused,
+  ReceiptSignerDbError,
   claimConfirmationSignJobs,
   confirmReceiptAsAgency,
   confirmationSignInput,
@@ -143,12 +144,20 @@ describePg("the confirmation signing job (real Postgres)", () => {
     });
     expect(await runConfirmationSign(pgx.worker, held, ja, now, { input })).toBe("held_payload_malformed"); // prettier-ignore
     expect(held.gate.on).toBe(true);
+    expect(await state(a.id)).toEqual({ status: "queued", n: 0 });
     await w.raw(sql`update confirmation_sign_jobs set status = 'queued', lease_until = null, claim_token = null,
                       run_after = now() where confirmation_id in (${a.id}::uuid, ${b.id}::uuid)`);
     const bad = await signer({ sign: () => new Uint8Array(64) });
     expect(await runConfirmationSign(pgx.worker, bad, await claimed(b.id), now)).toBe("self_check_failed"); // prettier-ignore
     expect(bad.gate.on).toBe(false);
-    expect([await state(a.id), await state(b.id)].map((s) => s?.n)).toEqual([0, 0]);
+    expect(await state(b.id)).toEqual({ status: "queued", n: 0 });
+    // too large for the store: only this job waits
+    const c = await confirm(A);
+    const big = await signer();
+    const large: JwsSubject["input"] = () => Promise.resolve({ x: "x".repeat(20_000) });
+    expect(await runConfirmationSign(pgx.worker, big, await claimed(c.id), now, { input: large })).toBe("held_too_large"); // prettier-ignore
+    expect([big.gate.on, await state(c.id)]).toEqual([true, { status: "queued", n: 0 }]);
+    expect(lines).toContain(`signing_held_for_review confirmation=${c.id} kid=${kid} reason=payload_too_large`); // prettier-ignore
     expect(lines.join("\n")).not.toContain("client@example.test");
     expect(lines).toContain(`signing_held_for_review confirmation=${a.id} kid=${kid} reason=payload_malformed`); // prettier-ignore
   });
@@ -252,6 +261,57 @@ describePg("the confirmation signing job (real Postgres)", () => {
     };
     expect(await runConfirmationSign(pgx.worker, await signer(), jc, now, { record: taken })).toBe("unknown_left"); // prettier-ignore
     expect([calls, await state(c.id)]).toEqual([1, { status: "claimed", n: 0 }]);
+  });
+
+  it("a record call: at most two, none once the database answered or the lease has passed", async () => {
+    const [A] = await w.clients();
+    const j = await claimed((await confirm(A)).id);
+    const lost = new Error("Connection terminated unexpectedly");
+    const erased = new ReceiptSignRefused("receipt_org_erased");
+    let calls = 0;
+    const failing =
+      (e: Error): JwsSubject["record"] =>
+      () => (calls++, Promise.reject(e));
+    const run = async (over: Partial<JwsSubject>, s?: Partial<SigningDeps>, clock = now) => {
+      calls = 0;
+      const outcome = await runConfirmationSign(pgx.worker, await signer(s), j, clock, over).catch((e: unknown) => e); // prettier-ignore
+      return [outcome, calls];
+    };
+    // lost twice, with the claim still live: reported, and left to its lease
+    expect(await run({ record: failing(lost) })).toEqual([lost, 2]);
+    // lost twice, and stored by the second call: read back
+    const sent: Uint8Array[] = [];
+    const kept: JwsSubject["record"] = (s) => (calls++, sent.push(s.payload), Promise.reject(lost));
+    const found: JwsSubject["stored"] = () =>
+      Promise.resolve(sent.length > 1 ? [{ kid, payload: sent[1] as Uint8Array }] : []);
+    expect(await run({ record: kept, stored: found })).toEqual(["reconciled_signed", 2]);
+    // the database answered: nothing was stored, so nothing is read back or sent again
+    const answered = new ReceiptSignerDbError("record_confirmation_signature", "23514", undefined);
+    const stored = vi.fn<JwsSubject["stored"]>(() => Promise.resolve([]));
+    expect(await run({ record: failing(answered), stored })).toEqual([answered, 1]);
+    expect(stored).not.toHaveBeenCalled();
+    expect(await state(j.confirmationId)).toEqual({ status: "claimed", n: 0 });
+    // the lease passes while the signature is made
+    let late = false;
+    const sign: SigningDeps["sign"] = (key, b) => (
+      (late = true),
+      nodeSign(null, b, key.privateKey)
+    );
+    const clock = () => (late ? j.leaseUntil : now());
+    expect(await run({ record: failing(lost) }, { sign }, clock)).toEqual(["lease_lapsed", 0]);
+    // the org is erased before the call, or before the check of the claim after a lost one
+    const end = vi.fn<JwsSubject["end"]>(() => Promise.resolve(true));
+    expect(await run({ record: failing(erased), end })).toEqual(["ended_org_erased", 1]);
+    let reads = 0;
+    const input: JwsSubject["input"] = () =>
+      ++reads > 1 ? Promise.reject(erased) : confirmationSignInput(pgx.worker, j);
+    expect(await run({ record: failing(lost), input, end })).toEqual(["ended_org_erased", 1]);
+    expect(end).toHaveBeenCalledTimes(2);
+    // a job that could not be ended or released was no longer ours: never said to be
+    const no = () => Promise.resolve(false);
+    expect(await run({ record: failing(erased), end: no })).toEqual(["unknown_left", 1]);
+    const changed = new ReceiptSignRefused("receipt_content_changed");
+    expect(await run({ record: failing(changed), release: no })).toEqual(["unknown_left", 1]);
   });
 
   it("a pass claims only while signing is on; a job that throws leaves the others to be signed", async () => {

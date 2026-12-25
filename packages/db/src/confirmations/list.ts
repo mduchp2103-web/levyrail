@@ -4,7 +4,7 @@ import type { ConfirmationParty } from "../schema.js";
 import { compactJws } from "../sign-queue.js";
 import type { ConfirmationReceiptKind } from "./index.js";
 
-/** One signature of a confirmation, one per key (ADR-034 §3.2, "How a receipt lists"). */
+/** One signature of a confirmation, one per key (ADR-034 §3.3). */
 export interface ConfirmationSignatureRow {
   readonly kid: string;
   /** The compact JWS, `levyrail-confirmation+jws`. */
