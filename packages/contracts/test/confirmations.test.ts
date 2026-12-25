@@ -124,6 +124,7 @@ describe("the link routes (ADR-034 §3.2)", () => {
       checks: [{ check: "connector_read", result: "pass", checked_at: "2026-12-24T23:00:00.000Z" }],
       signature_status: "signed",
       agency_display_name: "Agency",
+      client_confirmed_version: null,
     };
     expect(ConfirmationViewV1.safeParse(view).success).toBe(true);
     expect(ConfirmationViewV1.safeParse({ ...view, verdict: "MISMATCH" }).success).toBe(false);
@@ -200,7 +201,7 @@ describe("each rule refuses on its own (review at 22e69dff)", () => {
       false,
     );
 
-    const done = { as: "client", confirmed_at: "2026-12-24T23:00:00.000Z" };
+    const done = { as: "client", withdraws: null, confirmed_at: "2026-12-24T23:00:00.000Z" };
     expect(ConfirmationConfirmedV1.safeParse(done).success).toBe(true);
     expect(ConfirmationConfirmedV1.safeParse({ ...done, receipt_id: ID }).success).toBe(false);
 
@@ -210,6 +211,7 @@ describe("each rule refuses on its own (review at 22e69dff)", () => {
       checks: [{ check: "connector_read", result: "pass", checked_at: "2026-12-24T23:00:00.000Z" }],
       signature_status: "signed",
       agency_display_name: "Agency",
+      client_confirmed_version: null,
     };
     const v = (over: Record<string, unknown>) =>
       ConfirmationViewV1.safeParse({ ...view, ...over }).success;

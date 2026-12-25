@@ -2,6 +2,7 @@ import { z } from "zod";
 import { EmailIn } from "./auth.js";
 import { ActionTypeName } from "./delegated.js";
 import { OutRfc3339, Uuid, freeText } from "./common.js";
+import { ConfirmationAnchor } from "./receipt-anchor.js";
 import { ReceiptIssuer } from "./signed-receipt.js";
 
 /**
@@ -77,27 +78,62 @@ export const ConfirmationSignatureStatus = z.enum(["pending", "signed"]);
 
 /**
  * One confirmation or withdrawal, as `POST …/confirmations` answers it. Who made it is not in the
- * answer: the words are "Confirmed by the agency" (ADR-034 §3.3). How a receipt lists its
- * confirmations is not defined yet; it comes with the ADR-034 signing amendment.
+ * answer: the words are "Confirmed by the agency" (ADR-034 §3.3).
  */
+const ConfirmationV1Fields = {
+  id: Uuid,
+  receipt_kind: ConfirmationReceiptKind,
+  receipt_id: Uuid,
+  receipt_version: z.number().int().min(1),
+  as: ConfirmationAs,
+  channel: ConfirmationChannel,
+  withdraws: Uuid.nullable(),
+  confirmed_at: OutRfc3339,
+  signature_status: ConfirmationSignatureStatus,
+};
+const roleChannel = (c: { as: string; channel: string }): boolean =>
+  (c.as === "agency") === (c.channel === "session");
+
 export const ConfirmationV1 = z
+  .object(ConfirmationV1Fields)
+  .strict()
+  .refine(roleChannel, { path: ["channel"], message: "agency is session, client is email_link" });
+export type ConfirmationV1 = z.infer<typeof ConfirmationV1>;
+
+/** A row on the list: the same row, its JWS once signed, and its anchor entries (`[]` until then). */
+export const ListedConfirmation = z
   .object({
-    id: Uuid,
-    receipt_kind: ConfirmationReceiptKind,
-    receipt_id: Uuid,
-    receipt_version: z.number().int().min(1),
-    as: ConfirmationAs,
-    channel: ConfirmationChannel,
-    withdraws: Uuid.nullable(),
-    confirmed_at: OutRfc3339,
-    signature_status: ConfirmationSignatureStatus,
+    ...ConfirmationV1Fields,
+    jws: z.string().max(MAX_CONFIRMATION_JWS).nullable(),
+    anchors: z.array(ConfirmationAnchor).max(100),
   })
   .strict()
-  .refine((c) => (c.as === "agency") === (c.channel === "session"), {
-    path: ["channel"],
-    message: "agency is session, client is email_link",
-  });
-export type ConfirmationV1 = z.infer<typeof ConfirmationV1>;
+  .refine(roleChannel, { path: ["channel"], message: "agency is session, client is email_link" });
+
+const ConfirmationState = z
+  .object({
+    confirmation_id: Uuid,
+    as: ConfirmationAs,
+    status: z.enum(["active", "withdrawn"]),
+  })
+  .strict();
+
+/**
+ * `GET /v1/{actions|verifications}/{id}/confirmations` (ADR-034 §3.2, the signing amendment): every
+ * row, oldest first, and each confirmation's latest state by `confirmation_id`. No person, no address.
+ */
+export const ConfirmationList = z
+  .object({ data: z.array(ListedConfirmation).max(1000), state: z.array(ConfirmationState) })
+  .strict();
+export type ConfirmationList = z.infer<typeof ConfirmationList>;
+
+/**
+ * One confirmation on a public receipt whose `signatures` is `[]` (`host_private`, ADR-037 §4):
+ * its state only, never a JWS or an anchor entry.
+ */
+export const PublicConfirmation = z
+  .object({ as: ConfirmationAs, confirmed_at: OutRfc3339, status: z.enum(["active", "withdrawn"]) })
+  .strict();
 
 /** `POST …/confirmations`: confirm as the agency, or withdraw an agency confirmation. */
 export const CreateConfirmationRequest = z.union([
@@ -170,11 +206,16 @@ export const ConfirmationViewV1 = z
       .max(64),
     signature_status: z.enum(["signed", "unsigned"]),
     agency_display_name: freeText(200),
+    /** The version of the receipt's active client confirmation, or `null` (§3.2 step 5). */
+    client_confirmed_version: z.number().int().min(1).nullable(),
   })
   .strict();
 export type ConfirmationViewV1 = z.infer<typeof ConfirmationViewV1>;
 
-/** `POST /public/confirmations/confirm`: what was recorded; the JWS follows from the worker. */
+/**
+ * `POST /public/confirmations/confirm`: what was recorded, a confirmation or (`withdraws` set) a
+ * withdrawal; the JWS follows from the worker.
+ */
 export const ConfirmationConfirmedV1 = z
-  .object({ as: z.literal("client"), confirmed_at: OutRfc3339 })
+  .object({ as: z.literal("client"), withdraws: Uuid.nullable(), confirmed_at: OutRfc3339 })
   .strict();

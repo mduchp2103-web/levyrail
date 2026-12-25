@@ -272,6 +272,7 @@ const RESPONSES = {
   VerifiedRateResponse: api.VerifiedRateResponse,
   PlanReservationAccepted: api.PlanReservationAccepted,
   ConfirmationV1: api.ConfirmationV1,
+  ConfirmationList: api.ConfirmationList,
   ConfirmationLinkRequestV1: api.ConfirmationLinkRequestV1,
   ConfirmationEmailV1: api.ConfirmationEmailV1,
   ConfirmationViewV1: api.ConfirmationViewV1,
@@ -731,9 +732,9 @@ const operation = (d: Def): Json => {
 
 const ACTION_ID = pathParam("id");
 const CONFIRM_403 =
-  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the receipt's client org; required_role names it), or a 403 for a person with no row in the account org (its code is set with the routes) or account_locked";
+  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the receipt's client org; required_role names it), not_agency_member (no row in the account org; no required_role) or account_locked";
 const CONFIRM_EMAIL_403 =
-  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below admin; required_role names it), or a 403 for a person with no row in the account org (its code is set with the routes) or account_locked";
+  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below admin; required_role names it), not_agency_member (no row in the account org; no required_role) or account_locked";
 const CONNECTOR_ACCOUNT_ID = pathParam("id", undefined, "The id of a connector account.");
 const PROVIDER = (which: string) =>
   pathParam("provider", { type: "string", pattern: "^[a-z][a-z0-9_]{0,31}$" }, which);
@@ -918,6 +919,21 @@ const DEFS: readonly Def[] = [
   // ADR-034 §3: confirmations by agency and client (spec §6.6j). A statement recorded and signed by
   // Levyrail, never the person's own signature, and no verification of its own (rules 6, 10).
   {
+    method: "get",
+    path: "/v1/actions/{id}/confirmations",
+    id: "listActionConfirmations",
+    status: "planned",
+    summary:
+      "Every confirmation and withdrawal of the action receipt, oldest first, with its JWS once signed, and each confirmation's latest state; no person, no address (spec §6.6j; ADR-034 §3.2)",
+    credential: "any",
+    scope: "receipts:read",
+    params: [pathParam("id", undefined, "The action id.")],
+    ok: [["200", "The list", "ConfirmationList"]],
+    errors: {
+      "404": "not_found (generic: not visible to the credential, another org's, or no such id)",
+    },
+  },
+  {
     method: "post",
     path: "/v1/actions/{id}/confirmations",
     id: "createActionConfirmation",
@@ -934,7 +950,8 @@ const DEFS: readonly Def[] = [
     ],
     errors: {
       "404": "not_found (generic body: another org's receipt, or no such id)",
-      "409": "not_confirmable (the receipt is not VERIFIED and signed)",
+      "409":
+        "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active) or not_withdrawable (withdraws names no active agency confirmation of this receipt)",
     },
   },
   {
@@ -952,8 +969,24 @@ const DEFS: readonly Def[] = [
     ok: [["201", "The request; the address is not in the answer", "ConfirmationLinkRequestV1"]],
     errors: {
       "404": "not_found (generic body: another org's receipt, or no such id)",
-      "409": "not_confirmable (the receipt is not VERIFIED and signed)",
+      "409":
+        "not_confirmable (not VERIFIED and signed, and the client has no active confirmation to withdraw), confirmation_email_unchecked or confirmation_request_open",
       "429": "rate_limited (20 requests per org per hour)",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/verifications/{id}/confirmations",
+    id: "listVerificationConfirmations",
+    status: "planned",
+    summary:
+      "Every confirmation and withdrawal of the verification receipt, oldest first, with its JWS once signed, and each confirmation's latest state; no person, no address (spec §6.6j; ADR-034 §3.2)",
+    credential: "any",
+    scope: "receipts:read",
+    params: [pathParam("id", undefined, "The verification id.")],
+    ok: [["200", "The list", "ConfirmationList"]],
+    errors: {
+      "404": "not_found (generic: not visible to the credential, another org's, or no such id)",
     },
   },
   {
@@ -973,7 +1006,8 @@ const DEFS: readonly Def[] = [
     ],
     errors: {
       "404": "not_found (generic body: another org's receipt, or no such id)",
-      "409": "not_confirmable (the receipt is not VERIFIED and signed)",
+      "409":
+        "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active) or not_withdrawable (withdraws names no active agency confirmation of this receipt)",
     },
   },
   {
@@ -991,7 +1025,8 @@ const DEFS: readonly Def[] = [
     ok: [["201", "The request; the address is not in the answer", "ConfirmationLinkRequestV1"]],
     errors: {
       "404": "not_found (generic body: another org's receipt, or no such id)",
-      "409": "not_confirmable (the receipt is not VERIFIED and signed)",
+      "409":
+        "not_confirmable (not VERIFIED and signed, and the client has no active confirmation to withdraw), confirmation_email_unchecked or confirmation_request_open",
       "429": "rate_limited (20 requests per org per hour)",
     },
   },
@@ -1020,6 +1055,10 @@ const DEFS: readonly Def[] = [
     request: "CheckConfirmationEmailRequest",
     forbiddenCodes: CONFIRM_EMAIL_403,
     ok: [["200", "The address, checked", "ConfirmationEmailV1"]],
+    errors: {
+      "409":
+        "code_invalid (the same body for a wrong, an expired and an exhausted code; a new PUT sends a new code)",
+    },
   },
   {
     method: "post",

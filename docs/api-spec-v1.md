@@ -285,8 +285,10 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /health`                                       | none    | –                                                   | `implemented` | C2                                   |
 | `GET /v1/actions/{id}`                              | any     | `actions:read`                                      | `implemented` | C1 · lev-002 §2.3                    |
 | `GET /v1/actions/{id}/receipt`                      | any     | `receipts:read`                                     | `implemented` | C1 · lev-002 §2.4, §4                |
+| `GET /v1/actions/{id}/confirmations`                | any     | receipts:read                                       | `planned`     | C2 · ADR-034 §3.2 (§6.6j)            |
 | `POST /v1/actions/{id}/confirmations`               | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)   |
 | `POST /v1/actions/{id}/confirmation-requests`       | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)   |
+| `GET /v1/verifications/{id}/confirmations`          | any     | receipts:read                                       | `planned`     | C2 · ADR-034 §3.2 (§6.6j)            |
 | `POST /v1/verifications/{id}/confirmations`         | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)   |
 | `POST /v1/verifications/{id}/confirmation-requests` | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)   |
 | `PUT /v1/client-org/confirmation-email`             | session | admin, and a row in the account org                 | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)   |
@@ -3244,23 +3246,32 @@ records it and signs it with the receipt keys. It is not that person's signature
 verification of its own. The contracts are in `packages/contracts/src/api/confirmations.ts`.
 
 - **What can be confirmed:** an action or verification receipt that is `VERIFIED` and signed.
-  Anything else is `409 not_confirmable`.
+  Confirming anything else is `409 not_confirmable`; a withdrawal never is. At most one
+  confirmation per receipt and side is active, in any version.
 - **As the agency** (`POST …/confirmations`, `{ "as": "agency" }`): a session whose person has a row
   in the account org and a row of `approver` or above in the receipt's client org, both read at
   each call. `{ "withdraws": <id> }` withdraws an agency confirmation; it is a new row,
-  never an edit. A role below `approver` is `403 insufficient_role`; a person with no row in the
-  account org gets a `403` whose code is set with the routes.
+  never an edit. A second agency confirmation while one is active is `409 already_confirmed`; a
+  `withdraws` that names no active agency confirmation is `409 not_withdrawable`. A role below
+  `approver` is `403 insufficient_role`, and a person with no row in the account org is
+  `403 not_agency_member` (no `required_role`), both before the receipt is read.
 - **As the client:** an agency person asks with `POST …/confirmation-requests` and an empty body.
   The client is the receipt's own org and is never named in a request. Levyrail e-mails the client
   org's checked address a single-use link, valid 7 days, with a 128-bit token in the URL fragment.
-  At most one open request per receipt and 20 per org per hour.
+  At most one open request per receipt (`409 confirmation_request_open`) and 20 per org per hour
+  (`429`); with no checked address it is `409 confirmation_email_unchecked`. The token is the 16
+  random bytes in base64url without padding; only the SHA-256 of those 22 characters is stored.
 - **The address** (`admin` only): `PUT /v1/client-org/confirmation-email` stores it unchecked and
-  e-mails a 6-digit code; `POST …/confirmation-email/check` checks it (30 minutes, 5 attempts).
+  e-mails a 6-digit code; `POST …/confirmation-email/check` checks it (30 minutes, 5 attempts). A
+  wrong, an expired and an exhausted code give the same `409 code_invalid`.
 - **The link page** sends the token in a `POST` body only. `POST /public/confirmations/view` returns
   its own allowlist: the type, the verdict, each check's `check`, `result` and `checked_at`, the
   signature status and the agency's display name. Never the payload, cost, policy, any id or the
-  address. Opening the link never confirms. `POST /public/confirmations/confirm` records the client's
-  confirmation and consumes the token. A foreign, used, expired or voided token, or a receipt with a
+  address. It also gives `client_confirmed_version`: the version of the client's active
+  confirmation, or `null`. Opening the link never confirms. `POST /public/confirmations/confirm`
+  takes `{ "token" }` only: with an active client confirmation it records its withdrawal, else a
+  confirmation of the current version, and consumes the token. The page then reads "Withdraw the
+  confirmation" or "Confirm as the client". A foreign, used, expired or voided token, or a receipt with a
   newer version, is the same `404`. Both are rate-limited per IP.
 - **The signed record,** `levyrail.confirmation.v1` (header `typ` `levyrail-confirmation+jws`,
   at most 22036 characters): exactly `iss`, `schema`, `confirmation_id`, `receipt_kind`,
@@ -3268,14 +3279,18 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   `as`, `channel` (`session` for the agency, `email_link` for the client), `withdraws` and
   `confirmed_at`. No name, address, user id or org id. The worker signs it; an answer says
   `signature_status: "pending"` until then.
+- **The list,** `GET /v1/{actions|verifications}/{id}/confirmations` (any credential with
+  `receipts:read`, under the receipt's visibility, else the generic `404`): every row oldest first,
+  each with its JWS once signed and its `levyrail.confirmation_anchor.v1` entries (`[]` until
+  confirmation leaves are anchored), and each confirmation's state, `active` or `withdrawn`.
 - **The words** are "Confirmed by the agency" and "Confirmed through a link sent to the address the
-  agency registered for the client", and no more (rule 10). A JWS once handed out cannot be
+  agency registered for the client", and for a withdrawal "Withdrawn by the agency" and "Withdrawn
+  through a link sent to the address the agency registered for the client", and no more (rule 10). A JWS once handed out cannot be
   recalled: a reader learns of a withdrawal only from the page or a newer pack.
-- **Not here yet,** and coming with the ADR-034 signing amendment: how a receipt lists its
-  confirmations and their latest state; how a client withdraws through a new link; the token's
-  encoding and what is hashed; and the status and code for nothing to withdraw, no checked address,
-  a request already open, and a wrong, expired or exhausted code. `not_confirmable` is added to the
-  problem codes with the routes.
+- **Not here yet:** the `confirmations` field of the public receipt, which holds `PublicConfirmation`
+  (state only) on a `host_private` receipt. It comes with the public receipt's contract. The new
+  codes join the problem codes with the routes.
+- These follow ADR-034 §3.2 as amended by the signing amendment, which is under review.
 
 ### 6.7 Problem codes of ADR-005
 
