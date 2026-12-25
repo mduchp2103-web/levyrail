@@ -31,10 +31,12 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
--- Takes one due e-mail for the token whose hash is given: one row, or none. A request that is no longer
--- open, or whose account is locked, is ended and not returned; the next one is then tried.
+-- Takes one due e-mail for the token whose hash is given. No row: nothing is due. `claimed`: the e-mail to
+-- send. `ended`: the due one will never be sent (its request is closed, its account is locked, or the
+-- org has no agency any more); call again in a new transaction. Never two orgs in one transaction: an
+-- erasure takes the gates of its orgs in its own order, and this would hold one while it waits for another.
 CREATE FUNCTION claim_confirmation_mail(p_token_hash text)
-RETURNS TABLE (request_id uuid, org_id uuid, attempt integer, email text, agency_name text,
+RETURNS TABLE (outcome text, request_id uuid, org_id uuid, attempt integer, email text, agency_name text,
                withdraws boolean, expires_at timestamptz)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 #variable_conflict use_column
@@ -42,36 +44,37 @@ DECLARE
   m public.confirmation_request_mails%ROWTYPE;
   q public.confirmation_requests%ROWTYPE;
   t timestamptz;
+  agency text;
+  why text;
 BEGIN
   IF p_token_hash IS NULL OR p_token_hash !~ '^[0-9a-f]{64}$' THEN
     RAISE EXCEPTION 'claim_confirmation_mail: the SHA-256 of a token' USING ERRCODE = 'check_violation';
   END IF;
-  FOR i IN 1..100 LOOP
-    SELECT x.* INTO m FROM public.confirmation_request_mails x
-     WHERE x.status IN ('pending', 'retry') AND x.next_attempt_at <= pg_catalog.clock_timestamp()
-     ORDER BY x.next_attempt_at, x.request_id LIMIT 1 FOR UPDATE SKIP LOCKED;
-    IF NOT FOUND THEN
-      RETURN;
-    END IF;
-    PERFORM public.erasure_pass(m.org_id);
-    SELECT x.* INTO q FROM public.confirmation_requests x WHERE x.id = m.request_id FOR UPDATE;
-    t := pg_catalog.clock_timestamp();
-    IF q.status <> 'open' OR q.expires_at <= t THEN
-      PERFORM public.confirmation_mail_fail(q.id, 'request_closed');
-      CONTINUE;
-    ELSIF public.org_locked(m.org_id) THEN
-      PERFORM public.confirmation_mail_fail(q.id, 'account_locked');
-      CONTINUE;
-    END IF;
-    UPDATE public.confirmation_requests x SET token_hash = p_token_hash WHERE x.id = q.id;
-    UPDATE public.confirmation_request_mails x
-       SET status = 'unknown', reason = 'no_answer_recorded', attempt = m.attempt + 1, claimed_at = t
-     WHERE x.request_id = q.id;
-    RETURN QUERY SELECT q.id, q.org_id, m.attempt + 1, q.email, public.confirmation_agency_name(q.org_id),
-      EXISTS (SELECT 1 FROM public.confirmation_active(q.org_id, coalesce(q.action_id, q.verification_id), 'client')),
-      q.expires_at;
+  SELECT x.* INTO m FROM public.confirmation_request_mails x
+   WHERE x.status IN ('pending', 'retry') AND x.next_attempt_at <= pg_catalog.clock_timestamp()
+   ORDER BY x.next_attempt_at, x.request_id LIMIT 1 FOR UPDATE SKIP LOCKED;
+  IF NOT FOUND THEN
     RETURN;
-  END LOOP;
+  END IF;
+  PERFORM public.erasure_pass(m.org_id);
+  SELECT x.* INTO q FROM public.confirmation_requests x WHERE x.id = m.request_id FOR UPDATE;
+  t := pg_catalog.clock_timestamp();
+  agency := public.confirmation_agency_name(m.org_id);
+  why := CASE WHEN q.status <> 'open' OR q.expires_at <= t THEN 'request_closed'
+              WHEN public.org_locked(m.org_id) THEN 'account_locked'
+              WHEN agency IS NULL THEN 'no_agency' END;
+  IF why IS NOT NULL THEN
+    PERFORM public.confirmation_mail_fail(q.id, why);
+    RETURN QUERY SELECT 'ended'::text, q.id, q.org_id, m.attempt, NULL::text, NULL::text, NULL::boolean, NULL::timestamptz;
+    RETURN;
+  END IF;
+  UPDATE public.confirmation_requests x SET token_hash = p_token_hash WHERE x.id = q.id;
+  UPDATE public.confirmation_request_mails x
+     SET status = 'unknown', reason = 'no_answer_recorded', attempt = m.attempt + 1, claimed_at = t
+   WHERE x.request_id = q.id;
+  RETURN QUERY SELECT 'claimed'::text, q.id, q.org_id, m.attempt + 1, q.email, agency,
+    EXISTS (SELECT 1 FROM public.confirmation_active(q.org_id, coalesce(q.action_id, q.verification_id), 'client')),
+    q.expires_at;
 END
 $$;
 --> statement-breakpoint

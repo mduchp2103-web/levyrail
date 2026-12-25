@@ -32,9 +32,11 @@ describePg("the e-mail of a client's link (real Postgres)", () => {
 
   const hash = () => randomBytes(32).toString("hex");
   const claim = (h = hash()) => claimConfirmationMail(pgx.worker, h);
+  const idOf = (m: Awaited<ReturnType<typeof claim>>) =>
+    m === null || m === "ended" ? m : m.requestId;
   const claimed = async (h = hash()) => {
     const m = await claim(h);
-    if (m === null) throw new Error("nothing to claim");
+    if (m === null || m === "ended") throw new Error(`nothing to claim: ${String(m)}`);
     return m;
   };
   const finish = (requestId: string, attempt: number, verdict: ConfirmationMailVerdict) =>
@@ -162,6 +164,7 @@ describePg("the e-mail of a client's link (real Postgres)", () => {
     // one good e-mail behind them is still found
     const [C] = await w.clients();
     const good = await ready(C, "c@example.test");
+    expect([await claim(), await claim(), await claim()]).toEqual(["ended", "ended", "ended"]);
     expect((await claimed()).requestId).toBe(good.id);
     expect(await state(closed.id)).toMatchObject({ status: "voided", mail: "failed", reason: "request_closed", attempt: 0 }); // prettier-ignore
     expect(await state(old.id)).toMatchObject({ status: "open", mail: "failed", reason: "request_closed" }); // prettier-ignore
@@ -182,7 +185,7 @@ describePg("the e-mail of a client's link (real Postgres)", () => {
     const a = await ready(A, "a@example.test");
     const b = await ready(B, "b@example.test");
     const got = await Promise.all([claim(), claim(), claim()]);
-    expect(got.map((m) => m?.requestId).filter((x) => x !== undefined).sort()).toEqual([a.id, b.id].sort()); // prettier-ignore
+    expect(got.map(idOf).filter((x) => x !== null).sort()).toEqual([a.id, b.id].sort()); // prettier-ignore
     const c = await ready((await w.clients())[0], "c@example.test");
     const org = (await queryRows<{ o: string }>(pgx.admin, sql`select org_id as o from confirmation_requests where id = ${c.id}::uuid`))[0]?.o; // prettier-ignore
     let late: ReturnType<typeof claim> = Promise.resolve(null);
@@ -197,7 +200,38 @@ describePg("the e-mail of a client's link (real Postgres)", () => {
         sql`select 1 from confirmation_requests where id = ${c.id}::uuid for update`,
       );
     });
-    expect((await late)?.requestId).toBe(c.id);
+    expect(idOf(await late)).toBe(c.id);
+  });
+
+  it("an e-mail that can never be sent ends alone, so an erasure of two orgs meets no deadlock", async () => {
+    const [X, Y] = await w.clients(true);
+    const [lo, hi] = X.org < Y.org ? [X, Y] : [Y, X];
+    // the higher org first in the queue, both to be ended: the erasure takes the lower gate first
+    const first = await ready(hi, "a@example.test");
+    const second = await ready(lo, "b@example.test");
+    await w.raw(sql`update confirmation_requests set created_at = created_at - interval '7 days',
+                      expires_at = expires_at - interval '7 days' where id in (${first.id}::uuid, ${second.id}::uuid)`);
+    let got: Promise<unknown> = Promise.resolve();
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`select erasure_lock(${lo.org}::uuid)`);
+      got = claim();
+      await new Promise((r) => setTimeout(r, 300));
+      await tx.execute(sql`set local lock_timeout = '500ms'`);
+      await tx.execute(sql`select erasure_lock(${hi.org}::uuid)`);
+    });
+    expect(await got).toBe("ended");
+    expect((await state(first.id))?.["mail"]).toBe("failed");
+    expect((await state(second.id))?.["mail"]).toBe("pending");
+  });
+
+  it("an org that has no agency any more does not hold up the queue", async () => {
+    const [A, B] = await w.clients();
+    const a = await ready(A, "a@example.test");
+    const b = await ready(B, "b@example.test");
+    await w.raw(sql`update organizations set parent_org_id = null where id = ${A.org}::uuid`);
+    expect(await claim()).toBe("ended");
+    expect(await state(a.id)).toMatchObject({ status: "voided", mail: "failed", reason: "no_agency", attempt: 0 }); // prettier-ignore
+    expect((await claimed()).requestId).toBe(b.id);
   });
 
   it("refuses a malformed call, and only the worker's role may call", async () => {
