@@ -189,7 +189,15 @@ it("a verification: its verdict as on its page; VERIFIED needs its last read to 
     return { ...s, rows: Object.fromEntries(s.receipt.map((x) => [x.label, x.value])) };
   };
   const pending = { ...good, result: "unknown", code: "pending" };
-  expect(vs(v, [pending, good]).status).toBe("VERIFIED");
+  const shown = vs(v, [pending, good]);
+  expect([shown.title, shown.status]).toEqual(["Verification", "VERIFIED"]);
+  expect(shown.receipt.map((x) => x.label)).toEqual(["Receipt", "Type", "Verdict", "Provider", "Object", "Start time", "Tier", "Asked", "Decided", "Checked by"]); // prettier-ignore
+  expect(shown.rows["Type"]).toBe("notion.create_page");
+  expect(shown.rows["Verdict"]).toMatch(/^Verified\. The object is there as expected/);
+  expect(shown.checks.map((x) => x.result)).toEqual(["unknown", "pass"]);
+  // an action's line does not fit it
+  expect(shown.notShown?.join(" ")).toContain("that the receipt is true;");
+  expect(shown.notShown?.join(" ")).not.toContain("action happened");
   expect(vs(v, good).rows).toMatchObject({ Object: "obj-1 (found by a search)", "Start time": "24 Dec 2026, 21:40 UTC (given by the caller)", Tier: "Full", "Checked by": "Levyrail. Not run or approved by Levyrail." }); // prettier-ignore
   for (const value of [
     null,
@@ -200,10 +208,13 @@ it("a verification: its verdict as on its page; VERIFIED needs its last read to 
   ]) {
     const s = vs(v, value);
     expect(s.status).toBe("UNVERIFIABLE");
-    expect(s.rows["Verdict"]).toContain("This is not a pass.");
+    expect(s.rows["Verdict"]).toBe("Cannot be verified. Levyrail cannot say whether this happened. This is not a pass."); // prettier-ignore
+    // a pass is shown only of the read that has its evidence, before a later one that did not pass
+    expect(s.checks.some((x) => x.result === "pass")).toBe(Array.isArray(value));
   }
   const reading = vs({ ...v, state: "reading", verdict: null, decided_at: null, signature: null }, null, []); // prettier-ignore
-  expect([reading.status, reading.signature[0]?.text]).toEqual(["READING", "Not signed yet"]);
+  expect([reading.status, reading.signature[0]?.text]).toEqual(["NO VERDICT", "Not signed yet"]);
+  expect(reading.rows["Verdict"]).toBe("Reading the source. No verdict yet.");
   expect(reading.rows).not.toHaveProperty("Decided");
   // decided and not signed yet: said so, with the times of each step and the verifications it names
   const [asked, other, first] = ["2026-12-24T20:00:00.000Z", "id-same", "id-first"];
@@ -212,13 +223,15 @@ it("a verification: its verdict as on its page; VERIFIED needs its last read to 
   expect(p.rows).toMatchObject({ Asked: "24 Dec 2026, 20:00 UTC", Decided: "24 Dec 2026, 21:40 UTC", "Same as": other, "Re-check of": first }); // prettier-ignore
   const words = (verdict: string) => vs({ ...v, verdict, code: "x" }, pending).rows["Verdict"];
   expect(words("NOT_FOUND")).toMatch(
-    /^The connected read-only account cannot see such an object\./,
+    /^Not found\. The connected read-only account cannot see such an object\./,
   );
-  expect(words("PENDING")).toBe("Not decided yet at the source. Send a new verification later.");
+  expect(words("PENDING")).toBe(
+    "Pending. Not decided yet at the source. Send a new verification later.",
+  );
   // signed again with a new key: the newest, as `signature` of the receipt
   const jws = (kid: string) => `${b64({ kid })}.${b64({})}.s`;
-  expect(vs(v, good, [jws("old"), jws("new")]).signature.map((x) => x.text)).toEqual(["Signed by Levyrail · key", "new", "· Version 1"]); // prettier-ignore
-  expect(vs({ ...v, verdict: "MISMATCH", code: "title" }, { ...good, result: "fail" }).rows).toMatchObject({ Code: "title", Verdict: "The object is there but differs from what was claimed." }); // prettier-ignore
+  expect(vs(v, good, [jws("old"), jws("new")]).signature.map((x) => x.text)).toEqual(["Signed by Levyrail · key", "new"]); // prettier-ignore
+  expect(vs({ ...v, verdict: "MISMATCH", code: "title" }, { ...good, result: "fail" }).rows).toMatchObject({ Code: "title", Verdict: "Mismatch. The object is there but differs from what was claimed." }); // prettier-ignore
 });
 
 it("after a new signature of the same version the line names the newest key, as the receipt does", () => {

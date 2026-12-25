@@ -156,8 +156,8 @@ describePg("the evidence pack of a verification (real Postgres)", () => {
         true,
       );
       expect(Buffer.from(files.find((f) => f.path === "receipt.json")?.data ?? [])).toEqual(Buffer.from(canonicalBytes(answer))); // prettier-ignore
-      expect(all.slice(1, 3)).toEqual(["notion.create_page", "VERIFIED"]);
-      expect(all.join(" ").replace(/ +/g, " ")).toContain(`Signed by Levyrail · key ${kid} · Version 1`); // prettier-ignore
+      expect(all.slice(1, 3)).toEqual(["Verification", "VERIFIED"]);
+      expect(all.join(" ").replace(/ +/g, " ")).toContain(`Signed by Levyrail · key ${kid} Receipt`); // prettier-ignore
       expect(all).toContain("evidence/page_found.json");
       expect(all.join("\n")).not.toContain("Launch notes");
       expect(await readAs(other, id)).toBeNull();
@@ -215,7 +215,7 @@ describePg("the evidence pack of a verification (real Postgres)", () => {
       expect(read?.evidence).toEqual([{ check: "connector_read", value: { check: "connector_read", result: "fail", code: "amount", checked_at: T1.toISOString(), evidence: shown, withheld } }]); // prettier-ignore
       await sign(id);
       const { all } = await packOf(t, id);
-      expect(all.slice(1, 3)).toEqual(["notion.create_page", "MISMATCH"]);
+      expect(all.slice(1, 3)).toEqual(["Verification", "MISMATCH"]);
       expect(all.join("\n")).not.toMatch(/987654|EUR/);
       const passed = await readAs(t, await decided(t));
       expect(passed?.evidence).toMatchObject([{ value: { evidence: { title_sha256: "ab" }, withheld: [] } }]); // prettier-ignore

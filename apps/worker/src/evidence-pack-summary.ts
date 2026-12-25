@@ -212,7 +212,7 @@ const signatureOf = (
   const kid = { text: String(part(newest, 0)["kid"]), mono: true };
   // With signatures, only `null` says that the content shown is the signed one (ADR-018 §4).
   return receipt.unsigned_reason === null
-    ? { current: version, line: [{ text: "Signed by Levyrail · key" }, kid, { text: `· Version ${String(version)}` }] } // prettier-ignore
+    ? { current: version, line: [{ text: "Signed by Levyrail · key" }, kid, ...(only === null ? [{ text: `· Version ${String(version)}` }] : [])] } // prettier-ignore
     : { current: null, line: [{ text: `${why}${why.includes(":") ? ". This" : ": this"} receipt changed after Levyrail signed version ${String(version)} (key` }, kid, { text: ").", close: true }] }; // prettier-ignore
 };
 
@@ -226,7 +226,7 @@ const summaryOf = (
   of: PackOf,
   { facts, ...c }: Content,
   list: PackList,
-  own: Pick<PackSummary, "title" | "status" | "signature" | "receipt"> & {
+  own: Pick<PackSummary, "title" | "status" | "signature" | "receipt" | "notShown"> & {
     readonly checks: readonly { check: string; result: string; checked_at: string }[];
     /** The version a confirmation is held to; null when the current content has none. */
     readonly current: number | null;
@@ -281,14 +281,23 @@ export const actionSummary = (of: PackOf, content: Content, list: PackList): Pac
 
 /** Each verdict in the words of `/v` (`apps/web/src/VerificationPage.tsx`, ADR-032 §3.3). */
 const VERDICTS: Readonly<Record<NonNullable<VerificationV1["verdict"]>, string>> = {
-  VERIFIED: "The object is there as expected, read at the source, and made or changed at or after the start time.", // prettier-ignore
-  MISMATCH: "The object is there but differs from what was claimed.",
-  NOT_FOUND: "The connected read-only account cannot see such an object. It may not exist, or it may not be shared with that account.", // prettier-ignore
-  PENDING: "Not decided yet at the source. Send a new verification later.",
-  UNVERIFIABLE: "Levyrail cannot say whether this happened. This is not a pass.",
+  VERIFIED: "Verified. The object is there as expected, read at the source, and made or changed at or after the start time.", // prettier-ignore
+  MISMATCH: "Mismatch. The object is there but differs from what was claimed.",
+  NOT_FOUND: "Not found. The connected read-only account cannot see such an object. It may not exist, or it may not be shared with that account.", // prettier-ignore
+  PENDING: "Pending. Not decided yet at the source. Send a new verification later.",
+  UNVERIFIABLE:
+    "Cannot be verified. Levyrail cannot say whether this happened. This is not a pass.",
 };
 
-/** The summary of a verification's receipt: the rows of its page. The words and layout wait for C12. */
+/** As of an action's receipt, but of an object that was read, not of an action. */
+const NOT_SHOWN_OF_VERIFICATION = [
+  "that the receipt is true;",
+  "who made or changed the object;",
+  "that no receipt was left out;",
+  "that nothing changed after the time in the footer.",
+];
+
+/** The summary of a verification's receipt: the rows of its page (template §2a). */
 export const verificationSummary = (of: PackOf, content: Content, list: PackList): PackSummary => {
   const v = content.receipt as VerificationV1;
   const files = content.evidence.map((e) => (Array.isArray(e.value) ? e.value : [e.value]) as VerificationCheck[]); // prettier-ignore
@@ -303,10 +312,12 @@ export const verificationSummary = (of: PackOf, content: Content, list: PackList
   const row = (label: string, value: string | null, mono = false): Row[] =>
     value === null ? [] : [{ label, value, ...(mono ? { mono } : {}) }];
   return summaryOf(of, content, list, {
-    title: v.type,
-    status: verdict ?? "READING",
+    title: "Verification",
+    status: verdict ?? "NO VERDICT",
     signature: line,
+    notShown: NOT_SHOWN_OF_VERIFICATION,
     receipt: [
+      ...row("Type", v.type, true),
       ...row("Verdict", verdict === null ? "Reading the source. No verdict yet." : VERDICTS[verdict]), // prettier-ignore
       ...row("Code", v.code, true),
       ...row("Provider", v.provider),
@@ -319,7 +330,7 @@ export const verificationSummary = (of: PackOf, content: Content, list: PackList
       ...row("Re-check of", v.rechecks_of, true),
       ...row("Checked by", "Levyrail. Not run or approved by Levyrail."),
     ],
-    checks: files.flat(),
+    checks: withEvidence(files.flat()),
     current,
   });
 };
