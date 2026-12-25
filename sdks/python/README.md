@@ -191,9 +191,10 @@ canonicalizer and the payload check need no crypto library; checking the signatu
   `anchors/<period>.json`: `included` when its leaf-to-root path (ADR-023 §4.2) proves one of the
   pack's signatures and its period and root are the file's and `anchors/<period>.root`'s, else
   `not_included`, `label_mismatch`, `period_mismatch`, `root_mismatch`, `no_root`, `no_signature` or
-  `malformed`. An anchor never turns an invalid signature into a valid one. The timestamp token
-  (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4). Anchors of a verification or
-  a confirmation are not read yet.
+  `malformed`; an entry of a verification or a confirmation (ADR-023 §4.1) is `not_checked`, which
+  is neither a pass nor a tamper, and more than 64 entries in a file, or more tries than 4096 over
+  all the files, is `too_many`. An anchor never turns an invalid signature into a valid one. The timestamp token
+  (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4).
 
 - `levyrail.verify_receipt_signatures(receipt, jwks, expected_issuer=...)` gives the verdict of a
   whole receipt (ADR-018 §6) from its `signatures[]`: each entry is verified, the newest version

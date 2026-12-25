@@ -31,6 +31,12 @@ from levyrail._verify_receipt import (
 
 _MAX_LINES = 64
 _MAX_ENTRIES = 64
+#: Proofs tried in all, over every anchor file of a pack: an entry costs one for each usable line of
+#: `receipt.jws` (64 lines, 64 entries and no more than this many tries).
+_MAX_TRIES = 64 * 64
+#: The entry schemas of the other kinds of JWS in a pack (ADR-023 §4.1, amended): theirs are read by
+#: their own verifiers, so here they are neither a pass nor a tamper.
+_OTHER_SCHEMAS = ("levyrail.verification_anchor.v1", "levyrail.confirmation_anchor.v1")
 _ANCHORS = re.compile(r"anchors/([0-9]{4}-[0-9]{2}-[0-9]{2})\.json")
 _PASSES = ("valid", "valid_key_retired", "unsigned")
 
@@ -43,6 +49,8 @@ PackAnchorResult = Literal[
     "root_mismatch",
     "no_root",
     "no_signature",
+    "not_checked",
+    "too_many",
 ]
 
 
@@ -105,15 +113,25 @@ def _entries_of(raw: bytes) -> list[Any] | None:
         doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs)
     except (ValueError, RecursionError):
         return None
-    return doc if isinstance(doc, list) and len(doc) <= _MAX_ENTRIES else None
+    return doc if isinstance(doc, list) else None
 
 
 def _anchor(
-    period: str, index: int, entry: Any, lines: list[str | None], root: bytes | None
+    period: str,
+    index: int,
+    entry: Any,
+    lines: list[str | None],
+    root: bytes | None,
+    tries: list[int],
 ) -> PackAnchorCheck:
+    if isinstance(entry, dict) and entry.get("schema") in _OTHER_SCHEMAS:
+        return PackAnchorCheck(period, index, "not_checked")
     usable = [(i, line) for i, line in enumerate(lines) if line is not None]
     if not usable:
         return PackAnchorCheck(period, index, "no_signature")
+    if tries[0] < len(usable):
+        return PackAnchorCheck(period, index, "too_many")
+    tries[0] -= len(usable)
     seen: set[str] = set()
     for i, line in usable:
         proof = verify_anchor_proof(line, entry)
@@ -182,6 +200,7 @@ def _read_proofs(
     if expected_kind != "action":
         return EvidencePackProofs(verdict, signatures)
     anchors: list[PackAnchorCheck] = []
+    tries = [_MAX_TRIES]
     for name in sorted(opened.names):
         m = _ANCHORS.fullmatch(name)
         if m is None:
@@ -192,6 +211,9 @@ def _read_proofs(
         if found is None:
             anchors.append(PackAnchorCheck(period, 0, "malformed"))
             continue
+        if len(found) > _MAX_ENTRIES:
+            anchors.append(PackAnchorCheck(period, 0, "too_many"))
+            continue
         for i, entry in enumerate(found):
-            anchors.append(_anchor(period, i, entry, lines, root))
+            anchors.append(_anchor(period, i, entry, lines, root, tries))
     return EvidencePackProofs(verdict, signatures, anchors)

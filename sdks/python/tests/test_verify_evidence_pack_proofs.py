@@ -240,12 +240,43 @@ def test_an_entry_with_no_signature_line_has_nothing_to_prove() -> None:
     assert anchor_result(lines=[], entries=[ENTRY], root=ROOT) == "no_signature"
 
 
-def test_too_many_entries_in_one_file_is_malformed() -> None:
+def test_too_many_entries_in_one_file_is_its_own_result_not_a_tamper() -> None:
     v = run(action_pack(entries=[ENTRY] * 65, root=ROOT))
-    assert [a.result for a in v.anchors] == ["malformed"]
+    assert [a.result for a in v.anchors] == ["too_many"]
     assert [a.result for a in run(action_pack(entries=[ENTRY] * 64, root=ROOT)).anchors] == [
         "included"
     ] * 64
+
+
+def test_the_entries_of_other_kinds_are_not_checked_here_and_are_not_a_tamper() -> None:
+    # ADR-023 §4.1 (amended): a pack lists the entries of every JWS in it, in one file per period
+    other = {**ENTRY, "schema": "levyrail.confirmation_anchor.v1"}
+    other_v = {**ENTRY, "schema": "levyrail.verification_anchor.v1"}
+    v = run(action_pack(entries=[ENTRY, other, other_v], root=ROOT))
+    assert [a.result for a in v.anchors] == ["included", "not_checked", "not_checked"]
+    unknown = {**ENTRY, "schema": "levyrail.something_else.v1"}
+    assert anchor_result(entries=[unknown], root=ROOT) == "malformed"
+
+
+def test_the_work_of_all_the_anchor_files_of_a_pack_is_bounded() -> None:
+    import time
+
+    # entries that do not hold are tried against every signature line; 64 lines, 64 entries a file
+    broken = {**ENTRY, "root": "00" * 32}
+    lines = [GOOD] * 64
+    files = {"receipt.jws": "".join(f"{x}\n" for x in lines).encode()}
+    meanings = {"receipt.jws": "receipt_signature"}
+    for d in range(1, 31):
+        day = f"2026-01-{d:02d}"
+        files[f"anchors/{day}.json"] = json.dumps([broken] * 64).encode()
+        meanings[f"anchors/{day}.json"] = "merkle_inclusion"
+    started = time.perf_counter()
+    v = run(make(files, meanings))
+    assert time.perf_counter() - started < 5
+    got = [a.result for a in v.anchors]
+    assert got.count("not_included") == 64  # the first file takes the whole budget
+    assert got.count("too_many") == len(got) - 64
+    assert len(got) == 30 * 64
 
 
 def test_a_verification_pack_checks_its_signatures_and_leaves_anchors_unchecked() -> None:
