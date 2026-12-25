@@ -825,7 +825,7 @@ describePg("receipt anchor timestamps (0164, real Postgres)", () => {
       expect(await sqlstate(attempt(await claimed(b)))).toBe("LRA10");
     }
     const all = await rows(b);
-    expect(all.map((r) => r.made_by)).toEqual([...Array(5).fill("worker"), ...Array(10).fill("ops")]); // prettier-ignore
+    expect(all.map((r) => r.made_by)).toEqual([...Array<string>(5).fill("worker"), ...Array<string>(10).fill("ops")]); // prettier-ignore
     // No row holds a person: made_by is the closed code, and no column names anyone.
     const made = await q<{ m: string }>(
       `select made_by as m from receipt_anchor_timestamps where batch_id = $1

@@ -50,6 +50,9 @@ const runOne = (db: Db, d: AnchorPassDeps, job: AnchorJob): Promise<unknown> => 
       return runAnchorSend(db, d.send, job, d.now);
     case "anchor_check":
       return runAnchorCheck(db, d.check, job, d.now);
+    case "anchor_timestamp":
+      // Not claimed by this pass (its kinds below); the timestamp job is wired in ADR-035 PR 3.
+      return Promise.reject(new Error("anchor_timestamp_not_handled"));
   }
 };
 
