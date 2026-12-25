@@ -1,13 +1,8 @@
 # @levyrail/x402-middleware
 
-> **Status: archived with the tax routes (LEV-005a).** Not published to npm, not open source (see
-> [LICENSING.md](../../LICENSING.md)), and no Levyrail endpoint receives its events today: the
-> routes it sends to and quotes from answer `404` ([docs/api-spec-v1.md](../../docs/api-spec-v1.md) §5.3 and the API's route tests). The page below is kept as a record of
-> what the package does (the install line below no longer works). For x402 payments under a wallet limit, see
-> [docs/integrations/x402.md](../../docs/integrations/x402.md).
-
-Records every **settled** [x402](https://github.com/coinbase/x402) payment on your server, with
-location evidence (buyer country, self-declared tax id), and sends it, signed, to Levyrail. It wraps the official x402 middleware for Express, Hono and Next.js; payment handling
+Records every **settled** [x402](https://github.com/coinbase/x402) payment on your server, with the
+evidence needed for VAT/GST (buyer location, self-declared tax id), and sends it, signed, to
+Levyrail. It wraps the official x402 middleware for Express, Hono and Next.js; payment handling
 itself is unchanged.
 
 Built for x402 protocol **v2** and `@x402/*` **2.31.0**.
@@ -157,4 +152,4 @@ with the same body, so the receiver can drop duplicates by body.
 
 ## License
 
-Not open source; see [LICENSING.md](../../LICENSING.md).
+Apache-2.0
