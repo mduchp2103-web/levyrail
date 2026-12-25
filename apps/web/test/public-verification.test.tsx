@@ -49,7 +49,24 @@ afterEach(() => {
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-const answer = (jws: string) => ({ schema: PUBLIC_VERIFICATION_SCHEMA, kid: "k", jws });
+/**
+ * The route's answer, `PublicVerificationV1` (api-spec §6.6k), around a JWS: the record id is the
+ * one the JWS names (a fixed one when it names none), the other fields are the server's copy and
+ * are never what the page shows.
+ */
+const answer = (jws: string) => ({
+  schema: PUBLIC_VERIFICATION_SCHEMA,
+  verification_id: namedVerificationId(jws) ?? "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1b01",
+  type: "notion.create_page",
+  provider: "notion",
+  verdict: "VERIFIED",
+  since: "2026-12-24T12:00:00.000Z",
+  checks: [{ check: "title", result: "pass", checked_at: "2026-12-24T12:00:03.120Z" }],
+  tier: "lite",
+  object_sha256: "5e3f9f6f0c1d2b3a4958677685a4b3c2d1e0f9e8d7c6b5a4938271605f4e3d2c",
+  signature: { kid: "k", jws },
+  published_at: "2026-12-25T10:00:00.000Z",
+});
 
 function client(answers: Record<string, () => Response>, calls: string[] = []) {
   return createApiClient(
@@ -215,9 +232,9 @@ describe("public verification: nothing shown unless the signature checks out", (
   });
 
   it.each([
-    ["an extra field", { ...answer("a.b.c"), verification_id: HASHES[2] }],
+    ["an extra field", { ...answer("a.b.c"), external: HASHES[2] }],
     ["another schema", { ...answer("a.b.c"), schema: "levyrail.public_receipt.v1" }],
-    ["no jws", { schema: PUBLIC_VERIFICATION_SCHEMA, kid: "k", jwt: "a.b.c" }],
+    ["no jws", { ...answer("a.b.c"), signature: { kid: "k", jwt: "a.b.c" } }],
   ])("an answer with %s is not shown", async (_c, body) => {
     open({ "/public/verifications/pub_a": () => json(200, body) });
     await screen.findByText("Could not load this verification.");
