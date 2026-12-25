@@ -71,14 +71,18 @@ describePg("the anchor leaves of confirmations (real Postgres)", () => {
   });
 
   /** A confirmation of `k`'s action and its signature, signed `daysAgo` days before today. */
-  const sign = async (k: K, daysAgo: number, o: { payload?: Buffer; signature?: Buffer } = {}) => {
+  const sign = async (
+    k: K,
+    daysAgo: number,
+    o: { payload?: Buffer; signature?: Buffer; verification?: string } = {},
+  ) => {
     const [id, confirmation] = [randomUUID(), randomUUID()];
     const at = new Date(x.midnight.getTime() - daysAgo * 86_400_000 + 3_600_000);
     await x.raw(async (c) => {
       await c.query(
-        `insert into receipt_confirmations (id, org_id, action_id, receipt_version, receipt_payload_sha256, party, user_id, confirmed_at)
-         select $1, $2, $3, 1, sha256('r'), 'agency', u.id, $4 from users u where u.org_id = $2 and u.person_id = $5`,
-        [confirmation, x.ten[k].org, x.ten[k].action, at, x.ten[k].person],
+        `insert into receipt_confirmations (id, org_id, action_id, verification_id, receipt_version, receipt_payload_sha256, party, user_id, confirmed_at)
+         select $1, $2, $3, $6, 1, sha256('r'), 'agency', u.id, $4 from users u where u.org_id = $2 and u.person_id = $5`,
+        [confirmation, x.ten[k].org, o.verification === undefined ? x.ten[k].action : null, at, x.ten[k].person, o.verification ?? null], // prettier-ignore
       );
       await c.query(
         `insert into confirmation_signatures (id, org_id, confirmation_id, kid, payload, payload_sha256, signature, signed_at)
@@ -274,6 +278,33 @@ describePg("the anchor leaves of confirmations (real Postgres)", () => {
     expect(next.map((r) => [r.kind, r.signature_id])).toEqual([["confirmation", later.id]]);
     expect((await proofs(await record(j, treeOf(next)))).map((r) => r.ok)).toEqual([true]);
     expect(await input(j)).toEqual([]);
+  });
+
+  it("a sandbox receipt's confirmation is never due, of an action or of a verification, nor accepted when given", async () => {
+    const key = await x.w.key(x.ten.B, { agent: x.ten.B.agent });
+    const [boxed, plain] = [await x.signVerification("B", 2, { key }), await x.signVerification("B", 2)]; // prettier-ignore
+    const due = [plain.id, (await sign("B", 2)).id, (await sign("B", 2, { verification: plain.verification })).id]; // prettier-ignore
+    const [act, ver] = [(await sign("A", 2)).id, (await sign("B", 2, { verification: boxed.verification })).id]; // prettier-ignore
+    const sandbox = (on: boolean) =>
+      x.raw(async (c) => {
+        await c.query("update api_keys set sandbox = $2 where id = $1", [key, on]);
+        await c.query("update actions set sandbox = $2 where id = $1", [x.ten.A.action, on]);
+      });
+    const j = await buildJob();
+    const all = await input(j);
+    expect(all.map((r) => r.signature_id)).toEqual([...due, act, ver, boxed.id].sort());
+    await sandbox(true);
+    try {
+      const rows = await input(j);
+      expect(rows.map((r) => r.signature_id)).toEqual([...due].sort());
+      for (const id of [act, ver])
+        await mismatch(record(j, treeOf([...rows, ...all.filter((r) => r.signature_id === id)])));
+      expect(await leaves()).toBe(0);
+      await record(j, treeOf(rows));
+      expect(await leaves()).toBe(2);
+    } finally {
+      await sandbox(false);
+    }
   });
 
   it("the same bytes signed as another kind are another leaf: each JWS has its own header", async () => {
