@@ -131,7 +131,7 @@ client.actions.report_result(
     },
 )
 receipt = client.actions.receipt(action[&quot;action_id&quot;])
-print(receipt[&quot;evidence_level&quot;])  # self_reported until Levyrail&#x27;s own read passes</code></pre>
+print(receipt[&quot;evidence_level&quot;])  # self_reported: this payload asks for no check. Add a &quot;verification&quot; (http_check) to have Levyrail read the result.</code></pre>
           </div>
           <p>
             The token lasts ten minutes at most and is a secret for one report. If you do not know

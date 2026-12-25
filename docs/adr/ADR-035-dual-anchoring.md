@@ -374,6 +374,21 @@ limit)`, granted to `levyrail_app`, because `receipt_anchor_events` has no app g
 - **A token stored but its day's chain record `unknown`** (or the reverse): each anchor is shown
   with its own state; neither is folded into the other.
 - **Cost:** one stamp a day, plus up to 4 retries per series on a bad day; the runbook states the plan's price.
+- **A paid token can be lost** (C13 on #2307). If the database fails after a granted, checked
+  answer and before its `settle_anchor_timestamp` commits, the worker throws: the token is not
+  stored, the next claim settles that attempt `unknown` (`timeout`) and asks afresh. That spends
+  one of the series' 5 attempts and one more stamp. Accepted rather than retried in-process,
+  because a retry cannot tell a first settle that committed from one that did not; the loss is
+  rare and bounded by the series.
+- **Answers the worker cannot keep or read.** The runbook names each, because they look like an
+  authority fault:
+  - a `genTime` with 7 to 9 fraction digits is valid RFC 3161 but past the column's microseconds:
+    `rejected` `malformed_token` with the line `anchor_tsa_gen_time_precision`, every attempt, so
+    such an authority uses up each day's series;
+  - a wrong `LEVYRAIL_TSA_AUTH` gives a 401 or 403 whose body is no `TimeStampResp`:
+    `rejected` `malformed_token`, with `anchor_timestamp_http status=…`;
+  - a wrong or refused `LEVYRAIL_TSA_URL` host or address sends nothing: `unknown` `network`, with
+    `anchor_timestamp_network error=…`.
 
 ## 9. Tests (written first)
 

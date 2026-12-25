@@ -129,8 +129,8 @@ export async function runJwsSign(
   };
   const verdict = await subject.verify(`${signingInput}.${b64u(signature)}`, jwks, key.issuer);
   if (verdict === "malformed") {
-    // The signature verified and the form did not: this job's data, or a builder the SDK does not
-    // follow yet. Only this job waits; signing stays on for every other tenant.
+    // The SDK refuses the form (it may not have come to the signature): this job's data, or a builder
+    // the SDK does not follow yet. Only this job waits; signing stays on for every other tenant.
     held("payload_malformed");
     await subject.release(RETRY_SECONDS);
     return "held_payload_malformed";
@@ -170,7 +170,6 @@ export async function runJwsSign(
       const gone = claimGone(err);
       // The database answered: nothing was stored; the claim lapses and the job runs again.
       if (err instanceof ReceiptSignerDbError && err.code !== undefined && !gone) throw err;
-      if (attempt > 0 && !gone) throw err;
       const rows = await subject.stored();
       if (rows.some((r) => r.kid === key.kid && sameBytes(r.payload, payload)))
         return "reconciled_signed";
@@ -209,7 +208,7 @@ export async function runJwsSignPass<J extends ClaimedSignJob>(
   const lease = Math.min(Math.max(1, leaseSeconds), MAX_LEASE_SECONDS);
   const claimed = await claim(deps.db, Math.min(Math.max(1, batch), 100), lease);
   for (const [i, job] of claimed.entries()) {
-    // The first always runs. A later one needs half of its lease: a slow job may have used up the rest.
+    // The first needs no check of its lease. A later one needs half of its lease: a slow job may have used up the rest.
     const late = i > 0 && job.leaseUntil.getTime() - deps.now().getTime() < lease * 500;
     try {
       // A job not started goes back at once: a lapse would count as a fault of its own.
