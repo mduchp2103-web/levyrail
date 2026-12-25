@@ -2069,6 +2069,14 @@ table.action-queue td {
   color: var(--lr-color-text-muted);
 }
 
+/* A list row's raw type, on its own line under the link in words (C12 8064769961). */
+.row-type-raw {
+  display: block;
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-xs);
+  color: var(--lr-color-text-muted);
+}
+
 /* The action page's two cards: the receipt page's gap between cards (C12 8054523014). */
 .action-card {
   margin-block-end: var(--lr-space-6);

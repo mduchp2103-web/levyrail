@@ -165,8 +165,8 @@ services:
         value: "10"
       - key: LEVYRAIL_REQUEST_TIMEOUT_MS
         value: "10000"
-      # Free tier (ADR-005 §2.10, B6): the daily number is the maintainer's launch value, 100 actions
-      # (the code default; 25/12), and the keys and the per-IP sign-ups stay below their defaults of 10 and 5.
+      # Free tier (ADR-005 §2.10, B6): the maintainer's launch values of 25/12: 100 actions a day and 10
+      # live keys per org (both the code defaults), and 3 new accounts per IP a day (the default is 5).
       # LEVYRAIL_FREE_MAX_KEYS and LEVYRAIL_FREE_DAILY_ACTIONS are read by the API (loadAuthConfig,
       # issue #515) and given to the app as `dailyActionLimit`. The propose route takes one unit
       # of the daily number per action created (429 `quota_exceeded` at the limit, ADR-005 §2.10)
@@ -176,7 +176,7 @@ services:
       - key: LEVYRAIL_FREE_DAILY_ACTIONS
         value: "100"
       - key: LEVYRAIL_FREE_MAX_KEYS
-        value: "3"
+        value: "10"
       # The sandbox budget (ADR-014 §2.2): the limit, in micro-units of the currency, of the budget a
       # sandbox key's actions are held on. 1 000 000 is the API's default; the API reads it, the worker
       # does not. Never a request field; nobody edits it through the API in version 1.
