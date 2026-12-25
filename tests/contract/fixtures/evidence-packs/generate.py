@@ -462,8 +462,9 @@ def confirmed(cid, *rows):
 
 
 def anchored(*rows, period=DAY):
-    keys = ("period", "index", "result", "signature_index")
-    return [dict(zip(keys, (period, i, *r), strict=True)) for i, r in enumerate(rows)]
+    """Each row is the result, the line, and the confirmation's id when the entry is one's."""
+    keys = ("period", "index", "result", "signature_index", "confirmation_id")
+    return [dict(zip(keys, (period, i, *r, None)[:5], strict=True)) for i, r in enumerate(rows)]
 
 
 RESIGNED = RETIRED.sign(jws.BYTES)
@@ -507,18 +508,13 @@ anchor_case("labels that name no JWS in the pack: the kid", [("malformed", None)
 anchor_case("labels that name no JWS in the pack: the version", [("malformed", None)], [{**ENTRY, "receipt_version": 7}])
 anchor_case("a pack with no receipt.jws line", [("malformed", None)], [ENTRY], {"receipt.jws": b""}, signatures=())
 anchor_case("an unknown schema", [("malformed", None)], [{**ENTRY, "schema": "levyrail.receipt_anchor.v2"}])
-anchor_case("a kind this version cannot check, for that entry alone", [("not_checked", None), ("included", 0)], [{**ENTRY, "schema": "levyrail.confirmation_anchor.v1"}, ENTRY])
+anchor_case("a receipt's entry under another kind's schema, for that entry alone", [("malformed", None), ("included", 0)], [{**ENTRY, "schema": "levyrail.confirmation_anchor.v1"}, ENTRY])
 anchor_case("not a list of entries", [("malformed", None)], ENTRY)
 anchor_case("a repeated key", [("malformed", None)], json.dumps([ENTRY]).replace('"tree_size": 16', '"tree_size": 16, "tree_size": 16').encode())
 anchor_case("more than 1000 entries", [("too_many", None)], b"[" + b"0," * 1000 + b"0]")
 FLIPPED = jws.flip_payload_byte(RECEIPT)  # the same labels, and a signature that fails
 FLIPPED_LEAF = trees.batch([(trees.det("salt flipped"), FLIPPED)], 16, "flipped")[FLIPPED]
-anchor_case("a leaf whose signature fails is included, and its signature still fails", [("included", 0)], [trees.entry(FLIPPED, FLIPPED_LEAF)], {"receipt.jws": lines(FLIPPED), ROOT_AT: bytes.fromhex(FLIPPED_LEAF["root"])}, signatures=("invalid_signature",))
-V_ENTRY = {**{k: v for k, v in ENTRY.items() if k != "receipt_version"}, "schema": "levyrail.verification_anchor.v1"}
-VPACK = {**FILES, "receipt.jws": lines(VRECEIPT), IN: json.dumps([V_ENTRY]).encode(), ROOT_AT: ROOT}
-case("anchor: a verification's entry is not checked, and says so", entries(VPACK, over={"receipt_kind": "verification", "receipt_id": VID}), "valid", kind="verification", id=VID, proofs={**OK, "anchors": anchored(("not_checked", None))})
-
-
+anchor_case("a leaf whose signature fails never counts as included", [("signature_not_valid", 0)], [trees.entry(FLIPPED, FLIPPED_LEAF)], {"receipt.jws": lines(FLIPPED), ROOT_AT: bytes.fromhex(FLIPPED_LEAF["root"])}, signatures=("invalid_signature",))
 def confirm_case(name, content, *rows, cid=CID, receipt=None, signatures=("valid",)):
     pack = {**BASE, f"confirmations/{cid}.jws": content}
     if receipt is not None:
@@ -536,6 +532,64 @@ confirm_case("a receipt's signature in its place", lines(RECEIPT), ("malformed",
 confirm_case("a revoked key", lines(confirmation(key=REVOKED)), ("key_revoked", None))
 confirm_case("an empty file", b"", ("malformed", None))
 confirm_case("no line of the receipt verifies, so no match can be said", lines(confirmation()), ("valid", None), receipt=lines("a.b.c"), signatures=("malformed",))
+
+# --- anchor entries of a verification and of a confirmation (ADR-023 §4.1 as amended) --------------
+
+CONFIRMED, CONFIRMED_RETIRED = confirmation(), confirmation(key=RETIRED)
+CONFIRMED_REVOKED = confirmation(key=REVOKED)
+CONFIRMED_2 = confirmation(CID2)
+KINDS = trees.batch(
+    [(trees.det(f"salt kinds {i}"), x) for i, x in enumerate((RECEIPT, VRECEIPT, CONFIRMED, CONFIRMED_RETIRED, CONFIRMED_REVOKED, CONFIRMED_2))],
+    16,
+    "kinds",
+)  # fmt: skip
+KINDS_ROOT = bytes.fromhex(KINDS[RECEIPT]["root"])
+
+
+def kind_entry(x, kind, cid=CID):
+    """The entry of `x` in the tree KINDS, with the schema and labels of `kind`."""
+    e = trees.entry(RECEIPT, KINDS[x])
+    del e["receipt_version"]
+    named = {"confirmation_id": cid} if kind == "confirmation" else {}
+    kid = json.loads(jws.base64.urlsafe_b64decode(x.split(".")[0] + "==="))["kid"]
+    return {**e, **named, "schema": f"levyrail.{kind}_anchor.v1", "kid": kid}
+
+
+C_ENTRY = kind_entry(CONFIRMED, "confirmation")
+V_ENTRY = kind_entry(VRECEIPT, "verification")
+
+
+def kinds_case(name, rows, given, files=None, held=None, kind="action", signatures=("valid",)):
+    """`held`: the lines of each confirmation file and their results."""
+    held = held or {}
+    own = {f"confirmations/{cid}.jws": lines(*(x for x, _, _ in xs)) for cid, xs in held.items()}
+    pack = {**BASE, IN: json.dumps(given).encode(), ROOT_AT: KINDS_ROOT, **own, **(files or {})}
+    proofs = {"signatures": list(signatures), "anchors": anchored(*rows)}
+    proofs["confirmations"] = [r for cid, xs in sorted(held.items()) for r in confirmed(cid, *((a, b) for _, a, b in xs))]
+    if kind == "action":
+        case(f"anchor: {name}", entries(pack), "valid", proofs=proofs)
+    else:
+        pack["receipt.jws"] = lines(VRECEIPT) if "receipt.jws" not in (files or {}) else pack["receipt.jws"]
+        case(f"anchor: {name}", entries(pack, over={"receipt_kind": kind, "receipt_id": VID}), "valid", kind=kind, id=VID, proofs=proofs)
+
+
+HELD = {CID: [(CONFIRMED, "valid", True)]}
+kinds_case("a verification's entry, in its own pack", [("included", 0)], [V_ENTRY], kind="verification")
+kinds_case("a verification's entry whose proof does not hold", [("not_included", None)], [{**V_ENTRY, "path": ["0" * 64, *V_ENTRY["path"][1:]]}], kind="verification")
+kinds_case("a verification's entry of another kid", [("malformed", None)], [{**V_ENTRY, "kid": RETIRED.kid}], kind="verification")
+kinds_case("a verification's entry with a receipt_version", [("malformed", None)], [{**V_ENTRY, "receipt_version": 1}], kind="verification")
+kinds_case("a receipt's entry in a verification's pack", [("malformed", None)], [trees.entry(RECEIPT, KINDS[RECEIPT])], kind="verification")
+kinds_case("a verification's entry in an action's pack with no re-check", [("malformed", None)], [V_ENTRY])
+kinds_case("a verification's entry beside a re-check, not read yet", [("not_checked", None), ("included", 0)], [V_ENTRY, trees.entry(RECEIPT, KINDS[RECEIPT])], {f"rechecks/{VID}/receipt.jws": lines(VRECEIPT)})
+kinds_case("a confirmation's entry", [("included", 0, CID)], [C_ENTRY], held=HELD)
+kinds_case("a receipt's and a confirmation's entry in one file", [("included", 0), ("included", 0, CID)], [trees.entry(RECEIPT, KINDS[RECEIPT]), C_ENTRY], held=HELD)
+kinds_case("a confirmation signed again, each entry proves its own line", [("included", 1, CID), ("included", 0, CID)], [C_ENTRY, kind_entry(CONFIRMED_RETIRED, "confirmation")], held={CID: [(CONFIRMED_RETIRED, "valid_key_retired", True), (CONFIRMED, "valid", True)]})
+kinds_case("a confirmation's entry whose confirmation is not in the pack", [("malformed", None)], [C_ENTRY])
+kinds_case("a confirmation's entry that names another one in the pack", [("not_included", None, CID2)], [{**C_ENTRY, "confirmation_id": CID2}], held={**HELD, CID2: [(CONFIRMED_2, "valid", True)]})
+kinds_case("a confirmation's entry of another kid", [("malformed", None, CID)], [{**C_ENTRY, "kid": RETIRED.kid}], held=HELD)
+kinds_case("a confirmation's entry with no confirmation_id", [("malformed", None)], [{k: v for k, v in C_ENTRY.items() if k != "confirmation_id"}], held=HELD)
+kinds_case("a confirmation whose key is revoked never counts as included", [("signature_not_valid", 0, CID)], [kind_entry(CONFIRMED_REVOKED, "confirmation")], held={CID: [(CONFIRMED_REVOKED, "key_revoked", None)]})
+kinds_case("a confirmation's entry under another root file", [("root_mismatch", None, CID)], [C_ENTRY], {ROOT_AT: ROOT}, held=HELD)
 
 doc = {
     "_about": "Evidence packs (ADR-034 §4.2): each case gives a ZIP in base64, the trusted JWKS (from "

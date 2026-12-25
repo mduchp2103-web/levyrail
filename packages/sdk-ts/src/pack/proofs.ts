@@ -2,7 +2,15 @@
 // result, whatever the pack's: the signatures of `receipt.jws`, the confirmations, and the entries
 // of `anchors/<period>.json` against that period's root file. Only for a pack whose list holds, with
 // the same outside keys. No network, no chain, and no timestamp token (DSS's work, §4.4).
-import { jwsLabels, parseAnchorEntry, verifyAnchorProof } from "../anchor/proof.js";
+import {
+  jwsLabels,
+  kindOfSchema,
+  namesLabels,
+  parseEntryOf,
+  verifyAnchorProof,
+  type AnchorKind,
+  type JwsLabels,
+} from "../anchor/proof.js";
 import { canonicalBytes } from "../receipt/canonicalize.js";
 import { verifyConfirmation, type ConfirmationVerdict } from "../receipt/confirmation.js";
 import { verifyVerificationReceipt, type VerificationVerdict } from "../receipt/verification.js";
@@ -21,21 +29,22 @@ const MAX_LINES = 64;
 const MAX_FILE_ENTRIES = 1000;
 /** Proofs tried over a whole pack, a bound of this library's: what is left is `too_many` too. */
 const MAX_TRIES = 4096;
-/** Entries of the pack's other kinds of JWS (ADR-023 §4.1 as amended), not checked here yet. */
-const OTHER_SCHEMAS = ["levyrail.verification_anchor.v1", "levyrail.confirmation_anchor.v1"];
 const ANCHORS = /^anchors\/(.+)\.json$/;
 const CONFIRMATION = /^confirmations\/(.+)\.jws$/;
+const RECHECK = /^rechecks\/[^/]+\/receipt\.jws$/;
 
 /**
  * One anchor entry's result. `included`: the JWS on line `signature_index` is a leaf of the tree
- * whose root is the pack's root file, which dates nothing by itself. `malformed`: not an entry, or
- * one whose labels name no JWS in the pack. `not_checked`: an entry of a kind this version cannot
- * check. `too_many`: over a bound, not checked. Only `included` counts.
+ * whose root is the pack's root file, which dates nothing by itself, and its signature holds.
+ * `signature_not_valid`: the same leaf, but its signature does not hold. `malformed`: not an entry,
+ * or one that names no JWS in the pack. `not_checked`: a verification's entry beside re-check
+ * receipts, which are not read here. `too_many`: over a bound, not checked. Only `included` counts.
  */
 export type PackAnchorResult =
   | "included"
   | "not_included"
   | "malformed"
+  | "signature_not_valid"
   | "period_mismatch"
   | "root_mismatch"
   | "no_root"
@@ -47,8 +56,13 @@ export interface PackAnchorCheck {
   /** The entry's place in `anchors/<period>.json`; 0 when the result is the whole file's. */
   readonly index: number;
   readonly result: PackAnchorResult;
-  /** For `included`: the line of `receipt.jws`, whose signature has its own result. */
+  /**
+   * For `included` and `signature_not_valid`: the line, in `receipt.jws` or, when
+   * `confirmation_id` is set, in that confirmation's file.
+   */
   readonly signature_index: number | null;
+  /** For a confirmation's entry: its id, when the pack has that confirmation's file. */
+  readonly confirmation_id: string | null;
 }
 
 export interface PackConfirmationCheck {
@@ -172,40 +186,76 @@ const arrayOf = (raw: Uint8Array): unknown[] | null => {
   return colons === members ? (value as unknown[]) : null;
 };
 
-/** The pack's action JWS, by what an anchor entry names: the `kid` and the version. */
+/** One JWS of the pack an anchor entry can name: its line and labels, and whether it verifies. */
 interface Leaf {
   readonly jws: string;
   readonly index: number;
-  readonly kid: unknown;
-  readonly receipt_version: unknown;
+  readonly labels: JwsLabels;
+  readonly holds: boolean;
 }
+/** Two equal lines are one leaf. */
+const leavesOf = (
+  lines: readonly (string | null)[],
+  verdicts: readonly { readonly payload?: unknown }[],
+): Leaf[] =>
+  lines.flatMap((jws, index): Leaf[] => {
+    if (jws === null || lines.indexOf(jws) !== index) return [];
+    const labels = jwsLabels(jws);
+    // only `valid` and `valid_key_retired` carry a payload
+    return labels === null
+      ? []
+      : [{ jws, index, labels, holds: verdicts[index]?.payload !== undefined }];
+  });
+
+/** The pack's JWS, by where they are. */
+interface Leaves {
+  readonly kind: Expected["kind"];
+  readonly receipt: readonly Leaf[];
+  readonly confirmations: ReadonlyMap<string, readonly Leaf[]>;
+  readonly rechecks: boolean;
+}
+/** Those of the entry's kind, with the confirmation's id for one; none, for a kind not in the pack. */
+const poolOf = (
+  kind: AnchorKind,
+  entry: unknown,
+  all: Leaves,
+): [readonly Leaf[], string | null] => {
+  if (kind !== "confirmation")
+    return [(kind === "receipt") === (all.kind === "action") ? all.receipt : [], null];
+  const id = (entry as { confirmation_id?: unknown }).confirmation_id;
+  const own = typeof id === "string" ? all.confirmations.get(id) : undefined;
+  return own === undefined ? [[], null] : [own, id as string];
+};
 
 const anchorOf = async (
   entry: unknown,
   period: string,
-  leaves: readonly Leaf[],
+  all: Leaves,
   root: Uint8Array | undefined,
   tries: { left: number },
-): Promise<Pick<PackAnchorCheck, "result" | "signature_index">> => {
-  const not = (result: PackAnchorResult) => ({ result, signature_index: null });
-  const schema = (entry as { schema?: unknown } | null)?.schema;
-  if (typeof schema === "string" && OTHER_SCHEMAS.includes(schema)) return not("not_checked");
-  const a = parseAnchorEntry(entry);
-  const named = leaves.filter((l) => l.kid === a?.kid && l.receipt_version === a?.receipt_version);
-  if (a === null || named.length === 0) return not("malformed");
+): Promise<Omit<PackAnchorCheck, "period" | "index">> => {
+  const kind = kindOfSchema((entry as { schema?: unknown } | null)?.schema);
+  const [pool, confirmation_id] = kind === null ? [[], null] : poolOf(kind, entry, all);
+  const not = (result: PackAnchorResult) => ({ result, signature_index: null, confirmation_id });
+  if (kind === "verification" && all.kind === "action" && all.rechecks) return not("not_checked");
+  const a = kind === null ? null : parseEntryOf(entry, kind);
+  if (kind === null || a === null) return not("malformed");
+  const named = pool.filter((l) => namesLabels(a, l.labels));
+  if (named.length === 0) return not("malformed");
   if (named.length > tries.left) return not("too_many");
   tries.left -= named.length;
   let result: PackAnchorResult = "malformed";
-  for (const { jws, index } of named) {
-    const proof = await verifyAnchorProof(jws, entry);
+  for (const { jws, index, holds } of named) {
+    const proof = await verifyAnchorProof(jws, entry, { kind });
     if (proof.result === "not_included") result = "not_included";
     if (proof.result !== "included") continue;
     if (proof.period !== period) return not("period_mismatch");
     if (root === undefined) return not("no_root");
     const hex = Array.from(root.subarray(0, 33), (b) => b.toString(16).padStart(2, "0")).join("");
-    return hex === proof.root
-      ? { result: "included", signature_index: index }
-      : not("root_mismatch");
+    if (hex !== proof.root) return not("root_mismatch");
+    // a caller checks both (ADR-023 §4.2): an anchor never makes up for a signature that fails
+    const included = holds ? "included" : "signature_not_valid";
+    return { result: included, signature_index: index, confirmation_id };
   }
   return not(result);
 };
@@ -213,8 +263,9 @@ const anchorOf = async (
 /**
  * Runs `verifyEvidencePack` and, only when the pack's list holds (`valid`, `valid_key_retired` or
  * `unsigned`), checks each proof in it: every line of `receipt.jws` (a signature of another receipt
- * is `malformed`), every line of each confirmation, and every anchor entry, from the leaf to the
- * bytes of `anchors/<period>.root` (ADR-023 §4.2). An anchor never turns an invalid signature into a
+ * is `malformed`), every line of each confirmation, and every anchor entry, by its own schema and
+ * against the pack's JWS it names, from the leaf to the bytes of `anchors/<period>.root` (ADR-023
+ * §4.2). An anchor never turns an invalid signature into a
  * valid one, and reading the chain or the timestamp is the caller's next step.
  */
 export const verifyEvidencePackProofs = async (
@@ -247,33 +298,40 @@ export const verifyEvidencePackProofs = async (
   for (const { payload } of signatures)
     if (payload !== undefined) contents.add(await contentOf(payload));
 
+  const names = [...zip.names].sort();
   const confirmations: PackConfirmationCheck[] = [];
-  const anchors: PackAnchorCheck[] = [];
-  // Two equal lines are one leaf; a verification's or a confirmation's JWS is another schema's.
-  const leaves = lines.flatMap((jws, index): Leaf[] => {
-    if (jws === null || lines.indexOf(jws) !== index || expected.kind !== "action") return [];
-    const labels = jwsLabels(jws);
-    return labels === null ? [] : [{ jws, index, ...labels }];
-  });
-  const tries = { left: MAX_TRIES };
-  for (const name of [...zip.names].sort()) {
+  const confirmationLeaves = new Map<string, readonly Leaf[]>();
+  for (const name of names) {
     const id = CONFIRMATION.exec(name)?.[1];
-    if (id !== undefined) {
-      const own = linesOf(file(name));
-      for (const [line, jws] of (own.length === 0 ? [null] : own).entries())
-        confirmations.push(await confirmationOf(id, line, jws, jwks, expected, contents));
-    }
+    if (id === undefined) continue;
+    const own = linesOf(file(name));
+    const checks: PackConfirmationCheck[] = [];
+    for (const [line, jws] of (own.length === 0 ? [null] : own).entries())
+      checks.push(await confirmationOf(id, line, jws, jwks, expected, contents));
+    confirmations.push(...checks);
+    const verdicts = checks.map((c) => c.verdict);
+    confirmationLeaves.set(id, leavesOf(own, verdicts));
+  }
+  const all: Leaves = {
+    kind: expected.kind,
+    receipt: leavesOf(lines, signatures),
+    confirmations: confirmationLeaves,
+    rechecks: names.some((name) => RECHECK.test(name)),
+  };
+  const anchors: PackAnchorCheck[] = [];
+  const tries = { left: MAX_TRIES };
+  for (const name of names) {
     const period = ANCHORS.exec(name)?.[1];
     if (period === undefined) continue;
     const root = file(`anchors/${period}.root`);
     const entries = arrayOf(file(name) ?? new Uint8Array());
     if (entries === null || entries.length > MAX_FILE_ENTRIES) {
       const result = entries === null ? "malformed" : "too_many";
-      anchors.push({ period, index: 0, result, signature_index: null });
+      anchors.push({ period, index: 0, result, signature_index: null, confirmation_id: null });
       continue;
     }
     for (const [index, entry] of entries.entries())
-      anchors.push({ period, index, ...(await anchorOf(entry, period, leaves, root, tries)) });
+      anchors.push({ period, index, ...(await anchorOf(entry, period, all, root, tries)) });
   }
   const not_checked = (verdict.files ?? []).filter((path) => !checked.has(path));
   return { pack: verdict, signatures, anchors, confirmations, not_checked };
