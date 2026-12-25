@@ -177,8 +177,26 @@ never a pass), `valid` or `valid_key_retired`. A pass says only that Levyrail's 
 of files: it does not date the list or show that it is the latest, and says nothing of the receipt. The
 answer names the `audience` the list claims, which is signed only when the pack passes. **Read `result`
 only:** `signature` is what `manifest.jws` gave alone, so `valid` there can sign another list, or stand
-beside a changed file. It never throws for a bad pack. Without `expectedKind` and `expectedReceiptId`
-(lower case, as in the list) it throws a `TypeError`, and without Web Crypto Ed25519 it throws too.
+beside a changed file.
+
+`await verifyEvidencePackProofs(…)`, with the same arguments, then checks what is inside, each with a
+result of its own: `signatures` (one per line of `receipt.jws`), `confirmations` (one per line) and
+`anchors` (one per entry, up to the period's root file). `not_checked` names the files whose content
+it did not check, `receipt.json` and the timestamp token among them. An anchor entry is checked against
+the signature it names, of the receipt or of a confirmation: `included` needs both the proof and that
+signature to hold. An entry that may belong to a JWS not read here, such as a re-check's, is
+`not_checked`.
+
+Neither function throws for a bad pack. Without `expectedKind` and `expectedReceiptId` (lower case, as in
+the list) both throw a `TypeError`, and without Web Crypto Ed25519 both throw too.
+Both read the key set while they run: pass plain JSON, and do not change it before the promise settles.
+
+The proofs step reads at most 4 MiB and 2000 lines of JWS files over a pack, 4 MiB and 2000 entries of
+anchor files (1000 entries, and 10 000 `{` and `[` characters, in one file), and tries at most 2000 proofs.
+A JWS file past that, or not ASCII, is one `malformed` line, and an anchor file or entry past it one
+`too_many`; `not_checked` names every such file. Within these bounds, and the 25 MiB of a pack, a
+hostile one can still take ten to fifteen seconds of CPU, so check packs from strangers in a worker,
+away from a thread that must answer.
 
 ## Checking a webhook
 
