@@ -131,7 +131,8 @@ same for an id that was never public, was withdrawn or is no longer eligible, an
 
 A signed receipt (ADR-018) is a JWS over the JCS form (RFC 8785) of a small payload. The
 canonicalizer and the payload check need no crypto library; checking the signature itself
-(`verify_receipt`) needs the optional extra: `pip install levyrail[verify]` (`cryptography`).
+(`verify_receipt`) needs the optional extra: `pip install "levyrail[verify]"` (`cryptography`); until the package is
+published, `pip install "./sdks/python[verify]"` from the repository.
 
 - `levyrail.canonicalize(value)` returns the JCS text of a JSON value (`canonical_bytes` gives its
   UTF-8 bytes): keys in UTF-16 order, numbers as ECMAScript writes them, no spaces. It raises
@@ -145,7 +146,8 @@ canonicalizer and the payload check need no crypto library; checking the signatu
   and says nothing about who signed it.
 
 - `levyrail.verify_receipt(jws, jwks, expected_issuer=...)` checks one compact JWS off-line
-  against a JWKS you hold (a saved copy of `GET /.well-known/levyrail-receipt-keys.json`); it never
+  against a JWKS you hold (a saved copy of `GET /.well-known/levyrail-receipt-keys.json`, passed as
+  the parsed JSON object: passing the file's text gives `unknown_kid`, not an error); it never
   fetches a key. `expected_issuer` defaults to `levyrail.LEVYRAIL_ISSUER`
   (`https://api.levyrail.com`, also when `None`); the JWKS's `issuer` and the payload's `iss` must
   both equal it. It returns a frozen `SignatureVerdict`: `result` (`valid`, `valid_key_retired`,

@@ -1,10 +1,13 @@
 # Levyrail TypeScript SDK (`@levyrail/sdk`)
 
 Typed calls of the public v1 API ([`docs/api-spec-v1.md`](../../docs/api-spec-v1.md)) with the retry
-rule of §1.8. No runtime dependency (Node 20+: global `fetch` and `crypto`); the types are generated from
+rule of §1.8. No runtime dependency (Node 20+ for the API calls: global `fetch` and `crypto`; Node 22+ for the
+signature checks below); the types are generated from
 [`apps/api/openapi.json`](../../apps/api/openapi.json) (`pnpm --filter @levyrail/sdk generate`).
 Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to npm as `@levyrail/sdk` once the first release is approved
-(`.github/workflows/publish.yml`); until then use it from this repository.
+(`.github/workflows/publish.yml`); until then use it from this repository. Its `exports` point at the TypeScript source, so a plain
+Node project cannot install the folder itself: build and pack it
+(`pnpm --filter @levyrail/sdk build && (cd packages/sdk-ts && pnpm pack)`), then install the tarball.
 
 ## Quickstart (against the local mock)
 
@@ -99,7 +102,8 @@ id that was never public, was withdrawn or is no longer eligible, and is not ret
 ## Checking a receipt signature (off-line)
 
 `await verifyReceipt(jws, jwks, { expectedIssuer })` checks one entry of a receipt's `signatures[]`
-(ADR-018 §6) against a JWKS you saved from `GET /.well-known/levyrail-receipt-keys.json`. It makes no
+(ADR-018 §6) against a JWKS you saved from `GET /.well-known/levyrail-receipt-keys.json`, passed as the parsed
+JSON object (passing the file's text gives `unknown_kid`, not an error). It makes no
 request and never follows a URL from the JWS. `expectedIssuer` defaults to `LEVYRAIL_ISSUER`
 (`https://api.levyrail.com`); the JWKS's `issuer` and the payload's `iss` must both equal it.
 
@@ -109,9 +113,18 @@ and `valid_key_retired`. The stricter of a key's `status` label and its timestam
 or a missing or unknown `status`, means revoked; otherwise `retired_at` set or `status` `retired`
 means retired. A key is absent (`unknown_kid`) unless it is the only one with that `kid` and has
 `kty` `OKP`, `crv` `Ed25519`, `alg` `EdDSA` and a canonical 32-byte `x` that is not of small order. A signature says Levyrail recorded the receipt as signed; it is not
-`VERIFIED` and makes no compliance, tax or legal claim. `verifyReceiptSignatures(receipt, jwks)`
+`VERIFIED` and makes no compliance, tax or legal claim. `verifyReceiptSignatures(receipt, jwks, { expectedIssuer })`
 gives the verdict for a whole receipt, and `compareReceipt(payload, receipt)` compares a signed
 payload with the receipt you show (ADR-018 §6).
+
+`await verifyVerificationReceipt(jws, jwks, { expectedVerificationId, expectedIssuer })` is the same
+check for the receipt of a verification (ADR-032 §3.6: schema `levyrail.verification_receipt.v1`,
+header type `levyrail-verification+jws`) and returns `{ result, kid, payload }`. It is its own entry
+point, never one call for both kinds: an action receipt's JWS is `malformed` here at the header, and a
+verification receipt's JWS is `malformed` in `verifyReceipt`. `expectedVerificationId` is required:
+without a string it **throws a `TypeError`**, unlike `verifyReceipt`; a receipt validly signed for
+another verification is `malformed`, never `valid`. It runs the shared cases of
+`tests/contract/fixtures/verification-receipts/jws.json`, as the Python SDK does.
 
 `canonicalize(value)` is the RFC 8785 canonicalizer that makes the signed bytes, and
 `checkSignedReceiptPayload(value)` checks a payload of `levyrail.signed_receipt.v1` or `v2`.

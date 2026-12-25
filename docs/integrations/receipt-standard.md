@@ -118,7 +118,8 @@ Levyrail members:
       "created_at": "…",
       "activated_at": "…",
       "retired_at": null,
-      "revoked_at": null
+      "revoked_at": null,
+      "untrusted_from": null
     }
   ]
 }
