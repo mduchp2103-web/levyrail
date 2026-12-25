@@ -136,6 +136,7 @@ CREATE TRIGGER receipt_anchor_leaves_slot AFTER INSERT OR DELETE ON "receipt_anc
 CREATE TRIGGER verification_anchor_leaves_slot AFTER INSERT OR DELETE ON "verification_anchor_leaves"
   FOR EACH ROW EXECUTE FUNCTION anchor_leaf_slot('verification');
 --> statement-breakpoint
+-- The backfill of the receipt leaves' slots needs no ON CONFLICT: the table is new and empty here.
 INSERT INTO anchor_leaf_slots (batch_id, leaf_index, kind)
   SELECT l.batch_id, l.leaf_index, 'receipt' FROM receipt_anchor_leaves l ORDER BY l.batch_id, l.leaf_index;
 --> statement-breakpoint
