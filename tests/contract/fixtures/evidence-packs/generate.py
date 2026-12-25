@@ -203,10 +203,12 @@ def not_checked_of(pack, proofs):
         count -= n
         if body.isascii():
             checked.add(name)
-    for period in {a["period"] for a in proofs["anchors"]}:
+    for name in (n for n in files if n.startswith("anchors/") and n.endswith(".json")):
+        period = name.removeprefix("anchors/").removesuffix(".json")
+        # an empty list has no row, and nothing in it is left unread
         results = {a["result"] for a in proofs["anchors"] if a["period"] == period}
         if not results & {"not_checked", "too_many"}:
-            checked.add(f"anchors/{period}.json")
+            checked.add(name)
         if results & {"included", "signature_not_valid", "root_mismatch"}:
             checked.add(f"anchors/{period}.root")
     return sorted(set(files) - checked)
@@ -708,6 +710,38 @@ case("anchor: two periods, in the order of their dates, not of the ZIP", dict(re
 # --- a timestamp token, which no step here reads ----------------------------------------------------
 
 case("anchor: a timestamp token beside a proof that holds is not checked", entries({**BASE, IN: json.dumps([ENTRY]).encode(), ROOT_AT: ROOT, f"anchors/{DAY}.tst": b"not a token"}), "valid", proofs={**OK, "anchors": anchored(("included", 0))})
+
+# --- the bounds of all JWS files together: receipt.jws first, then the confirmations by name --------
+
+AT, AT2 = f"confirmations/{CID}.jws", f"confirmations/{CID2}.jws"
+MANY = {**FILES, "receipt.jws": lines(RECEIPT) + b"\n" * 1997}
+MANY_SIGNATURES = ["valid"] + ["malformed"] * 1997
+BAD = ("malformed", None)
+case("bounds: with two of the 2000 lines left, a file of three is not read and the next of two is", entries({**MANY, AT: b"\n\nx", AT2: lines(CONFIRMED_2) + b"x"}), "valid", proofs={"signatures": MANY_SIGNATURES, "confirmations": confirmed(CID, BAD) + confirmed(CID2, ("valid", True), BAD)})
+case("bounds: the 2000 lines go to the receipt, then to the first confirmation by name", dict(reversed(entries({**MANY, AT: lines(CONFIRMED, "x"), AT2: lines(CONFIRMED_2)}).items())), "valid", proofs={"signatures": MANY_SIGNATURES, "confirmations": confirmed(CID, ("valid", True), BAD) + confirmed(CID2, BAD)})
+
+
+def spaces(n, head=b""):
+    """`head` and then spaces, `n` bytes in all, and a small deflate stream of them."""
+    rest = n - len(head)
+    return head + b" " * rest, fixed(head + b" " * (rest % 258 + 258), rest // 258 - 1)
+
+
+MIB = 1024 * 1024
+
+
+def long_pack(**files):
+    """BASE's files with the long `files` (receipt, first, second) in place, each deflated small."""
+    at = {{"receipt": "receipt.jws", "first": AT, "second": AT2}[k]: v for k, v in files.items()}
+    return {**entries({**BASE, **{p: b for p, (b, _) in at.items()}}), **{p: deflated(*v) for p, v in at.items()}}
+
+
+LONG_PACK = long_pack(receipt=spaces(3 * MIB), first=spaces(MIB + 1), second=spaces(MIB))
+case("bounds: a file one byte past the 4 MiB of all is not read, one that fills them is", LONG_PACK, "valid", proofs={"signatures": ["malformed"], "confirmations": confirmed(CID, BAD) + confirmed(CID2, BAD)})
+LEFT = MIB - len(BASE["receipt.jws"])
+case("bounds: a file refused for its lines still uses up its bytes", long_pack(first=spaces(3 * MIB, b"\n" * 2001), second=spaces(LEFT + 1)), "valid", proofs={**OK, "confirmations": confirmed(CID, BAD) + confirmed(CID2, BAD)})
+
+anchor_case("a list of no entries", [], [])
 
 doc = {
     "_about": "Evidence packs (ADR-034 §4.2): each case gives a ZIP in base64, the trusted JWKS (from "

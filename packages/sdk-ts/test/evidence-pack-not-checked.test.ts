@@ -1,8 +1,9 @@
 // `not_checked` of verifyEvidencePackProofs (ADR-034 §4.2) against the shared vectors: which files
-// nobody checked is part of the answer, and every SDK gives the same one (issue #2389).
+// nobody checked is part of the answer. Issue #2389 adds the same list to the Python SDK.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { verifyEvidencePackProofs, type EvidencePackKind } from "../src/index.js";
+import { openPack } from "../src/pack/zip.js";
 
 interface Case {
   readonly name: string;
@@ -34,17 +35,22 @@ describe("the files a pack's proofs step did not check (ADR-034 §4.2)", () => {
     expect(not_checked && [...not_checked].sort()).toEqual(c.not_checked);
   });
 
-  it("the vectors hold each kind of file on both sides", () => {
-    const names = vectors.cases.flatMap((c) => c.not_checked ?? []);
-    for (const kind of [
-      /^receipt\.json$/,
-      /^receipt\.jws$/,
-      /^confirmations\/.+\.jws$/,
-      /^anchors\/.+\.json$/,
-      /^anchors\/.+\.root$/,
-      /^anchors\/.+\.tst$/,
-      /^rechecks\/.+\.jws$/,
-    ])
-      expect(names.some((n) => kind.test(n))).toBe(true);
+  it("the vectors hold each kind of file unread, and checked where a step can check it", () => {
+    const sides = { unread: new Set<string>(), checked: new Set<string>() };
+    for (const c of vectors.cases) {
+      if (c.not_checked === null) continue;
+      const pack = openPack(new Uint8Array(Buffer.from(c.pack, "base64")));
+      if (typeof pack === "string") throw new Error(pack);
+      for (const name of pack.names) {
+        const kind = name.replace(/\/.+(?=\.)/, "/*");
+        sides[c.not_checked.includes(name) ? "unread" : "checked"].add(kind);
+      }
+    }
+    const either = ["receipt.jws", "confirmations/*.jws", "anchors/*.json", "anchors/*.root"];
+    const never = ["receipt.json", "anchors/*.tst", "rechecks/*.jws", "rechecks/*.json"];
+    expect([...sides.unread]).toEqual(expect.arrayContaining([...either, ...never]));
+    expect([...sides.checked].filter((k) => !k.startsWith("manifest.")).sort()).toEqual(
+      either.sort(),
+    );
   });
 });
