@@ -63,7 +63,7 @@ const SITES = [
 describe.each(SITES)("$host", ({ host, id, title }) => {
   const own = (extra = "") =>
     `post-template-default single single-post postid-${id}${extra} wp-embed-responsive`;
-  const put = (name: string, bodyClass: string, t = title, after?: string) => {
+  const put = (name: string, bodyClass: string, t: string = title, after?: string) => {
     const p = `/${host}/${name}`;
     pages.set(p, page({ bodyClass, title: t, ...(after === undefined ? {} : { after }) }));
     return p;
@@ -90,7 +90,7 @@ describe.each(SITES)("$host", ({ host, id, title }) => {
 
   it("a post class that is among others, or a wrong title with the right id, is judged on its own", async () => {
     const two = put("two", `single postid-43 postid-${id}`);
-    expect((await check(host, two, { postId: id, title })).result).toBe("pass"); // any of the post ids may be the one
+    expect((await check(host, two, { postId: id, title })).result).toBe("pass"); // today's behaviour (WordPress prints one id), not a rule: a stricter check later is a change, not a break
     const own1 = put("own1", own());
     const r = await check(host, own1, { postId: id, title: "A title that is not on the page" });
     expect([r.result, (r.evidence.markers as { title: unknown }).title]).toEqual([
