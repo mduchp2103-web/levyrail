@@ -25,4 +25,11 @@ describe("home page: the MISMATCH sample uses the receipt's own words", () => {
     expect(page).toContain("`What differed: ${words}.`");
     expect(page).toContain('properties: "the properties"');
   });
+
+  it("the hero receipt names who asked as the receipt does: by kind, not by a key's name", () => {
+    const hero = text(/<figure class="receipt"[\s\S]*?<\/figure>/.exec(html)?.[0] ?? "");
+    expect(hero).toContain("Asked by an agent");
+    expect(hero).not.toContain("content agent");
+    expect(read("apps/web/src/Receipt.tsx")).toContain("{e.actor.kind}");
+  });
 });
