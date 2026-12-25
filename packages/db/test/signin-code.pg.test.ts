@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0164 (ADR-005b §2.1, §2.2, §4, §5): the six-digit sign-in code next to
+// REAL POSTGRES: migration 0166 (ADR-005b §2.1, §2.2, §4, §5): the six-digit sign-in code next to
 // the magic link. The API computes the code HMAC and the address HMAC; here a test key stands in
 // for the one it derives. Two people with two orgs in every case: one address' code, tries and
 // daily count never touch the other's.
@@ -36,7 +36,7 @@ const pair = (tag: string) => {
   return [`${tag}-${n}-ann@example.com`, `${tag}-${n}-bob@example.com`] as const;
 };
 
-describePg("the sign-in code (0164, real Postgres)", () => {
+describePg("the sign-in code (0166, real Postgres)", () => {
   let pgx: FreshPostgres;
   let auth: Db;
   let authPool: pg.Pool;

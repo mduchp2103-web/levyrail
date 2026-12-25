@@ -254,7 +254,7 @@ describePg("people and magic links (0027, real Postgres)", () => {
       // ADR-005a §8 (migration 0089): the client add and the client switch.
       "add_client_org(uuid,text,text,integer,text,numeric,text,text)",
       "create_magic_link(text,text,text,interval,integer)",
-      // ADR-005b §4 (migration 0164): the code HMAC overload and the code's verify.
+      // ADR-005b §4 (migration 0166): the code HMAC overload and the code's verify.
       "create_magic_link(text,text,text,interval,integer,bytea)",
       "oauth_begin_login(text,text,text,interval)",
       "oauth_complete_login(text,text,text,text,text,text,text,interval)",
