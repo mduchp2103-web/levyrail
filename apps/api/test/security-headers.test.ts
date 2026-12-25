@@ -56,7 +56,7 @@ describe("security headers on every answer of the API", () => {
     expect(SECURITY_HEADERS["X-Content-Type-Options"]).toBe("nosniff");
   });
 
-  it("a header the route set stays, the others are added, and an immutable answer is copied", async () => {
+  it("a header the route set stays, the others are added, and an immutable answer is copied", () => {
     const own = new Response("a,b", {
       headers: { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin" },
     });
