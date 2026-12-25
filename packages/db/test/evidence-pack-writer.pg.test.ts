@@ -137,6 +137,7 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
     return file(`confirmations/${id}.jws`, "confirmation");
   };
   const malformed = /malformed list/;
+  const undecided = sql`verifications set state = 'reading', verdict = null, decided_at = null, matched_by = null`;
   const changed = /receipt_content_changed/;
 
   it("the payload is exactly the six keys of the schema without iss, for each kind and audience", async () => {
@@ -245,6 +246,7 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
       [bare, PDF],
       [text, null],
       [text, "%PDX"],
+      [jcs(at(3, { size: "0", sha256: sha("") })), ""],
       [text, "%PDF "],
     ] as const)
       // prettier-ignore
@@ -332,9 +334,9 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
       await expectDbError(record(j, m, jcs({ ...p, ...over })), changed);
     await expectDbError(record(j, m, `${jcs(p)} `), changed);
     // the issuer of another key: a fault of the worker's configuration, not of the rows (as 0175)
-    for (const iss of ["https://other.test", undefined, 1])
-      await expectDbError(record(j, m, jcs({ ...without(p, "iss"), ...(iss === undefined ? {} : { iss }) })), /receipt_key_unusable/); // prettier-ignore
-    await expectDbError(record(j, m, "{"), /malformed input/);
+    await expectDbError(record(j, m, jcs({ ...p, iss: "https://other.test" })), /receipt_key_unusable/); // prettier-ignore
+    for (const bad of ["{", "[]", "null", jcs(without(p, "iss")), jcs({ ...p, iss: 1 })])
+      await expectDbError(record(j, m, bad), /malformed input/);
     await expectDbError(record(j, m, jcs(p), { signature: "22".repeat(63) }), /malformed input/);
     await w.raw(sql`update receipt_signing_keys set activated_at = now() + interval '1 hour' where kid = ${second}`); // prettier-ignore
     for (const kid of [second, "lr-202612-00000000"])
@@ -371,18 +373,19 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
     await w.raw(sql`delete from evidence_pack_sign_jobs where id = ${k.job}::uuid`); // else claimed next
   });
 
-  it("a job of a sandbox action or an open one signs nothing (ADR-018a §2.5)", async () => {
+  it("a job of a sandbox action, an open one or an undecided verification signs nothing (ADR-018a §2.5)", async () => {
     for (const t of await w.clients())
       for (const state of [
-        sql`sandbox = true`,
-        sql`execution_status = 'DISPATCHING', verification_status = 'NOT_CHECKED'`,
+        sql`actions set sandbox = true`,
+        sql`actions set execution_status = 'DISPATCHING', verification_status = 'NOT_CHECKED'`,
+        null,
       ]) {
-        const j = await claim(t, "action", await w.action(t));
+        const j = state === null ? await claim(t, "verification", await w.verification(t)) : await claim(t, "action", await w.action(t)); // prettier-ignore
         const m = jcs(manifest(j, BASE));
         const payload = jcs({ ...(await input(j, m)), iss: ISS });
-        await w.raw(sql`update actions set ${state} where id = ${j.receipt}::uuid`);
-        await expectDbError(input(j, m), /this action is not signed/);
-        await expectDbError(record(j, m, payload), /this action is not signed/);
+        await w.raw(sql`update ${state ?? undecided} where id = ${j.receipt}::uuid`);
+        await expectDbError(input(j, m), /this receipt is not signed/);
+        await expectDbError(record(j, m, payload), /this receipt is not signed/);
         expect(await packs(j.receipt)).toEqual([]);
         expect(await end(j)).toBe(true);
       }
