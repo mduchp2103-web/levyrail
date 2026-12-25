@@ -170,6 +170,10 @@ describe("the ZIP of a pack (ADR-034 §4.2, step 1)", () => {
     if (typeof zipped === "string") throw new Error(zipped);
     expect(zipped.read("evidence/a.json", 2)).toEqual(text("{}"));
     expect(zipped.read("evidence/b.json", 2)).toBeUndefined();
+    expect([zipped.size("evidence/a.json"), zipped.size("evidence/b.json")]).toEqual([
+      2,
+      undefined,
+    ]);
   });
 
   it("refuses more than 10 000 entries, and a pack over 25 MiB", () => {

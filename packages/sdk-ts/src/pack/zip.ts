@@ -39,6 +39,8 @@ export type EntryRead = Uint8Array | "long" | "broken";
 
 export interface PackZip {
   readonly names: readonly string[];
+  /** An entry's own size, as its headers say it. */
+  readonly size: (name: string) => number | undefined;
   /** The entry's bytes when it holds at most `limit`; `undefined` when there is none. */
   readonly read: (name: string, limit: number) => EntryRead | undefined;
 }
@@ -156,6 +158,7 @@ export const openPack = (data: Uint8Array): PackZip | string => {
   if (at !== end || next !== directory) return "the archive holds more than its entries";
   return {
     names: [...entries.keys()],
+    size: (name) => entries.get(name)?.usize,
     read: (name, limit) => {
       const e = entries.get(name);
       return e === undefined ? undefined : readEntry(data, e, limit);
