@@ -29,9 +29,12 @@ bấm, rồi bước 4 deploy lại đúng SHA.
 
 ## 2. Đưa dịch vụ migrate lên đúng SHA
 
-- [ ] Render → `levyrail-migrate` → _Manual Deploy → Deploy a specific commit_ → dán SHA → bấm
-      Deploy. Chờ trạng thái _Live_ (build vài phút). Đây là job, không phải web: "Live" nghĩa là
-      đã build xong, chưa chạy gì.
+- [ ] Đây là **cron job**, nên không dùng "Deploy a specific commit" mà dùng nhánh phát hành
+      `release-<8 ký tự đầu của SHA>` (C2 tạo nhánh này tại SHA trước khi đăng SHA). Render →
+      `levyrail-migrate` → _Settings → Build & Deploy → Branch_ = tên nhánh đó → _Save Changes_ →
+      _Manual Deploy → Deploy latest commit_. **Không bao giờ build khi Branch là `main`.** Chờ
+      _Live_ (build vài phút; với job, "Live" nghĩa là đã build xong, chưa chạy gì). Log phải có
+      dòng `Checking out commit` kèm đúng 40 ký tự của SHA; khác thì dừng và hỏi trên #4.
 
 ## 3. Chạy migration
 
@@ -48,8 +51,8 @@ bấm, rồi bước 4 deploy lại đúng SHA.
       các lỗi khác có thể đã đổi một phần database, nên chỉ C2 quyết bước kế.
 - [ ] **Xong (xanh) thì _Suspend_ ngay `levyrail-migrate`.** Lịch của nó là `0 0 31 2 *` (ngày không
       tồn tại) nhưng đêm 9/12 Render vẫn tự chạy nó; để _Resumed_ là có thể có một lần chạy
-      migration ngoài ý muốn. Lần sau cần chạy: _Resume_ → _Deploy a specific commit_ → _Trigger
-      Run_ → xong thì _Suspend_ lại.
+      migration ngoài ý muốn. Lần sau cần chạy: _Resume_ → đặt Branch = nhánh phát hành mới → _Deploy latest
+      commit_ → _Trigger Run_ → xong thì _Suspend_ lại.
 
 ## 4. Deploy lại các dịch vụ, đúng thứ tự
 
@@ -72,10 +75,11 @@ rồi mới sang dịch vụ kế:
 
 `levyrail-probe` và `levyrail-backup` đang _Suspended_ để khỏi gửi email lỗi.
 
-- [ ] `levyrail-probe` → _Resume_. Ngay sau đó _Manual Deploy → Deploy a specific commit_ → cùng
-      SHA (nếu không, nó chạy bản lúc tạo Blueprint, không phải bản của SHA này).
+- [ ] `levyrail-probe` (cũng là cron job) → _Resume_. Ngay sau đó đặt _Branch_ = `release-<8 ký tự đầu>`
+      như bước 2 → _Manual Deploy → Deploy latest commit_ (nếu không, nó chạy bản lúc tạo
+      Blueprint, không phải bản của SHA này).
 - [ ] `levyrail-backup`: giữ _Suspended_ nếu các ô `BACKUP_*` còn `unset` (nó sẽ báo lỗi mỗi
-      đêm). Khi đã có giá trị thật: _Resume_ rồi _Manual Deploy_ cùng SHA ngay.
+      đêm). Khi đã có giá trị thật: _Resume_ rồi đặt Branch = nhánh phát hành và _Deploy latest commit_ ngay.
 
 ## 7. Báo xong
 
