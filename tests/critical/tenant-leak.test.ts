@@ -136,6 +136,17 @@ const notServed = [
   "GET /v1/actions/{id}/evidence-pack",
   "GET /v1/verifications/{id}/evidence-pack",
   "GET /public/receipts/{public_id}/evidence-pack",
+  // ADR-034 §3: the confirmations, planned by C3 in #2210; the route PR moves them to a sweep.
+  "GET /v1/actions/{id}/confirmations",
+  "POST /v1/actions/{id}/confirmations",
+  "POST /v1/actions/{id}/confirmation-requests",
+  "GET /v1/verifications/{id}/confirmations",
+  "POST /v1/verifications/{id}/confirmations",
+  "POST /v1/verifications/{id}/confirmation-requests",
+  // ADR-032 §3.6a: publishing a verification, planned by C3 in #2357; the route PRs move them to
+  // a sweep (the public one to `publicById`).
+  "POST /v1/verifications/{id}/publication",
+  "GET /public/verifications/{public_id}",
 ] as const;
 
 const spec = JSON.parse(

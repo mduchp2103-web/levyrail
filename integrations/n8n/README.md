@@ -5,8 +5,8 @@
 > against the contract mock of this repository
 > ([`tests/contract/mock`](https://github.com/mduchp2103-web/levyrail/tree/main/tests/contract/mock)). It was not run against a
 > live Levyrail account, the Connector node was not run, and the importable workflow below was not
-> imported. n8n's verification scanner (`@n8n/scan-community-package`) does not pass yet: the package
-> manifest needs a public contact address, and the bundled SDK uses timers the scanner restricts.
+> imported. n8n's verification scanner (`@n8n/scan-community-package`) does not pass yet: the package's
+> bundled SDK uses timers the scanner restricts.
 
 Two nodes for the public v1 API of Levyrail ([`docs/api-spec-v1.md`](https://github.com/mduchp2103-web/levyrail/blob/main/docs/api-spec-v1.md),
 [`apps/api/openapi.json`](https://github.com/mduchp2103-web/levyrail/blob/main/apps/api/openapi.json);
@@ -47,17 +47,19 @@ address.
 
 ## Operations
 
-| Operation             | Call                                                              |
-| --------------------- | ----------------------------------------------------------------- |
-| Propose Action        | `POST /v1/actions` with an `Idempotency-Key`                      |
-| Get Action            | `GET /v1/actions/{id}`                                            |
-| List Actions          | `GET /v1/actions` (filters, `limit`, `cursor`)                    |
-| Get Budget            | `GET /v1/budget` (optional `currency`)                            |
-| Get Receipt           | `GET /v1/actions/{id}/receipt`                                    |
-| Issue Execution Token | `POST /v1/actions/{id}/execution-token` with an `Idempotency-Key` |
-| Report Result         | `POST /v1/actions/{id}/result` with an `Idempotency-Key`          |
-| Verify                | `POST /v1/verifications` with an `Idempotency-Key`                |
-| Get Verification      | `GET /v1/verifications/{id}`                                      |
+| Operation             | Call                                                                               |
+| --------------------- | ---------------------------------------------------------------------------------- |
+| Propose Action        | `POST /v1/actions` with an `Idempotency-Key`                                       |
+| Get Action            | `GET /v1/actions/{id}`                                                             |
+| List Actions          | `GET /v1/actions` (filters, `limit`, `cursor`)                                     |
+| Get Budget            | `GET /v1/budget` (optional `currency`)                                             |
+| Get Receipt           | `GET /v1/actions/{id}/receipt`                                                     |
+| Issue Execution Token | `POST /v1/actions/{id}/execution-token` with an `Idempotency-Key`                  |
+| Report Result         | `POST /v1/actions/{id}/result` with an `Idempotency-Key`                           |
+| Verify                | `POST /v1/verifications` with an `Idempotency-Key`                                 |
+| Get Verification      | `GET /v1/verifications/{id}`                                                       |
+| Get Confirmations     | `GET /v1/actions/{id}/confirmations` or `GET /v1/verifications/{id}/confirmations` |
+| Get Evidence Pack     | `GET /v1/actions/{id}/evidence-pack` or `GET /v1/verifications/{id}/evidence-pack` |
 
 **Verify** goes after the node that did the work: Levyrail reads the source with your org's
 connected read-only account and answers a verdict. A verdict other than `VERIFIED` is an output
@@ -65,22 +67,46 @@ item, never an error, so the workflow decides (an IF node on `verdict`). With no
 for that source the verdict is `UNVERIFIABLE` with `code: no_credential`. **Async** answers at once
 with `state: reading` (Sync does too when the source takes longer than its wait); read it again
 with **Get Verification**. A sandbox key cannot verify: the API answers `422 sandbox_not_verifiable`. See
-[docs/integrations/templates.md](../../docs/integrations/templates.md).
+[docs/integrations/templates.md](https://github.com/mduchp2103-web/levyrail/blob/main/docs/integrations/templates.md).
+
+**Get Confirmations** (_planned: the API answers `404` until it serves the routes, spec §6.6j_) lists
+which side, the agency or the client, confirmed a receipt; pick **Receipt Of** an action or a
+verification. A confirmation is a person's statement that they have seen the receipt. It verifies
+nothing: branch on the receipt's own verdict. Each entry of `state` has the `confirmation_id` of a
+row in `data` and a `status`: `active` (not withdrawn) or `withdrawn`. The row's `receipt_version`
+says which version of the receipt was confirmed.
+If a workflow turns the list into a message, `as: "client"` means "Confirmed through a link sent to
+the address the agency registered for the client", and no more. When a withdrawal has
+`address_changed_since_confirmation: true`, add "The address was changed after the confirmation."
+No operation confirms or withdraws.
+
+**Get Evidence Pack** (_planned: the API answers `404` until it serves the routes, spec §6.6i_) gives
+the ZIP of a receipt's proofs; pick **Receipt Of** an action or a verification. The file is the
+item's binary field `data`, at most 25 MiB, and the JSON holds its name and its size. Pass it on as it
+is, for example to a node that writes a file: a pack that is unzipped and zipped again is another
+file. Nothing in it is checked by the download. One attempt takes at most 30
+seconds, download included. There are at most three, with a wait of up to 10 seconds before the second
+and the third: on a slow line the item fails with `timeout`, never with a part of the file. **Use this
+operation as a step of the workflow, not as a tool of an AI agent:** n8n gives an agent only the JSON
+(the name and the size) and leaves the file out.
 
 It does not approve, deny or touch the kill switch. **The approval step is a person's**: they
-decide in the dashboard with their own key, never with the agent's key, and never from a workflow.
+decide in the dashboard as themselves, never with the agent's key, and never from a workflow.
 
 Amounts (`amount_micros`) are decimal strings of micro-units (`"250000"` is 0.25). The node refuses
 an amount that is a number (an expression such as `{{ 250000 }}` gives one): write it as text.
 
-Each output item is the API's reply as JSON, untouched. One exception: if a reply contains the API
+Each output item is the API's reply as JSON, untouched, or the file of **Get Evidence Pack**. One
+exception for JSON: if a reply contains the API
 key (for example because it was typed into a payload), that text is replaced with `[redacted]`.
 
 ## Retry, and when the outcome is unknown
 
-- A read is safe to repeat. The three keyed calls (propose, execution token, result) are resent by
-  the SDK with the **same** `Idempotency-Key` and body, after a network error, a timeout or an
-  answer with `retryable: true` (spec §1.6–§1.8). The API answers a resend with the stored reply.
+- A read is safe to repeat. The four keyed calls (propose, execution token, result, verify) are resent by
+  the SDK with the **same** `Idempotency-Key` and body, at most twice, after a network error, a
+  timeout or an answer with `retryable: true` (spec §1.6–§1.8), and by the SDK also after a gateway's
+  429, 502, 503 or 504 (not for a `Retry-After` over 10 seconds). The API answers a resend with the
+  stored reply (for a verification: its current state).
 - Without an Idempotency Key parameter, the node **derives the key** from n8n's execution ID, the
   node, its run index, the item's position and the request itself (for a proposal without its
   expiry, for a token without its TTL: the API compares neither on a replay). So n8n's **Retry On Fail**
@@ -90,9 +116,12 @@ key (for example because it was typed into a payload), that text is replaced wit
   set the Idempotency Key to an expression built from a stable ID (for example
   `{{ $json.order_id }}-propose`) if that must not make a second proposal.
 - A key you write yourself is sent as it is for **every item**: a constant is shared by all of them
-  (the API then answers the first item's stored reply, or a 409, for the others). Build it from
+  (for a proposal or a verification the API then answers the first item's stored reply (a
+  verification's current state), or a 409,
+  for the others; the key of a token or a result is one action's). Build it from
   something that differs per item, such as `{{ $json.order_id }}`.
-- When one item fails and **Continue On Fail** is off, the node stops and n8n shows only the
+- When one item fails and **Continue On Fail** (named **On Error** in newer n8n versions: set it to
+  **Continue**) is off, the node stops and n8n shows only the
   error: the outputs of the items before it are not passed on, though their actions were created.
   With a derived key, a retry finds them again; with Continue On Fail on, each item carries its own
   result or error.
@@ -105,7 +134,7 @@ key (for example because it was typed into a payload), that text is replaced wit
 
 ## The Levyrail Connector node
 
-A second node in the same package, for the verified action types the API accepts today:
+A second node in the same package, for five of the verified action types the API accepts:
 `stripe.refund`, `shopify.refund_order`, `slack.post_message`, `discord.post_message` and
 `teams.post_message` (the last two verify only once the connection for your Discord server or Teams
 team is set up). It is the **Propose Action**
@@ -163,7 +192,7 @@ the Levyrail node only.)
 
 ## The sample workflow
 
-The six calls of [`templates/sample-workflow.json`](https://github.com/mduchp2103-web/levyrail/blob/main/templates/sample-workflow.json), for any action type. A ready file for a Slack message is [above](#the-importable-workflow); for any other work, build the flow from these nodes:
+The six steps of [`templates/sample-workflow.json`](https://github.com/mduchp2103-web/levyrail/blob/main/templates/sample-workflow.json), for any action type. A ready file for a Slack message is [above](#the-importable-workflow); for any other work, build the flow from these nodes:
 
 1. Levyrail, **Propose Action**: Type `http.request`, Payload `{"method", "url", "summary"}`,
    Estimate, Currency, Expires At, Idempotency Key from your stable ID.
