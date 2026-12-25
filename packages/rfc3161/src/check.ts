@@ -47,14 +47,19 @@ function parseAnchors(pem: string) {
 }
 
 /**
- * True when `pem` holds at least one certificate block and every block is a certificate the check reads
+ * True when `pem` holds at least one certificate block, every `-----BEGIN`/`-----END` marker belongs to one, and
+ * every block is a certificate the check reads
  * (the same parse as an answer's anchors). For a caller's set-up: an anchor it cannot read would make
  * every answer `untrusted_tsa`, each a paid attempt.
  */
 export function trustAnchorsReadable(pem: string): boolean {
   const blocks = [...pem.matchAll(PEM_BLOCK)];
+  // a marker outside a matched block is a block the check would skip: cut, empty or not base64
+  const rest = pem.replace(PEM_BLOCK, "");
   return (
     blocks.length > 0 &&
+    !rest.includes("-----BEGIN") &&
+    !rest.includes("-----END") &&
     blocks.every(
       (m) =>
         loadCertificate(new Uint8Array(Buffer.from((m[1] ?? "").replace(/\s+/g, ""), "base64"))) !==
