@@ -3548,6 +3548,7 @@ export interface components {
                         token_sha256: string | null;
                     };
                 }[];
+                address_changed_since_confirmation: boolean;
             }[];
             state: {
                 /** Format: uuid */
