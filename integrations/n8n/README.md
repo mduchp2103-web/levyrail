@@ -80,7 +80,7 @@ the address the agency registered for the client", and no more. When a withdrawa
 `address_changed_since_confirmation: true`, add "The address was changed after the confirmation."
 No operation confirms or withdraws.
 
-**Get Evidence Pack** (_planned: the API answers `404` until it serves the routes, spec §6.6i_) gives
+**Get Evidence Pack** (_an API release from before these routes answers `404`, spec §6.6i_) gives
 the ZIP of a receipt's proofs; pick **Receipt Of** an action or a verification. The file is the
 item's binary field `data`, at most 25 MiB, and the JSON holds `receipt_of`, `id`, `file_name` and `bytes` (the size). Pass it on as it
 is, for example to a node that writes a file: a pack that is unzipped and zipped again is another
