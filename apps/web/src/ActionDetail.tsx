@@ -314,17 +314,17 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         )}
         <dt>Snapshot hash</dt>
         <dd data-testid="snapshot-hash">{snapshot.hash}</dd>
-        {/* The API's word as given; the tone never carries the meaning alone. */}
+        {/* The state in words, as the Approvals table shows it (C9); the tone never carries the meaning alone. */}
         <dt>Authorization</dt>
-        <dd>
-          <StatusBadge status={status.status.authorization} label={status.status.authorization} />
+        <dd data-status={status.status.authorization}>
+          <StatusBadge status={status.status.authorization} />
         </dd>
         <dt>Execution</dt>
-        <dd>
-          <StatusBadge status={status.status.execution} label={status.status.execution} />
+        <dd data-status={status.status.execution}>
+          <StatusBadge status={status.status.execution} />
         </dd>
         <dt>Verification</dt>
-        <dd>
+        <dd data-status={status.status.verification}>
           <VerificationBadge
             label={verificationLabel(
               status.status.verification,
