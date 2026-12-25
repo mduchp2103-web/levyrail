@@ -62,14 +62,20 @@ const drive = async (
 };
 
 it("runs at start-up and once per interval while signing is on, and never while it is off", async () => {
-  const run = vi.fn<Packs["run"]>().mockResolvedValueOnce(3).mockResolvedValue(0);
+  const run = vi.fn<Packs["run"]>().mockResolvedValue(0);
   const steps = [1, 1, EVIDENCE_PACK_EVERY_MS, 1];
   await drive(steps, { run });
   expect(run).toHaveBeenCalledTimes(2);
-  expect(lines).toEqual(["worker evidence packs: claimed=3"]);
   run.mockClear();
   await drive(steps, { run }, [], false);
   expect(run).not.toHaveBeenCalled();
+});
+
+it("while passes find jobs, the next starts at the next poll: a long queue does not wait an interval per pass", async () => {
+  const run = vi.fn<Packs["run"]>().mockResolvedValueOnce(5).mockResolvedValueOnce(2).mockResolvedValue(0); // prettier-ignore
+  await drive([1, 1, 1, 1, 1, 1], { run });
+  expect(run).toHaveBeenCalledTimes(3);
+  expect(lines).toEqual(["worker evidence packs: claimed=5", "worker evidence packs: claimed=2"]);
 });
 
 it("a pass that hangs is one pass, never holds the jobs of two tenants, and is waited for a bounded time", async () => {

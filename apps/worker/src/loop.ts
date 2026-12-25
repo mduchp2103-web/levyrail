@@ -93,7 +93,7 @@ export interface ConfirmationMailSettings {
   readonly stopWaitMs?: number;
 }
 
-/** A pass over the evidence packs starts at most once per this interval, single flight. */
+/** After a pass that found nothing, the next over the evidence packs waits this long; single flight. */
 export const EVIDENCE_PACK_EVERY_MS = 5_000;
 /** How long the loop waits at its stop for the pack in hand; the jobs after it go back at once. */
 export const EVIDENCE_PACK_STOP_WAIT_MS = 10_000;
@@ -468,7 +468,10 @@ export async function runLoop(
             stopped,
           )
           .then((claimed) => {
-            if (claimed > 0) console.log(`worker evidence packs: claimed=${String(claimed)}`);
+            if (claimed === 0) return;
+            console.log(`worker evidence packs: claimed=${String(claimed)}`);
+            // There may be more: one receipt queues up to three lists, and the queue is every org's.
+            lastPacked = undefined;
           })
           .catch((e: unknown) => {
             report("evidence packs", e);

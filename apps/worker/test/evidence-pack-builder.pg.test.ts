@@ -46,9 +46,7 @@ describePg("the evidence pack of an action receipt (real Postgres)", () => {
       await tx.execute(sql`set local session_replication_role = replica`);
       await tx.execute(q);
     });
-  beforeAll(async () => {
-    pgx = await freshPostgres();
-    await pgx.adminPool.query("select add_receipt_signing_key($1, $2, $3)", [kid, raw, ISS]);
+  const signer = async () => {
     const config = readSigningConfig(
       {
         LEVYRAIL_RECEIPT_SIGNING_KEY: privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"), // prettier-ignore
@@ -59,7 +57,12 @@ describePg("the evidence pack of an action receipt (real Postgres)", () => {
     );
     const gate = new SigningGate(config, (l) => lines.push(l));
     expect(await gate.refresh(pgx.worker, now())).toBe(true);
-    signing = { gate, log: (l) => lines.push(l) };
+    return { gate, log: (l: string) => lines.push(l) };
+  };
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    await pgx.adminPool.query("select add_receipt_signing_key($1, $2, $3)", [kid, raw, ISS]);
+    signing = await signer();
     const app = createApp({ db: pgx.app, apiKey: { pepper: PEPPER }, receiptIssuer: ISS });
     for (const label of ["Pb one", "Pb two"]) {
       const t = await delegatedTenant(pgx, label, 1_000_000n);
@@ -213,6 +216,22 @@ describePg("the evidence pack of an action receipt (real Postgres)", () => {
     // the address is a bearer link: another tenant's session does not find it (rule 2)
     const seen = (t: DelegatedTenant) => withOrg(pgx.app, t.org, (tx) => publishedReceiptId(tx, o.id)); // prettier-ignore
     expect([await seen(o.t), await seen(org(1).t)]).toEqual([publicId, null]);
+  });
+
+  it("the revoked key of the signer turns signing off and the job waits, never an endless failure", async () => {
+    const o = org(1);
+    const revoke = (at: string | null, why: string | null) =>
+      setup(sql`update receipt_signing_keys set revoked_at = ${at}::timestamptz, revoke_reason = ${why} where kid = ${kid}`); // prettier-ignore
+    const own = await signer(); // a gate of its own: it stays off
+    await revoke("2099-01-01T00:00:00Z", "other");
+    try {
+      const job = await claim(o, "private");
+      expect(await runEvidencePackSign(pgx.worker, own, job, now, builder)).toBe("released");
+      expect(own.gate.on).toBe(false);
+      expect(await queryRows(pgx.admin, sql`select status from evidence_pack_sign_jobs`)).toEqual([{ status: "queued" }]); // prettier-ignore
+    } finally {
+      await revoke(null, null);
+    }
   });
 
   it("a content that changed after its signature is not shown as signed", async () => {
