@@ -1,5 +1,6 @@
 import { ReceiptKeysResponse } from "@levyrail/contracts/api";
 import {
+  actions,
   type Db,
   type EvidencePackOf,
   evidencePackSignatures,
@@ -7,6 +8,7 @@ import {
   type ReceiptSigningKeyRow,
 } from "@levyrail/db";
 import type { PackContent } from "@levyrail/evidence-pack";
+import { and, eq } from "drizzle-orm";
 import { buildReceipt, projectPublicReceipt, publicKeyJwk } from "@levyrail/receipt";
 
 /** This deployment's settings, the same in the API and the worker or no stored list ever matches. */
@@ -58,6 +60,11 @@ export async function readActionPack(
   const { results } = receipt.verification;
   // With no check yet, the newest time the receipt itself shows.
   const state = results.length > 0 ? results.map((r) => r.checked_at) : receipt.events.map((e) => e.occurred_at); // prettier-ignore
+  // Before its first event a receipt shows no time of its own: the row has one.
+  const [row] = await tx
+    .select({ at: actions.createdAt })
+    .from(actions)
+    .where(and(eq(actions.orgId, orgId), eq(actions.id, of.receiptId)));
   return {
     issuer,
     receipt: shown,
@@ -71,6 +78,9 @@ export async function readActionPack(
     snapshots: [],
     confirmations: signed.confirmations,
     signaturesWithheld: signed.withheld,
-    stateAsOf: newest([...state, ...(signed.newest === null ? [] : [signed.newest.toISOString()])]),
+    stateAsOf: newest([
+      ...(state.length === 0 && row !== undefined ? [row.at.toISOString()] : state),
+      ...(signed.newest === null ? [] : [signed.newest.toISOString()]),
+    ]),
   };
 }

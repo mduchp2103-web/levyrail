@@ -129,4 +129,23 @@ describePg("the files of an action receipt's pack (real Postgres)", () => {
     expect(c?.evidence).toEqual([]);
     expect(c?.stateAsOf).toBe(events.map((e) => e.occurred_at).sort().at(-1)); // prettier-ignore
   });
+
+  it("an action just proposed, with no event, check or signature, has a pack of the time it was proposed", async () => {
+    for (const { t } of orgs) {
+      const { key } = await createApiKey(pgx.admin, t.org, ["actions:write"], { pepper: PEPPER, agentId: t.agent }); // prettier-ignore
+      const body = {
+        type: "http.request",
+        payload: { method: "POST", url: "https://api.example.com/v1/x", summary: "New" },
+        estimate: { amount_micros: "1000", currency: "USD" },
+        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      };
+      const res = await call(app, "POST", "/v1/actions", key, body, `new-${t.org}`);
+      expect(res.status).toBe(201);
+      const { action_id: id } = (await res.json()) as { action_id: string };
+      const c = await read(t.org, id, "private", null);
+      expect(c).toMatchObject({ evidence: [], signatures: [], receipt: { events: [] } });
+      const [row] = (await pgx.adminPool.query<{ at: Date }>("select created_at as at from actions where id = $1", [id])).rows; // prettier-ignore
+      expect(c?.stateAsOf).toBe(row?.at.toISOString());
+    }
+  });
 });
