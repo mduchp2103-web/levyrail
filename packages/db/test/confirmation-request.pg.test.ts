@@ -74,7 +74,7 @@ describePg("a request to the client (real Postgres)", () => {
     }
   });
 
-  it("refuses in the ADR's order, and a refusal writes nothing", async () => {
+  it("refuses in the ADR's order, and a refusal makes no request", async () => {
     const [A, B] = await w.clients();
     const [a, b] = [await w.agent(A, "admin"), await w.agent(B, "admin")];
     const x = await w.verification(A);
@@ -136,6 +136,33 @@ describePg("a request to the client (real Postgres)", () => {
       ["confirmation.requested", a],
       ["confirmation.request_expired", null],
     ]);
+  });
+
+  it("a link of a version the receipt has left is voided by the next request; one that still works is not", async () => {
+    const { A, B, a, b } = await ready();
+    const x = await w.action(A);
+    const other = await w.action(A);
+    await requested(A, a, "action", x);
+    await requested(A, a, "action", other);
+    await requested(B, b, "action", await w.action(B));
+    await w.setAction(x, "FAILED");
+    await w.signAction(A, x, 2);
+    await w.setAction(x, "VERIFIED");
+    await w.signAction(A, x, 3);
+    await requested(A, a, "action", x);
+    expect(
+      (await rows(A.org)).map((r) => [r["receipt"], r["status"], r["receipt_version"]]),
+    ).toEqual([
+      [x, "voided", 1],
+      [other, "open", 1],
+      [x, "open", 3],
+    ]);
+    expect((await rows(A.org))[0]?.["events"]).toEqual([
+      ["confirmation.requested", a],
+      ["confirmation.request_voided", null],
+    ]);
+    expect((await rows(B.org)).map((r) => r["status"])).toEqual(["open"]);
+    expect(await outcome(A, a, "action", x)).toBe("confirmation_request_open");
   });
 
   it("while the client has an active confirmation, the request is of that version, whatever the receipt says", async () => {
