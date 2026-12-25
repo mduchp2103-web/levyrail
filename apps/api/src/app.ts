@@ -189,7 +189,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       // The key of the sign-in code is derived from the session secret (ADR-005b §2.1). Only where
       // the code is switched on (LEVYRAIL_SIGNIN_CODE_ENABLED, default off) and its verify route
       // exists too: a code that no route accepts is never sent, whatever the caller passed in.
-      const { signInCodeSecret: _ignored, ...requestDeps } = deps.auth;
+      const requestDeps = { ...deps.auth };
+      Reflect.deleteProperty(requestDeps, "signInCodeSecret");
       registerMagicLinkRequest(app as unknown as Hono, {
         ...requestDeps,
         ...(deps.session === undefined || deps.auth.verify?.signInCode !== true
