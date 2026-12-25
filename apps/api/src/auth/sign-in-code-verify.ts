@@ -20,6 +20,7 @@ import { createCounter, ipSubject, nodeSocketAddress, positiveInt, tooMany } fro
 import { isSignInCode, signInCodeHmac } from "./sign-in-code.js";
 import { newSessionSecret } from "./session-cookie.js";
 import { SESSION_TTL_SECONDS } from "./session.js";
+import type { SignInCodeCounter } from "../signin-code-counter.js";
 
 /** The body: exactly an address and a code, nothing else (a tenant or a user in it is refused). */
 const SignInCodeVerifyRequest = z.strictObject({ email: z.string(), code: z.string() });
@@ -37,8 +38,14 @@ const invalidCode = () =>
  * already passed it). It counts in the **same per-IP bucket as the link's verify** (ADR-005 §2.5),
  * so the two routes together never give one IP more than 30 tries an hour. One database function
  * compares, counts and consumes together; a wrong code is counted and committed by it.
+ * Every `400 invalid_code` also goes to `counter`, the hour's count the probe reads on `/ready`
+ * (ADR-005b §8, issue #2235): the number only, no address, code, IP or tenant.
  */
-export function registerSignInCodeVerify(app: Hono, deps: VerifyDeps): void {
+export function registerSignInCodeVerify(
+  app: Hono,
+  deps: VerifyDeps,
+  counter: SignInCodeCounter,
+): void {
   if (Buffer.byteLength(deps.sessionSecret, "utf8") < 32)
     throw new RangeError("LEVYRAIL_SESSION_SECRET must be at least 32 bytes");
   if (Buffer.byteLength(deps.ipHashKey, "utf8") < 32)
@@ -121,7 +128,10 @@ export function registerSignInCodeVerify(app: Hono, deps: VerifyDeps): void {
         ...(deps.logger === undefined ? {} : { logger: deps.logger }),
       });
     }
-    if (signedIn === null) return invalidCode();
+    if (signedIn === null) {
+      counter.record();
+      return invalidCode();
+    }
     return newSessionResponse(deps, signedIn, secret, secretHash, undefined, "sign-in code verify");
   });
 }
