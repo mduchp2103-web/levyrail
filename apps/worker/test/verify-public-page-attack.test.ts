@@ -83,7 +83,8 @@ describe("the bounds are exact", () => {
     // html, head and body are counted too, so exactly three short of the bound, for either unit
     expect(elements).toBe(MAX_PAGE_NODES - 3);
     expect(comments).toBe(MAX_PAGE_NODES - 3);
-  });
+    // about 10 parses of 100,000 nodes: a CI runner shared with other packages needs more than the 30 s default
+  }, 120_000);
 
   it("text, attributes and raw-text elements do not count as nodes", () => {
     expect(outcome("<body>" + "x".repeat(2_000_000)).ok).toBe(true);
