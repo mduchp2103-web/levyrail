@@ -33,3 +33,13 @@ def test_still_keeps_1_and_255_characters() -> None:
 def test_keeps_the_edges_of_the_range() -> None:
     for value in ("!", "~", "!~"):
         assert t.call_id_for(value) == value
+
+
+def test_a_run_id_keeps_the_old_range_with_a_space() -> None:
+    from levyrail.verify_after._run import new_run_id
+
+    assert new_run_id("thread 7") == "thread 7"
+    assert new_run_id("x" * 255) == "x" * 255
+    for bad in ("", "x" * 256, "a\nb", "caf\u00e9", 7):
+        got = new_run_id(bad)
+        assert str(uuid.UUID(got)) == got

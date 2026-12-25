@@ -117,7 +117,8 @@ const verify = createVerifyAfter({
 `verify.run({ runId?, apiKey?, context? })` opens a **run handle**. The handle owns the ledger of
 that run's calls, so two runs, two keys or two orgs never share state.
 
-- **`runId`:** the framework's own run or thread id where it has one; otherwise a random UUID.
+- **`runId`:** the framework's own run or thread id where it is 1–255 printable ASCII (a space
+  allowed: it is only hashed, never sent); otherwise a random UUID.
 - **Parallel calls:** the ledger is safe for parallel tool calls in one run. Each entry is keyed by
   the call's id.
 - **Subagents:** a subagent is its own run with its own handle. Its calls do not count in the
