@@ -597,19 +597,21 @@ def full_entries(**more: bytes) -> dict[str, bytes]:
     }
 
 
-def test_data_descriptors_are_read_when_their_sizes_are_the_directorys() -> None:
-    data = streamed(full_entries())
-    assert check(data).result == "valid"
-
-
-def test_a_data_descriptor_whose_sizes_differ_from_the_directorys_is_malformed() -> None:
-    data = bytearray(streamed(full_entries()))
-    at = data.index(b"PK\x07\x08")  # the first entry's descriptor: sig, crc, csize, usize
-    data[at + 8] ^= 0x01  # the compressed size
-    assert check(bytes(data)).result == "malformed"
-    data = bytearray(streamed(full_entries()))
-    data[at + 12] ^= 0x01  # the size
-    assert check(bytes(data)).result == "malformed"
+def test_flag_bit_3_is_refused_outright_whatever_the_descriptor_says() -> None:
+    # ADR-034 §4.2: Levyrail writes the sizes up front, so nothing honest sets it
+    assert check(streamed(full_entries())).result == "malformed"
+    for sign_it in (True, False):  # the 16-byte descriptor and the 12-byte one
+        zeros = {"flags": 0x8, "crc": 0, "csize": 0, "usize": 0}
+        both = {"flags": 0x8}
+        data = raw_zip(full_entries(), local=zeros, central=both, signed_descriptor=sign_it)
+        assert check(data).result == "malformed"
+        data = raw_zip(full_entries(), local=both, central=both, signed_descriptor=sign_it)
+        assert check(data).result == "malformed"
+        deflated = raw_zip(
+            full_entries(), stored=_all_deflated(full_entries()), central=both, local=both,
+            signed_descriptor=sign_it,
+        )  # fmt: skip
+        assert check(deflated).result == "malformed"
 
 
 @pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
@@ -709,6 +711,8 @@ def raw_zip(
     gap: bytes = b"",
     tail: bytes = b"",
     stored: dict[str, tuple[bytes, dict[str, Any]]] | None = None,
+    signed_descriptor: bool = True,
+    descriptor: bool = True,
 ) -> bytes:
     """Stored entries with every field of the three records settable. `local`, `central` and `end`
     replace a field for every entry (or the end record); the default is a plain, honest ZIP."""
@@ -738,8 +742,9 @@ def raw_zip(
             lf["usize"], len(lf["name"]), len(lf["extra"]),
         )  # fmt: skip
         out += head + lf["name"] + lf["extra"] + raw
-        if cf["flags"] & 0x8:  # a data descriptor, with the directory's values
-            out += b"PK\x07\x08" + struct.pack("<3L", cf["crc"], cf["csize"], cf["usize"])
+        if cf["flags"] & 0x8 and descriptor:  # a data descriptor, with the directory's values
+            sig = b"PK\x07\x08" if signed_descriptor else b""
+            out += sig + struct.pack("<3L", cf["crc"], cf["csize"], cf["usize"])
     out += gap
     start = len(out)
     for offset, cf in records:
@@ -885,11 +890,12 @@ def test_a_manifest_of_a_million_empty_arrays_is_refused_without_building_them()
     assert check(raw_zip({"manifest.json": objects})).result == "malformed"
 
 
-def test_a_streamed_pack_with_zero_or_equal_local_sizes_is_valid_and_a_stray_value_is_not() -> None:
-    zeros = {"flags": 0x8, "crc": 0, "csize": 0, "usize": 0}
-    assert check(raw_zip(full_entries(), local=zeros, central={"flags": 0x8})).result == "valid"
-    stray = {"flags": 0x8, "crc": 7, "csize": 0, "usize": 0}
-    assert check(raw_zip(full_entries(), local=stray, central={"flags": 0x8})).result == "malformed"
+def _all_deflated(entries: dict[str, bytes]) -> dict[str, tuple[bytes, dict[str, Any]]]:
+    out = {}
+    for name, body in entries.items():
+        raw = _deflated(body)
+        out[name] = (raw, {"method": 8, "csize": len(raw)})
+    return out
 
 
 def test_each_record_is_what_it_says_it_is() -> None:
@@ -1156,3 +1162,24 @@ def test_the_padding_of_a_deflate_stream_stops_where_the_rule_says() -> None:
 
     assert check(with_blocks(fits)).result == "valid"
     assert check(with_blocks(fits + 1)).result == "malformed"
+
+
+def test_flag_bit_3_is_refused_even_with_no_descriptor_after_the_data() -> None:
+    both = {"flags": 0x8}
+    assert check(raw_zip(full_entries(), local=both, central=both, descriptor=False)).result == (
+        "malformed"
+    )
+
+
+@pytest.mark.parametrize("flags", [0x2, 0x4, 0x6, 0x800, 0x806])
+def test_the_flags_a_writer_sets_for_the_deflate_level_and_utf8_names_are_read(flags: int) -> None:
+    both = {"flags": flags}
+    assert check(raw_zip(full_entries(), local=both, central=both)).result == "valid"
+
+
+@pytest.mark.parametrize("flags", [0x1, 0x8, 0x10, 0x20, 0x40, 0x80, 0x100, 0x1000, 0x2000, 0x4000])
+def test_every_other_flag_is_refused_in_both_headers(flags: int) -> None:
+    both = {"flags": flags}
+    assert check(raw_zip(full_entries(), local=both, central=both, descriptor=False)).result == (
+        "malformed"
+    )
