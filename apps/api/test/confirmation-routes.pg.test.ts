@@ -256,6 +256,29 @@ describePg("the confirmations of a receipt (ADR-034 §3, real Postgres)", () => 
   );
 
   it.each(["actions", "verifications"] as const)(
+    "%s: a key of neither an agent nor a person reads no list",
+    async (kind) => {
+      const id = await receipt(kind, a);
+      const { key } = await createApiKey(pgx.admin, a.org, ["receipts:read"], { pepper: PEPPER });
+      const r = await list(kind, id, { Authorization: `Bearer ${key}` });
+      expect(await codeOf(r)).toEqual([404, "not_found"]);
+    },
+  );
+
+  it("answers with the version that is confirmed, and a withdrawal with the one that was", async () => {
+    const id = await w.action(a);
+    const who = await agency(a);
+    await w.signAction(a, id, 2);
+    const one = ConfirmationV1.parse(await (await post("actions", id, who)).json());
+    expect(one.receipt_version).toBe(2);
+    await w.signAction(a, id, 3);
+    const two = ConfirmationV1.parse(await (await post("actions", id, who, { withdraws: one.id })).json()); // prettier-ignore
+    expect(two.receipt_version).toBe(2);
+    const l = ConfirmationList.parse(await (await list("actions", id, who)).json());
+    expect(l.data.map((d) => d.receipt_version)).toEqual([2, 2]);
+  });
+
+  it.each(["actions", "verifications"] as const)(
     "%s: who may confirm: a session with CSRF, approver or above, of the agency, for the session's own org",
     async (kind) => {
       const id = await receipt(kind, a);

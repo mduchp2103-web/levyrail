@@ -106,70 +106,95 @@ const refusal = (c: Context<Env>, why: AgencyConfirmationRefusal): Response =>
     ? notFound()
     : problemResponse(c, why, why === "insufficient_role" ? { required_role: "approver" } : {});
 
+/** `GET …/confirmations` of one kind, for a credential whose scope is checked. */
+async function answerList(
+  c: Context<Env>,
+  deps: ApiDeps,
+  kind: ConfirmationReceiptKind,
+  id: string,
+): Promise<Response> {
+  const key = c.get("auth");
+  if (!UUID.test(id)) return notFound();
+  const list = await withOrgSnapshot(deps.db, key.orgId, async (tx) =>
+    (await mayRead(tx, key, kind, id)) ? listOf(tx, kind, id) : null,
+  );
+  return list === null ? notFound() : c.json(list, 200, NO_STORE);
+}
+
+/** `POST …/confirmations` of one kind, for a signed-in person whose CSRF token is checked. */
+async function answerConfirm(
+  c: Context<Env>,
+  deps: ApiDeps,
+  session: { readonly orgId: string; readonly userId: string; readonly role: string },
+  kind: ConfirmationReceiptKind,
+  receiptId: string,
+): Promise<Response> {
+  const refused = requireRole(c, session.role, "approver");
+  if (refused !== null) return refused;
+  const { orgId, userId } = session;
+  // Who is not of the agency is told so before the id and the body are read (ADR-034 §3.2). The
+  // database answers that before it looks for a receipt, so it is asked about an id that no receipt has.
+  const person = await withOrg(deps.db, orgId, async (tx) => {
+    const none = { userId, kind, receiptId: randomUUID(), withdraws: null };
+    const { outcome } = await confirmReceiptAsAgency(tx, none);
+    if (outcome === "recorded") throw new Error("a confirmation of an unknown receipt");
+    return outcome;
+  });
+  if (person !== "not_found") return refusal(c, person);
+
+  const tooLarge = () => problemResponse(c, "validation_failed", { detail: "body too large" });
+  if (Number(c.req.header("Content-Length") ?? "0") > MAX_BODY) return tooLarge();
+  const text = await readBounded(c.req.raw, MAX_BODY);
+  if (text === null) return tooLarge();
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return problemResponse(c, "validation_failed", { detail: "body is not JSON" });
+  }
+  const input = checkBody(CreateConfirmationRequest, json);
+  if (input instanceof Response) return input;
+  const withdraws = "withdraws" in input ? input.withdraws.toLowerCase() : null;
+
+  // Another org's receipt, an unknown one and a malformed id are the same generic 404.
+  if (!UUID.test(receiptId)) return notFound();
+  // The role and the agency membership are read again here, in the transaction that writes.
+  const said = await withOrg(deps.db, orgId, (tx) =>
+    confirmReceiptAsAgency(tx, { userId, kind, receiptId, withdraws }),
+  );
+  if (said.outcome !== "recorded") return refusal(c, said.outcome);
+  const body = ConfirmationV1.parse({
+    id: said.confirmationId,
+    receipt_kind: kind,
+    receipt_id: receiptId,
+    receipt_version: said.receiptVersion,
+    as: "agency",
+    channel: "session",
+    withdraws,
+    confirmed_at: said.confirmedAt.toISOString(),
+    signature_status: "pending",
+  });
+  return c.json(body, 201, NO_STORE);
+}
+
 export function registerConfirmationRoutes(app: Hono<Env>, deps: ApiDeps): void {
   const signedIn = signedInGate(deps);
+  const read = requireScope(deps, "receipts:read");
 
-  for (const [kind, path] of [
-    ["action", "/v1/actions/:id/confirmations"],
-    ["verification", "/v1/verifications/:id/confirmations"],
-  ] as const) {
-    app.get(path, requireScope(deps, "receipts:read"), async (c) => {
-      const key = c.get("auth");
-      const id = c.req.param("id");
-      if (!UUID.test(id)) return notFound();
-      const list = await withOrgSnapshot(deps.db, key.orgId, async (tx) =>
-        (await mayRead(tx, key, kind, id)) ? listOf(tx, kind, id) : null,
-      );
-      return list === null ? notFound() : c.json(list, 200, NO_STORE);
-    });
-
-    app.post(path, async (c) => {
-      const state = await signedIn(c);
-      if (state instanceof Response) return state;
-      const refused = requireRole(c, state.session.role, "approver");
-      if (refused !== null) return refused;
-      const { orgId, userId } = state.session;
-      const say = (id: string, withdraws: string | null) =>
-        withOrg(deps.db, orgId, (tx) =>
-          confirmReceiptAsAgency(tx, { userId, kind, receiptId: id, withdraws }),
-        );
-      // Who is not of the agency is told so before the id and the body are read (ADR-034 §3.2). The
-      // database answers that before it looks for a receipt, so it is asked about an id that no receipt has.
-      const person = (await say(randomUUID(), null)).outcome;
-      if (person === "recorded") throw new Error("a confirmation of an unknown receipt");
-      if (person !== "not_found") return refusal(c, person);
-      const tooLarge = () => problemResponse(c, "validation_failed", { detail: "body too large" });
-      if (Number(c.req.header("Content-Length") ?? "0") > MAX_BODY) return tooLarge();
-      const text = await readBounded(c.req.raw, MAX_BODY);
-      if (text === null) return tooLarge();
-      let json: unknown;
-      try {
-        json = JSON.parse(text);
-      } catch {
-        return problemResponse(c, "validation_failed", { detail: "body is not JSON" });
-      }
-      const input = checkBody(CreateConfirmationRequest, json);
-      if (input instanceof Response) return input;
-      const withdraws = "withdraws" in input ? input.withdraws.toLowerCase() : null;
-
-      // Another org's receipt, an unknown one and a malformed id are the same generic 404.
-      const receiptId = c.req.param("id");
-      if (!UUID.test(receiptId)) return notFound();
-      // The role and the agency membership are read again here, in the transaction that writes.
-      const said = await say(receiptId, withdraws);
-      if (said.outcome !== "recorded") return refusal(c, said.outcome);
-      const body = ConfirmationV1.parse({
-        id: said.confirmationId,
-        receipt_kind: kind,
-        receipt_id: receiptId,
-        receipt_version: said.receiptVersion,
-        as: "agency",
-        channel: "session",
-        withdraws,
-        confirmed_at: said.confirmedAt.toISOString(),
-        signature_status: "pending",
-      });
-      return c.json(body, 201, NO_STORE);
-    });
-  }
+  app.get("/v1/actions/:id/confirmations", read, (c) =>
+    answerList(c, deps, "action", c.req.param("id")),
+  );
+  app.get("/v1/verifications/:id/confirmations", read, (c) =>
+    answerList(c, deps, "verification", c.req.param("id")),
+  );
+  app.post("/v1/actions/:id/confirmations", async (c) => {
+    const state = await signedIn(c);
+    if (state instanceof Response) return state;
+    return answerConfirm(c, deps, state.session, "action", c.req.param("id"));
+  });
+  app.post("/v1/verifications/:id/confirmations", async (c) => {
+    const state = await signedIn(c);
+    if (state instanceof Response) return state;
+    return answerConfirm(c, deps, state.session, "verification", c.req.param("id"));
+  });
 }
