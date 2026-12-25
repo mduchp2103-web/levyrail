@@ -1,0 +1,248 @@
+// REAL POSTGRES, ADR-032 §3.6a (draft, C3) / api-spec §6.6 by analogy:
+// `POST /v1/verifications/{id}/publication` under role levyrail_app. Two tenants (A, B), each with
+// its own agent, connector accounts, people and sessions. What may be public is decided and tested in
+// the database (C1's `verification_publishable`); here: who may call, the answer, the mapping of the
+// database's refusals, and that another org's verification is the same 404 as an unknown one and
+// writes nothing.
+//
+// DRAFT: the contract names (`VerificationPublicationResponse`), the table
+// (`verification_publications`) and the database function follow the proposal on levyrail-ops #5
+// (8063255151). They change with C3's amendment and C1's migration; until then this file is red.
+import { randomUUID } from "node:crypto";
+import { VerificationPublicationResponse } from "@levyrail/contracts/api";
+import { notionCreatePageAdapter } from "@levyrail/connectors-verified";
+import { createRegistry } from "@levyrail/actions-core";
+import { createApiKey } from "@levyrail/db";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import {
+  type FreshPostgres,
+  describePg,
+  freshPostgres,
+  queryRows,
+} from "../../../packages/db/test/pg.js";
+import { type Org, verificationWorld } from "../../../packages/db/test/verification-fixtures.js";
+import {
+  SESSION_COOKIE,
+  csrfToken,
+  newSessionSecret,
+  sealSession,
+} from "../src/auth/session-cookie.js";
+import { createApp } from "../src/index.js";
+import { PEPPER, call } from "./actions-harness.js";
+
+const SECRET = "s".repeat(40);
+const ID = /^[A-Za-z0-9_-]{21}[AQgw]$/;
+const path = (id: string) => `/v1/verifications/${id}/publication`;
+
+interface Person {
+  cookie: string;
+  csrf: string;
+  user: string;
+}
+
+const read = () => [
+  {
+    check: "connector_read",
+    result: "pass",
+    code: null,
+    evidence: { title_sha256: "x" },
+    checked_at: new Date().toISOString(),
+  },
+];
+
+describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () => {
+  let pgx: FreshPostgres;
+  let w: ReturnType<typeof verificationWorld>;
+  let app: ReturnType<typeof createApp>;
+  let kid = "";
+
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    w = verificationWorld(pgx, "Vp");
+    const [k] = await queryRows<{ kid: string }>(
+      pgx.admin,
+      sql`select (add_receipt_signing_key('lr-202612-' || left(encode(sha256(decode(repeat('11', 32), 'hex')), 'hex'), 8),
+                  decode(repeat('11', 32), 'hex'), 'https://levyrail.test')).kid`,
+    );
+    kid = k?.kid ?? "";
+    app = createApp({
+      db: pgx.app,
+      apiKey: { pepper: PEPPER },
+      session: { sessionSecret: SECRET },
+      now: () => new Date(),
+      registry: createRegistry([notionCreatePageAdapter]),
+      verifyWait: { syncWaitMs: 50, pollMs: 10 },
+      verifyHashKey: new Uint8Array(32).fill(7),
+    });
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+
+  /** A signed-in person of `o` with `role`: the session carries the org, the user and the role. */
+  const signIn = async (o: Org, role = "admin"): Promise<Person> => {
+    const [user, personId, id] = [randomUUID(), randomUUID(), randomUUID()];
+    const { secret, secretHash } = newSessionSecret();
+    await pgx.admin.execute(
+      sql`insert into people (id, email) values (${personId}::uuid, ${`p-${id.slice(0, 8)}@example.com`})`,
+    );
+    await pgx.admin.execute(
+      sql`insert into users (id, org_id, display_name, person_id, role)
+          values (${user}::uuid, ${o.org}::uuid, 'ann', ${personId}::uuid, ${role})`,
+    );
+    await pgx.admin.execute(sql`
+      insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
+      select ${id}::uuid, ${o.org}::uuid, ${user}::uuid, ${personId}::uuid, ${secretHash}, ${"0".repeat(64)},
+             x.c, x.c + interval '8 hours' from (select clock_timestamp() as c) x`);
+    return {
+      cookie: `${SESSION_COOKIE}=${sealSession(SECRET, id, secret)}`,
+      csrf: csrfToken(SECRET, id),
+      user,
+    };
+  };
+  const send = (p: Person, id: string, body?: unknown, raw?: string) =>
+    app.request(path(id), {
+      method: "POST",
+      headers: { Cookie: p.cookie, "X-CSRF-Token": p.csrf, "Content-Type": "application/json" },
+      body: raw ?? JSON.stringify(body),
+    });
+  const problemOf = async (r: Response) => {
+    const text = await r.text();
+    return { status: r.status, code: (JSON.parse(text) as { code?: string }).code, text };
+  };
+  const rows = (id: string) =>
+    queryRows<{ n: string }>(
+      pgx.admin,
+      sql`select count(*)::text as n from verification_publications where verification_id = ${id}::uuid`,
+    ).then((r) => Number(r[0]?.n));
+
+  /** A verification of `o`, decided with `verdict`, and signed when `signed`. */
+  const decided = async (o: Org, verdict: "VERIFIED" | "MISMATCH", signed: boolean) => {
+    const { id } = await w.create(o);
+    const job = (await w.claim()).find((r) => r.verification_id === id);
+    await queryRows(
+      pgx.worker,
+      verdict === "VERIFIED"
+        ? sql`select * from record_verification_read(${job?.job_id ?? ""}::uuid, ${job?.claim_token ?? ""}::uuid,
+                ${JSON.stringify(read())}::jsonb, 'VERIFIED', null, null, 'reported', 'obj-1')`
+        : sql`select * from record_verification_read(${job?.job_id ?? ""}::uuid, ${job?.claim_token ?? ""}::uuid,
+                ${JSON.stringify([{ ...read()[0], result: "fail" }])}::jsonb, 'MISMATCH', 'title_differs', 'title', 'reported', 'obj-1')`,
+    );
+    if (signed) {
+      const payload = Buffer.from('{"schema":"levyrail.verification_receipt.v1"}');
+      await queryRows(
+        pgx.admin,
+        sql`insert into verification_signatures (id, org_id, verification_id, kid, payload, payload_sha256, signature)
+            values (gen_random_uuid(), ${o.org}::uuid, ${id}::uuid, ${kid}, ${payload},
+                    sha256(${payload}), decode(repeat('22', 64), 'hex'))`,
+      );
+    }
+    return id;
+  };
+
+  it("publishes a signed VERIFIED verification, answers the contract, and the same call again changes nothing", async () => {
+    const [a] = await w.pair();
+    const pa = await signIn(a);
+    const id = await decided(a, "VERIFIED", true);
+
+    const r1 = await send(pa, id, { public: true });
+    expect(r1.status).toBe(200);
+    expect(r1.headers.get("Cache-Control")).toBe("no-store");
+    const b1 = VerificationPublicationResponse.parse(await r1.json());
+    expect(Object.keys(b1).sort()).toEqual(["occurred_at", "public", "public_id", "verification_id"]);
+    expect(b1.verification_id).toBe(id);
+    expect(b1.public).toBe(true);
+    expect(b1.public_id).toMatch(ID);
+
+    // A double click does not rotate the link.
+    const b2 = VerificationPublicationResponse.parse(await (await send(pa, id, { public: true })).json());
+    expect(b2.public_id).toBe(b1.public_id);
+    expect(await rows(id)).toBe(1);
+
+    // Withdrawn: the id is gone; publishing again mints a new one, never the old.
+    const off = VerificationPublicationResponse.parse(await (await send(pa, id, { public: false })).json());
+    expect([off.public, off.public_id]).toEqual([false, null]);
+    const again = VerificationPublicationResponse.parse(await (await send(pa, id, { public: true })).json());
+    expect(again.public_id).toMatch(ID);
+    expect(again.public_id).not.toBe(b1.public_id);
+  });
+
+  it("another org's verification is the same 404 as an unknown or malformed one, and nothing is written", async () => {
+    const [a, b] = await w.pair();
+    const pb = await signIn(b);
+    const id = await decided(a, "VERIFIED", true);
+    const theirs = await problemOf(await send(pb, id, { public: true }));
+    const unknown = await problemOf(await send(pb, randomUUID(), { public: true }));
+    const malformed = await problemOf(await send(pb, "not-a-uuid", { public: true }));
+    expect(theirs.status).toBe(404);
+    expect(theirs.text).toBe(unknown.text);
+    expect(theirs.text).toBe(malformed.text);
+    expect(await rows(id)).toBe(0);
+    // Withdrawing someone else's is the same 404 too.
+    expect((await send(pb, id, { public: false })).status).toBe(404);
+  });
+
+  it("not publishable is 409 not_publishable and writes nothing: unsigned, or any verdict but VERIFIED", async () => {
+    const [a] = await w.pair();
+    const pa = await signIn(a);
+    for (const id of [
+      await decided(a, "VERIFIED", false),
+      await decided(a, "MISMATCH", true),
+      (await w.create(a)).id, // still being read
+    ]) {
+      const r = await problemOf(await send(pa, id, { public: true }));
+      expect([r.status, r.code]).toEqual([409, "not_publishable"]);
+      expect(await rows(id)).toBe(0);
+    }
+  });
+
+  it("needs admin, read before the body: viewer and approver are 403 insufficient_role", async () => {
+    const [a] = await w.pair();
+    const id = await decided(a, "VERIFIED", true);
+    for (const role of ["viewer", "approver"]) {
+      const p = await signIn(a, role);
+      const r = await problemOf(await send(p, id, undefined, "not json"));
+      expect([r.status, r.code]).toEqual([403, "insufficient_role"]);
+    }
+    expect(await rows(id)).toBe(0);
+  });
+
+  it("is session only: an agent key is refused, no CSRF is refused, nothing is written", async () => {
+    const [a] = await w.pair();
+    const pa = await signIn(a);
+    const id = await decided(a, "VERIFIED", true);
+    const agent = (await createApiKey(pgx.admin, a.org, ["actions:write", "actions:read"], { pepper: PEPPER, agentId: a.agent })).key; // prettier-ignore
+    expect((await call(app, "POST", path(id), agent, { public: true })).status).toBe(403);
+    expect((await app.request(path(id), { method: "POST" })).status).toBe(401);
+    const noCsrf = await problemOf(
+      await app.request(path(id), {
+        method: "POST",
+        headers: { Cookie: pa.cookie, "Content-Type": "application/json" },
+        body: JSON.stringify({ public: true }),
+      }),
+    );
+    expect([noCsrf.status, noCsrf.code]).toEqual([403, "csrf_failed"]);
+    expect(await rows(id)).toBe(0);
+  });
+
+  it("the body is closed: anything but { public: boolean } is 400 validation_failed, and nothing is written", async () => {
+    const [a] = await w.pair();
+    const pa = await signIn(a);
+    const id = await decided(a, "VERIFIED", true);
+    const bad: [unknown, string?][] = [
+      [{}],
+      [{ public: "true" }],
+      [{ public: true, public_id: "x".repeat(22) }],
+      [{ public: true, org_id: randomUUID() }],
+      [null],
+      [undefined, "not json"],
+      [undefined, `{"public":true,"pad":"${"x".repeat(2000)}"}`],
+    ];
+    for (const [body, raw] of bad) {
+      const r = await problemOf(await send(pa, id, body, raw));
+      expect([r.status, r.code]).toEqual([400, "validation_failed"]);
+    }
+    expect(await rows(id)).toBe(0);
+  });
+});
