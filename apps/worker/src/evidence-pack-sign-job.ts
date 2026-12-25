@@ -76,14 +76,24 @@ export const buildPack = async <C extends PackContent>(
   return { list: signedPackList(of, content, summaryPdf), summaryPdf };
 };
 
-/** The database failed or did not answer, which is no fault of the pack: the claim lapses and the job runs again. */
-const databaseFailed = (e: unknown): boolean =>
-  e instanceof DrizzleQueryError ||
-  e instanceof ReceiptSignerDbError ||
-  sqlStateOf(e) !== undefined ||
-  (e instanceof Error &&
-    (/^E[A-Z]+$/.test(String((e as { code?: unknown }).code)) ||
-      /^Connection terminated|^timeout exceeded when trying to connect/.test(e.message)));
+const SOCKET = /^(ECONN[A-Z]+|EPIPE|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|EHOSTUNREACH|ENETUNREACH)$/;
+/** The driver's own words for a connection that is lost, closed or slow; they come with no code. */
+const DRIVER =
+  /^(Connection terminated|timeout exceeded when trying to connect|Query read timeout|Client has encountered a connection error|Client was closed|Cannot use a pool after)/;
+
+/**
+ * The database failed or did not answer, which is no fault of the pack: the claim lapses and the job runs
+ * again. An answer about the data or the query itself (SQLSTATE 22, 23, 42) would be the same every time.
+ */
+const databaseFailed = (err: unknown): boolean => {
+  const state = sqlStateOf(err);
+  if (state !== undefined) return !/^(22|23|42)/.test(state);
+  let e = err;
+  for (let i = 0; i < 8 && e instanceof Error; i++, e = e.cause)
+    if (SOCKET.test(String((e as { code?: unknown }).code)) || DRIVER.test(e.message)) return true;
+  // The database gave no answer that says why.
+  return err instanceof DrizzleQueryError || err instanceof ReceiptSignerDbError;
+};
 
 /** The database says "still signable" as a check violation: the job is not over. */
 const endIfVoid = async (db: Db, job: EvidencePackSignJob): Promise<boolean> => {
