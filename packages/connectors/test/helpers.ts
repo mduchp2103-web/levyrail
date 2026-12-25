@@ -1,9 +1,7 @@
-import { PGlite } from "@electric-sql/pglite";
 import { count } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "@levyrail/db";
-import { type Db, MIGRATIONS_FOLDER, organizations } from "@levyrail/db";
+import { type Db, organizations } from "@levyrail/db";
+import { freshPglite } from "../../db/test/pglite.js";
 import { type Connector, type IngestOptions, type IngestResult, ingest } from "../src/index.js";
 
 export interface TestDb {
@@ -32,9 +30,9 @@ const TABLES = {
 };
 
 export async function freshDb(): Promise<TestDb> {
-  const client = new PGlite();
-  const db = drizzle(client, { schema });
-  await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+  // a clone of one migrated data dir per test file (packages/db/test/pglite.ts), not every
+  // migration again for each test: the same database, about seven times faster
+  const { client, db } = await freshPglite();
   return {
     db,
     async ingestAs(orgId, connector, input, options) {
