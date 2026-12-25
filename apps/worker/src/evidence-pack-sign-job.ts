@@ -16,6 +16,7 @@ import {
   type PackContent,
   type PackList,
   type PackOf,
+  PackSignatureError,
   PackTooLargeError,
   contentFor,
   packFiles,
@@ -140,13 +141,21 @@ export const runEvidencePackSign = async <C extends PackContent>(
       typ: "levyrail-pack+jws",
       input: async () => evidencePackSignInput(db, job, await list()),
       verify: async (jws, jwks, expectedIssuer) => {
-        const { result } = await verifyEvidencePack(packZip((await pack()).list, jws), jwks, {
-          expectedKind: job.kind,
-          expectedReceiptId: job.receiptId,
-          expectedIssuer,
-        });
-        // A list that is not that of its files is this job's fault, never the key's.
-        return result === "manifest_mismatch" || result === "file_mismatch" ? "malformed" : result;
+        const { list } = await pack();
+        // A list that is not that of its files or of its JWS is this job's fault, never the key's.
+        try {
+          const { result } = await verifyEvidencePack(packZip(list, jws), jwks, {
+            expectedKind: job.kind,
+            expectedReceiptId: job.receiptId,
+            expectedIssuer,
+          });
+          return result === "manifest_mismatch" || result === "file_mismatch"
+            ? "malformed"
+            : result;
+        } catch (e) {
+          if (e instanceof PackSignatureError) return "malformed";
+          throw e;
+        }
       },
       record: async (s) => recordEvidencePack(db, job, await list(), s),
       release: (seconds) => releaseEvidencePackSignJob(db, job, seconds),
