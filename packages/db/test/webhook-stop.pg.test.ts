@@ -39,7 +39,14 @@ describePg("a failing endpoint stops (real Postgres, ADR-028 §2.5)", () => {
     const id = await createOrg(pgx.admin, name);
     const user = await createUser(pgx.admin, id);
     const ep = await withOrg(app, id, (tx) =>
-      registerWebhookEndpoint(tx, kek, id, `https://${name.toLowerCase()}.example/h`, ["*"], user),
+      registerWebhookEndpoint(
+        tx,
+        kek,
+        id,
+        `https://${name.toLowerCase()}.example/h`,
+        ["com.levyrail.payment.settled"],
+        user,
+      ),
     );
     return { id, user, endpoint: ep.id };
   }
