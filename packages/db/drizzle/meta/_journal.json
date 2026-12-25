@@ -1226,6 +1226,13 @@
       "when": 1798187921107,
       "tag": "0174_confirmation_signatures",
       "breakpoints": true
+    },
+    {
+      "idx": 175,
+      "version": "7",
+      "when": 1798187921108,
+      "tag": "0175_confirmation_sign_writer",
+      "breakpoints": true
     }
   ]
 }
