@@ -507,8 +507,10 @@ No name, address, user id or org id is in it (ADR-018 §2).
   `Cache-Control: no-store`.
   - The API assembles the ZIP from stored rows and stored signatures only. It signs nothing and
     calls no provider (rule 5).
-  - At most 25 MiB. A larger pack is `413 pack_too_large`, on both routes, and is never built in
-    part.
+  - At most 25 MiB, both as a ZIP and as its files added up before compression (amended
+    25/12/2026, levyrail-ops #5 8069649928), so every list the worker signs fits a download. A
+    larger pack is `413 pack_too_large`, on both routes, even one that would compress below the
+    limit, and is never built in part.
 
 ### 4.2 Contents, and the signed manifest
 
