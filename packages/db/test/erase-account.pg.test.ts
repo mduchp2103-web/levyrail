@@ -62,6 +62,7 @@ const HANDLED = [
   "sessions",
   // mutable tenant content
   "cms_site_secrets",
+  "confirmation_anchor_leaves",
   "confirmation_requests",
   "confirmation_signatures",
   "connector_account_objects",

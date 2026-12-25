@@ -7,6 +7,7 @@ import {
   publishedReceiptId,
   withOrgSnapshot,
 } from "@levyrail/db";
+import { PublicReceiptV1 } from "@levyrail/contracts/api";
 import { packFiles } from "@levyrail/evidence-pack";
 import { buildReceipt, projectPublicReceipt } from "@levyrail/receipt";
 import { sql } from "drizzle-orm";
@@ -205,6 +206,16 @@ describePg("the files of an action receipt's pack (real Postgres)", () => {
       const f = await files(t.org, id, "public");
       expect(Object.keys(f)).toEqual(["README.txt", "receipt.json", "jwks.json"]);
       expect(f["README.txt"]).toContain("It names the owner's own address");
+      // nor in the receipt's own file: the rest of it is the page's answer
+      const own = await withOrgSnapshot(pgx.app, t.org, (tx) => buildReceipt(tx, t.org, id, "USD", ISS)); // prettier-ignore
+      const { signatures, unsigned_reason, ...rest } = projectPublicReceipt(own) ?? {};
+      const jws = signatures?.[0]?.jws ?? "";
+      expect([jws.split(".").length, unsigned_reason]).toEqual([3, "not_signed_yet"]);
+      expect(JSON.parse(f["receipt.json"] ?? "")).toEqual(rest);
+      expect(PublicReceiptV1.safeParse(rest).success).toBe(true);
+      expect(JSON.stringify(f)).not.toContain(jws);
+      expect(await files(t.org, id, "public", pgx.worker)).toEqual(f);
+      expect((await files(t.org, id, "private"))["receipt.json"]).toContain(jws);
       expect(await read(t.org, id, "public")).toMatchObject({ signaturesWithheld: true, signatures: [], confirmations: [] }); // prettier-ignore
       expect(await read(t.org, id, "private")).toMatchObject({ signaturesWithheld: false, signatures: [expect.any(String)] }); // prettier-ignore
     } finally {

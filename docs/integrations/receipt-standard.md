@@ -177,7 +177,11 @@ diagnostic `untrusted_payload` may be returned, which must never be shown as sig
    **`unsigned_reason` is `null` or absent:** the full compare; any differing field is
    `payload_mismatch`:
    - times are compared as instants at millisecond precision, never as strings;
-   - `action_id`, `type`, `snapshot.hash` and `target.host` on both shapes (both absent is equal);
+   - `action_id`, `type`, `snapshot.hash`, `target.host` and `undoes` on both shapes (both absent
+     is equal; a receipt's `undoes: null` counts as absent, and `undoes` is in a v2 payload only).
+     A host shown on a receipt whose signed payload has no `target`, and whose type is not
+     `cms.publish_post`, is not signed and is not compared (ADR-018a §2.5): do not read it as
+     signed;
    - the private receipt: the execution and verification statuses, `closed_at`, `evidence_level`,
      `receipt_version` when shown, and its verification results as an **exact set** of checks
      (one more or one less is a mismatch);
@@ -185,7 +189,7 @@ diagnostic `untrusted_payload` may be returned, which must never be shown as sig
      payload (the payload may hold more, since the public receipt shows passing checks only).
 
    **`unsigned_reason` is any other value** (an unknown one too): the content shown is newer than
-   what is signed. Only `action_id`, `type`, `snapshot.hash` and `target.host` are compared, and
+   what is signed. Only `action_id`, `type`, `snapshot.hash`, `target.host` (with the generic exception above) and `undoes` are compared, and
    the execution status and `closed_at` when the signed status is `SUCCEEDED` or `FAILED`. A
    difference is `payload_mismatch`; otherwise the verdict is `older_version_signed`, with the
    signed version's number, its verdict and its payload. It never reads as "signed": what is

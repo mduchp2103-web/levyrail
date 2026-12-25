@@ -310,7 +310,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           {cursor === null && state !== "" && !firstRun && (
             // One state chosen and nothing in it: say which, and offer the way out (C12 nit 3).
             <p>
-              None is “{statusLabel(state)}”.{" "}
+              No action is “{statusLabel(state)}”.{" "}
               <Button
                 variant="ghost"
                 size="sm"
