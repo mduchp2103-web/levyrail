@@ -92,9 +92,28 @@ the system LibreSSL is not tested here; use `base64 | tr -d '\n'` and `shasum -a
 Treat any sign that the private key was seen by someone else (a log line with key material, a pasted value, a lost device) as a
 compromise. Do not wait for a rotation date.
 
+**Known limit until #1401 (finding T16, levyrail-ops #2).** The public key list
+(`/.well-known/levyrail-receipt-keys.json`) cannot show a revoked key yet: the contract requires `untrusted_from` on it
+(ADR-023 §4.3), and that column and the route change ship with #1401. Until then the route answers `503
+service_unavailable` (no-store, `Retry-After: 300`) as soon as any key of the issuer is revoked. A revocation is
+permanent and the row is never deleted, so **the list stays unavailable until #1401 ships, not until a new key is
+registered**. What follows:
+
+- Nobody can download the list. Copies a verifier already saved still work, and a cached `200` can be served for up to five
+  minutes. Signatures already served do not change.
+- A verifier with a saved copy cannot learn of the revocation: its copy still shows the key as active, so a forged
+  signature by that key still passes there. The `key_revoked` result of step 2 needs a list that shows the key.
+- The worker refuses a revoked key at once, so new receipts stay unsigned until the worker secrets name a new active key
+  (step 3).
+
+A real compromise is not delayed by this: run step 1 and tell levyrail-ops #4 at once, because the outage is long. **Retiring is
+no substitute after any sign of exposure:** a retired key's signatures still verify (as `valid_key_retired`, forged
+ones included), and a retired key of the same issuer also blocks the 24-hour waiver of step 2. Retire only in a planned rotation
+(§4). After #1401 this paragraph is removed.
+
 - [ ] **1. (ops script)** `receipt-keys.sh revoke <kid> compromised|lost|other`. The worker
-      refuses the key from then on and the key list shows it as `revoked`, so a verifier holding an old receipt reports
-      `key_revoked`.
+      refuses the key from then on and the key list shows it as `revoked` (once #1401 is in; see the limit above), so a
+      verifier holding an old receipt reports `key_revoked`.
 - [ ] **2.** Generate a new key (§2). **(ops script)** Add it with `activated_at` now: the 24-hour wait is waived only when every
       other key of that issuer is revoked, so revoke first. A **retired** key of the same issuer is not revoked, so
       it also blocks the waiver: either revoke it too (its old signatures then read `key_revoked` and become eligible for
