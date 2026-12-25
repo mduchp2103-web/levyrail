@@ -287,6 +287,22 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           <p>
             {cursor === null ? "No actions." : "No matching actions among those loaded so far."}
           </p>
+          {cursor === null && state !== "" && !firstRun && (
+            // One state chosen and nothing in it: say which, and offer the way out (C12 nit 3).
+            <p>
+              None is “{statusLabel(state)}”.{" "}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setState("");
+                  keepState("");
+                }}
+              >
+                Show all states
+              </Button>
+            </p>
+          )}
           {firstRun && (
             // Nothing waiting (or nothing at all) points to the way in. The page opens on PENDING,
             // so an empty list does not say the workspace is new, and the API does not say whether
