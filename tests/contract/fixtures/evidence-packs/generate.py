@@ -1,0 +1,553 @@
+"""Writes packs.json, the shared vectors of the evidence pack verifiers (ADR-034 §4.2, §4.4):
+`verifyEvidencePack` and `verifyEvidencePackProofs` in TypeScript, `verify_evidence_pack` and
+`verify_evidence_pack_proofs` in Python. Run from the repository root (needs `cryptography`):
+
+    python3 tests/contract/fixtures/evidence-packs/generate.py
+    node_modules/.bin/prettier --write tests/contract/fixtures/evidence-packs/packs.json
+
+It reuses the TEST KEYS and JWKS of ../signed-receipts/generate_jws.py and the test trees of
+../receipt-anchors/generate_anchors.py (fixed public seeds, never a Levyrail signing key; both
+scripts rewrite their own vectors byte for byte the same). The ZIPs and the deflate streams are
+written here field by field, with no ZIP or zlib writer, so the output is reproducible and each case
+can break exactly one rule.
+"""
+
+import base64
+import hashlib
+import importlib.util
+import json
+import struct
+import zlib
+from pathlib import Path
+
+HERE = Path(__file__).parent
+
+
+def load(folder, name):
+    spec = importlib.util.spec_from_file_location(name, HERE.parent / folder / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+jws = load("signed-receipts", "generate_jws")
+trees = load("receipt-anchors", "generate_anchors")
+VERIFICATION = json.loads((HERE.parent / "verification-receipts" / "jws.json").read_text("utf-8"))
+
+ACTIVE, RETIRED, REVOKED, UNLISTED = jws.ACTIVE, jws.RETIRED, jws.REVOKED, jws.UNLISTED
+ISSUER, OTHER, jcs, b64u = jws.ISSUER, jws.OTHER, jws.jcs, jws.b64u
+RECEIPT = jws.GOOD  # an action receipt's JWS
+RID = jws.PAYLOAD["action_id"]
+OTHER_RID = "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a02"
+VRECEIPT = VERIFICATION["cases"][0]["jws"]
+VID = VERIFICATION["cases"][0]["expected_verification_id"]
+CID, CID2 = "0c3f0a1e-6a0e-4c3e-9a51-6b1d2f6e1c01", "0c3f0a1e-6a0e-4c3e-9a51-6b1d2f6e1c02"
+DAY = "2026-12-16"
+CASES = []
+
+
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+# --- deflate (RFC 1951), by hand -----------------------------------------------------------------
+
+
+def fixed(body, repeat=0, final=True):
+    """One fixed-Huffman block: `body` as literals, then `repeat` times 258 copies of its last byte."""
+    bits = ["1" if final else "0", "10"]  # BFINAL; BTYPE 01, lowest bit first
+    for b in body:
+        bits.append(f"{0x30 + b:08b}" if b < 144 else f"{0x190 + b - 144:09b}")
+    bits += ["11000101" + "00000"] * repeat  # length 258, distance 1
+    bits.append("0000000")
+    text = "".join(bits)
+    text += "0" * (-len(text) % 8)
+    return bytes(int(text[i : i + 8][::-1], 2) for i in range(0, len(text), 8))
+
+
+EMPTY_BLOCK = b"\x00\x00\x00\xff\xff"  # a stored block of no bytes, not final
+assert zlib.decompress(EMPTY_BLOCK + fixed(b"a\xffb", 2), -15) == b"a\xffb" + b"b" * 516
+
+# --- the ZIP, by hand ------------------------------------------------------------------------------
+
+
+def zip_of(files, local=None, central=None, end=None, only=None, order=None, **parts):
+    """A ZIP of stored entries. `local`, `central` and `end` replace fields of those records, in the
+    entry `only` or in all. `files` maps a name to bytes, or to (the data, its fields). `prefix`,
+    `gap`, `tail` and `comment` add bytes; `order` reorders the directory."""
+    out = bytearray(parts.get("prefix", b""))
+    records = []
+    for name, body in files.items() if isinstance(files, dict) else files:
+        body, own = body if isinstance(body, tuple) else (body, {})
+        base = {
+            "need": 20, "flags": 0, "method": 0, "crc": zlib.crc32(body), "csize": len(body),
+            "usize": len(body), "extra": b"", "name": name.encode("latin-1"), "comment": b"",
+            "disk": 0, "attributes": 0o100644 << 16, "descriptor": b"", **own,
+        }  # fmt: skip
+        hit = only is None or only == name
+        lf = {**base, **((local or {}) if hit else {})}
+        cf = {**base, **((central or {}) if hit else {})}
+        records.append((len(out), cf))
+        out += struct.pack(
+            "<4s5H3L2H", b"PK\x03\x04", lf["need"], lf["flags"], lf["method"], 0, 33, lf["crc"],
+            lf["csize"], lf["usize"], len(lf["name"]), len(lf["extra"]),
+        ) + lf["name"] + lf["extra"] + body + lf["descriptor"]  # fmt: skip
+        if hit:
+            out += parts.get("after", b"")
+    out += parts.get("gap", b"")
+    start = len(out)
+    for offset, cf in records if order is None else [records[i] for i in order]:
+        out += struct.pack(
+            "<4s6H3L5H2L", b"PK\x01\x02", 0x0314, cf["need"], cf["flags"], cf["method"], 0, 33,
+            cf["crc"], cf["csize"], cf["usize"], len(cf["name"]), len(cf["extra"]),
+            len(cf["comment"]), cf["disk"], 0, cf["attributes"], offset,
+        ) + cf["name"] + cf["extra"] + cf["comment"]  # fmt: skip
+    size = len(out) - start
+    out += parts.get("before_end", b"")
+    n = len(records)
+    e = {"disk": 0, "cd_disk": 0, "here": n, "count": n, "size": size, "offset": start}
+    e.update(end or {})
+    comment = parts.get("comment", b"")
+    out += struct.pack("<4s4H2LH", b"PK\x05\x06", *e.values(), len(comment)) + comment
+    return bytes(out) + parts.get("tail", b"")
+
+
+def deflated(body, raw=None, **fields):
+    raw = fixed(body) if raw is None else raw
+    return raw, {"method": 8, "crc": zlib.crc32(body), "usize": len(body), **fields}
+
+
+# --- the list and its signature --------------------------------------------------------------------
+
+MEANINGS = {
+    "README.txt": "readme",
+    "receipt.json": "receipt",
+    "receipt.jws": "receipt_signature",
+    "jwks.json": "public_keys",
+    "summary.pdf": "summary",
+    "evidence": "evidence",
+    "snapshot": "snapshot",
+    "rechecks": "recheck_receipt",
+    "confirmations": "confirmation",
+}
+ANCHOR_MEANINGS = {"json": "merkle_inclusion", "root": "merkle_root", "tst": "timestamp_token"}
+
+
+def entry(path, body, **over):
+    top = path.split("/")[0]
+    meaning = ANCHOR_MEANINGS.get(path.split(".")[-1]) if top == "anchors" else MEANINGS.get(top)
+    size, digest = (None, None) if body is None else (str(len(body)), sha(body))
+    return {"path": path, "meaning": meaning, "size": size, "sha256": digest, **over}
+
+
+def list_of(files):
+    return sorted((entry(p, b) for p, b in files.items()), key=lambda e: e["path"])
+
+
+def manifest(listing, **over):
+    base = {"receipt_kind": "action", "receipt_id": RID, "audience": "private"}
+    return {"schema": "levyrail.evidence_pack_manifest.v1", **base, "files": listing, **over}
+
+
+def payload(m, **over):
+    return {
+        "iss": ISSUER,
+        "schema": "levyrail.evidence_pack.v1",
+        "receipt_kind": m["receipt_kind"],
+        "receipt_id": m["receipt_id"],
+        "audience": m["audience"],
+        "files_sha256": sha(jcs(m["files"])),
+        "file_count": str(len(m["files"])),
+        **over,
+    }
+
+
+def sign(key, body, typ="levyrail-pack+jws", kid=None):
+    header = jcs({"alg": "EdDSA", "kid": kid or key.kid, "typ": typ})
+    return key.sign(body if isinstance(body, bytes) else jcs(body), header).encode()
+
+
+def entries(files, listing=None, key=ACTIVE, signed=None, raw=None, over=None, **claims):
+    """The ZIP's entries for `files`: the list (of `listing`, or as `raw` bytes), its signature by
+    `key` (none for None; `signed` gives the bytes instead) over `claims`, and the files. A file of
+    None is listed as withheld and left out."""
+    m = manifest(list_of(files) if listing is None else listing, **(over or {}))
+    out = {"manifest.json": jcs(m) if raw is None else raw}
+    if signed is not None:
+        out["manifest.jws"] = signed
+    elif key is not None:
+        out["manifest.jws"] = sign(key, payload(m, **claims))
+    return {**out, **{p: b for p, b in files.items() if b is not None}}
+
+
+def case(name, pack, result, audience="private", signature="valid", proofs=None, **how):
+    """`audience` and `signature` as the verdict gives them; `proofs` only when the list holds."""
+    if result == "malformed" and signature == "valid":
+        audience = signature = None
+    if result == "unsigned":
+        signature = None
+    held = result in ("valid", "valid_key_retired", "unsigned")
+    if held and signature is not None:
+        signature = result
+    none = {"signatures": [], "anchors": [], "confirmations": []}
+    CASES.append({
+        "name": name,
+        "pack": base64.b64encode(pack if isinstance(pack, bytes) else zip_of(pack)).decode(),
+        "jwks": how.get("jwks", "main"),
+        "expected_issuer": how.get("issuer", ISSUER),
+        "expected_kind": how.get("kind", "action"),
+        "expected_receipt_id": how.get("id", RID),
+        "expected": {
+            "result": result, "audience": audience, "signature": signature,
+            "proofs": {**none, **(proofs or {})} if held else None,
+        },
+    })  # fmt: skip
+
+
+FILES = {"README.txt": b"A test vector.\n", "receipt.json": b'{"id":"x"}'}
+LIST = list_of(FILES)
+GOOD = entries(FILES)
+MALFORMED = "malformed"
+
+# --- packs that hold -------------------------------------------------------------------------------
+
+case("valid: a private pack", GOOD, "valid")
+case("valid: a list of no files", entries({}), "valid")
+case("valid: deflated entries", {n: deflated(b) for n, b in GOOD.items()}, "valid")
+case("valid: empty deflate blocks within the bound", {**GOOD, "receipt.json": deflated(FILES["receipt.json"], EMPTY_BLOCK * 2 + fixed(FILES["receipt.json"]))}, "valid")
+case("valid: the ZIP's order is not the list's", dict(reversed(GOOD.items())), "valid")
+case("valid: version needed 10, UTF-8 and deflate-level flags, a harmless extra field", zip_of(GOOD, local={"need": 10, "flags": 0x806, "extra": struct.pack("<HH", 0xCAFE, 0)}, central={"need": 10, "flags": 0x806}), "valid")
+case("a retired key", entries(FILES, key=RETIRED), "valid_key_retired")
+PUBLIC = {**FILES, "summary.pdf": b"%PDF", "jwks.json": b"{}"}
+case("valid: a public pack", entries(PUBLIC, over={"audience": "public"}), "valid", "public")
+SNAPSHOT = {**FILES, "evidence/post_status.json": b"{}", "snapshot/post_status.json": b"{}"}
+case("valid: a private pack with a snapshot", entries(SNAPSHOT), "valid")
+WITHHELD = {**SNAPSHOT, "snapshot/post_status.json": None}
+PW = {"audience": "private_withheld"}
+case("valid: the snapshot withheld, null size and hash, not in the ZIP", entries(WITHHELD, over=PW), "valid", "private_withheld")
+case("unsigned: no manifest.jws, never a pass", entries(FILES, key=None), "unsigned")
+
+# --- step 1: the ZIP -------------------------------------------------------------------------------
+
+FORGED = zip_of({**GOOD, "receipt.json": b'{"id":"y"}'})
+FORGED_ENTRIES = FORGED[: FORGED.index(b"PK\x01\x02")]
+HIDDEN = zip_of({"hidden.txt": b"x"})
+HIDDEN_ENTRY = HIDDEN[: HIDDEN.index(b"PK\x01\x02")]
+R = "receipt.json"
+UNICODE_PATH = struct.pack("<HHBL", 0x7075, 5 + 5, 1, zlib.crc32(b"receipt.json")) + b"other"
+UNICODE_COMMENT = struct.pack("<HHBL", 0x6375, 5, 1, 0)
+ZIP64 = struct.pack("<HHQQ", 0x0001, 16, 10, 10)
+DESCRIPTOR = b"PK\x07\x08" + struct.pack("<3L", zlib.crc32(FILES[R]), len(FILES[R]), len(FILES[R]))
+ZIPS = [
+    ("no bytes", b""),
+    ("not a ZIP", b"not a zip, and longer than an end record is"),
+    ("an empty archive", zip_of({})),
+    ("cut short", zip_of(GOOD)[:-30]),
+    ("a byte after the end record", zip_of(GOOD, tail=b"x")),
+    ("an archive comment", zip_of(GOOD, comment=b"hello")),
+    ("bytes before the first entry", zip_of(GOOD, prefix=b"junk")),
+    ("a whole forged archive before the real one", FORGED_ENTRIES + zip_of(GOOD)),
+    ("an entry between two others that the directory does not name", zip_of(GOOD, only="manifest.json", after=HIDDEN_ENTRY)),
+    ("an entry before the directory that the directory does not name", zip_of(GOOD, gap=HIDDEN_ENTRY)),
+    ("bytes between the directory and the end record", zip_of(GOOD, before_end=b"gap")),
+    ("the directory in another order than the entries", zip_of(GOOD, order=[1, 0, 2, 3])),
+    ("two directory records for one local entry", zip_of(GOOD, order=[0, 1, 2, 2])),
+    ("the end record on another disk", zip_of(GOOD, end={"disk": 1})),
+    ("the directory on another disk", zip_of(GOOD, end={"cd_disk": 1})),
+    ("an entry on another disk", zip_of(GOOD, central={"disk": 1}, only=R)),
+    ("two entry counts that differ", zip_of(GOOD, end={"here": 3})),
+    ("an entry count below the directory's", zip_of(GOOD, end={"here": 3, "count": 3})),
+    ("an entry count over 10000", zip_of(GOOD, end={"here": 60000, "count": 60000})),
+    ("a directory offset that is not where it starts", zip_of(GOOD, end={"offset": 0})),
+    ("a directory size that is not its size", zip_of(GOOD, end={"size": 1})),
+    ("a ZIP64 end locator", zip_of(GOOD, before_end=b"PK\x06\x07" + bytes(16))),
+    ("a ZIP64 extra field in the directory", zip_of(GOOD, central={"extra": ZIP64}, only=R)),
+    ("a ZIP64 extra field in the local header", zip_of(GOOD, local={"extra": ZIP64}, only=R)),
+    ("a Unicode path extra field", zip_of(GOOD, central={"extra": UNICODE_PATH}, only=R)),
+    ("a Unicode path extra field in the local header", zip_of(GOOD, local={"extra": UNICODE_PATH}, only=R)),
+    ("a Unicode comment extra field", zip_of(GOOD, central={"extra": UNICODE_COMMENT}, only=R)),
+    ("an extra field that is not whole records", zip_of(GOOD, local={"extra": b"\x01\x02\x03"}, only=R)),
+    ("an extra record that runs past its field", zip_of(GOOD, central={"extra": struct.pack("<HH", 0xCAFE, 9)}, only=R)),
+    ("an extra field over 256 bytes", zip_of(GOOD, local={"extra": struct.pack("<HH", 0xCAFE, 253) + bytes(253)}, only=R)),
+    ("a file comment", zip_of(GOOD, central={"comment": b"hi"}, only=R)),
+    ("version needed 45 in both headers", zip_of(GOOD, local={"need": 45}, central={"need": 45}, only=R)),
+    ("version needed 10 in one header and 20 in the other", zip_of(GOOD, local={"need": 10}, only=R)),
+    ("an encrypted entry", zip_of(GOOD, local={"flags": 1}, central={"flags": 1}, only=R)),
+    ("an entry encrypted in its local header only", zip_of(GOOD, local={"flags": 1}, only=R)),
+    ("masked headers (flag bit 13)", zip_of(GOOD, local={"flags": 0x2000}, central={"flags": 0x2000}, only=R)),
+    ("a data descriptor", zip_of(GOOD, local={"flags": 8, "crc": 0, "csize": 0, "usize": 0, "descriptor": DESCRIPTOR}, central={"flags": 8}, only=R)),
+    ("a data descriptor without its signature", zip_of(GOOD, local={"flags": 8, "descriptor": DESCRIPTOR[4:]}, central={"flags": 8}, only=R)),
+    ("flag bit 3 with no descriptor", zip_of(GOOD, local={"flags": 8}, central={"flags": 8}, only=R)),
+    ("a compression method other than stored and deflate", zip_of(GOOD, local={"method": 12}, central={"method": 12}, only=R)),
+    ("a method that differs in the local header", zip_of(GOOD, local={"method": 8}, only=R)),
+    ("a CRC that differs in the local header", zip_of(GOOD, local={"crc": 1}, only=R)),
+    ("a size that differs in the local header", zip_of(GOOD, local={"usize": 1}, only=R)),
+    ("a name that differs in the local header", zip_of(GOOD, local={"name": b"receipt.jsom"}, only=R)),
+    ("a symbolic link", zip_of(GOOD, central={"attributes": 0o120777 << 16}, only=R)),
+    ("a Unix directory", zip_of(GOOD, central={"attributes": 0o040755 << 16}, only=R)),
+    ("a DOS directory attribute", zip_of(GOOD, central={"attributes": 0x10}, only=R)),
+    ("a file twice, the second forged", zip_of([*GOOD.items(), (R, b'{"id":"y"}')])),
+    ("manifest.json twice", zip_of([*GOOD.items(), ("manifest.json", GOOD["manifest.json"])])),
+    ("a stored entry whose two sizes differ", zip_of({**GOOD, R: (FILES[R] + b"tail", {"usize": 10, "crc": zlib.crc32(FILES[R])})})),
+    ("padding of empty blocks over the bound", zip_of({**GOOD, R: deflated(FILES[R], EMPTY_BLOCK * 220 + fixed(FILES[R]))})),
+]  # fmt: skip
+for name, pack in ZIPS:
+    case(f"ZIP: {name}", pack, MALFORMED)
+for name in ("../x", "/abs", "./receipt.json", "a//b", "a/../b", "dir/", "", "a\\b", "C:x", "Receipt.json", "receipt.json\x00.txt", "r\xe9sum\xe9.txt", ".hidden", "a" * 256):  # fmt: skip
+    label = f"{name[:20]}… (256 characters)" if len(name) > 255 else json.dumps(name)
+    case(f"ZIP: an unlisted entry named {label}", {**GOOD, name: b"x"}, MALFORMED)
+
+# An entry's data is exactly what its sizes and CRC say, or the ZIP is refused (step 1).
+STREAMS = [
+    ("a CRC that is not its data's", (FILES[R], {"crc": 1})),
+    ("a deflate stream cut short", deflated(FILES[R], fixed(FILES[R])[:-2])),
+    ("a deflate stream with no final block", deflated(FILES[R], fixed(FILES[R], final=False))),
+    ("a byte after a deflate stream's end", deflated(FILES[R], fixed(FILES[R]) + b"\x00")),
+    ("a deflate stream longer than its size", deflated(FILES[R], fixed(FILES[R] + b"tail"))),
+    ("a deflate stream shorter than its size", deflated(FILES[R], fixed(FILES[R][:-1]))),
+    ("a deflate stream of a reserved block type", deflated(FILES[R], b"\x07" + bytes(8))),
+    ("a deflate entry of no bytes at all", deflated(FILES[R], b"")),
+]
+for name, body in STREAMS:
+    case(f"ZIP data: {name}", {**GOOD, R: body}, MALFORMED)
+case("ZIP data: manifest.json with a CRC that is not its data's", {**GOOD, "manifest.json": (GOOD["manifest.json"], {"crc": 1})}, MALFORMED)
+case("ZIP data: a damaged file comes before a signature that fails", {**entries(FILES, signed=sign(ACTIVE, payload(manifest(LIST)), kid=RETIRED.kid)), R: STREAMS[0][1]}, MALFORMED)
+
+# --- step 1: manifest.json -------------------------------------------------------------------------
+
+TEXT = jcs(manifest(LIST))
+
+
+def listing_with(i, **over):
+    return [{**e, **over} if n == i else e for n, e in enumerate(LIST)]
+
+
+def without(d, key):
+    return {k: v for k, v in d.items() if k != key}
+
+
+LISTS = [
+    ("a line feed after it", TEXT + b"\n"),
+    ("not in RFC 8785 form, equal content", json.dumps(manifest(LIST)).encode()),
+    ("a byte order mark", b"\xef\xbb\xbf" + TEXT),
+    ("a duplicate key", TEXT[:-1] + b',"schema":"levyrail.evidence_pack_manifest.v1"}'),
+    ("not JSON", TEXT[:-1]),
+    ("an array", b"[]"),
+    ("schema v2", manifest(LIST, schema="levyrail.evidence_pack_manifest.v2")),
+    ("the schema of the signed payload", manifest(LIST, schema="levyrail.evidence_pack.v1")),
+    ("an extra key", manifest(LIST, created_at="2026-12-25T00:00:00.000Z")),
+    ("a key missing (audience)", without(manifest(LIST), "audience")),
+    ("an audience it does not know", manifest(LIST, audience="everyone")),
+    ("files as an object", manifest({})),
+    ("an extra key in an entry", manifest(listing_with(1, note="x"))),
+    ("a key missing in an entry (meaning)", manifest([LIST[0], without(LIST[1], "meaning")])),
+    ("an unknown meaning", manifest(listing_with(1, meaning="invoice"))),
+    ("a meaning that does not allow the path", manifest(listing_with(1, meaning="summary"))),
+    ("a size as a number", manifest(listing_with(1, size=10))),
+    ("a size with a leading zero", manifest(listing_with(1, size="010"))),
+    ("a size over 25 MiB", manifest(listing_with(1, size="26214401"))),
+    ("an upper-case hash", manifest(listing_with(1, sha256=LIST[1]["sha256"].upper()))),
+    ("a null hash beside a size", manifest(listing_with(1, sha256=None))),
+    ("not sorted by path", manifest(LIST[::-1])),
+    ("a path twice", manifest([*LIST, LIST[1]])),
+    ("manifest.jws in its own list", manifest([LIST[0], entry("manifest.jws", b"", meaning="receipt"), LIST[1]])),
+    ("a path that leaves the pack", manifest([entry("../receipt.json", b"", meaning="receipt"), *LIST])),
+    ("a period that is no date", manifest([LIST[0], entry("anchors/2026-02-31.root", b""), LIST[1]])),
+    ("a check label with a capital", manifest([LIST[0], entry("evidence/Post.json", b""), LIST[1]])),
+    ("an upper-case confirmation id", manifest([LIST[0], entry(f"confirmations/{CID.upper()}.jws", b""), LIST[1]])),
+    ("listed sizes over 250 MiB in all", manifest([LIST[0], *(entry(f"evidence/c{i:02}.json", b"", size="26214400") for i in range(10)), LIST[1]])),
+    ("a file withheld that is not a snapshot", manifest(listing_with(1, size=None, sha256=None), **PW)),
+    ("a private list with a snapshot withheld", manifest(list_of(WITHHELD))),
+    ("a private_withheld list with a snapshot given", manifest(list_of(SNAPSHOT), **PW)),
+    ("a public list with evidence", manifest([LIST[0], entry("evidence/a.json", b""), LIST[1]], audience="public")),
+    ("a public list with a snapshot withheld", manifest([*LIST, entry("snapshot/a.json", None)], audience="public")),
+    ("a public list with a re-check", manifest([*LIST, entry(f"rechecks/{VID}/receipt.json", b"")], audience="public")),
+]  # fmt: skip
+for name, m in LISTS:
+    raw = m if isinstance(m, bytes) else jcs(m)
+    case(f"list: {name}", entries(FILES, raw=raw), MALFORMED)
+case("list: no manifest.json", without(GOOD, "manifest.json"), MALFORMED)
+case("list: a pack of another receipt, valid in itself", entries(FILES, over={"receipt_id": OTHER_RID}), MALFORMED)
+case("list: a verification's pack where an action was expected", entries(FILES, over={"receipt_kind": "verification"}), MALFORMED)
+
+# --- step 2: manifest.jws --------------------------------------------------------------------------
+
+CLAIMS = payload(manifest(LIST))
+SIG = GOOD["manifest.jws"]
+BAD = "malformed_signature"
+SIGNATURES = [
+    ("a revoked key", sign(REVOKED, CLAIMS), "key_revoked"),
+    ("a kid not in the trusted set", sign(UNLISTED, CLAIMS), "unknown_kid"),
+    ("another key's signature under a trusted kid", sign(UNLISTED, CLAIMS, kid=ACTIVE.kid), "invalid_signature"),
+    ("another issuer in the payload", sign(ACTIVE, {**CLAIMS, "iss": OTHER}), "wrong_issuer"),
+    ("an empty manifest.jws", b"", BAD),
+    ("a line feed after it", SIG + b"\n", BAD),
+    ("two signatures, one per line", SIG + b"\n" + SIG, BAD),
+    ("a byte that is not ASCII", SIG + b"\xc3\xa9", BAD),
+    ("over 22025 characters", SIG + b"A" * (22026 - len(SIG)), BAD),
+    ("alg none", b64u(jcs({"alg": "none", "kid": ACTIVE.kid, "typ": "levyrail-pack+jws"})).encode() + b"." + SIG.split(b".")[1] + b".", BAD),
+    ("a receipt's typ over this payload", sign(ACTIVE, CLAIMS, typ="levyrail-receipt+jws"), BAD),
+    ("the receipt's own signature", RECEIPT.encode(), BAD),
+    ("payload schema v2", sign(ACTIVE, {**CLAIMS, "schema": "levyrail.evidence_pack.v2"}), BAD),
+    ("an extra key in the payload", sign(ACTIVE, {**CLAIMS, "signed_at": "x"}), BAD),
+    ("a key missing in the payload (audience)", sign(ACTIVE, without(CLAIMS, "audience")), BAD),
+    ("file_count as a number", sign(ACTIVE, {**CLAIMS, "file_count": 2}), BAD),
+    ("a payload not in RFC 8785 form", sign(ACTIVE, json.dumps(CLAIMS).encode()), BAD),
+]  # fmt: skip
+for name, signed, result in SIGNATURES:
+    result = MALFORMED if result is BAD else result
+    CASE = entries(FILES, signed=signed)
+    case(f"signature: {name}", CASE, result, "private", {MALFORMED: "malformed"}.get(result, result))
+case("signature: a trusted set that names another issuer", GOOD, "wrong_issuer", signature="wrong_issuer", jwks="other_issuer")
+case("signature: the caller expects another issuer", GOOD, "wrong_issuer", signature="wrong_issuer", issuer=OTHER)
+OWN_KEYS = {**FILES, "jwks.json": jcs({"issuer": ISSUER, "keys": [UNLISTED.jwk("active")]})}
+case("signature: a forger's key, carried in the pack's own jwks.json", entries(OWN_KEYS, key=UNLISTED), "unknown_kid", signature="unknown_kid")
+SAID_ACTIVE = {**FILES, "jwks.json": jcs({"issuer": ISSUER, "keys": [REVOKED.jwk("active")]})}
+case("signature: a revoked key that the pack's own jwks.json still calls active", entries(SAID_ACTIVE, key=REVOKED), "key_revoked", signature="key_revoked")
+CHANGED = {**FILES, R: b'{"id":"y"}'}
+case("signature: it comes before a changed file", {**entries(FILES, signed=sign(UNLISTED, CLAIMS)), R: CHANGED[R]}, "unknown_kid", signature="unknown_kid")
+
+# --- step 3: the payload against the list ----------------------------------------------------------
+
+for name, claims in [
+    ("the hash of manifest.json's bytes, not of its files' RFC 8785 form", {"files_sha256": sha(TEXT)}),
+    ("the hash of another list", {"files_sha256": "0" * 64}),
+    ("another file_count", {"file_count": "3"}),
+    ("another receipt's id", {"receipt_id": OTHER_RID}),
+    ("the other kind", {"receipt_kind": "verification"}),
+    ("another audience", {"audience": "public"}),
+]:
+    case(f"payload: {name}", entries(FILES, **claims), "manifest_mismatch")
+ADDED = {**FILES, "summary.pdf": b"%PDF"}
+case("payload: a file and its entry added after signing", entries(ADDED, signed=SIG), "manifest_mismatch")
+case("payload: a file and its entry changed together after signing", entries(CHANGED, signed=SIG), "manifest_mismatch")
+
+# --- step 4: the files -----------------------------------------------------------------------------
+
+MISMATCH = "file_mismatch"
+case("files: a listed name with other content of the same size", {**GOOD, R: CHANGED[R]}, MISMATCH)
+case("files: one byte more than listed, the rest equal", {**GOOD, R: FILES[R] + b" "}, MISMATCH)
+case("files: one byte less than listed", {**GOOD, R: FILES[R][:-1]}, MISMATCH)
+case("files: a size that is not the file's, with the right hash", entries(FILES, listing=listing_with(1, size="11")), MISMATCH)
+case("files: a listed file not in the ZIP", without(GOOD, R), MISMATCH)
+case("files: a file that is not listed", {**GOOD, "evidence/extra.json": b"{}"}, MISMATCH)
+case("files: two dots inside an unlisted name are in the grammar", {**GOOD, "a..b": b"x"}, MISMATCH)
+case("files: a withheld snapshot that is in the ZIP", {**entries(WITHHELD, over=PW), "snapshot/post_status.json": b"{}"}, MISMATCH, "private_withheld")
+BOMB = b"0" * (1 + 258 * 4064)
+case("files: a listed file that inflates to 1 MiB", {**GOOD, R: deflated(BOMB, fixed(b"0", 4064))}, MISMATCH)
+case("files: an unlisted file that inflates to 1 MiB", {**GOOD, "evidence/extra.json": deflated(BOMB, fixed(b"0", 4064))}, MISMATCH)
+case("files: unsigned, and one changed", {**entries(FILES, key=None), R: CHANGED[R]}, MISMATCH, signature=None)
+case("files: unsigned, and one not listed", {**entries(FILES, key=None), "evidence/extra.json": b"{}"}, MISMATCH, signature=None)
+
+# --- the proofs in a pack that holds ---------------------------------------------------------------
+
+
+def confirmation(cid=CID, key=ACTIVE, **over):
+    p = {
+        "iss": ISSUER, "schema": "levyrail.confirmation.v1", "confirmation_id": cid,
+        "receipt_kind": "action", "receipt_id": RID, "receipt_version": 1,
+        "receipt_payload_sha256": sha(jws.BYTES), "as": "agency", "channel": "session",
+        "withdraws": None, "confirmed_at": "2026-12-25T01:00:00.000Z", **over,
+    }  # fmt: skip
+    return sign(key, p, typ="levyrail-confirmation+jws").decode()
+
+
+def lines(*xs):
+    return "".join(f"{x}\n" for x in xs).encode()
+
+
+def confirmed(cid, *rows):
+    keys = ("confirmation_id", "line", "result", "receipt_match")
+    return [dict(zip(keys, (cid, i, *r), strict=True)) for i, r in enumerate(rows)]
+
+
+def anchored(*rows, period=DAY):
+    keys = ("period", "index", "result", "signature_index")
+    return [dict(zip(keys, (period, i, *r), strict=True)) for i, r in enumerate(rows)]
+
+
+RESIGNED = RETIRED.sign(jws.BYTES)
+ENTRY = trees.A  # RECEIPT's entry, for DAY
+ENTRY_RETIRED = trees.R
+assert ENTRY["period"] == DAY and trees.GOOD == RECEIPT and trees.RETIRED == RESIGNED
+ROOT = bytes.fromhex(ENTRY["root"])
+IN = f"anchors/{DAY}.json"
+ROOT_AT = f"anchors/{DAY}.root"
+BASE = {**FILES, "receipt.jws": lines(RECEIPT)}
+OK = {"signatures": ["valid"]}
+
+
+def anchor_case(name, rows, given, files=None, result="valid", signatures=("valid",), **how):
+    raw = given if isinstance(given, bytes) else json.dumps(given).encode()
+    pack = {**BASE, IN: raw, ROOT_AT: ROOT, **(files or {})}
+    if pack[ROOT_AT] is None:
+        del pack[ROOT_AT]
+    proofs = {"signatures": list(signatures), "anchors": anchored(*rows)}
+    case(f"anchor: {name}", entries(pack, **how), result, proofs=proofs)
+
+
+case("receipt: signed by an active key", entries(BASE), "valid", proofs=OK)
+case("receipt: signed again by another key, one line each", entries({**BASE, "receipt.jws": lines(RESIGNED, RECEIPT)}), "valid", proofs={"signatures": ["valid_key_retired", "valid"]})
+case("receipt: signed by a revoked key, in a pack that holds", entries({**BASE, "receipt.jws": lines(REVOKED.sign(jws.BYTES))}), "valid", proofs={"signatures": ["key_revoked"]})
+FOREIGN = ACTIVE.sign(jws.with_payload(action_id=OTHER_RID))
+case("receipt: another org's receipt, truly signed, reused in this pack", entries({**BASE, "receipt.jws": lines(FOREIGN)}), "valid", proofs={"signatures": ["malformed"]})
+case("receipt: another org's receipt reused in an unsigned pack", entries({**BASE, "receipt.jws": lines(FOREIGN)}, key=None), "unsigned", proofs={"signatures": ["malformed"]})
+case("receipt: a blank line and a carriage return are lines of their own", entries({**BASE, "receipt.jws": lines(RECEIPT, "", RECEIPT + "\r")}), "valid", proofs={"signatures": ["valid", "malformed", "malformed"]})
+case("receipt: a verification's pack", entries({**FILES, "receipt.jws": lines(VRECEIPT)}, over={"receipt_kind": "verification", "receipt_id": VID}), "valid", kind="verification", id=VID, proofs={**OK, "anchors": []})
+case("receipt: an action's signature in a verification's pack", entries(BASE, over={"receipt_kind": "verification", "receipt_id": VID}), "valid", kind="verification", id=VID, proofs={"signatures": ["malformed"], "anchors": []})
+
+anchor_case("included, up to the root file", [("included", 0)], [ENTRY])
+anchor_case("two signatures, each entry proves its own line", [("included", 1), ("included", 0)], [ENTRY, ENTRY_RETIRED], {"receipt.jws": lines(RESIGNED, RECEIPT)}, signatures=("valid_key_retired", "valid"))
+anchor_case("a proof does not hold", [("not_included", None)], [{**ENTRY, "path": ["0" * 64, *ENTRY["path"][1:]]}])
+anchor_case("a consistent tree whose root is not the root file's", [("root_mismatch", None)], [ENTRY], {ROOT_AT: bytes(32)})
+anchor_case("a root file with a byte after the root", [("root_mismatch", None)], [ENTRY], {ROOT_AT: ROOT + b"\n"})
+anchor_case("no root file", [("no_root", None)], [ENTRY], {ROOT_AT: None})
+anchor_case("an entry of another period", [("period_mismatch", None)], [{**ENTRY, "period": "2026-12-15"}])
+anchor_case("labels that name no JWS in the pack: the kid", [("malformed", None)], [ENTRY_RETIRED])
+anchor_case("labels that name no JWS in the pack: the version", [("malformed", None)], [{**ENTRY, "receipt_version": 7}])
+anchor_case("a pack with no receipt.jws line", [("malformed", None)], [ENTRY], {"receipt.jws": b""}, signatures=())
+anchor_case("an unknown schema", [("malformed", None)], [{**ENTRY, "schema": "levyrail.receipt_anchor.v2"}])
+anchor_case("a kind this version cannot check, for that entry alone", [("not_checked", None), ("included", 0)], [{**ENTRY, "schema": "levyrail.confirmation_anchor.v1"}, ENTRY])
+anchor_case("not a list of entries", [("malformed", None)], ENTRY)
+anchor_case("a repeated key", [("malformed", None)], json.dumps([ENTRY]).replace('"tree_size": 16', '"tree_size": 16, "tree_size": 16').encode())
+anchor_case("more than 1000 entries", [("too_many", None)], b"[" + b"0," * 1000 + b"0]")
+FLIPPED = jws.flip_payload_byte(RECEIPT)  # the same labels, and a signature that fails
+FLIPPED_LEAF = trees.batch([(trees.det("salt flipped"), FLIPPED)], 16, "flipped")[FLIPPED]
+anchor_case("a leaf whose signature fails is included, and its signature still fails", [("included", 0)], [trees.entry(FLIPPED, FLIPPED_LEAF)], {"receipt.jws": lines(FLIPPED), ROOT_AT: bytes.fromhex(FLIPPED_LEAF["root"])}, signatures=("invalid_signature",))
+V_ENTRY = {**{k: v for k, v in ENTRY.items() if k != "receipt_version"}, "schema": "levyrail.verification_anchor.v1"}
+VPACK = {**FILES, "receipt.jws": lines(VRECEIPT), IN: json.dumps([V_ENTRY]).encode(), ROOT_AT: ROOT}
+case("anchor: a verification's entry is not checked, and says so", entries(VPACK, over={"receipt_kind": "verification", "receipt_id": VID}), "valid", kind="verification", id=VID, proofs={**OK, "anchors": anchored(("not_checked", None))})
+
+
+def confirm_case(name, content, *rows, cid=CID, receipt=None, signatures=("valid",)):
+    pack = {**BASE, f"confirmations/{cid}.jws": content}
+    if receipt is not None:
+        pack["receipt.jws"] = receipt
+    proofs = {"signatures": list(signatures), "confirmations": confirmed(cid, *rows)}
+    case(f"confirmation: {name}", entries(pack), "valid", proofs=proofs)
+
+
+confirm_case("of this receipt", lines(confirmation()), ("valid", True))
+confirm_case("signed again: one verdict per line", lines(confirmation(key=RETIRED), confirmation()), ("valid_key_retired", True), ("valid", True))
+confirm_case("of other content of this receipt", lines(confirmation(receipt_version=2)), ("valid", False))
+confirm_case("under another confirmation's file name", lines(confirmation()), ("malformed", None), cid=CID2)
+confirm_case("of another receipt, truly signed", lines(confirmation(receipt_id=OTHER_RID)), ("malformed", None))
+confirm_case("a receipt's signature in its place", lines(RECEIPT), ("malformed", None))
+confirm_case("a revoked key", lines(confirmation(key=REVOKED)), ("key_revoked", None))
+confirm_case("an empty file", b"", ("malformed", None))
+confirm_case("no line of the receipt verifies, so no match can be said", lines(confirmation()), ("valid", None), receipt=lines("a.b.c"), signatures=("malformed",))
+
+doc = {
+    "_about": "Evidence packs (ADR-034 §4.2): each case gives a ZIP in base64, the trusted JWKS (from "
+    "`jwks`), the issuer, kind and receipt id the caller expects, and what the verifiers answer: the "
+    "pack's `result` (the first step that fails), the `audience` of the list it checked and the "
+    "result of manifest.jws as `signature` (null when that step was not reached), and `proofs`, one "
+    "result per line of receipt.jws, per anchor entry and per line of each confirmation (null when "
+    "the list does not hold). Every key is a TEST KEY from a fixed public seed, never a Levyrail "
+    "signing key. Written by generate.py.",
+    "jwks": {k: jws.JWKS[k] for k in ("main", "other_issuer")},
+    "cases": CASES,
+}
+names = [c["name"] for c in CASES]
+assert len(names) == len(set(names))
+(HERE / "packs.json").write_text(json.dumps(doc, indent=2) + "\n")
