@@ -1,14 +1,16 @@
 -- ADR-034 §4.2: when a receipt's evidence-pack lists are built and signed again. Each row that the lists
 -- cover queues the job in its own transaction (rule 3): a signature of the receipt or of one of its
--- confirmations, and a publication or its withdrawal (the public list, and the PDF's QR). The anchors
+-- confirmations, a confirmation or withdrawal before it is signed, and a publication or its withdrawal (the public list, and the PDF's QR). The anchors
 -- come with the anchor leaves of verifications and confirmations. A row with no trigger (a cost that is
 -- reconciled later, a key's status in jwks.json) makes the pack unsigned at its next download, and that
 -- download asks for the job (request_evidence_pack).
 --
 -- One queued job per receipt and audience. A change that finds one joins it by an UPDATE, not DO NOTHING:
 -- the row stays locked until the change commits, so a worker cannot claim the job, build the old list and
--- leave the change with no job. The audiences go in one order, after every other lock of the transaction.
-CREATE FUNCTION queue_evidence_packs(p_org uuid, p_action uuid, p_verification uuid) RETURNS void
+-- leave the change with no job. p_change false, a download that asks: it never shortens a job's wait, or
+-- every download of a list that cannot be signed would build it again. The audiences go in one order, after every other lock of the transaction.
+CREATE FUNCTION queue_evidence_packs(p_org uuid, p_action uuid, p_verification uuid,
+                                     p_change boolean DEFAULT true) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   who text;
@@ -21,7 +23,7 @@ BEGIN
       VALUES (pg_catalog.gen_random_uuid(), p_org, p_action, p_verification, who, pg_catalog.clock_timestamp(),
               pg_catalog.clock_timestamp())
       ON CONFLICT (coalesce(action_id, verification_id), audience) WHERE status = 'queued'
-      DO UPDATE SET run_after = LEAST(j.run_after, EXCLUDED.run_after);
+      DO UPDATE SET run_after = CASE WHEN p_change THEN LEAST(j.run_after, EXCLUDED.run_after) ELSE j.run_after END;
   END LOOP;
 END
 $$;
@@ -38,6 +40,9 @@ BEGIN
         FROM public.receipt_confirmations c WHERE c.id = NEW.confirmation_id;
     WHEN 'verification_signatures' THEN
       v := NEW.verification_id;
+    WHEN 'receipt_confirmations' THEN
+      a := NEW.action_id;
+      v := NEW.verification_id;
     ELSE
       a := NEW.action_id;
   END CASE;
@@ -53,6 +58,9 @@ CREATE TRIGGER evidence_pack_changed AFTER INSERT ON "verification_signatures"
   FOR EACH ROW EXECUTE FUNCTION evidence_pack_changed();
 --> statement-breakpoint
 CREATE TRIGGER evidence_pack_changed AFTER INSERT ON "confirmation_signatures"
+  FOR EACH ROW EXECUTE FUNCTION evidence_pack_changed();
+--> statement-breakpoint
+CREATE TRIGGER evidence_pack_changed AFTER INSERT ON "receipt_confirmations"
   FOR EACH ROW EXECUTE FUNCTION evidence_pack_changed();
 --> statement-breakpoint
 CREATE TRIGGER evidence_pack_changed AFTER INSERT ON "receipt_publications"
@@ -82,9 +90,21 @@ BEGIN
                    AND p.signed_at > pg_catalog.clock_timestamp() - interval '1 minute') THEN
     RETURN false;
   END IF;
-  PERFORM public.queue_evidence_packs(o, a, v);
+  PERFORM public.queue_evidence_packs(o, a, v, false);
   RETURN true;
 END
+$$;
+--> statement-breakpoint
+-- Whether a list of a receipt of the session's org waits to be built. The job commits with the change, so
+-- this is exact: while it is true the stored list, its signature and above all its PDF may show what is no
+-- longer so (§4.3), even when every other file is the same.
+CREATE FUNCTION evidence_pack_pending(p_kind text, p_receipt uuid, p_audience text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM public.evidence_pack_sign_jobs j
+                  WHERE j.org_id = public.app_current_org_id() AND j.audience = p_audience
+                    AND coalesce(j.action_id, j.verification_id) = p_receipt
+                    AND p_kind = CASE WHEN j.action_id IS NULL THEN 'verification' ELSE 'action' END
+                    AND j.status IN ('queued', 'claimed'))
 $$;
 --> statement-breakpoint
 -- As claim_confirmation_sign_job, and never two live claims of one receipt and audience: two builds at once
@@ -169,11 +189,11 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION queue_evidence_packs(uuid, uuid, uuid), evidence_pack_changed(),
-  request_evidence_pack(text, uuid), claim_evidence_pack_sign_job(integer, integer),
+REVOKE ALL ON FUNCTION queue_evidence_packs(uuid, uuid, uuid, boolean), evidence_pack_changed(),
+  request_evidence_pack(text, uuid), evidence_pack_pending(text, uuid, text), claim_evidence_pack_sign_job(integer, integer),
   release_evidence_pack_sign_job(uuid, uuid, integer) FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION request_evidence_pack(text, uuid) TO levyrail_app;
+GRANT EXECUTE ON FUNCTION request_evidence_pack(text, uuid), evidence_pack_pending(text, uuid, text) TO levyrail_app;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION claim_evidence_pack_sign_job(integer, integer),
   release_evidence_pack_sign_job(uuid, uuid, integer) TO levyrail_worker;

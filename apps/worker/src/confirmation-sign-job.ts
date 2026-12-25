@@ -52,8 +52,9 @@ export const runConfirmationSignPass = (
 ): Promise<number> =>
   runJwsSignPass(
     deps,
-    claimConfirmationSignJobs,
-    (db, signing, job, now) => runConfirmationSign(db, signing, job, now),
+    (d, limit, lease) => claimConfirmationSignJobs(d, limit, lease),
+    (d, signing, job, now) => runConfirmationSign(d, signing, job, now),
+    (d, job, seconds) => releaseConfirmationSignJob(d, job, seconds),
     leaseSeconds,
     batch,
     onError,

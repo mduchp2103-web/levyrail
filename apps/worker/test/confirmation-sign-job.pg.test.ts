@@ -5,6 +5,7 @@ import { createHash, generateKeyPairSync } from "node:crypto";
 import {
   type ConfirmationSignJob,
   type Db,
+  ReceiptSignRefused,
   claimConfirmationSignJobs,
   confirmReceiptAsAgency,
   confirmationSignInput,
@@ -247,5 +248,43 @@ describePg("the confirmation signing job (real Postgres)", () => {
     expect(errors).toHaveLength(1);
     expect([await state(a.id), await state(b.id)].map((s) => s?.status).sort()).toEqual(["claimed", "done"]); // prettier-ignore
     expect(await pass(await signer())).toBe(0);
+  });
+
+  it("a content change waits longer with each claim, or ends a job that has nothing left to sign", async () => {
+    const [A] = await w.clients();
+    const { id } = await confirm(A);
+    const input: JwsSubject["input"] = () =>
+      Promise.reject(new ReceiptSignRefused("receipt_content_changed"));
+    const j = await claimed(id);
+    const waits: number[] = [];
+    const release: JwsSubject["release"] = (s) => {
+      waits.push(s);
+      return Promise.resolve(true);
+    };
+    for (const claims of [1, 2, 6, 7, 500])
+      expect(await runConfirmationSign(pgx.worker, await signer(), { ...j, claims }, now, { input, release, endIfVoid: () => Promise.resolve(false) })).toBe("released_content_changed"); // prettier-ignore
+    expect(waits).toEqual([60, 120, 1920, 3600, 3600]);
+    expect(await runConfirmationSign(pgx.worker, await signer(), j, now, { input, release, endIfVoid: () => Promise.resolve(true) })).toBe("ended_void"); // prettier-ignore
+    expect(waits).toHaveLength(5);
+  });
+
+  it("a stop gives the jobs not yet started back, with no lapse", async () => {
+    await w.raw(sql`delete from confirmation_sign_jobs`);
+    const [A, B] = await w.clients();
+    const ids = [(await confirm(A)).id, (await confirm(B)).id];
+    let asked = 0;
+    const errors: unknown[] = [];
+    const n = await runConfirmationSignPass(
+      { db: pgx.worker, signing: await signer(), now },
+      60,
+      10,
+      (e) => errors.push(e),
+      () => asked++ > 0,
+    );
+    expect([n, errors]).toEqual([2, []]);
+    const states = [await state(ids[0] ?? ""), await state(ids[1] ?? "")].map((s) => s?.status);
+    expect(states.sort()).toEqual(["done", "queued"]);
+    const [r] = await queryRows<{ n: number }>(pgx.admin, sql`select sum(lapses)::int as n from confirmation_sign_jobs`); // prettier-ignore
+    expect(r?.n).toBe(0);
   });
 });
