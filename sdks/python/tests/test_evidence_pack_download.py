@@ -23,6 +23,16 @@ MIB = 1024 * 1024
 #: Not valid UTF-8 and with a BOM inside, so a text round trip would change it.
 BYTES = bytes([0x50, 0x4B, 3, 4, 0xFF, 0xFE, 0, 0x80, 0xEF, 0xBB, 0xBF])
 ZIP = {"Content-Type": "application/zip"}
+HEAD = b"HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\n"
+
+
+def raw(answer: bytes) -> Callable[[BinaryIO], None]:
+    """An answer written as it is, framing included; the server then closes the connection."""
+
+    def write(out: BinaryIO) -> None:
+        out.write(answer)
+
+    return write
 
 
 def no_sleep(_ms: float) -> None:
@@ -100,9 +110,9 @@ def test_over_25_mib_is_not_read_declared_or_not(fake: Fake, kind: str) -> None:
     def endless(out: BinaryIO) -> None:
         nonlocal sent
         try:
-            out.write(b"HTTP/1.0 200 OK\r\nContent-Type: application/zip\r\n\r\n")
+            out.write(HEAD + b"Transfer-Encoding: chunked\r\n\r\n")
             while sent < 200:
-                out.write(b"\x07" * MIB)
+                out.write(b"100000\r\n" + b"\x07" * MIB + b"\r\n")
                 sent += 1
         except OSError:  # the SDK hung up
             pass
@@ -160,6 +170,34 @@ def test_a_lost_or_cut_answer_is_asked_for_again_and_no_outcome_is_unknown(
     with pytest.raises(LevyrailNetworkError) as e:  # nothing answers any more
         GET[kind](fake)
     assert (e.value.outcome_unknown, e.value.attempts) == (False, 3)
+
+
+@each_pack
+@pytest.mark.parametrize(
+    "rest",
+    [
+        pytest.param(b"\r\nPK", id="no length: only the close ends it"),
+        pytest.param(b"Content-Length: 9\r\nContent-Length: 9\r\n\r\nPK", id="two lengths"),
+        pytest.param(b"Transfer-Encoding: gzip, chunked\r\n\r\n2\r\nPK\r\n0\r\n\r\n", id="gzip"),
+        pytest.param(b"Transfer-Encoding: chunked\r\n\r\n9\r\nPK", id="cut inside a chunk"),
+        pytest.param(b"Transfer-Encoding: chunked\r\n\r\n2\r\nPK\r\n", id="no last chunk"),
+    ],
+)
+def test_an_answer_whose_end_cannot_be_known_is_never_a_pack(
+    fake: Fake, kind: str, rest: bytes
+) -> None:
+    fake.default = raw(HEAD + b"Connection: close\r\n" + rest)
+    with pytest.raises(LevyrailNetworkError) as e:
+        GET[kind](fake)
+    assert (e.value.outcome_unknown, e.value.attempts) == (False, 3)
+
+
+@each_pack
+def test_a_whole_chunked_pack_is_its_bytes(fake: Fake, kind: str) -> None:
+    body = b"%x\r\n%b\r\n0\r\nX-Trailer: 1\r\n\r\n" % (len(BYTES), BYTES)
+    head = HEAD + b"Connection: close\r\nContent-Encoding: identity\r\n"
+    fake.script(raw(head + b"Transfer-Encoding: chunked\r\n\r\n" + body))
+    assert GET[kind](fake) == BYTES
 
 
 def test_each_client_sends_its_own_key_and_a_public_pack_none(fake: Fake) -> None:
