@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import type { ConfirmationParty } from "../schema.js";
+import { compactJws } from "../sign-queue.js";
 import type { ConfirmationReceiptKind } from "./index.js";
 
-/** One signature of a confirmation, one per key (ADR-034 §3.2, "How a receipt lists"). */
+/** One signature of a confirmation, one per key (ADR-034 §3.3). */
 export interface ConfirmationSignatureRow {
   readonly kid: string;
   /** The compact JWS, `levyrail-confirmation+jws`. */
@@ -40,7 +41,6 @@ const date = (v: unknown): Date => {
   if (Number.isNaN(d.getTime())) throw new Error(`${FN}: unexpected column type`);
   return d;
 };
-const b64u = (b: Uint8Array): string => Buffer.from(b).toString("base64url");
 
 /**
  * Every confirmation and withdrawal of one receipt of the session's org, oldest first, each with its
@@ -78,11 +78,12 @@ export async function listConfirmations(
     if (!(s["payload"] instanceof Uint8Array) || !(s["signature"] instanceof Uint8Array))
       throw new Error(`${FN}: unexpected column type`);
     const kid = str(s["kid"]);
-    // RFC 8785 sorts the members, so this literal is the canonical header; a kid is
-    // lr-<yyyymm>-<8 hex> (0114), with no character JSON would escape
-    const header = `{"alg":"EdDSA","kid":"${kid}","typ":"levyrail-confirmation+jws"}`;
     const id = str(s["confirmation_id"]);
-    const jws = `${b64u(Buffer.from(header, "utf8"))}.${b64u(s["payload"])}.${b64u(s["signature"])}`;
+    const jws = compactJws("levyrail-confirmation+jws", {
+      kid,
+      payload: s["payload"],
+      signature: s["signature"],
+    });
     signatures.set(id, [
       ...(signatures.get(id) ?? []),
       { kid, jws, signedAt: date(s["signed_at"]) },
