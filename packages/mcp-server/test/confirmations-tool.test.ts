@@ -178,6 +178,23 @@ describe("whether the API serves the route", () => {
     }
   });
 
+  it("a known yes stands while the next look fails, and falls on a definite no", async () => {
+    const answers = [true, null, null, false];
+    let at = 0;
+    const offer = remembered(
+      () => Promise.resolve(answers.shift() ?? null),
+      () => at,
+    );
+    expect(await offer()).toBe(true);
+    at = OFFER_TTL_MS;
+    expect(await Promise.all([offer(), offer()])).toEqual([true, true]);
+    at += OFFER_RETRY_MS;
+    expect(await offer()).toBe(true);
+    at += OFFER_RETRY_MS;
+    expect(await offer()).toBe(false);
+    expect(answers).toEqual([]);
+  });
+
   it("a look that throws is a no, asked again after fifteen seconds", async () => {
     let [asked, at] = [0, 0];
     const offer = remembered(

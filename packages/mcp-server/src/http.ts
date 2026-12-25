@@ -55,20 +55,27 @@ export const OFFER_RETRY_MS = 15_000;
 
 /**
  * The last answer of `ask`, kept for `OFFER_TTL_MS`; calls at the same time share one. `null` (not
- * known) reads as no and is kept for `OFFER_RETRY_MS` only.
+ * known) leaves what was known before, no at first, and is asked again after `OFFER_RETRY_MS`.
  */
 export function remembered(
   ask: () => Promise<boolean | null>,
   now: () => number,
 ): () => Promise<boolean> {
-  let last: { until: number; readonly answer: Promise<boolean | null> } | undefined;
-  return async () => {
-    if (last === undefined || now() >= last.until) {
-      const mine = { until: now() + OFFER_TTL_MS, answer: ask().catch(() => null) };
-      last = mine;
-      if ((await mine.answer) === null) mine.until = now() + OFFER_RETRY_MS;
+  let known = false;
+  let until = -Infinity;
+  let answer = Promise.resolve(known);
+  return () => {
+    if (now() >= until) {
+      until = now() + OFFER_TTL_MS;
+      answer = ask()
+        .catch(() => null)
+        .then((v) => {
+          if (v === null) until = now() + OFFER_RETRY_MS;
+          else known = v;
+          return known;
+        });
     }
-    return (await last.answer) === true;
+    return answer;
   };
 }
 

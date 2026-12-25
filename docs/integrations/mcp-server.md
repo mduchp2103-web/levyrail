@@ -72,7 +72,8 @@ the real process (`test/http-process.test.ts`).
 
 Every request this entry accepts is one JSON-RPC message, so at most one tool call. That is one call
 to the API for most tools, and two for `report_result` and wherever `verify` is looked for ("verify",
-rule 2); each is sent again at most once, so **four at most**. They come from **this service's one egress address**, so the
+rule 2); each is sent again at most once, so **four at most**. A look at `/openapi.json`
+(at most one every fifteen seconds per process, for `tools/list` or `get_confirmations`) never makes it more. All these calls come from **this service's one egress address**, so the
 API's pre-auth per-IP bucket sees all MCP users as one client. The entry therefore limits by **who
 is calling** before it spends an API call, and a burst of one tenant, or of key-shaped garbage, must
 not refuse another tenant. Three buckets, all in the process's memory (a fixed window of
@@ -327,7 +328,8 @@ Rules:
    `GET /openapi.json`, which names only what is implemented (spec §6.6h), and sends no key with it.
    Over stdio it is read once, at start-up; over HTTP when a request can see the tool (`tools/list`,
    or a call of it), at most once every five minutes per process. A failure, or no answer within 5
-   seconds, reads as no; over HTTP it is tried again after fifteen seconds.
+   seconds, reads as no over stdio; over HTTP it leaves
+   what the process knew before (no, at first) and is tried again after fifteen seconds.
 2. **A confirmation verifies nothing.** Every answer says so: it is a person's statement that they
    have seen the receipt and confirm it, and only the receipt's own verdict says whether the action
    was done. It also says that `active` means not withdrawn, and that `receipt_version` may not be
