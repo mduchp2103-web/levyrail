@@ -27,7 +27,8 @@ export type CheckTimestampResult =
       genTime: Date;
       /**
        * `genTime` exactly as the token writes it, `YYYYMMDDHHMMSS[.f]Z` (DER GeneralizedTime): `genTime`
-       * is cut to milliseconds, this text keeps every fraction digit.
+       * is cut to milliseconds, this text keeps every fraction digit. It is not normalised (trailing zeros,
+       * up to nine digits, as the parse accepts): a caller that stores it refuses what it cannot hold.
        */
       genTimeText: string;
       /** The signer certificate's subject, RFC 4514, printable ASCII (`\XX` escapes), at most 256 characters. */
