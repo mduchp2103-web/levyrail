@@ -44,7 +44,11 @@ The two verification tools are in
 
 ## Anthropic Messages API
 
-A sketch of the loop (not run here); the model name is yours:
+The loop below was run with a scripted model, not with a live one; the model name is yours. The
+tools do not tell the model what a proposal must hold. Give it the action type, that type's payload
+fields (for `http.request`: `method`, `url` and `summary`; without `summary` the answer is
+`422 invalid_payload`), the currency and today's date (for `expires_at`), for example in a system text
+(the sample below leaves that to you). The loop:
 
 ```python
 import os
