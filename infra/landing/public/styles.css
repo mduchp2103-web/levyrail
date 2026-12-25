@@ -2467,3 +2467,16 @@ pre code {
     display: block;
   }
 }
+/* Below 1000px each footer list spans the width in two columns, as Learn does: Product (eight
+   links) beside Company (two) left an empty block about 340px tall on a phone (C12). */
+@media (max-width: 1000px) {
+  footer .wrap > div:nth-child(2),
+  footer .wrap > div:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+  footer .wrap > div:nth-child(2) ul,
+  footer .wrap > div:nth-child(3) ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 32px;
+  }
+}
