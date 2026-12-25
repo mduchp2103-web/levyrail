@@ -21,14 +21,14 @@ Windsurf (Cascade) connects to Levyrail's remote MCP server over HTTP. Nothing t
 
 Open Windsurf's MCP configuration file from Cascade's MCP settings. For the stable release it is
 `~/.codeium/windsurf/mcp_config.json`, in your home folder. Add this entry and replace
-`lr_your_agent_key` with your key:
+`lr_live_your_agent_key` with your key:
 
 ```json
 {
   "mcpServers": {
     "levyrail": {
       "serverUrl": "https://mcp.levyrail.com/mcp",
-      "headers": { "Authorization": "Bearer lr_your_agent_key" }
+      "headers": { "Authorization": "Bearer lr_live_your_agent_key" }
     }
   }
 }
@@ -55,7 +55,7 @@ shown in the code examples on your dashboard's **Get started** page (for example
       "args": ["-y", "@levyrail/mcp-server"],
       "env": {
         "LEVYRAIL_API_URL": "https://api.levyrail.com",
-        "LEVYRAIL_API_KEY": "lr_your_agent_key"
+        "LEVYRAIL_API_KEY": "lr_live_your_agent_key"
       }
     }
   }
@@ -72,8 +72,9 @@ shown in the code examples on your dashboard's **Get started** page (for example
 
 ## What the agent can do
 
-Six tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_receipt` and
-`report_result`. None of them approves an action. A person approves in the dashboard.
+Seven tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_receipt`,
+`report_result` and `undo_action` (it proposes the undo of an action; a person approves it). None of
+them approves an action. A person approves in the dashboard.
 
 ## Check that it works
 

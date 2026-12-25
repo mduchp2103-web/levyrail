@@ -19,7 +19,7 @@ Desktop cannot connect to Levyrail.
    - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
    - Windows: `%APPDATA%\Claude\claude_desktop_config.json`
 2. Quit Claude Desktop. If the app is open while you edit, it can overwrite your changes.
-3. Open the file in a text editor, add this entry, and replace `lr_your_agent_key` with your key and
+3. Open the file in a text editor, add this entry, and replace `lr_live_your_agent_key` with your key and
    the API address with the one from your dashboard:
 
    ```json
@@ -30,7 +30,7 @@ Desktop cannot connect to Levyrail.
          "args": ["-y", "@levyrail/mcp-server"],
          "env": {
            "LEVYRAIL_API_URL": "https://api.levyrail.com",
-           "LEVYRAIL_API_KEY": "lr_your_agent_key"
+           "LEVYRAIL_API_KEY": "lr_live_your_agent_key"
          }
        }
      }
@@ -67,8 +67,9 @@ None.
 
 ## What the agent can do
 
-Six tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_receipt` and
-`report_result`. None of them approves an action. A person approves in the dashboard.
+Seven tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_receipt`,
+`report_result` and `undo_action` (it proposes the undo of an action; a person approves it). None of
+them approves an action. A person approves in the dashboard.
 
 ## Check that it works
 
