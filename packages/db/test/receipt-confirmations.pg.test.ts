@@ -132,9 +132,9 @@ describePg("receipt_confirmations and its requests (real Postgres)", () => {
     first: (tx: Db) => Promise<unknown>,
     second: (tx: Db) => Promise<unknown>,
   ) => {
-    let release = () => undefined as void;
+    let release: () => void = () => undefined;
     const held = new Promise<void>((r) => (release = r));
-    let ready = () => undefined as void;
+    let ready: () => void = () => undefined;
     const started = new Promise<void>((r) => (ready = r));
     const one = pgx.admin.transaction(async (tx) => {
       await first(tx);
