@@ -24,7 +24,7 @@ import { anchorsOf } from "./anchor-lines.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
 import { StateCode, VerificationBadge } from "./StateBadge.js";
-import { receiptSteps } from "./receipt-steps.js";
+import { asksNoCheck, receiptSteps } from "./receipt-steps.js";
 import { AbsoluteTime } from "./ui/Time.js";
 import { Timeline } from "./ui/Timeline.js";
 import { APPROVALS_PATH } from "./routes.js";
@@ -327,6 +327,9 @@ export function ReceiptPage({
                 code
               />
             </p>
+            {verification.status === "NOT_CHECKED" && asksNoCheck(receipt.snapshot) && (
+              <p>This action did not ask for a check.</p>
+            )}
             {verification.results.length > 0 && (
               <ul>
                 {verification.results.map((r) => (
