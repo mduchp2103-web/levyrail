@@ -36,3 +36,8 @@ export * from "./receipt-signer.js";
 export * from "./anchor/jobs.js";
 export * from "./plan-reservations.js";
 export * from "./verifications/index.js";
+export * from "./confirmations/index.js";
+export * from "./confirmations/list.js";
+export * from "./confirmations/sign.js";
+export * from "./evidence-packs.js";
+export type { ClaimedSignJob, SignClaim, SignedBytes } from "./sign-queue.js";

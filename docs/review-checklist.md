@@ -181,6 +181,14 @@ finding. Items grow from `docs/escapes.md`.
       journal) run at least once against the repo's real data of that table, not only against a
       hand-made fixture, and does that run happen in CI rather than being skipped (escape of
       30/11/2026, #309)?
+- [ ] Does a new signer, signing queue or signing claim apply every refusal of 0117 and the other
+      signers, including those applied where their work is created (sandbox, not finished, erased
+      org, unusable key), each with a red-first test, or does its ADR say why one does not apply
+      (pattern 30)?
+- [ ] Does every step of a claimed job that reads or writes under its claim handle the claim being
+      gone (for signer and anchor claims, `55P03`) as the write step does, with a deterministic test
+      that makes the claim gone (ended, or its lease lapsed) before that step (escape of
+      25/12/2026, #2358, #2398)?
 
 ## 10. Known bug patterns
 

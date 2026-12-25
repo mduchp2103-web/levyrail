@@ -1,5 +1,5 @@
 /**
- * The inputs of the nine agent tools, stated once as data (ADR-024 §2.2): the MCP server
+ * The inputs of the ten agent tools, stated once as data (ADR-024 §2.2): the MCP server
  * (`@levyrail/mcp-server`, zod 4) and the AgentKit action provider (`@levyrail/agentkit`, zod 3)
  * each build their schemas from this module, so the two cannot drift. No zod here: a builder per
  * zod major turns each spec into a schema with the `z` it is given, and a test checks that both
@@ -75,6 +75,12 @@ const costCheck: ToolInputCheck = (c) => {
   return issues;
 };
 
+/** `get_confirmations` reads one receipt: an action's or a verification's. */
+const oneReceipt: ToolInputCheck = (v) =>
+  (v.action_id === undefined) === (v.verification_id === undefined)
+    ? ["give action_id or verification_id, and only one of them"]
+    : [];
+
 /**
  * One line of the caller's own words: no control character, line break, U+2028 or U+2029, tab or
  * DEL. Its length, counted after NFC, and the rest of the API's text rule (spec §1.5) are the
@@ -83,14 +89,37 @@ const costCheck: ToolInputCheck = (c) => {
 // eslint-disable-next-line no-control-regex -- refusing control characters is the point
 const ONE_LINE = /^[^\x00-\x1F\x7F\u2028\u2029]+$/;
 
-/** The nine tools' inputs, by tool name, each an object that refuses fields it does not name. */
+/** The ten tools' inputs, by tool name, each an object that refuses fields it does not name. */
 export const TOOL_INPUTS = {
   propose_action: {
     type: "object",
     fields: {
       type: { type: "string", description: "The action type, e.g. http.request (spec §4.1)." },
-      execution_mode: { type: "enum", values: ["managed", "delegated"], optional: true },
-      payload: { type: "payload", description: "The action's payload, as the type defines." },
+      execution_mode: {
+        type: "enum",
+        values: ["managed", "delegated"],
+        optional: true,
+        description:
+          "Leave it out: the default, delegated, means that you do the work yourself. " +
+          "managed is refused to customer keys.",
+      },
+      // held to the API's adapter by test/tool-inputs-http-request.test.ts (spec §4.11)
+      payload: {
+        type: "payload",
+        description:
+          "The action's payload, as its type defines. For http.request, you make the request " +
+          "yourself and Levyrail never sends it. An http.request payload has these required " +
+          "fields: `method` (GET, HEAD, POST, PUT, PATCH, DELETE), `url` (https with no query " +
+          "string, fragment, user name or password) and `summary` (1 to 500 characters, not " +
+          "blank, shown to the person who approves). It may also have `body_sha256` (64 " +
+          "lower-case hex, the SHA-256 of the body you will send) and `verification`, an " +
+          'object of `check` ("http_check"), `url` (the public https address Levyrail reads, ' +
+          "without signing in, to check the result: a DNS name, and the same rules as for " +
+          "the first address) and `expect`, an object of `status` (200 to 299) and, if wanted, " +
+          "`body_contains` (1 to 256 characters) and `body_sha256`. An http.request payload " +
+          "takes no other field: never put a header, a body or a key in it. Without " +
+          "`verification` its result stays self-reported.",
+      },
       estimate: {
         type: "object",
         fields: {
@@ -264,6 +293,23 @@ export const TOOL_INPUTS = {
         description: "The verification id verify returned.",
       },
     },
+  },
+  get_confirmations: {
+    type: "object",
+    fields: {
+      action_id: {
+        ...actionId,
+        optional: true,
+        description: "The action whose receipt it is. Give this or verification_id, not both.",
+      },
+      verification_id: {
+        type: "string",
+        pattern: UUID,
+        optional: true,
+        description: "The verification whose receipt it is. Give this or action_id, not both.",
+      },
+    },
+    check: oneReceipt,
   },
 } as const satisfies Record<string, ToolInputObject>;
 
