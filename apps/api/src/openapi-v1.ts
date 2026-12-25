@@ -167,6 +167,7 @@ const REQUESTS = {
   SetAnomalySettingsRequest: api.SetAnomalySettingsRequest,
   MagicLinkRequest: api.MagicLinkRequest,
   VerifyRequest: api.VerifyRequest,
+  SignInCodeVerifyRequest: api.SignInCodeVerifyRequest,
   CreateApiKeyRequest: api.CreateApiKeyRequest,
   SwitchClientRequest: api.SwitchClientRequest,
   CreateClientRequest: api.CreateClientRequest,
@@ -1867,6 +1868,37 @@ const DEFS: readonly Def[] = [
     ],
     errors: {
       "400": "invalid_token or validation_failed",
+      "403": "account_locked",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/auth/sign-in-code/verify",
+    id: "verifySignInCode",
+    setsSession: true,
+    status: "planned",
+    summary:
+      "Exchange the six-digit code of the sign-in e-mail for a session (spec §6.2; ADR-005b §2.2)",
+    credential: "none",
+    audience: "dashboard",
+    request: "SignInCodeVerifyRequest",
+    ok: [
+      [
+        "200",
+        "Signed in; cookies set",
+        "VerifyResponse",
+        {
+          "Set-Cookie": {
+            description:
+              "The session cookie `__Host-levyrail_session` (HttpOnly, Secure, SameSite=Strict, 8 hours) and the second cookie of spec §6.2; one header for each.",
+            schema: { type: "string" },
+          },
+        },
+      ],
+    ],
+    errors: {
+      "400":
+        "invalid_code (one answer for every refusal of a well-formed code) or validation_failed",
       "403": "account_locked",
     },
   },
