@@ -263,6 +263,45 @@ describe("the Confirmations card (ADR-034 §3)", () => {
     expect(line).toContain(ADDRESS_CHANGED);
   });
 
+  it("a withdrawal row of the other party is never shown as this party's own (C10 T17)", async () => {
+    const { api, lists } = fakeConfirmations("a", OWNERS);
+    const row = (id: string, as: "agency" | "client", withdraws: string | null, at: string) => ({
+      id,
+      receipt_kind: "action" as const,
+      receipt_id: ACTION_A1,
+      receipt_version: 1,
+      as,
+      channel: as === "agency" ? ("session" as const) : ("email_link" as const),
+      withdraws,
+      confirmed_at: at,
+      signature_status: "signed" as const,
+      signatures: [],
+      anchors: [],
+      address_changed_since_confirmation: false,
+    });
+    const client = "00000000-0000-4000-8000-0000000000e1";
+    // An agency row that names the client's confirmation: §3.3 says only the client withdraws it.
+    lists.set(ACTION_A1, [
+      row(client, "client", null, "2027-01-18T09:00:00Z"),
+      row("00000000-0000-4000-8000-0000000000e2", "agency", client, "2027-01-18T10:00:00Z"),
+    ]);
+    const withdrawnState: ConfirmationsApi["listConfirmations"] = async (id) => ({
+      ...(await api.listConfirmations(id)),
+      state: [{ confirmation_id: client, as: "client", status: "withdrawn" }],
+    });
+    render(
+      <Confirmations
+        api={{ ...api, listConfirmations: withdrawnState }}
+        actionId={ACTION_A1}
+        currentVersion={1}
+      />,
+    );
+    const region = await screen.findByRole("region", { name: "Confirmations" });
+    await within(region).findByText("Not requested");
+    expect(region.textContent).not.toContain(CLIENT_WITHDRAWN);
+    expect(region.textContent).not.toContain("Withdrawn by the agency");
+  });
+
   it("a confirmation of an earlier version says which, and its badge is not the success one", async () => {
     const { api, add } = fakeConfirmations("a", OWNERS);
     add(ACTION_A1, { as: "agency", withdraws: null, receipt_version: 1 });

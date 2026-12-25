@@ -74,7 +74,9 @@ export function partyState(list: ConfirmationList, as: "agency" | "client"): Par
     if (confirmed === undefined || confirmed.as !== as || confirmed.withdraws !== null) continue;
     if (s.status === "active") active.push({ confirmed, withdrawal: null });
     else {
-      const withdrawal = list.data.find((c) => c.withdraws === confirmed.id);
+      // Only the party that confirmed can withdraw (§3.3): a row of the other party that names this
+      // confirmation is not its withdrawal and is never shown as one (C10 T17).
+      const withdrawal = list.data.find((c) => c.withdraws === confirmed.id && c.as === as);
       if (withdrawal !== undefined) withdrawn.push({ confirmed, withdrawal });
     }
   }
