@@ -46,6 +46,9 @@ async function goneThenSettled(page: ReactElement, open: () => Promise<void>, se
   try {
     render(page);
     await open();
+    // The page's own focus effects (the open question takes the focus) run while it is still there,
+    // so that only the held answer is left to land after it has gone.
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
     cleanup();
     vi.stubGlobal("window", undefined);
     settle();
