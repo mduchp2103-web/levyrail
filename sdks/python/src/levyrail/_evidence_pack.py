@@ -17,12 +17,10 @@ import hashlib
 import json
 import re
 import struct
-import zipfile
 import zlib
 from collections.abc import Iterator
 from dataclasses import dataclass
-from io import BytesIO
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from levyrail._canonical import canonical_bytes
 from levyrail._receipt_payload import (
@@ -180,18 +178,30 @@ _LOCAL = struct.Struct("<4s5H3L2H")
 _CHUNK = 1 << 16
 
 
-class _Pack:
-    """An opened pack ZIP. Nothing is inflated until asked, and never past a limit the caller
-    gives (ADR-034 §4.2: not past a listed size plus one byte, nor past 25 MiB)."""
+class _Entry(NamedTuple):
+    start: int  # where its data begins in the file
+    method: int
+    csize: int
+    usize: int
+    crc: int
 
-    def __init__(self, zf: zipfile.ZipFile) -> None:
-        self._zf = zf
-        self.names: list[str] = [i.filename for i in zf.infolist()]
+
+class _Pack:
+    """An opened pack ZIP, read by this module and no other reader: the data of an entry is the
+    `csize` bytes after its local header, and it is read only when it is exactly what the directory
+    says (a stored entry of `usize` bytes; a deflate stream that ends exactly at `csize` and
+    inflates to exactly `usize` bytes with the CRC given). Nothing is inflated until asked, and
+    never past a limit the caller gives (ADR-034 §4.2: not past a listed size plus one byte)."""
+
+    def __init__(self, data: bytes, entries: dict[str, _Entry]) -> None:
+        self._data = data
+        self._entries = entries
+        self.names: list[str] = list(entries)
 
     def get(self, name: str, limit: int = MAX_PACK_BYTES) -> bytes | None:
         """The entry's bytes, at most `limit` + 1 of them; None when it is absent. Raises
-        `_Unreadable` when it cannot be inflated."""
-        if name not in self.names:
+        `_Unreadable` when it is not what the directory says."""
+        if name not in self._entries:
             return None
         out = bytearray()
         for chunk in self._chunks(name, limit):
@@ -207,36 +217,52 @@ class _Pack:
         return n, h.hexdigest()
 
     def _chunks(self, name: str, limit: int) -> Iterator[bytes]:
-        left = limit + 1
+        e = self._entries[name]
+        raw = memoryview(self._data)[e.start : e.start + e.csize]
+        source = _stored(raw) if e.method == 0 else _inflated(raw)
+        left, crc, total = limit + 1, 0, 0
         try:
-            with self._zf.open(name) as f:
-                while left > 0:
-                    chunk = f.read(min(_CHUNK, left))
-                    if not chunk:
-                        return
-                    left -= len(chunk)
-                    yield chunk
-        except _READ_ERRORS as e:
-            raise _Unreadable(name) from e
+            for chunk in source:
+                total += len(chunk)
+                crc = zlib.crc32(chunk, crc)
+                if total > e.usize:
+                    raise _Unreadable(name)
+                yield chunk[:left]
+                left -= len(chunk)
+                if left <= 0:
+                    return  # more than the caller allows: its size is wrong, whatever follows
+        except zlib.error as err:
+            raise _Unreadable(name) from err
+        if total != e.usize or crc != e.crc:
+            raise _Unreadable(name)
+
+
+def _stored(raw: memoryview) -> Iterator[bytes]:
+    for i in range(0, len(raw), _CHUNK):
+        yield bytes(raw[i : i + _CHUNK])
+
+
+def _inflated(raw: memoryview) -> Iterator[bytes]:
+    """The inflated bytes of a deflate stream that ends exactly where `raw` does (zlib.error when
+    it stops early; _Unreadable when bytes follow its final block), at most `_CHUNK` at a time."""
+    d = zlib.decompressobj(-15)
+    at = 0
+    while not d.eof:
+        feed = d.unconsumed_tail
+        if not feed:
+            feed = bytes(raw[at : at + _CHUNK])
+            at += len(feed)
+            if not feed:
+                raise zlib.error("the stream stops before its final block")
+        out = d.decompress(feed, _CHUNK)
+        if out:
+            yield out
+    if d.unused_data or at != len(raw):
+        raise _Unreadable("bytes after the final block")
 
 
 class _Unreadable(Exception):
     pass
-
-
-_READ_ERRORS = (
-    zipfile.BadZipFile,
-    OSError,
-    ValueError,
-    NotImplementedError,
-    RuntimeError,
-    EOFError,
-    zlib.error,
-    OverflowError,
-    KeyError,
-    IndexError,
-    struct.error,
-)
 
 
 _CENTRAL = struct.Struct("<4s6H3L5H2L")
@@ -251,8 +277,15 @@ _FLAGS_OK = 0x080E
 _EXTRAS_REFUSED = (0x0001, 0x7075, 0x6375)
 
 
+#: The longest extra field a pack has: the writers of packs use none, or a timestamp.
+_MAX_EXTRA = 256
+
+
 def _extras_ok(extra: bytes) -> bool:
-    """The extra field is whole records of 4 bytes and a body, none of them one a pack refuses."""
+    """The extra field is short, and whole records of 4 bytes and a body, none of them one a pack
+    refuses."""
+    if len(extra) > _MAX_EXTRA:
+        return False
     i = 0
     while i < len(extra):
         if i + 4 > len(extra):
@@ -276,7 +309,7 @@ def _descriptor_len(data: bytes, at: int, crc: int, csize: int, usize: int) -> i
     )
 
 
-def _tiled(data: bytes) -> list[str] | None:
+def _tiled(data: bytes) -> dict[str, _Entry] | None:
     """The names of the entries when the file is exactly what ADR-034 §4.2 allows, else None: an end
     record that is the last 22 bytes and says what the file holds, a central directory that ends
     where it starts, every entry's local header agreeing with its directory record, and the entries
@@ -289,13 +322,13 @@ def _tiled(data: bytes) -> list[str] | None:
         return None
     if cd_offset + cd_size != len(data) - _EOCD.size:
         return None
-    names: list[str] = []
+    entries: dict[str, _Entry] = {}
     spans: list[tuple[int, int]] = []
     at = cd_offset
     for _ in range(count):
         if at + _CENTRAL.size > len(data) - _EOCD.size:
             return None
-        (sig, _made, _need, flags, method, _t, _d, crc, csize, usize, nlen, elen, clen, dsk, _ia,
+        (sig, _made, need, flags, method, _t, _d, crc, csize, usize, nlen, elen, clen, dsk, _ia,
          eattr, loff) = _CENTRAL.unpack_from(data, at)  # fmt: skip
         raw_name = data[at + _CENTRAL.size : at + _CENTRAL.size + nlen]
         extra = data[at + _CENTRAL.size + nlen : at + _CENTRAL.size + nlen + elen]
@@ -305,6 +338,8 @@ def _tiled(data: bytes) -> list[str] | None:
             sig != b"PK\x01\x02"
             or at > cd_offset + cd_size
             or dsk != 0
+            or clen != 0
+            or (method == 0 and csize != usize)
             or flags & ~_FLAGS_OK
             or method not in (0, 8)
             or mode not in (0, 0o100000)
@@ -319,12 +354,12 @@ def _tiled(data: bytes) -> list[str] | None:
             return None
         if not _named(name):
             return None
-        end = _local_end(data, loff, raw_name, flags, method, crc, csize, usize)
-        if end is None or end > cd_offset:
+        local = _local_end(data, loff, raw_name, need, flags, method, crc, csize, usize)
+        if local is None or local[1] > cd_offset or name in entries:
             return None
-        names.append(name)
-        spans.append((loff, end))
-    if at != cd_offset + cd_size or len(set(names)) != len(names):
+        entries[name] = _Entry(local[0], method, csize, usize, crc)
+        spans.append((loff, local[1]))
+    if at != cd_offset + cd_size:
         return None
     spans.sort()
     pos = 0
@@ -332,35 +367,45 @@ def _tiled(data: bytes) -> list[str] | None:
         if start != pos:
             return None
         pos = end
-    return names if pos == cd_offset else None
+    return entries if pos == cd_offset else None
 
 
 def _local_end(
-    data: bytes, at: int, name: bytes, flags: int, method: int, crc: int, csize: int, usize: int
-) -> int | None:
-    """Where the entry at `at` ends, when its local header says what its directory record says."""
+    data: bytes,
+    at: int,
+    name: bytes,
+    need: int,
+    flags: int,
+    method: int,
+    crc: int,
+    csize: int,
+    usize: int,
+) -> tuple[int, int] | None:
+    """Where the data of the entry at `at` starts and where the entry ends, when its local header
+    says what its directory record says."""
     if at + _LOCAL.size > len(data):
         return None
-    sig, _need, lflags, lmethod, _t, _d, lcrc, lcsize, lusize, nlen, elen = _LOCAL.unpack_from(
+    sig, lneed, lflags, lmethod, _t, _d, lcrc, lcsize, lusize, nlen, elen = _LOCAL.unpack_from(
         data, at
     )
     body = at + _LOCAL.size
     extra = data[body + nlen : body + nlen + elen]
     if (
         sig != b"PK\x03\x04"
-        or (lflags, lmethod) != (flags, method)
+        or (lneed, lflags, lmethod) != (need, flags, method)
         or data[body : body + nlen] != name
         or not _extras_ok(extra)
     ):
         return None
-    end = body + nlen + elen + csize
+    start = body + nlen + elen
+    end = start + csize
     if flags & 0x8:
         # sizes and CRC follow the data, and the header holds zeros or the same values
         if (lcrc, lcsize, lusize) not in ((0, 0, 0), (crc, csize, usize)):
             return None
         tail = _descriptor_len(data, end, crc, csize, usize)
-        return None if tail is None else end + tail
-    return end if (lcrc, lcsize, lusize) == (crc, csize, usize) else None
+        return None if tail is None else (start, end + tail)
+    return (start, end) if (lcrc, lcsize, lusize) == (crc, csize, usize) else None
 
 
 def _open_pack(data: bytes) -> _Pack | str:
@@ -370,17 +415,10 @@ def _open_pack(data: bytes) -> _Pack | str:
     # no ZIP64 locator before the end record
     if data[-_EOCD.size - 20 : -_EOCD.size - 16] == b"PK\x06\x07":
         return "a ZIP64 record"
-    names = _tiled(data)
-    if names is None:
+    entries = _tiled(data)
+    if entries is None:
         return "the archive is not exactly what its directory says"
-    try:
-        zf = zipfile.ZipFile(BytesIO(data))
-        # zipfile reads the same file as every other reader now, but check it did
-        if [i.orig_filename for i in zf.infolist()] != names:
-            return "the archive is not exactly what its directory says"
-        return _Pack(zf)
-    except _READ_ERRORS:
-        return "not a ZIP"
+    return _Pack(data, entries)
 
 
 def _entry_ok(e: Any) -> bool:
