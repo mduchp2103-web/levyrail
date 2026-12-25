@@ -274,12 +274,16 @@ export const TOOL_INPUTS = {
   get_confirmations: {
     type: "object",
     fields: {
-      action_id: { ...actionId, optional: true },
+      action_id: {
+        ...actionId,
+        optional: true,
+        description: "The action whose receipt it is. Give this or verification_id, not both.",
+      },
       verification_id: {
         type: "string",
         pattern: UUID,
         optional: true,
-        description: "The verification id verify returned.",
+        description: "The verification whose receipt it is. Give this or action_id, not both.",
       },
     },
     check: oneReceipt,

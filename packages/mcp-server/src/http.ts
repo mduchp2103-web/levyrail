@@ -50,13 +50,25 @@ export function asksAboutConfirmations(body: unknown): boolean {
 /** As long as the API lets its OpenAPI document be cached (spec §6.6h: five minutes). */
 export const OFFER_TTL_MS = 300_000;
 
-/** `ask`, at most once per `OFFER_TTL_MS`: calls at the same time share one answer. */
-export function remembered(ask: () => Promise<boolean>, now: () => number): () => Promise<boolean> {
-  let last: { readonly until: number; readonly answer: Promise<boolean> } | undefined;
-  return () => {
-    if (last === undefined || now() >= last.until)
-      last = { until: now() + OFFER_TTL_MS, answer: ask() };
-    return last.answer;
+/** A look that failed (a limit, a deploy, no answer) is tried again this soon. */
+export const OFFER_RETRY_MS = 15_000;
+
+/**
+ * The last answer of `ask`, kept for `OFFER_TTL_MS`; calls at the same time share one. `null` (not
+ * known) reads as no and is kept for `OFFER_RETRY_MS` only.
+ */
+export function remembered(
+  ask: () => Promise<boolean | null>,
+  now: () => number,
+): () => Promise<boolean> {
+  let last: { until: number; readonly answer: Promise<boolean | null> } | undefined;
+  return async () => {
+    if (last === undefined || now() >= last.until) {
+      const mine = { until: now() + OFFER_TTL_MS, answer: ask() };
+      last = mine;
+      if ((await mine.answer) === null) mine.until = now() + OFFER_RETRY_MS;
+    }
+    return (await last.answer) === true;
   };
 }
 
@@ -201,7 +213,7 @@ export function createHttpHandler(
       return rpcError(400, -32600, "send one JSON-RPC message per request, not a batch");
 
     try {
-      // built per request, from this request's key, and dropped below: no cache anywhere
+      // built per request, from this request's key, and dropped below: nothing of a key is kept
       const client = createClient({ apiKey, baseUrl: config.baseUrl, ...CALL_LIMITS });
       // verify is offered only once the API serves verifications (ADR-032; rule 10), unless
       // LEVYRAIL_MCP_VERIFY says on or off

@@ -70,16 +70,23 @@ const CONFIRMATION_PATHS = [
 
 /**
  * Whether the API serves the confirmation lists: its public OpenAPI document names both (spec §6.6h:
- * only what is implemented is in it). No key is sent. Any failure, or no answer in time, reads as
- * no, the safe side: the tool is then not offered. `baseUrl` is one that `createClient` took.
+ * only what is implemented is in it). No key is sent. `null` when it is not
+ * known: any other answer, or none in time. Only `true` offers the tool. `baseUrl` is one that `createClient` took.
  */
-export async function confirmationsOffered(baseUrl: string, timeoutMs = 5_000): Promise<boolean> {
+export async function confirmationsOffered(
+  baseUrl: string,
+  timeoutMs = 5_000,
+): Promise<boolean | null> {
   try {
     const res = await fetch(`${baseUrl.replace(/\/+$/, "")}/openapi.json`, {
       redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
     });
-    const doc: unknown = res.ok ? await res.json() : null;
+    if (res.status !== 200) {
+      void res.body?.cancel();
+      return null;
+    }
+    const doc: unknown = await res.json();
     const paths = isRecord(doc) ? doc.paths : undefined;
     return (
       isRecord(paths) &&
@@ -89,7 +96,7 @@ export async function confirmationsOffered(baseUrl: string, timeoutMs = 5_000): 
       })
     );
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -112,8 +119,8 @@ const confirmationsInput = toolInput("get_confirmations");
 export const CONFIRMATIONS_NOTE =
   "A confirmation is a person's statement that they have seen the receipt and confirm it. It " +
   "verifies nothing: only the receipt's own verdict says whether the action was done. Read " +
-  "`state`: `withdrawn` means it was taken back, and `active` means not withdrawn, for the " +
-  "`receipt_version` on its row, which may not be the receipt's current one.";
+  "each `status` in `state`: `withdrawn` means it was taken back, and `active` means not withdrawn. " +
+  "The `receipt_version` in `data` is the version confirmed, which may not be the current one.";
 
 /** The sentence `report_result` gains when `verify` is offered (agent-discovery §3.3). */
 export const REPORT_NOT_VERIFY =

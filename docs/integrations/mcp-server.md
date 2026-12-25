@@ -1,8 +1,8 @@
 # MCP server (LEV-016): what it does and what it does not
 
 `packages/mcp-server` lets an MCP client (an agent runtime that speaks the Model Context Protocol)
-use Levyrail's public API v1 through seven tools, and two more, `verify` and `get_verification`, once
-the API serves verifications (below). It is a thin layer over the TypeScript SDK
+use Levyrail's public API v1 through seven tools, two more, `verify` and `get_verification`, once
+the API serves verifications, and `get_confirmations` once it serves confirmations (both below). It is a thin layer over the TypeScript SDK
 (`packages/sdk-ts`): it adds no rule of its own, so the retry rule of
 [`docs/api-spec-v1.md`](../api-spec-v1.md) §1.6–§1.8 and the types of the OpenAPI projection apply
 unchanged. The contract is the spec and `apps/api/openapi.json`; where this page differs, they win.
@@ -44,7 +44,9 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
   API's own error in the tool result, unchanged.
 - **No state between requests.** Every request builds its own SDK client and its own server from its
   own key and drops them when it ends: request A then request B in one process never share a client,
-  a key or an idempotency record. No `Mcp-Session-Id` is issued.
+  a key or an idempotency record. No `Mcp-Session-Id` is issued. Two things are kept in memory, and
+  neither is a tenant's: the counters of the rate limits below, and whether the API serves
+  confirmations ("`get_confirmations`", rule 1).
 - **`Origin`.** A browser page cannot be allowed to drive a visitor's agent key through DNS
   rebinding: a request with an `Origin` header is refused (`403`) unless that origin is listed in
   `LEVYRAIL_MCP_ALLOWED_ORIGINS` (comma-separated, exact match). Agents and command-line clients
@@ -325,10 +327,11 @@ Rules:
    `GET /openapi.json`, which names only what is implemented (spec §6.6h), and sends no key with it.
    Over stdio it is read once, at start-up; over HTTP when a request can see the tool (`tools/list`,
    or a call of it), at most once every five minutes per process. A failure, or no answer within 5
-   seconds, reads as no.
+   seconds, reads as no; over HTTP it is tried again after fifteen seconds.
 2. **A confirmation verifies nothing.** Every answer says so: it is a person's statement that they
    have seen the receipt and confirm it, and only the receipt's own verdict says whether the action
-   was done. It also says that `active` means not withdrawn, for the `receipt_version` on its row.
+   was done. It also says that `active` means not withdrawn, and that `receipt_version` may not be
+   the current version.
 3. **Read only.** No tool confirms, withdraws or asks for a confirmation: a person does that.
 4. **No evidence-pack tool.** A pack is a ZIP of up to 25 MiB, which a model cannot read. The SDKs
    download it.

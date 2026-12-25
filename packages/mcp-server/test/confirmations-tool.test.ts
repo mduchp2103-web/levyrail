@@ -9,7 +9,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createClient } from "@levyrail/sdk";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { asksAboutConfirmations, OFFER_TTL_MS, remembered } from "../src/http.js";
+import { asksAboutConfirmations, OFFER_RETRY_MS, OFFER_TTL_MS, remembered } from "../src/http.js";
 import { createHttpHandler } from "../src/index.js";
 import { CONFIRMATIONS_NOTE, confirmationsOffered, createServer } from "../src/server.js";
 
@@ -43,6 +43,7 @@ beforeAll(async () => {
     seen.push({ url: req.url ?? "", key });
     const send = (status: number, body: unknown) => {
       res.writeHead(status, {
+        ...(status === 302 ? { Location: "/elsewhere" } : {}),
         "Content-Type": status === 200 ? "application/json" : "application/problem+json",
       });
       res.end(typeof body === "string" ? body : JSON.stringify(body));
@@ -133,25 +134,29 @@ describe("whether the API serves the route", () => {
     expect(seen).toEqual([asked, asked]);
   });
 
-  it("no when one is missing or has no GET, on any other answer, and with no answer", async () => {
+  it("no when one is missing or has no GET; not known on any other answer or none", async () => {
     for (const body of [
       WITHOUT.body,
       JSON.stringify(doc("/v1/actions/{id}/confirmations")),
       JSON.stringify({ paths: { [BOTH[0] ?? ""]: { get: {} }, [BOTH[1] ?? ""]: { post: {} } } }),
       "{}",
       "null",
-      "<html>",
     ]) {
       openapi = { status: 200, body };
       expect(await confirmationsOffered(baseUrl), body).toBe(false);
     }
-    openapi = { status: 503, body: JSON.stringify(doc(...BOTH)) };
-    expect(await confirmationsOffered(baseUrl)).toBe(false);
-    expect(await confirmationsOffered("http://127.0.0.1:1")).toBe(false);
+    openapi = { status: 200, body: "<html>" };
+    expect(await confirmationsOffered(baseUrl)).toBeNull();
+    for (const status of [302, 404, 429, 503]) {
+      openapi = { status, body: JSON.stringify(doc(...BOTH)) };
+      expect(await confirmationsOffered(baseUrl), String(status)).toBeNull();
+    }
+    expect(seen.map((s) => s.url)).not.toContain("/elsewhere"); // a redirect is not followed
+    expect(await confirmationsOffered("http://127.0.0.1:1")).toBeNull();
     const silent = httpServer(() => undefined);
     await new Promise<void>((r) => silent.listen(0, "127.0.0.1", r));
     const url = `http://127.0.0.1:${String((silent.address() as AddressInfo).port)}`;
-    expect(await confirmationsOffered(url, 50)).toBe(false);
+    expect(await confirmationsOffered(url, 50)).toBeNull();
     silent.closeAllConnections();
     silent.close();
   });
@@ -167,6 +172,20 @@ describe("whether the API serves the route", () => {
     expect(await offer()).toBe(true);
     at = OFFER_TTL_MS;
     expect(await offer()).toBe(false);
+    expect(asked).toBe(2);
+  });
+
+  it("an answer that is not known is a no, asked again after fifteen seconds", async () => {
+    let [asked, at] = [0, 0];
+    const offer = remembered(
+      () => Promise.resolve(++asked === 1 ? null : true),
+      () => at,
+    );
+    expect(await Promise.all([offer(), offer()])).toEqual([false, false]);
+    at = OFFER_RETRY_MS - 1;
+    expect(await offer()).toBe(false);
+    at = OFFER_RETRY_MS;
+    expect(await offer()).toBe(true);
     expect(asked).toBe(2);
   });
 });
@@ -196,6 +215,25 @@ describe("over HTTP", () => {
     expect(await rpc(KEY_A, "tools/call", params, one)).toContain("a person's statement");
     expect(await rpc(KEY_B, "tools/call", params, one)).toContain("not_found");
     expect(seen.map((s) => s.key)).toEqual([undefined, KEY_A, KEY_B]);
+  });
+
+  it("one process sees the route appear, on the handler's own clock", async () => {
+    let at = Date.now();
+    const one = createHttpHandler(
+      { baseUrl, allowedOrigins: [], port: 0, verify: "off" },
+      { now: () => at },
+    );
+    openapi = WITHOUT;
+    expect(await rpc(KEY_A, "tools/list", {}, one)).not.toContain("get_confirmations");
+    openapi = { status: 200, body: JSON.stringify(doc(...BOTH)) };
+    expect(await rpc(KEY_A, "tools/list", {}, one)).not.toContain("get_confirmations");
+    at += OFFER_TTL_MS;
+    expect(await rpc(KEY_A, "tools/list", {}, one)).toContain("get_confirmations");
+  });
+
+  it("a call of another tool never waits for the document", async () => {
+    await rpc(KEY_A, "tools/call", { name: "get_receipt", arguments: { action_id: ID } });
+    expect(seen.map((s) => s.url)).toEqual([`/v1/actions/${ID}/receipt`]);
   });
 
   it("asks the API only for the list and for a call of this tool", () => {

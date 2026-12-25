@@ -21,7 +21,7 @@ try {
 const [verify, confirmations] = await Promise.all([
   verifyOffered(config.verify, () => verificationsOffered(config.client)),
   // the address was checked by loadConfig
-  confirmationsOffered(process.env.LEVYRAIL_API_URL ?? ""),
+  confirmationsOffered(process.env.LEVYRAIL_API_URL ?? "").then((yes) => yes === true),
 ]);
 await createServer(config.client, { apiKey: config.apiKey, verify, confirmations }).connect(
   new StdioServerTransport(),
