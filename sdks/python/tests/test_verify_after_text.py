@@ -115,9 +115,8 @@ def test_the_key_is_lr_va_and_64_hex_and_each_part_changes_it() -> None:
 
 
 def test_the_call_id_is_the_frameworks_when_it_is_printable_ascii_else_a_uuid() -> None:
-    assert t.call_id_for("call_abc 123") == "call_abc 123"
     assert t.call_id_for("x" * 255) == "x" * 255
-    for bad in ("", "x" * 256, "tab\there", "é", "line\nbreak", None, 5):
+    for bad in ("call_abc 123", "", "x" * 256, "tab\there", "é", "line\nbreak", None, 5):
         got = t.call_id_for(bad)
         assert str(uuid.UUID(got)) == got
 

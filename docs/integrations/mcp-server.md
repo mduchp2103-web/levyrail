@@ -1,8 +1,8 @@
 # MCP server (LEV-016): what it does and what it does not
 
 `packages/mcp-server` lets an MCP client (an agent runtime that speaks the Model Context Protocol)
-use Levyrail's public API v1 through seven tools, and two more, `verify` and `get_verification`, once
-the API serves verifications (below). It is a thin layer over the TypeScript SDK
+use Levyrail's public API v1 through seven tools, two more, `verify` and `get_verification`, once
+the API serves verifications, and `get_confirmations` once it serves confirmations (both below). It is a thin layer over the TypeScript SDK
 (`packages/sdk-ts`): it adds no rule of its own, so the retry rule of
 [`docs/api-spec-v1.md`](../api-spec-v1.md) §1.6–§1.8 and the types of the OpenAPI projection apply
 unchanged. The contract is the spec and `apps/api/openapi.json`; where this page differs, they win.
@@ -44,7 +44,9 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
   API's own error in the tool result, unchanged.
 - **No state between requests.** Every request builds its own SDK client and its own server from its
   own key and drops them when it ends: request A then request B in one process never share a client,
-  a key or an idempotency record. No `Mcp-Session-Id` is issued.
+  a key or an idempotency record. No `Mcp-Session-Id` is issued. Two things are kept in memory, and
+  neither holds a tenant's data: the counters of the rate limits below, and whether the API serves
+  confirmations ("`get_confirmations`", rule 1).
 - **`Origin`.** A browser page cannot be allowed to drive a visitor's agent key through DNS
   rebinding: a request with an `Origin` header is refused (`403`) unless that origin is listed in
   `LEVYRAIL_MCP_ALLOWED_ORIGINS` (comma-separated, exact match). Agents and command-line clients
@@ -53,7 +55,7 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
   3000), `LEVYRAIL_MCP_ALLOWED_ORIGINS` (default empty), `LEVYRAIL_MCP_VERIFY` (optional; see
   "verify", rule 2). **No key is configured here**: this entry
   holds none.
-- **The tools are the same seven (plus `verify` and `get_verification` when offered) and there is no approval tool.** Errors and results never contain
+- **The tools are the same seven (plus `verify`, `get_verification` and `get_confirmations` when offered) and there is no approval tool.** Errors and results never contain
   the key (the redaction of the tools applies, and a transport error names no value).
 - **Rate limits of this entry** (below): by the key first, by the client's address second. The API's
   own limits and quotas still apply to the key on top of these.
@@ -63,14 +65,15 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 Tests: the shell tests of `docs/debut/install-spec.md` §5.5 plus the rules above (`test/http.test.ts`):
 two keys in one process see only their own data; the key appears in no response or captured output; a
 foreign `Origin` is `403`; `GET`/`DELETE` are `405`; a body over 1 MiB is `413`; broken JSON is `400`;
-no `Authorization` is `401`; an array body is `400` (`test/http-batch.test.ts`); `tools/list` returns the same seven tools (plus `verify` and `get_verification` when offered) and none that approves; one run of
+no `Authorization` is `401`; an array body is `400` (`test/http-batch.test.ts`); `tools/list` returns the same seven tools (plus `verify`, `get_verification` and `get_confirmations` when offered) and none that approves; one run of
 the real process (`test/http-process.test.ts`).
 
 ### Rate limits of the HTTP entry (#844)
 
 Every request this entry accepts is one JSON-RPC message, so at most one tool call. That is one call
 to the API for most tools, and two for `report_result` and wherever `verify` is looked for ("verify",
-rule 2); each is sent again at most once, so **four at most**. They come from **this service's one egress address**, so the
+rule 2); each is sent again at most once, so **four at most**. A look at `/openapi.json`
+(at most one every fifteen seconds per process, for `tools/list` or `get_confirmations`) never makes it more. All these calls come from **this service's one egress address**, so the
 API's pre-auth per-IP bucket sees all MCP users as one client. The entry therefore limits by **who
 is calling** before it spends an API call, and a burst of one tenant, or of key-shaped garbage, must
 not refuse another tenant. Three buckets, all in the process's memory (a fixed window of
@@ -222,6 +225,13 @@ Rules:
    **not** accepted: an `x402.payment` action cannot report its payment through this tool. Every input
    refuses extra fields.
 
+9. **It answers before the client gives up.** An MCP client waits 60 s by default. Each of the two
+   calls takes at most 35 s, so the tool starts the report only within 20 s of its own start: 55 s at
+   most. After that it sends no report and returns `code: "report_not_sent"` with
+   `outcome_unknown: false`, which is about this call alone: a report of an earlier call may have been
+   stored, and the text says so. The agent repeats the same call with the same input, which rule 2 makes
+   safe while the token lives (`test/report-time.test.ts`).
+
 Tests that define done (in process, SDK mock API, real MCP client; `test/report-result.test.ts` and
 `sdks/python/tests/test_report_result.py`): `tools/list` returns the tools
 with strict inputs and no `execution_token` or `ttl_seconds` field; a report after an authorized action
@@ -311,6 +321,34 @@ The Python SDK has the same two tools for function calling: `definitions(verify=
 `verify_available(client)` asking `/v1/usage` for the same `verifications` object, within the
 client's own timeouts ([function calling](function-calling.md)).
 
+## `get_confirmations` (ADR-034 §7, spec §6.6j; the routes are `planned`)
+
+Which side, the agency or the client, confirmed a receipt.
+
+| Tool                | Calls                                                                              | Input                                                          | Result                                       |
+| ------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------- |
+| `get_confirmations` | `GET /v1/actions/{id}/confirmations` or `GET /v1/verifications/{id}/confirmations` | `action_id` or `verification_id` (a UUID), exactly one of them | the API's JSON, then one fixed text (rule 2) |
+
+Rules:
+
+1. **Offered only when the API serves both lists.** The server reads the API's public document,
+   `GET /openapi.json`, which names only what is implemented (spec §6.6h), and sends no key with it.
+   Over stdio it is read once, at start-up; over HTTP when a request can see the tool (`tools/list`,
+   or a call of it), at most once every five minutes per process. A failure, or no answer within 5
+   seconds, reads as no over stdio; over HTTP it leaves
+   what the process knew before (no, at first) and is tried again after fifteen seconds.
+2. **A confirmation verifies nothing.** Every answer says so: it is a person's statement that they
+   have seen the receipt and confirm it, and only the receipt's own verdict says whether the action
+   was done. It also says that `active` means not withdrawn, and that `receipt_version` may not be
+   the current version. For each side it gives the words of spec §6.6j: `as: "client"` means
+   "Confirmed through a link sent to the address the agency registered for the client", and no more;
+   with `address_changed_since_confirmation: true`, "The address was changed after the confirmation."
+3. **Read only.** No tool confirms, withdraws or asks for a confirmation: a person does that.
+4. **No evidence-pack tool.** A pack is a ZIP of up to 25 MiB, which a model cannot read. The SDKs
+   download it.
+
+Tests: `test/confirmations-tool.test.ts`.
+
 ## Errors and the unknown outcome
 
 A failed call is a tool result with `isError: true` whose text is JSON with `code`, `status` (`null`
@@ -333,7 +371,7 @@ credentials.
 Run in process with the SDK's mock API (`tests/contract/mock`), through a real MCP client over the
 SDK's in-memory transport, plus one run of the real stdio process:
 
-1. `tools/list` returns exactly the seven tools (plus `verify` and `get_verification` when offered), each with an input schema that refuses extra
+1. `tools/list` returns exactly the seven tools (plus `verify`, `get_verification` and `get_confirmations` when offered), each with an input schema that refuses extra
    fields; none has a field named like a tenant or a key.
 2. `propose_action`: an ALLOW and a REQUIRE_APPROVAL reply come back as the mock gave them; a
    second call with the same `idempotency_key` and body returns the same `action_id`, with
