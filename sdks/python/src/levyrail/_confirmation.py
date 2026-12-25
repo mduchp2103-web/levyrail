@@ -46,7 +46,10 @@ _KEYS = [
 class ConfirmationVerdict(SignatureVerdict):
     """A `SignatureVerdict` for a confirmation's JWS. `status_not_checked` is always true: a lone
     JWS cannot show that a withdrawal came later, so a `valid` is never "still confirmed". Read
-    the live list of the receipt (`GET …/confirmations`) or a newer pack for the state."""
+    the live list of the receipt (`GET …/confirmations`) or a newer pack for the state.
+
+    A withdrawal (`payload["withdraws"]` is an id, not None) is `valid` as well, and in a pack it
+    can have `receipt_match` true: it confirms nothing. Read `payload["withdraws"]` first."""
 
     status_not_checked: bool = True
 

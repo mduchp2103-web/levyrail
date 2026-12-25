@@ -20,6 +20,7 @@ import { registerSignInCodeVerify } from "./auth/sign-in-code-verify.js";
 import { type ApiDeps, killSwitchBudgetMs } from "./deps.js";
 import { problemResponse } from "./problems.js";
 import { ERRORS_HEADER, ErrorCounter } from "./error-counter.js";
+import { SIGNIN_CODE_HEADER, SignInCodeCounter } from "./signin-code-counter.js";
 import { withSecurityHeaders } from "./security-headers.js";
 import { registerReadyRoute } from "./ready.js";
 import { registerActionWriteRoutes } from "./routes/actions.js";
@@ -68,6 +69,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   const app = new Hono<Env>();
   const timeoutMs = deps.timeoutMs ?? 10_000;
   const errorCounter = deps.errorCounter ?? new ErrorCounter();
+  const signInCodeCounter = deps.signInCodeCounter ?? new SignInCodeCounter();
 
   // Outermost, so it sees the answer that leaves: unexpected server errors of the last five
   // minutes, shown on /ready for the probe (issue #302). A 503 is not counted here: routes send it
@@ -76,8 +78,10 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   // counted where it is made, below.
   app.use("*", async (c: Context<Env>, next) => {
     await next();
-    if (c.req.path === "/ready") c.res.headers.set(ERRORS_HEADER, String(errorCounter.count()));
-    else if (c.res.status >= 500 && c.res.status !== 503) errorCounter.record();
+    if (c.req.path === "/ready") {
+      c.res.headers.set(ERRORS_HEADER, String(errorCounter.count()));
+      c.res.headers.set(SIGNIN_CODE_HEADER, String(signInCodeCounter.count()));
+    } else if (c.res.status >= 500 && c.res.status !== 503) errorCounter.record();
   });
 
   // The security headers on every answer that does not set its own (finding X3). Inside the
