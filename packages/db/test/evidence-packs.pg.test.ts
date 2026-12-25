@@ -161,6 +161,13 @@ describePg("the signed lists of an evidence pack (real Postgres)", () => {
       return { x, id: await add(t.org, { action: x }) };
     };
     const [a, b] = [await make(A), await make(B)];
+    const erasing = (q: SQL) =>
+      pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local levyrail.erasure = 'on'`);
+        await queryRows(tx, q);
+      });
+    // the erasure's switch alone, with the org not marked, deletes nothing
+    await expectDbError(erasing(sql`delete from evidence_packs`), /append-only/);
     await w.markErased(A.org);
     const n = await pgx.admin.transaction(async (tx) => {
       await tx.execute(sql`set local levyrail.erasure = 'on'`);
