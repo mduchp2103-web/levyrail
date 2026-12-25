@@ -628,7 +628,7 @@ kinds_case("a verification's entry of another kid", [("malformed", None)], [{**V
 kinds_case("a verification's entry with a receipt_version", [("malformed", None)], [{**V_ENTRY, "receipt_version": 1}], kind="verification")
 kinds_case("a receipt's entry in a verification's pack", [("malformed", None)], [trees.entry(RECEIPT, KINDS[RECEIPT])], kind="verification")
 kinds_case("a verification's entry in an action's pack with no re-check", [("malformed", None)], [V_ENTRY])
-kinds_case("a verification's entry beside a re-check, not read yet", [("not_checked", None), ("included", 0)], [V_ENTRY, trees.entry(RECEIPT, KINDS[RECEIPT])], {f"rechecks/{VID}/receipt.jws": lines(VRECEIPT)})
+kinds_case("a verification's entry beside a re-check is not checked, a garbled one is malformed", [("not_checked", None), ("included", 0), ("malformed", None)], [V_ENTRY, trees.entry(RECEIPT, KINDS[RECEIPT]), {**V_ENTRY, "tree_size": 0}], {f"rechecks/{VID}/receipt.jws": lines(VRECEIPT)})
 RECHECKED = {f"rechecks/{OTHER_RID}/receipt.jws": lines(OTHER_V)}
 kinds_case("a re-check's entry in a verification's pack is not checked, its own is", [("included", 0), ("not_checked", None), ("malformed", None)], [V_ENTRY, {**V_ENTRY, "path": ["0" * 64, *V_ENTRY["path"][1:]]}, {**V_ENTRY, "receipt_version": 1}], RECHECKED, kind="verification")
 kinds_case("a confirmation file over a bound: its entry is not checked", [("not_checked", None, CID)], [C_ENTRY], {f"confirmations/{CID}.jws": lines(CONFIRMED) + b"\n" * 2000}, held={CID: [(CONFIRMED, "malformed", None)]})
