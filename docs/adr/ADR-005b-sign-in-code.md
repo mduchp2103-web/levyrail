@@ -33,15 +33,19 @@ under the link, with the words "or type this code on the sign-in page; do not gi
 The e-mail text is the same for a new and a known address.
 
 **One switch** (amended 25/12/2026, levyrail-ops #5 8068976158): the code in the e-mail and its
-verify route (§2.2) are one switch, `LEVYRAIL_SIGNIN_CODE_ENABLED`, off by default; it is turned on
-by hand only after the sign-in page has its code field. Off, the e-mail is the link alone and the
-route is not registered (`404`); a value other than `true` or `false` is refused at start-up. This
-is a switch, not a key: the key of the code stays derived as below.
+verify route (§2.2) share one switch, `LEVYRAIL_SIGNIN_CODE_ENABLED`. It is off by default (unset or
+`false`), and a value other than `true` or `false` is refused at start-up. It is turned on by hand
+only after the sign-in page has its code field (§6 step 4).
+
+- **While it is off:** the e-mail is the link alone; no code is made and `code_hmac` stays null, so
+  turning the switch on never makes live a code that no e-mail showed. The route is not registered:
+  it answers the generic `404 not_found`.
+- **It is a switch, not a secret:** the key of the code stays derived as below.
 
 - **The code:** six decimal digits from the CSPRNG, uniform (no modulo bias), leading zeros allowed.
 - **What is stored:** never the digits. `code_hmac = HMAC-SHA256(key, normalised address ‖ 0x00 ‖
 code)` on the token's row (§4). The key is derived with HKDF-SHA256 from the existing session
-  secret and the label `signin-code-v1`, so no new variable is added (§8 point 3). Rotating the
+  secret and the label `signin-code-v1`, so no new secret variable is added (§8 point 3). Rotating the
   session secret makes the live codes fail (up to 15 minutes, each failure counts as a wrong try);
   the links survive.
 - **One live code per address, voided only by a stored token:** the code of every earlier live
@@ -151,13 +155,16 @@ new table for the code itself. An erased person's rows go with the existing eras
 14. Sign-up throttle: a new person over the daily sign-up limit gets `429` and the token is kept.
 15. The daily wrong-code budget: the 11th wrong code of a day, even for a live code, is `400`.
 16. The new function is in the auth-role sweep, and no other role can execute it.
+17. The switch: unset or `false` gives an e-mail with no code, no `code_hmac` on the token and
+    `404` on the route; `true` gives both; any other value stops start-up.
 
 ## 6. Plan
 
 1. **C3:** contract and OpenAPI (`planned`).
 2. **C1:** migration and function.
 3. **C2:** route, limits, e-mail text.
-4. **C5:** the code field on the sign-in page, behind the route being live.
+4. **C5:** the code field on the sign-in page. It ships first, and the page shows it only while the
+   switch is on; the switch is turned on after it is on main (§2.1).
 
 ## 7. Rejected
 
@@ -172,4 +179,6 @@ Accepted as proposed on 25/12/2026 (levyrail-ops #5 8065972582):
 
 1. **Link plus code in one e-mail.**
 2. **Five tries per code and ten wrong codes a day per address**; §2.3 has the resulting bounds.
-3. **Key by HKDF from the session secret**, no new variable.
+3. **Key by HKDF from the session secret**, no new secret variable.
+
+Amended on 25/12/2026 with one switch for the code and its route (§2.1, levyrail-ops #5 8068976158).

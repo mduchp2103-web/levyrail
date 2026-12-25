@@ -2356,9 +2356,10 @@ normal form (trimmed, lower case); `csrf_token` is opaque, 16 to 256 characters 
 The org `name` is text. `display_name` of a user is text or `null` (a user who has no name), in every
 answer that names a user (session, API keys, the receipt's approver).
 
-`POST /v1/auth/sign-in-code/verify` (ADR-005b §2.2; `planned`; it exists only while
-`LEVYRAIL_SIGNIN_CODE_ENABLED` is `true`, off by default, else `404`, ADR-005b §2.1) — body `application/json`,
-`{ "email", "code" }`, closed (an unknown field is `400 validation_failed`), no credential, no
+`POST /v1/auth/sign-in-code/verify` (ADR-005b §2.2; `planned`) — it exists only while the switch
+`LEVYRAIL_SIGNIN_CODE_ENABLED` is `true`. It is off by default, and while it is off the route
+answers the generic `404 not_found` and the e-mail carries no code (ADR-005b §2.1). Its body is `application/json`,
+`{ "email", "code" }`, closed (an unknown field is `400 validation_failed`); no credential, no
 Turnstile (the request for the e-mail passed it). `email` as in `POST /v1/auth/magic-link`; `code`
 is exactly six ASCII digits, else `400 validation_failed`. It counts in the same per-IP bucket as
 the link's verify (30 an hour, ADR-005 §2.5). The answer on success is the link's:
