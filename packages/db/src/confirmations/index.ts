@@ -1,4 +1,4 @@
-import { DrizzleQueryError, sql } from "drizzle-orm";
+import { DrizzleQueryError, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { sqlStateOf } from "../receipt-signer.js";
 
@@ -41,6 +41,18 @@ export class ConfirmationDbError extends Error {
   }
 }
 
+/** The one row a function answers with. */
+async function one(tx: Db, fn: string, query: SQL): Promise<Record<string, unknown> | undefined> {
+  try {
+    const r = await tx.execute(query);
+    return (r as { rows: Record<string, unknown>[] }).rows[0];
+  } catch (err) {
+    if (err instanceof DrizzleQueryError || sqlStateOf(err) !== undefined)
+      throw new ConfirmationDbError(fn, sqlStateOf(err));
+    throw err;
+  }
+}
+
 /**
  * Records that the agency person `userId` confirms the current version of the receipt or, with
  * `withdraws`, takes that confirmation back. The row and its event commit with `tx`.
@@ -55,17 +67,12 @@ export async function confirmReceiptAsAgency(
   },
 ): Promise<AgencyConfirmationResult> {
   const fn = "confirm_receipt_as_agency";
-  let rows: Record<string, unknown>[];
-  try {
-    const r = await tx.execute(sql`select outcome, confirmation_id, receipt_version, confirmed_at
-      from confirm_receipt_as_agency(${i.userId}::uuid, ${i.kind}, ${i.receiptId}::uuid, ${i.withdraws}::uuid)`);
-    rows = (r as { rows: Record<string, unknown>[] }).rows;
-  } catch (err) {
-    if (err instanceof DrizzleQueryError || sqlStateOf(err) !== undefined)
-      throw new ConfirmationDbError(fn, sqlStateOf(err));
-    throw err;
-  }
-  const [row] = rows;
+  const row = await one(
+    tx,
+    fn,
+    sql`select outcome, confirmation_id, receipt_version, confirmed_at
+      from confirm_receipt_as_agency(${i.userId}::uuid, ${i.kind}, ${i.receiptId}::uuid, ${i.withdraws}::uuid)`,
+  );
   const refusal = AGENCY_CONFIRMATION_REFUSALS.find((x) => x === row?.["outcome"]);
   if (refusal !== undefined) return { outcome: refusal };
   const id = row?.["confirmation_id"];
@@ -80,4 +87,85 @@ export async function confirmReceiptAsAgency(
   )
     throw new Error(`${fn}: unexpected answer`);
   return { outcome: "recorded", confirmationId: id, receiptVersion: version, confirmedAt };
+}
+
+const oneOf = <T extends string>(fn: string, words: readonly T[], v: unknown): T => {
+  const word = words.find((w) => w === v);
+  if (word === undefined) throw new Error(`${fn}: unexpected answer`);
+  return word;
+};
+
+export const SET_CONFIRMATION_EMAIL_OUTCOMES = [
+  "set",
+  "unchanged",
+  "insufficient_role",
+  "not_agency_member",
+] as const;
+export type SetConfirmationEmailOutcome = (typeof SET_CONFIRMATION_EMAIL_OUTCOMES)[number];
+
+/**
+ * Stores the client org's address, unchecked, and voids its open requests. `email` is in lower case;
+ * `codeHmac` is the HMAC-SHA-256 (hex) of the 6-digit code. Only on `set` does the route e-mail the code,
+ * after `tx` has committed and once: with no answer from the mail provider it is not sent again.
+ * `unchanged`: this address is checked already, nothing was written, and there is no code to send.
+ */
+export async function setClientConfirmationEmail(
+  tx: Db,
+  i: { readonly userId: string; readonly email: string; readonly codeHmac: string },
+): Promise<SetConfirmationEmailOutcome> {
+  const fn = "set_client_confirmation_email";
+  const row = await one(
+    tx,
+    fn,
+    sql`select set_client_confirmation_email(${i.userId}::uuid, ${i.email}, ${i.codeHmac}) as outcome`,
+  );
+  return oneOf(fn, SET_CONFIRMATION_EMAIL_OUTCOMES, row?.["outcome"]);
+}
+
+export const CHECK_CONFIRMATION_EMAIL_OUTCOMES = [
+  "checked",
+  "code_invalid",
+  "insufficient_role",
+  "not_agency_member",
+] as const;
+export type CheckConfirmationEmailOutcome = (typeof CHECK_CONFIRMATION_EMAIL_OUTCOMES)[number];
+
+/**
+ * Tries a code. Commit `tx` on `code_invalid` too: it counts the attempt, and a rolled-back one
+ * would give unlimited guesses.
+ */
+export async function checkClientConfirmationEmail(
+  tx: Db,
+  i: { readonly userId: string; readonly codeHmac: string },
+): Promise<CheckConfirmationEmailOutcome> {
+  const fn = "check_client_confirmation_email";
+  const row = await one(
+    tx,
+    fn,
+    sql`select check_client_confirmation_email(${i.userId}::uuid, ${i.codeHmac}) as outcome`,
+  );
+  return oneOf(fn, CHECK_CONFIRMATION_EMAIL_OUTCOMES, row?.["outcome"]);
+}
+
+export type ClientConfirmationEmail =
+  | { readonly outcome: "insufficient_role" }
+  | {
+      readonly outcome: "ok";
+      readonly email: string | null;
+      readonly status: "none" | "unchecked" | "checked";
+    };
+
+/** The address and where its check stands, for an `admin` of the client org. */
+export async function clientConfirmationEmail(
+  tx: Db,
+  userId: string,
+): Promise<ClientConfirmationEmail> {
+  const fn = "client_confirmation_email";
+  const row = await one(tx, fn, sql`select * from client_confirmation_email(${userId}::uuid)`);
+  if (oneOf(fn, ["ok", "insufficient_role"] as const, row?.["outcome"]) === "insufficient_role")
+    return { outcome: "insufficient_role" };
+  const email = row?.["email"];
+  if (email !== null && typeof email !== "string") throw new Error(`${fn}: unexpected answer`);
+  const status = oneOf(fn, ["none", "unchecked", "checked"] as const, row?.["status"]);
+  return { outcome: "ok", email, status };
 }

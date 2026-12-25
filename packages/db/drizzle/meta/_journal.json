@@ -1191,6 +1191,13 @@
       "when": 1798187921102,
       "tag": "0169_confirmation_agency",
       "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1798187921103,
+      "tag": "0170_client_confirmation_email",
+      "breakpoints": true
     }
   ]
 }

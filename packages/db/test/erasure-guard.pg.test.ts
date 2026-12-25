@@ -108,6 +108,7 @@ describePg("erasure write guard, append-only content (0065, real Postgres)", () 
       "action_events tombstone reason,data",
       "action_observations tombstone evidence",
       "action_snapshots refuse",
+      "client_confirmation_emails refuse",
       "cms_drafts refuse",
       "cms_sites refuse",
       "confirmation_requests refuse",
