@@ -346,7 +346,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/usage`                                     | any     | `actions:read`                                      | `implemented` | C2 · ADR-005 §2.10 (§6.5)                 |
 | `POST /v1/auth/magic-link`                          | none    | –                                                   | `implemented` | C2 · ADR-005 §2.1 (§6.2, dashboard)       |
 | `POST /v1/auth/magic-link/verify`                   | none    | –                                                   | `implemented` | C2 · ADR-005 §2.1 (§6.2, dashboard)       |
-| `POST /v1/auth/sign-in-code/verify`                 | none    | –                                                   | `planned`     | C2 · ADR-005b §2.2 (§6.2, dashboard)      |
+| `POST /v1/auth/sign-in-code/verify`                 | none    | –                                                   | `implemented` | C2 · ADR-005b §2.2 (§6.2, dashboard)      |
 | `GET /v1/auth/providers`                            | none    | –                                                   | `implemented` | C1 · ADR-011 §2.6 (§6.2a, dashboard)      |
 | `POST /v1/auth/oauth/{provider}/start`              | none    | –                                                   | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard)      |
 | `GET /v1/auth/oauth/{provider}/callback`            | none    | –                                                   | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard)      |
@@ -2356,7 +2356,7 @@ normal form (trimmed, lower case); `csrf_token` is opaque, 16 to 256 characters 
 The org `name` is text. `display_name` of a user is text or `null` (a user who has no name), in every
 answer that names a user (session, API keys, the receipt's approver).
 
-`POST /v1/auth/sign-in-code/verify` (ADR-005b §2.2; `planned`) — it exists only while the switch
+`POST /v1/auth/sign-in-code/verify` (ADR-005b §2.2; `implemented`) — it exists only while the switch
 `LEVYRAIL_SIGNIN_CODE_ENABLED` is `true`. It is off by default, and while it is off the route
 answers the generic `404 not_found` and the e-mail carries no code (ADR-005b §2.1). Its body is `application/json`,
 `{ "email", "code" }`, closed (an unknown field is `400 validation_failed`); no credential, no
@@ -3276,8 +3276,8 @@ stored rows and stored signatures only: they sign nothing and call no provider (
 - **The answer:** `200 application/zip`, `Content-Disposition: attachment;
 filename="levyrail-evidence-<id>.zip"` (`<id>` is the action or verification id; on the public
   route, the `public_id`, never the action id), `Cache-Control: no-store`,
-  `X-Content-Type-Options: nosniff`. A pack over 25 MiB is `413 pack_too_large` and is never built
-  in part.
+  `X-Content-Type-Options: nosniff`. A pack over 25 MiB, as a ZIP or as the sum of the
+  listed `size` values of the served list (ADR-034 §4.1), is `413 pack_too_large` and is never built in part.
 - **The public pack** carries every confirmation of the receipt, so publishing shows them. A pack
   once downloaded cannot be recalled: withdrawing the publication stops new downloads only.
 - **The list:** `snapshot/` files go only to a session of `approver` or above (list `private`).
@@ -3397,6 +3397,7 @@ All are added to `PROBLEMS` by C2 before the freeze (open set, §1.9).
 | ----------------------- | ------ | --------- | -------------------------------------------------------------------------------- |
 | `turnstile_failed`      | 400    | no        | The human check failed.                                                          |
 | `invalid_token`         | 400    | no        | A magic-link token is unknown, expired, used or malformed.                       |
+| `invalid_code`          | 400    | no        | A six-digit sign-in code is unknown, expired, used, wrong or voided.             |
 | `ambiguous_credentials` | 400    | no        | A session cookie and an `Authorization` header in one request.                   |
 | `csrf_failed`           | 403    | no        | `X-CSRF-Token` missing or wrong.                                                 |
 | `session_required`      | 403    | no        | A key was used on a session-only route.                                          |

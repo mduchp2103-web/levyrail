@@ -6018,3 +6018,109 @@ export const confirmationEvents = pgTable(
     ),
   ],
 );
+
+/**
+ * Every real leaf's place in its batch's tree, over all leaf kinds (ADR-023 §2.1, amended): one row
+ * per leaf, taken by the leaf's own insert trigger, so `(batch_id, leaf_index)` is unique across the
+ * receipt and verification leaf tables by constraint. Global, no tenant column, RLS on with no
+ * policy and no grant: no runtime role reads or writes it. Deleted only with its leaf, by erasure.
+ */
+export const anchorLeafSlots = pgTable(
+  "anchor_leaf_slots",
+  {
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
+    leafIndex: integer("leaf_index").notNull(),
+    kind: text("kind").notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "anchor_leaf_slots_pk", columns: [t.batchId, t.leafIndex] }),
+    check("anchor_leaf_slots_leaf_index", sql`${t.leafIndex} >= 0`),
+    check("anchor_leaf_slots_kind", sql`${t.kind} IN ('receipt', 'verification', 'confirmation')`),
+  ],
+);
+
+/**
+ * One leaf per stored verification signature (ADR-023 §2.1 amended, ADR-032 §3.6), in the form of
+ * `receipt_anchor_leaves`: its place in its batch's tree, its secret salt and its inclusion path.
+ * Tenant rows (RLS). Append-only; deleted only by erasure (its signature stays, ADR-032 §3.9).
+ */
+export const verificationAnchorLeaves = pgTable(
+  "verification_anchor_leaves",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** The signature (checked by a trigger, not a foreign key, as for receipt leaves; see 0122). */
+    verificationSignatureId: uuid("verification_signature_id")
+      .notNull()
+      .unique("verification_anchor_leaves_signature_key"),
+    verificationId: uuid("verification_id")
+      .notNull()
+      .references(() => verifications.id),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
+    leafIndex: integer("leaf_index").notNull(),
+    leafHash: bytea("leaf_hash").notNull(),
+    salt: bytea("salt").notNull(),
+    /** The sibling hashes from the leaf up, 32 bytes each: 32 × log2(tree_size) bytes. */
+    path: bytea("path").notNull(),
+  },
+  (t) => [
+    unique("verification_anchor_leaves_batch_index_key").on(t.batchId, t.leafIndex),
+    check("verification_anchor_leaves_leaf_index", sql`${t.leafIndex} >= 0`),
+    check("verification_anchor_leaves_leaf_hash_length", sql`octet_length(${t.leafHash}) = 32`),
+    check("verification_anchor_leaves_salt_length", sql`octet_length(${t.salt}) = 32`),
+    check(
+      "verification_anchor_leaves_path_length",
+      sql`octet_length(${t.path}) BETWEEN 128 AND 640 AND octet_length(${t.path}) % 32 = 0`,
+    ),
+    index("verification_anchor_leaves_org_idx").on(t.orgId),
+    index("verification_anchor_leaves_verification_idx").on(t.verificationId),
+  ],
+);
+
+/**
+ * One leaf per stored confirmation signature (ADR-023 §2.1, third source; ADR-034 §3.3), in the form
+ * of `verification_anchor_leaves`. Tenant rows (RLS). Append-only; the erasure deletes a leaf with its
+ * salt, and its signature after it.
+ */
+export const confirmationAnchorLeaves = pgTable(
+  "confirmation_anchor_leaves",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** The signature (checked by a trigger, not a foreign key, as for receipt leaves; see 0122). */
+    confirmationSignatureId: uuid("confirmation_signature_id")
+      .notNull()
+      .unique("confirmation_anchor_leaves_signature_key"),
+    confirmationId: uuid("confirmation_id")
+      .notNull()
+      .references(() => receiptConfirmations.id),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
+    leafIndex: integer("leaf_index").notNull(),
+    leafHash: bytea("leaf_hash").notNull(),
+    salt: bytea("salt").notNull(),
+    /** The sibling hashes from the leaf up, 32 bytes each: 32 × log2(tree_size) bytes. */
+    path: bytea("path").notNull(),
+  },
+  (t) => [
+    unique("confirmation_anchor_leaves_batch_index_key").on(t.batchId, t.leafIndex),
+    check("confirmation_anchor_leaves_leaf_index", sql`${t.leafIndex} >= 0`),
+    check("confirmation_anchor_leaves_leaf_hash_length", sql`octet_length(${t.leafHash}) = 32`),
+    check("confirmation_anchor_leaves_salt_length", sql`octet_length(${t.salt}) = 32`),
+    check(
+      "confirmation_anchor_leaves_path_length",
+      sql`octet_length(${t.path}) BETWEEN 128 AND 640 AND octet_length(${t.path}) % 32 = 0`,
+    ),
+    index("confirmation_anchor_leaves_org_idx").on(t.orgId),
+    index("confirmation_anchor_leaves_confirmation_idx").on(t.confirmationId),
+  ],
+);
