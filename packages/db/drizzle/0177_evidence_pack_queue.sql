@@ -6,14 +6,14 @@
 -- reconciled later, a key's status in jwks.json) makes the pack unsigned at its next download, and that
 -- download asks for the job (request_evidence_pack).
 --
--- Which receipts have signed lists at all: a verification's (p_action null), and an action's that is itself
--- signed (0117). A sandbox action is not signed in v1 (ADR-018a §2.5), and an action whose execution is open
--- is about to change: its receipt's first signature queues the lists.
-CREATE FUNCTION evidence_pack_signable(p_action uuid) RETURNS boolean
+-- Which receipts have signed lists at all: those that are themselves signed (0117, 0163). A sandbox action
+-- is not signed in v1 (ADR-018a §2.5). An action whose execution is open and a verification that is not
+-- decided are about to change: the receipt's first signature queues the lists.
+CREATE FUNCTION evidence_pack_signable(p_action uuid, p_verification uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT p_action IS NULL
-      OR EXISTS (SELECT 1 FROM public.actions a WHERE a.id = p_action AND a.sandbox IS FALSE
+  SELECT EXISTS (SELECT 1 FROM public.actions a WHERE a.id = p_action AND a.sandbox IS FALSE
                     AND a.execution_status IN ('SUCCEEDED', 'FAILED', 'UNKNOWN'))
+      OR EXISTS (SELECT 1 FROM public.verifications v WHERE v.id = p_verification AND v.state = 'done')
 $$;
 --> statement-breakpoint
 -- One queued job per receipt and audience. A change that finds one joins it by an UPDATE, not DO NOTHING:
@@ -31,11 +31,11 @@ DECLARE
 BEGIN
   IF p_action IS NOT NULL THEN
     PERFORM 1 FROM public.actions a WHERE a.id = p_action FOR KEY SHARE;
-    IF NOT public.evidence_pack_signable(p_action) THEN
-      RETURN;
-    END IF;
   ELSE
     PERFORM 1 FROM public.verifications v WHERE v.id = p_verification FOR KEY SHARE;
+  END IF;
+  IF NOT public.evidence_pack_signable(p_action, p_verification) THEN
+    RETURN;
   END IF;
   FOREACH who IN ARRAY ARRAY['private', 'private_withheld', 'public'] LOOP
     -- a verification has no public page yet (§4.2); an action has a public list while it is published
@@ -100,15 +100,14 @@ DECLARE
   v uuid;
 BEGIN
   IF p_kind = 'action' THEN
-    SELECT x.id INTO a FROM public.actions x
-     WHERE x.id = p_receipt AND x.org_id = o AND public.evidence_pack_signable(x.id);
+    SELECT x.id INTO a FROM public.actions x WHERE x.id = p_receipt AND x.org_id = o;
   ELSIF p_kind = 'verification' THEN
     SELECT x.id INTO v FROM public.verifications x WHERE x.id = p_receipt AND x.org_id = o;
   ELSE
     RAISE EXCEPTION 'request_evidence_pack: a receipt is an action''s or a verification''s'
       USING ERRCODE = 'check_violation';
   END IF;
-  IF coalesce(a, v) IS NULL OR EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = o)
+  IF NOT public.evidence_pack_signable(a, v) OR EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = o)
      OR EXISTS (SELECT 1 FROM public.evidence_packs p WHERE (p.action_id = a OR p.verification_id = v)
                    AND p.signed_at > pg_catalog.clock_timestamp() - interval '1 minute') THEN
     RETURN false;
@@ -212,7 +211,7 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION evidence_pack_signable(uuid), queue_evidence_packs(uuid, uuid, uuid, boolean), evidence_pack_changed(),
+REVOKE ALL ON FUNCTION evidence_pack_signable(uuid, uuid), queue_evidence_packs(uuid, uuid, uuid, boolean), evidence_pack_changed(),
   request_evidence_pack(text, uuid), evidence_pack_pending(text, uuid, text), claim_evidence_pack_sign_job(integer, integer),
   release_evidence_pack_sign_job(uuid, uuid, integer) FROM PUBLIC;
 --> statement-breakpoint

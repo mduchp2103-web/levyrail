@@ -281,7 +281,7 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
     expect(await request(A.org, "verification", v)).toBe(true);
   });
 
-  it("the lists of a sandbox action or an open one are never queued: not by a change, not by a download (ADR-018a §2.5)", async () => {
+  it("the lists of a sandbox action, an open one or an undecided verification are never queued: not by a change, not by a download (ADR-018a §2.5)", async () => {
     const states = [
       ["SUCCEEDED", false, true],
       ["FAILED", false, true],
@@ -302,6 +302,15 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
         const want = queued ? two : [];
         expect([status, await jobs(x), await request(t.org, "action", x), await jobs(x)]).toEqual([status, want, queued, want]); // prettier-ignore
       }
+    for (const t of await w.clients()) {
+      const { id: reading } = await w.create(t);
+      expect([await request(t.org, "verification", reading), await jobs(reading)]).toEqual([
+        false,
+        [],
+      ]);
+      const done = await w.verification(t, "VERIFIED", false);
+      expect([await request(t.org, "verification", done), await jobs(done)]).toEqual([true, two]);
+    }
   });
 
   const pending = async (org: string, kind: string, receipt: string, audience = "private") =>
