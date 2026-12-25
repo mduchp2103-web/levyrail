@@ -47,7 +47,7 @@ function Content({ value }: { value: unknown }) {
   const base = useId();
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return (
-      <pre role="group" tabIndex={0} aria-label="Proposed content">
+      <pre role="group" tabIndex={0} aria-label="Proposed content" className="content-field">
         {JSON.stringify(value, null, 2)}
       </pre>
     );
@@ -57,7 +57,16 @@ function Content({ value }: { value: unknown }) {
         <div key={name}>
           <dt id={`${base}-${String(i)}`}>{name}</dt>
           <dd>
-            <pre role="group" tabIndex={0} aria-labelledby={`${base}-${String(i)}`}>
+            {/* Text reads as text: it wraps in the body font, never runs off the card (C12 on #2215).
+                Structured values keep the mono font, wrapped too. */}
+            <pre
+              role="group"
+              tabIndex={0}
+              aria-labelledby={`${base}-${String(i)}`}
+              className={
+                typeof v === "string" ? "content-field content-field--text" : "content-field"
+              }
+            >
               {typeof v === "string" ? v : JSON.stringify(v, null, 2)}
             </pre>
           </dd>
