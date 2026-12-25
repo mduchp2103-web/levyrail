@@ -146,6 +146,54 @@ describe("summary.pdf", () => {
     expect(long.pages.flat().filter((l) => l.startsWith("Signed")).length).toBeGreaterThan(1);
   });
 
+  it("a text longer than its place is cut with a mark: nothing runs off a page, whatever the caller gives", async () => {
+    const long = "W".repeat(3_000);
+    const all = await read({
+      title: long,
+      receipt: [{ label: long, value: long }, { label: "Next", value: "row" }], // prettier-ignore
+      checks: [{ check: long, result: long, checkedAt: long }],
+      confirmations: [{ party: long, lines: [long, long] }],
+      files: [file(long)],
+    });
+    expect(Math.max(...all.lowest)).toBeLessThan(842 - 72);
+    // each of the ten long texts ends with the mark
+    expect(all.pages.flat().filter((l) => l.endsWith("…"))).toHaveLength(10);
+  });
+
+  it("a label of two lines has a row of two lines", async () => {
+    const rows = (label: string) => read({ receipt: [{ label, value: "v" }, { label: "Next", value: "w" }] }); // prettier-ignore
+    const [one, two] = [await rows("Cost"), await rows("Approved by the agency owner role at the time")]; // prettier-ignore
+    expect((two.lowest[0] ?? 0) - (one.lowest[0] ?? 0)).toBeCloseTo(13, 1);
+  });
+
+  it("stacked marks stay in their line; two on a letter are kept", async () => {
+    const value = `Đu\u031b\u0301c a${"\u0301".repeat(150)}b`;
+    const { pages } = await read({ receipt: [{ label: "Target", value }] });
+    // pdfkit places a mark as a piece of its own, so the pieces are read together
+    const text = pages.flat().join("").normalize("NFD");
+    expect(text.match(/\u0301/g)).toHaveLength(3);
+    expect(text).toContain("\uFFFDb");
+  });
+
+  it("times and sizes end at the right of their column", async () => {
+    const at = async (size: string) => {
+      const { pages, xs } = await read({ files: [file("README.txt", size)] });
+      return xs[0]?.[pages[0]?.indexOf(formatSize(size)) ?? -1] ?? 0;
+    };
+    expect(await at("1")).toBeGreaterThan((await at("26214400")) + 20);
+  });
+
+  it("refuses what is no id, status, hash or size, by a rejection", async () => {
+    const bad: Partial<PackSummary>[] = [
+      { receiptId: "x".repeat(300) },
+      { status: "W W" },
+      { files: [{ path: "a", size: "1", sha256: "ab" }] },
+      { files: [file("a", "1".repeat(12))] },
+      { publicUrl: `https://x.example/${"a".repeat(3_000)}` },
+    ];
+    for (const over of bad) await expect(renderSummary({ ...base, ...over })).rejects.toThrow(RangeError); // prettier-ignore
+  });
+
   it("a heading, or a table's head, never ends a page, and nothing but the footer is in the bottom margin", async () => {
     const heads = ["Receipt", "Checks", "Confirmations", "Files in this pack", "What this summary does not show", "Checked at", "State", "sha256"]; // prettier-ignore
     for (let n = 0; n < 60; n++) {
@@ -164,7 +212,9 @@ describe("summary.pdf", () => {
 
   it("a receipt with no check says so; an id that is not a hash is refused", async () => {
     expect((await read({ checks: [], status: "NOT_CHECKED" })).pages.flat()).toContain("None");
-    expect(() => renderSummary({ ...base, documentId: "x" })).toThrow("documentId is 64 hex");
+    await expect(renderSummary({ ...base, documentId: "x" })).rejects.toThrow(
+      "documentId is 64 hex",
+    );
   });
 });
 

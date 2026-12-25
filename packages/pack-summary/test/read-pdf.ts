@@ -8,6 +8,7 @@ export const readPdf = (
   readonly pages: string[][];
   readonly lowest: number[];
   readonly rules: number;
+  readonly xs: number[][];
 } => {
   const raw = pdf.toString("latin1");
   const objects = new Map<string, { dict: string; body: string }>();
@@ -64,7 +65,14 @@ export const readPdf = (
       return 842 - Math.min(...ys.slice(0, -1));
     });
   const bodies = [...objects.values()].map((o) => o.body).join("\n");
-  return { raw, pages, lowest, rules: bodies.match(/\bl\n(?:[^\n]*\n)*?S\n/g)?.length ?? 0 };
+  // Per page, where each text starts, in the order of its lines.
+  const xs = [...objects.values()]
+    .filter((o) => /\/Type \/Page\n/.test(o.dict))
+    .map(
+      (page) =>
+      [...(objects.get(ref(page.dict, "Contents"))?.body ?? "").matchAll(/1 0 0 1 ([\d.]+) [\d.-]+ Tm/g)].map((m) => Number(m[1])), // prettier-ignore
+    );
+  return { raw, pages, lowest, xs, rules: bodies.match(/\bl\n(?:[^\n]*\n)*?S\n/g)?.length ?? 0 };
 };
 
 /** The squares of the first page's QR, as pixels for a scanner. */
