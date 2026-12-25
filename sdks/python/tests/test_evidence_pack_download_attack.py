@@ -4,9 +4,10 @@ The unit tests pin the framing refusals one by one. Here the answer's own header
 the attacker: every way a body can be marked as encoded, a length that lies in either direction,
 chunk sizes that are not numbers, and bytes after the last chunk. A body is returned only when it
 is an identity-encoded file of the type asked for, on a 200; a framing that is certainly wrong (a
-length below or above the body, a chunk size that is no number) is an error and never partial
-bytes. A few framings are read leniently today (a sign or an underscore in a length); those cases
-accept the whole body or an error and are not pinned to one answer. TEST data only."""
+length above the body, two different lengths, a chunk size that is no number) is an error and never
+bytes; a length below the body gives the declared bytes and no more. A few framings are read
+leniently today (a sign or an underscore in a length); those cases accept the whole body or an
+error and are not pinned to one answer. TEST data only."""
 
 from __future__ import annotations
 
@@ -85,6 +86,14 @@ def test_identity_is_the_bytes_untouched(fake: Fake, encoding: str) -> None:
             b"Transfer-Encoding: chunked\r\nContent-Length: 10\r\n\r\n" + BYTES,
             id="length and chunked, no chunks",
         ),
+        pytest.param(
+            b"Content-Length: 10\r\nContent-Length: 11\r\n\r\n" + BYTES,
+            id="two lengths, first right",
+        ),
+        pytest.param(
+            b"Content-Length: 5\r\nContent-Length: 10\r\n\r\n" + BYTES,
+            id="two lengths, first short",
+        ),
     ],
 )
 def test_a_framing_that_lies_is_a_network_error_never_bytes(fake: Fake, rest: bytes) -> None:
@@ -112,17 +121,12 @@ def test_a_length_far_above_the_limit_is_refused_as_too_large_after_one_request(
         pytest.param(b"Content-Length: +10\r\n\r\n" + BYTES, id="plus sign"),
         pytest.param(b"Content-Length: 1_0\r\n\r\n" + BYTES, id="underscore"),
         pytest.param(b"Content-Length: 10, 10\r\n\r\n" + BYTES, id="a list of the same value"),
-        pytest.param(
-            b"Content-Length: 10\r\nContent-Length: 11\r\n\r\n" + BYTES, id="two different"
-        ),
     ],
 )
 def test_lengths_that_are_read_leniently_never_give_a_part(fake: Fake, rest: bytes) -> None:
-    """Today the SDK reads `+10` and `1_0` as 10 and takes the first of two lengths; a list of the
-    same value is refused. The cases only require that the body is whole or the answer an error,
-    and do not pin either. (RFC 9110 section 8.6 says a sign, an underscore or two different values
-    make the framing invalid; a first value that is smaller than the body would give a part, which
-    is reported to the SDK owner and is not a case here.)"""
+    """Today the SDK reads `+10` and `1_0` as 10 and refuses a list of the same value. The cases
+    only require that the body is whole or the answer an error, and do not pin either. (RFC 9110
+    section 8.6 says a sign or an underscore make the length invalid.)"""
     fake.default = raw(HEAD + rest)
     try:
         got = get(fake)
