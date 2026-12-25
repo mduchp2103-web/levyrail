@@ -20,6 +20,7 @@ import json
 from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
 
+from levyrail.verify_after._gate import LevyrailGateError
 from levyrail.verify_after._run import Refusal, Run
 from levyrail.verify_after._text import clean_name
 
@@ -113,19 +114,30 @@ async def run_with_gate(
     the gate never passes. ``agent_run(input)`` is, for example,
     ``lambda i: Runner.run(agent, i)``; its result needs ``to_input_list()``.
 
-    A result that is paused for an approval (``interruptions``) is returned as it is, with no gate:
+    A run that has passed its gate, or ended with ``LevyrailGateError``, has ended: calling this on
+    it again raises ``RuntimeError`` (make a new run for each user turn). A result that is paused
+    for an approval (``interruptions``) is returned as it is, with no gate, and the run goes on:
     resume it as the SDK describes, then call ``run.finish()``. When the SDK's turn limit ends a
     run first, ``LevyrailGateError`` is raised in its place if the gate has not passed."""
-    result = await _turn(run, agent_run, input_data)
-    while True:
-        if getattr(result, "interruptions", None):
-            return result
-        gate = await run.agate()
-        if not gate.must_continue:
-            break
-        result = await _turn(run, agent_run, [*result.to_input_list(), _user(gate.message)])
-    gate.raise_if_exhausted()
-    return result
+    run._claim()
+    ended = False
+    try:
+        result = await _turn(run, agent_run, input_data)
+        while True:
+            if getattr(result, "interruptions", None):
+                return result
+            gate = await run.agate()
+            if not gate.must_continue:
+                break
+            result = await _turn(run, agent_run, [*result.to_input_list(), _user(gate.message)])
+        ended = True
+        gate.raise_if_exhausted()
+        return result
+    except LevyrailGateError:
+        ended = True  # the gate's error from a turn limit ends the run as well
+        raise
+    finally:
+        run._release(ended=ended)
 
 
 async def _turn(run: Run, agent_run: Callable[[Any], Awaitable[Any]], items: Any) -> Any:
@@ -135,6 +147,7 @@ async def _turn(run: Run, agent_run: Callable[[Any], Awaitable[Any]], items: Any
         if not any(c.__name__ == _TURN_LIMIT for c in type(error).__mro__):
             raise
         (await run.agate(can_continue=False)).raise_if_exhausted()  # the gate's error comes first
+        run._end()  # the gate passed on a verified write: the framework's error ends this run
         raise
 
 

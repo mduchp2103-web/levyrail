@@ -901,6 +901,72 @@ const DEFS: readonly Def[] = [
     ok: [["200", "State", "VerificationV1"]],
   },
   {
+    method: "get",
+    path: "/v1/actions/{id}/evidence-pack",
+    id: "getActionEvidencePack",
+    status: "planned",
+    summary:
+      "An action receipt's evidence pack (spec §6.6i; ADR-034 §4): `snapshot/` only for a session of approver or above, else listed as withheld",
+    credential: "any",
+    scope: "receipts:read",
+    params: [pathParam("id")],
+    ok: [
+      [
+        "200",
+        "The pack: a ZIP whose `manifest.json` follows `EvidencePackManifest` and whose `manifest.jws` signs `levyrail.evidence_pack.v1` (ADR-034 §4.2)",
+        undefined,
+        {
+          "Content-Type": { schema: { type: "string", const: "application/zip" } },
+          "Content-Disposition": {
+            schema: {
+              type: "string",
+              pattern: '^attachment; filename="levyrail-evidence-[A-Za-z0-9_-]{1,64}\\.zip"$',
+            },
+          },
+          "Cache-Control": { schema: { type: "string", const: "no-store" } },
+          "X-Content-Type-Options": { schema: { type: "string", const: "nosniff" } },
+        },
+      ],
+    ],
+    errors: {
+      "404": "not_found (outside the receipt's visibility, spec §1.4)",
+      "413": "pack_too_large (over 25 MiB; never built in part)",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/verifications/{id}/evidence-pack",
+    id: "getVerificationEvidencePack",
+    status: "planned",
+    summary:
+      "A verification receipt's evidence pack (spec §6.6i; ADR-034 §4): `snapshot/` only for a session of approver or above, else listed as withheld",
+    credential: "any",
+    scope: "receipts:read",
+    params: [pathParam("id")],
+    ok: [
+      [
+        "200",
+        "The pack: a ZIP whose `manifest.json` follows `EvidencePackManifest` and whose `manifest.jws` signs `levyrail.evidence_pack.v1` (ADR-034 §4.2)",
+        undefined,
+        {
+          "Content-Type": { schema: { type: "string", const: "application/zip" } },
+          "Content-Disposition": {
+            schema: {
+              type: "string",
+              pattern: '^attachment; filename="levyrail-evidence-[A-Za-z0-9_-]{1,64}\\.zip"$',
+            },
+          },
+          "Cache-Control": { schema: { type: "string", const: "no-store" } },
+          "X-Content-Type-Options": { schema: { type: "string", const: "nosniff" } },
+        },
+      ],
+    ],
+    errors: {
+      "404": "not_found (outside the receipt's visibility, spec §1.4)",
+      "413": "pack_too_large (over 25 MiB; never built in part)",
+    },
+  },
+  {
     method: "post",
     path: "/v1/actions/{id}/cancel",
     id: "cancelAction",
@@ -2025,6 +2091,39 @@ const DEFS: readonly Def[] = [
         },
       ],
     ],
+  },
+  {
+    method: "get",
+    path: "/public/receipts/{public_id}/evidence-pack",
+    id: "getPublicEvidencePack",
+    status: "planned",
+    summary:
+      "The public evidence pack of a public action receipt, with the public files only (spec §6.6i; ADR-034 §4.1); the same 404 for anything else",
+    credential: "none",
+    params: [pathParam("public_id", { type: "string" })],
+    ok: [
+      [
+        "200",
+        "The pack: a ZIP whose `manifest.json` follows `EvidencePackManifest` and whose `manifest.jws` signs `levyrail.evidence_pack.v1` (ADR-034 §4.2)",
+        undefined,
+        {
+          "Content-Type": { schema: { type: "string", const: "application/zip" } },
+          "Content-Disposition": {
+            schema: {
+              type: "string",
+              pattern: '^attachment; filename="levyrail-evidence-[A-Za-z0-9_-]{1,64}\\.zip"$',
+            },
+          },
+          "Cache-Control": { schema: { type: "string", const: "no-store" } },
+          "X-Content-Type-Options": { schema: { type: "string", const: "nosniff" } },
+        },
+      ],
+    ],
+    errors: {
+      "404": "not_found (the same answer for anything that is not a public action receipt)",
+      "413": "pack_too_large (over 25 MiB; never built in part)",
+      "429": "rate_limited",
+    },
   },
   {
     method: "get",

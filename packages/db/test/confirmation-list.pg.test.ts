@@ -66,7 +66,7 @@ describePg("a receipt's confirmations (real Postgres)", () => {
         const a1 = await agency(t, user, kind, x);
         const c1 = await client(t, user, kind, x);
         await agency(t, user, kind, other);
-        await w.address(t, user, "elsewhere@example.test"); // checked after the client confirmed
+        await w.address(t, user, `${kind}@example.test`); // checked after the client confirmed
         const c2 = await client(t, user, kind, x, c1);
         const a2 = await agency(t, user, kind, x, a1);
         const a3 = await agency(t, user, kind, x);
