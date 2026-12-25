@@ -1,101 +1,163 @@
 # `summary.pdf`: the template
 
 Owner: C12. For whoever builds the evidence pack's PDF (ADR-034 §4.3, step 3 or 4). This file fixes
-the layout in points, so it does not depend on the library that draws it. The reference rendering
-is `docs/design/pdf/summary.html` (`?pack=private` or `?pack=public`). It prints to A4 from a
-browser and was used for the screenshots in `docs/design/screenshots/summary-pdf/`. Words: C9 (ops
-8048539806), except the two ADR sentences, which are word for word.
+the layout in points, so it does not depend on the library that draws it. The library must write a
+tagged PDF (§5) and embed font subsets.
 
-## 1. Page
+The reference rendering is `docs/design/pdf/summary.html` (`?pack=private` or `?pack=public`). It
+prints to A4 from a browser with system fonts, so its line breaks are indicative only. The A4 pages
+are in `docs/design/screenshots/summary-pdf/`. Words: C9 (levyrail-ops #4, 8048539806). The ADR
+sentences are word for word.
 
-- **A4 portrait**, 595 × 842 pt. Margins: 48 pt on every side, plus 24 pt for the footer at the
-  bottom. The text column is 499 pt wide.
+**Scope:** action receipts. A verification receipt's pack (ADR-032) uses the same frame (§1, §3 to
+§5) with its own lines, which are added here when its pack ships.
+
+## 1. Page and type
+
+- **A4 portrait**, 595 × 842 pt. Margins: 48 pt top and sides, 72 pt bottom. The footer sits on the
+  bottom margin's first 24 pt. The text column is 499 pt wide.
 - **Black on white only.** No colour, tint or image carries meaning, so the page reads the same
-  printed in grey or faxed. Rules are 0.75 pt black; table row lines are 0.5 pt at 60% grey.
-- **Fonts are embedded and subset, never fetched.** One sans and one mono, both under an open
-  licence, as files in the repository. Agency, client and site names can be in any script, so the
-  PDF's 14 standard fonts (Latin only) are not enough. The sans covers Latin, Greek and Cyrillic.
-  Any character the font lacks is drawn as U+FFFD, and the name stays in `receipt.json`.
-- **Sizes** (pt, line height in brackets):
+  printed in grey. Rules are 0.75 pt black. Table row lines are 0.5 pt `#999999`.
+- **Fonts are embedded and subset, never fetched:** one sans and one mono, under an open licence,
+  as files in the repository. The sans covers Latin, Greek and Cyrillic. A character the font lacks
+  is drawn as U+FFFD; the value itself stays in `receipt.json`.
 
-  | Use                     | Size     | Weight  |
-  | ----------------------- | -------- | ------- |
-  | The §4.3 first line     | 10 (14)  | bold    |
-  | Title (action type)     | 18 (22)  | bold    |
-  | Section heading         | 11 (14)  | bold    |
-  | Body, labels and values | 9.5 (13) | regular |
-  | Table head              | 8 (11)   | bold    |
-  | sha256 and ids          | 7.5 (10) | mono    |
-  | Footer                  | 7.5 (10) | regular |
+| Use                    | Size, line (pt) | Weight  |
+| ---------------------- | --------------- | ------- |
+| The first line (§2.1)  | 10, 14          | bold    |
+| Title                  | 18, 22          | bold    |
+| Section heading        | 11, 14          | bold    |
+| Body, labels, values   | 9.5, 13         | regular |
+| History line in a cell | 9, 12           | regular |
+| Table head             | 8, 11           | bold    |
+| sha256, ids, kid       | 7.5, 10         | mono    |
+| Footer, notes          | 7.5–8, 10–11    | regular |
 
-- **Spacing:** 20 pt before a section heading, 6 pt after it. 4 pt between label rows.
+**Spacing:** 20 pt before a section heading, 6 pt after it. Label rows are 4 pt apart. Table cells
+have 4 pt above and below and 6 pt on the right; the hash column has 12 pt on the left.
 
-## 2. Order (page 1, then it flows)
+**Formats:**
 
-1. **The first line**, word for word, in a box with a 0.75 pt rule and 8 pt padding:
-   "This summary is a copy. The proof is in the signed files of this pack."
-2. **Title:** the action type as the receipt page names it ("WordPress post published").
-   - **One line under it:** the verdict word in a 0.75 pt box, then "Signed by Levyrail · key
-     `<kid>`" and "Version `<n>`".
-   - **The verdict is a word, never a colour:** VERIFIED, SELF-REPORTED, MISMATCH or UNKNOWN, as
-     the receipt says. A receipt that is not VERIFIED is never styled to look like one.
-   - **Public pack:** the QR at the top right, 88 × 88 pt, with its URL under it in 7.5 pt mono. The
-     title column narrows to leave room for it. A private pack has no QR.
-3. **Receipt:** two columns, the label (150 pt) and the value. Lines, in the receipt page's order:
-   - Receipt id (mono);
-   - Client (private pack only);
-   - Site;
-   - Approved (time; the role, never a person's name);
-   - Executed;
-   - Verified;
-   - Cost: the reconciled amount and its currency, in tabular figures. (A lone value is not
-     right-aligned; amounts in a table column are.)
-     - A cost not yet reconciled reads "Pending", never `0`.
-     - The amount comes from the receipt as a string, never through a float.
-     - The public pack has no cost line.
-4. **Checks:** a table of check, result and checked at, with the times right-aligned.
-5. **Confirmations:** one row per party, the latest state, then the history in the same cell in
-   9 pt. The sentences of ADR-034 §3.3 and #2209 are word for word. A party with none reads "None".
-6. **Files in this pack:** path, size and sha256.
-   - The path wraps; the sha256 is one line of 64 characters in mono.
-   - A withheld `snapshot/` file reads "Withheld from this pack" in the hash column.
-   - **Not listed:** `manifest.json`, `manifest.jws` and `summary.pdf`. The manifest lists the
-     summary, so neither can hold the other's hash. One line under the table says so.
-7. **What this summary does not show,** as ADR-023 §4.3 and ADR-034 §4.4: that the receipt is
-   true, that the action happened at that time, or that no receipt was left out. Words: C9.
+- **Times:** `24 Dec 2026, 21:40 UTC`, always UTC and always with the year.
+- **Sizes:** bytes, with a thin space between thousands (`4 812`).
+- **Amounts:** the receipt's decimal string and its currency (`0.042118 USD`). They are never
+  parsed into a float and never rounded (hard rule 1).
 
-Re-check history (§2.6) is left out until re-checks ship after the debut (maintainer 8048068809). It
-then goes between 5 and 6 as its own section, private pack only.
+## 2. Content and order
+
+Every line comes from the receipt answer the pack holds.
+
+- **Private pack:** the fields the owner's receipt page shows (`ActionReceiptV1`).
+- **Public pack:** only the fields of `PublicReceiptV1`.
+
+An absent field means no row, never an empty or invented one. The labels, the type title and the
+check words come from the same maps the receipt page uses (`apps/web`), so the PDF never says more
+or less than the page.
+
+1. **The first line**, in a box (0.75 pt rule, 8 pt padding), page 1 only: "This summary is a copy.
+   The proof is in the signed files of this pack."
+2. **Title:** the action type as the receipt page shows it. Under it, one line:
+   - **The status in a 0.75 pt box:** `VERIFIED`, `FAILED`, `UNKNOWN` or `NOT_CHECKED`. It is a word,
+     never a colour. Apply the page's guard (`verificationLabel`, hard rule 6): a receipt that says
+     `VERIFIED` without passing evidence for every check reads `UNKNOWN`.
+   - **Signature:** "Signed by Levyrail · key `<kid>`". With no signature: "Not signed", and no
+     kid.
+   - "Version `<n>`".
+3. **QR, at the top right, when the receipt is public at build time**, in the private pack and the
+   public pack alike (ADR-031).
+   - **Size and code:** 88 × 88 pt, error correction M, a 4-module quiet zone.
+   - **URL:** `<app origin>/r/<public_id>`, with the origin from configuration. The URL is printed
+     under the code in 7.5 pt mono.
+   - **Rebuilds:** publishing, withdrawing or republishing rebuilds both packs' lists.
+4. **Receipt:** label (150 pt) and value, in the page's order, for the fields present.
+   - **Rows:**
+     - receipt id (mono);
+     - target (site and post or link, as the page shows them);
+     - snapshot hash (mono);
+     - evidence level;
+     - approved (time and role, never a person's name);
+     - executed;
+     - "Verified" with its time only when the status is `VERIFIED`, otherwise "Checked";
+     - cost (private only).
+   - **No client name.** The receipt page has none, and ADR-034 §4.3 allows nothing beyond it.
+   - **Cost is labelled by its basis:**
+     - "Cost, reconciled"; "Cost, metered (not reconciled)";
+     - "Pending" for any pending total, never `0` (hard rule 7);
+     - "Not applicable" where the receipt says so.
+5. **Checks:** check, result, checked at.
+   - **Widths:** 1fr, 80 pt and 120 pt; times right-aligned.
+   - **Public pack:** only the passing checks of the public answer.
+6. **Confirmations:** every confirmation, grouped by party, each with its own state.
+   - **Widths:** 80 pt for the party, then the rest.
+   - **Each line:** the state, the time, and "version `<n>`". If that is not the receipt's current
+     version, it says "(an earlier version)" (hard rule 4).
+   - **Words, word for word (ADR-034 §3.3 as amended by #2209):**
+     - "Confirmed by the agency";
+     - "Confirmed through a link sent to the address the agency registered for the client";
+     - "Withdrawn by the agency";
+     - "Withdrawn through a link sent to the address the agency registered for the client";
+     - with `address_changed_since_confirmation`, also: "The agency changed that address after the
+       confirmation."
+   - **A party with none** reads "None".
+   - **`host_private`:** a confirmation without signatures shows its party, time and state only.
+7. **Files in this pack:** path, size and sha256, in `manifest.json`'s order (byte-wise by path).
+   - **Widths:** path 1fr and wrapping anywhere; size 52 pt, right-aligned; sha256 312 pt, one line
+     of 64 characters.
+   - A withheld `snapshot/` file reads "–" and "Withheld from this pack".
+   - **Note under the table:** "manifest.json lists this summary and manifest.jws signs that list,
+     so this summary cannot hold their hashes. It does not list itself."
+8. **What this summary does not show** (ADR-023 §4.3, ADR-034 §4.4), as a list:
+   - that the receipt is true;
+   - that the action happened at that time;
+   - that no receipt was left out;
+   - that nothing changed after the time in the footer.
+
+   **Then one line, built from what the pack holds:**
+   - "The signed files and an open verifier, with Levyrail's published keys, check the signatures"
+     when a signature is listed;
+   - "and the anchor" when `anchors/` files are listed;
+   - "A timestamp authority dated the anchor's root." only when a `.tst` is listed.
+
+**Re-check history** (§2.6) is left out until re-checks ship after the debut (maintainer
+8048068809). It then goes between 6 and 7, in the private pack only.
 
 ## 3. Page breaks
 
-- **Running footer on every page:** "Receipt `<id>` · Page x of y · State as of `<time>`" (§4).
-- **Table rows:** never split. The table head repeats on the next page.
-- **Headings:** a section heading never ends a page; it moves with its first two rows.
-- **The first line** (§2 item 1) is on page 1 only.
+- **Footer on every page:** "Receipt `<id>` · Page x of y · State as of `<time>`" (§4). It is a
+  tagged artifact.
+- **Rows:** table rows never split, and a table's head repeats on the next page.
+- **Headings:** a heading never ends a page; it moves with its first two rows.
 
-## 4. Determinism: no build time in the file
+## 4. Determinism: the same rows give the same PDF
 
-ADR-034 §4.2 says the same rows give the same files. The PDF is one of those files, and the manifest
-holds its sha256. A clock time in the PDF would change its hash on every build and break that.
-So:
+The manifest holds this PDF's sha256, and ADR-034 §4.2 says the same rows give the same files. So
+the PDF holds no build time and no random bytes:
 
-- **The footer's time** is the newest `confirmed_at`, `signed_at` or verification time among the
-  rows the pack covers. It reads "State as of `<time>`" and replaces "Generated `<time>`" in
-  #2203.
-- **PDF metadata:**
-  - `CreationDate` and `ModDate` are that same time;
-  - the document `/ID` is derived from the manifest's file list, not random;
-  - Producer is a fixed string;
-  - the XMP has no build time.
-- **Font subsets** are built in a fixed order, so the same text gives the same bytes.
+- **"State as of":** the newest of the receipt's own times. That means its verification time, its
+  checks' `checked_at`, its confirmations' `confirmed_at`, and the `signed_at` of the receipt's and
+  the confirmations' signatures.
+  - **Never `manifest.jws`:** signing the list would change the summary, then the list.
+  - This replaces "Generated `<time>`" in #2203.
+- **Metadata:**
+  - `CreationDate` and `ModDate` are that same time.
+  - `/ID` is the sha256 of the JCS of the manifest's file list with the `summary.pdf` entry
+    removed, plus `receipt_id` and `audience`.
+  - The Producer is a fixed string, and the XMP has no build time or random id.
+- **Bytes:** fonts are subset in a fixed order, with fixed compression settings, and the number and
+  date formats of §1 are fixed.
+- **Proposal for the ADR owner:** the worker stores the PDF's bytes with the list it signs, and the
+  pack serves those bytes. A change of renderer, library or font between the worker's signing and a
+  request would otherwise make the served PDF differ from the signed hash.
 
 ## 5. Accessibility
 
 - **Tagged PDF:**
-  - headings are `H1`/`H2`;
-  - tables have `TH`;
-  - reading order is the order of §2.
-- **Metadata:** the document language is `en`. The title is "Receipt `<id>`: summary".
-- **Text, not pictures:** every text is real text, so it is selectable. Copying a sha256 gives
-  the 64 characters with no spaces or line breaks.
+  - headings are `H1` and `H2`;
+  - tables have `TH` with a column scope;
+  - section 8 is `L` and `LI`;
+  - the QR is a `Figure` whose alt text is its URL;
+  - the footer is an artifact;
+  - the reading order is the order of §2.
+- **Metadata:** the language is `en`, and the title is "Receipt `<id>`: summary".
+- **Text, not pictures:** all text is selectable. Copying a sha256 gives its 64 characters with no
+  space or break.

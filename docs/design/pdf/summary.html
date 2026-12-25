@@ -1,6 +1,7 @@
 <!doctype html>
 <!-- The reference rendering of summary.pdf (docs/design/pdf/summary-pdf.md). Print to A4 from a
-     browser. ?pack=private (default) or ?pack=public. Sample data only. -->
+     browser. ?pack=private (default) or ?pack=public. Sample data only; system fonts, so line
+     breaks are indicative. The sample receipt is public, so both packs show the QR. -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -114,6 +115,7 @@
         text-align: left;
       }
       td.mono,
+      td.hash-cell,
       th.hash {
         padding-left: 12pt;
       }
@@ -168,7 +170,6 @@
         margin: 0;
         padding-left: 14pt;
       }
-      body:not(.public) .only-public,
       body.public .only-private {
         display: none;
       }
@@ -179,22 +180,22 @@
 
     <div class="top">
       <div>
-        <h1>WordPress post published</h1>
+        <h1>cms.publish_post</h1>
         <p class="sub">
           <span class="verdict">VERIFIED</span>Signed by Levyrail · key
           <span class="mono">lr-2026-11</span> · Version 3
         </p>
       </div>
-      <div class="qr only-public" aria-label="QR code to the public receipt page">
-        <svg viewBox="0 0 21 21" shape-rendering="crispEdges" aria-hidden="true">
-          <rect width="21" height="21" fill="#fff" />
+      <div class="qr" role="img" aria-label="https://app.levyrail.com/r/Vb3kQ9xT2mLp8sWc4nRa1z">
+        <svg viewBox="0 0 29 29" shape-rendering="crispEdges" aria-hidden="true">
+          <rect width="29" height="29" fill="#fff" />
           <path
-            d="M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0zM2 2h3v3H2zM16 2h3v3h-3zM2 16h3v3H2zM9 1h1v2H9zM11 3h2v1h-2zM9 6h3v1H9zM8 9h2v2H8zM12 8h1v4h-1zM15 9h2v1h-2zM18 10h2v2h-2zM9 13h3v1H9zM14 13h1v3h-1zM10 16h2v3h-2zM16 15h3v1h-3zM17 18h3v2h-3zM13 19h2v1h-2z"
+            d="M4 4h7v7H4zM18 4h7v7h-7zM4 18h7v7H4zM6 6h3v3H6zM20 6h3v3h-3zM6 20h3v3H6zM13 5h1v2h-1zM15 7h2v1h-2zM13 10h3v1h-3zM12 13h2v2h-2zM16 12h1v4h-1zM19 13h2v1h-2zM22 14h2v2h-2zM13 17h3v1h-3zM18 17h1v3h-1zM14 20h2v3h-2zM20 19h3v1h-3zM21 22h3v2h-3zM17 23h2v1h-2z"
             fill="#000"
             fill-rule="evenodd"
           />
         </svg>
-        levyrail.com/r/Vb3kQ9xT2mLp8sWc4nRa1z
+        app.levyrail.com/r/Vb3kQ9xT2mLp8sWc4nRa1z
       </div>
     </div>
 
@@ -202,10 +203,12 @@
     <dl>
       <dt>Receipt id</dt>
       <dd class="mono">4f7c2a90-1b3e-4d5a-9c8e-2f6b1a0d7e31</dd>
-      <dt class="only-private">Client</dt>
-      <dd class="only-private">Blue Harbor Dental</dd>
-      <dt>Site</dt>
-      <dd>blue-harbor.example.test</dd>
+      <dt>Target</dt>
+      <dd>blue-harbor.example.com, post 1204</dd>
+      <dt>Snapshot hash</dt>
+      <dd class="mono">16a0eeb0791b6c92451fd284dd9f599e0a7dbe7f6ebea6e2d2d06c7f74aec112</dd>
+      <dt>Evidence level</dt>
+      <dd>Verified: Levyrail read the result itself and stored the evidence</dd>
       <dt>Approved</dt>
       <dd>24 Dec 2026, 21:36 UTC, by an approver</dd>
       <dt>Executed</dt>
@@ -220,9 +223,9 @@
     <table>
       <thead>
         <tr>
-          <th>Check</th>
-          <th>Result</th>
-          <th class="num">Checked at</th>
+          <th scope="col">Check</th>
+          <th scope="col" style="width: 80pt">Result</th>
+          <th scope="col" class="num" style="width: 120pt">Checked at</th>
         </tr>
       </thead>
       <tbody>
@@ -243,22 +246,24 @@
         </tr>
       </tbody>
     </table>
+    <p class="note">Sample check words; the real ones come from the receipt page's map.</p>
 
     <h2>Confirmations</h2>
     <table>
       <thead>
         <tr>
-          <th style="width: 80pt">Party</th>
-          <th>Latest state</th>
+          <th scope="col" style="width: 80pt">Party</th>
+          <th scope="col">State</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td>Agency</td>
           <td>
-            Confirmed by the agency, 24 Dec 2026, 22:05 UTC
+            Confirmed by the agency, 24 Dec 2026, 22:05 UTC · version 3
             <span class="hist"
-              >Earlier: confirmed 21:52 UTC; withdrawn by the agency 21:58 UTC</span
+              >Withdrawn by the agency, 24 Dec 2026, 21:58 UTC · version 3 (confirmed 24 Dec 2026,
+              21:52 UTC)</span
             >
           </td>
         </tr>
@@ -266,7 +271,7 @@
           <td>Client</td>
           <td>
             Confirmed through a link sent to the address the agency registered for the client, 25
-            Dec 2026, 08:10 UTC
+            Dec 2026, 08:10 UTC · version 3
           </td>
         </tr>
       </tbody>
@@ -276,77 +281,92 @@
     <table>
       <thead>
         <tr>
-          <th>File</th>
-          <th class="num" style="width: 52pt">Size</th>
-          <th class="hash" style="width: 312pt">sha256</th>
+          <th scope="col">File</th>
+          <th scope="col" class="num" style="width: 52pt">Size</th>
+          <th scope="col" class="hash" style="width: 312pt">sha256</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td class="path">receipt.json</td>
-          <td class="num">4 812</td>
-          <td class="mono">5e1a9c0d27b84f63a1e5d9c2b70f48e61d3a5c9b2e7f04a8d6c1b3e5f7a9c2d40</td>
-        </tr>
-        <tr>
-          <td class="path">receipt.jws</td>
-          <td class="num">6 530</td>
-          <td class="mono">9f2c41e0b7a8d3c5e61f0a2b4c8d9e7f3a1b6c5d4e8f2a0b9c7d6e5f4a3b2c1d0</td>
-        </tr>
-        <tr>
-          <td class="path">jwks.json</td>
-          <td class="num">412</td>
-          <td class="mono">c04d1e7a93b25f86e0d4a71c3b9f52e8a6d0c47b1e93f25a8c6d04e7b1a93f2c5</td>
+          <td class="path">README.txt</td>
+          <td class="num">2 731</td>
+          <td class="mono">b01eeed0ec6fc4f4799e44c7b4084e649d6eee4f1aca52ac935553ff82108398</td>
         </tr>
         <tr>
           <td class="path">anchors/2026-12-24.json</td>
           <td class="num">1 206</td>
-          <td class="mono">2b7e9a40c51d83f6e2a9b47c0d5e81f3a6c2b94e7d0a53f8c1b6e29d4a7c0e5b3</td>
+          <td class="mono">cff920d608c6daea21df52bdaaf6cd72ad7c6c74e7d43c6e18b120b5d4ce7ff2</td>
         </tr>
         <tr>
           <td class="path">anchors/2026-12-24.root</td>
           <td class="num">32</td>
-          <td class="mono">e8a13c5f90d27b46a1e8c3f50d92b74a6e1c8d35f09a2b74e6c1a8d3f5b09e27a</td>
+          <td class="mono">46aa2b2ce410a79105cee800ae1a04eb728e1bee7367dddbfbcd0cefb2c07a80</td>
         </tr>
         <tr>
           <td class="path">anchors/2026-12-24.tst</td>
           <td class="num">3 977</td>
-          <td class="mono">71d04b8e2a6c93f5d17e0b4a8c2f69e3d51a7c0b4e8f26a9d3c71e05b8a4f2c96</td>
+          <td class="mono">c7b4d34ed63ed38d4a7cc78515aa1394a916ff9f61828ecf80996dd7881e5fb2</td>
         </tr>
-        <tr class="only-private">
-          <td class="path">evidence/page_public_https.json</td>
-          <td class="num">2 044</td>
-          <td class="mono">a3f5c7e90b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6</td>
-        </tr>
-        <tr class="only-private">
-          <td class="path">evidence/title_matches_draft.json</td>
-          <td class="num">1 388</td>
-          <td class="mono">0b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4</td>
-        </tr>
-        <tr class="only-private">
-          <td class="path">snapshot/body_matches_draft.json</td>
-          <td class="num">–</td>
-          <td style="padding-left: 12pt">Withheld from this pack</td>
+        <tr>
+          <td class="path">confirmations/2c84e1a0-6f3b-4d97-b5e2-81a0c9d4f736.jws</td>
+          <td class="num">1 102</td>
+          <td class="mono">b7d1c97c6c505781c55c6b2075130ac9d99b627d90461e603180c52d2339416c</td>
         </tr>
         <tr>
           <td class="path">confirmations/5b1e0c7a-3d92-4f18-a6e4-0b9c2d71e8c2.jws</td>
           <td class="num">1 104</td>
-          <td class="mono">1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809</td>
+          <td class="mono">163d147ac76f408c4a41ff233649ad6246d197cd0ae722ff6e0f7276f6f57a2c</td>
         </tr>
         <tr>
           <td class="path">confirmations/9d40e6b2-17a5-4c3f-8e01-5f2a9b6d047a.jws</td>
           <td class="num">1 098</td>
-          <td class="mono">0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0</td>
+          <td class="mono">d0b6298bfe8299bf27c878241850db6cba20fc306d269b1101480e0a63b430cc</td>
         </tr>
         <tr>
-          <td class="path">README.txt</td>
-          <td class="num">2 731</td>
-          <td class="mono">6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0</td>
+          <td class="path">confirmations/e07f3b51-9a2c-4e68-8d14-c6b05a2f9e13.jws</td>
+          <td class="num">1 131</td>
+          <td class="mono">ee4f0d6ee9302c9f718cceb9e303b5852d495d6d1965c82fd4537afb5a89ed8f</td>
+        </tr>
+        <tr class="only-private">
+          <td class="path">evidence/body_matches_draft.json</td>
+          <td class="num">1 912</td>
+          <td class="mono">dabacf4afe48580f8a6a63c7d8d257be4c498832158638488cd96521094f8fd1</td>
+        </tr>
+        <tr class="only-private">
+          <td class="path">evidence/page_public_https.json</td>
+          <td class="num">2 044</td>
+          <td class="mono">51711d36b91171283b6bc07bbde1939f2ead4ac5e87075df3fc45d1ae8f9b31d</td>
+        </tr>
+        <tr class="only-private">
+          <td class="path">evidence/title_matches_draft.json</td>
+          <td class="num">1 388</td>
+          <td class="mono">3205092987a879b6becda842b482ba7821f310af93fe1cf42a632df4f17a2a63</td>
+        </tr>
+        <tr>
+          <td class="path">jwks.json</td>
+          <td class="num">412</td>
+          <td class="mono">df89cd44d1b23c8cabe107fa1c0a5028e26036b8d97de2a4e933098ebaebf693</td>
+        </tr>
+        <tr>
+          <td class="path">receipt.json</td>
+          <td class="num">4 812</td>
+          <td class="mono">df9551fd455034c1deb59d62c2db6752ad74cf0116597781209807b5006337ca</td>
+        </tr>
+        <tr>
+          <td class="path">receipt.jws</td>
+          <td class="num">6 530</td>
+          <td class="mono">8ac4df2bc682ebe17707344f3144d55782769b0b4b7f53967f47838df5898cce</td>
+        </tr>
+        <tr class="only-private">
+          <td class="path">snapshot/body_matches_draft.json</td>
+          <td class="num">–</td>
+          <td class="hash-cell">Withheld from this pack</td>
         </tr>
       </tbody>
     </table>
     <p class="note">
-      Sizes are in bytes. manifest.json, manifest.jws and this summary are not listed: the manifest
-      lists this summary, so neither can hold the other's hash.
+      Sizes are in bytes. manifest.json lists this summary and manifest.jws signs that list, so this
+      summary cannot hold their hashes. It does not list itself.
     </p>
 
     <h2>What this summary does not show</h2>
@@ -354,6 +374,7 @@
       <li>That the receipt is true.</li>
       <li>That the action happened at that time.</li>
       <li>That no receipt was left out.</li>
+      <li>That nothing changed after the time in the footer.</li>
     </ul>
     <p class="note">
       The signed files and an open verifier, with Levyrail's published keys, check the signatures
