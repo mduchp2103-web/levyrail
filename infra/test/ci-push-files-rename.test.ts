@@ -87,5 +87,8 @@ describe.each(SOURCES)("the push file list of %s", (_name, file) => {
     expect(listOf(expression, { files: [{ filename: "a.ts", status: "added" }] })).toEqual([
       "a.ts",
     ]);
+    // an explicit null is no line either
+    const nulled = { files: [{ filename: "a.ts", previous_filename: null, status: "added" }] };
+    expect(listOf(expression, nulled)).toEqual(["a.ts"]);
   });
 });
