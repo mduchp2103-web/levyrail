@@ -14,7 +14,8 @@ import { startHttpsSite, testLookup } from "./https-site.js";
 
 const page = (o: { bodyClass: string; title: string; after?: string }): string =>
   `<!DOCTYPE html><html lang="en-US"><head><meta charset="UTF-8"><title>${o.title} &#8211; Site</title></head>
-<body class="${o.bodyClass}"><main><h1 class="wp-block-post-title">${o.title}</h1>${o.after ?? ""}</main></body></html>`;
+<body class="${o.bodyClass}"><main><h1 class="wp-block-post-title">${o.title}</h1>${o.after ?? ""}</main></body></html>
+`;
 
 const pages = new Map<string, string>();
 const served = new Map<string, Buffer>();
@@ -82,21 +83,32 @@ describe.each(SITES)("$host", ({ host, id, title }) => {
     const longer = put("longer", `single postid-${id}1`);
     expect((await check(host, longer, { postId: id, title })).result).toBe("fail"); // the page is for a longer id
     const glued = put("glued", `single postid-${id}x`);
-    expect((await check(host, glued, { postId: id, title })).result).not.toBe("pass");
+    expect((await check(host, glued, { postId: id, title })).result).toBe("unknown");
     const prefixed = put("prefixed", `single x-postid-${id}`);
-    expect((await check(host, prefixed, { postId: id, title })).result).not.toBe("pass");
+    expect((await check(host, prefixed, { postId: id, title })).result).toBe("unknown");
+  });
+
+  it("a post class that is among others, or a wrong title with the right id, is judged on its own", async () => {
+    const two = put("two", `single postid-43 postid-${id}`);
+    expect((await check(host, two, { postId: id, title })).result).toBe("pass"); // any of the post ids may be the one
+    const own1 = put("own1", own());
+    const r = await check(host, own1, { postId: id, title: "A title that is not on the page" });
+    expect([r.result, (r.evidence.markers as { title: unknown }).title]).toEqual([
+      "unknown",
+      false,
+    ]);
   });
 
   it("a page without a post class never passes, whatever its title", async () => {
     const p = put("no-class", "single single-post wp-embed-responsive");
     const r = await check(host, p, { postId: id, title });
-    expect(r.result).not.toBe("pass");
+    expect(r.result).toBe("unknown");
     expect((r.evidence.markers as { postid_class: unknown }).postid_class).toBe(false);
   });
 
-  it("the evidence behind a pass is the real read: hash of the served bytes, final URL, markers", async () => {
-    const p = put("evidence", own());
-    const r = await check(host, p, { postId: id, title });
+  it("the evidence behind a pass is the real read of a UTF-8 page: hash of the served bytes, final URL, markers", async () => {
+    const p = put("evidence", own(), `${title} café – “quoted”`, "<p>éè 你好</p>\n\n");
+    const r = await check(host, p, { postId: id, title: `${title} café` });
     expect(r.result).toBe("pass");
     const key = p.replace(/^\/[ab](?=\/)/, "");
     expect(r.evidence.body_sha256).toBe(
