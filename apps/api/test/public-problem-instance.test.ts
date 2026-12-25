@@ -1,5 +1,5 @@
 // A public receipt id is a bearer link (ADR-005 §2.11). An error that is not the route's own
-// (the request out of time, the database login not checked, a rate limit) was built by
+// (the request out of time, the database login not checked, an unrouted path) was built by
 // `problemResponse`, which names the requested path as `instance`: the id then travelled in the
 // body of a cacheable-looking answer (finding C4 nit (c), 8052953055). Under `/public/receipts/`
 // the problem carries no `instance` and is `no-store`; every other path keeps both as before.
@@ -25,9 +25,39 @@ describe("a problem under /public/receipts/ never names the path", () => {
     expect(((await other.json()) as { instance?: string }).instance).toBe("/v1/actions");
   });
 
+  it("the request that runs out of time (503) names no path, also for an encoded, cased or doubled prefix", async () => {
+    const hanging: unknown = new Proxy(function hang() {}, {
+      get: (_t, prop) => (prop === "then" ? () => undefined : hanging),
+      apply: () => hanging,
+    });
+    const app = createApp({
+      db: hanging,
+      apiKey: { pepper: "p".repeat(32) },
+      logger: { error: () => undefined },
+      now: () => new Date(),
+      timeoutMs: 60,
+    } as unknown as Parameters<typeof createApp>[0]);
+    for (const path of [
+      `/public/receipts/${ID}`,
+      `/public/%72eceipts/${ID}`,
+      `/PUBLIC/receipts/${ID}`,
+      `//public/receipts/${ID}`,
+      `/public/receipts/${ID}/anything`,
+    ]) {
+      const r = await app.request(path);
+      const text = await r.text();
+      expect([path, r.headers.get("Cache-Control")]).toEqual([path, "no-store"]);
+      expect(text, path).not.toContain(ID);
+      expect(JSON.parse(text), path).not.toHaveProperty("instance");
+    }
+    // A path that is not a receipt keeps its instance.
+    const other = await app.request("/v1/usage");
+    expect(((await other.json()) as { instance?: string }).instance).toBe("/v1/usage");
+  });
+
   it("problemResponse and problemAnswer agree", async () => {
     const at = (path: string) =>
-      ({ req: { url: `https://api.example.com${path}` } }) as unknown as Context;
+      ({ req: { url: `https://api.example.com${path}`, path } }) as unknown as Context;
     const hidden = problemResponse(at(`/public/receipts/${ID}`), "rate_limited");
     expect(hidden.headers.get("Cache-Control")).toBe("no-store");
     expect(await hidden.text()).not.toContain(ID);
