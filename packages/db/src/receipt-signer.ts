@@ -70,14 +70,16 @@ export class ReceiptSignerDbError extends Error {
 }
 
 const SQLSTATE = /^[0-9A-Z]{5}$/;
-/** A Node errno of five letters (EPIPE, EPERM, EBUSY): no SQLSTATE class starts with `E`. */
-const ERRNO = /^E[A-Z]{4}$/;
+/**
+ * A Node errno of five characters (EPIPE, EPERM, EBUSY, E2BIG): no SQLSTATE class starts with `E`.
+ */
+const ERRNO = /^E[0-9A-Z]{4}$/;
 
 /**
  * The SQLSTATE of a database error, anywhere on its `cause` chain (drizzle wraps pg's error). Only
- * five digits or capital letters count, and never `E` and four letters: a socket error's `code`
- * (ECONNRESET, EPIPE, ETIMEDOUT) is no answer from the database. A lost answer must be read back,
- * never taken as a refusal.
+ * five digits or capital letters count, and never a Node errno (`E` and four more): a socket
+ * error's `code` (ECONNRESET, EPIPE, ETIMEDOUT) is no answer from the database. A lost answer must
+ * be read back, never taken as a refusal.
  */
 export function sqlStateOf(err: unknown): string | undefined {
   let e: unknown = err;

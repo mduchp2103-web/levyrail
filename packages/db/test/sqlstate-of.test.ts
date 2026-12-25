@@ -4,16 +4,24 @@ import { sqlStateOf } from "../src/receipt-signer.js";
 const withCode = (code: string): Error => Object.assign(new Error(code), { code });
 
 describe("sqlStateOf: only an answer from the database is a SQLSTATE", () => {
-  it.each(["EPIPE", "EPERM", "EBUSY", "EAGAIN", "EBADF", "EEXIST", "EMFILE", "ENOENT", "ENOMEM"])(
-    "a five-letter Node errno (%s) is no SQLSTATE: the outcome stays unknown",
-    (code) => {
-      expect(sqlStateOf(withCode(code))).toBeUndefined();
-      // Also under a wrapper, as drizzle wraps pg's error in `cause`.
-      expect(sqlStateOf(Object.assign(new Error("wrapped"), { cause: withCode(code) }))).toBe(
-        undefined,
-      );
-    },
-  );
+  it.each([
+    "EPIPE",
+    "EPERM",
+    "EBUSY",
+    "E2BIG",
+    "EAGAIN",
+    "EBADF",
+    "EEXIST",
+    "EMFILE",
+    "ENOENT",
+    "ENOMEM",
+  ])("a five-character Node errno (%s) is no SQLSTATE: the outcome stays unknown", (code) => {
+    expect(sqlStateOf(withCode(code))).toBeUndefined();
+    // Also under a wrapper, as drizzle wraps pg's error in `cause`.
+    expect(sqlStateOf(Object.assign(new Error("wrapped"), { cause: withCode(code) }))).toBe(
+      undefined,
+    );
+  });
 
   it("an errno does not hide a SQLSTATE further down the cause chain", () => {
     const pg = withCode("55P03");
