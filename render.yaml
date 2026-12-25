@@ -291,7 +291,7 @@ services:
       # The managed proposal script (apps/worker/src/propose-managed.ts, LEV-005, run by hand in this service's
       # shell) counts the org's daily actions as the API does (ADR-005 §2.10): ONE quota per org, so the SAME value
       # as on levyrail-api (whole digits, at most six; unset means 100, the same as the API's value in this file). Nothing else
-      # on the worker reads it. On staging the dashboard values differ from this file: keep the two equal there too.
+      # on the worker reads it. Staging is set by hand in the Dashboard: keep the two equal there too.
       - key: LEVYRAIL_FREE_DAILY_ACTIONS
         value: "100"
       # Signed receipts (ADR-018a §2.1, §2.2): the issuer (the same value as on levyrail-api) and the signing key.

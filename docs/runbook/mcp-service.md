@@ -15,7 +15,7 @@ required setting is the API's public address (one more, `LEVYRAIL_MCP_VERIFY`, i
 ## Steps (FOUNDER, about 10 minutes)
 
 1. **Create it BY HAND. Do not use the Blueprint (_Manual Sync_ or _New_ → _Blueprint_).** `render.yaml`
-   describes **production**: it sets `levyrail-api` to `LEVYRAIL_ENV=production`,
+   describes **production**: it sets `levyrail-api` to `LEVYRAIL_ENV=production` and
    `LEVYRAIL_SIGNUPS_ENABLED=false`. A sync would overwrite the
    staging values you changed by hand, and the API would then refuse to start (production with the
    outbox e-mail provider and `LEVYRAIL_E2E_SECRET`). In Render: _New_ → _Web Service_ → _Git Provider_ → pick `levyrail` (it is
