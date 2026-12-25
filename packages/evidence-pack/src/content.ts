@@ -1,6 +1,6 @@
 import { canonicalBytes, type JsonValue } from "@levyrail/sdk";
 import { type PackFile, type PackList, type PackOf, packList, type PackMeaning } from "./list.js";
-import { readmeText } from "./readme.js";
+import { type NeverSigned, readmeText } from "./readme.js";
 import { packZip } from "./zip.js";
 
 /** One period's part of the pack (ADR-023 §4.1, §6; ADR-035): the entries of the pack's own JWS. */
@@ -61,6 +61,23 @@ export const contentFor = <C extends PackContent>(of: PackOf, c: C): C => ({
         : c.snapshots,
 });
 
+const UNSIGNABLE: Record<NeverSigned, string> = {
+  sandbox: "a sandbox action",
+  not_ended: "an action whose execution has not ended",
+  reading: "a verification that is still reading",
+};
+const ENDED = ["SUCCEEDED", "FAILED", "UNKNOWN"];
+const field = (o: unknown, name: string): unknown =>
+  typeof o === "object" && o !== null ? (o as Record<string, unknown>)[name] : undefined;
+
+/** Why the list of this receipt, as it is now, is never signed (ADR-034 §4.2); null: it is signed. */
+const neverSignedAs = (of: PackOf, receipt: unknown): NeverSigned | null => {
+  if (of.kind === "verification") return field(receipt, "state") === "reading" ? "reading" : null;
+  if (field(receipt, "sandbox") === true) return "sandbox";
+  const status = field(field(receipt, "execution"), "status");
+  return typeof status === "string" && !ENDED.includes(status) ? "not_ended" : null;
+};
+
 /** The files of a pack but its summary (ADR-034 §4.2). A confirmation nobody signed yet has no file. */
 export const packFiles = (of: PackOf, c: PackContent, signed: boolean): PackFile[] => {
   const isPublic = of.audience === "public";
@@ -117,11 +134,11 @@ export const packFiles = (of: PackOf, c: PackContent, signed: boolean): PackFile
       meanings.has("confirmation"))
   )
     throw new Error("signatures are withheld from a public pack only, and all of them");
-  const r = c.receipt;
-  const sandbox = typeof r === "object" && r !== null && "sandbox" in r && r.sandbox === true;
-  if (signed && sandbox) throw new Error("the list of a sandbox action is not signed");
+  const neverSigned = neverSignedAs(of, c.receipt);
+  if (signed && neverSigned !== null)
+    throw new Error(`the list of ${UNSIGNABLE[neverSigned]} is not signed`);
   const readme = readmeText({
-    sandbox,
+    neverSigned,
     signaturesWithheld: c.signaturesWithheld,
     of,
     issuer: c.issuer,

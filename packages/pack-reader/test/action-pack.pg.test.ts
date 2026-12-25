@@ -111,6 +111,15 @@ describePg("the files of an action receipt's pack (real Postgres)", () => {
     expect(await kids(null)).toEqual([KID]);
     expect((await kids(LIST_KID)).sort()).toEqual([KID, LIST_KID]);
     await expect(read(t.org, id, "private", "lr-202612-00000000")).rejects.toThrow("not listed");
+    // A revoked key cannot be listed before #1401: the error names it, so the signer can tell its own.
+    await raw(
+      sql`update receipt_signing_keys set revoked_at = now(), revoke_reason = 'other' where kid = ${LIST_KID}`,
+    );
+    await expect(read(t.org, id, "private", LIST_KID)).rejects.toMatchObject({ name: "RevokedKeyError", kid: LIST_KID }); // prettier-ignore
+    expect(await kids(null)).toEqual([KID]);
+    await raw(
+      sql`update receipt_signing_keys set revoked_at = null, revoke_reason = null where kid = ${LIST_KID}`,
+    );
     await raw(sql`delete from receipt_signatures where action_id = ${id}::uuid`);
     expect(await read(t.org, id, "private", null)).toMatchObject({ keys: null, signatures: [] });
   });

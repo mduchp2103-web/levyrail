@@ -35,6 +35,14 @@ export class NoPackError extends Error {
   override readonly name = "NoPackError";
 }
 
+/** A key that a JWS of the pack names cannot be listed: it is revoked (ADR-018a §2.7, #1401). */
+export class KeyUnusableError extends Error {
+  override readonly name = "KeyUnusableError";
+  constructor(readonly kid: string) {
+    super("evidence pack: a key cannot be listed");
+  }
+}
+
 /** Reads what a pack is made of and draws its summary; the signer depends on neither how. */
 export interface PackBuilder<C extends PackContent = PackContent> {
   /**
@@ -130,6 +138,15 @@ export const runEvidencePackSign = async <C extends PackContent>(
       signing.log(`signing_held_for_review ${label} reason=no_pack`);
       await releaseEvidencePackSignJob(db, job, SIGNING_OFF_DEFER_MS / 1000);
       return "held_no_pack";
+    }
+    if (e instanceof KeyUnusableError) {
+      // The signer's own key: as when the database refuses it (ADR-018a §2.4). The job waits, never ends.
+      const own = e.kid === signing.gate.key?.kid;
+      if (own) signing.gate.turnOff(now(), "key_unusable");
+      else signing.log(`signing_held_for_review ${label} kid=${e.kid} reason=listed_key_unusable`);
+      const live = await releaseEvidencePackSignJob(db, job, SIGNING_OFF_DEFER_MS / 1000);
+      if (!live) return "unknown_left";
+      return own ? "released" : "held_key_unusable";
     }
     // Over 25 MiB: a download answers `413 pack_too_large`, so there is no pack to sign (§4.1).
     if (!(e instanceof PackTooLargeError)) throw e;
