@@ -93,7 +93,7 @@ export {
   treeHash,
 } from "./anchor/merkle.js";
 export { ANCHOR_CHAINS, ANCHOR_TEST_CHAINS, verifyAnchorProof } from "./anchor/proof.js";
-export type { AnchorProofResult, AnchorProofVerdict } from "./anchor/proof.js";
+export type { AnchorKind, AnchorProofResult, AnchorProofVerdict } from "./anchor/proof.js";
 export { parseAnchorEntry } from "./anchor/proof.js";
 export type { AnchorEntry } from "./anchor/proof.js";
 export { verifyReceiptAnchors } from "./anchor/receipt-anchors.js";
