@@ -126,6 +126,21 @@ describe("the owner's page checks the signature in the browser", () => {
     expect(line()?.getAttribute("data-tone")).toBe("warning");
   });
 
+  it("C13: page X given an answer whose id and JWS are both Y's: does not check out", async () => {
+    // An API answer the reader did not bind to the asked id (a reader check removed one day):
+    // the signature check still expects the route's own id.
+    const answer = await record(ORG_A, vector("valid: an active key")).getVerification(ORG_A);
+    render(
+      <VerificationPage
+        api={{ getVerification: () => Promise.resolve(answer) }}
+        id={ORG_B}
+        signWaits={[]}
+        signatureCheck={createVerificationSignatureApi(keysClient(keys), ISSUER)}
+      />,
+    );
+    await screen.findByText("This signature does not check out.");
+  });
+
   it.each(["one byte of the payload changed (the verdict)"])(
     "%s: does not check out",
     async (name) => {

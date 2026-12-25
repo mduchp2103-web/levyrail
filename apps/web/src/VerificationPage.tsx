@@ -201,6 +201,7 @@ export function VerificationPage({
           onAgain={again}
           signing={wait !== undefined}
           check={signatureCheck}
+          id={id}
         />
       )}
     </>
@@ -213,6 +214,7 @@ function Shown({
   onAgain,
   signing,
   check,
+  id,
 }: {
   v: Verification;
   now: number;
@@ -220,6 +222,8 @@ function Shown({
   /** The page is still reading again by itself for the signature. */
   signing: boolean;
   check: VerificationSignatureApi | undefined;
+  /** The id the owner asked for (`/v/<id>`): the JWS must be this record's (C13). */
+  id: string;
 }) {
   const verdict = v.verdict === null ? null : VERDICT[v.verdict];
   const counts = Object.entries(v.counts);
@@ -324,11 +328,7 @@ function Shown({
                   {check !== undefined && (
                     <>
                       {" "}
-                      <VerificationSignatureLine
-                        check={check}
-                        jws={v.signature.jws}
-                        id={v.verification_id}
-                      />
+                      <VerificationSignatureLine check={check} jws={v.signature.jws} id={id} />
                     </>
                   )}
                 </>
