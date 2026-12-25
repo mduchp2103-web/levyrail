@@ -131,7 +131,8 @@ same for an id that was never public, was withdrawn or is no longer eligible, an
 
 A signed receipt (ADR-018) is a JWS over the JCS form (RFC 8785) of a small payload. The
 canonicalizer and the payload check need no crypto library; checking the signature itself
-(`verify_receipt`) needs the optional extra: `pip install levyrail[verify]` (`cryptography`).
+(`verify_receipt`) needs the optional extra `verify` (`cryptography`): from this repository
+`pip install "./sdks/python[verify]"`, and `pip install levyrail[verify]` once the package is published.
 
 - `levyrail.canonicalize(value)` returns the JCS text of a JSON value (`canonical_bytes` gives its
   UTF-8 bytes): keys in UTF-16 order, numbers as ECMAScript writes them, no spaces. It raises
@@ -249,6 +250,10 @@ the receipt verdict; anchors made for another receipt or JWKS, or a copy of the 
 
 ## Checks
 
+The tools are not in any extra; CI installs these versions (`.github/workflows/ci.yml`, the Python
+job), and a newer `mypy` can report errors that CI does not:
+
 ```sh
+pip install "./sdks/python[verify]" pytest==9.2.0 coverage==7.16.2 mypy==2.4.1 ruff==0.17.6 cryptography==50.0.1
 cd sdks/python && ruff check . && ruff format --check . && mypy && coverage run -m pytest -q && coverage report
 ```
