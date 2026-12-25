@@ -252,11 +252,12 @@ def _inflated(raw: memoryview) -> Iterator[bytes]:
         if not feed:
             feed = bytes(raw[at : at + _CHUNK])
             at += len(feed)
-            if not feed:
-                raise zlib.error("the stream stops before its final block")
+        # with no input left, zlib may still hold output that the limit per call kept back
         out = d.decompress(feed, _CHUNK)
         if out:
             yield out
+        elif not feed:
+            raise zlib.error("the stream stops before its final block")
     if d.unused_data or at != len(raw):
         raise _Unreadable("bytes after the final block")
 
@@ -279,6 +280,9 @@ _EXTRAS_REFUSED = (0x0001, 0x7075, 0x6375)
 
 #: The longest extra field a pack has: the writers of packs use none, or a timestamp.
 _MAX_EXTRA = 256
+#: A deflate stream is at most this much more than 1.01 times what it holds: zlib's own overhead on
+#: data that does not compress is 0.03%, so more is padding, and padding is work for nothing.
+_MAX_PADDING = 1024
 
 
 def _extras_ok(extra: bytes) -> bool:
@@ -310,11 +314,11 @@ def _descriptor_len(data: bytes, at: int, crc: int, csize: int, usize: int) -> i
 
 
 def _tiled(data: bytes) -> dict[str, _Entry] | None:
-    """The names of the entries when the file is exactly what ADR-034 §4.2 allows, else None: an end
+    """The entries by name when the file is exactly what ADR-034 §4.2 allows, else None: an end
     record that is the last 22 bytes and says what the file holds, a central directory that ends
     where it starts, every entry's local header agreeing with its directory record, and the entries
     tiling the file from byte 0 to the directory with no gap, overlap or hidden entry. The result
-    is the one every reader, whatever it follows, gets."""
+    is the one every reader that follows the directory (or the local headers in order) gets."""
     if len(data) < _EOCD.size or data[-_EOCD.size : -_EOCD.size + 4] != b"PK\x05\x06":
         return None
     _, disk, cd_disk, here, count, cd_size, cd_offset, comment = _EOCD.unpack(data[-_EOCD.size :])
@@ -340,6 +344,8 @@ def _tiled(data: bytes) -> dict[str, _Entry] | None:
             or dsk != 0
             or clen != 0
             or (method == 0 and csize != usize)
+            or need not in (10, 20)
+            or (method == 8 and csize > usize + usize // 100 + _MAX_PADDING)
             or flags & ~_FLAGS_OK
             or method not in (0, 8)
             or mode not in (0, 0o100000)
