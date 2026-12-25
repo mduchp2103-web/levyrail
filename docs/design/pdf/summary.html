@@ -1,0 +1,368 @@
+<!doctype html>
+<!-- The reference rendering of summary.pdf (docs/design/pdf/summary-pdf.md). Print to A4 from a
+     browser. ?pack=private (default) or ?pack=public. Sample data only. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Receipt 4f7c2a90-1b3e-4d5a-9c8e-2f6b1a0d7e31: summary</title>
+    <style>
+      @page {
+        size: A4;
+        margin: 48pt 48pt 72pt;
+        @bottom-left {
+          content: "Receipt 4f7c2a90-1b3e-4d5a-9c8e-2f6b1a0d7e31 · Page " counter(page) " of "
+            counter(pages) " · State as of 25 Dec 2026, 08:10 UTC";
+          font:
+            7.5pt/10pt system-ui,
+            sans-serif;
+          color: #000;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        background: #fff;
+        color: #000;
+        font:
+          9.5pt/13pt system-ui,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+      }
+      body {
+        margin: 0;
+      }
+      @media screen {
+        body {
+          width: 595pt;
+          margin: 16pt auto;
+          padding: 48pt;
+          outline: 1px solid #999;
+        }
+      }
+      .first {
+        border: 0.75pt solid #000;
+        padding: 8pt;
+        font-weight: 700;
+        font-size: 10pt;
+        line-height: 14pt;
+        margin: 0 0 16pt;
+      }
+      .top {
+        display: flex;
+        gap: 16pt;
+        align-items: flex-start;
+      }
+      .top > div:first-child {
+        flex: 1;
+        min-width: 0;
+      }
+      h1 {
+        font-size: 18pt;
+        line-height: 22pt;
+        margin: 0 0 6pt;
+      }
+      .sub {
+        margin: 0;
+      }
+      .verdict {
+        display: inline-block;
+        border: 0.75pt solid #000;
+        padding: 0 4pt;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        margin-right: 6pt;
+      }
+      .qr {
+        width: 88pt;
+        text-align: center;
+        font:
+          7.5pt/10pt ui-monospace,
+          Menlo,
+          monospace;
+        word-break: break-all;
+      }
+      .qr svg {
+        width: 88pt;
+        height: 88pt;
+        display: block;
+      }
+      h2 {
+        font-size: 11pt;
+        line-height: 14pt;
+        margin: 20pt 0 6pt;
+        break-after: avoid;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: 150pt 1fr;
+        gap: 4pt 0;
+        margin: 0;
+      }
+      dt {
+        font-weight: 700;
+      }
+      dd {
+        margin: 0;
+      }
+      .num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      dd.num {
+        text-align: left;
+      }
+      td.mono,
+      th.hash {
+        padding-left: 12pt;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      thead {
+        display: table-header-group;
+      }
+      tr {
+        break-inside: avoid;
+      }
+      th {
+        font-size: 8pt;
+        line-height: 11pt;
+        text-align: left;
+        border-bottom: 0.75pt solid #000;
+        padding: 3pt 6pt 3pt 0;
+      }
+      td {
+        border-bottom: 0.5pt solid #999;
+        padding: 4pt 6pt 4pt 0;
+        vertical-align: top;
+      }
+      th.num,
+      td.num {
+        text-align: right;
+        padding-right: 0;
+      }
+      .mono {
+        font:
+          7.5pt/10pt ui-monospace,
+          Menlo,
+          Consolas,
+          monospace;
+        white-space: nowrap;
+      }
+      .path {
+        overflow-wrap: anywhere;
+      }
+      .hist {
+        display: block;
+        font-size: 9pt;
+      }
+      .note {
+        margin: 6pt 0 0;
+        font-size: 8pt;
+        line-height: 11pt;
+      }
+      ul.not {
+        margin: 0;
+        padding-left: 14pt;
+      }
+      body:not(.public) .only-public,
+      body.public .only-private {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <p class="first">This summary is a copy. The proof is in the signed files of this pack.</p>
+
+    <div class="top">
+      <div>
+        <h1>WordPress post published</h1>
+        <p class="sub">
+          <span class="verdict">VERIFIED</span>Signed by Levyrail · key
+          <span class="mono">lr-2026-11</span> · Version 3
+        </p>
+      </div>
+      <div class="qr only-public" aria-label="QR code to the public receipt page">
+        <svg viewBox="0 0 21 21" shape-rendering="crispEdges" aria-hidden="true">
+          <rect width="21" height="21" fill="#fff" />
+          <path
+            d="M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0zM2 2h3v3H2zM16 2h3v3h-3zM2 16h3v3H2zM9 1h1v2H9zM11 3h2v1h-2zM9 6h3v1H9zM8 9h2v2H8zM12 8h1v4h-1zM15 9h2v1h-2zM18 10h2v2h-2zM9 13h3v1H9zM14 13h1v3h-1zM10 16h2v3h-2zM16 15h3v1h-3zM17 18h3v2h-3zM13 19h2v1h-2z"
+            fill="#000"
+            fill-rule="evenodd"
+          />
+        </svg>
+        levyrail.com/r/Vb3kQ9xT2mLp8sWc4nRa1z
+      </div>
+    </div>
+
+    <h2>Receipt</h2>
+    <dl>
+      <dt>Receipt id</dt>
+      <dd class="mono">4f7c2a90-1b3e-4d5a-9c8e-2f6b1a0d7e31</dd>
+      <dt class="only-private">Client</dt>
+      <dd class="only-private">Blue Harbor Dental</dd>
+      <dt>Site</dt>
+      <dd>blue-harbor.example.test</dd>
+      <dt>Approved</dt>
+      <dd>24 Dec 2026, 21:36 UTC, by an approver</dd>
+      <dt>Executed</dt>
+      <dd>24 Dec 2026, 21:38 UTC</dd>
+      <dt>Verified</dt>
+      <dd>24 Dec 2026, 21:40 UTC</dd>
+      <dt class="only-private">Cost, reconciled</dt>
+      <dd class="only-private num">0.042118 USD</dd>
+    </dl>
+
+    <h2>Checks</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Check</th>
+          <th>Result</th>
+          <th class="num">Checked at</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Page is public over HTTPS</td>
+          <td>Passed</td>
+          <td class="num">24 Dec 2026, 21:40 UTC</td>
+        </tr>
+        <tr>
+          <td>Title matches the approved draft</td>
+          <td>Passed</td>
+          <td class="num">24 Dec 2026, 21:40 UTC</td>
+        </tr>
+        <tr>
+          <td>Body matches the approved draft</td>
+          <td>Passed</td>
+          <td class="num">24 Dec 2026, 21:40 UTC</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>Confirmations</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 80pt">Party</th>
+          <th>Latest state</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Agency</td>
+          <td>
+            Confirmed by the agency, 24 Dec 2026, 22:05 UTC
+            <span class="hist"
+              >Earlier: confirmed 21:52 UTC; withdrawn by the agency 21:58 UTC</span
+            >
+          </td>
+        </tr>
+        <tr>
+          <td>Client</td>
+          <td>
+            Confirmed through a link sent to the address the agency registered for the client, 25
+            Dec 2026, 08:10 UTC
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>Files in this pack</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>File</th>
+          <th class="num" style="width: 52pt">Size</th>
+          <th class="hash" style="width: 312pt">sha256</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="path">receipt.json</td>
+          <td class="num">4 812</td>
+          <td class="mono">5e1a9c0d27b84f63a1e5d9c2b70f48e61d3a5c9b2e7f04a8d6c1b3e5f7a9c2d40</td>
+        </tr>
+        <tr>
+          <td class="path">receipt.jws</td>
+          <td class="num">6 530</td>
+          <td class="mono">9f2c41e0b7a8d3c5e61f0a2b4c8d9e7f3a1b6c5d4e8f2a0b9c7d6e5f4a3b2c1d0</td>
+        </tr>
+        <tr>
+          <td class="path">jwks.json</td>
+          <td class="num">412</td>
+          <td class="mono">c04d1e7a93b25f86e0d4a71c3b9f52e8a6d0c47b1e93f25a8c6d04e7b1a93f2c5</td>
+        </tr>
+        <tr>
+          <td class="path">anchors/2026-12-24.json</td>
+          <td class="num">1 206</td>
+          <td class="mono">2b7e9a40c51d83f6e2a9b47c0d5e81f3a6c2b94e7d0a53f8c1b6e29d4a7c0e5b3</td>
+        </tr>
+        <tr>
+          <td class="path">anchors/2026-12-24.root</td>
+          <td class="num">32</td>
+          <td class="mono">e8a13c5f90d27b46a1e8c3f50d92b74a6e1c8d35f09a2b74e6c1a8d3f5b09e27a</td>
+        </tr>
+        <tr>
+          <td class="path">anchors/2026-12-24.tst</td>
+          <td class="num">3 977</td>
+          <td class="mono">71d04b8e2a6c93f5d17e0b4a8c2f69e3d51a7c0b4e8f26a9d3c71e05b8a4f2c96</td>
+        </tr>
+        <tr class="only-private">
+          <td class="path">evidence/page_public_https.json</td>
+          <td class="num">2 044</td>
+          <td class="mono">a3f5c7e90b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6</td>
+        </tr>
+        <tr class="only-private">
+          <td class="path">evidence/title_matches_draft.json</td>
+          <td class="num">1 388</td>
+          <td class="mono">0b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4</td>
+        </tr>
+        <tr class="only-private">
+          <td class="path">snapshot/body_matches_draft.json</td>
+          <td class="num">–</td>
+          <td style="padding-left: 12pt">Withheld from this pack</td>
+        </tr>
+        <tr>
+          <td class="path">confirmations/5b1e0c7a-3d92-4f18-a6e4-0b9c2d71e8c2.jws</td>
+          <td class="num">1 104</td>
+          <td class="mono">1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809</td>
+        </tr>
+        <tr>
+          <td class="path">confirmations/9d40e6b2-17a5-4c3f-8e01-5f2a9b6d047a.jws</td>
+          <td class="num">1 098</td>
+          <td class="mono">0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0</td>
+        </tr>
+        <tr>
+          <td class="path">README.txt</td>
+          <td class="num">2 731</td>
+          <td class="mono">6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="note">
+      Sizes are in bytes. manifest.json, manifest.jws and this summary are not listed: the manifest
+      lists this summary, so neither can hold the other's hash.
+    </p>
+
+    <h2>What this summary does not show</h2>
+    <ul class="not">
+      <li>That the receipt is true.</li>
+      <li>That the action happened at that time.</li>
+      <li>That no receipt was left out.</li>
+    </ul>
+    <p class="note">
+      The signed files and an open verifier, with Levyrail's published keys, check the signatures
+      and the anchor. A timestamp authority dated the anchor's root.
+    </p>
+
+    <script>
+      if (new URLSearchParams(location.search).get("pack") === "public")
+        document.body.classList.add("public");
+    </script>
+  </body>
+</html>
