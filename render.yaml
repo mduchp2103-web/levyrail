@@ -12,8 +12,8 @@
 
 # STAGING IS NOT THIS FILE. This file is the PRODUCTION blueprint. The staging services were first
 # created from it and then changed by hand in the Dashboard, so they differ in values this file sets: `levyrail-api` here has LEVYRAIL_ENV=production,
-# LEVYRAIL_SIGNUPS_ENABLED=false and LEVYRAIL_FREE_DAILY_ACTIONS=20; on staging they are staging,
-# true and 100 (and staging has the outbox e-mail provider and LEVYRAIL_E2E_SECRET, which production
+# LEVYRAIL_SIGNUPS_ENABLED=false; on staging they are staging and
+# true (and staging has the outbox e-mail provider and LEVYRAIL_E2E_SECRET, which production
 # refuses). So never run Blueprint Sync against staging: it overwrites those values and the API does
 # not start. Add a new service to staging by hand (docs/runbook/mcp-service.md step 1 shows how).
 # How staging and production are split before the debut: issue #878.
@@ -165,7 +165,8 @@ services:
         value: "10"
       - key: LEVYRAIL_REQUEST_TIMEOUT_MS
         value: "10000"
-      # Free tier, first week (ADR-005 §2.10, B6): lower than the defaults of 100, 10 and 5.
+      # Free tier (ADR-005 §2.10, B6): the maintainer's launch values of 25/12: 100 actions a day and 10
+      # live keys per org (both the code defaults), and 3 new accounts per IP a day (the default is 5).
       # LEVYRAIL_FREE_MAX_KEYS and LEVYRAIL_FREE_DAILY_ACTIONS are read by the API (loadAuthConfig,
       # issue #515) and given to the app as `dailyActionLimit`. The propose route takes one unit
       # of the daily number per action created (429 `quota_exceeded` at the limit, ADR-005 §2.10)
@@ -173,9 +174,9 @@ services:
       # LEVYRAIL_SIGNUPS_PER_IP_DAY is read by the sign-in configuration (C2, #512) only while
       # LEVYRAIL_SIGNUPS_ENABLED=true; with "false", as below, it has no effect yet.
       - key: LEVYRAIL_FREE_DAILY_ACTIONS
-        value: "20"
+        value: "100"
       - key: LEVYRAIL_FREE_MAX_KEYS
-        value: "3"
+        value: "10"
       # The sandbox budget (ADR-014 §2.2): the limit, in micro-units of the currency, of the budget a
       # sandbox key's actions are held on. 1 000 000 is the API's default; the API reads it, the worker
       # does not. Never a request field; nobody edits it through the API in version 1.
@@ -289,10 +290,10 @@ services:
         value: "off"
       # The managed proposal script (apps/worker/src/propose-managed.ts, LEV-005, run by hand in this service's
       # shell) counts the org's daily actions as the API does (ADR-005 §2.10): ONE quota per org, so the SAME value
-      # as on levyrail-api (whole digits, at most six; unset means 100, which is not the API's 20). Nothing else
-      # on the worker reads it. On staging the dashboard values differ from this file: keep the two equal there too.
+      # as on levyrail-api (whole digits, at most six; unset means 100, the same as the API's value in this file). Nothing else
+      # on the worker reads it. Staging is set by hand in the Dashboard: keep the two equal there too.
       - key: LEVYRAIL_FREE_DAILY_ACTIONS
-        value: "20"
+        value: "100"
       # Signed receipts (ADR-018a §2.1, §2.2): the issuer (the same value as on levyrail-api) and the signing key.
       # The private key (PKCS#8 DER, base64, one line) and its kid are SECRETS, typed by hand, on this service
       # ONLY (never the API, MCP, migrate, web, probe or backup). Once the signer ships (ADR-018a §2.2), unset means signing is off and other jobs run as before.
@@ -365,6 +366,23 @@ services:
       - key: LEVYRAIL_ANCHOR_CDP_WALLET_SECRET
         sync: false
       - key: LEVYRAIL_ANCHOR_CDP_ADDRESS
+        sync: false
+      # The RFC 3161 timestamp of each day's root and the Builder Code suffix of the Base send (ADR-035 §3.1, §3.3, §5). Typed
+      # by hand on this service ONLY, with no value here: the authority, its account and its trust anchor are the maintainer's
+      # choice (there is one live environment, ADR-035 §10: tokens of a test service are test vectors, never set here), and a
+      # Blueprint operation must not carry a value from one environment to another. `LEVYRAIL_TSA_URL` unset turns the timestamp
+      # off (the anchor does not wait for it). `LEVYRAIL_TSA_AUTH` is a SECRET and is read only by the worker; the others are
+      # public data (a URL, a policy OID, a CA certificate in PEM). `LEVYRAIL_BASE_BUILDER_CODE` stays unset until the worker's
+      # suffix PR (ADR-035 PR 4) is live. The runbook for the authority's account follows in its own PR, before the go-live.
+      - key: LEVYRAIL_TSA_URL
+        sync: false
+      - key: LEVYRAIL_TSA_AUTH
+        sync: false
+      - key: LEVYRAIL_TSA_POLICY_OID
+        sync: false
+      - key: LEVYRAIL_TSA_TRUST
+        sync: false
+      - key: LEVYRAIL_BASE_BUILDER_CODE
         sync: false
 
   # ------------------------------------------------------------------ the remote MCP
