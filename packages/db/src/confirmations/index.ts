@@ -59,7 +59,7 @@ export async function confirmReceiptAsAgency(
   try {
     const r = await tx.execute(sql`select outcome, confirmation_id, receipt_version, confirmed_at
       from confirm_receipt_as_agency(${i.userId}::uuid, ${i.kind}, ${i.receiptId}::uuid, ${i.withdraws}::uuid)`);
-    rows = (r as unknown as { rows: Record<string, unknown>[] }).rows;
+    rows = (r as { rows: Record<string, unknown>[] }).rows;
   } catch (err) {
     if (err instanceof DrizzleQueryError || sqlStateOf(err) !== undefined)
       throw new ConfirmationDbError(fn, sqlStateOf(err));
