@@ -143,6 +143,10 @@ const notServed = [
   "GET /v1/verifications/{id}/confirmations",
   "POST /v1/verifications/{id}/confirmations",
   "POST /v1/verifications/{id}/confirmation-requests",
+  // ADR-032 §3.6a: publishing a verification, planned by C3 in #2357; the route PRs move them to
+  // a sweep (the public one to `publicById`).
+  "POST /v1/verifications/{id}/publication",
+  "GET /public/verifications/{public_id}",
 ] as const;
 
 const spec = JSON.parse(

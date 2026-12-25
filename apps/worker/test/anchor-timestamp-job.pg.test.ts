@@ -18,7 +18,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
 import { anchorPassDeps, runAnchorPass } from "../src/anchor-pass.js";
 import { type AnchorTimestampDeps, genTimeRfc3339, runAnchorTimestamp } from "../src/anchor-timestamp-job.js"; // prettier-ignore
-import { type TsaSetup, tsaSetup } from "../src/anchor-tsa.js";
+import { TSA_TIMEOUT_MS, type TsaSetup, tsaSetup } from "../src/anchor-tsa.js";
 import { anchorTimestampSetup } from "../src/main.js";
 import { FAKE_POLICY, type FakeTsa, TSA_HOST, startFakeTsa } from "./tsa-fake.js";
 
@@ -207,7 +207,13 @@ describePg("anchor_timestamp job (ADR-035 §3.2–§3.4, real Postgres)", () => 
     (await q<{ state: string }>("select state from receipt_anchor_timestamp_events where batch_id = $1 order by seq", [b])).rows.map((r) => r.state); // prettier-ignore
   const jobOf = async (b: string) =>
     (await q<{ status: string; run_after: Date }>("select status, run_after from receipt_anchor_jobs where batch_id = $1 and kind = 'anchor_timestamp'", [b])).rows[0]; // prettier-ignore
-  const setup = (path: string, env: Record<string, string> = {}, timeoutMs = 2_000): TsaSetup => {
+  // The production deadline, so a slow shared runner does not turn a case that expects an answer into
+  // `unknown` (by design for a passed deadline); the timeout cases pass their own short one ("/hang").
+  const setup = (
+    path: string,
+    env: Record<string, string> = {},
+    timeoutMs = TSA_TIMEOUT_MS,
+  ): TsaSetup => {
     const s = tsaSetup(
       { LEVYRAIL_TSA_URL: `${fake.url(path)}?${URL_MARK}`, LEVYRAIL_TSA_AUTH: AUTH, LEVYRAIL_TSA_TRUST: fake.trustPem, ...env }, // prettier-ignore
       { ...fake.options, timeoutMs },

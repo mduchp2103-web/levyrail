@@ -16,6 +16,7 @@ import {
   type ListActionsQuery,
   verificationPhrase,
 } from "@levyrail/sdk";
+import { REPORT_START_LIMIT_MS } from "./config.js";
 import { toolInput } from "./tool-inputs.js";
 
 export interface ServerOptions {
@@ -192,6 +193,11 @@ const UNKNOWN_OUTCOME =
 const REPORT_UNKNOWN_OUTCOME =
   "Repeat the same call with the same input (it is safe: it returns what was stored). Do not " +
   "change outcome or cost, and do not do the work again.";
+
+const REPORT_NOT_SENT =
+  "This call sent no report: the permission took too long to arrive. A report of an earlier call " +
+  "may have been stored. " +
+  "Repeat the same call with the same input now (it is safe). Do not do the work again.";
 
 const NO_DECISION =
   "The reply is not the expected shape: no decision known: treat as not allowed. Nothing has been executed.";
@@ -453,6 +459,7 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
           ].map((t) => text(t, secrets)),
         };
       };
+      const start = performance.now();
       let token: string;
       try {
         const issued = await client.actions.issueExecutionToken(id, undefined, {
@@ -464,6 +471,23 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
       } catch (e) {
         return fail(e, "token", tokenKey, []);
       }
+      // a report started later could outlast the MCP client, and the agent would get no answer at all
+      if (performance.now() - start > REPORT_START_LIMIT_MS)
+        return {
+          isError: true,
+          content: [
+            JSON.stringify({
+              code: "report_not_sent",
+              status: null,
+              retryable: true,
+              outcome_unknown: false,
+              attempts: 0,
+              idempotency_key: resultKey,
+              step: "report",
+            }),
+            REPORT_NOT_SENT,
+          ].map((t) => text(t, [token])),
+        };
       try {
         const reply = await client.actions.reportResult(
           id,
