@@ -98,6 +98,34 @@ describePg("the anchor leaves of confirmations (real Postgres)", () => {
     expect(rows.map((r) => r.may)).toEqual(["levyrail_app SELECT", "levyrail_worker SELECT"]);
   });
 
+  it("only the owner's functions write or delete a leaf, though a role holds the grant and passes RLS", async () => {
+    const b = await x.ownerBatch();
+    for (const [k, i] of [
+      ["A", 0],
+      ["B", 1],
+    ] as const)
+      await leafOf(k, b, i);
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query("create role confirmation_leaf_probe nologin bypassrls");
+      await c.query("grant select, insert, delete on confirmation_anchor_leaves to confirmation_leaf_probe"); // prettier-ignore
+      await c.query("set local role confirmation_leaf_probe");
+      for (const q of [
+        "insert into confirmation_anchor_leaves select * from confirmation_anchor_leaves limit 1",
+        "delete from confirmation_anchor_leaves",
+      ]) {
+        await c.query("savepoint s");
+        await expectDbError(c.query(q), /owner functions only/);
+        await c.query("rollback to savepoint s");
+      }
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+    expect(await leaves()).toBe(2);
+  });
+
   it("a place in the tree is one leaf's over the three kinds, both ways", async () => {
     const b = await x.ownerBatch();
     await leafOf("A", b, 3);
