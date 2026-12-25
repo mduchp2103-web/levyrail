@@ -90,11 +90,17 @@ describePg("receipt_confirmations and its requests (real Postgres)", () => {
       pgx.admin,
       sql`update confirmation_requests set status = ${status}, closed_at = '2001-01-01T00:00:00Z' where id = ${id}::uuid`,
     );
-  const event = (t: Org, type: string, c: string | null, q: string | null) =>
+  const event = (
+    t: Org,
+    type: string,
+    c: string | null,
+    q: string | null,
+    actor: string | null = null,
+  ) =>
     queryRows(
       pgx.admin,
-      sql`insert into confirmation_events (id, org_id, type, confirmation_id, request_id, occurred_at)
-          values (gen_random_uuid(), ${t.org}::uuid, ${type}, ${c}::uuid, ${q}::uuid, '2020-01-01T00:00:00Z')`,
+      sql`insert into confirmation_events (id, org_id, type, confirmation_id, request_id, actor_user_id, occurred_at)
+          values (gen_random_uuid(), ${t.org}::uuid, ${type}, ${c}::uuid, ${q}::uuid, ${actor}::uuid, '2020-01-01T00:00:00Z')`,
     );
 
   it("keeps one active confirmation per receipt and party; a withdrawal opens the place again", async () => {
@@ -235,6 +241,15 @@ describePg("receipt_confirmations and its requests (real Postgres)", () => {
     const q2 = await request(A, { action: a1, version: 2 });
     await confirm(A, { action: a1, party: "client", request: q2, withdraws: c });
     await expectDbError(confirm(A, { action: a1, party: "client", request: q2 }), no);
+    // the withdrawal used its link, so the receipt is free for another request; a voided link does nothing
+    const status = await queryRows<{ s: string }>(
+      pgx.admin,
+      sql`select status as s from confirmation_requests where id = ${q2}::uuid`,
+    );
+    expect(status).toEqual([{ s: "used" }]);
+    const q3 = await request(A, { action: a1 });
+    await close(q3);
+    await expectDbError(confirm(A, { action: a1, party: "client", request: q3 }), no);
     // each party's own column, never the other's
     await expectDbError(confirm(A, { action: a2, party: "client", user: A.user }), /_shape/);
     await expectDbError(confirm(A, { action: a2, user: null }), /_shape/);
@@ -332,6 +347,8 @@ describePg("receipt_confirmations and its requests (real Postgres)", () => {
     const qb = await request(B, { action: b });
     await expectDbError(event(A, "confirmation.confirmed", cb, null), no);
     await expectDbError(event(A, "confirmation.requested", null, qb), no);
+    await expectDbError(event(A, "confirmation.email_set", null, null, B.user), no);
+    await event(A, "confirmation.email_set", null, null, A.user);
   });
 
   it("names exactly one receipt; a verification is version 1; a confirmation names its bytes", async () => {
