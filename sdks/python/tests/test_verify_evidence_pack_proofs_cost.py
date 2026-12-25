@@ -1,7 +1,7 @@
 """verify_evidence_pack_proofs: what an anchor file may cost, and how it is read (review of #2204).
 The labels of the pack's lines are read once, before any entry (an entry that names nothing costs a
 lookup, not a decode of every line); two equal lines are one leaf; a file is read as JSON.parse
-reads it; and the bounds of a file and of a whole pack are this library's. TEST KEYS."""
+reads it; and the bounds of a file and of a whole pack are the TypeScript verifier's. TEST KEYS."""
 
 from __future__ import annotations
 
@@ -56,7 +56,10 @@ def test_many_files_of_entries_that_name_nothing_are_cheap() -> None:
     started = time.perf_counter()
     v = run(many_days([NAMES_NOTHING] * 200, 20))
     assert time.perf_counter() - started < 5
-    assert [a.result for a in v.anchors] == ["malformed"] * 4000
+    got = [a.result for a in v.anchors]
+    # 2000 entries of work for all the anchor files: ten whole files, then one `too_many` each
+    assert got.count("malformed") == 2000 and got.count("too_many") == 10
+    assert len(got) == 2010
 
 
 def test_two_equal_lines_are_one_leaf_and_cost_one_try() -> None:
@@ -101,12 +104,12 @@ def test_a_file_over_the_byte_bound_or_the_node_bound_is_one_too_many() -> None:
     assert [a.result for a in run(action_pack(raw=ok, root=ROOT)).anchors] == ["malformed"] * 1000
 
 
-def test_the_results_of_a_whole_pack_are_bounded() -> None:
+def test_the_entries_of_a_whole_pack_are_bounded() -> None:
     v = run(many_days([{}] * 1000, 6))
     got = [a.result for a in v.anchors]
-    assert got.count("malformed") == 4000  # four whole files fit under 4096 rows
-    assert got.count("too_many") == 2  # the fifth would pass it: one result, and so for the rest
-    assert len(got) == 4002
+    assert got.count("malformed") == 2000  # two whole files fit in the 2000 of work
+    assert got.count("too_many") == 4  # a file that does not fit is one result, and so for the rest
+    assert len(got) == 2004
 
 
 def test_a_root_file_longer_than_the_root_does_not_match_it() -> None:
@@ -116,15 +119,22 @@ def test_a_root_file_longer_than_the_root_does_not_match_it() -> None:
     assert [a.result for a in v.anchors] == ["root_mismatch"]
 
 
-def test_a_receipt_file_over_64_lines_of_the_longest_jws_is_one_malformed_line() -> None:
-    # a blank line, then one line: 64 of the longest JWS with their line feeds is the bound (the
-    # library's own, not a shared vector); over it is one `malformed`, not two
-    bound = 64 * (22036 + 1)
-
-    def signatures(size: int) -> list[str]:
-        raw = b"\n" + b"a" * (size - 1)
-        data = make({"receipt.jws": raw}, {"receipt.jws": "receipt_signature"})
+def test_the_lines_of_all_jws_files_are_bounded_by_the_work_left() -> None:
+    # each line is its own result up to 2000 of them (a bound of this library's, as the TypeScript
+    # verifier's); past it the file is one malformed line, and its entries are `not_checked`
+    def signatures(lines: int) -> list[str]:
+        data = make({"receipt.jws": b"\n" * lines}, {"receipt.jws": "receipt_signature"})
         return [s.result for s in run(data).signatures]
 
-    assert signatures(bound + 1) == ["malformed"]
-    assert signatures(bound) == ["malformed", "malformed"]
+    assert signatures(65) == ["malformed"] * 65  # the old limit of 64 lines is gone
+    assert signatures(2000) == ["malformed"] * 2000
+    assert signatures(2001) == ["malformed"]
+
+
+def test_a_receipt_file_over_the_bytes_left_is_one_malformed_line() -> None:
+    big = b"a" * (4 * 1024 * 1024 + 1)
+    data = make({"receipt.jws": big}, {"receipt.jws": "receipt_signature"})
+    assert [s.result for s in run(data).signatures] == ["malformed"]
+    ok = b"\n" + b"a" * (4 * 1024 * 1024 - 1)  # the bytes fit; two lines
+    data = make({"receipt.jws": ok}, {"receipt.jws": "receipt_signature"})
+    assert [s.result for s in run(data).signatures] == ["malformed"] * 2
