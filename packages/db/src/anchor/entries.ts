@@ -38,18 +38,15 @@ export type AnchorEntry =
       readonly confirmation_id: string;
     } & Place);
 
+/**
+ * Whose entries. An answer never has an entry without its signature (ADR-023 §4.1), and the API serves one
+ * signature of a verification, so a route names its key (`verificationSignature`), or null when there is none.
+ * A pack says that it is one: its `receipt.jws` holds every signature.
+ */
 export type AnchorsOf =
   | { readonly kind: "action"; readonly receiptId: string }
-  | {
-      readonly kind: "verification";
-      readonly receiptId: string;
-      /**
-       * The key of the one signature the API serves (`verificationSignature`), or null when there is none:
-       * an answer never has an entry without its signature (ADR-023 §4.1). Left out for a pack, whose
-       * `receipt.jws` holds them all.
-       */
-      readonly servedKid?: string | null;
-    };
+  | { readonly kind: "verification"; readonly receiptId: string; readonly servedKid: string | null }
+  | { readonly kind: "verification"; readonly receiptId: string; readonly forPack: true };
 /** The entries of a receipt of the session's org, and the days that they are in. */
 export interface StoredAnchors {
   /** Those of the receipt's own signatures, in their order (ADR-018 §4). */
@@ -94,7 +91,7 @@ export async function anchorEntries(tx: Db, of: AnchorsOf): Promise<StoredAnchor
       : sql`select l.batch_id, l.leaf_index, l.salt, l.path, s.kid, null as version, null as confirmation
               from verification_anchor_leaves l join verification_signatures s on s.id = l.verification_signature_id
              where l.verification_id = ${id} and l.org_id = app_current_org_id()
-               and ${of.servedKid === undefined ? sql`true` : sql`s.kid = ${of.servedKid}`}
+               and ${"forPack" in of ? sql`true` : sql`s.kid = ${of.servedKid}`}
              order by s.signed_at, s.kid`;
   const receipt = of.kind === "action" ? sql`c.action_id` : sql`c.verification_id`;
   const mine = await read(own);
