@@ -1089,13 +1089,16 @@ def test_a_deflate_stream_that_ends_at_a_chunk_of_the_reader_cannot_hide_a_byte_
     bad = raw_zip(
         entries, stored={"evidence/big.json": (whole + b"X", {**meta, "csize": len(whole) + 1})}
     )
-    from levyrail._evidence_pack import _open_pack
+    from levyrail._evidence_pack import _open_pack, _Unreadable
 
     opened = _open_pack(ok)
     assert not isinstance(opened, str)
     assert opened.get("evidence/big.json") == body
-    # the byte after the stream is found when the pack is opened, whatever the reader reads after
-    assert isinstance(_open_pack(bad), str)
+    # the byte after the stream is found when the entry is read, whatever the reader reads after
+    damaged = _open_pack(bad)
+    assert not isinstance(damaged, str)
+    with pytest.raises(_Unreadable):
+        damaged.get("evidence/big.json")
 
 
 def test_a_long_stored_entry_is_read_whole() -> None:
@@ -1208,11 +1211,12 @@ def test_an_unlisted_name_with_two_dots_inside_is_in_the_grammar_so_a_file_misma
 
 
 @pytest.mark.parametrize("listed", [True, False])
-def test_damaged_data_is_malformed_at_step_1_for_a_listed_and_an_unlisted_entry(
+def test_damaged_data_is_malformed_only_for_a_listed_file_of_the_listed_size(
     listed: bool,
 ) -> None:
-    # ADR-034 §4.2: "an entry whose data is not exactly what its sizes say" is a ZIP refusal, so
-    # it is `malformed` before any file is compared, whether the manifest lists the entry or not
+    # ADR-034 §4.2: a file is read only if it is listed and its header size is the listed size. One
+    # that is read and is not what its headers say is a ZIP refusal, `malformed`, before any file
+    # is compared; any other file is `file_mismatch`, whether or not its data is damaged
     entries = full_entries()
     name = "receipt.json"
     if not listed:
@@ -1225,21 +1229,23 @@ def test_damaged_data_is_malformed_at_step_1_for_a_listed_and_an_unlisted_entry(
         meta |= {"usize": len(body)} | fields
         return raw_zip(entries, stored={name: (raw, meta)})
 
+    read = "malformed" if listed else "file_mismatch"  # a file that is not read says what it is
+    other_size = "file_mismatch"
     expected_ok = "valid" if listed else "file_mismatch"
     assert check(made(body, 0)).result == expected_ok
     assert check(made(_deflated(body), 8)).result == expected_ok
-    assert check(made(body, 0, crc=zlib.crc32(body) ^ 1)).result == "malformed"
-    assert check(made(_deflated(body), 8, crc=zlib.crc32(body) ^ 1)).result == "malformed"
-    assert check(made(_deflated(body), 8, usize=len(body) + 1)).result == "malformed"
-    assert check(made(_deflated(body), 8, usize=len(body) - 1)).result == "malformed"
-    assert check(made(_deflated(body + b"x"), 8)).result == "malformed"  # inflates past its size
+    assert check(made(body, 0, crc=zlib.crc32(body) ^ 1)).result == read
+    assert check(made(_deflated(body), 8, crc=zlib.crc32(body) ^ 1)).result == read
+    assert check(made(_deflated(body), 8, usize=len(body) + 1)).result == other_size
+    assert check(made(_deflated(body), 8, usize=len(body) - 1)).result == other_size
+    assert check(made(_deflated(body + b"x"), 8)).result == read  # inflates past its size
 
 
-def test_the_inflating_of_every_entry_is_bounded_by_the_listed_totals() -> None:
+def test_an_unlisted_entry_is_not_inflated_whatever_it_would_inflate_to() -> None:
     import time
 
-    # more entries than the listed totals allow, each a small file that inflates to 25 MiB: the
-    # work is refused from the directory's sizes, before any of it is inflated
+    # more entries than the listed totals allow, each a small file that inflates to 25 MiB: none is
+    # listed, so none is read; the pack is a file_mismatch at once
     big = b"0" * (25 * 1024 * 1024)
     entries = {**full_entries(), **{f"evidence/big{n}.json": big for n in range(14)}}
     started = time.perf_counter()
@@ -1254,6 +1260,6 @@ def test_the_inflating_of_every_entry_is_bounded_by_the_listed_totals() -> None:
                 },
             )
         ).result
-        == "malformed"
+        == "file_mismatch"
     )
     assert time.perf_counter() - started < 5

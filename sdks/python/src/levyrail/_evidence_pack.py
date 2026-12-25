@@ -207,20 +207,10 @@ class _Pack:
             out += chunk
         return bytes(out)
 
-    def data_ok(self) -> bool:
-        """Every entry, listed or not, holds exactly what its sizes and CRC say (ADR-034 §4.2): a
-        damaged one is a refusal of the ZIP, not a file that differs. Nothing is read past 25 MiB
-        an entry, and the work is bounded first, from the directory's sizes alone."""
-        sizes = [min(e.usize, MAX_PACK_BYTES) for e in self._entries.values()]
-        if sum(sizes) > MAX_TOTAL_BYTES + 2 * MAX_PACK_BYTES:  # the list's, `manifest.json`, `.jws`
-            return False
-        try:
-            for name in self._entries:
-                for _ in self._chunks(name, MAX_PACK_BYTES):
-                    pass
-        except _Unreadable:
-            return False
-        return True
+    def size(self, name: str) -> int | None:
+        """The size the directory gives the entry, or None when there is no such entry."""
+        e = self._entries.get(name)
+        return None if e is None else e.usize
 
     def digest(self, name: str, limit: int) -> tuple[int, str]:
         """Its length (read to `limit` + 1 at most) and sha256."""
@@ -418,10 +408,7 @@ def _open_pack(data: bytes) -> _Pack | str:
     entries = _tiled(data)
     if entries is None:
         return "the archive is not exactly what its directory says"
-    opened = _Pack(data, entries)
-    if not opened.data_ok():
-        return "an entry whose data is not what its sizes say"
-    return opened
+    return _Pack(data, entries)
 
 
 def _entry_ok(e: Any) -> bool:
@@ -512,7 +499,9 @@ def verify_evidence_pack(
        `invalid_signature`, `wrong_issuer`, `key_revoked`;
     3. the payload against the list (kind, id, audience, `files_sha256`, `file_count`):
        `manifest_mismatch`;
-    4. each file against its entry, and no file beyond the list: `file_mismatch`;
+    4. each file against its entry, and no file beyond the list: `file_mismatch` (a file is read
+       only if it is listed and its header size is the listed size: one that is read and is not
+       what its headers say is `malformed` at step 1, any other is `file_mismatch`, damaged or not);
     5. `unsigned` (no `manifest.jws`), `valid` or `valid_key_retired`.
 
     Untrusted input never raises: each failure is one result. Raises ImportError when the optional
@@ -534,6 +523,24 @@ def verify_evidence_pack(
         return _bad("manifest.json or manifest.jws cannot be read")
     audience: str = doc["audience"]
     listing: list[dict[str, Any]] = doc["files"]
+
+    # A file is read only if it is listed and its header size is the listed size (ADR-034 §4.2); any
+    # other is `file_mismatch` (below), damaged or not. A file that is read and is not what its
+    # headers say is a refusal of the ZIP, so it comes before the signature.
+    differs: str | None = None
+    for e in listing:
+        if e["size"] is None:
+            continue
+        size = int(e["size"])
+        if opened.size(e["path"]) != size:
+            differs = differs or e["path"]
+            continue
+        try:
+            _, digest = opened.digest(e["path"], size)
+        except _Unreadable:
+            return _bad(f"{e['path']} is not what its ZIP headers say")
+        if digest != e["sha256"]:
+            differs = differs or e["path"]
 
     sig: SignatureVerdict | None = None
     if signed is not None:
@@ -570,18 +577,10 @@ def verify_evidence_pack(
         return EvidencePackVerdict(
             "file_mismatch", audience, sig, problem="the files are not the listed ones"
         )
-    for e in listing:
-        if e["size"] is None:
-            continue
-        size = int(e["size"])
-        try:
-            n, digest = opened.digest(e["path"], size)
-        except _Unreadable:
-            n, digest = -1, ""
-        if n != size or digest != e["sha256"]:
-            return EvidencePackVerdict(
-                "file_mismatch", audience, sig, problem=f"{e['path']} is not the listed file"
-            )
+    if differs is not None:
+        return EvidencePackVerdict(
+            "file_mismatch", audience, sig, problem=f"{differs} is not the listed file"
+        )
     files = [e["path"] for e in listing if e["path"] in expected]
     if sig is None:
         return EvidencePackVerdict("unsigned", audience, files=files)
