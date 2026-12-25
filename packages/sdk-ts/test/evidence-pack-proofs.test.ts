@@ -69,6 +69,24 @@ describe("the bounds of the proofs in a pack", () => {
     expect(not_checked).toEqual([cid(0), cid(1)]);
   });
 
+  it("counts the bytes of an anchor file that it then refuses for its entries, or cannot read", async () => {
+    const MIB = 1024 * 1024;
+    const first = [JSON.stringify(Array.from({ length: 1001 }, () => 0)), "[0"];
+    for (const [i, result] of (["too_many", "malformed"] as const).entries()) {
+      const { anchors, not_checked } = await proofs([
+        [`anchors/${day(0)}.json`, text((first[i] ?? "").padEnd(3 * MIB, " "))],
+        [`anchors/${day(1)}.json`, text("[]".padEnd(MIB + 1, " "))],
+        [`anchors/${day(2)}.json`, text("[]".padEnd(MIB, " "))],
+      ]);
+      expect(anchors?.map((x) => [x.period, x.result])).toEqual([
+        [day(0), result],
+        [day(1), "too_many"],
+      ]);
+      expect(not_checked).toContain(`anchors/${day(1)}.json`);
+      expect(not_checked).not.toContain(`anchors/${day(2)}.json`);
+    }
+  });
+
   it("reads 4 MiB over a pack's JWS files, and as much over its anchor files", async () => {
     const MIB = 1024 * 1024;
     const long = (n: number) => new Uint8Array(n).fill(0x41);
@@ -113,6 +131,24 @@ describe("the bounds of the proofs in a pack", () => {
     expect(anchors?.slice(0, 33).every((a) => a.result === "not_included")).toBe(true);
     expect(anchors?.slice(33).map((a) => a.result)).toEqual(["too_many", "not_included"]);
     expect(not_checked).toEqual(["anchors/2026-12-16.json"]);
+  });
+
+  it("tries the last of the 2000 proofs", async () => {
+    const pack = openPack(vector("anchor: included, up to the root file"));
+    if (typeof pack === "string") throw new Error(pack);
+    const bytes = (name: string) => pack.read(name, MAX_PACK_BYTES) as Uint8Array;
+    const [entry] = JSON.parse(new TextDecoder().decode(bytes("anchors/2026-12-16.json"))) as [
+      { path: string[] },
+    ];
+    const jws = new TextDecoder().decode(bytes("receipt.jws")).trim();
+    const lines = Array.from({ length: 50 }, (_, i) => jws.slice(0, -4) + `AA${String(i + 10)}`);
+    const wrong = { ...entry, path: ["0".repeat(64), ...entry.path.slice(1)] };
+    const { anchors } = await proofs([
+      ["anchors/2026-12-16.json", text(JSON.stringify(Array.from({ length: 41 }, () => wrong)))],
+      ["receipt.jws", text(lines.join("\n"))],
+    ]);
+    // 40 × 50 tries are all 2000
+    expect(anchors?.slice(39).map((x) => x.result)).toEqual(["not_included", "too_many"]);
   });
 
   it("tries no proof against a line that is not a compact JWS, whatever labels it holds", async () => {

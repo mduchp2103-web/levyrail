@@ -29,7 +29,7 @@ import {
 const MAX_BYTES = 4 * 1024 * 1024;
 /** The lines of all JWS files, the entries of all anchor files, and the proofs tried. */
 const MAX_WORK = 2000;
-/** Objects and arrays in one anchor file: 1000 entries, each with its path and four chains, fit. */
+/** The `{` and `[` bytes in one anchor file: 1000 entries, each with its path and four chains, fit. */
 const MAX_FILE_NODES = 10_000;
 /** The cap of a receipt's `anchors[]`: a file with more is `too_many` (ADR-034 §4.2). */
 const MAX_FILE_ENTRIES = 1000;
@@ -302,7 +302,8 @@ const anchorOf = async (
  * is `malformed`), every line of each confirmation, and every anchor entry, by its own schema and
  * against the pack's JWS it names, from the leaf to the bytes of `anchors/<period>.root` (ADR-023
  * §4.2). An anchor never turns an invalid signature into a valid one, and reading the chain or the
- * timestamp is the caller's next step.
+ * timestamp is the caller's next step. `jwks` is read while it runs, as in `verifyEvidencePack`: do
+ * not change it before the promise settles.
  */
 export const verifyEvidencePackProofs = async (
   pack: Uint8Array,
