@@ -94,7 +94,7 @@ export type RevokeConnectorAccountQuery = z.infer<typeof RevokeConnectorAccountQ
 
 /** The revoke's answer: the account, and the number of links it withdrew (`0` without the query). */
 export const RevokedConnectorAccount = ConnectorAccount.extend({
-  /** Optional until ADR-037's withdrawal ships (`planned`); then always present. */
+  /** The API always sends it; optional only so an answer of an API older than ADR-037 parses. */
   withdrawn_public_links: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
 }).strict();
 export type RevokedConnectorAccount = z.infer<typeof RevokedConnectorAccount>;

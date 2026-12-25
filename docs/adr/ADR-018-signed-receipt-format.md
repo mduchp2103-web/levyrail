@@ -21,6 +21,13 @@
     conforming key set; its problem answers are `no-store` (§5);
   - by #1477 (16/12/2026): a generic action's shown host is not compared, `undoes` is compared,
     and the verdict reports `earlier_revoked` (§6, §7).
+  - by ADR-032 §3.6 (24/12/2026): a second schema, `levyrail.verification_receipt.v1`, under its
+    own header `typ` `levyrail-verification+jws`, for a verdict on an action Levyrail did not run.
+    Every rule of §2 holds for it (ASCII, strings and `null`, at most 16 KiB, no tenant, no free
+    text, no signing time), except that it has no integer. The steps and results of §6 are the
+    same; each kind has its own verifier entry point (`verifyVerificationReceipt` /
+    `verify_verification_receipt`), and each refuses the other kind's JWS as `malformed` at the
+    header. The shared vectors are `tests/contract/fixtures/verification-receipts/`.
 - Owner of the code that follows: the spec, the contract, the canonicalizer, the payload schema, the
   shared test vectors and both verifier libraries are C3's; the database, `receipt_sign_input` and
   the worker's signer are C1's (ADR-018a §5); the JWKS route, `render.yaml`, the ops script and the

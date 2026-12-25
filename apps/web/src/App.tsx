@@ -848,6 +848,7 @@ function route(
   return (
     <>
       <h1>Page not found</h1>
+      <p>There is no page at this address.</p>
       <p>
         <Link className="go" to={APPROVALS_PATH}>
           Back to approvals

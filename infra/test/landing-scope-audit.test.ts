@@ -34,7 +34,9 @@ describe("C5 docs pages match the beta scope", () => {
     expect(article).not.toMatch(
       /read-only link|\bpublish(ed|es)? (a |the )?(receipts?|links?)|auditor/i,
     );
-    expect(t).toContain("Public links to receipts are not available yet.");
+    expect(t).toContain(
+      "Once an action has succeeded and been verified, a person in the workspace can make a public link on its receipt page.",
+    );
     const spec = readFileSync(resolve(root, "docs/api-spec-v1.md"), "utf8");
     expect(spec).toMatch(
       /\| `GET \/public\/receipts\/\{public_id\}`\s*\|[^\n]*`(planned|implemented)`/,
