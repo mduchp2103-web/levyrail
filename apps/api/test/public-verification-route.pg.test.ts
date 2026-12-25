@@ -6,10 +6,22 @@
 // public is decided and tested in the database (packages/db/test/verification-publications.pg.test.ts);
 // here: the answer, its allowlist and headers, that every refusal is the unknown id's answer byte for
 // byte, that no credential is read, the per-IP limit, and that the id reaches no log line.
-import { createHash, generateKeyPairSync, randomBytes, sign, verify } from "node:crypto";
+import {
+  createHash,
+  generateKeyPairSync,
+  randomBytes,
+  randomUUID,
+  sign,
+  verify,
+} from "node:crypto";
 import type { KeyObject } from "node:crypto";
 import { PublicVerificationV1 } from "@levyrail/contracts/api";
-import { publicVerification, setVerificationPublication, withOrg } from "@levyrail/db";
+import {
+  createApiKey,
+  publicVerification,
+  setVerificationPublication,
+  withOrg,
+} from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
@@ -21,6 +33,12 @@ import {
   queryRows,
 } from "../../../packages/db/test/pg.js";
 import { type Org, verificationWorld } from "../../../packages/db/test/verification-fixtures.js";
+import {
+  SESSION_COOKIE,
+  csrfToken,
+  newSessionSecret,
+  sealSession,
+} from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
 import { PEPPER } from "./actions-harness.js";
 
@@ -36,6 +54,7 @@ interface Answer {
   headers: [string, string][];
 }
 
+const SECRET = "s".repeat(40);
 const path = (id: string) => `/public/verifications/${encodeURIComponent(id)}`;
 const mint = () => randomBytes(16).toString("base64url");
 const b64u = (b: Uint8Array | string) => Buffer.from(b).toString("base64url");
@@ -89,6 +108,8 @@ describePg("GET /public/verifications/{public_id} (ADR-032 §3.6a, real Postgres
     app = createApp({
       db: pgx.app,
       apiKey: { pepper: PEPPER },
+      session: { sessionSecret: SECRET },
+      now: () => new Date(),
       logger: { error: (...a: unknown[]) => void logged.push(a) },
     });
   });
@@ -262,22 +283,57 @@ describePg("GET /public/verifications/{public_id} (ADR-032 §3.6a, real Postgres
     expect(logged).toEqual([]);
   });
 
-  it("reads no credential: a key, a cookie or a CSRF header changes no answer, for its own org or another", async () => {
+  /** A signed-in person of `o`: a real session, its cookie and its CSRF token. */
+  const signIn = async (o: Org) => {
+    const [user, personId, id] = [randomUUID(), randomUUID(), randomUUID()];
+    const { secret, secretHash } = newSessionSecret();
+    await pgx.admin.execute(
+      sql`insert into people (id, email) values (${personId}::uuid, ${`p-${id.slice(0, 8)}@example.com`})`,
+    );
+    await pgx.admin.execute(
+      sql`insert into users (id, org_id, display_name, person_id, role)
+          values (${user}::uuid, ${o.org}::uuid, 'ann', ${personId}::uuid, 'admin')`,
+    );
+    await pgx.admin.execute(sql`
+      insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
+      select ${id}::uuid, ${o.org}::uuid, ${user}::uuid, ${personId}::uuid, ${secretHash}, ${"0".repeat(64)},
+             x.c, x.c + interval '8 hours' from (select clock_timestamp() as c) x`);
+    return {
+      Cookie: `${SESSION_COOKIE}=${sealSession(SECRET, id, secret)}`,
+      "X-CSRF-Token": csrfToken(SECRET, id),
+    };
+  };
+  const agentKey = async (o: Org) =>
+    (
+      await createApiKey(pgx.admin, o.org, ["actions:read", "receipts:read"], {
+        pepper: PEPPER,
+        agentId: o.agent,
+      })
+    ).key;
+
+  it("reads no credential: a live key of A or of B, or A's session, changes no answer on A's id or an unknown one", async () => {
     const [a, b] = await w.pair();
     const va = await eligible(a);
     const ida = (await publish(a, va, true)) ?? "";
     const anon = await answer(await get(ida));
-    const unknown = await answer(await get(mint()));
-    for (const headers of [
-      { Authorization: "Bearer lr_live_not_a_key" },
-      { Cookie: "lr_session=x.y", "X-CSRF-Token": "t" },
-      { Authorization: `Bearer ${b.keys[0]}` },
-    ]) {
-      expect(await answer(await get(ida, app, headers))).toEqual(anon);
-      const id = mint();
-      expect(await answer(await get(id, app, headers))).toEqual(unknown);
+    const unknownId = mint();
+    const unknown = await answer(await get(unknownId));
+    const credentials: [string, Record<string, string>][] = [
+      ["A's agent key", { Authorization: `Bearer ${await agentKey(a)}` }],
+      ["B's agent key", { Authorization: `Bearer ${await agentKey(b)}` }],
+      ["A's session", await signIn(a)],
+    ];
+    // Control: each credential is live, so the same credential on an authenticated read is answered.
+    for (const [name, headers] of credentials) {
+      const own = await app.request(`/v1/verifications/${va}`, { headers });
+      expect([name, own.status]).toEqual([name, name.startsWith("B") ? 404 : 200]);
+    }
+    for (const [name, headers] of credentials) {
+      expect(await answer(await get(ida, app, headers)), name).toEqual(anon);
+      expect(await answer(await get(unknownId, app, headers)), name).toEqual(unknown);
     }
     expect(anon.status).toBe(200);
+    expect(logged).toEqual([]);
   });
 
   it("a revoked kid ends the page, and the same id answers again once the verification is signed under a live key", async () => {
@@ -380,5 +436,47 @@ describePg("GET /public/verifications/{public_id} (ADR-032 §3.6a, real Postgres
     } finally {
       await pool.end();
     }
+  });
+
+  it("a stored page outside the contract is a 500, no-store, with the fixed log line and nothing of the row", async () => {
+    const id = mint();
+    // A row as public_verification would return it, but with a JWS that is not three base64url parts.
+    const row = {
+      verification_id: "9c3e1f4a-2b5d-4c6e-8f70-112233445566",
+      type: "notion.create_page",
+      provider: "notion",
+      verdict: "VERIFIED",
+      since: "2026-12-24T12:00:00.000Z",
+      checks: [
+        { check: "row_secret_check", result: "pass", checked_at: "2026-12-24T12:00:03.120Z" },
+      ],
+      tier: "lite",
+      object_sha256: sha("notion:row-secret"),
+      kid: "lr-202612-feedbeef",
+      jws: "row-secret-jws",
+      published_at: "2026-12-25T10:00:00.000Z",
+    };
+    const db = { execute: () => Promise.resolve({ rows: [row] }) } as unknown as typeof pgx.app;
+    const stubbed = createApp({
+      db,
+      roleGate: () => true,
+      logger: { error: (...x: unknown[]) => void logged.push(x) },
+    });
+    const r = await get(id, stubbed);
+    expect(r.status).toBe(500);
+    expect(r.headers.get("Cache-Control")).toBe("no-store");
+    const text = await r.text();
+    expect(JSON.parse(text)).toMatchObject({ code: "internal" });
+    expect(logged).toEqual([["public verification: the stored page does not match its contract"]]);
+    const seen = text + JSON.stringify(logged);
+    for (const value of [
+      id,
+      row.verification_id,
+      row.object_sha256,
+      row.kid,
+      row.jws,
+      "row_secret_check",
+    ])
+      expect(seen).not.toContain(value);
   });
 });
