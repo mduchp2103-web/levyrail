@@ -60,6 +60,11 @@ import { REPORT_PATH, Report } from "./Report.js";
 import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
 import { VerificationPage } from "./VerificationPage.js";
 import { createVerificationApi, verificationIdOf, type VerificationApi } from "./verification.js";
+import {
+  createVerificationPublicationApi,
+  verificationPublicationOn,
+  type VerificationPublicationApi,
+} from "./verification-publication.js";
 import { Overview } from "./Overview.js";
 import { OVERVIEW_PATH } from "./overview.js";
 import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
@@ -296,6 +301,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createWebhookDeliveriesApi(api),
       ...createVerifiedRateApi(api),
       ...createVerificationApi(api),
+      ...createVerificationPublicationApi(api),
       ...createReportExportApi(api),
     }),
     [api, planned],
@@ -754,6 +760,7 @@ function route(
     WebhookDeliveriesApi &
     VerifiedRateApi &
     VerificationApi &
+    VerificationPublicationApi &
     ReportExportApi &
     OnboardingApi,
   session: SignedIn,
@@ -814,7 +821,14 @@ function route(
   if (path === VERIFIED_RATE_PAGE && verifiedRateOn()) return <VerifiedRate api={api} />;
   const verification = verificationIdOf(path);
   if (verification !== undefined)
-    return <VerificationPage key={verification} api={api} id={verification} />;
+    return (
+      <VerificationPage
+        key={verification}
+        api={api}
+        id={verification}
+        publication={verificationPublicationOn() ? api : undefined}
+      />
+    );
   if (path === NOTIFICATIONS_PATH)
     return (
       <NotificationSettings
