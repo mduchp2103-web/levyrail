@@ -119,6 +119,22 @@ payload with the receipt you show (ADR-018 §6).
 Needs Web Crypto Ed25519: Node 22 or later, or a current Chrome, Firefox or Safari. Without it,
 `verifyReceipt` throws.
 
+## Checking an evidence pack (off-line)
+
+`await verifyEvidencePack(bytes, jwks, { expectedKind, expectedReceiptId, expectedIssuer })` checks
+an evidence pack's ZIP, its list `manifest.json`, the signature `manifest.jws` and every file against
+the list (ADR-034 §4.2), for the receipt you expect. `jwks` is the issuer's key set you saved, never
+the pack's own `jwks.json`. The first step that fails is the `result`: `malformed`, a signature
+result as above, `manifest_mismatch` or `file_mismatch`; then `unsigned` (nobody signed the list:
+never a pass), `valid` or `valid_key_retired`. A pass says only that Levyrail's key signed this list
+of files: it does not date the list or show that it is the latest, and says nothing of the receipt.
+
+`await verifyEvidencePackProofs(…)`, with the same arguments, then checks what is inside, each with a
+result of its own: `signatures` (one per line of `receipt.jws`), `confirmations` (one per line) and
+`anchors` (one per entry, up to the period's root file). `not_checked` names the files whose content
+it did not check, `receipt.json` and the timestamp token among them. An anchor entry of a kind it
+cannot check yet is `not_checked`, never `included`. Neither function throws for a bad pack.
+
 ## Checking a webhook
 
 `await verifyWebhook(headers, rawBody, { secrets })` checks a webhook from Levyrail (ADR-028; spec
