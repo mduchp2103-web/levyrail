@@ -71,6 +71,7 @@ const HANDLED = [
   "report_export_events",
   "slack_installation_secrets",
   "slack_installations",
+  "verification_anchor_leaves",
   // 0151 (ADR-032 §3.9): payload and external become the tombstone; hashes and verdicts stay.
   "verifications",
   "wallet_limits",
