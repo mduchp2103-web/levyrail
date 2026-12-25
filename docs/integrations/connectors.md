@@ -52,6 +52,12 @@ signed-in client sends these calls. This is what it sends.
 | `POST /v1/connectors/accounts`        | Connects one. `201` with the account.                                                            |
 | `DELETE /v1/connectors/accounts/{id}` | Revokes it and deletes the stored secret. `200` with `revoked_at`; the same call again is `200`. |
 
+`POST` and `DELETE` need the `admin` role or above (ADR-017 §2.2). A `viewer` or `approver` gets
+`403 insufficient_role` with `required_role: "admin"`, before the body (for `POST`) or the id (for `DELETE`) is looked at; that refusal is not
+counted toward the ten `POST`s an hour. Listing the accounts is open to every role; the count of an
+account's public links (`GET /v1/connectors/accounts/{id}/public-links`) needs `admin`, as the
+role that revokes.
+
 ```json
 {
   "provider": "stripe",
@@ -106,7 +112,7 @@ connect it again. The Shopify button asks for `read_orders`
 only, and its scopes are stored: it serves `shopify.refund_order`, and the two Shopify content
 types then end `unknown` with `scope_missing`.
 
-1. `POST /v1/connectors/oauth/{provider}/start` (session and CSRF) answers `200 { "authorize_url" }`.
+1. `POST /v1/connectors/oauth/{provider}/start` (session, CSRF and the `admin` role) answers `200 { "authorize_url" }`.
    Open that address in the same browser (it sets a cookie that binds the flow to it).
 2. You approve at the provider. The provider sends you back to
    `GET /v1/connectors/oauth/{provider}/callback`. In every case it can, it answers `303`:
