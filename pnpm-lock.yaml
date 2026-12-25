@@ -62,6 +62,9 @@ importers:
       '@levyrail/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@levyrail/evidence-pack':
+        specifier: workspace:*
+        version: link:../../packages/evidence-pack
       '@levyrail/money':
         specifier: workspace:*
         version: link:../../packages/money
@@ -71,6 +74,9 @@ importers:
       '@levyrail/oauth-core':
         specifier: workspace:*
         version: link:../../packages/oauth-core
+      '@levyrail/pack-reader':
+        specifier: workspace:*
+        version: link:../../packages/pack-reader
       '@levyrail/receipt':
         specifier: workspace:*
         version: link:../../packages/receipt
