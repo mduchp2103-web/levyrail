@@ -98,6 +98,7 @@ export const APPEND_ONLY_REVIEWED = [
   "verification_checks",
   "verification_events",
   "verification_mismatches",
+  "verification_publications",
   "verification_results",
   "verification_signatures",
   "wallet_limit_events",
@@ -131,6 +132,7 @@ const GLOBAL_TABLES = new Set([
  * is a finding until review adds it here. The test compares this list with the catalog both ways.
  */
 export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
+  "anchor_records(uuid[])",
   "app_org_visible(uuid)",
   "assert_job_claim(uuid, uuid, text, uuid, uuid, timestamp with time zone)",
   "assign_cms_draft(uuid, uuid, timestamp with time zone)",
@@ -163,6 +165,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "expire_execution_token(uuid)",
   "find_api_key(text)",
   "finish_chat_delivery(uuid, integer, text, text, text, integer)",
+  "evidence_pack_pending(text, uuid, text)",
   "finish_chat_press(uuid, text)",
   "finish_chat_prompt_edit(uuid, integer, text, text, integer)",
   "finish_job(uuid, text, uuid)",
@@ -183,6 +186,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "offer_chat_approval(uuid, boolean)",
   "operator_settle_unknown(uuid, uuid, text, text)",
   "public_receipt_action(text)",
+  "public_verification(text)",
   "purge_expired_idempotency(timestamp with time zone)",
   "rate_limit_hit(text, integer, integer)",
   "receipt_unsigned_reason(uuid, text)",
@@ -194,6 +198,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "release_hold(uuid, text)",
   "report_execution_result(uuid, uuid, text, uuid, text, text, jsonb, text, text, boolean)",
   "request_client_confirmation(uuid, text, uuid)",
+  "request_evidence_pack(text, uuid)",
   "reserve_plan(text, text, integer, boolean, text)",
   "resolve_chat_press(uuid, text, text)",
   "resolve_session(uuid, text)",
@@ -214,6 +219,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "set_notification_settings(uuid, boolean, bigint, text, jsonb)",
   "set_receipt_publication(uuid, uuid, boolean, text)",
   "set_report_branding(uuid, text, text, text, text)",
+  "set_verification_publication(uuid, uuid, boolean, text)",
   "set_wallet_limit(uuid, text, text, text, numeric, numeric, numeric, text[], integer)",
   "set_webhook_endpoint_active(uuid, uuid, boolean)",
   "shred_pii_subject(uuid, text, text, timestamp with time zone)",

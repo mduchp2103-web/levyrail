@@ -285,7 +285,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /health`                                       | none    | –                                                   | `implemented` | C2                                        |
 | `GET /v1/actions/{id}`                              | any     | `actions:read`                                      | `implemented` | C1 · lev-002 §2.3                         |
 | `GET /v1/actions/{id}/receipt`                      | any     | `receipts:read`                                     | `implemented` | C1 · lev-002 §2.4, §4                     |
-| `GET /v1/actions/{id}/evidence-pack`                | any     | `receipts:read`                                     | `planned`     | C2 route, C3 spec · ADR-034 §4 (§6.6i)    |
+| `GET /v1/actions/{id}/evidence-pack`                | any     | `receipts:read`                                     | `implemented` | C2 route, C3 spec · ADR-034 §4 (§6.6i)    |
 | `GET /v1/actions/{id}/confirmations`                | any     | `receipts:read`                                     | `planned`     | C2 · ADR-034 §3.2 (§6.6j)                 |
 | `POST /v1/actions/{id}/confirmations`               | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)        |
 | `POST /v1/actions/{id}/confirmation-requests`       | session | approver, and a row in the account org              | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)        |
@@ -346,7 +346,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/usage`                                     | any     | `actions:read`                                      | `implemented` | C2 · ADR-005 §2.10 (§6.5)                 |
 | `POST /v1/auth/magic-link`                          | none    | –                                                   | `implemented` | C2 · ADR-005 §2.1 (§6.2, dashboard)       |
 | `POST /v1/auth/magic-link/verify`                   | none    | –                                                   | `implemented` | C2 · ADR-005 §2.1 (§6.2, dashboard)       |
-| `POST /v1/auth/sign-in-code/verify`                 | none    | –                                                   | `planned`     | C2 · ADR-005b §2.2 (§6.2, dashboard)      |
+| `POST /v1/auth/sign-in-code/verify`                 | none    | –                                                   | `implemented` | C2 · ADR-005b §2.2 (§6.2, dashboard)      |
 | `GET /v1/auth/providers`                            | none    | –                                                   | `implemented` | C1 · ADR-011 §2.6 (§6.2a, dashboard)      |
 | `POST /v1/auth/oauth/{provider}/start`              | none    | –                                                   | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard)      |
 | `GET /v1/auth/oauth/{provider}/callback`            | none    | –                                                   | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard)      |
@@ -373,7 +373,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/connectors/mailchimp/connect`             | session | –                                                   | `planned`     | C2 · D-m1 (§6.6g, dashboard)              |
 | `POST /v1/actions/{id}/publication`                 | session | –                                                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)                 |
 | `GET /public/receipts/{public_id}`                  | none    | –                                                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)                 |
-| `GET /public/receipts/{public_id}/evidence-pack`    | none    | –                                                   | `planned`     | C2 · ADR-034 §4.1 (§6.6i)                 |
+| `GET /public/receipts/{public_id}/evidence-pack`    | none    | –                                                   | `implemented` | C2 · ADR-034 §4.1 (§6.6i)                 |
 | `GET /public/verifications/{public_id}`             | none    | –                                                   | `implemented` | C8 route, C3 spec · ADR-032 §3.6a (§6.6k) |
 | `POST /public/confirmations/view`                   | none    | –                                                   | `planned`     | C2 · ADR-034 §3.2 (§6.6j, dashboard)      |
 | `POST /public/confirmations/confirm`                | none    | –                                                   | `planned`     | C2 · ADR-034 §3.2 (§6.6j, dashboard)      |
@@ -2356,8 +2356,10 @@ normal form (trimmed, lower case); `csrf_token` is opaque, 16 to 256 characters 
 The org `name` is text. `display_name` of a user is text or `null` (a user who has no name), in every
 answer that names a user (session, API keys, the receipt's approver).
 
-`POST /v1/auth/sign-in-code/verify` (ADR-005b §2.2; `planned`) — body `application/json`,
-`{ "email", "code" }`, closed (an unknown field is `400 validation_failed`), no credential, no
+`POST /v1/auth/sign-in-code/verify` (ADR-005b §2.2; `implemented`) — it exists only while the switch
+`LEVYRAIL_SIGNIN_CODE_ENABLED` is `true`. It is off by default, and while it is off the route
+answers the generic `404 not_found` and the e-mail carries no code (ADR-005b §2.1). Its body is `application/json`,
+`{ "email", "code" }`, closed (an unknown field is `400 validation_failed`); no credential, no
 Turnstile (the request for the e-mail passed it). `email` as in `POST /v1/auth/magic-link`; `code`
 is exactly six ASCII digits, else `400 validation_failed`. It counts in the same per-IP bucket as
 the link's verify (30 an hour, ADR-005 §2.5). The answer on success is the link's:
@@ -3274,8 +3276,8 @@ stored rows and stored signatures only: they sign nothing and call no provider (
 - **The answer:** `200 application/zip`, `Content-Disposition: attachment;
 filename="levyrail-evidence-<id>.zip"` (`<id>` is the action or verification id; on the public
   route, the `public_id`, never the action id), `Cache-Control: no-store`,
-  `X-Content-Type-Options: nosniff`. A pack over 25 MiB is `413 pack_too_large` and is never built
-  in part.
+  `X-Content-Type-Options: nosniff`. A pack over 25 MiB, as a ZIP or as the sum of the
+  listed `size` values of the served list (ADR-034 §4.1), is `413 pack_too_large` and is never built in part.
 - **The public pack** carries every confirmation of the receipt, so publishing shows them. A pack
   once downloaded cannot be recalled: withdrawing the publication stops new downloads only.
 - **The list:** `snapshot/` files go only to a session of `approver` or above (list `private`).
@@ -3286,6 +3288,13 @@ filename="levyrail-evidence-<id>.zip"` (`<id>` is the action or verification id;
   The files, the meaning codes, the verifier's steps and its results (`EvidencePackResult`) are
   ADR-034 §4.2's; this section does not repeat them.
 - **What a pack proves**, and what the EU DSS validator checks in it, is ADR-034 §4.4's.
+- **A revoked key:** while a key that signed the receipt is revoked, the contract cannot list it
+  before its `untrusted_from` (#1401), so the pack is not built: `503 service_unavailable` with
+  `Retry-After: 60` and `Cache-Control: no-store`. The answer and the log name neither the key nor
+  the id. If only the key of the **stored list** is revoked, the pack is built without that list:
+  it is served unsigned (the stored signature is not served) and a new list is queued. The same
+  `503` answers while the issuer is not configured, but only for a receipt the caller may read: any
+  other id is the generic `404`.
 - `pack_too_large` is added to the problem codes with the routes.
 
 ### 6.6j Confirmations by agency and client (ADR-034 §3; `planned`)
@@ -3395,6 +3404,7 @@ All are added to `PROBLEMS` by C2 before the freeze (open set, §1.9).
 | ----------------------- | ------ | --------- | -------------------------------------------------------------------------------- |
 | `turnstile_failed`      | 400    | no        | The human check failed.                                                          |
 | `invalid_token`         | 400    | no        | A magic-link token is unknown, expired, used or malformed.                       |
+| `invalid_code`          | 400    | no        | A six-digit sign-in code is unknown, expired, used, wrong or voided.             |
 | `ambiguous_credentials` | 400    | no        | A session cookie and an `Authorization` header in one request.                   |
 | `csrf_failed`           | 403    | no        | `X-CSRF-Token` missing or wrong.                                                 |
 | `session_required`      | 403    | no        | A key was used on a session-only route.                                          |

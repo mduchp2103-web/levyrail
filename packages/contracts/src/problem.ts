@@ -150,6 +150,11 @@ export const PROBLEMS = {
     title: "The sign-in link is invalid, expired or already used",
     retryable: false,
   },
+  invalid_code: {
+    status: 400,
+    title: "The sign-in code is not valid",
+    retryable: false,
+  },
   ambiguous_credentials: {
     status: 400,
     title: "Send either a session cookie or an API key, not both",
@@ -312,6 +317,13 @@ export const PROBLEMS = {
   export_too_large: {
     status: 422,
     title: "The month has too many actions for one export file",
+    retryable: false,
+  },
+  // ADR-034 §4.1 (spec §6.6i): an evidence pack over 25 MiB, or over a limit of its list. It is never
+  // built in part. Not retryable: the same receipt fails the same way.
+  pack_too_large: {
+    status: 413,
+    title: "The evidence pack is larger than the limit",
     retryable: false,
   },
   // ADR-028 §2.6 (spec §4.19): outbound webhook endpoints. Nothing is written by any of them, and

@@ -16,6 +16,7 @@ import {
 import { registerSessionRoutes, sessionTagOnAnswers } from "./auth/session.js";
 import { registerMagicLinkRequest, registerSignInDisabled } from "./auth/magic-link.js";
 import { registerMagicLinkVerify } from "./auth/magic-link-verify.js";
+import { registerSignInCodeVerify } from "./auth/sign-in-code-verify.js";
 import { type ApiDeps, killSwitchBudgetMs } from "./deps.js";
 import { problemResponse } from "./problems.js";
 import { ERRORS_HEADER, ErrorCounter } from "./error-counter.js";
@@ -24,6 +25,7 @@ import { withSecurityHeaders } from "./security-headers.js";
 import { registerReadyRoute } from "./ready.js";
 import { registerActionWriteRoutes } from "./routes/actions.js";
 import { registerActionReadRoutes } from "./routes/actions-read.js";
+import { registerEvidencePackRoutes } from "./routes/evidence-pack.js";
 import { registerUndoRoute } from "./routes/undo.js";
 import { registerVerificationRoutes, verifySyncBudgetMs } from "./routes/verifications.js";
 import { registerExecutionResultRoute } from "./routes/execution-result.js";
@@ -186,7 +188,17 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   if (deps.auth !== undefined) {
     if ("disabled" in deps.auth) registerSignInDisabled(app as unknown as Hono);
     else {
-      registerMagicLinkRequest(app as unknown as Hono, deps.auth);
+      // The key of the sign-in code is derived from the session secret (ADR-005b §2.1). Only where
+      // the code is switched on (LEVYRAIL_SIGNIN_CODE_ENABLED, default off) and its verify route
+      // exists too: a code that no route accepts is never sent, whatever the caller passed in.
+      const requestDeps = { ...deps.auth };
+      Reflect.deleteProperty(requestDeps, "signInCodeSecret");
+      registerMagicLinkRequest(app as unknown as Hono, {
+        ...requestDeps,
+        ...(deps.session === undefined || deps.auth.verify?.signInCode !== true
+          ? {}
+          : { signInCodeSecret: deps.session.sessionSecret }),
+      });
       const verify = deps.auth.verify;
       if (verify !== undefined) {
         // The session secret signs the cookie the route sets: no secret, no route (ADR-005 §2.3).
@@ -194,7 +206,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
           throw new RangeError(
             "the verify route needs the session secret (LEVYRAIL_SESSION_SECRET)",
           );
-        registerMagicLinkVerify(app as unknown as Hono, {
+        const verifyDeps = {
           authDb: deps.auth.authDb,
           db: deps.db,
           sessionSecret: deps.session.sessionSecret,
@@ -213,7 +225,12 @@ export function createApp(deps: ApiDeps): Hono<Env> {
           ...(deps.auth.socketAddress === undefined
             ? {}
             : { socketAddress: deps.auth.socketAddress }),
-        });
+        };
+        registerMagicLinkVerify(app as unknown as Hono, verifyDeps);
+        // The six-digit code of the same e-mail (ADR-005b): the same settings, the same IP bucket,
+        // and only while it is switched on, together with the e-mail text above.
+        if (verify.signInCode === true)
+          registerSignInCodeVerify(app as unknown as Hono, verifyDeps, signInCodeCounter);
       }
     }
   }
@@ -255,6 +272,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerActionReadRoutes(app, deps);
   registerUndoRoute(app, deps);
   registerVerificationRoutes(app, deps);
+  registerEvidencePackRoutes(app, deps);
   registerExecutionTokenRoute(app, deps);
   registerExecutionResultRoute(app, deps);
   registerResolutionRoute(app, deps);

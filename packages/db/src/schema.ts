@@ -5332,6 +5332,9 @@ export const VERIFICATION_EVENT_TYPES = [
   "verify_only.created",
   "verify_only.completed",
   "verify_only.rechecked",
+  // ADR-032 §3.6a (0185): a publication or withdrawal of the verification's public page.
+  "verify_only.published",
+  "verify_only.unpublished",
 ] as const;
 const CODE = "'^[a-z][a-z0-9_]{0,63}$'";
 
@@ -5475,6 +5478,45 @@ export const verificationEvents = pgTable(
       sql`jsonb_typeof(${t.data}) = 'object' AND octet_length(${t.data}::text) <= 4096`,
     ),
     index("verification_events_verification_idx").on(t.verificationId, t.occurredAt),
+  ],
+);
+
+/**
+ * Every publication and withdrawal of a verification's public page (ADR-032 §3.6a, migration
+ * 0185), append-only, the twin of `receipt_publications`. The latest row of a verification (by
+ * `seq`) is its state: public with `public_id`, or withdrawn. Written only by
+ * `set_verification_publication`, with its `verification_events` row; a `public` row is refused
+ * unless the verification is eligible (`verification_publishable`). Ids and times only, no text:
+ * the erasure of an account keeps the rows, and an erased org's verifications are never public.
+ */
+export const verificationPublications = pgTable(
+  "verification_publications",
+  {
+    id: pk(),
+    seq: bigint("seq", { mode: "bigint" }).generatedAlwaysAsIdentity().unique(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** A verification of exactly `org_id`. */
+    verificationId: uuid("verification_id")
+      .notNull()
+      .references(() => verifications.id),
+    public: boolean("public").notNull(),
+    /** 16 random bytes in base64url, minted by the route; set iff `public`. Never reused. */
+    publicId: text("public_id").unique(),
+    /** A user of exactly `org_id` (not of its agency). */
+    actorUserId: uuid("actor_user_id")
+      .notNull()
+      .references(() => users.id),
+    /** The database clock at the insert, whatever the caller supplied. */
+    occurredAt: tstz("occurred_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "verification_publications_public_id",
+      sql`CASE WHEN ${t.public} THEN ${t.publicId} IS NOT NULL AND ${t.publicId} ~ '^[A-Za-z0-9_-]{21}[AQgw]$' ELSE ${t.publicId} IS NULL END`,
+    ),
+    index("verification_publications_verification_idx").on(t.verificationId, t.seq),
   ],
 );
 
@@ -5743,6 +5785,166 @@ export const confirmationRequestMails = pgTable(
 );
 
 /**
+ * ADR-034 §3.3: a confirmation's signature (levyrail.confirmation.v1), by the action receipts' keys
+ * (ADR-018a). Written only by the owner writer. The org's erasure deletes it: its payload holds the
+ * receipt's hash, which the erasure also takes out of the ledger.
+ */
+export const confirmationSignatures = pgTable(
+  "confirmation_signatures",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    confirmationId: uuid("confirmation_id")
+      .notNull()
+      .references(() => receiptConfirmations.id),
+    kid: text("kid")
+      .notNull()
+      .references(() => receiptSigningKeys.kid),
+    payload: bytea("payload").notNull(),
+    payloadSha256: bytea("payload_sha256").notNull(),
+    signature: bytea("signature").notNull(),
+    signedAt: tstz("signed_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("confirmation_signatures_kid_key").on(t.confirmationId, t.kid),
+    check(
+      "confirmation_signatures_payload_size",
+      sql`octet_length(${t.payload}) BETWEEN 2 AND 16384`,
+    ),
+    check("confirmation_signatures_payload_sha256", sql`${t.payloadSha256} = sha256(${t.payload})`),
+    check("confirmation_signatures_signature_length", sql`octet_length(${t.signature}) = 64`),
+    index("confirmation_signatures_org_idx").on(t.orgId),
+    index("confirmation_signatures_kid_idx").on(t.kid),
+  ],
+);
+
+/** ADR-034 §4.2: the three lists of a receipt's evidence pack, each signed on its own. */
+export const EVIDENCE_PACK_AUDIENCES = ["private", "private_withheld", "public"] as const;
+
+/**
+ * ADR-034 §4.2, §4.3: the signed lists of a receipt's evidence pack, with the payload, the signature and
+ * the PDF's bytes. The latest row (`seq`) of a receipt and an audience is the one a pack serves. Only the
+ * latest keeps its PDF; the lists and their signatures stay. The erasure deletes them.
+ */
+export const evidencePacks = pgTable(
+  "evidence_packs",
+  {
+    id: pk(),
+    seq: bigint("seq", { mode: "bigint" }).generatedAlwaysAsIdentity().unique(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id").references(() => actions.id),
+    verificationId: uuid("verification_id").references(() => verifications.id),
+    audience: text("audience").notNull(),
+    manifest: bytea("manifest").notNull(),
+    summaryPdf: bytea("summary_pdf"),
+    kid: text("kid")
+      .notNull()
+      .references(() => receiptSigningKeys.kid),
+    payload: bytea("payload").notNull(),
+    payloadSha256: bytea("payload_sha256").notNull(),
+    signature: bytea("signature").notNull(),
+    signedAt: tstz("signed_at").notNull().defaultNow(),
+  },
+  (t) => [
+    oneOf("evidence_packs", t.audience, "audience", EVIDENCE_PACK_AUDIENCES),
+    check("evidence_packs_one_receipt", sql`num_nonnulls(${t.actionId}, ${t.verificationId}) = 1`),
+    check(
+      "evidence_packs_public_action",
+      sql`${t.audience} <> 'public' OR ${t.actionId} IS NOT NULL`,
+    ),
+    check(
+      "evidence_packs_sizes",
+      sql`octet_length(${t.manifest}) BETWEEN 2 AND 26214400 AND octet_length(${t.summaryPdf}) BETWEEN 1 AND 26214400 AND octet_length(${t.payload}) BETWEEN 2 AND 16384`,
+    ),
+    check("evidence_packs_payload_sha256", sql`${t.payloadSha256} = sha256(${t.payload})`),
+    check("evidence_packs_signature_length", sql`octet_length(${t.signature}) = 64`),
+    index("evidence_packs_action_idx").on(t.actionId, t.audience, t.seq),
+    index("evidence_packs_verification_idx").on(t.verificationId, t.audience, t.seq),
+    index("evidence_packs_org_idx").on(t.orgId),
+    index("evidence_packs_kid_idx").on(t.kid),
+  ],
+);
+
+/**
+ * The queue that has those lists built and signed (ADR-034 §4.2). At most one queued and one claimed job
+ * per receipt and audience: a change that arrives while a list is being built queues the next one.
+ */
+export const evidencePackSignJobs = pgTable(
+  "evidence_pack_sign_jobs",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id").references(() => actions.id),
+    verificationId: uuid("verification_id").references(() => verifications.id),
+    audience: text("audience").notNull(),
+    status: text("status").notNull().default("queued"),
+    runAfter: tstz("run_after").notNull(),
+    leaseUntil: tstz("lease_until"),
+    claimToken: uuid("claim_token"),
+    claims: integer("claims").notNull().default(0),
+    lapses: integer("lapses").notNull().default(0),
+    createdAt: tstz("created_at").notNull(),
+  },
+  (t) => [
+    oneOf("evidence_pack_sign_jobs", t.audience, "audience", EVIDENCE_PACK_AUDIENCES),
+    oneOf("evidence_pack_sign_jobs", t.status, "status", JOB_STATUSES),
+    check(
+      "evidence_pack_sign_jobs_receipt",
+      sql`num_nonnulls(${t.actionId}, ${t.verificationId}) = 1 AND (${t.audience} <> 'public' OR ${t.actionId} IS NOT NULL)`,
+    ),
+    check(
+      "evidence_pack_sign_jobs_lease",
+      sql`(${t.status} = 'claimed') = (${t.leaseUntil} IS NOT NULL) AND (${t.status} = 'claimed') = (${t.claimToken} IS NOT NULL) AND ${t.claims} >= 0 AND ${t.lapses} >= 0 AND ${t.lapses} <= ${t.claims}`,
+    ),
+    uniqueIndex("evidence_pack_sign_jobs_one_queued")
+      .on(sql`coalesce(${t.actionId}, ${t.verificationId})`, t.audience)
+      .where(sql`${t.status} = 'queued'`),
+    uniqueIndex("evidence_pack_sign_jobs_one_claimed")
+      .on(sql`coalesce(${t.actionId}, ${t.verificationId})`, t.audience)
+      .where(sql`${t.status} = 'claimed'`),
+    index("evidence_pack_sign_jobs_due_idx").on(t.status, t.runAfter),
+  ],
+);
+
+/** One job per confirmation or withdrawal, queued in its transaction (rule 3); the worker claims it. */
+export const confirmationSignJobs = pgTable(
+  "confirmation_sign_jobs",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    confirmationId: uuid("confirmation_id")
+      .notNull()
+      .references(() => receiptConfirmations.id),
+    status: text("status").notNull().default("queued"),
+    runAfter: tstz("run_after").notNull(),
+    leaseUntil: tstz("lease_until"),
+    claimToken: uuid("claim_token"),
+    claims: integer("claims").notNull().default(0),
+    lapses: integer("lapses").notNull().default(0),
+    createdAt: tstz("created_at").notNull(),
+  },
+  (t) => [
+    oneOf("confirmation_sign_jobs", t.status, "status", JOB_STATUSES),
+    check(
+      "confirmation_sign_jobs_lease",
+      sql`(${t.status} = 'claimed') = (${t.leaseUntil} IS NOT NULL) AND (${t.status} = 'claimed') = (${t.claimToken} IS NOT NULL) AND ${t.claims} >= 0 AND ${t.lapses} >= 0 AND ${t.lapses} <= ${t.claims}`,
+    ),
+    uniqueIndex("confirmation_sign_jobs_one_open")
+      .on(t.confirmationId)
+      .where(sql`${t.status} IN ('queued', 'claimed')`),
+    index("confirmation_sign_jobs_due_idx").on(t.status, t.runAfter),
+  ],
+);
+
+/**
  * ADR-034 §3.2: where the client org's confirmation links go. A table of its own, not a column of
  * `organizations`, which every role of the org reads: no tenant role reads or writes this one. The
  * agency sets the address; it takes requests once its 6-digit code came back. The erasure deletes it.
@@ -5856,5 +6058,111 @@ export const confirmationEvents = pgTable(
         AND (${t.type} IN ('confirmation.email_set', 'confirmation.email_checked'))
           = (num_nonnulls(${t.confirmationId}, ${t.requestId}) = 0)`,
     ),
+  ],
+);
+
+/**
+ * Every real leaf's place in its batch's tree, over all leaf kinds (ADR-023 §2.1, amended): one row
+ * per leaf, taken by the leaf's own insert trigger, so `(batch_id, leaf_index)` is unique across the
+ * receipt and verification leaf tables by constraint. Global, no tenant column, RLS on with no
+ * policy and no grant: no runtime role reads or writes it. Deleted only with its leaf, by erasure.
+ */
+export const anchorLeafSlots = pgTable(
+  "anchor_leaf_slots",
+  {
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
+    leafIndex: integer("leaf_index").notNull(),
+    kind: text("kind").notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "anchor_leaf_slots_pk", columns: [t.batchId, t.leafIndex] }),
+    check("anchor_leaf_slots_leaf_index", sql`${t.leafIndex} >= 0`),
+    check("anchor_leaf_slots_kind", sql`${t.kind} IN ('receipt', 'verification', 'confirmation')`),
+  ],
+);
+
+/**
+ * One leaf per stored verification signature (ADR-023 §2.1 amended, ADR-032 §3.6), in the form of
+ * `receipt_anchor_leaves`: its place in its batch's tree, its secret salt and its inclusion path.
+ * Tenant rows (RLS). Append-only; deleted only by erasure (its signature stays, ADR-032 §3.9).
+ */
+export const verificationAnchorLeaves = pgTable(
+  "verification_anchor_leaves",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** The signature (checked by a trigger, not a foreign key, as for receipt leaves; see 0122). */
+    verificationSignatureId: uuid("verification_signature_id")
+      .notNull()
+      .unique("verification_anchor_leaves_signature_key"),
+    verificationId: uuid("verification_id")
+      .notNull()
+      .references(() => verifications.id),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
+    leafIndex: integer("leaf_index").notNull(),
+    leafHash: bytea("leaf_hash").notNull(),
+    salt: bytea("salt").notNull(),
+    /** The sibling hashes from the leaf up, 32 bytes each: 32 × log2(tree_size) bytes. */
+    path: bytea("path").notNull(),
+  },
+  (t) => [
+    unique("verification_anchor_leaves_batch_index_key").on(t.batchId, t.leafIndex),
+    check("verification_anchor_leaves_leaf_index", sql`${t.leafIndex} >= 0`),
+    check("verification_anchor_leaves_leaf_hash_length", sql`octet_length(${t.leafHash}) = 32`),
+    check("verification_anchor_leaves_salt_length", sql`octet_length(${t.salt}) = 32`),
+    check(
+      "verification_anchor_leaves_path_length",
+      sql`octet_length(${t.path}) BETWEEN 128 AND 640 AND octet_length(${t.path}) % 32 = 0`,
+    ),
+    index("verification_anchor_leaves_org_idx").on(t.orgId),
+    index("verification_anchor_leaves_verification_idx").on(t.verificationId),
+  ],
+);
+
+/**
+ * One leaf per stored confirmation signature (ADR-023 §2.1, third source; ADR-034 §3.3), in the form
+ * of `verification_anchor_leaves`. Tenant rows (RLS). Append-only; the erasure deletes a leaf with its
+ * salt, and its signature after it.
+ */
+export const confirmationAnchorLeaves = pgTable(
+  "confirmation_anchor_leaves",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** The signature (checked by a trigger, not a foreign key, as for receipt leaves; see 0122). */
+    confirmationSignatureId: uuid("confirmation_signature_id")
+      .notNull()
+      .unique("confirmation_anchor_leaves_signature_key"),
+    confirmationId: uuid("confirmation_id")
+      .notNull()
+      .references(() => receiptConfirmations.id),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
+    leafIndex: integer("leaf_index").notNull(),
+    leafHash: bytea("leaf_hash").notNull(),
+    salt: bytea("salt").notNull(),
+    /** The sibling hashes from the leaf up, 32 bytes each: 32 × log2(tree_size) bytes. */
+    path: bytea("path").notNull(),
+  },
+  (t) => [
+    unique("confirmation_anchor_leaves_batch_index_key").on(t.batchId, t.leafIndex),
+    check("confirmation_anchor_leaves_leaf_index", sql`${t.leafIndex} >= 0`),
+    check("confirmation_anchor_leaves_leaf_hash_length", sql`octet_length(${t.leafHash}) = 32`),
+    check("confirmation_anchor_leaves_salt_length", sql`octet_length(${t.salt}) = 32`),
+    check(
+      "confirmation_anchor_leaves_path_length",
+      sql`octet_length(${t.path}) BETWEEN 128 AND 640 AND octet_length(${t.path}) % 32 = 0`,
+    ),
+    index("confirmation_anchor_leaves_org_idx").on(t.orgId),
+    index("confirmation_anchor_leaves_confirmation_idx").on(t.confirmationId),
   ],
 );

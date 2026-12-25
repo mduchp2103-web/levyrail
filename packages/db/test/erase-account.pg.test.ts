@@ -62,11 +62,14 @@ const HANDLED = [
   "sessions",
   // mutable tenant content
   "cms_site_secrets",
+  "confirmation_anchor_leaves",
   "confirmation_requests",
+  "confirmation_signatures",
   "connector_account_objects",
   "connector_pending_secrets",
   "connector_accounts",
   "connector_secrets",
+  "evidence_packs",
   "idempotency_keys",
   "receipt_anchor_leaves",
   "receipt_confirmations",
@@ -74,6 +77,7 @@ const HANDLED = [
   "report_export_events",
   "slack_installation_secrets",
   "slack_installations",
+  "verification_anchor_leaves",
   // 0151 (ADR-032 §3.9): payload and external become the tombstone; hashes and verdicts stay.
   "verifications",
   "wallet_limits",
@@ -102,10 +106,12 @@ const KEPT = [
   "cms_drafts",
   "confirmation_events",
   "confirmation_request_mails",
+  "confirmation_sign_jobs",
   "connector_evidence_keys",
   "cost_entries",
   "cost_reservations",
   "erasure_gates",
+  "evidence_pack_sign_jobs",
   "execution_tokens",
   "facts_snapshots",
   "identifiers",
@@ -128,6 +134,9 @@ const KEPT = [
   // 0097: which action was made public or withdrawn, by whom and when, and a random id; no text.
   // An erased org's receipts are never public (receipt_publishable).
   "receipt_publications",
+  // 0185: the same for a verification's public page; an erased org's are never public
+  // (verification_publishable).
+  "verification_publications",
   "report_branding_events",
   // 0086: a kind, a closed reason and a time of a connector account; no text.
   "connector_account_events",

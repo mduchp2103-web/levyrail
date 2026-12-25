@@ -15,6 +15,7 @@ import type { KillSwitchEventsReport } from "./kill-switch-events.js";
 import type { WebhookSendReport } from "./webhook-send.js";
 import { errorFrames, errorLabel } from "./error-label.js";
 import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
+import { runConfirmationSignPass } from "./confirmation-sign-job.js";
 import { runVerificationSignPass } from "./verification-sign-job.js";
 
 /** The longest the loop waits for one heartbeat write before going on to its jobs. */
@@ -71,6 +72,8 @@ export function scanForAnomalies(db: Db, timeoutMs: number): Promise<AnomalyScan
 
 /** Chat deliveries are sent at start-up and then at most once per this interval, single flight. */
 export const CHAT_SEND_EVERY_MS = 2_000;
+/** After an e-mail that the provider did not take: an outage then costs one e-mail a minute. */
+export const CONFIRMATION_MAIL_PAUSE_MS = 60_000;
 /** On stop, the loop waits this long for a pass that is in flight to write its verdicts. */
 export const CHAT_SEND_STOP_WAIT_MS = 15_000;
 
@@ -79,6 +82,27 @@ export interface ChatSendSettings {
   /** One pass over the due deliveries (`sendChatDeliveries` with the process's bot). */
   readonly run: (db: Db) => Promise<ChatSendReport>;
   /** Replaced only in tests; default `CHAT_SEND_STOP_WAIT_MS`. */
+  readonly stopWaitMs?: number;
+}
+
+/** The e-mails of a client's confirmation link (ADR-034 §3.2): the chat sender's interval and stop. */
+export interface ConfirmationMailSettings {
+  /** One pass over the due e-mails (`sendConfirmationMails` with the process's e-mail sender). */
+  readonly run: (db: Db, stopped: () => boolean) => Promise<ChatSendReport>;
+  /** Replaced only in tests; default `CHAT_SEND_STOP_WAIT_MS`. */
+  readonly stopWaitMs?: number;
+}
+
+/** After a pass that found nothing, the next over the evidence packs waits this long; single flight. */
+export const EVIDENCE_PACK_EVERY_MS = 5_000;
+/** How long the loop waits at its stop for the pack in hand; the jobs after it go back at once. */
+export const EVIDENCE_PACK_STOP_WAIT_MS = 10_000;
+
+/** The builder and signer of the evidence packs (ADR-034 §4.2): a pack is drawn, so the loop never waits. */
+export interface EvidencePackSettings {
+  /** One pass (`runEvidencePackSignPass`): how many jobs it claimed. */
+  readonly run: (deps: WorkerDeps, onError: (e: unknown) => void, stopped: () => boolean) => Promise<number>; // prettier-ignore
+  /** Replaced only in tests; default `EVIDENCE_PACK_STOP_WAIT_MS`. */
   readonly stopWaitMs?: number;
 }
 
@@ -161,6 +185,10 @@ export interface LoopSettings {
    * `CHAT_SEND_EVERY_MS` and never while one is running. The loop does not wait for it.
    */
   readonly chat?: ChatSendSettings;
+  /** When set, the loop starts a pass of the confirmation e-mails, as for the chat sender. */
+  readonly confirmationMail?: ConfirmationMailSettings;
+  /** When set, and only while the signing gate is on, the loop starts a pass over the evidence packs. */
+  readonly evidencePacks?: EvidencePackSettings;
   /**
    * When set, the loop starts a queueing pass of the weekly report before a claim, at most once per
    * `WEEKLY_QUEUE_EVERY_MS` and never while one is running. The loop does not wait for it.
@@ -215,6 +243,8 @@ function report(
     | "housekeeping"
     | "anomaly scan"
     | "chat send"
+    | "confirmation mail"
+    | "evidence packs"
     | "webhook send"
     | "kill switch events"
     | "weekly queue"
@@ -267,6 +297,12 @@ export async function runLoop(
   // The pass in flight, if any: single flight, so a slow provider costs one pass, never one per
   // poll, and two passes never hold claims of the same queue at once.
   let sending: Promise<void> | undefined;
+  // The same for the confirmation e-mails.
+  let mailing: Promise<void> | undefined;
+  let lastMail: number | undefined;
+  let mailWait = CHAT_SEND_EVERY_MS;
+  let packing: Promise<void> | undefined;
+  let lastPacked: number | undefined;
   let lastQueued: number | undefined;
   // The queueing pass in flight, if any: single flight, as for the chat sender.
   let queueing: Promise<void> | undefined;
@@ -387,6 +423,66 @@ export async function runLoop(
           })
           .finally(() => {
             sending = undefined;
+          });
+      }
+    }
+    const cm = settings.confirmationMail;
+    if (cm !== undefined && mailing === undefined) {
+      const at = deps.now().getTime();
+      if (lastMail === undefined || at - lastMail >= mailWait || at < lastMail) {
+        lastMail = at;
+        // Never a gate for the jobs, as the chat sender. Counts only: never an address or a token.
+        mailing = cm
+          .run(deps.db, stopped)
+          .then((r) => {
+            mailWait =
+              r.unknown + r.retry + r.unrecorded > 0
+                ? CONFIRMATION_MAIL_PAUSE_MS
+                : CHAT_SEND_EVERY_MS;
+            if (r.sent + r.retry + r.unknown + r.failed + r.unrecorded > 0)
+              console.log(
+                `worker confirmation mail: sent=${String(r.sent)} retry=${String(r.retry)} unknown=${String(r.unknown)} failed=${String(r.failed)} unrecorded=${String(r.unrecorded)}`,
+              );
+          })
+          .catch((e: unknown) => {
+            // Its claim may have been committed: that e-mail is never sent again, so no quick retry.
+            mailWait = CONFIRMATION_MAIL_PAUSE_MS;
+            report("confirmation mail", e);
+          })
+          .finally(() => {
+            mailing = undefined;
+          });
+      }
+    }
+    const ep = settings.evidencePacks;
+    if (ep !== undefined && packing === undefined && deps.signing?.gate.on === true) {
+      const at = deps.now().getTime();
+      if (
+        lastPacked === undefined ||
+        at - lastPacked >= EVIDENCE_PACK_EVERY_MS ||
+        at < lastPacked
+      ) {
+        lastPacked = at;
+        // Never a gate for the jobs, as the chat sender.
+        packing = ep
+          .run(
+            deps,
+            (e) => {
+              report("evidence packs", e);
+            },
+            stopped,
+          )
+          .then((claimed) => {
+            if (claimed === 0) return;
+            console.log(`worker evidence packs: claimed=${String(claimed)}`);
+            // There may be more: one receipt queues up to three lists, and the queue is every org's.
+            lastPacked = undefined;
+          })
+          .catch((e: unknown) => {
+            report("evidence packs", e);
+          })
+          .finally(() => {
+            packing = undefined;
           });
       }
     }
@@ -559,11 +655,14 @@ export async function runLoop(
         report("job", e, job.kind);
       }
     }
-    // ADR-032 §3.6: verification signing, only while the signing gate is on.
+    // ADR-032 §3.6, ADR-034 §3.3: the signing queues, only while the signing gate is on.
     let signed = 0;
-    if (!stopped()) {
+    const signPasses =
+      deps.signing?.gate.on === true ? [runVerificationSignPass, runConfirmationSignPass] : [];
+    for (const signPass of signPasses) {
+      if (stopped()) break;
       try {
-        signed = await runVerificationSignPass(
+        signed += await signPass(
           deps,
           settings.leaseSeconds,
           settings.batch,
@@ -590,6 +689,8 @@ export async function runLoop(
     bounded(anchoring, settings.anchor?.stopWaitMs ?? ANCHOR_STOP_WAIT_MS),
     bounded(verifying, settings.verify?.stopWaitMs ?? VERIFY_STOP_WAIT_MS),
     bounded(sending, settings.chat?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS),
+    bounded(mailing, settings.confirmationMail?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS),
+    bounded(packing, settings.evidencePacks?.stopWaitMs ?? EVIDENCE_PACK_STOP_WAIT_MS),
     bounded(sendingHooks, settings.webhooks?.stopWaitMs ?? WEBHOOK_SEND_STOP_WAIT_MS),
     bounded(
       storingSwitch,
