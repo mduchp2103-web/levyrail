@@ -240,6 +240,20 @@ describePg("receipt signing job (real Postgres)", () => {
     });
   };
 
+  it("a claim gone before the input is read (#2358): the run leaves the job, never throws; one signature, in each tenant", async () => {
+    const s = await signer();
+    for (const k of ["A", "B"] as const) {
+      const a = await succeeded(k);
+      const j = await claimOf(a);
+      // another run of the same job signs it and ends the job before this one reads its input
+      expect(await runReceiptSign(pgx.worker, s, j, () => new Date())).toBe("signed");
+      expect((await jobRow(j.jobId))?.status).toBe("done");
+      expect(await runReceiptSign(pgx.worker, s, j, () => new Date())).toBe("unknown_left");
+      expect((await jobRow(j.jobId))?.status).toBe("done");
+      expect(await stored(k, a)).toHaveLength(1);
+    }
+  });
+
   it("signs version 1 in each tenant, a verifiable JWS of that action; a change signs version 2; a repeat signs nothing", async () => {
     const s = await signer();
     for (const k of ["A", "B"] as const) {

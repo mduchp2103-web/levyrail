@@ -128,6 +128,9 @@ export async function runReceiptSign(
   } catch (err) {
     if (err instanceof ReceiptSignRefused && err.refusal === "receipt_org_erased")
       return end("ended_org_erased");
+    // The claim is gone before anything was signed (another run of this job ended it, or its lease
+    // passed): nothing is stored by this run; the job is left, as at the record (#2358).
+    if (claimGone(err)) return "unknown_left";
     throw err;
   }
   if (read === "nothing_to_sign") return end("nothing_to_sign");
