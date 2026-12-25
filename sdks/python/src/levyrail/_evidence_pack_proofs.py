@@ -4,7 +4,9 @@ the pack's (ADR-034 §4.2): the signatures of `receipt.jws` (one per line) and t
 files hold (`verify_evidence_pack`: `valid`, `valid_key_retired` or `unsigned`), with the same
 trusted keys, and the confirmations of `confirmations/<uuid>.jws` (ADR-034 §3.3). No network, and
 the timestamp token is not read (DSS's work, §4.4). Anchors are read for an action receipt's
-signatures only: the entries of a verification and of a confirmation have their own schemas."""
+signatures only: the entries of a verification and of a confirmation have their own schemas, which
+this version does not check: such an entry is `not_checked`, not even for its form (a later layer
+reads them, and then an entry that names no JWS of the pack is `malformed`)."""
 
 from __future__ import annotations
 

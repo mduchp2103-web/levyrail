@@ -205,8 +205,8 @@ canonicalizer and the payload check need no crypto library; checking the signatu
   leaf-to-root path (ADR-023 §4.2) proves that line and its period and root are the file's and
   `anchors/<period>.root`'s, else `not_included`, `period_mismatch`, `root_mismatch` or `no_root`;
   `signature_not_valid` when it proves a line whose signature does not hold (an anchor is not a
-  signature); an entry of a verification or a confirmation (ADR-023 §4.1) is `not_checked`, which
-  is neither a pass nor a tamper, and more than 1000 entries in a file, or more tries than 4096 over
+  signature); an entry of a verification or a confirmation (ADR-023 §4.1) is `not_checked` in this
+  version, not even for its form, which is neither a pass nor a tamper, and more than 1000 entries in a file, or more tries than 4096 over
   all the files, is `too_many`. An anchor never turns an invalid signature into a valid one. The
   timestamp token (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4). Each
   line of a `confirmations/<uuid>.jws` (a re-signing adds a line, as in `receipt.jws`) gets its own
