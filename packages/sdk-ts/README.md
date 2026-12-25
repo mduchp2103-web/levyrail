@@ -281,8 +281,8 @@ kind, or a JWS whose header names one, is `malformed`. Neither is anchored yet, 
 `checkAnchorOnChain` reads receipt entries only.
 
 An entry may carry `timestamp`, what Levyrail states of the day's timestamp token (ADR-035 §3.4). Only its
-form is checked: it is outside every signature, so it changes no result and proves no time. A
-`timestamp` out of form makes the entry `malformed`.
+form is checked: one out of form makes the entry `malformed`. It is outside every signature, so a
+well-formed one changes no result and proves no time.
 
 ## Checking an anchor on chain
 
