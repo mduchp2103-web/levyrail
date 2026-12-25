@@ -219,6 +219,12 @@ const signatureOf = (
 const joined = (parts: readonly string[]): string =>
   parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}`;
 
+/** The networks a pack's line names (template §2, item 8). A deployment anchors on one kind only. */
+const NETWORKS: ReadonlyMap<string, string> = new Map([
+  ["eip155:8453", "Base"],
+  ["eip155:84532", "Base Sepolia (test network)"],
+]);
+
 type Content = PackContent & { readonly facts: SummaryFacts };
 
 /** The parts of `summary.pdf` that every receipt has (docs/design/pdf/summary-pdf.md §2). */
@@ -233,23 +239,26 @@ const summaryOf = (
   },
 ): PackSummary => {
   const has = (path: RegExp) => list.files.some((f) => path.test(f.path));
-  // The days that hold the version shown and are on Base: not one that is still pending, a test network's,
-  // or one of an older version or of a confirmation alone.
-  const days = c.anchors.filter((d) =>
-    (d.entries as readonly AnchorEntry[]).some(
-      (e) =>
-        e.schema !== "levyrail.confirmation_anchor.v1" &&
-        ("receipt_version" in e ? e.receipt_version : 1) === own.current &&
-        e.chains.some((x) => x.chain === "eip155:8453" && x.status === "anchored"),
-    ),
+  // The networks that finally hold a day with the version shown: not one that is still pending, or a day of
+  // an older version or of a confirmation alone.
+  const shownIn = (c.anchors.flatMap((d) => d.entries) as readonly AnchorEntry[]).filter(
+    (e) =>
+      e.schema !== "levyrail.confirmation_anchor.v1" &&
+      ("receipt_version" in e ? e.receipt_version : 1) === own.current,
   );
+  const held = [...NETWORKS].flatMap(([chain, name]) => {
+    const on = shownIn.filter((e) => e.chains.some((x) => x.chain === chain && x.status === "anchored")); // prettier-ignore
+    const tsa = on.findLast((e) => e.timestamp?.status === "stamped")?.timestamp?.tsa;
+    return on.length === 0
+      ? []
+      : [`the receipt's place in a daily fingerprint on ${name}`, ...(tsa == null ? [] : [`a time stamp on that fingerprint from ${tsa}`])]; // prettier-ignore
+  });
   const proofs = [
     ...(has(/^receipt\.jws$/) ? ["Levyrail's signature on the receipt"] : []),
     ...(has(/^confirmations\//) ? ["the signed confirmations"] : []),
     // The summary is only ever drawn for a list that is signed next.
     "the signed list of files",
-    ...(days.length > 0 ? ["the receipt's place in a daily fingerprint on Base"] : []),
-    ...(days.some((d) => d.token !== null) ? ["an EU time stamp on that fingerprint"] : []),
+    ...held,
   ];
   const { checks, current, ...shown } = own;
   return {

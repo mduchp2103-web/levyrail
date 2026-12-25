@@ -176,7 +176,7 @@ describePg("the anchors of an evidence pack (real Postgres)", () => {
     expect(proofs.not_checked).toContain(`anchors/${content.anchors[0]?.period ?? ""}.tst`);
     expect(Buffer.from(content.anchors[0]?.token ?? []).equals(token)).toBe(true);
     expect(content.stateAsOf).toBe("2098-12-31T23:30:00.500Z");
-    expect(text).toContain("EU time stamp on that fingerprint");
+    expect(text).toContain("a time stamp on that fingerprint from CN=Test TSA");
   });
 
   it("a public pack whose signature is withheld names no day either; the other tenant's does", async () => {

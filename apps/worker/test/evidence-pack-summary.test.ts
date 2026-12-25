@@ -272,8 +272,9 @@ it("a fingerprint on Base is named only when the version shown is in one that is
   for (const other of [
     entry(BASE, "pending"),
     entry(BASE, "unknown"),
-    // a test network is not Base
-    entry("eip155:84532", "anchored"),
+    entry("eip155:84532", "pending"),
+    // a network that the line has no words for
+    entry("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "anchored"),
     entry(BASE, "anchored", { receipt_version: 2 }),
     { schema: "levyrail.confirmation_anchor.v1", confirmation_id: ID, chains: [{ chain: BASE, status: "anchored" }] }, // prettier-ignore
   ]) {
@@ -285,7 +286,15 @@ it("a fingerprint on Base is named only when the version shown is in one that is
   expect(summary(receipt, { signatures: [first], anchors: [{ period: "2026-12-24", entries: [lone], root: new Uint8Array(32), token: null }] }).proof).not.toContain("fingerprint"); // prettier-ignore
   // content that changed after the signature is in no day's tree
   expect(anchored([entry(BASE, "anchored")], null, { ...receipt, unsigned_reason: "not_signed_yet" })).not.toContain("fingerprint"); // prettier-ignore
-  expect(anchored([entry(BASE, "anchored")], new Uint8Array(1))).toContain("a daily fingerprint on Base and an EU time stamp on that fingerprint."); // prettier-ignore
+  // a test network is named as one, never as Base
+  const sepolia = anchored([entry("eip155:84532", "anchored")]);
+  expect(sepolia).toContain("a daily fingerprint on Base Sepolia (test network).");
+  // the authority is named as the entry names it; whether the stamp is qualified is not ours to say
+  const timestamp = { status: "stamped", tsa: "CN=An Authority" };
+  const stamped = anchored([entry(BASE, "anchored", { timestamp })], new Uint8Array(1));
+  expect(stamped).toContain("a daily fingerprint on Base and a time stamp on that fingerprint from CN=An Authority."); // prettier-ignore
+  expect(stamped).not.toMatch(/\bEU\b|qualified/i);
+  expect(anchored([entry(BASE, "anchored", { timestamp: { status: "pending", tsa: null } })])).not.toContain("time stamp"); // prettier-ignore
 });
 
 it("a verification's one version is in a day's tree by its own entry", () => {
