@@ -5,7 +5,7 @@
 // (hard rule 2). The per-IP limit of `/public/*` (app.ts) runs before both.
 // The token is a bearer secret: it is hashed here and reaches no query, log line, error or answer. Every
 // token that opens nothing (foreign, used, expired, voided, of a receipt with a newer version) is the
-// same generic 404, byte for byte; no answer holds an id or is stored.
+// same generic 404, byte for byte; no answer holds an id, and none that is given here is stored.
 import { createHash } from "node:crypto";
 import { problem } from "@levyrail/contracts";
 import {

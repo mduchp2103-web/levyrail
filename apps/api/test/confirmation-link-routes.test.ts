@@ -58,16 +58,19 @@ describe.each(["/public/confirmations/view", "/public/confirmations/confirm"])("
     ["a hash in its place", JSON.stringify({ token: HASH })],
     ["one more key", JSON.stringify({ token: TOKEN, org_id: "x" })],
     ["over 1 KiB", `${" ".repeat(1024)}${JSON.stringify({ token: TOKEN })}`],
-  ])("a body with %s is 400 before the database, and repeats nothing of it", async (_, body) => {
-    const r = await post(path, body);
-    const text = await r.text();
-    expect(r.status).toBe(400);
-    expect(r.headers.get("Cache-Control")).toBe("no-store");
-    expect(JSON.parse(text)).toMatchObject({ code: "validation_failed" });
-    expect(text).not.toContain(TOKEN.slice(1));
-    expect(asked).toEqual([]);
-    expect(logged).toEqual([]);
-  });
+  ])(
+    "a body with %s is 400 before the database, and does not repeat the token",
+    async (_, body) => {
+      const r = await post(path, body);
+      const text = await r.text();
+      expect(r.status).toBe(400);
+      expect(r.headers.get("Cache-Control")).toBe("no-store");
+      expect(JSON.parse(text)).toMatchObject({ code: "validation_failed" });
+      expect(text).not.toContain(TOKEN.slice(1));
+      expect(asked).toEqual([]);
+      expect(logged).toEqual([]);
+    },
+  );
 
   it.each([
     ["the database refused", new ConfirmationDbError("confirmation_confirm", "40001"), "(40001)"],

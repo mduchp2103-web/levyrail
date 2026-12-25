@@ -375,8 +375,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /public/receipts/{public_id}`                  | none    | –                                                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)                 |
 | `GET /public/receipts/{public_id}/evidence-pack`    | none    | –                                                   | `implemented` | C2 · ADR-034 §4.1 (§6.6i)                 |
 | `GET /public/verifications/{public_id}`             | none    | –                                                   | `planned`     | C8 route, C3 spec · ADR-032 §3.6a (§6.6k) |
-| `POST /public/confirmations/view`                   | none    | –                                                   | `implemented` | C2 · ADR-034 §3.2 (§6.6j, dashboard)      |
-| `POST /public/confirmations/confirm`                | none    | –                                                   | `implemented` | C2 · ADR-034 §3.2 (§6.6j, dashboard)      |
+| `POST /public/confirmations/view`                   | none    | –                                                   | `implemented` | C15 · ADR-034 §3.2 (§6.6j, dashboard)     |
+| `POST /public/confirmations/confirm`                | none    | –                                                   | `implemented` | C15 · ADR-034 §3.2 (§6.6j, dashboard)     |
 | `GET /public/metrics`                               | none    | –                                                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)        |
 | `POST /public/plan-reservations`                    | none    | –                                                   | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)        |
 | `GET /.well-known/levyrail-receipt-keys.json`       | none    | –                                                   | `implemented` | C2 · ADR-018 §5 (§6.6d)                   |
@@ -3334,7 +3334,7 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   confirmation" or "Confirm as the client". A foreign, used, expired or voided token, or a receipt with a
   newer version, is the same `404`. Both are rate-limited per IP. A body that is not exactly
   `{ "token" }` with 22 characters of base64url, or is over 1 KiB, is `400 validation_failed`, which says
-  nothing about a link. Every answer of the two routes is `Cache-Control: no-store`. A confirm that ends in a `5xx` or with
+  nothing about a link. What the two routes answer, and the `429`, is `Cache-Control: no-store`. A confirm that ends in a `5xx` or with
   no answer may have been recorded: it is not sent again, and the page says so.
 - **The signed record,** `levyrail.confirmation.v1` (header `typ` `levyrail-confirmation+jws`,
   at most 22036 characters): exactly `iss`, `schema`, `confirmation_id`, `receipt_kind`,

@@ -303,6 +303,7 @@ describePg("the routes of the client's link (real Postgres)", () => {
     for (const path of PATHS) {
       const r = await post(path, { token }, {}, limited);
       expect(r.status).toBe(429);
+      expect(r.headers.get("Cache-Control")).toBe("no-store");
       expect(Number(r.headers.get("Retry-After"))).toBeGreaterThan(0);
       expect(await r.text()).not.toContain(token);
     }
