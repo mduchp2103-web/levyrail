@@ -52,6 +52,23 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 
 **Mục này thắng §4e và mọi mục dưới ở điểm trái ngược.** 16 luật cứng giữ nguyên.
 
+**From 25/12 (levyrail-ops #4 8052193545):** a second core gate, C14, gates the January core drafts of C2, C3, C8 and C16. C4 keeps every release PR, every migration and database role, everything of C1 and C15, and mixed PRs. C13 stays the gate for signing and anchoring. The areas of C14, C15 and C16 are in CLAUDE.md rule 15, which wins here where they differ.
+
+**Merge trains (proposed 25/12, levyrail-ops #4 8059126378; in force from 25/12, maintainer approval levyrail-ops #5 8062655737).** CI time per merge is the bottleneck, so gated PRs may merge in trains. For a PR that rides a train, this paragraph replaces "CI green on the exact head" and "the author merges". It changes nothing else, and it wins over rule 15's "C7 merges for no one" only for building trains.
+- **What a train is:** a branch `claude/train-<date>-<n>`, based on a commit of origin/main and opened as its own non-draft PR. Its commits are, in order, one two-parent merge commit per riding PR, of the exact head that holds that PR's gate line (C4, C14, C7, or the docs-only subagent). Nothing else: no fix, no conflict resolution, no rebase, and main is never merged into a train. At most ten PRs; at most one migration, which merges first. A PR whose head moves, or that conflicts, leaves the train. One train is open at a time.
+- **Who may not ride:** a PR that touches `.github/**`, a release PR, and a PR gated by C13 (signing and anchoring).
+- **Who:** a builder (any session, never the train's gate) builds the train, runs full CI on it, and merges it. The train's gate is C14 when every riding PR is C14-gated or non-core; otherwise it is C4. Rule 9 OKs and every hard rule stay per PR, as before.
+- **The train PR itself** needs only the gate's line and the green run. Rule 11's size and one-concern limits, R1 and the open-PR limit do not apply to it.
+- **The gate's check, on the train head, in one line (`[C14|C4] Train <full SHA>: <PR list> carries`):**
+  - the first-parent history is the base plus one merge per PR;
+  - each second parent is that PR's gated head, in full SHA;
+  - `git show --remerge-diff` is empty for every merge;
+  - the base meets §4's carry rule;
+  - full CI with the label `core` (so the scope step runs every suite), `tests/critical` and `tests/adversarial` included, is green on that head, with nothing pushed after it.
+- **Just before the merge,** the builder runs §4's check, taking every riding PR's changed files as the PR's files. If a main commit after the base hits that list or a guarded path, the builder rebuilds from main, and the train needs a new run and a new gate line.
+- **Red:** the builder takes the suspect PR off, rebuilds from main and runs again. Nobody fixes code on a train branch. If main is red after a train, the builder reverts the train merge (`git revert -m 1`) at once. A rider of a reverted train is not on main although GitHub shows it as merged, and merging its head again does nothing. The builder lists the riders in the revert PR. Each good rider comes back in a new PR by its author, with its commits applied again on main (`git cherry-pick`) and a new gate line on that head, which needs only a check that the diff is the same. A migration that already ran anywhere outside CI is never reverted; it is fixed forward.
+- **Merge:** the train PR merges into main by merge commit (never squash), so every PR shows as merged with its own commits. Each author then checks that their PR is marked merged.
+
 **Phiên đang chạy:**
 - C1, C2, C3, C4.
 - C5: dashboard UX và onboarding trong `apps/web` (C8 làm UI đợt 2 ở đó khi chạy lại; ngoài hai phần này `apps/web/**` vẫn thuộc C2 cho tới khi maintainer quyết).
