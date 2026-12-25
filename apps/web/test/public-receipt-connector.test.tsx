@@ -84,12 +84,13 @@ describe("a public receipt resting on a connector read (ADR-037)", () => {
     },
   );
 
-  it("signed: the sentence says the signature shows Levyrail made it", async () => {
+  it("signed, not checked here: no claim that Levyrail made it", async () => {
     open(
       "pub_s",
       receipt("a", { signatures: [{ kid: "k", jws: "a.b.c" }], unsigned_reason: null }),
     );
-    await screen.findByText(`${LIMIT}; the signature shows Levyrail made it.`);
+    await screen.findByText(`${LIMIT}.`);
+    expect(document.body.textContent).not.toContain("the signature shows Levyrail made it");
   });
 
   it("host_private: no signature, the reason in words, and the owner-held sentence", async () => {
