@@ -9,9 +9,17 @@
  * - a post whose outcome is UNKNOWN, left for a person to check (hard rule 5);
  * - a post that is queued, with its cost still pending, never 0 (hard rule 7).
  * Development only: main.tsx loads it only when `import.meta.env.DEV` is true.
+ *
+ * Shelf life: the session and every action end at 2027-01-20T17:00:00Z (`GALLERY_EXPIRES`), and the fake
+ * compares that with the real clock. Until then the pending post can be approved and the session
+ * is live. After it, approving the pending post answers that the offer has ended, and the images
+ * show an expired state: move `GALLERY_EXPIRES` (and the dates near it) forward before retaking them.
  */
 import type { FakeAction } from "../fake-api.js";
 import type { BudgetStatus } from "../budget.js";
+
+/** When the set's session and offers end (the shelf life above). */
+export const GALLERY_EXPIRES = "2027-01-20T17:00:00Z";
 
 /** The sample agency. */
 export const GALLERY_WORKSPACE = "Northwind Studio";
@@ -53,7 +61,7 @@ function post(
     post_id: postId,
     status,
     snapshot_hash: hash,
-    expires_at: "2027-01-20T17:00:00Z",
+    expires_at: GALLERY_EXPIRES,
     closed_at: null,
     undoes: null,
     undo: null,
