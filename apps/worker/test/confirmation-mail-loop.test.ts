@@ -5,9 +5,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const claimJobs = vi.fn();
 const runJob = vi.fn();
+const claimConfirmationMail = vi.fn();
+const finishConfirmationMail = vi.fn();
 vi.mock("@levyrail/db", async (actual) => ({
   ...(await actual<Record<string, unknown>>()),
   claimJobs,
+  claimConfirmationMail,
+  finishConfirmationMail,
   workerHeartbeat: vi.fn(),
   authHousekeeping: vi.fn(),
 }));
@@ -29,7 +33,7 @@ let lines: string[];
 beforeEach(() => {
   errors = [];
   lines = [];
-  runJob.mockReset();
+  for (const f of [runJob, claimConfirmationMail, finishConfirmationMail]) f.mockReset();
   vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => {
     errors.push(a.map(String).join(" "));
   });
@@ -78,11 +82,13 @@ it("after an e-mail the provider did not take the next pass waits a minute, once
 
 it("a pass that hangs is one pass, never holds the jobs of two tenants, and is waited for a bounded time", async () => {
   const run = vi.fn<Mail["run"]>().mockReturnValue(new Promise(() => undefined));
+  const began = Date.now();
   const out = await drive([CHAT_SEND_EVERY_MS, CHAT_SEND_EVERY_MS, 1], { run, stopWaitMs: 5 }, [
     job("1", "org-a"),
     job("2", "org-b"),
   ]);
   expect([run.mock.calls.length, out.jobs]).toEqual([1, 2]);
+  expect(Date.now() - began).toBeLessThan(5_000); // its own wait, not the default of 15 s
   // the pass is told when the loop stops
   expect(run.mock.calls[0]?.[1]()).toBe(true);
 });
@@ -98,10 +104,14 @@ it("a pass in flight ends before the loop does, within its wait", async () => {
   expect(ended).toBe(true);
 });
 
-it("a pass that fails is reported by class only and tried again", async () => {
+it("a pass that fails is reported by class only, and tried again after a minute", async () => {
   const run = vi.fn<Mail["run"]>().mockRejectedValue(new Error("client@example.test"));
-  await drive([CHAT_SEND_EVERY_MS, CHAT_SEND_EVERY_MS, 1], { run });
-  expect(run.mock.calls.length).toBeGreaterThan(1);
+  // its claim may have been committed: each try can cost one e-mail that is never sent again
+  await drive([1, CHAT_SEND_EVERY_MS, 1], { run });
+  expect(run).toHaveBeenCalledTimes(1);
+  run.mockClear();
+  await drive([1, CONFIRMATION_MAIL_PAUSE_MS, 1], { run });
+  expect(run).toHaveBeenCalledTimes(2);
   expect(errors.some((e) => e.startsWith("worker confirmation mail failed"))).toBe(true);
   expect(errors.join("\n")).not.toContain("client@example.test");
 });
@@ -111,4 +121,43 @@ it("is off, said once, without an e-mail sender; on with one", () => {
   expect(errors).toEqual(["worker confirmation mail: off (no e-mail sender is configured)"]);
   const emailSender = { apiKey: "re_test", from: "a@b.example", appOrigin: "https://x.example" };
   expect(typeof confirmationMailSettings({ emailSender })?.run).toBe("function");
+});
+
+it("as wired: one e-mail per claim with the link of the configured app, at most 20 a pass, none once stopped", async () => {
+  const mail = (n: number) => ({
+    requestId: `r-${String(n)}`,
+    attempt: 1,
+    email: `client${String(n)}@example.test`,
+    agencyName: n % 2 === 0 ? "Studio Nord" : "Studio Sud",
+    withdraws: false,
+    expiresAt: new Date("2027-01-08T09:30:00Z"),
+  });
+  let n = 0;
+  claimConfirmationMail.mockImplementation(() => Promise.resolve(mail(n++)));
+  finishConfirmationMail.mockResolvedValue("recorded");
+  const sent: { url: string; body: Record<string, unknown> }[] = [];
+  const fetchFn = vi.fn((url: unknown, init?: RequestInit) => {
+    sent.push({ url: String(url), body: JSON.parse(init?.body as string) as Record<string, unknown> }); // prettier-ignore
+    return Promise.resolve(Response.json({ id: `m-${String(n)}` }));
+  });
+  const emailSender = { apiKey: "re_test", from: "a@b.example", appOrigin: "https://x.example" };
+  const run = confirmationMailSettings({ emailSender }, fetchFn)?.run;
+  const db = Object.create(null) as Parameters<Mail["run"]>[0];
+  expect(await run?.(db, () => false)).toEqual({ ...quiet, sent: 20 });
+  expect(sent).toHaveLength(20);
+  for (const [i, m] of sent.entries()) {
+    expect(m.body["from"]).toBe("a@b.example");
+    expect([m.body["to"]].flat()).toEqual([`client${String(i)}@example.test`]);
+    const links = String(m.body["text"]).match(/https?:\/\/\S+/g) ?? [];
+    expect(links).toHaveLength(1);
+    expect(links[0]).toMatch(/^https:\/\/x\.example\/confirm#[A-Za-z0-9_-]{22}$/);
+  }
+  expect(new Set(sent.map((m) => String(m.body["text"]))).size).toBe(20);
+  // stopped after the first
+  let asked = 0;
+  expect(await run?.(db, () => asked++ > 0)).toEqual({ ...quiet, sent: 1 });
+  // a verdict that the database does not take is counted as such
+  finishConfirmationMail.mockResolvedValue("stale");
+  asked = 0;
+  expect(await run?.(db, () => asked++ > 0)).toEqual({ ...quiet, unrecorded: 1 });
 });

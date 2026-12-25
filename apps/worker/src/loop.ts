@@ -427,6 +427,8 @@ export async function runLoop(
               );
           })
           .catch((e: unknown) => {
+            // Its claim may have been committed: that e-mail is never sent again, so no quick retry.
+            mailWait = CONFIRMATION_MAIL_PAUSE_MS;
             report("confirmation mail", e);
           })
           .finally(() => {

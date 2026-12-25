@@ -28,7 +28,7 @@ export interface ConfirmationMailDeps {
   readonly stopped?: () => boolean;
 }
 
-/** One pass takes at most this many, so that a long queue never holds a stop back. */
+/** One pass takes at most this many. */
 export const CONFIRMATION_MAIL_BATCH = 20;
 
 /** The fault is the platform's (its key, its domain, its configuration): a person has to mend it. */
