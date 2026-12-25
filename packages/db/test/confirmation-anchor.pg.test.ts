@@ -261,6 +261,11 @@ describePg("the anchor leaves of confirmations (real Postgres)", () => {
     const rest = [await x.signReceipt("A", 2), (await x.signVerification("B", 2)).id];
     const later = await sign("B", 1);
     await sign("A", 0); // today's: waits for tomorrow's cut
+    // the fixtures' receipts are open; a signed one has ended, and only those have lists
+    await x.raw(async (c) => {
+      await c.query("update actions set sandbox = false, execution_status = 'SUCCEEDED'");
+      await c.query("update verifications set state = 'done', verdict = 'VERIFIED', decided_at = now()"); // prettier-ignore
+    });
     const j = await buildJob();
     const rows = await input(j);
     expect(rows.map((r) => r.signature_id)).toEqual([...given, ...rest].sort());
