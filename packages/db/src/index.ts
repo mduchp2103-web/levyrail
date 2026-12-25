@@ -36,3 +36,4 @@ export * from "./receipt-signer.js";
 export * from "./anchor/jobs.js";
 export * from "./plan-reservations.js";
 export * from "./verifications/index.js";
+export * from "./confirmations/index.js";

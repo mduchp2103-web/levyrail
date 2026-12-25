@@ -64,6 +64,14 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   const [load, setLoad] = useState<Load>("loading");
   // Only the latest request may write: an answer to an earlier filter is dropped.
   const latest = useRef(0);
+  // An answer that lands after the page has gone is dropped: setting state then reaches for a
+  // window that may be gone (as ApiKeys, C11 run 51778758381).
+  useEffect(
+    () => () => {
+      latest.current++;
+    },
+    [],
+  );
 
   const fetchPage = useCallback(
     (authorization: string, from: string | null) => {
