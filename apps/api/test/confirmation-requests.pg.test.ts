@@ -24,6 +24,7 @@ import {
 } from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
 import { PEPPER } from "./actions-harness.js";
+import { awaitSafeWindow } from "./auth/window-guard.js";
 
 const SECRET = "s".repeat(40);
 const KINDS = ["action", "verification"] as const;
@@ -324,8 +325,7 @@ describePg("the request to the client (ADR-034 §3.2, real Postgres)", () => {
     });
     const viewer = await signIn(A.org, await w.agent(A, "viewer"));
     // a minute's window is cut at the full minute: do not straddle it
-    const left = 60_000 - (Date.now() % 60_000);
-    if (left < 5_000) await new Promise((r) => setTimeout(r, left + 200));
+    await awaitSafeWindow();
     const send = () =>
       limited.request(pathOf("action", randomUUID()), {
         method: "POST",
