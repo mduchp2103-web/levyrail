@@ -104,10 +104,12 @@
           </p>
           <h3 id="client">By the client</h3>
           <p>
-            The client needs no account. Once the client workspace has a checked address for
-            confirmations, the agency asks for a link with
-            <code>POST /v1/actions/{id}/confirmation-requests</code>. Levyrail e-mails the client a
-            link that works once and for seven days.
+            The client needs no account. An admin of the client workspace sets the address for
+            confirmations; Levyrail e-mails it a 6-digit code, valid for 30 minutes, that the admin
+            enters to check it. Once the address is checked, the agency asks for a link with
+            <code>POST /v1/actions/{id}/confirmation-requests</code> (or
+            <code>/v1/verifications/{id}/confirmation-requests</code>). Levyrail e-mails the client
+            a link that works once and for seven days.
           </p>
           <ul>
             <li>Opening the link shows the receipt and its checks. It never confirms by itself.</li>
@@ -120,13 +122,14 @@
           <p>
             Every confirmation lists who confirmed (agency or client), how (signed in or by e-mail
             link), the receipt version it is for, and when. Read them with
-            <code>GET /v1/actions/{id}/confirmations</code>.
+            <code>GET /v1/actions/{id}/confirmations</code> (or
+            <code>/v1/verifications/{id}/confirmations</code>).
           </p>
           <h2 id="pack">The evidence pack</h2>
           <p>
             One ZIP file per receipt: <code>GET /v1/actions/{id}/evidence-pack</code> or
             <code>GET /v1/verifications/{id}/evidence-pack</code>, with a session or a key that may
-            read receipts. A public receipt has its own download for anyone with the link.
+            read receipts. A public action receipt has its own download for anyone with the link.
           </p>
           <div class="table-wrap" tabindex="0" role="group" aria-labelledby="pack">
             <table>
@@ -166,6 +169,17 @@
                 <tr>
                   <th scope="row"><code>manifest.json</code>, <code>manifest.jws</code></th>
                   <td>Every file with its size and SHA-256, signed as one list.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>snapshot/</code></th>
+                  <td>
+                    What the action sent, only for a person signed in with the approver role or
+                    above. Anyone else gets it listed as withheld.
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>README.txt</code></th>
+                  <td>How to check the pack.</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>summary.pdf</code></th>

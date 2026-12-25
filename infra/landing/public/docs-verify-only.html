@@ -85,7 +85,9 @@
           <h2 id="ask">Ask for a check</h2>
           <p>
             <code>POST /v1/verifications</code>, with an <code>Idempotency-Key</code> header. An
-            agent key with <code>actions:write</code> can call it, and so can a person.
+            agent key with <code>actions:write</code> can call it, and so can a person with the
+            approver role (signed in, or with a key that has <code>approvals:decide</code>). A
+            sandbox key cannot.
           </p>
           <div class="table-wrap" tabindex="0" role="group" aria-labelledby="ask">
             <table>
@@ -183,11 +185,11 @@
             </table>
           </div>
           <p>
-            The answer also lists each check and its result, so you can see which part failed. A
-            check costs nothing during launch, up to 20 checks a day per account (<code
+            The answer names the code that decided and the first check that failed
+            (<code>failed</code>); the signed receipt lists each check and its result. A check costs
+            nothing during launch, up to 20 checks a day per organization (<code
               >429 quota_exceeded</code
-            >
-            after that), and the record says so.
+            >, with <code>Retry-After</code>, after that), and the record says so.
           </p>
           <h2 id="signed">The signed receipt</h2>
           <p>
