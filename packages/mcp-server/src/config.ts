@@ -57,6 +57,13 @@ export const CALL_LIMITS = { timeoutMs: 15_000, maxRetries: 1, maxWaitMs: 5_000 
 export const worstCaseMs = (l: { timeoutMs: number; maxRetries: number; maxWaitMs: number }) =>
   (l.maxRetries + 1) * l.timeoutMs + l.maxRetries * l.maxWaitMs;
 
+/**
+ * `report_result` makes two calls, the permission and then the report. It starts the report only
+ * within this time of its own start: 20 s and the longest report (35 s) are 55 s, still under the
+ * client's 60 s. Later it reports nothing and says so; the same call again is a replay, and safe.
+ */
+export const REPORT_START_LIMIT_MS = 20_000;
+
 /** The documented shape (spec §1.2): it also keeps the redaction from matching ordinary text. */
 const KEY_SHAPE = /^lr_(test|live)_[A-Za-z0-9_-]+$/;
 

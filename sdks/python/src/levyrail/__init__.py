@@ -30,6 +30,7 @@ from levyrail._evidence_pack_proofs import (
     EvidencePackProofs,
     PackAnchorCheck,
     PackAnchorResult,
+    PackConfirmationCheck,
     verify_evidence_pack_proofs,
 )
 from levyrail._public import get_public_evidence_pack, get_public_receipt
@@ -116,6 +117,7 @@ __all__ = [
     "NetworkFailure",
     "PackAnchorCheck",
     "PackAnchorResult",
+    "PackConfirmationCheck",
     "PayloadCheck",
     "ProblemFailure",
     "ReceiptAnchorsVerdict",

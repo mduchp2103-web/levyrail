@@ -5624,3 +5624,237 @@ export const verificationSignJobs = pgTable(
     index("verification_sign_jobs_due_idx").on(t.status, t.runAfter),
   ],
 );
+
+/** ADR-034 §3: who confirms a receipt. */
+export const CONFIRMATION_PARTIES = ["agency", "client"] as const;
+export type ConfirmationParty = (typeof CONFIRMATION_PARTIES)[number];
+export const CONFIRMATION_REQUEST_STATUSES = ["open", "used", "expired", "voided"] as const;
+export type ConfirmationRequestStatus = (typeof CONFIRMATION_REQUEST_STATUSES)[number];
+export const CONFIRMATION_EVENT_TYPES = [
+  "confirmation.requested",
+  "confirmation.request_expired",
+  "confirmation.request_voided",
+  "confirmation.confirmed",
+  "confirmation.withdrawn",
+  // the client org's address (§3.2): set, and checked with its code; the event names no address
+  "confirmation.email_set",
+  "confirmation.email_checked",
+] as const;
+export type ConfirmationEventType = (typeof CONFIRMATION_EVENT_TYPES)[number];
+
+/**
+ * ADR-034 §3.2: a request to the client org's checked address to confirm one receipt, with the hash
+ * of its single-use link token (set by the worker that sends it). The address is here and in no
+ * append-only table; the org's erasure clears it. No tenant role reads or writes the table.
+ */
+export const confirmationRequests = pgTable(
+  "confirmation_requests",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id").references(() => actions.id),
+    verificationId: uuid("verification_id").references(() => verifications.id),
+    /** The receipt's version when it was asked; a newer version ends the link. */
+    receiptVersion: integer("receipt_version").notNull(),
+    requestedByUserId: uuid("requested_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    /** Null only once the org is erased. */
+    email: text("email"),
+    /** When that address was checked with its code (§3.3, "Except through the address"). */
+    emailCheckedAt: tstz("email_checked_at").notNull(),
+    /** SHA-256 of the token's 22 characters, hex; null until the link is sent. */
+    tokenHash: text("token_hash"),
+    status: text("status").notNull().default("open"),
+    createdAt: tstz("created_at").notNull(),
+    expiresAt: tstz("expires_at").notNull(),
+    closedAt: tstz("closed_at"),
+  },
+  (t) => [
+    unique("confirmation_requests_token_hash_key").on(t.tokenHash),
+    uniqueIndex("confirmation_requests_one_open_action")
+      .on(t.actionId)
+      .where(sql`${t.status} = 'open'`),
+    uniqueIndex("confirmation_requests_one_open_verification")
+      .on(t.verificationId)
+      .where(sql`${t.status} = 'open'`),
+    index("confirmation_requests_org_idx").on(t.orgId, t.createdAt),
+    oneOf("confirmation_requests", t.status, "status", CONFIRMATION_REQUEST_STATUSES),
+    check(
+      "confirmation_requests_receipt",
+      sql`num_nonnulls(${t.actionId}, ${t.verificationId}) = 1 AND ${t.receiptVersion} >= 1 AND (${t.verificationId} IS NULL OR ${t.receiptVersion} = 1)`,
+    ),
+    check(
+      "confirmation_requests_shape",
+      sql`(${t.tokenHash} IS NULL OR ${t.tokenHash} ~ '^[0-9a-f]{64}$')
+        AND (${t.email} IS NULL OR (${t.email} = lower(${t.email}) AND ${t.email} ~ '^[!-~]{3,254}$' AND position('@' in ${t.email}) > 1))
+        AND ${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '7 days'
+        AND (${t.status} = 'open') = (${t.closedAt} IS NULL)`,
+    ),
+  ],
+);
+
+export const CONFIRMATION_MAIL_STATUSES = [
+  "pending",
+  "retry",
+  "unknown",
+  "sent",
+  "failed",
+] as const;
+/**
+ * ADR-034 §3.2: the outbox row of a confirmation request's e-mail; it commits with the request
+ * (rule 3). The worker records its attempt as `unknown` before the call (rule 5): no answer stays
+ * `unknown` and is never sent again. No address and no token here; no tenant role reads it.
+ */
+export const confirmationRequestMails = pgTable(
+  "confirmation_request_mails",
+  {
+    requestId: uuid("request_id")
+      .primaryKey()
+      .references(() => confirmationRequests.id),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    status: text("status").notNull().default("pending"),
+    attempt: integer("attempt").notNull().default(0),
+    nextAttemptAt: tstz("next_attempt_at").notNull(),
+    claimedAt: tstz("claimed_at"),
+    /** A closed word, never the provider's text. */
+    reason: text("reason"),
+    finishedAt: tstz("finished_at"),
+  },
+  (t) => [
+    index("confirmation_request_mails_due_idx")
+      .on(t.nextAttemptAt)
+      .where(sql`${t.status} IN ('pending', 'retry')`),
+    index("confirmation_request_mails_org_idx").on(t.orgId),
+    oneOf("confirmation_request_mails", t.status, "status", CONFIRMATION_MAIL_STATUSES),
+    check(
+      "confirmation_request_mails_shape",
+      sql`${t.attempt} BETWEEN 0 AND 5 AND (${t.status} = 'pending') = (${t.attempt} = 0 AND ${t.finishedAt} IS NULL)
+        AND (${t.claimedAt} IS NULL) = (${t.attempt} = 0)
+        AND (${t.status} NOT IN ('sent', 'failed') OR ${t.finishedAt} IS NOT NULL)
+        AND (${t.status} NOT IN ('pending', 'retry') OR ${t.finishedAt} IS NULL)
+        AND (${t.reason} IS NULL OR ${t.reason} ~ '^[a-z][a-z0-9_]{0,63}$')`,
+    ),
+  ],
+);
+
+/**
+ * ADR-034 §3.2: where the client org's confirmation links go. A table of its own, not a column of
+ * `organizations`, which every role of the org reads: no tenant role reads or writes this one. The
+ * agency sets the address; it takes requests once its 6-digit code came back. The erasure deletes it.
+ */
+export const clientConfirmationEmails = pgTable(
+  "client_confirmation_emails",
+  {
+    orgId: uuid("org_id")
+      .primaryKey()
+      .references(() => organizations.id),
+    email: text("email").notNull(),
+    setByUserId: uuid("set_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    setAt: tstz("set_at").notNull(),
+    /** Null while unchecked. */
+    checkedAt: tstz("checked_at"),
+    /** HMAC-SHA-256 of the code under the server's key, hex; null once it was used. */
+    codeHmac: text("code_hmac"),
+    codeExpiresAt: tstz("code_expires_at").notNull(),
+    codeAttempts: integer("code_attempts").notNull().default(0),
+  },
+  (t) => [
+    check(
+      "client_confirmation_emails_shape",
+      sql`${t.email} = lower(${t.email}) AND ${t.email} ~ '^[!-~]{3,254}$' AND position('@' in ${t.email}) > 1
+        AND (${t.codeHmac} IS NULL OR ${t.codeHmac} ~ '^[0-9a-f]{64}$')
+        AND (${t.checkedAt} IS NULL) = (${t.codeHmac} IS NOT NULL)
+        AND ${t.codeAttempts} BETWEEN 0 AND 5
+        AND ${t.codeExpiresAt} > ${t.setAt} AND ${t.codeExpiresAt} <= ${t.setAt} + interval '30 minutes'`,
+    ),
+  ],
+);
+
+/**
+ * ADR-034 §3.3: the ledger of confirmations and withdrawals, append-only. A withdrawal is a row that
+ * names the confirmation it withdraws; a confirmation is active until one does. At most one is active
+ * per receipt and party. Names no address; `user_id` is never in an answer.
+ */
+export const receiptConfirmations = pgTable(
+  "receipt_confirmations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id").references(() => actions.id),
+    verificationId: uuid("verification_id").references(() => verifications.id),
+    receiptVersion: integer("receipt_version").notNull(),
+    /** SHA-256 of the confirmed version's signed payload. Null only once the org is erased. */
+    receiptPayloadSha256: bytea("receipt_payload_sha256"),
+    party: text("party").notNull(),
+    withdraws: uuid("withdraws").references((): AnyPgColumn => receiptConfirmations.id),
+    /** The agency person's user in the client org; null for the client. */
+    userId: uuid("user_id").references(() => users.id),
+    /** The link the client used; null for the agency. */
+    requestId: uuid("request_id").references(() => confirmationRequests.id),
+    confirmedAt: tstz("confirmed_at").notNull(),
+    /**
+     * A client withdrawal through an address checked after the confirmation it withdraws (§3.3). Not
+     * signed. The guard computes it; false on every other row.
+     */
+    addressChangedSinceConfirmation: boolean("address_changed_since_confirmation")
+      .notNull()
+      .default(false),
+  },
+  (t) => [
+    unique("receipt_confirmations_withdraws_key").on(t.withdraws),
+    unique("receipt_confirmations_request_id_key").on(t.requestId),
+    index("receipt_confirmations_action_idx").on(t.actionId, t.confirmedAt),
+    index("receipt_confirmations_verification_idx").on(t.verificationId, t.confirmedAt),
+    index("receipt_confirmations_org_idx").on(t.orgId),
+    oneOf("receipt_confirmations", t.party, "party", CONFIRMATION_PARTIES),
+    check(
+      "receipt_confirmations_receipt",
+      sql`num_nonnulls(${t.actionId}, ${t.verificationId}) = 1 AND ${t.receiptVersion} >= 1 AND (${t.verificationId} IS NULL OR ${t.receiptVersion} = 1)`,
+    ),
+    check(
+      "receipt_confirmations_shape",
+      sql`(${t.party} = 'agency') = (${t.userId} IS NOT NULL) AND (${t.party} = 'client') = (${t.requestId} IS NOT NULL)
+        AND ${t.withdraws} IS DISTINCT FROM ${t.id}
+        AND (${t.receiptPayloadSha256} IS NULL OR octet_length(${t.receiptPayloadSha256}) = 32)`,
+    ),
+  ],
+);
+
+/**
+ * ADR-034 §3 (rule 3): what happened to a receipt's confirmations and requests, append-only, ids
+ * only. Its own ledger: a row in `action_events` would move the basis of a receipt's next version.
+ */
+export const confirmationEvents = pgTable(
+  "confirmation_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    type: text("type").notNull(),
+    confirmationId: uuid("confirmation_id").references(() => receiptConfirmations.id),
+    requestId: uuid("request_id").references(() => confirmationRequests.id),
+    /** The agency person who did it; null for the client and for the system. */
+    actorUserId: uuid("actor_user_id").references(() => users.id),
+    occurredAt: tstz("occurred_at").notNull(),
+  },
+  (t) => [
+    index("confirmation_events_org_idx").on(t.orgId, t.occurredAt),
+    oneOf("confirmation_events", t.type, "type", CONFIRMATION_EVENT_TYPES),
+    check(
+      "confirmation_events_refs",
+      sql`(${t.type} IN ('confirmation.confirmed', 'confirmation.withdrawn')) = (${t.confirmationId} IS NOT NULL)
+        AND (${t.type} IN ('confirmation.email_set', 'confirmation.email_checked'))
+          = (num_nonnulls(${t.confirmationId}, ${t.requestId}) = 0)`,
+    ),
+  ],
+);

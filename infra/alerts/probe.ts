@@ -34,10 +34,14 @@ export const OBSERVABLE = [
   "api.ready.latency_ms",
   "api.ready.worker_heartbeat_age_ms",
   "api.counters.http_5xx_5m",
+  "api.counters.signin_code_wrong_1h",
 ] as const;
 
 /** The header of `GET /ready` with the API's count of unexpected server errors (issue #302). */
 export const ERRORS_HEADER = "levyrail-errors-5m";
+
+/** The header of `GET /ready` with the API's count of refused sign-in codes in the last hour (ADR-005b §8, #2235). */
+export const SIGNIN_CODE_HEADER = "levyrail-signin-code-wrong-1h";
 
 /** A whole number of at most 15 digits, written in digits only; anything else is unusable. */
 function wholeNumber(raw: string | null): number | null {
@@ -105,7 +109,13 @@ async function get(
   base: URL,
   path: string,
   o: Required<ObserveOptions>,
-): Promise<{ status: number; ms: number; json: unknown; errors: number | null }> {
+): Promise<{
+  status: number;
+  ms: number;
+  json: unknown;
+  errors: number | null;
+  signInCodes: number | null;
+}> {
   const started = o.clock();
   try {
     const res = await o.fetch(new URL(path, base), {
@@ -122,10 +132,11 @@ async function get(
       json = null; // not JSON: nothing is read from it
     }
     const errors = wholeNumber(res.headers.get(ERRORS_HEADER));
-    return { status: res.status, ms: o.clock() - started, json, errors };
+    const signInCodes = wholeNumber(res.headers.get(SIGNIN_CODE_HEADER));
+    return { status: res.status, ms: o.clock() - started, json, errors, signInCodes };
   } catch {
     // Network failure, timeout or refused redirect: status 0, the reason is withheld on purpose.
-    return { status: 0, ms: o.clock() - started, json: null, errors: null };
+    return { status: 0, ms: o.clock() - started, json: null, errors: null, signInCodes: null };
   }
 }
 
@@ -151,6 +162,8 @@ export async function observe(base: URL, options: ObserveOptions = {}): Promise<
     // The API's own count, on every answer of /ready (200 and 503). Missing or not a whole
     // number (an old API, a proxy page, no answer): unusable, so the rule fails closed.
     "api.counters.http_5xx_5m": ready.errors,
+    // Same rule for the count of refused sign-in codes: a missing header is unusable, not zero.
+    "api.counters.signin_code_wrong_1h": ready.signInCodes,
   };
 }
 
