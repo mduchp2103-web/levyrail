@@ -1,12 +1,9 @@
-// `POST /v1/verifications/{id}/publication` (ADR-032 §3.6a, draft; api-spec §6.6 by analogy): a
+// `POST /v1/verifications/{id}/publication` (ADR-032 §3.6a; api-spec §6.6j): a
 // signed-in person makes a verification of their own org public, or withdraws it. Session only, and
 // the CSRF header is needed. The org and the user come from the session, never from the request
-// (hard rule 2). The database decides what may be public (C1's `verification_publishable`: done,
-// VERIFIED, signed, not a sandbox call, the org's content not erased); this file maps its refusals.
+// (hard rule 2). The database decides what may be public (C1's `verification_publishable`: done and
+// VERIFIED, not a re-check, signed under a key that is not revoked, the org's content not erased); this file maps its refusals.
 // The public id is the credential of the public page: no log line or error of this file holds it.
-//
-// DRAFT: the contract and database names follow the proposal on levyrail-ops #5 (8063255151) and
-// change with C3's amendment and C1's migration.
 import {
   VerificationPublicationRequest,
   VerificationPublicationResponse,

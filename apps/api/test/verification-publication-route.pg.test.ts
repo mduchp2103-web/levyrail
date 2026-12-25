@@ -1,13 +1,9 @@
-// REAL POSTGRES, ADR-032 §3.6a (draft, C3) / api-spec §6.6 by analogy:
+// REAL POSTGRES, ADR-032 §3.6a / api-spec §6.6j:
 // `POST /v1/verifications/{id}/publication` under role levyrail_app. Two tenants (A, B), each with
 // its own agent, connector accounts, people and sessions. What may be public is decided and tested in
 // the database (C1's `verification_publishable`); here: who may call, the answer, the mapping of the
 // database's refusals, and that another org's verification is the same 404 as an unknown one and
 // writes nothing.
-//
-// DRAFT: the contract names (`VerificationPublicationResponse`), the table
-// (`verification_publications`) and the database function follow the proposal on levyrail-ops #5
-// (8063255151). They change with C3's amendment and C1's migration; until then this file is red.
 import { randomUUID } from "node:crypto";
 import { VerificationPublicationResponse } from "@levyrail/contracts/api";
 import { notionCreatePageAdapter } from "@levyrail/connectors-verified";
@@ -241,11 +237,24 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
     const r = await problemOf(await send(pa, id, { public: true }));
     expect([r.status, r.code]).toEqual([409, "not_publishable"]);
     expect(r.text).not.toContain(on.public_id ?? "-");
-    // Withdrawing still works, and answers no id.
-    const off = VerificationPublicationResponse.parse(
-      await (await send(pa, id, { public: false })).json(),
-    );
+    // Withdrawing still works (the person's way out, never a 409): 200, no id, one more row.
+    expect(await rows(id)).toBe(1);
+    const res = await send(pa, id, { public: false });
+    expect(res.status).toBe(200);
+    const off = VerificationPublicationResponse.parse(await res.json());
     expect([off.public, off.public_id]).toEqual([false, null]);
+    expect(await rows(id)).toBe(2);
+  });
+
+  it("false on a verification never published is 200, false, null, and writes no row", async () => {
+    const [a] = await w.pair();
+    const pa = await signIn(a);
+    const id = await decided(a, "VERIFIED", true);
+    const r = await send(pa, id, { public: false });
+    expect(r.status).toBe(200);
+    const b = VerificationPublicationResponse.parse(await r.json());
+    expect([b.verification_id, b.public, b.public_id]).toEqual([id, false, null]);
+    expect(await rows(id)).toBe(0);
   });
 
   it("needs admin, read before the body: viewer and approver are 403 insufficient_role", async () => {
