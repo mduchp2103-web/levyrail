@@ -118,10 +118,22 @@ describePg("the account's holder (real Postgres)", () => {
         await expectDbError(run(sql`update organizations set holder_person_id = null where id = ${t.org}::uuid`), REFUSED); // prettier-ignore
         await expectDbError(run(sql`insert into organizations (id, name, kind, parent_org_id, holder_person_id) values (gen_random_uuid(), 'x', 'platform', ${t.org}::uuid, ${other}::uuid)`), REFUSED); // prettier-ignore
         await run(sql`update organizations set name = 'renamed' where id = ${t.org}::uuid`);
-        await expectDbError(run(sql`select set_account_holder(${t.org}::uuid, ${who}::uuid)`), /permission denied/); // prettier-ignore
       }
       expect(await holder(pgx.admin, t.org)).toBe(who);
     }
+  });
+
+  it("no runtime role may call the operator's command or the guard", async () => {
+    const rows = await queryRows<{ role: string; run: boolean }>(
+      pgx.admin,
+      sql`select r.rolname::text as role,
+                 has_function_privilege(r.oid, 'set_account_holder(uuid,uuid)', 'EXECUTE')
+                   or has_function_privilege(r.oid, 'guard_organizations_holder()', 'EXECUTE') as run
+            from pg_roles r
+           where r.rolname in ('levyrail_app', 'levyrail_auth', 'levyrail_ops', 'levyrail_worker')`,
+    );
+    expect(rows).toHaveLength(4);
+    expect(rows.filter((r) => r.run)).toEqual([]);
   });
 
   it("the operator names an active owner of one of the account's clients, and nobody else", async () => {
