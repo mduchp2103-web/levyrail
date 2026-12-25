@@ -31,8 +31,11 @@ import { SIGNING_OFF_DEFER_MS, type SigningDeps } from "./receipt-sign-job.js";
 
 /** Reads what a pack is made of and draws its summary; the signer depends on neither how. */
 export interface PackBuilder {
-  /** Everything the audience may see, in one snapshot of the job's org. */
-  readonly read: (db: Db, job: EvidencePackSignJob) => Promise<PackContent>;
+  /**
+   * Everything the audience may see, in one snapshot of the job's org. `kid` will sign the list, so
+   * `jwks.json` names it beside the keys of the pack's own JWS.
+   */
+  readonly read: (db: Db, job: EvidencePackSignJob, kid: string) => Promise<PackContent>;
   /** `summary.pdf` for exactly these files (`list` is the signed list without it). */
   readonly summary: (of: PackOf, content: PackContent, list: PackList) => Promise<Uint8Array>;
 }
@@ -47,9 +50,10 @@ export const buildPack = async (
   db: Db,
   builder: PackBuilder,
   job: EvidencePackSignJob,
+  kid: string,
 ): Promise<BuiltPack> => {
   const of: PackOf = { kind: job.kind, receiptId: job.receiptId, audience: job.audience };
-  const content = await builder.read(db, job);
+  const content = await builder.read(db, job, kid);
   const summaryPdf = await builder.summary(of, content, packList(of, packFiles(of, content, true)));
   return { list: signedPackList(of, content, summaryPdf), summaryPdf };
 };
@@ -80,7 +84,11 @@ export const runEvidencePackSign = async (
   const label = `evidence_pack=${job.kind}/${job.receiptId}/${job.audience}`;
   let built: Promise<BuiltPack> | undefined;
   // Built once, at the first read: only when signing is on, and the same list for every later step.
-  const pack = () => (built ??= buildPack(db, builder, job));
+  const pack = () => {
+    const kid = signing.gate.key?.kid;
+    if (kid === undefined) return Promise.reject(new Error("evidence pack: no signing key"));
+    return (built ??= buildPack(db, builder, job, kid));
+  };
   const list = async () => {
     const p = await pack();
     return { manifest: p.list.manifest, summaryPdf: p.summaryPdf };
