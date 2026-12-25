@@ -6,8 +6,9 @@
 -- What the database checks of a list: its exact form (closed keys, codes and paths, sorted, no path twice,
 -- the rules of its audience), that it is of this job's receipt and audience, that it holds the receipt's
 -- signatures and every signed confirmation or withdrawal and no other (a public list of a receipt whose
--- signature names the owner's host: none of them, and no anchor), and the PDF against its entry. The
--- hash of any other file is the worker's, and so is that a list has its PDF: a download compares the list with the rows again (§4.2).
+-- signature names the owner's host: none of them, and no anchor), and that it has its PDF (§4.3), with the
+-- PDF against its entry. The hash of any other file is the worker's: a download compares the list with the
+-- rows again (§4.2).
 CREATE FUNCTION evidence_pack_is_public(p_action uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT coalesce((SELECT p.public FROM public.receipt_publications p WHERE p.action_id = p_action
@@ -64,6 +65,7 @@ BEGIN
      AND pg_catalog.bool_and(coalesce(e.shape AND e.named AND e.dated AND e.sized AND e.sorted, false))
      AND pg_catalog.sum(e.bytes) <= 262144000
      AND pg_catalog.bool_or(e.path = 'README.txt') AND pg_catalog.bool_or(e.path = 'receipt.json')
+     AND pg_catalog.bool_or(e.path = 'summary.pdf')
     INTO good
     FROM (
       SELECT f.path, f.meaning,
@@ -113,9 +115,8 @@ BEGIN
   IF files IS NULL
      OR (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(f->'size', f->'sha256'))
            FROM pg_catalog.jsonb_array_elements(files) f WHERE f->>'path' = 'summary.pdf')
-        IS DISTINCT FROM (CASE WHEN p_summary IS NOT NULL THEN
-          pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_array(pg_catalog.octet_length(p_summary)::text,
-                                       pg_catalog.encode(pg_catalog.sha256(p_summary), 'hex'))) END) THEN
+        IS DISTINCT FROM pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_array(
+          pg_catalog.octet_length(p_summary)::text, pg_catalog.encode(pg_catalog.sha256(p_summary), 'hex'))) THEN
     RAISE EXCEPTION 'evidence_pack: malformed list' USING ERRCODE = 'check_violation';
   END IF;
   IF (p_job.audience = 'public' AND NOT public.evidence_pack_is_public(p_job.action_id))
@@ -143,7 +144,8 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
--- The claim a signing call holds, as confirmation_sign_claim, and no job of an erased org.
+-- The claim a signing call holds, as confirmation_sign_claim, and no job of an erased org. No job is ever
+-- queued for an action that has no signed list, refused here too (defence in depth, as 0117).
 CREATE FUNCTION evidence_pack_sign_claim(p_job uuid, p_claim uuid) RETURNS evidence_pack_sign_jobs
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -156,6 +158,9 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = j.org_id) THEN
     RAISE EXCEPTION 'receipt_org_erased' USING ERRCODE = 'LRR02';
+  END IF;
+  IF NOT public.evidence_pack_signable(j.action_id) THEN
+    RAISE EXCEPTION 'evidence_pack: this action is not signed' USING ERRCODE = 'check_violation';
   END IF;
   RETURN j;
 END
@@ -179,6 +184,7 @@ DECLARE
   j public.evidence_pack_sign_jobs%ROWTYPE;
   k public.receipt_signing_keys%ROWTYPE;
   last record;
+  iss text;
   st timestamptz := pg_catalog.statement_timestamp();
   fresh boolean;
 BEGIN
@@ -186,9 +192,15 @@ BEGIN
   IF p_payload IS NULL OR p_kid IS NULL OR pg_catalog.length(p_signature) IS DISTINCT FROM 64 THEN
     RAISE EXCEPTION 'record_evidence_pack: malformed input' USING ERRCODE = 'check_violation';
   END IF;
+  BEGIN
+    iss := pg_catalog.convert_from(p_payload, 'UTF8')::jsonb->>'iss';
+  EXCEPTION WHEN OTHERS THEN
+    RAISE EXCEPTION 'record_evidence_pack: malformed input' USING ERRCODE = 'check_violation';
+  END;
   -- the key at the statement time; FOR SHARE: a revocation waits for a signer in flight
   SELECT * INTO k FROM public.receipt_signing_keys WHERE kid = p_kid FOR SHARE;
-  IF NOT FOUND OR k.activated_at > st OR k.retired_at IS NOT NULL OR k.revoked_at IS NOT NULL THEN
+  IF NOT FOUND OR k.activated_at > st OR k.retired_at IS NOT NULL OR k.revoked_at IS NOT NULL
+     OR iss IS DISTINCT FROM k.issuer THEN
     RAISE EXCEPTION 'receipt_key_unusable' USING ERRCODE = 'LRR04';
   END IF;
   IF p_payload IS DISTINCT FROM pg_catalog.convert_to(public.receipt_jcs(
@@ -222,8 +234,9 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
--- The claim holder ends a job that has nothing to sign: the org is erased, or the public list's receipt is
--- no longer public. Any other job is still signable (an error); a stale claim changes nothing (false).
+-- The claim holder ends a job that has nothing to sign: the org is erased, the receipt has no
+-- signed list, or the public list's receipt is no longer public. Any other job is still signable (an error);
+-- a stale claim changes nothing (false).
 CREATE FUNCTION end_evidence_pack_sign_job(p_job uuid, p_claim uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -235,6 +248,7 @@ BEGIN
     RETURN false;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = j.org_id)
+     AND public.evidence_pack_signable(j.action_id)
      AND (j.audience <> 'public' OR public.evidence_pack_is_public(j.action_id)) THEN
     RAISE EXCEPTION 'job %: still signable, not ended', p_job USING ERRCODE = 'check_violation';
   END IF;
