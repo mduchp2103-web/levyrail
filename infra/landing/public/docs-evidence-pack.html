@@ -91,8 +91,7 @@
           <p>
             Only a verified receipt with its signature can be confirmed. Anything else answers
             <code>409 not_confirmable</code>. A confirmation says that a person looked at the
-            receipt and agreed with it; it is kept, signed, next to the receipt, and never changes
-            it.
+            receipt and confirmed it; it is kept, signed, next to the receipt, and never changes it.
           </p>
           <h3 id="agency">By the agency</h3>
           <p>
@@ -114,7 +113,7 @@
             <li>The client confirms with one button, or later withdraws through a new link.</li>
             <li>
               A link that was used, has run out, was replaced or belongs to another receipt shows
-              the same "not found", and says nothing about the receipt.
+              the same message, and says nothing about the receipt.
             </li>
           </ul>
           <p>
@@ -150,7 +149,7 @@
                 </tr>
                 <tr>
                   <th scope="row"><code>evidence/</code></th>
-                  <td>What Levyrail read for each check.</td>
+                  <td>What Levyrail read for each check (not in a public pack).</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>anchors/</code></th>
@@ -170,7 +169,8 @@
                 <tr>
                   <th scope="row"><code>summary.pdf</code></th>
                   <td>
-                    A readable copy for people. It is not signed: the proof is in the signed files.
+                    A readable copy for people. Its hash is in the signed manifest, but the proof is
+                    in the signed files, not in this copy.
                   </td>
                 </tr>
               </tbody>

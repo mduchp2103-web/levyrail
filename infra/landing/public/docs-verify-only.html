@@ -141,8 +141,10 @@
           </div>
           <p>
             The answer is <code>201</code> with the result, or <code>202</code> while Levyrail is
-            still reading; then read it with <code>GET /v1/verifications/{id}</code>. Sending the
-            same key again answers <code>200</code> with the same record and checks nothing twice.
+            still reading; then send the same request again, with the same key and body, for the
+            current state, or read it with <code>GET /v1/verifications/{id}</code> with a key that
+            has <code>actions:read</code>. Sending the same key again answers <code>200</code> with
+            the same record and checks nothing twice.
           </p>
           <h2 id="verdicts">The five answers</h2>
           <div class="table-wrap" tabindex="0" role="group" aria-labelledby="verdicts">
@@ -182,7 +184,10 @@
           </div>
           <p>
             The answer also lists each check and its result, so you can see which part failed. A
-            check costs nothing during launch, and the record says so.
+            check costs nothing during launch, up to 20 checks a day per account (<code
+              >429 quota_exceeded</code
+            >
+            after that), and the record says so.
           </p>
           <h2 id="signed">The signed receipt</h2>
           <p>
