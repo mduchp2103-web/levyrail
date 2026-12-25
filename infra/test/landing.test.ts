@@ -486,9 +486,11 @@ describe("landing pages: what the page may and may not say", () => {
     const t = text(read("security.html"));
     expect(t).toContain("Our API, worker and database run in Frankfurt, Germany.");
     expect(t).toContain(
-      "WordPress access uses a dedicated Author-only account you can revoke at any time.",
+      "During the beta, Levyrail does not sign in to your WordPress site or hold its password.",
     );
-    expect(t).toContain("At launch: on request by email, we delete your account and its data.");
+    expect(t).toContain(
+      "At launch: on request by email, we close your account and delete or redact its personal data and content.",
+    );
     expect(t).toMatch(/keyed hash/);
     // not confirmed: data staying in the EU, holding no write-capable keys, anything about backups or model providers' copies
     expect(t).not.toMatch(
@@ -518,7 +520,7 @@ describe("landing pages: what the page may and may not say", () => {
     const faq = text(read("faq.html"));
     const about = text(read("about.html"));
     const one =
-      "Levyrail lets you approve what your AI agents do before they act, and gives you verified proof of what they actually did after.";
+      "Levyrail lets you approve what your AI agents do before they act, and gives you a receipt of what they did after, verified where Levyrail can read the result back.";
     expect(about).toContain(one);
     expect(faq).toContain(one);
     expect(read("faq.html").match(/<h2 /g)).toHaveLength(9);
@@ -526,7 +528,7 @@ describe("landing pages: what the page may and may not say", () => {
     const answers: [string, string][] = [
       [
         "What is Levyrail?",
-        "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail checks the result itself and issues a receipt that says whether the work was verified or only reported by the agent.",
+        "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail checks the result itself where it can read it back, and issues a receipt that says whether the work was verified or only reported by the agent.",
       ],
       [
         "Who is it for?",
@@ -534,15 +536,15 @@ describe("landing pages: what the page may and may not say", () => {
       ],
       [
         "How is it different from other agent approval tools?",
-        "Most tools stop at “approve before”. Levyrail also verifies after: it reads back the outcome itself and marks each receipt as verified or self-reported, so you are not relying on the agent's own word.",
+        "Most tools stop at “approve before”. Levyrail also verifies after: where it can read the outcome back, it does so itself, and each receipt says whether the result was verified or only reported by the agent.",
       ],
       [
         "How does it work?",
-        "Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail, checked against your policy and spending limits, approved in the dashboard when needed, executed with a short-lived token, then verified. A kill switch stops all agents of an organisation at once.",
+        "Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail, checked against your policy and spending limits, approved in the dashboard when needed, executed with a short-lived token, then verified. A kill switch refuses every new action of an organisation at once and revokes the tokens already issued.",
       ],
       [
         "Where is my data?",
-        "The API, workers and database run in Frankfurt, Germany. API keys are stored only as keyed hashes. WordPress access uses a dedicated Author-only account you can revoke at any time. At launch, you can ask for your account and its data to be deleted.",
+        "The API, workers and database run in Frankfurt, Germany. API keys are stored only as keyed hashes. During the beta, Levyrail does not sign in to your WordPress site or hold its password. At launch, you can ask for your account to be closed and its personal data deleted or redacted.",
       ],
       [
         "How much does it cost?",
@@ -554,11 +556,11 @@ describe("landing pages: what the page may and may not say", () => {
       ],
       [
         "How was it built?",
-        "Levyrail is built by a solo founder running a team of AI coding agents under the same rules Levyrail enforces: every change is proposed, reviewed by a separate reviewer before it merges, tested by an independent tester, and the whole system is audited before release. Every design decision is recorded as an architecture decision record.",
+        "Levyrail is built by a solo founder running a team of AI coding agents under the same rules Levyrail enforces: every change is proposed, tested, and reviewed by a separate reviewer before it merges, and samples are audited after. Design decisions are recorded in writing.",
       ],
       [
         "Is it hard to build something like this?",
-        "The hard parts are the ones users never see: making approvals impossible to bypass, keeping each customer's data isolated at the database level, handling payments and spending limits safely, and verifying results instead of trusting them. Levyrail has hundreds of tests that try to break these protections, including tests written by an independent tester.",
+        "The hard parts are the ones users never see: making approvals hard to get around for every action that goes through Levyrail, keeping each customer's data isolated at the database level, keeping payments within spending limits, and verifying results instead of trusting them. Levyrail has hundreds of tests that try to break these protections, including tests written by an independent tester.",
       ],
     ];
     for (const [q, x] of answers) {
@@ -589,7 +591,7 @@ describe("landing pages: what the page may and may not say", () => {
       );
     }
     expect(faq).toContain(
-      "WordPress access uses a dedicated Author-only account you can revoke at any time.",
+      "During the beta, Levyrail does not sign in to your WordPress site or hold its password.",
     );
   });
 

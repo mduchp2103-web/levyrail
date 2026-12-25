@@ -182,6 +182,8 @@ PUBLIC = {
         "getPublicAnchor",
         "getPublicAnchorTimestampToken",
         "getPublicAnchorRoot",
+        "listActionConfirmations",
+        "listVerificationConfirmations",
         # a ZIP, no JSON type: tests/test_evidence_pack_download.py proves these three routes
         "getActionEvidencePack",
         "getVerificationEvidencePack",
