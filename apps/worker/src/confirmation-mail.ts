@@ -31,7 +31,13 @@ export interface ConfirmationMailDeps {
 /** One pass takes at most this many, so that a long queue never holds a stop back. */
 export const CONFIRMATION_MAIL_BATCH = 20;
 
+/** The provider refused the platform (its key, its domain), not the address: a person has to mend it. */
+const REFUSED_US_RETRY_SECONDS = 3600;
+
 const verdictOf = (a: DeliveryAttempt): ConfirmationMailVerdict => {
+  // Provably not sent, and no fault of the request: it is not voided (§3.2 voids for a refused address).
+  if (a.outcome === "response" && (a.status === 401 || a.status === 403))
+    return { result: "retry", reason: "sender_refused", retryAfterSeconds: REFUSED_US_RETRY_SECONDS }; // prettier-ignore
   const v = classifyDelivery(a);
   if (v.result === "sent") return { result: "sent" };
   if (v.result === "retry" && v.retryAfterSeconds !== undefined)
@@ -64,7 +70,9 @@ async function send(
   }
 }
 
-/** One pass over the due e-mails. The counts are the whole report: never an address or an org. */
+/**
+ * One pass over the due e-mails. It ends at the first one that the provider neither took nor refused for its
+ * address: the next would most likely share its fate, and an `unknown` is never sent again. The counts are the whole report: never an address or an org. */
 export async function sendConfirmationMails(deps: ConfirmationMailDeps): Promise<ChatSendReport> {
   const report: ChatSendReport = { sent: 0, retry: 0, unknown: 0, failed: 0, unrecorded: 0 };
   for (let i = 0; i < CONFIRMATION_MAIL_BATCH && deps.stopped?.() !== true; i++) {
@@ -90,6 +98,7 @@ export async function sendConfirmationMails(deps: ConfirmationMailDeps): Promise
     } catch {
       report.unrecorded++; // the row stays `unknown`, and is not sent again
     }
+    if (verdict.result === "unknown" || verdict.result === "retry") break;
   }
   return report;
 }
