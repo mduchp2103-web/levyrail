@@ -281,6 +281,25 @@ describePg("the evidence-pack signing job (real Postgres)", () => {
     expect(lines.join("\n")).not.toContain(CANARY);
   }, 60_000);
 
+  it("a list whose files are no longer the ones it names is held, in either org; signing stays on", async () => {
+    const signing = await signer();
+    for (const t of await w.clients()) {
+      const j = await one(t);
+      // a builder's fault: it writes into the buffer that it gave away, once the list is made
+      const reuses: PackBuilder = {
+        ...builder,
+        summary: () => {
+          const pdf = Buffer.from("%PDF private");
+          setImmediate(() => pdf.write("%PDF another"));
+          return Promise.resolve(pdf);
+        },
+      };
+      expect(await run(j, {}, signing, reuses)).toBe("held_payload_malformed");
+      expect([signing.gate.on, await status(j)]).toMatchObject([true, { status: "queued", n: 0 }]);
+      expect(await run(await one(t), {}, signing)).toBe("signed");
+    }
+  });
+
   it("a pack that cannot be built is held for an hour with its reason, not built ten times and dropped", async () => {
     const [A, B] = await w.clients();
     const signing = await signer();
