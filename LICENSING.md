@@ -10,11 +10,12 @@ make its directory open.
 Each of these directories holds the Apache License 2.0 text in `LICENSE`, and a `NOTICE`. The
 licence covers every file in the directory, generated files included.
 
-| Directory                                      | What it is                                                                                                                                  |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`packages/sdk-ts/`](packages/sdk-ts/)         | The TypeScript SDK `@levyrail/sdk`. It will also hold the signed-receipt verifier (ADR-018 §6) and the anchor-proof verifier (ADR-023 §4.2) |
-| [`sdks/python/`](sdks/python/)                 | The Python SDK `levyrail`. It will also hold the receipt verifier behind `levyrail[verify]` (ADR-018 §6)                                    |
-| [`packages/mcp-server/`](packages/mcp-server/) | The MCP server `@levyrail/mcp-server`                                                                                                       |
+| Directory                                            | What it is                                                                                                                                  |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`packages/sdk-ts/`](packages/sdk-ts/)               | The TypeScript SDK `@levyrail/sdk`. It will also hold the signed-receipt verifier (ADR-018 §6) and the anchor-proof verifier (ADR-023 §4.2) |
+| [`sdks/python/`](sdks/python/)                       | The Python SDK `levyrail`. It will also hold the receipt verifier behind `levyrail[verify]` (ADR-018 §6)                                    |
+| [`packages/mcp-server/`](packages/mcp-server/)       | The MCP server `@levyrail/mcp-server`                                                                                                       |
+| [`packages/openai-agents/`](packages/openai-agents/) | The verify-after package for the OpenAI Agents SDK, `@levyrail/openai-agents` (ADR-033)                                                     |
 
 - **Build and test inputs** outside these directories stay under the root `LICENSE`. That covers
   `apps/api/openapi.json`, which the SDKs' types are generated from, and `tests/contract/vectors/`,
