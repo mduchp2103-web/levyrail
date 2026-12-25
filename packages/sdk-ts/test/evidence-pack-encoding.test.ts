@@ -1,19 +1,22 @@
-// A pack download gives the file's own bytes, or an error: never bytes that are still encoded. The
-// runtime's `fetch` decodes gzip, deflate and br, and hands any other `Content-Encoding` over as it
-// came. Against a real server on this machine, so that it is the runtime that decodes.
+// A pack download asks for the file as it is and refuses an encoded answer (`Content-Encoding`): what
+// `fetch` does with one depends on the runtime, and a coded stream that is cut short can come back as a
+// part of the file with no error. Against a real server on this machine, so the runtime's own `fetch` runs.
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
+import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createClient, getPublicEvidencePack, LevyrailError } from "../src/index.js";
 
 const ID = "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01";
-const ZIP = Buffer.concat([Buffer.from("PK\x05\x06"), Buffer.alloc(18)]);
+const ZIP = Buffer.concat([Buffer.from("PK\x05\x06"), Buffer.alloc(200_000, "levyrail")]);
+const GZIP = gzipSync(ZIP);
 let answer: { body: Buffer; encoding?: string } = { body: ZIP };
+let asked: (string | undefined)[] = [];
 let server: Server;
 let baseUrl = "";
 beforeAll(async () => {
-  server = createServer((_req, res) => {
+  server = createServer((req, res) => {
+    asked.push(req.headers["accept-encoding"]);
     res.writeHead(200, {
       "Content-Type": "application/zip",
       ...(answer.encoding === undefined ? {} : { "Content-Encoding": answer.encoding }),
@@ -37,32 +40,25 @@ const kinds = {
 
 describe.each(Object.entries(kinds))("the %s pack's Content-Encoding", (_kind, get) => {
   it.each([
-    ["none", undefined, ZIP],
-    ["empty", "", ZIP],
-    ["identity", "identity", ZIP],
-    ["gzip", "gzip", gzipSync(ZIP)],
-    ["gzip in capitals", "GZIP", gzipSync(ZIP)],
-    ["x-gzip", "x-gzip", gzipSync(ZIP)],
-    ["deflate", "deflate", deflateSync(ZIP)],
-    ["br", "br", brotliCompressSync(ZIP)],
-    ["gzip, then br", "gzip, br", brotliCompressSync(gzipSync(ZIP))],
-  ])("%s gives the file's own bytes", async (_name, encoding, body) => {
-    answer = { body, ...(encoding === undefined ? {} : { encoding }) };
+    ["none", undefined],
+    ["empty", ""],
+    ["identity", "identity"],
+    ["identity in capitals", "IDENTITY"],
+  ])("%s gives the file, and it was asked for as it is", async (_name, encoding) => {
+    asked = [];
+    answer = { body: ZIP, ...(encoding === undefined ? {} : { encoding }) };
     expect(Buffer.from(await get()).equals(ZIP)).toBe(true);
+    expect(asked).toEqual(["identity"]);
   });
 
   it.each([
-    "zstd",
-    "compress",
-    "aes128gcm",
-    "x",
-    "gzip, zstd",
-    "zstd, gzip",
-    "gzip x",
-    "gzip,",
-    ", gzip",
-  ])("%s is an error, never the encoded bytes", async (encoding) => {
-    answer = { body: Buffer.from("(\xb5/\xfdnot the file", "latin1"), encoding };
+    ["a coding no runtime knows", "x-levyrail-test", GZIP],
+    ["gzip", "gzip", GZIP],
+    ["identity, then gzip", "identity, gzip", GZIP],
+    ["gzip and an empty item", "gzip,", GZIP],
+  ])("%s is an error, asked once", async (_name, encoding, body) => {
+    asked = [];
+    answer = { body, encoding };
     const e: unknown = await get().catch((x: unknown) => x);
     expect(e).toBeInstanceOf(LevyrailError);
     expect(e).toMatchObject({
@@ -71,14 +67,11 @@ describe.each(Object.entries(kinds))("the %s pack's Content-Encoding", (_kind, g
       retryable: false,
       outcomeUnknown: false,
     });
+    expect(asked).toHaveLength(1);
   });
 
-  // `fetch` gives up on the whole list at a coding it does not know, and `identity` is one
-  it.each(["identity, gzip", "gzip, identity", "gzip,", ", gzip"])(
-    "%s over gzip bytes is an error",
-    async (encoding) => {
-      answer = { body: gzipSync(ZIP), encoding };
-      await expect(get()).rejects.toMatchObject({ code: "invalid_response" });
-    },
-  );
+  it("a gzip stream that is cut short is an error, never a part of the file", async () => {
+    answer = { body: GZIP.subarray(0, GZIP.byteLength >> 1), encoding: "gzip" };
+    await expect(get()).rejects.toThrow(); // which error is the runtime's: some fail in `fetch`
+  });
 });
