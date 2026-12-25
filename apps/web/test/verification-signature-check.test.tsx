@@ -50,7 +50,11 @@ const keys = () =>
     headers: { "Content-Type": "application/json" },
   });
 
-const record = (id: string, jws: string): VerificationApi => ({
+const record = (
+  id: string,
+  jws: string,
+  change: Record<string, unknown> = {},
+): VerificationApi => ({
   getVerification: () =>
     Promise.resolve(
       readVerification(
@@ -76,6 +80,7 @@ const record = (id: string, jws: string): VerificationApi => ({
           signature: { kid: "lr-202612-1a61e8bc", jws },
           created_at: "2026-12-24T11:59:00.000Z",
           decided_at: "2026-12-24T12:00:03.000Z",
+          ...change,
         },
         id,
       ),
@@ -139,6 +144,42 @@ describe("the owner's page checks the signature in the browser", () => {
       />,
     );
     await screen.findByText("This signature does not check out.");
+  });
+
+  it.each<[string, string, Record<string, unknown>]>([
+    // The answer says VERIFIED; the signed payload of the same record says MISMATCH.
+    ["the verdict", "valid: MISMATCH with its code and failed", {}],
+    ["the type", "valid: an active key", { type: "notion.update_page" }],
+    ["since", "valid: an active key", { since: "2026-12-23T12:00:00.000Z" }],
+  ])(
+    "C7 S1: a good signature whose payload differs in %s: never 'checks out', a warning",
+    async (_c, name, change) => {
+      const calls: string[] = [];
+      render(
+        <VerificationPage
+          api={record(ORG_A, vector(name), change)}
+          id={ORG_A}
+          signWaits={[]}
+          signatureCheck={createVerificationSignatureApi(keysClient(keys, calls), ISSUER)}
+        />,
+      );
+      await screen.findByText(
+        "The signature is valid, but it does not match what this page shows.",
+      );
+      expect(screen.queryByText(/checks out in this browser/)).toBeNull();
+      expect(line()?.getAttribute("data-tone")).toBe("warning");
+    },
+  );
+
+  it("C7 nit: could not be checked, then Try again checks again", async () => {
+    let n = 0;
+    open(ORG_A, vector("valid: an active key"), () =>
+      ++n === 1 ? new Response("", { status: 503 }) : keys(),
+    );
+    await screen.findByText("The signature could not be checked right now.");
+    screen.getByRole("button", { name: "Try again" }).click();
+    await screen.findByText("The signature checks out in this browser.");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it.each(["one byte of the payload changed (the verdict)"])(

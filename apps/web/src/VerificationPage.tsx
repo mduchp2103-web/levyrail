@@ -328,7 +328,12 @@ function Shown({
                   {check !== undefined && (
                     <>
                       {" "}
-                      <VerificationSignatureLine check={check} jws={v.signature.jws} id={id} />
+                      <VerificationSignatureLine
+                        check={check}
+                        jws={v.signature.jws}
+                        id={id}
+                        shown={v}
+                      />
                     </>
                   )}
                 </>

@@ -10,12 +10,26 @@ import { RECEIPT_KEYS_PATH } from "./receipt-verdict.js";
 
 export type SignatureOutcome =
   | { readonly kind: "valid" | "valid_key_retired" | "bad" | "unchecked" }
+  /** A good signature whose payload says something other than the page shows (C7 S1). */
+  | { readonly kind: "differs" }
   /** The key's `revoked_at` day from the key set (YYYY-MM-DD), or null when it gives none. */
   | { readonly kind: "key_revoked"; readonly revokedOn: string | null };
 
+/** What the page shows from the API's answer: the signed payload must say the same (rule 6). */
+export interface ShownFacts {
+  readonly verdict: string | null;
+  readonly type: string;
+  readonly provider: string;
+  readonly since: string;
+}
+
 export interface VerificationSignatureApi {
   /** Never rejects: every way it ends is an outcome. */
-  checkVerificationSignature: (jws: string, verificationId: string) => Promise<SignatureOutcome>;
+  checkVerificationSignature: (
+    jws: string,
+    verificationId: string,
+    shown: ShownFacts,
+  ) => Promise<SignatureOutcome>;
 }
 
 /** A bare https origin, as `receipt-check.ts` asks of the issuer. */
@@ -52,14 +66,26 @@ export function createVerificationSignatureApi(
 ): VerificationSignatureApi | undefined {
   if (typeof issuer !== "string" || !ORIGIN.test(issuer)) return undefined;
   return {
-    checkVerificationSignature: async (jws, verificationId) => {
+    checkVerificationSignature: async (jws, verificationId, shown) => {
       try {
         const jwks = await client.request<unknown>("GET", RECEIPT_KEYS_PATH);
         const v = await verify(jws, jwks, {
           expectedIssuer: issuer,
           expectedVerificationId: verificationId,
         });
-        if (v.result === "valid" || v.result === "valid_key_retired") return { kind: v.result };
+        if (v.result === "valid" || v.result === "valid_key_retired") {
+          // "Checks out" stands beside the verdict and facts the page shows, so it may only be
+          // said when the signed payload says the same (C7 S1, hard rule 6).
+          const p = v.payload;
+          if (
+            p?.verdict !== shown.verdict ||
+            p.type !== shown.type ||
+            p.provider !== shown.provider ||
+            p.since !== shown.since
+          )
+            return { kind: "differs" };
+          return { kind: v.result };
+        }
         // A revoked key is not a bad signature (C9): it says when trust ended.
         if (v.result === "key_revoked")
           return { kind: "key_revoked", revokedOn: revokedOn(jwks, v.kid) };
@@ -87,6 +113,8 @@ export function signatureWords(o: SignatureOutcome | { readonly kind: "checking"
         : `Signature no longer trusted: Levyrail revoked this key on ${o.revokedOn}.`;
     case "bad":
       return "This signature does not check out.";
+    case "differs":
+      return "The signature is valid, but it does not match what this page shows.";
     case "unchecked":
       return "The signature could not be checked right now.";
   }

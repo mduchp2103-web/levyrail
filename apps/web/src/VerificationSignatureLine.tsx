@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   signatureWords,
+  type ShownFacts,
   type SignatureOutcome,
   type VerificationSignatureApi,
 } from "./verification-check.js";
@@ -13,31 +14,53 @@ export function VerificationSignatureLine({
   check,
   jws,
   id,
+  shown,
 }: {
   check: VerificationSignatureApi;
   jws: string;
   id: string;
+  shown: ShownFacts;
 }) {
+  const { verdict, type, provider, since } = shown;
+  // A check that could not run is asked again by the button (C7 nit); the count restarts it.
+  const [attempt, setAttempt] = useState(0);
   const [outcome, setOutcome] = useState<SignatureOutcome | { readonly kind: "checking" }>({
     kind: "checking",
   });
   useEffect(() => {
     let current = true;
     setOutcome({ kind: "checking" });
-    void check.checkVerificationSignature(jws, id).then((o) => {
+    void check.checkVerificationSignature(jws, id, { verdict, type, provider, since }).then((o) => {
       if (current) setOutcome(o);
     });
     return () => {
       current = false;
     };
-  }, [check, jws, id]);
+  }, [check, jws, id, verdict, type, provider, since, attempt]);
+  const warning =
+    outcome.kind === "bad" || outcome.kind === "key_revoked" || outcome.kind === "differs";
   return (
-    <span
-      role="status"
-      className="verification-signature-check"
-      data-tone={outcome.kind === "bad" || outcome.kind === "key_revoked" ? "warning" : undefined}
-    >
-      {signatureWords(outcome)}
-    </span>
+    <>
+      <span
+        role="status"
+        className="verification-signature-check"
+        data-tone={warning ? "warning" : undefined}
+      >
+        {signatureWords(outcome)}
+      </span>
+      {outcome.kind === "unchecked" && (
+        <>
+          {" "}
+          <button
+            type="button"
+            onClick={() => {
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </button>
+        </>
+      )}
+    </>
   );
 }
