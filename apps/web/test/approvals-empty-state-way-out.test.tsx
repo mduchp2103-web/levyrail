@@ -31,6 +31,16 @@ describe.each([
     expect(screen.queryByRole("button", { name: "Show all states" })).toBeNull();
   });
 
+  it("Show all states leaves the focus on the State filter, not on the page (C12, WCAG 2.4.3)", async () => {
+    show(org);
+    fireEvent.change(screen.getByLabelText("State"), { target: { value: "DENIED" } });
+    const way = await screen.findByRole("button", { name: "Show all states" });
+    way.focus();
+    fireEvent.click(way);
+    await screen.findAllByText(site, { selector: "td" });
+    expect(document.activeElement).toBe(screen.getByLabelText("State"));
+  });
+
   it("All with nothing in it offers no Show all states", async () => {
     const api = createFakeApi(twoOrgs().map((o) => ({ ...o, actions: [] })));
     api.signInAs(org);

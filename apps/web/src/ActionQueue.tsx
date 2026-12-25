@@ -64,6 +64,8 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   const [load, setLoad] = useState<Load>("loading");
   // Only the latest request may write: an answer to an earlier filter is dropped.
   const latest = useRef(0);
+  // "Show all states" sends the focus to the State filter it changed, before the button unmounts.
+  const stateFilter = useRef<HTMLSelectElement>(null);
 
   const fetchPage = useCallback(
     (authorization: string, from: string | null) => {
@@ -144,6 +146,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
         <label>
           State
           <select
+            ref={stateFilter}
             value={state}
             onChange={(e) => {
               setState(e.target.value);
@@ -297,6 +300,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
                 onClick={() => {
                   setState("");
                   keepState("");
+                  stateFilter.current?.focus();
                 }}
               >
                 Show all states
