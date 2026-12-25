@@ -90,7 +90,17 @@ describe("a mapped tool (§4 cases 1, 9, 15, 16)", () => {
   });
 
   it("three parallel calls: three entries, three keys, each result with its own line", async () => {
-    const { p, sent } = port([v("VERIFIED", 1), nf(2), v("VERIFIED", 3)]);
+    // answered by title: the three requests may arrive in any order
+    const answers: Record<string, unknown> = { A: v("VERIFIED", 1), B: nf(2), C: v("VERIFIED", 3) };
+    const { p: gets } = port([]);
+    const sent: { key: string }[] = [];
+    const p: VerificationsPort = {
+      ...gets,
+      create: (body, { idempotencyKey }) => {
+        sent.push({ key: idempotencyKey });
+        return Promise.resolve(answers[(body.expected as { title: string }).title]);
+      },
+    };
     const lr = handle(p, { gate: "report" });
     const s = setup(lr, [[write("A", "c1"), write("B", "c2"), write("C", "c3")]], {
       create_page: pageTool().t,

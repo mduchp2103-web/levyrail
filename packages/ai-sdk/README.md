@@ -47,7 +47,8 @@ if (gate === null) {
 - **`levyrail.wrap(tools)` wraps each mapped tool.** It records the call, runs your `execute` once and
   sends one verification. The model then gets the tool's result and one more line, such as
   `[levyrail] VERIFIED notion.create_page (verification 3f2c…).` Your own code and your UI get the
-  tool's output as it was. A tool that throws is not verified (`tool_failed`).
+  tool's output as it was. A tool that throws is not verified (`tool_failed`), and neither is one of the
+  SDK's MCP client that returns `isError: true`.
 - **How the line is added:** through the tool's `toModelOutput`. Yours is kept, and the line comes
   after what it returns. A result that would go to the model as JSON goes as the same JSON in a text,
   then the line.
@@ -76,7 +77,8 @@ if (gate === null) {
 - **Wrap every tool set.** Levyrail sees only the tools `wrap` returned. A tool added elsewhere, or
   the unwrapped original, runs unverified and is not on the ledger.
 - **`gate: null`:** a run that stops for an approval or a client-side tool has not ended. Add the
-  approval response or the tool result to `messages`, and call `runWithGate` again with them.
+  approval response or the tool result to `messages`, and call `runWithGate` again with them. A
+  write of that run may have failed already: `levyrail.run.calls` shows each one's outcome.
 - **Streaming:** with `streamText` the model's last text can reach the user before the gate.
   `runWithGate` refuses a stream. When the stream has ended, call `await levyrail.finish()`, which
   throws `LevyrailGateError` if the gate does not pass. Where "never shown as done" matters, show the
@@ -88,5 +90,6 @@ if (gate === null) {
 - **The repeat guard compares exact arguments.** A model that changes one argument (a title's case)
   gets past it.
 - **One handle is one run.** Make a new one, and wrap your tools again, for each run. The run options
-  (`runId`, `apiKey`, `context`) are read when you make it.
+  (`runId`, `apiKey`, `context`) are read when you make it. `context` is not copied: give each handle
+  its own object, and do not change it during the run.
 - **Nothing is guessed from a tool's name:** only the tools you map are verified.

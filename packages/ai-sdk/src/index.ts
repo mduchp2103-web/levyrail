@@ -111,6 +111,16 @@ const isAsyncIterable = (x: unknown): x is AsyncIterable<unknown> =>
   typeof (x as { [Symbol.asyncIterator]?: unknown } | null | undefined)?.[Symbol.asyncIterator] ===
   "function";
 
+/**
+ * A failed call of the SDK's MCP client: it returns the server's result with `isError: true` and
+ * does not throw. Only that whole shape: a tool's own result may have a field named `isError`.
+ */
+const isMcpFailure = (x: unknown): boolean =>
+  typeof x === "object" &&
+  x !== null &&
+  (x as { isError?: unknown }).isError === true &&
+  Array.isArray((x as { content?: unknown }).content);
+
 /** What the SDK sends for a tool with no `toModelOutput` (its `createToolModelOutput`). */
 function defaultOutput(output: unknown): ModelOutput {
   if (typeof output === "string") return { type: "text", value: output };
@@ -168,7 +178,8 @@ export function levyrailTools(
   const finished = new Map<unknown, { call: Call; output: unknown }[]>();
 
   const done = async (call: Call, callId: unknown, output: unknown): Promise<void> => {
-    await run.after(call, output);
+    if (isMcpFailure(output)) run.toolFailed(call);
+    else await run.after(call, output);
     finished.set(callId, [...(finished.get(callId) ?? []), { call, output }]);
   };
 
