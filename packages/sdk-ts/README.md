@@ -58,11 +58,11 @@ A problem's own members come with it: `scope` of a `kill_switch_active`, and `li
 
 - Any `GET` is resent after a network error, a timeout, a problem with `retryable: true` or a gateway
   429/502/503/504 with no problem body.
-- A call that creates (`actions.propose`, `actions.issueExecutionToken`, `actions.reportResult`)
-  carries an `Idempotency-Key` (made for you, or `{ idempotencyKey }`), the **same** on every
-  attempt, so a resend is safe.
+- A call that creates (`actions.propose`, `actions.undo`, `actions.issueExecutionToken`,
+  `actions.reportResult`, `verify`) carries an `Idempotency-Key` (made for you, or
+  `{ idempotencyKey }`), the **same** on every attempt, so a resend is safe.
 - A call that changes state and has no key (`cancel`, `decide`, `resolveUnknown`, `policy.publish`,
-  `killSwitch.set`) is **never** resent.
+  `policy.put`, `killSwitch.set`, `anomaly.setSettings`) is **never** resent.
 - **No answer is an unknown outcome**: after a network error or a timeout of a call that changes
   state, `outcomeUnknown` is `true`, because the server may have done it. The same holds for an answer
   that is not the API's own (a gateway's 5xx), a 5xx of the API that does not say "nothing was
@@ -78,7 +78,7 @@ A problem's own members come with it: `scope` of a `kill_switch_active`, and `li
   the retrying.
 - It never follows a redirect (`LevyrailError`, code `unexpected_redirect`), refuses an id that is not
   a UUID before sending, makes `listAll` throw `invalid_response` at a repeated or empty cursor, and does not read an answer over
-  1 MiB.
+  1 MiB (an evidence pack: 25 MiB).
 
 `tests/contract/vectors/retry.json` lists every case of the retry rule and `retry-after.json` how
 the header is read; the Python SDK ([`sdks/python`](../../sdks/python/README.md)) passes the same ones.
@@ -90,6 +90,19 @@ the header is read; the Python SDK ([`sdks/python`](../../sdks/python/README.md)
 (`timeoutMs` at least 1); anything else throws a `TypeError`. The API key goes to `baseUrl` with every
 request, so `baseUrl` must be `https://` (or `http://` to `localhost`, `127.0.0.1` or `[::1]`) with no
 user name, query or fragment.
+
+## Verify a write you made yourself
+
+`client.verify(body)` (spec §4.20) asks Levyrail to read the source after your agent wrote there with its
+own tools, and `client.getVerification(id)` reads the answer again.
+
+- **Only `verdict: "VERIFIED"` means it happened as claimed.** After any other answer, do not repeat the
+  write: `MISMATCH`, `NOT_FOUND`, `PENDING` and `UNVERIFIABLE` are answers, not errors.
+- **`state: "reading"` (a `202`) has no verdict yet:** read it again with `getVerification`.
+- **It is a write call with a key,** so the rules above hold. After an unknown outcome, resend with the
+  same `idempotencyKey`.
+
+[Verify after every write tool](#verify-after-every-write-tool) does this for an agent's tools.
 
 ## The public receipt
 
