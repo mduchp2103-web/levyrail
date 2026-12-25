@@ -77,7 +77,7 @@ const TURNSTILE_FAILED = JSON.stringify({
 });
 
 const problemJson = (
-  code: "validation_failed" | "service_unavailable" | "not_found" | "csrf_failed",
+  code: "validation_failed" | "service_unavailable" | "not_found",
   detail?: string,
 ) => {
   const p = problem(code, detail === undefined ? {} : { detail });
@@ -100,31 +100,6 @@ export function registerAuthProviders(app: Hono, providers: readonly LoginProvid
   app.get("/v1/auth/providers", () =>
     Response.json(body, { headers: { "Cache-Control": "no-store" } }),
   );
-}
-
-/**
- * Whether a browser sent this request from a page of another site. `Sec-Fetch-Site` is set by the
- * browser and no page can change it: anything but `same-origin` is refused. Without it (a browser
- * from before 2019), `Origin` must be this app's own; the page's `no-referrer` policy makes a
- * same-origin form carry `Origin: null` in some browsers, which the first rule lets through and
- * the second refuses (such an old browser shows the problem answer instead of the sign-in).
- * Neither header is let through: it is what a script or an HTTP client sends, and it can only
- * spend its own address's budget. **Residual risk, recorded:** a browser that sends neither on a
- * cross-site form (Firefox before 70, IE11) is not stopped; the limit it can spend is one hour of
- * one address's sign-in, and those browsers are out of support.
- */
-export function crossSite(
-  secFetchSite: string | undefined,
-  origin: string | undefined,
-  appOrigin: string,
-): boolean {
-  if (secFetchSite !== undefined) return secFetchSite !== "same-origin";
-  if (origin === undefined) return false;
-  try {
-    return origin !== new URL(appOrigin).origin;
-  } catch {
-    return true;
-  }
 }
 
 /**
@@ -157,10 +132,6 @@ export function registerOAuthLoginStart(
     if (!isLoginProvider(provider) || client === undefined) return problemJson("not_found");
     if (c.req.header("Authorization") !== undefined)
       return problemJson("validation_failed", "this route takes no credential");
-    // A form is sent cross-site with no preflight: before anything is counted, a page of another
-    // site must not spend the visitor's per-IP budget (finding C4-F3).
-    if (crossSite(c.req.header("Sec-Fetch-Site"), c.req.header("Origin"), auth.appOrigin))
-      return problemJson("csrf_failed", "a form from another site");
     if (!/^application\/x-www-form-urlencoded\s*(;|$)/i.test(c.req.header("Content-Type") ?? ""))
       return problemJson("validation_failed", "expected a form");
     const text = await readBounded(c.req.raw, MAX_BODY);
