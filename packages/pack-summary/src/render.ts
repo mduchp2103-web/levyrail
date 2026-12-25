@@ -80,7 +80,8 @@ const fonts = (): Readonly<Record<Face, Buffer>> =>
     mono: font("NotoSansMono-Regular.ttf"),
   });
 
-/** The parts of pdfkit 0.21.0 that its published types do not name; the pin is exact for `_id`. */
+/** The parts of pdfkit 0.21.0 that its published types do not name; the pin is exact for `_id`,
+ * and the test of the trailer's `/ID` fails when an upgrade drops it. */
 interface Tagged {
   _id: Buffer;
   _font: { font?: { hasGlyphForCodePoint(c: number): boolean } };
@@ -472,13 +473,13 @@ const drawTables = (p: Page, s: PackSummary): void => {
   p.table(
     "Checks",
     [
-      { head: "Check", x: 0, width: 293 },
-      { head: "Result", x: 299, width: 74 },
+      { head: "Check", x: 0, width: 271 },
+      { head: "Result", x: 277, width: 96 },
       { head: "Checked at", x: 379, width: 120, right: true },
     ],
     (s.checks.length === 0 ? [{ check: "None", result: "", checkedAt: "" }] : s.checks).map((c) => [
-      { text: p.wrap(c.check, BODY, 293), type: BODY },
-      { text: p.wrap(c.result, BODY, 74), type: BODY },
+      { text: p.wrap(c.check, BODY, 271), type: BODY },
+      { text: p.wrap(c.result, BODY, 96), type: BODY },
       { text: p.wrap(c.checkedAt, BODY, 120), type: BODY },
     ]),
   );
@@ -518,8 +519,10 @@ const drawTables = (p: Page, s: PackSummary): void => {
     ]),
   );
   p.y += 6;
-  if (s.files.length > shown.length)
+  if (s.files.length > shown.length) {
     p.block(p.root, "P", `And ${formatSize(String(s.files.length - shown.length))} more files: manifest.json lists them all.`, NOTES); // prettier-ignore
+    p.y += NOTES.line;
+  }
   p.block(p.root, "P", NOTE, NOTES);
 };
 
