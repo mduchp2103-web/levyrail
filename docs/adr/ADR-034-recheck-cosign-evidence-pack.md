@@ -323,7 +323,7 @@ rule, and no confirmation builder can copy it.
    - **An unknown outcome is never sent again.** The request then stays open until it expires, not
      voided, since a token that may have arrived must still work; meanwhile
      `409 confirmation_request_open` blocks the agency. A send that provably sent nothing is tried
-     again, up to five attempts. Apart from a change of the address (below), only these void a
+     again, up to five attempts. Apart from a change of the address (above), only these void a
      request (amended 25/12/2026): a provable permanent failure (the provider refused the address,
      or a fifth attempt that provably sent nothing), or, before anything is sent, a locked client
      org (`org_locked`) or a client org with no agency any more (no agency or account name to
