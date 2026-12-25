@@ -5363,3 +5363,69 @@ export const verificationJobs = pgTable(
     index("verification_jobs_due_idx").on(t.status, t.runAfter),
   ],
 );
+
+// ADR-032 §3.6: a verification's signature (levyrail.verification_receipt.v1), one version, signed by
+// the action receipts' keys (ADR-018a). Written only by the owner writer; see migration 0162.
+export const verificationSignatures = pgTable(
+  "verification_signatures",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    verificationId: uuid("verification_id")
+      .notNull()
+      .references(() => verifications.id),
+    kid: text("kid")
+      .notNull()
+      .references(() => receiptSigningKeys.kid),
+    payload: bytea("payload").notNull(),
+    payloadSha256: bytea("payload_sha256").notNull(),
+    signature: bytea("signature").notNull(),
+    signedAt: tstz("signed_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("verification_signatures_kid_key").on(t.verificationId, t.kid),
+    check(
+      "verification_signatures_payload_size",
+      sql`octet_length(${t.payload}) BETWEEN 2 AND 16384`,
+    ),
+    check("verification_signatures_payload_sha256", sql`${t.payloadSha256} = sha256(${t.payload})`),
+    check("verification_signatures_signature_length", sql`octet_length(${t.signature}) = 64`),
+    index("verification_signatures_org_idx").on(t.orgId),
+    index("verification_signatures_kid_idx").on(t.kid),
+  ],
+);
+
+// ADR-032 §3.6: the signing queue of verifications, one open job per verification, queued by the
+// database in the transaction that decides the verdict (migration 0162). No tenant role reads it.
+export const verificationSignJobs = pgTable(
+  "verification_sign_jobs",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    verificationId: uuid("verification_id")
+      .notNull()
+      .references(() => verifications.id),
+    status: text("status").notNull().default("queued"),
+    runAfter: tstz("run_after").notNull(),
+    leaseUntil: tstz("lease_until"),
+    claimToken: uuid("claim_token"),
+    claims: integer("claims").notNull().default(0),
+    lapses: integer("lapses").notNull().default(0),
+    createdAt: tstz("created_at").notNull(),
+  },
+  (t) => [
+    oneOf("verification_sign_jobs", t.status, "status", JOB_STATUSES),
+    check(
+      "verification_sign_jobs_lease",
+      sql`(${t.status} = 'claimed') = (${t.leaseUntil} IS NOT NULL) AND (${t.status} = 'claimed') = (${t.claimToken} IS NOT NULL) AND ${t.claims} >= 0 AND ${t.lapses} >= 0 AND ${t.lapses} <= ${t.claims}`,
+    ),
+    uniqueIndex("verification_sign_jobs_one_open")
+      .on(t.verificationId)
+      .where(sql`${t.status} IN ('queued', 'claimed')`),
+    index("verification_sign_jobs_due_idx").on(t.status, t.runAfter),
+  ],
+);
