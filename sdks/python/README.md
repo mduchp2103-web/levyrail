@@ -243,27 +243,38 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   `verify_evidence_pack` and then, for a pack whose list holds (`valid`,
   `valid_key_retired` or `unsigned`), reads the pack's own proofs, each with its own result: one
   `verify_receipt` (or `verify_verification_receipt`) result per line of `receipt.jws`, where a
-  signature for another receipt is `malformed`, and, for an action receipt, each anchor entry of
-  `anchors/<period>.json`: it is checked against the line of `receipt.jws` whose `kid` and
-  `receipt_version` it names, and one that names none is `malformed`. `included` when its
-  leaf-to-root path (ADR-023 §4.2) proves that line and its period and root are the file's and
-  `anchors/<period>.root`'s, else `not_included`, `period_mismatch`, `root_mismatch` or `no_root`;
-  `signature_not_valid` when it proves a line whose signature does not hold (an anchor is not a
-  signature); an entry of a verification or a confirmation (ADR-023 §4.1) is `not_checked` in this
-  version, not even for its form, which is neither a pass nor a tamper. Two equal lines are one
-  leaf. An anchor file is read as `JSON.parse` reads it (`NaN` or a repeated key: the whole file is
-  `malformed`; a number too long to be an integer spoils its entry only). More than 1000 entries in a
-  file, a file over 4 MiB or with over 10 000 objects and arrays, more than 4096 results over all the
-  files, or more than 4096 tries, is `too_many` (bounds of this library's). An anchor never turns an
-  invalid signature into a valid one. The
+  signature for another receipt is `malformed`, and each anchor entry of
+  `anchors/<period>.json`, by its own schema (ADR-023 §4.1 as amended: receipt, verification or
+  confirmation), against the JWS of the pack whose kind and labels it names (`kid` and
+  `receipt_version`; `kid`; `confirmation_id` and `kid`): `included` when its leaf-to-root path
+  (ADR-023 §4.2) proves that line and its period and root are the file's and `anchors/<period>.root`'s,
+  else `not_included`, `period_mismatch`, `root_mismatch` or `no_root`. An entry that names no JWS
+  of the pack (another kind's schema, labels no line has, or a `confirmation_id` with no file) is
+  `malformed`; `signature_not_valid` when it proves a line whose signature (or confirmation
+  verdict) does not hold; a confirmation entry carries its `confirmation_id` and the line it
+  includes. An entry that is not an entry of its schema is `malformed`, whatever else the pack
+  holds. `not_checked` is an entry that may belong to a JWS that was not read here and proves none
+  that was: a verification's entry in a pack that holds a `rechecks/<id>/receipt.jws` (a re-check
+  is a verification signed by the same key, so its entry names the same `kid`; a folder of
+  re-checks with no JWS leaves nothing unread), and an entry of a JWS file that is over a bound or is not ASCII text (one bad line, nothing checked against it).
+  Never a pass. Two equal lines are one leaf. An anchor file is read as `JSON.parse` reads it
+  (`NaN` or a repeated key: the whole file is `malformed`; a number too long to be an integer
+  spoils its entry only). Bounds over the whole pack (ADR-034 §4.2, amended 25/12/2026, the same as the TypeScript verifier's): 4 MiB of
+  JWS files and 4 MiB of anchor files, and 2000 units of work each for the lines of the JWS files,
+  the entries of the anchor files and the proofs tried. A JWS file past them is one `malformed`
+  line, an anchor file past them (or with over 1000 entries, or over 10 000 objects and arrays) is
+  one `too_many` entry, and the entries after the proofs run out are `too_many`. The result does not list the files that were not checked (the TypeScript verifier does). On Python 3.11 and
+  earlier an entry nested over about 1000 levels spoils its whole file as `malformed`, not only itself
+  (on 3.12 and 3.13 the same happens at about 9 990 levels). An anchor never
+  turns an invalid signature into a valid one. The
   timestamp token (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4). Each
   line of a `confirmations/<uuid>.jws` (a re-signing adds a line, as in `receipt.jws`) gets its own
   `PackConfirmationCheck` with a `line` number and a `verify_confirmation` result for the id in the
   file's name and the receipt the pack is for (a confirmation of another receipt is `malformed`),
   with `status_not_checked` true and `receipt_match`: whether it names the version and payload hash of a
-  signature of `receipt.jws` that verifies (`None` when it cannot be said). A file whose lines would take
-  the pack past 4096 confirmation results in all is one `malformed` check (a bound of this library's).
-  A withdrawal is read from
+  signature of `receipt.jws` that verifies (`None` when it cannot be said). A confirmation file shares the 2000
+  lines of all the JWS files (`receipt.jws` first, then the confirmations by name): one that does not
+  fit in what is left is one `malformed` check. A withdrawal is read from
   `payload["withdraws"]` across the pack's confirmations, which this check does not do for you.
 
 - `levyrail.verify_receipt_signatures(receipt, jwks, expected_issuer=...)` gives the verdict of a
@@ -301,11 +312,12 @@ of `tests/contract/fixtures/webhooks/vectors.json`, as the TypeScript SDK does.
 
 ## Checking an anchor proof (off-line)
 
-`levyrail.verify_anchor_proof(jws, anchor)` checks one entry of a receipt's `anchors[]` (ADR-023
+`levyrail.verify_anchor_proof(jws, anchor, kind="receipt")` checks one entry of a receipt's `anchors[]` (ADR-023
 §4.2): that the JWS, with the entry's secret `salt`, is a leaf of the RFC 9162 Merkle tree whose
 `root` the entry names. It returns a frozen `AnchorProofVerdict`: `result` (`included`,
 `not_included`, `label_mismatch` or `malformed`) and, for `included`, `root`, `period` and
-`tree_size`. Standard library only; bad input is a result, never an exception. It does not check
+`tree_size`. `kind` (`"receipt"`, `"verification"` or `"confirmation"`) names the JWS and so the schema the
+entry must have: an entry of another schema is `malformed`. Standard library only; bad input is a result, never an exception. It does not check
 the signature (use `verify_receipt`) and reads no chain: an anchor shows only that the JWS existed
 by the block's time once you have also checked the transaction on chain, and it never turns an
 invalid signature into a valid one. `tree_hash`, `inclusion_path` and `root_from_inclusion_path`
