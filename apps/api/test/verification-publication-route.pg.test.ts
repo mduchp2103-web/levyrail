@@ -208,12 +208,16 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
     expect(await rows(id)).toBe(0);
   });
 
-  it("is session only: an agent key is refused, no CSRF is refused, nothing is written", async () => {
+  it("is session only: an agent key is wrong_principal_kind, a person's key session_required, no CSRF is refused", async () => {
     const [a] = await w.pair();
     const pa = await signIn(a);
     const id = await decided(a, "VERIFIED", true);
     const agent = (await createApiKey(pgx.admin, a.org, ["actions:write", "actions:read"], { pepper: PEPPER, agentId: a.agent })).key; // prettier-ignore
-    expect((await call(app, "POST", path(id), agent, { public: true })).status).toBe(403);
+    const human = (await createApiKey(pgx.admin, a.org, ["actions:read", "policies:write"], { pepper: PEPPER, userId: a.user })).key; // prettier-ignore
+    const byAgent = await problemOf(await call(app, "POST", path(id), agent, { public: true }));
+    expect([byAgent.status, byAgent.code]).toEqual([403, "wrong_principal_kind"]);
+    const byHuman = await problemOf(await call(app, "POST", path(id), human, { public: true }));
+    expect([byHuman.status, byHuman.code]).toEqual([403, "session_required"]);
     expect((await app.request(path(id), { method: "POST" })).status).toBe(401);
     const noCsrf = await problemOf(
       await app.request(path(id), {
