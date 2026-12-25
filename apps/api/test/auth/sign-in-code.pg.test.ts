@@ -13,6 +13,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../../packages/db/test/pg.js";
 import { FakeEmailSender } from "../../src/auth/email-sender.js";
 import { fakeHumanCheck } from "../../src/auth/human-check.js";
+import { keyedHash } from "../../src/auth/identity.js";
 import { registerMagicLinkRequest } from "../../src/auth/magic-link.js";
 import { registerMagicLinkVerify } from "../../src/auth/magic-link-verify.js";
 import { registerSessionRoutes } from "../../src/auth/session.js";
@@ -52,15 +53,19 @@ describePg("the six-digit sign-in code on real Postgres", () => {
 
   let ipN = 0;
   /** The three routes on one app, each test on its own client address (its own per-IP bucket). */
-  const build = (perHour = 100) => {
+  const build = (
+    perHour = 100,
+    over: { signupsOpen?: boolean; signupsPerIpDay?: number; ip?: string } = {},
+  ) => {
     const app = new Hono();
-    const ip = `203.0.113.${String(++ipN)}`;
+    const ip = over.ip ?? `203.0.113.${String(++ipN)}`;
     const common = {
       authDb: auth,
       db: pgx.app,
       sessionSecret: SECRET,
       ipHashKey: KEY,
-      signupsPerIpDay: 500,
+      signupsPerIpDay: over.signupsPerIpDay ?? 500,
+      ...(over.signupsOpen === undefined ? {} : { signupsOpen: over.signupsOpen }),
       verifyIpPerHour: perHour,
       freeBudgetMicros: 5_000_000n,
       socketAddress: () => ip,
@@ -317,6 +322,98 @@ describePg("the six-digit sign-in code on real Postgres", () => {
     expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
     const linkLimited = await verifyLink(app, token);
     expect(linkLimited.status).toBe(429);
+  });
+
+  it("a database failure whose detail holds the address, the HMAC and the secrets is a 503 that prints none of them; the code stays good", async () => {
+    const app = build();
+    const ann = fresh("ann");
+    const { code } = await request(app, ann);
+    await pgx.admin.execute(
+      sql.raw(`create function leak_code() returns trigger language plpgsql as $$
+      begin
+        raise exception 'boom' using errcode = 'XX001',
+          detail = format('ip_hmac %s secret_hash %s', new.ip_hmac, new.secret_hash);
+      end $$`),
+    );
+    await pgx.admin.execute(
+      sql.raw(
+        "create trigger leak_code before insert on sessions for each row execute function leak_code()",
+      ),
+    );
+    const mark = logged.length;
+    try {
+      const res = await verifyCode(app, ann, code);
+      const out = `${await res.text()} ${[...res.headers.entries()].flat().join(" ")} ${logged.slice(mark).join(" ")}`;
+      expect(res.status).toBe(503);
+      expect(res.headers.get("Retry-After")).toBe("5");
+      expect(res.headers.getSetCookie()).toEqual([]);
+      for (const secret of [ann, code, keyedHash(KEY, "email", ann), "secret_hash", "ip_hmac"])
+        expect(out).not.toContain(secret);
+      expect(logged.slice(mark)).toEqual(["sign-in code verify: database error XX001"]);
+    } finally {
+      await pgx.admin.execute(sql.raw("drop trigger leak_code on sessions"));
+      await pgx.admin.execute(sql.raw("drop function leak_code()"));
+    }
+    expect((await verifyCode(app, ann, code)).status).toBe(200);
+  });
+
+  it("a locked account gets 403 account_locked and no cookie; the code is kept and works after the unlock", async () => {
+    const app = build();
+    const ann = fresh("ann");
+    const first = await request(app, ann);
+    const signed = await verifyCode(app, ann, first.code);
+    expect(signed.status).toBe(200);
+    const org = ((await signed.json()) as { org: { id: string } }).org.id;
+    const accountRow: unknown = await pgx.admin.execute(
+      sql`select coalesce(parent_org_id, id) as id from organizations where id = ${org}::uuid`,
+    );
+    const account = (accountRow as { rows: { id: string }[] }).rows[0]?.id ?? "";
+    await pgx.admin.execute(
+      sql`select org_id from lock_account(${account}::uuid, 'ops:test', 'test lock')`,
+    );
+    const second = await request(app, ann);
+    const locked = await verifyCode(app, ann, second.code);
+    expect(locked.status).toBe(403);
+    expect(((await locked.json()) as { code: string }).code).toBe("account_locked");
+    expect(locked.headers.getSetCookie()).toEqual([]);
+    await pgx.admin.execute(
+      sql`select org_id from unlock_account(${account}::uuid, 'ops:test', 'cleared')`,
+    );
+    expect((await verifyCode(app, ann, second.code)).status).toBe(200);
+  });
+
+  it("the sign-up throttle is a 429 with its headers and keeps the code; with sign-ups closed a new address is a 503 and a known one still signs in", async () => {
+    // One new account a day per address of the client: the second new address is refused.
+    const ip = "203.0.113.200";
+    const tight = build(100, { signupsPerIpDay: 1, ip });
+    const a = fresh("new");
+    const b = fresh("new");
+    const ca = await request(tight, a);
+    const cb = await request(tight, b);
+    expect((await verifyCode(tight, a, ca.code)).status).toBe(200);
+    const throttled = await verifyCode(tight, b, cb.code);
+    expect(throttled.status).toBe(429);
+    expect(((await throttled.json()) as { code: string }).code).toBe("rate_limited");
+    expect(throttled.headers.get("RateLimit-Limit")).toBe("1");
+    expect(throttled.headers.get("RateLimit-Remaining")).toBe("0");
+    expect(Number(throttled.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
+    expect(throttled.headers.getSetCookie()).toEqual([]);
+    // The code was kept: the same address signs in once the limit allows it.
+    const roomy = build(100, { signupsPerIpDay: 500, ip });
+    expect((await verifyCode(roomy, b, cb.code)).status).toBe(200);
+    // Sign-ups closed ("existing"): a new address is refused with the link's 503 and keeps its code.
+    const closed = build(100, { signupsOpen: false });
+    const fresh1 = fresh("late");
+    const cf = await request(closed, fresh1);
+    const refused = await verifyCode(closed, fresh1, cf.code);
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get("Retry-After")).toBe("3600");
+    expect(refused.headers.getSetCookie()).toEqual([]);
+    // A known address (already signed in once) still signs in.
+    const again = await request(closed, a);
+    expect((await verifyCode(closed, a, again.code)).status).toBe(200);
+    // And the refused new address can sign in when sign-ups open again.
+    expect((await verifyCode(build(), fresh1, cf.code)).status).toBe(200);
   });
 
   it("no code digit and no address reaches a log line", async () => {
