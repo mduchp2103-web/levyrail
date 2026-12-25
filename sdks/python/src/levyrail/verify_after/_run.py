@@ -222,6 +222,7 @@ class Run:
         self._evaluations = 0
         #: The latest gate result, for ``report`` (the developer shows it).
         self.gate_result: GateResult | None = None
+        self._state = "open"  # "open" | "running" | "ended", for the outer loops of the wrappers
         self._lock = threading.Lock()
         self._pauses = 0
         self._gate_lock = threading.Lock()
@@ -427,10 +428,34 @@ class Run:
 
     def finish(self) -> GateResult:
         """The end of a streamed run: one evaluation, and ``LevyrailGateError`` if ``required``
-        did not pass. With ``report`` the result is only returned."""
+        did not pass. With ``report`` the result is only returned. The run has ended after it: a
+        further ``run_with_gate`` on it raises, as it would pass again on the same write."""
+        with self._lock:
+            self._state = "ended"
         result = self.gate(can_continue=False)
         result.raise_if_exhausted()
         return result
+
+    def _claim(self) -> None:
+        """The start of an outer loop (``run_with_gate``): one at a time, and none on a run that has
+        ended, because its gate would pass on the write of the turn before."""
+        with self._lock:
+            if self._state == "ended":
+                raise RuntimeError("this run has ended: make a new run for the next one")
+            if self._state == "running":
+                raise RuntimeError("this run is already running")
+            self._state = "running"
+
+    def _release(self, *, ended: bool) -> None:
+        """The end of an outer loop: ended when a gate result (or its error) closed it; open again
+        when it was paused for an approval or the framework's own error stopped it."""
+        with self._lock:
+            if self._state == "running":  # a finish() inside the loop has ended it already
+                self._state = "ended" if ended else "open"
+
+    def _end(self) -> None:
+        with self._lock:
+            self._state = "ended"
 
     def _read_reading(self) -> None:
         for call in list(self.calls):

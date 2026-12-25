@@ -29,6 +29,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
+from levyrail.verify_after._gate import LevyrailGateError
 from levyrail.verify_after._run import Call, Refusal, Run
 from levyrail.verify_after._text import clean_name
 
@@ -241,26 +242,37 @@ async def run_with_gate(
     """The outer loop of §2.4: run the agent on ``messages`` (it returns the whole history), check
     the gate, and while ``required`` has a round left run it again with the history and the gate's
     message as a user turn. A turn that ends with a call paused by LangGraph's ``interrupt()`` is
-    returned as it is, with no gate: resume it with the same function (a call left waiting by an
-    earlier turn does not turn the gate off for a later one). Ends with
-    ``LevyrailGateError`` if the gate never passes. When
+    returned as it is, with no gate, and the run stays open: resume it with the same function (a
+    call left waiting by an earlier turn does not turn the gate off for a later one). Ends with
+    ``LevyrailGateError`` if the gate never passes. A run that has passed its gate or ended with
+    that error has ended: calling this on it again raises ``RuntimeError`` (make a new run for each
+    user turn). When
     LangGraph's recursion limit ends a run first, ``LevyrailGateError`` is raised in its place if
     the gate has not passed; otherwise the framework's error is raised."""
-    before = run._pause_count()
-    history = await _turn(run, agent_run, messages)
-    while True:
-        # a graph hands back its state on interrupt(): the run waits. Only a pause of this turn
-        # counts: a call left waiting by an earlier turn, and never resumed, meets the gate (which
-        # fails closed on it)
-        if run._pause_count() > before and run._waiting():
-            return history
+    run._claim()
+    ended = False
+    try:
         before = run._pause_count()
-        gate = await run.agate()
-        if not gate.must_continue:
-            break
-        history = await _turn(run, agent_run, [*history, ("user", gate.message)])
-    gate.raise_if_exhausted()
-    return history
+        history = await _turn(run, agent_run, messages)
+        while True:
+            # a graph hands back its state on interrupt(): the run waits. Only a pause of this turn
+            # counts: a call left waiting by an earlier turn, and never resumed, meets the gate
+            # (which fails closed on it)
+            if run._pause_count() > before and run._waiting():
+                return history  # not ended: the same run is resumed
+            before = run._pause_count()
+            gate = await run.agate()
+            if not gate.must_continue:
+                break
+            history = await _turn(run, agent_run, [*history, ("user", gate.message)])
+        ended = True
+        gate.raise_if_exhausted()
+        return history
+    except LevyrailGateError:
+        ended = True
+        raise
+    finally:
+        run._release(ended=ended)
 
 
 async def _turn(
@@ -272,4 +284,5 @@ async def _turn(
         if not any(c.__name__ == _TURN_LIMIT for c in type(error).__mro__):
             raise
         (await run.agate(can_continue=False)).raise_if_exhausted()  # the gate's error comes first
+        run._end()  # the gate passed on a verified write: the framework's error ends this run
         raise

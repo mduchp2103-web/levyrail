@@ -271,3 +271,6 @@ def test_a_stale_paused_call_does_not_turn_the_gate_off_for_a_later_turn() -> No
     with pytest.raises(LevyrailGateError):  # resumed with y: x stays paused, the gate does not pass
         asyncio.run(run_with_gate(run, agent_run, [("user", "resume")]))
     assert run.gate_result is not None and not run.gate_result.passed
+    # the run ended with that error (#2246): a pause leaves it open, a gate result closes it
+    with pytest.raises(RuntimeError):
+        asyncio.run(run_with_gate(run, agent_run, [("user", "again")]))

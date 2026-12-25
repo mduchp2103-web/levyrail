@@ -16,7 +16,7 @@ Windows is not covered yet: use WSL, or edit the user file by hand (below).
 ### Option A: edit your user file (recommended)
 
 Open your user settings file `~/.gemini/settings.json` in a text editor and add this entry. Replace
-`lr_your_agent_key` with your key. (`httpUrl` is the field for streamable HTTP; `url` is for the
+`lr_live_your_agent_key` with your key. (`httpUrl` is the field for streamable HTTP; `url` is for the
 older SSE transport.)
 
 ```json
@@ -24,7 +24,7 @@ older SSE transport.)
   "mcpServers": {
     "levyrail": {
       "httpUrl": "https://mcp.levyrail.com/mcp",
-      "headers": { "Authorization": "Bearer lr_your_agent_key" }
+      "headers": { "Authorization": "Bearer lr_live_your_agent_key" }
     }
   }
 }
@@ -73,7 +73,7 @@ started** page (for example `https://api.levyrail.com` once live).
       "args": ["-y", "@levyrail/mcp-server"],
       "env": {
         "LEVYRAIL_API_URL": "https://api.levyrail.com",
-        "LEVYRAIL_API_KEY": "lr_your_agent_key"
+        "LEVYRAIL_API_KEY": "lr_live_your_agent_key"
       }
     }
   }
@@ -93,8 +93,9 @@ server unless they are listed there.
 
 ## What the agent can do
 
-Six tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_receipt` and
-`report_result`. None of them approves an action. A person approves in the dashboard.
+Seven tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_receipt`,
+`report_result` and `undo_action` (it proposes the undo of an action; a person approves it). None of
+them approves an action. A person approves in the dashboard.
 
 ## Check that it works
 
