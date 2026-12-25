@@ -2030,3 +2030,9 @@ code.lr-secret {
 .lr-offer-none {
   color: var(--lr-color-text-muted);
 }
+
+/* Approvals: text, links and pills sit on one line across the row, not text at the top and the
+   pills lower down (C12, gallery round 2). Only this table: the other "cards" tables keep top. */
+table.action-queue td {
+  vertical-align: middle;
+}
