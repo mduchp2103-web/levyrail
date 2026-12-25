@@ -181,8 +181,9 @@ canonicalizer and the payload check need no crypto library; checking the signatu
 
 - `levyrail.verify_evidence_pack(pack, jwks, ...)` checks an evidence pack off-line (ADR-034 §4.2),
   from the bytes you downloaded and for the receipt you expect (`expected_kind`,
-  `expected_receipt_id`; `expected_issuer` as for `verify_receipt`). The ZIP is bounded (25 MiB, no path that leaves it,
-  no link); `manifest.json` must be in its exact form; `manifest.jws` must verify with a key of
+  `expected_receipt_id`; `expected_issuer` as for `verify_receipt`). The ZIP is read as every reader reads it (25 MiB; the end
+  record, the central directory and each local header agree, the entries tile the file with no
+  byte before, between or after them, no path that leaves it, no link, no ZIP64); `manifest.json` must be in its exact form; `manifest.jws` must verify with a key of
   `jwks`, a key set from outside the pack (never the pack's own `jwks.json`) and sign this very
   list; every listed file must be present and exact, and no other. `result` is the first failing
   step: `malformed`, a signature result (`unknown_kid`, `invalid_signature`, `wrong_issuer`,
@@ -201,11 +202,13 @@ canonicalizer and the payload check need no crypto library; checking the signatu
   `anchors/<period>.json`: `included` when its leaf-to-root path (ADR-023 §4.2) proves one of the
   pack's signatures and its period and root are the file's and `anchors/<period>.root`'s, else
   `not_included`, `label_mismatch`, `period_mismatch`, `root_mismatch`, `no_root`, `no_signature` or
-  `malformed`. An anchor never turns an invalid signature into a valid one. The timestamp token
-  (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4). Each
+  `malformed`; an entry of a verification or a confirmation (ADR-023 §4.1) is `not_checked`, which
+  is neither a pass nor a tamper, and more than 64 entries in a file, or more tries than 4096 over
+  all the files, is `too_many`. An anchor never turns an invalid signature into a valid one. The
+  timestamp token (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4). Each
   `confirmations/<uuid>.jws` gets a `verify_confirmation` result for the id in its name and the
   receipt the pack is for (a confirmation of another receipt is `malformed`), with
-  `status_not_checked` true. Anchors of a verification or a confirmation are not read yet.
+  `status_not_checked` true.
 
 - `levyrail.verify_receipt_signatures(receipt, jwks, expected_issuer=...)` gives the verdict of a
   whole receipt (ADR-018 §6) from its `signatures[]`: each entry is verified, the newest version
