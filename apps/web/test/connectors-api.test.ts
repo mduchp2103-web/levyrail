@@ -132,7 +132,7 @@ describe("the account list reader", () => {
 
 describe("revoke", () => {
   it("sends DELETE with the id in its segment and reads the revoked row", async () => {
-    const row = account(A1, { revoked_at: "2026-12-03T10:00:00Z" });
+    const row = account(A1, { revoked_at: "2026-12-03T10:00:00Z", withdrawn_public_links: 0 });
     const { api, sent } = script([{ body: row }]);
     expect(await api.revokeConnectorAccount(A1)).toEqual(row);
     expect(sent[0]?.method).toBe("DELETE");
@@ -199,7 +199,7 @@ describe("the starts", () => {
   it("no request names an org or a user", async () => {
     const { api, sent } = script([
       { body: { data: [], more: false } },
-      { body: account(A1, { revoked_at: "2026-12-03T10:00:00Z" }) },
+      { body: account(A1, { revoked_at: "2026-12-03T10:00:00Z", withdrawn_public_links: 0 }) },
       { body: { authorize_url: "https://api.notion.com/x" } },
       { body: { authorize_url: "https://shop.a.example/x" } },
     ]);

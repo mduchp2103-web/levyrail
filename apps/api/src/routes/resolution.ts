@@ -16,6 +16,8 @@ import {
 import { and, desc, eq } from "drizzle-orm";
 import type { Context, Hono } from "hono";
 import { type Env, requireScope } from "../auth.js";
+import { credentialRole } from "../auth/credential-role.js";
+import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { notFound, parseBody } from "./actions.js";
@@ -32,6 +34,9 @@ export function registerResolutionRoute(app: Hono<Env>, deps: ApiDeps): void {
     const key = c.get("auth");
     if (key.userId === undefined) return fail(c, "wrong_principal_kind", "needs a human key");
     const userId = key.userId;
+    // ADR-017 §2.2: needs `admin`, read before the body (spec §6.3b).
+    const refused = requireRole(c, await credentialRole(deps, key), "admin");
+    if (refused !== null) return refused;
     const id = c.req.param("id");
     const body = await parseBody(c, ResolveUnknownRequest);
     if (body instanceof Response) return body;

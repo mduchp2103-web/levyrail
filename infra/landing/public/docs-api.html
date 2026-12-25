@@ -125,6 +125,55 @@
             policy decision. A person approves the exact snapshot they were shown; if the action
             changes before it runs, the approval no longer applies.
           </p>
+          <h2 id="approve">Approve it</h2>
+          <p>
+            With <code>REQUIRE_APPROVAL</code>, a person approves in the dashboard. From a script, a
+            person&#x27;s key approves the <code>snapshot_hash</code> the proposal returned. An
+            agent key cannot approve.
+          </p>
+          <div class="code" tabindex="0" role="group" aria-labelledby="approve">
+            <pre><code>curl -sS -X POST &quot;https://api.levyrail.com/v1/approvals/$ACTION_ID/decision&quot; \
+  -H &quot;Authorization: Bearer YOUR_HUMAN_KEY&quot; -H &quot;Content-Type: application/json&quot; \
+  -d &#x27;{ &quot;decision&quot;: &quot;approve&quot;, &quot;snapshot_hash&quot;: &quot;&#x27;&quot;$SNAPSHOT_HASH&quot;&#x27;&quot; }&#x27;</code></pre>
+          </div>
+          <h2 id="token">Get the execution token</h2>
+          <p>
+            Only an authorized action gets a token, and only once. It lasts ten minutes at most and
+            is a secret for one report: keep it out of logs.
+          </p>
+          <div class="code" tabindex="0" role="group" aria-labelledby="token">
+            <pre><code>curl -sS -X POST &quot;https://api.levyrail.com/v1/actions/$ACTION_ID/execution-token&quot; \
+  -H &quot;Authorization: Bearer YOUR_AGENT_KEY&quot; -H &quot;Idempotency-Key: \&quot;$(uuidgen)\&quot;&quot;</code></pre>
+          </div>
+          <p>
+            Then do the work yourself, with your own credentials. If you do not know whether it
+            worked, do not repeat it: report <code>unknown</code>.
+          </p>
+          <h2 id="report">Report the result</h2>
+          <div class="code" tabindex="0" role="group" aria-labelledby="report">
+            <pre><code>curl -sS &quot;https://api.levyrail.com/v1/actions/$ACTION_ID/result&quot; \
+  -H &quot;Authorization: Bearer YOUR_AGENT_KEY&quot; -H &quot;Idempotency-Key: \&quot;$(uuidgen)\&quot;&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d &#x27;{
+    &quot;execution_token&quot;: &quot;&#x27;&quot;$TOKEN&quot;&#x27;&quot;,
+    &quot;outcome&quot;: &quot;succeeded&quot;,
+    &quot;cost&quot;: { &quot;state&quot;: &quot;reported&quot;, &quot;items&quot;: [
+      { &quot;provider_id&quot;: &quot;stripe&quot;, &quot;provider_request_id&quot;: &quot;req_8Zk2&quot;, &quot;amount_micros&quot;: &quot;8341&quot; }
+    ] }
+  }&#x27;</code></pre>
+          </div>
+          <p>
+            <code>outcome</code> is <code>succeeded</code>, <code>failed</code> (not applied) or
+            <code>unknown</code>. A report is your word: the receipt says
+            <code>self_reported</code> until Levyrail&#x27;s own read of the result passes. A cost
+            counts once per <code>provider_request_id</code>.
+          </p>
+          <h2 id="receipt">Read the receipt</h2>
+          <div class="code" tabindex="0" role="group" aria-labelledby="receipt">
+            <pre><code>curl -sS &quot;https://api.levyrail.com/v1/actions/$ACTION_ID/receipt&quot; \
+  -H &quot;Authorization: Bearer YOUR_AGENT_KEY&quot;</code></pre>
+          </div>
+          <p>One document with four answers: authorization, execution, verification and cost.</p>
           <h2 id="calls">The main calls</h2>
           <div class="table-wrap" tabindex="0" role="group" aria-labelledby="calls">
             <table>
@@ -163,6 +212,14 @@
                 <tr>
                   <th scope="row"><code>GET /v1/budget</code></th>
                   <td>What is left of the budget.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>POST /v1/approvals/{action_id}/decision</code></th>
+                  <td>Approve or reject the snapshot shown (a person&#x27;s key).</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>GET /v1/usage</code></th>
+                  <td>Actions and verifications counted today against the daily quota.</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>POST /v1/kill-switch</code></th>

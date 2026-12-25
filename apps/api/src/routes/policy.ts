@@ -17,6 +17,7 @@ import { eq } from "drizzle-orm";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { type Env, requireScope, requireScopeFor } from "../auth.js";
+import { credentialRole } from "../auth/credential-role.js";
 import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
@@ -102,6 +103,9 @@ export function registerPolicyRoutes(app: Hono<Env>, deps: ApiDeps): void {
         return problemResponse(c, "wrong_principal_kind", {
           detail: "needs a person's credential",
         });
+      // ADR-017 §2.2: needs `admin`, read before the body (spec §6.3b).
+      const refused = requireRole(c, await credentialRole(deps, key), "admin");
+      if (refused !== null) return refused;
       const body = await parseBody(c, Body);
       if (body instanceof Response) return body;
       const parsed = checkedPolicyDocument(c, body.document);
