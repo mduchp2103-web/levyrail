@@ -62,13 +62,15 @@ export interface LevyrailTools {
    * The tools for `generateText`, `streamText` or an agent. Each mapped tool is verified. Under
    * `unmapped: "block"`, each unmapped tool with an `execute` that is not `readOnly` refuses.
    * Every other tool is returned as it is. A mapped tool that this process does not run (no
-   * `execute`, or executed by the provider) is a TypeError: its writes could not be seen.
+   * `execute`, or executed by the provider) is a TypeError: its writes could not be seen. So is a
+   * local tool caller that is mapped, or that "block" would refuse: the SDK swaps its `execute`.
    */
   wrap<T extends object>(tools: T): T;
   /**
    * Run, then the gate. While a `required` gate does not pass, run again from the history with
    * the gate's message as a user turn, until it passes or `maxGateRounds` is spent
-   * (`LevyrailGateError`). A run ended by your `stopWhen` is not run again.
+   * (`LevyrailGateError`). A run ended by your `stopWhen` is not run again. After a gate result or
+   * that error the handle has ended, and a further call throws; after `gate: null` it goes on.
    */
   runWithGate<M, R extends RunResultLike>(
     runner: (messages: M[]) => PromiseLike<R>,
@@ -100,6 +102,7 @@ interface ModelOutputArgs {
 interface ToolLike {
   readonly execute?: unknown;
   readonly isProviderExecuted?: unknown;
+  readonly experimental_toolCaller?: { readonly type?: unknown };
   readonly toModelOutput?: (args: ModelOutputArgs) => ModelOutput | PromiseLike<ModelOutput>;
 }
 
@@ -175,24 +178,35 @@ export function levyrailTools(
   // read once, as the core reads it: a later change to the caller's object must not turn it off
   const blocking = options.unmapped === "block";
   /** The finished calls by the SDK's call id, for `toModelOutput`. */
-  const finished = new Map<unknown, { call: Call; output: unknown }[]>();
+  const finished = new Map<unknown, { name: string; call: Call; output: unknown }[]>();
+  /** One handle is one run: a second one would pass on the first one's writes. */
+  let state: "open" | "running" | "ended" = "open";
+  const open = (): void => {
+    if (state === "ended")
+      throw new Error("this run has ended: make a new handle for the next one");
+  };
 
-  const done = async (call: Call, callId: unknown, output: unknown): Promise<void> => {
+  const done = async (
+    name: string,
+    call: Call,
+    callId: unknown,
+    output: unknown,
+  ): Promise<void> => {
     if (isMcpFailure(output)) run.toolFailed(call);
     else await run.after(call, output);
-    finished.set(callId, [...(finished.get(callId) ?? []), { call, output }]);
+    finished.set(callId, [...(finished.get(callId) ?? []), { name, call, output }]);
   };
 
   /** The call this output belongs to. Where a reused call id leaves a doubt, never a VERIFIED. */
-  const callOf = (callId: unknown, output: unknown): Call | undefined => {
-    const all = finished.get(callId) ?? [];
+  const callOf = (name: string, callId: unknown, output: unknown): Call | undefined => {
+    const all = (finished.get(callId) ?? []).filter((e) => e.name === name);
     const same = all.filter((e) => Object.is(e.output, output));
     const pool = same.length > 0 ? same : all;
     return (pool.find((e) => e.call.outcome?.state !== "VERIFIED") ?? pool[0])?.call;
   };
 
   /** A tool that streams its output: every value is passed on, and the last one is the result. */
-  async function* relay(call: Call, callId: unknown, values: AsyncIterable<unknown>) {
+  async function* relay(name: string, call: Call, callId: unknown, values: AsyncIterable<unknown>) {
     let last: unknown;
     try {
       for await (const x of values) {
@@ -203,10 +217,15 @@ export function levyrailTools(
       run.toolFailed(call);
       throw e;
     }
-    await done(call, callId, last);
+    await done(name, call, callId, last);
   }
 
-  const settle = async (call: Call, callId: unknown, pending: unknown): Promise<unknown> => {
+  const settle = async (
+    name: string,
+    call: Call,
+    callId: unknown,
+    pending: unknown,
+  ): Promise<unknown> => {
     let result: unknown;
     try {
       result = await pending;
@@ -214,7 +233,7 @@ export function levyrailTools(
       run.toolFailed(call);
       throw e;
     }
-    await done(call, callId, result);
+    await done(name, call, callId, result);
     return result;
   };
 
@@ -235,11 +254,13 @@ export function levyrailTools(
         throw e;
       }
       // the SDK looks for an async iterable before it awaits, so neither may become the other
-      return isAsyncIterable(out) ? relay(started, callId, out) : settle(started, callId, out);
+      return isAsyncIterable(out)
+        ? relay(name, started, callId, out)
+        : settle(name, started, callId, out);
     };
 
-  const modelOutput = (tool: ToolLike) => async (args: ModelOutputArgs) => {
-    const call = callOf(args.toolCallId, args.output);
+  const modelOutput = (name: string, tool: ToolLike) => async (args: ModelOutputArgs) => {
+    const call = callOf(name, args.toolCallId, args.output);
     let out: ModelOutput;
     if (tool.toModelOutput !== undefined) out = await tool.toModelOutput(args);
     else
@@ -260,49 +281,75 @@ export function levyrailTools(
     if (by === run) return tool;
     if (by !== undefined)
       throw new TypeError(`wrap: "${name.slice(0, 80)}" is wrapped by another run already`);
-    const { execute, isProviderExecuted } = tool as ToolLike;
-    const here = typeof execute === "function" && isProviderExecuted !== true;
-    if (run.isMapped(name)) {
-      if (!here)
+    const { execute, isProviderExecuted, experimental_toolCaller: caller } = tool as ToolLike;
+    // the SDK runs whatever has an `execute`: only a mapped tool must also not be the provider's
+    const runs = typeof execute === "function";
+    const mapped = run.isMapped(name);
+    // the SDK replaces such a tool by what its caller binds, and the guard would be lost with it
+    if ((mapped || (blocking && !readOnly.has(name))) && caller?.type === "local")
+      throw new TypeError(
+        `wrap: "${name.slice(0, 80)}" is a local tool caller: it cannot be guarded or verified`,
+      );
+    if (mapped) {
+      if (!runs || isProviderExecuted === true)
         throw new TypeError(
           `wrap: "${name.slice(0, 80)}" is mapped but has no execute here: it cannot be verified`,
         );
       return withMembers(
         tool,
-        { execute: guarded(name, tool, execute as Execute), toModelOutput: modelOutput(tool) },
+        {
+          execute: guarded(name, tool, execute as Execute),
+          toModelOutput: modelOutput(name, tool),
+        },
         run,
       );
     }
-    if (!blocking || readOnly.has(name) || !here) return tool;
+    if (!blocking || readOnly.has(name) || !runs) return tool;
     return withMembers(tool, { execute: guarded(name, tool, execute as Execute) }, run);
   };
 
   return {
     run,
-    wrap: <T extends object>(tools: T): T =>
-      Object.fromEntries(Object.entries(tools).map(([k, t]) => [k, wrapOne(k, t)])) as T,
+    wrap: <T extends object>(tools: T): T => {
+      open();
+      return Object.fromEntries(Object.entries(tools).map(([k, t]) => [k, wrapOne(k, t)])) as T;
+    },
     async runWithGate<M, R extends RunResultLike>(
       runner: (messages: M[]) => PromiseLike<R>,
       input: string | readonly M[],
     ): Promise<GatedResult<R, M>> {
+      open();
+      if (state === "running") throw new Error("this handle is already running");
+      state = "running";
       const user = (content: string) => ({ role: "user", content }) as M;
       let messages: M[] = typeof input === "string" ? [user(input)] : [...input];
-      for (;;) {
-        const result = await runner([...messages]);
-        // a `streamText` result holds promises: its text is out already, so it has no outer loop
-        if (!Array.isArray(result.responseMessages))
-          throw new TypeError("runWithGate: not a generateText result; for a stream use finish()");
-        messages = [...messages, ...(result.responseMessages as M[])];
-        const { stoppedBy } = result;
-        if (stoppedBy === "approval" || stoppedBy === "tool-without-execute")
-          return { result, gate: null, messages };
-        // the SDK's own step limit still applies (§2.4): a run it ended is not started again
-        const gate = await run.gate({ canContinue: stoppedBy !== "stop-condition" });
-        if (gate.exhausted) throw new LevyrailGateError(gate);
-        if (!gate.mustContinue) return { result, gate, messages };
-        messages.push(user(gate.message));
+      try {
+        for (;;) {
+          const result = await runner([...messages]);
+          // a `streamText` result holds promises: its text is out already, so it has no outer loop
+          if (!Array.isArray(result.responseMessages))
+            throw new TypeError(
+              "runWithGate: not a generateText result; for a stream use finish()",
+            );
+          messages = [...messages, ...(result.responseMessages as M[])];
+          const { stoppedBy } = result;
+          if (stoppedBy === "approval" || stoppedBy === "tool-without-execute")
+            return { result, gate: null, messages };
+          // the SDK's own step limit still applies (§2.4): a run it ended is not started again
+          const gate = await run.gate({ canContinue: stoppedBy !== "stop-condition" });
+          if (!gate.mustContinue) state = "ended";
+          if (gate.exhausted) throw new LevyrailGateError(gate);
+          if (!gate.mustContinue) return { result, gate, messages };
+          messages.push(user(gate.message));
+        }
+      } finally {
+        // it waits, or the SDK threw: the same run may go on from its messages
+        if (state === "running") state = "open";
       }
     },
-    finish: () => run.finish(),
+    finish: () => {
+      state = "ended";
+      return run.finish();
+    },
   };
 }

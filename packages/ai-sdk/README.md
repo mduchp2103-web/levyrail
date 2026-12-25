@@ -5,7 +5,8 @@ tool you map, Levyrail reads the source with your org's read-only connector and 
 and the run does not end as done without a verified write.
 
 Levyrail is not affiliated with Vercel. Tested in CI with `ai` 7.1.20 and its mock model. The package
-itself does not depend on `ai`.
+itself does not depend on `ai`, but it needs a version whose results have `responseMessages` and
+`stoppedBy`: without `stoppedBy`, a run that waits for an approval would look ended.
 
 ```ts
 import { generateText, isStepCount, tool, type ModelMessage } from "ai";
@@ -59,7 +60,8 @@ if (gate === null) {
 - **`runWithGate` is the outer loop.** The SDK cannot continue a run from its end, so while a
   `required` gate does not pass, your function runs again with the history and the gate's message as
   a user turn. After `maxGateRounds` (default 2) it throws `LevyrailGateError`. `report` returns the
-  gate's result; `off` has no gate. Any error of the SDK is the SDK's, as it was. `messages` is the
+  gate's result; `off` has no gate. Any error of the SDK is the SDK's, as it was; if you then call
+  `runWithGate` again with the messages you had, the SDK may run a tool that has run already. `messages` is the
   whole history, every round included. A `ToolLoopAgent` works the same way:
   `(messages: ModelMessage[]) => agent.generate({ messages })`.
 
@@ -73,7 +75,12 @@ if (gate === null) {
   is not run again: if its gate does not pass, you get `LevyrailGateError` at once.
 - **Not under Levyrail, even with `unmapped: "block"`:** tools the provider runs (web search, code
   execution, a hosted MCP tool), and client-side tools with no `execute`. Leave them off a run where
-  every write must be verified. Mapping one is an error.
+  every write must be verified. Mapping one is an error. So is a local tool caller
+  (`experimental_toolCaller`) that is mapped, or that `"block"` would refuse: the SDK swaps its
+  `execute`, so it could not be guarded. Under `"block"`, name it in `readOnly` to allow it: the tools it
+  calls are still guarded.
+- **A refused tool's input hooks still run** (`onInputStart`, `onInputAvailable`): the SDK calls them
+  before `execute`.
 - **Wrap every tool set.** Levyrail sees only the tools `wrap` returned. A tool added elsewhere, or
   the unwrapped original, runs unverified and is not on the ledger.
 - **`gate: null`:** a run that stops for an approval or a client-side tool has not ended. Add the
@@ -89,7 +96,8 @@ if (gate === null) {
   the gate, but the model may not see their line.
 - **The repeat guard compares exact arguments.** A model that changes one argument (a title's case)
   gets past it.
-- **One handle is one run.** Make a new one, and wrap your tools again, for each run. The run options
+- **One handle is one run.** Make a new one, and wrap your tools again, for each run. Once a run has
+  ended, `wrap` and `runWithGate` throw: its writes must not count for the next one. The run options
   (`runId`, `apiKey`, `context`) are read when you make it. `context` is not copied: give each handle
   its own object, and do not change it during the run.
 - **Nothing is guessed from a tool's name:** only the tools you map are verified.
