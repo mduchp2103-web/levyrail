@@ -200,11 +200,22 @@ describePg("verification anchor leaves and the leaf slots (0179, real Postgres)"
         "insert into org_content_erasures (org_id, erased_at, erasure_request_id) values ($1, now(), $2)",
         [x.ten.B.org, r.rows[0]?.id],
       );
-      // A role that RLS does not stop, given DELETE: only the owner's erasure pass may delete.
+      // A role that RLS does not stop, given INSERT and DELETE: only the owner functions may insert,
+      // and only the owner's erasure pass may delete.
       await c.query("create role verification_leaf_probe nologin bypassrls");
-      await c.query("grant select, delete on verification_anchor_leaves, anchor_leaf_slots to verification_leaf_probe"); // prettier-ignore
+      await c.query("grant select, insert, delete on verification_anchor_leaves, anchor_leaf_slots to verification_leaf_probe"); // prettier-ignore
       await c.query("grant select on org_content_erasures to verification_leaf_probe");
       await c.query("set local role verification_leaf_probe");
+      // Inserts copy a stored row (a new leaf index, so no key is hit): the writer guard refuses
+      // them before any other trigger or constraint.
+      for (const stmt of [
+        "insert into verification_anchor_leaves select * from verification_anchor_leaves limit 1",
+        "insert into anchor_leaf_slots (batch_id, leaf_index, kind) select batch_id, leaf_index + 100, kind from anchor_leaf_slots limit 1", // prettier-ignore
+      ]) {
+        await c.query("savepoint s");
+        await expectDbError(c.query(stmt), /owner functions only/);
+        await c.query("rollback to savepoint s");
+      }
       await c.query("savepoint s");
       await expectDbError(
         c.query("delete from verification_anchor_leaves where org_id = $1", [x.ten.B.org]),
@@ -284,7 +295,7 @@ describePg("verification anchor leaves and the leaf slots (0179, real Postgres)"
     // An erased org's leaf is refused at the gate.
     await expectDbError(
       x.verificationLeaf({ org: x.ten.A.org, signature: aV.id, verification: aV.verification, batch: b }, { leafIndex: 9 }), // prettier-ignore
-      /content_erased|erased/,
+      /erased/,
     );
   });
 });

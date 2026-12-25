@@ -1,5 +1,6 @@
 // REAL POSTGRES: the files of an action receipt's pack (ADR-034 §4.2), read as the API and as the worker,
 // in two tenants. The receipt file is the API's own answer, and nothing comes from a row unmapped.
+import { randomBytes } from "node:crypto";
 import { type EvidencePackAudience, createApiKey, withOrgSnapshot } from "@levyrail/db";
 import { packFiles } from "@levyrail/evidence-pack";
 import { buildReceipt, projectPublicReceipt } from "@levyrail/receipt";
@@ -41,6 +42,10 @@ describePg("the files of an action receipt's pack (real Postgres)", () => {
       await tx.execute(sql`set local session_replication_role = replica`);
       await tx.execute(q);
     });
+  const publish = (org: string, receiptId: string, on: boolean) =>
+    raw(sql`insert into receipt_publications (id, org_id, action_id, public, public_id, actor_user_id)
+      select gen_random_uuid(), ${org}::uuid, ${receiptId}::uuid, ${on}, ${on ? randomBytes(16).toString("base64url") : null},
+             (select id from users where org_id = ${org}::uuid limit 1)`);
   const read = (
     org: string,
     receiptId: string,
@@ -98,8 +103,24 @@ describePg("the files of an action receipt's pack (real Postgres)", () => {
     await raw(sql`delete from org_content_erasures where org_id = ${b.t.org}::uuid`);
   });
 
+  it("a receipt never published, or withdrawn, has no public pack, to either reader and in either org", async () => {
+    for (const db of [pgx.app, pgx.worker]) {
+      for (const { t, id } of orgs) {
+        const has = async () => (await read(t.org, id, "public", LIST_KID, db)) !== null;
+        expect(await has()).toBe(false);
+        await publish(t.org, id, true);
+        expect(await has()).toBe(true);
+        await publish(t.org, id, false);
+        expect(await has()).toBe(false);
+        expect(await read(t.org, id, "private", LIST_KID, db)).not.toBeNull();
+        await raw(sql`delete from receipt_publications where action_id = ${id}::uuid`);
+      }
+    }
+  });
+
   it("in public it is the public receipt without evidence; the state is that of the newest row", async () => {
     const [{ t, id } = orgs[0]!, other] = orgs; // eslint-disable-line @typescript-eslint/no-non-null-assertion
+    await publish(t.org, id, true);
     const f = await files(t.org, id, "public");
     expect(Object.keys(f)).toEqual(["README.txt", "receipt.json", "receipt.jws", "jwks.json"]);
     const own = await withOrgSnapshot(pgx.app, t.org, (tx) => buildReceipt(tx, t.org, id, "USD", ISS)); // prettier-ignore
@@ -152,6 +173,7 @@ describePg("the files of an action receipt's pack (real Postgres)", () => {
 
   it("a receipt that is not public has no public pack, and one with no check yet still has its time", async () => {
     const { t, id } = orgs[1] ?? { t: { org: "" }, id: "" };
+    await publish(t.org, id, true);
     expect(await read(t.org, id, "public")).not.toBeNull();
     await raw(
       sql`delete from action_events where action_id = ${id}::uuid and axis = 'verification'`,
