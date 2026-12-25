@@ -145,11 +145,15 @@ PDF and the page say the same thing.
   Start time ("`<t>` (given by the caller)"), Tier, Asked, Decided (when decided), Same as (mono),
   Re-check of (mono), Checked by.
 - **Checks:** one row per read, newest last. When the guard fires, a read without stored evidence
-  never shows a pass; C9 owns its word.
+  reads "No stored evidence", never a pass.
 - **Confirmations:** as §2, with no "(an earlier version)", because there is one version.
-- **What this summary does not show:** four lines of its own; the words are C9's. The action
-  bullet ("That the action happened at that time.") does not apply here.
-- **QR:** the public address is `<app origin>/rv/<public_id>`.
+- **What this summary does not show:** these four lines (C9):
+  1. "That the object is right: the check compares only what it lists, as it was read."
+  2. "That the object is still this way: it shows what was read by the decided time."
+  3. "Who or what made the change, or when: the start time is given by the caller."
+  4. "That this is the only check, or the latest: read the live page for the current state."
+- **QR:** none today, because ADR-034 §4.2 gives a verification no public pack. If one comes,
+  the address is `<app origin>/rv/<public_id>`.
 
 ## 3. Page breaks
 
