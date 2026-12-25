@@ -1,6 +1,10 @@
 # ADR-027 — The weekly report e-mail and the audit export
 
 - Status: **Accepted** on 18/12/2026, as written (levyrail-ops #4, 7835787166). Wave 2, weekly report and audit export.
+- Amendment of 25/12/2026, approved by the maintainer (levyrail-ops #5, comment 8062655440): §2.8 and §2.2 add the invisible
+  characters `U+200B`, `U+2060` and `U+FEFF` to what the CSV cells and the e-mail's name clean
+  (review finding T19). Name validation (spec §4.12a) is not changed. The code change updates
+  spec §4.12b's list of replaced characters in the same PR.
 - Date: 2026-12-16
 - Ticket: wave 2 · hard rules 1, 2, 3, 5, 7, 8, 10 and 16
 - Follows:
@@ -68,8 +72,11 @@ The test matrix (`docs/lev-001/test-matrix.md`, wave 2) rates both High:
 Only counts and money, a link and the client's name. It holds no row, no payload text, no agent
 name, no host or URL, no person's name or address, and no settle note.
 
-- **The client.** One body line with the org's `name`, written as the report page writes it (spec
-  §4.12a), with control, bidirectional and tag characters removed and at most 80 characters. It
+- **The client.** One body line with the same `name` the report page shows (spec §4.12a), with
+  control, bidirectional and tag characters and §2.8's invisible characters (`U+200B`, `U+2060`,
+  `U+FEFF`) each replaced by a space (runs of spaces collapse and the ends are trimmed, so two words
+  never join; unlike a CSV cell, which shows `U+FFFD`), and at most 80 characters. On main,
+  `U+FEFF` already becomes a space (a JavaScript `\s`); `U+200B` and `U+2060` are the change. It
   is in the body only, never in the subject or in a header. The name is the one piece of tenant
   text in the message.
 - **The period.** The UTC week from Monday 00:00 to the next Monday 00:00; an action belongs to the
@@ -258,7 +265,19 @@ they do. A window that is not a whole week or a whole month is only for the test
   - the bidirectional controls and marks `U+061C`, `U+200E`, `U+200F`, `U+202A`–`U+202E` and
     `U+2066`–`U+2069`;
   - the line and paragraph separators `U+2028` and `U+2029`;
-  - the tag characters `U+E0000`–`U+E007F` (spec §4.12a already refuses them in a name).
+  - the tag characters `U+E0000`–`U+E007F` (spec §4.12a already refuses them in a name);
+  - the invisible characters `U+200B` (zero width space), `U+2060` (word joiner) and `U+FEFF`
+    (zero width no-break space) inside a cell. They show nothing, so they could hide text, and they
+    only affect line breaking, which a cell does not need. It is a trade-off: text that puts
+    `U+200B` between words (Thai, Khmer, Lao, Myanmar) shows `U+FFFD` there. `U+200C` and `U+200D`
+    (zero width non-joiner and joiner) stay, because emoji sequences and some scripts (Persian and
+    other Arabic-script languages, the Indic scripts) need them to read right. Other invisible
+    characters (for example `U+00AD`, `U+2061`–`U+2064`, `U+180E`, the fillers, variation selectors)
+    are left out on purpose:
+    they are not part of this decision.
+
+  The one byte order mark that starts the file is written by the writer after this step and is not
+  a cell character; a `U+FEFF` inside any cell, the first header cell included, is replaced.
 
   A cell therefore never shows other text than it holds, and a row is always one line. This step
   comes **first**.
@@ -307,8 +326,8 @@ A test names the case it covers. Every database, worker or route test uses two o
   e-mails, each with its own client's counts; the agency org's own destinations receive nothing
   about its clients.
 - **AC-W10, the name.** The body has one line "Workspace: <name>" with the org's name; a name holding
-  control, bidirectional or tag characters, or 200 characters, is cleaned and cut to 80 as §2.2
-  says; the subject and the headers never hold it.
+  control, bidirectional, tag or §2.8's invisible characters, or 200 characters, is cleaned and
+  cut to 80 as §2.2 says (`a<U+200B>b` reads `a b`); the subject and the headers never hold it.
 
 ### 3.2 Delivery (C1, worker)
 
@@ -369,9 +388,10 @@ A test names the case it covers. Every database, worker or route test uses two o
   leading `U+0020`, `U+00A0` or `U+3000` (the quote goes first), and a field that starts with a tab
   gets it. A field that starts with a carriage return or a line feed starts with `U+FFFD` and is
   not quoted twice.
-- **AC-F2.** Every character of §2.8's replacement list becomes `U+FFFD`, `U+061C`, `U+200E`,
-  `U+200F`, `U+2028`, `U+2029` and the tag range included; a line feed inside a field never
-  produces a second line.
+- **AC-F2.** Every character of §2.8's replacement list becomes `U+FFFD`; that includes `U+061C`,
+  `U+200E`, `U+200F`, `U+2028`, `U+2029`, `U+200B`, `U+2060`, `U+FEFF` and the tag range. A line
+  feed inside a field never produces a second line. `U+200C` and `U+200D` stay as they are, and the
+  file still starts with exactly one `U+FEFF`.
 - **AC-F6.** `null` is an empty field, booleans are `true` and `false`, and `cost_currency` is empty
   exactly when the amount is.
 - **AC-F3.** Quotes and commas stay inside one field; a round trip through an RFC 4180 parser gives

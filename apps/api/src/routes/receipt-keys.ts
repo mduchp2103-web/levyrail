@@ -5,7 +5,8 @@
 // receipt still verifies. The answer is cacheable for five minutes, never `no-store`.
 import { problem } from "@levyrail/contracts";
 import { ReceiptKeysResponse } from "@levyrail/contracts/api";
-import { listReceiptSigningKeys, type ReceiptSigningKeyRow } from "@levyrail/db";
+import { listReceiptSigningKeys } from "@levyrail/db";
+import { publicKeyJwk } from "@levyrail/receipt";
 import type { Hono } from "hono";
 import type { Env } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
@@ -15,24 +16,6 @@ const PUBLIC_CACHE = { "Cache-Control": "public, max-age=300" } as const;
 const NO_STORE = { "Cache-Control": "no-store" } as const;
 /** A configuration gap has no known end: a constant, as long as the cache window of a `200`. */
 const RETRY = { "Retry-After": "300" } as const;
-
-const jwk = (k: ReceiptSigningKeyRow) => ({
-  kty: "OKP" as const,
-  crv: k.crv,
-  alg: k.alg,
-  use: "sig" as const,
-  kid: k.kid,
-  // The raw 32 bytes, base64url without padding (43 characters).
-  x: Buffer.from(k.publicKey).toString("base64url"),
-  status: k.status,
-  created_at: k.createdAt.toISOString(),
-  activated_at: k.activatedAt.toISOString(),
-  retired_at: k.retiredAt?.toISOString() ?? null,
-  revoked_at: k.revokedAt?.toISOString() ?? null,
-  // The contract requires `untrusted_from` on a revoked key (ADR-023 §4.3) and the column comes
-  // with its own migration (#1401): until then no revoked key can be listed (see the route).
-  untrusted_from: null,
-});
 
 export function registerReceiptKeysRoute(app: Hono<Env>, deps: ApiDeps): void {
   app.get("/.well-known/levyrail-receipt-keys.json", async (c) => {
@@ -51,7 +34,7 @@ export function registerReceiptKeysRoute(app: Hono<Env>, deps: ApiDeps): void {
         deps.logger?.error("receipt keys: a revoked key cannot be listed yet");
         return sendProblem(problem("service_unavailable"), { ...NO_STORE, ...RETRY });
       }
-      const body = ReceiptKeysResponse.safeParse({ issuer, keys: rows.map(jwk) });
+      const body = ReceiptKeysResponse.safeParse({ issuer, keys: rows.map(publicKeyJwk) });
       // A key that does not meet the contract is a defect to see, never a wrong body to serve.
       if (!body.success) {
         deps.logger?.error("receipt keys: the stored keys do not meet the contract");

@@ -94,7 +94,12 @@ const TYPE_WORDS: Readonly<Record<string, string>> = {
 };
 
 const keyOf = (d: WebhookDelivery) => `${d.event_id} ${d.endpoint_id}`;
-const minute = (at: string) => `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+/** "2026-12-17 08:30 UTC"; a time it cannot read says so, as ui/Time does, instead of throwing. */
+const minute = (at: string) => {
+  const t = new Date(at);
+  if (Number.isNaN(t.getTime())) return "time unknown";
+  return `${t.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+};
 
 /** `test` and `resend` share 10 a minute per org (ADR-028 §2.6): the wait after a `429`. */
 export const RATE_WINDOW_S = 60;

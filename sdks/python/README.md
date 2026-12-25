@@ -191,6 +191,25 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   older pack, before a confirmation or its withdrawal, still verifies; read the live receipt for
   the current state). Needs the `verify` extra.
 
+- `levyrail.verify_evidence_pack_proofs(pack, jwks, ...)` takes the same arguments, runs
+  `verify_evidence_pack` and then, for a pack whose list holds (`valid`,
+  `valid_key_retired` or `unsigned`), reads the pack's own proofs, each with its own result: one
+  `verify_receipt` (or `verify_verification_receipt`) result per line of `receipt.jws`, where a
+  signature for another receipt is `malformed`, and, for an action receipt, each anchor entry of
+  `anchors/<period>.json`: it is checked against the line of `receipt.jws` whose `kid` and
+  `receipt_version` it names, and one that names none is `malformed`. `included` when its
+  leaf-to-root path (ADR-023 §4.2) proves that line and its period and root are the file's and
+  `anchors/<period>.root`'s, else `not_included`, `period_mismatch`, `root_mismatch` or `no_root`;
+  `signature_not_valid` when it proves a line whose signature does not hold (an anchor is not a
+  signature); an entry of a verification or a confirmation (ADR-023 §4.1) is `not_checked` in this
+  version, not even for its form, which is neither a pass nor a tamper. Two equal lines are one
+  leaf. An anchor file is read as `JSON.parse` reads it (`NaN` or a repeated key: the whole file is
+  `malformed`; a number too long to be an integer spoils its entry only). More than 1000 entries in a
+  file, a file over 4 MiB or with over 10 000 objects and arrays, more than 4096 results over all the
+  files, or more than 4096 tries, is `too_many` (bounds of this library's). An anchor never turns an
+  invalid signature into a valid one. The
+  timestamp token (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4).
+
 - `levyrail.verify_receipt_signatures(receipt, jwks, expected_issuer=...)` gives the verdict of a
   whole receipt (ADR-018 §6) from its `signatures[]`: each entry is verified, the newest version
   decides, and its payload is compared with the receipt shown. It returns a frozen
