@@ -64,7 +64,7 @@ or less than the page.
      kid.
    - "Version `<n>`".
 3. **QR, at the top right, when the receipt is public at build time**, in the private pack and the
-   public pack alike (ADR-031).
+   public pack alike (ADR-031; ADR-034 §4.3 as amended in #2202).
    - **Size and code:** 88 × 88 pt, error correction M, a 4-module quiet zone.
    - **URL:** `<app origin>/r/<public_id>`, with the origin from configuration. The URL is printed
      under the code in 7.5 pt mono.
@@ -149,11 +149,11 @@ the PDF holds no build time and no random bytes:
 - **Metadata:**
   - `CreationDate` and `ModDate` are that same time.
   - `/ID` is the sha256 of the JCS of the manifest's file list with the `summary.pdf` entry
-    removed, plus `receipt_id` and `audience`.
+    removed, plus `receipt_id` and `audience`. (#2202, binding)
   - The Producer is a fixed string, and the XMP has no build time or random id.
 - **Bytes:** fonts are subset in a fixed order, with fixed compression settings, and the number and
   date formats of §1 are fixed.
-- **Proposal for the ADR owner:** the worker stores the PDF's bytes with the list it signs, and the
+- **Bound by ADR-034 §4.3 as amended (#2202 at 2d38c947):** the worker stores the PDF's bytes with the list it signs, and the
   pack serves those bytes. A change of renderer, library or font between the worker's signing and a
   request would otherwise make the served PDF differ from the signed hash.
 
