@@ -6,16 +6,27 @@ import { sqlState } from "../src/sql-state.js";
 const withCode = (code: string, cause?: unknown) => Object.assign(new Error("x"), { code, cause });
 
 describe("sqlState", () => {
-  it.each(["55P03", "23505", "40001", "42501", "XX001", "LR001", "57014", "08006", "0A000"])(
-    "%s is a SQLSTATE, at the top and through a wrapper",
-    (code) => {
-      expect(sqlState(withCode(code))).toBe(code);
-      expect(sqlState(new Error("wrapped", { cause: withCode(code) }))).toBe(code);
-    },
-  );
+  it.each([
+    "55P03",
+    "23505",
+    "40001",
+    "42501",
+    "XX001",
+    "LR001",
+    "57014",
+    "08006",
+    "0A000",
+    "F0000",
+    "HV000",
+    "P0001",
+    "P0002",
+  ])("%s is a SQLSTATE, at the top and through a wrapper", (code) => {
+    expect(sqlState(withCode(code))).toBe(code);
+    expect(sqlState(new Error("wrapped", { cause: withCode(code) }))).toBe(code);
+  });
 
-  it.each(["EPIPE", "EPERM", "EBUSY", "E2BIG", "EACCES", "EINTR", "EXDEV"])(
-    "%s is the errno of a broken connection, not an answer of the database",
+  it.each(["EPIPE", "EPERM", "EBUSY", "E2BIG", "ESRCH", "EROFS", "EINTR", "EXDEV"])(
+    "%s is an operating-system errno (a broken connection among them), not an answer of the database",
     (code) => {
       expect(sqlState(withCode(code))).toBeUndefined();
       expect(sqlState(new Error("wrapped", { cause: withCode(code) }))).toBeUndefined();

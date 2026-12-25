@@ -2,8 +2,8 @@
  * The SQLSTATE of a database error, looking through driver wrappers (a bounded number of them:
  * a `cause` chain may be a cycle). Never its message.
  *
- * Five upper-case characters is the shape of a SQLSTATE, and also of the errno of a broken
- * connection: `EPIPE`, `EPERM`, `EBUSY` and `E2BIG` are not answers of the database (#2419). No
+ * Five upper-case characters is the shape of a SQLSTATE, and also of an operating-system errno, as
+ * of a broken connection: `EPIPE`, `EPERM`, `EBUSY` and `E2BIG` are not answers of the database (#2419). No
  * PostgreSQL class and none of our own `LR…` codes starts with `E`, so those never count.
  */
 export function sqlState(e: unknown): string | undefined {
