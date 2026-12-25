@@ -281,6 +281,29 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
     expect(await request(A.org, "verification", v)).toBe(true);
   });
 
+  it("the lists of a sandbox action or an open one are never queued: not by a change, not by a download (ADR-018a §2.5)", async () => {
+    const states = [
+      ["SUCCEEDED", false, true],
+      ["FAILED", false, true],
+      ["UNKNOWN", false, true],
+      ["SUCCEEDED", true, false],
+      ["NOT_STARTED", false, false],
+      ["DISPATCHING", false, false],
+    ] as const;
+    for (const t of await w.clients())
+      for (const [status, sandbox, queued] of states) {
+        const x = await w.action(t);
+        await clear(x);
+        await w.raw(sql`update actions set sandbox = ${sandbox}, execution_status = ${status}, verification_status = 'NOT_CHECKED',
+                          closed_at = ${queued || sandbox ? sql`closed_at` : null} where id = ${x}::uuid`);
+        await w.raw(sql`insert into receipt_confirmations (id, org_id, action_id, receipt_version,
+            receipt_payload_sha256, party, user_id, confirmed_at)
+          values (gen_random_uuid(), ${t.org}::uuid, ${x}::uuid, 1, sha256('x'), 'agency', ${await w.agent(t)}::uuid, now())`);
+        const want = queued ? two : [];
+        expect([status, await jobs(x), await request(t.org, "action", x), await jobs(x)]).toEqual([status, want, queued, want]); // prettier-ignore
+      }
+  });
+
   const pending = async (org: string, kind: string, receipt: string, audience = "private") =>
     (
       await withOrg(pgx.app, org, (tx) =>

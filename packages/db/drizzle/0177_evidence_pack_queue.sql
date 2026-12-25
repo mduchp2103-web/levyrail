@@ -6,6 +6,16 @@
 -- reconciled later, a key's status in jwks.json) makes the pack unsigned at its next download, and that
 -- download asks for the job (request_evidence_pack).
 --
+-- Which receipts have signed lists at all: a verification's (p_action null), and an action's that is itself
+-- signed (0117). A sandbox action is not signed in v1 (ADR-018a §2.5), and an action whose execution is open
+-- is about to change: its receipt's first signature queues the lists.
+CREATE FUNCTION evidence_pack_signable(p_action uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT p_action IS NULL
+      OR EXISTS (SELECT 1 FROM public.actions a WHERE a.id = p_action AND a.sandbox IS FALSE
+                    AND a.execution_status IN ('SUCCEEDED', 'FAILED', 'UNKNOWN'))
+$$;
+--> statement-breakpoint
 -- One queued job per receipt and audience. A change that finds one joins it by an UPDATE, not DO NOTHING:
 -- the row stays locked until the change commits, so a worker cannot claim the job, build the old list and
 -- leave the change with no job. p_change false, a download that asks: it never shortens a job's wait, or
@@ -21,6 +31,9 @@ DECLARE
 BEGIN
   IF p_action IS NOT NULL THEN
     PERFORM 1 FROM public.actions a WHERE a.id = p_action FOR KEY SHARE;
+    IF NOT public.evidence_pack_signable(p_action) THEN
+      RETURN;
+    END IF;
   ELSE
     PERFORM 1 FROM public.verifications v WHERE v.id = p_verification FOR KEY SHARE;
   END IF;
@@ -76,9 +89,9 @@ CREATE TRIGGER evidence_pack_changed AFTER INSERT ON "receipt_publications"
   FOR EACH ROW EXECUTE FUNCTION evidence_pack_changed();
 --> statement-breakpoint
 -- For the pack route, when the rows are no longer those of the stored list or there is no list: queues the
--- jobs of a receipt of exactly the session's org. False when there is no such receipt, when its org is
--- erased, and when a list of it was signed in the last minute: a list that never matches its rows (a
--- defect) then costs one build a minute, not one a download.
+-- jobs of a receipt of exactly the session's org. False when there is no such receipt, when it has no signed
+-- list (evidence_pack_signable), when its org is erased, and when a list of it was signed in the last minute:
+-- a list that never matches its rows (a defect) then costs one build a minute, not one a download.
 CREATE FUNCTION request_evidence_pack(p_kind text, p_receipt uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -87,7 +100,8 @@ DECLARE
   v uuid;
 BEGIN
   IF p_kind = 'action' THEN
-    SELECT x.id INTO a FROM public.actions x WHERE x.id = p_receipt AND x.org_id = o;
+    SELECT x.id INTO a FROM public.actions x
+     WHERE x.id = p_receipt AND x.org_id = o AND public.evidence_pack_signable(x.id);
   ELSIF p_kind = 'verification' THEN
     SELECT x.id INTO v FROM public.verifications x WHERE x.id = p_receipt AND x.org_id = o;
   ELSE
@@ -198,7 +212,7 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION queue_evidence_packs(uuid, uuid, uuid, boolean), evidence_pack_changed(),
+REVOKE ALL ON FUNCTION evidence_pack_signable(uuid), queue_evidence_packs(uuid, uuid, uuid, boolean), evidence_pack_changed(),
   request_evidence_pack(text, uuid), evidence_pack_pending(text, uuid, text), claim_evidence_pack_sign_job(integer, integer),
   release_evidence_pack_sign_job(uuid, uuid, integer) FROM PUBLIC;
 --> statement-breakpoint

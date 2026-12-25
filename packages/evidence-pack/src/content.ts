@@ -117,7 +117,11 @@ export const packFiles = (of: PackOf, c: PackContent, signed: boolean): PackFile
       meanings.has("confirmation"))
   )
     throw new Error("signatures are withheld from a public pack only, and all of them");
+  const r = c.receipt;
+  const sandbox = typeof r === "object" && r !== null && "sandbox" in r && r.sandbox === true;
+  if (signed && sandbox) throw new Error("the list of a sandbox action is not signed");
   const readme = readmeText({
+    sandbox,
     signaturesWithheld: c.signaturesWithheld,
     of,
     issuer: c.issuer,
