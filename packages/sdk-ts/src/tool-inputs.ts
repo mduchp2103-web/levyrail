@@ -1,5 +1,5 @@
 /**
- * The inputs of the nine agent tools, stated once as data (ADR-024 §2.2): the MCP server
+ * The inputs of the ten agent tools, stated once as data (ADR-024 §2.2): the MCP server
  * (`@levyrail/mcp-server`, zod 4) and the AgentKit action provider (`@levyrail/agentkit`, zod 3)
  * each build their schemas from this module, so the two cannot drift. No zod here: a builder per
  * zod major turns each spec into a schema with the `z` it is given, and a test checks that both
@@ -75,6 +75,12 @@ const costCheck: ToolInputCheck = (c) => {
   return issues;
 };
 
+/** `get_confirmations` reads one receipt: an action's or a verification's. */
+const oneReceipt: ToolInputCheck = (v) =>
+  (v.action_id === undefined) === (v.verification_id === undefined)
+    ? ["give action_id or verification_id, and only one of them"]
+    : [];
+
 /**
  * One line of the caller's own words: no control character, line break, U+2028 or U+2029, tab or
  * DEL. Its length, counted after NFC, and the rest of the API's text rule (spec §1.5) are the
@@ -83,7 +89,7 @@ const costCheck: ToolInputCheck = (c) => {
 // eslint-disable-next-line no-control-regex -- refusing control characters is the point
 const ONE_LINE = /^[^\x00-\x1F\x7F\u2028\u2029]+$/;
 
-/** The nine tools' inputs, by tool name, each an object that refuses fields it does not name. */
+/** The ten tools' inputs, by tool name, each an object that refuses fields it does not name. */
 export const TOOL_INPUTS = {
   propose_action: {
     type: "object",
@@ -264,6 +270,23 @@ export const TOOL_INPUTS = {
         description: "The verification id verify returned.",
       },
     },
+  },
+  get_confirmations: {
+    type: "object",
+    fields: {
+      action_id: {
+        ...actionId,
+        optional: true,
+        description: "The action whose receipt it is. Give this or verification_id, not both.",
+      },
+      verification_id: {
+        type: "string",
+        pattern: UUID,
+        optional: true,
+        description: "The verification whose receipt it is. Give this or action_id, not both.",
+      },
+    },
+    check: oneReceipt,
   },
 } as const satisfies Record<string, ToolInputObject>;
 

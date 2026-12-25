@@ -45,6 +45,7 @@ import { csrfToken, newSessionSecret } from "../auth/session-cookie.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { checkBody, readBounded } from "./actions.js";
+import { requireRole } from "../auth/member-role.js";
 import { type ActiveSession, signedInPerson } from "./person-session.js";
 
 /** A client the session may choose, as the store lists it (spec A.4). */
@@ -207,6 +208,11 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
     if (state instanceof Response) return state;
     const limited = await credentialLimit(deps, `session:${state.sessionId}`);
     if (limited !== null) return limited;
+    // ADR-017 §2.2: adding a client org is the `owner`'s; after the per-session limit and before
+    // the body (spec §6.3b: limits, scope, role, body). A viewer of one client must not open another
+    // org under the account (C4-F1).
+    const refused = requireRole(c, state.session.role, "owner");
+    if (refused !== null) return refused;
     const body = await readBody(c, CreateClientRequest);
     if (body instanceof Response) return body;
     const idem = parseIdempotencyKey(c.req.header("Idempotency-Key"));

@@ -15,6 +15,10 @@
 - Amends, once accepted (§7): ADR-032 §3.3, §3.4, §3.6 and §3.9; ADR-018 §2 (a third payload
   schema); ADR-018a §2.5 (two builders); ADR-023 §2.1 and §4.1 (a third leaf source); api-spec §6.6
   (the pack's public route); ADR-017 §2.2 (the new routes' rows).
+- Amended: 24/12/2026, §4.2: the exact form of `manifest.json` (four meaning codes added for the
+  files §4.2 lists without one) and of the `levyrail.evidence_pack.v1` payload, a third signed
+  list, `private_withheld`, and the verifier's steps and results. No route changes; the manifest
+  store (C1, §7 item 3) holds three audience values.
 - Owners:
   - **C3:** this spec, the contracts, the OpenAPI, the pack's manifest format, the verifiers' checks
     of the new schemas, and the SDK, MCP and n8n methods;
@@ -23,6 +27,11 @@
   - **C2:** the routes (C3 writes their spec);
   - **C5/C8:** the receipt page's history and confirmation parts, and the client's link page;
   - **C13:** gates the signing, timestamp and anchoring claims, and writes no product code.
+- Signing amendment (§7 item 2, 25/12/2026): ADR-018's header lists `levyrail.confirmation.v1`
+  and `levyrail.evidence_pack.v1`; ADR-018a §2.5 their builders, queues and stores; ADR-023 §2.1
+  the confirmation leaf and §4.1 `levyrail.verification_anchor.v1` and
+  `levyrail.confirmation_anchor.v1`. Here: §3.2's answers, the token's form, the client's
+  withdrawal and the read path; the tests in §6 items 11 to 13.
 
 ## 1. Context
 
@@ -41,8 +50,10 @@ What exists today:
 - A reader can fetch a public receipt and check its signature and anchor with the open verifiers,
   one file at a time.
 - **Clients:** an agency's clients are child orgs (`kind = 'seller'`) of one account org
-  (ADR-005 §12, ADR-017 §1). A receipt belongs to the client org. A person of the agency has a
-  `users` row in the account org and one in each client org they work on.
+  (ADR-005 §12, ADR-017 §1). A receipt belongs to the client org. A person of the agency is the
+  account org's holder (`holder_person_id`, ADR-017 §2.5), or, once ADR-017a adds them, has a
+  `users` row in the account org; either way they have a row in each client org they work on.
+  (Amended 25/12/2026: no `users` row exists in an account org today, ADR-017 §2.1.)
 
 ## 2. Re-checks (must-have 5)
 
@@ -190,8 +201,8 @@ Re-checked after 30 days, 2027-01-22 09:15 UTC: changed since it was verified (t
 - The list itself is Levyrail's, from its links. No signature covers the list. The page says so in
   one line: "Each re-check is signed on its own; the list is Levyrail's."
 - **Public pages show no re-checks in this version.** A re-check is a verification receipt, and
-  ADR-032 §9 point 5 has not decided whether one may be public (its `object_sha256` can give back a
-  short id). §8 asks for that decision together with this one.
+  ADR-032 §3.6a (amended 25/12/2026) keeps a re-check off public pages: only a verification that
+  is not a re-check may be published.
 - **Publication:** drift does not change an action's publication. Eligibility (api-spec §6.6) is
   about the original's own checks, and the original is unchanged.
 
@@ -217,73 +228,177 @@ signed. Anything else is `409 not_confirmable`.
 
 The two roles come from the receipt's org, which is always a client org (§1):
 
-- **As the agency:** a person (one `person_id`) who has, both read at each call and both with
-  `removed_at IS NULL` (ADR-017a):
-  - a `users` row in the **account org** (the client org's parent), and
-  - a `users` row in the client org with the role `approver` or above (ADR-017 §2.2).
+- **As the agency:** a person (one `person_id`) who, both read at each call (amended 25/12/2026):
+  - is the **account org's** holder (`organizations.holder_person_id` of the client org's parent,
+    ADR-017 §2.5), or has a `users` row there with `removed_at IS NULL` (ADR-017a), and
+  - has a `users` row in the client org with the role `approver` or above (ADR-017 §2.2) and
+    `removed_at IS NULL`.
 
-  The client's own staff, who have no row in the account org, cannot confirm as the agency. A person
-  removed from the account org loses this at the next call, even with the client row kept.
+  One database function, `confirmation_agency_person`, decides this; every route and function of
+  this section calls it. The client's own staff, who are neither, cannot confirm as the agency. A
+  person who stops being the holder, or is removed from the account org, loses this at the next
+  call, even with the client row kept.
 
 - **As the client:** through a link e-mailed to the client org's confirmation address (below). It
   needs no account and no login.
   - The client is never named in a request. It is the receipt's own org, so a receipt of client A
     can never be sent to client B (rules 2 and 16).
 
-**The new session routes and their minimum roles** (each a new row of ADR-017 §2.2; every one
-session only, with CSRF; the session's org must be the receipt's org):
+**The new routes and their minimum roles** (each a new row of ADR-017 §2.2; every write session
+only, with CSRF; the session's org must be the receipt's org):
 
 | Route                                                                                                                                 | Minimum role                                                  |
 | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `POST /v1/actions/{id}/confirmations`, `POST /v1/verifications/{id}/confirmations` (`{ "as": "agency" }`, or `{ "withdraws": <id> }`) | `approver`, and a row in the account org                      |
-| `POST /v1/actions/{id}/confirmation-requests`, `POST /v1/verifications/{id}/confirmation-requests`                                    | `approver`, and a row in the account org                      |
-| `PUT /v1/client-org/confirmation-email` (`{ "email" }`) and `POST /v1/client-org/confirmation-email/check` (`{ "code" }`)             | `admin`, and a row in the account org                         |
+| `POST /v1/actions/{id}/confirmations`, `POST /v1/verifications/{id}/confirmations` (`{ "as": "agency" }`, or `{ "withdraws": <id> }`) | `approver`, and the agency (above)                            |
+| `POST /v1/actions/{id}/confirmation-requests`, `POST /v1/verifications/{id}/confirmation-requests`                                    | `approver`, and the agency (above)                            |
+| `PUT /v1/client-org/confirmation-email` (`{ "email" }`) and `POST /v1/client-org/confirmation-email/check` (`{ "code" }`)             | `admin`, and the agency (above)                               |
 | `GET /v1/actions/{id}/evidence-pack`, `GET /v1/verifications/{id}/evidence-pack`                                                      | `viewer` ("every `GET`"); `snapshot/` needs `approver` (§4.1) |
+| `GET /v1/actions/{id}/confirmations`, `GET /v1/verifications/{id}/confirmations` (amended 25/12/2026)                                 | `viewer` ("every `GET`"), or a key with `receipts:read`       |
 
 A role just below each minimum gets `403 insufficient_role` (test 11).
 
-**The client's address.** A new field `confirmation_email` on the client org's row.
+**The answers the routes give** (amended 25/12/2026, the signing amendment; the contract is
+`packages/contracts/src/api/confirmations.ts`):
+
+| Case                                                                                                                           | Answer                                     |
+| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| A person with the client-org role who is not the agency (above)                                                                | `403 not_agency_member`                    |
+| `{ "as": "agency" }`, or a request while the client has no active confirmation, on a receipt that is not `VERIFIED` and signed | `409 not_confirmable`                      |
+| `{ "as": "agency" }` while an agency confirmation of the receipt is active                                                     | `409 already_confirmed`                    |
+| `withdraws` names no active agency confirmation of this receipt                                                                | `409 not_withdrawable`                     |
+| A request while the client org has no checked address                                                                          | `409 confirmation_email_unchecked`         |
+| A request while one is open for the receipt                                                                                    | `409 confirmation_request_open`            |
+| More than 20 requests per org in an hour                                                                                       | `429 rate_limited`                         |
+| A `PUT` of the address over 5 code e-mails per client org, or 3 per address, in an hour                                        | `429 rate_limited`                         |
+| A wrong code, a code after 30 minutes, or a sixth attempt (`check`)                                                            | `409 code_invalid`, the same body for each |
+
+- **Order of the checks** (spec §6.3b: credential → lock → `session_changed` → CSRF → limits →
+  scope → role → body → route): `insufficient_role`, then `not_agency_member`, both before the
+  body and before the receipt is read, so neither tells whether it exists; then the body; then, in
+  the route, the generic `404` and the `409`s.
+- `not_agency_member` is a `403` without `required_role`, since no role of the client org fixes it
+  (as `not_account_holder`, spec §6.3a).
+- `code_invalid` is a `409`, not a `422`, because one body serves the three cases, so it never tells
+  a wrong code from an expired or exhausted one.
+- **At most one active confirmation per receipt and side,** in any version. A withdrawal is never
+  refused for the receipt's state: `not_confirmable` gates only what would confirm (§3.3, "Who may
+  withdraw").
+
+**The client's address.** `confirmation_email`, one per client org, in a table of its own
+(`client_confirmation_emails`, amended 25/12/2026) with the code's HMAC. The app role cannot read
+it: only functions reach it, so neither the address nor the HMAC is readable outside the `admin`
+rule, and no confirmation builder can copy it.
 
 - **It is checked first.** `PUT` stores the address as unchecked and e-mails a 6-digit code. The
   code is stored only as its HMAC, expires in 30 minutes and allows 5 attempts; the `check` route
   takes it. Only a checked address can receive a request.
 - **Who sees it:** `admin`s. It is not shown to `viewer`s or `approver`s.
-- **A change voids** every open request.
+- **A `PUT` of the same address** (amended 25/12/2026), the same after the sign-in's
+  normalisation (ADR-005 §2.1 step 3):
+  - **when it is checked,** changes nothing: it sends no code, voids nothing, and keeps the check
+    and its time (`set_client_confirmation_email` answers `unchanged`). So the check's time moves
+    only with the address; an address changed away and back still moves it;
+  - **when it is not checked,** sends a new code, which replaces the old one and starts its 30
+    minutes and 5 attempts again. Otherwise an address whose code expired could never be checked.
+- **The code e-mails are limited:** at most 5 per client org an hour, and 3 per address an hour
+  across all orgs, each in its own buckets (not the sign-in's, so that no `admin` can use up a
+  stranger's sign-in e-mails). Above that, `429 rate_limited`. The route counts it with
+  `rate_limit_hit` (ADR-005 §2.5), after the role and the membership and before the function is
+  called, so a refused `viewer` uses up nothing; a `PUT` that ends `unchanged` counts too.
+- **A change voids** every open request. Each check of an address is recorded with its time
+  (`confirmation_email_checked_at`), so a withdrawal can tell whether the address changed after the
+  confirmation it withdraws.
 
 **The request:**
 
 1. An agency person sends a confirmation request with an empty body.
-   - The request row, its event and the e-mail's outbox row commit together (rule 3).
+   - The request row, its event and the e-mail's outbox row commit together (rule 3). The row holds
+     no token yet.
    - There is at most one open request per receipt, and at most 20 requests per org per hour.
 2. Levyrail e-mails the address a single-use link, valid 7 days. The link carries a 128-bit random
    token, stored only as its hash.
+   - **The worker makes the token when it sends** (amended 25/12/2026). In a transaction of its
+     own it stores the hash with the send attempt, **before** the mail call (rule 5); the token is
+     never in the database.
+   - **An unknown outcome is never sent again.** The request then stays open until it expires, not
+     voided, since a token that may have arrived must still work; meanwhile
+     `409 confirmation_request_open` blocks the agency. A send that provably sent nothing is tried
+     again, up to five attempts. Apart from a change of the address (above), only these void a
+     request (amended 25/12/2026): a provable permanent failure (the provider refused the address,
+     or a fifth attempt that provably sent nothing), or, before anything is sent, a locked client
+     org (`org_locked`) or a client org with no agency any more (no agency or account name to
+     show). The agency can then ask again.
+   - **Its form:** the 16 random bytes in base64url without padding, 22 characters. The stored hash
+     is the SHA-256 of those 22 ASCII characters, so the API hashes what the page sends and C1's
+     functions compare hashes only.
    - **The token is in the URL fragment** (`<app>/confirm#<token>`), which browsers never send to a
      server. So it is in no access log of Render, Cloudflare or the API. The page reads the fragment
      and sends the token in a `POST` body, for both the view and the click.
 3. **The view** (`POST /public/confirmations/view`, `{ "token" }`) returns the receipt and the page
-   shows one button, "Confirm as the client". Opening the link never confirms, so a mail scanner
+   shows one button, "Confirm as the client" (or, by step 5, "Withdraw the confirmation"). Opening the link never confirms, so a mail scanner
    changes nothing.
    - The page is served with `Referrer-Policy: no-referrer` and `Cache-Control: no-store`, and loads
      nothing from another origin.
    - Both routes are rate-limited per IP.
-4. **The click** (`POST /public/confirmations/confirm`, `{ "token" }`) records the confirmation and
-   consumes the token in one transaction, with its event.
+4. **The click** (`POST /public/confirmations/confirm`, `{ "token" }`) records the confirmation, or
+   by step 5 the withdrawal, and consumes the token in one transaction, with its event. The answer
+   is `{ "as": "client", "withdrawn", "confirmed_at" }`: like every answer of the link page, it
+   carries no id.
    - A foreign, used, expired or voided token, or a receipt that gained a new version after the
      request, is the same generic `404`.
-5. **No session, no RLS tenant.** The two link routes reach the database only through two narrow
+5. **The client's withdrawal** (amended 25/12/2026) uses the same route, mail and link; no other
+   route sends one.
+   - The view adds `client_confirmed_version`: the receipt version of the receipt's active client
+     confirmation, in any version, or `null`. When it is set, the page names that version and shows
+     one button, "Withdraw the confirmation", in place of "Confirm as the client".
+   - The click keeps `{ "token" }` alone. `confirmation_confirm` reads the same state in its
+     transaction: with an active client confirmation it writes its withdrawal; with none, a
+     confirmation of the current version, which needs the receipt `VERIFIED` and signed. Never
+     both. A body cannot choose, so a link can never withdraw what its client org did not confirm.
+   - To confirm a newer version, the client withdraws the older confirmation through one link and
+     confirms through the next.
+6. **No session, no RLS tenant.** The two link routes reach the database only through two narrow
    `SECURITY DEFINER` functions keyed by the token's hash (C1):
    - `confirmation_view(token_hash)` returns only the allowlist below;
-   - `confirmation_confirm(token_hash)` writes the confirmation and consumes the token.
+   - `confirmation_confirm(token_hash)` writes the confirmation or the withdrawal and consumes the
+     token.
 
    The API role gains no cross-tenant `SELECT`. A wrong hash returns no row and touches no other
    org's rows.
 
-**What the link page shows,** its own allowlist, since a connector-read receipt is not eligible for
-the public page:
+7. **The events** (amended 25/12/2026) go to their own append-only table, `confirmation_events`,
+   never to `action_events`: a confirmation must not move a receipt's version (its
+   `basis_event_seq`), since `receipt_payload_sha256` binds the version confirmed.
+
+**How a receipt lists its confirmations** (amended 25/12/2026):
+
+- `GET /v1/actions/{id}/confirmations` and `GET /v1/verifications/{id}/confirmations`, `viewer`
+  and above, and any key with `receipts:read` ("every `GET`"), under the receipt's own visibility
+  (spec §1.4), as §4.1: another agent's key, a foreign org or no such id is the generic `404`. The
+  answer holds every row, oldest
+  first, each with its signatures (one per `kid`, `[]` while pending; a re-signing under ADR-018a
+  §2.7 adds one) and their `levyrail.confirmation_anchor.v1` entries (ADR-023 §4.1), and the
+  latest state of each confirmation by `confirmation_id`: `active` until a
+  withdrawal names it, then `withdrawn`.
+- It names no person: an agency row says "Confirmed by the agency", never who. The address is never
+  in it.
+- The public receipt (`GET /public/receipts/{public_id}`, a published action receipt) gains the same
+  list as `confirmations`, since publishing shows them (§4.1). A verification's public page (ADR-032 §3.6a)
+  does not show it yet; that needs its own amendment.
+- **A public receipt with `signatures: []`** (`host_private`, ADR-037 §4) lists each confirmation's
+  `as`, `confirmed_at` and state only, with no JWS and no anchor entry: a confirmation's JWS holds
+  `receipt_payload_sha256`, a hash of the payload that names the owner's host. Its public pack has
+  no `confirmations/` file for the same reason.
+
+**What the link page shows,** its own allowlist, since the link page is not the public page and the
+receipt need not be published:
 
 - `type`, the verdict, each check's `check`, `result` and `checked_at`;
 - the receipt's signature status;
-- the agency's display name.
+- these lines are of the version the click acts on: the confirmed one when
+  `client_confirmed_version` is set, else the current one. Either way it is `VERIFIED` and signed;
+- the agency's display name;
+- `client_confirmed_version` (step 5).
 
 It never shows the payload, cost, policy, ids of users, agents or keys, or the address.
 
@@ -335,11 +450,20 @@ No name, address, user id or org id is in it (ADR-018 §2).
 **Withdrawal.** A withdrawal is a new row and a new JWS, with `withdraws` set.
 
 - **Who may withdraw:** only the party that confirmed. An agency person withdraws an agency
-  confirmation; a client confirmation is withdrawn only through a new client link. The agency
-  cannot withdraw the client's statement.
+  confirmation; a client confirmation is withdrawn only through a new client link (§3.2, step 5),
+  sent to the address the agency registered at that time. No session route withdraws it.
+  - **Except through the address** (amended 25/12/2026): an agency person who is an `admin` of the
+    client org can change `confirmation_email` to an address they read, then send a link and
+    withdraw. Levyrail cannot tell this from the client, so the record shows it: a client
+    withdrawal whose link went to an address checked after the confirmation it withdraws carries
+    `address_changed_since_confirmation: true`, set by `confirmation_confirm` in its transaction.
+    It is not in the signed payload (no format change); the list and the page show it, and a pack
+    shows it in `summary.pdf` (§4.3).
 - **What it cannot do:** a JWS already handed out cannot be recalled. A reader holding only the
   first one learns of the withdrawal only from the page or a newer pack.
-  - The page and every pack show each confirmation's **latest state** by `confirmation_id`.
+  - The page shows each confirmation's **latest state** by `confirmation_id`, and so does a
+    pack's `summary.pdf`. A pack with a change not yet signed has no PDF (§4.3), so until the next
+    signing it shows a withdrawal only through its JWS in `confirmations/`, and not the flag above.
   - The verifiers' answer for a lone confirmation JWS says `status_not_checked` next to `valid`, so
     it is never read as "still confirmed".
 
@@ -348,6 +472,8 @@ No name, address, user id or org id is in it (ADR-018 §2).
 - "Confirmed by the agency".
 - "Confirmed through a link sent to the address the agency registered for the client". The agency
   sets that address, so this is what a client confirmation proves, and the page says no more.
+- "Withdrawn by the agency", and "Withdrawn through a link sent to the address the agency
+  registered for the client". With `address_changed_since_confirmation`, it adds: "The address was changed after the confirmation."
 
 **Anchoring (an amendment of ADR-023 §2.1 and §4.1).**
 
@@ -373,8 +499,8 @@ No name, address, user id or org id is in it (ADR-018 §2).
     pack leaves them out and lists them as `withheld`.
 - **The public pack:** `GET /public/receipts/{public_id}/evidence-pack`, for a public action receipt
   only, with the public parts of §4.2; otherwise the generic `404`. It is rate-limited per IP.
-  - A public pack carries every confirmation, so it publishes when the agency and the client
-    confirmed. The publish screen (ADR-031) says so before the org publishes.
+  - A public pack carries every confirmation (none for a `host_private` receipt, §3.2), so it
+    publishes when the agency and the client confirmed. The publish screen (ADR-031) says so before the org publishes.
   - A public pack once downloaded cannot be recalled. Its `README.txt` says so, and that withdrawing
     the publication only stops new downloads and the page.
 - **The answer:** `200 application/zip`, `Content-Disposition: attachment`,
@@ -386,49 +512,189 @@ No name, address, user id or org id is in it (ADR-018 §2).
 
 ### 4.2 Contents, and the signed manifest
 
-| File                                        | What                                                                                                              | Private | Public    |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------- | --------- |
-| `manifest.json`, `manifest.jws`             | The manifest (below) and its signature                                                                            | yes     | yes       |
-| `README.txt`                                | How to check each file: the open verifiers' commands and the DSS steps (§4.4)                                     | yes     | yes       |
-| `receipt.json`                              | The receipt as the API returns it: private, or as `GET /public/receipts/{id}`                                     | yes     | yes       |
-| `receipt.jws`                               | Each signature of the receipt, one per line                                                                       | yes     | yes       |
-| `jwks.json`                                 | Every public key that a JWS in the pack names, retired ones included, with its status as served (ADR-018 §5)      | yes     | yes       |
-| `anchors/<period>.json`                     | The `anchors[]` entries of every JWS in the pack whose leaf is in that period (ADR-023 §4.1)                      | yes     | yes       |
-| `anchors/<period>.root`                     | The period's Merkle root as 32 raw bytes, one root per period (ADR-023 §6)                                        | yes     | yes       |
-| `anchors/<period>.tst`                      | The RFC 3161 `TimeStampToken` (not the whole `TimeStampResp`) over that root, from must-have 4; absent until then | yes     | yes       |
-| `evidence/<check>.json`                     | Each check's stored evidence (the judge's fields, hashes only)                                                    | yes     | no        |
-| `snapshot/<check>.json`                     | The object as read, only where the org opted in (ADR-032 §3.7 part 3), and only for a session                     | yes     | no        |
-| `rechecks/<id>/receipt.json`, `receipt.jws` | Each re-check's receipt and signatures; their anchors are in `anchors/`                                           | yes     | no (§2.6) |
-| `confirmations/<id>.jws`                    | Each confirmation and withdrawal (§3.3); their anchors are in `anchors/`                                          | yes     | yes       |
-| `summary.pdf`                               | A readable copy (§4.3)                                                                                            | yes     | yes       |
+| File                                        | What                                                                                                                                              | Private | Public                              |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ----------------------------------- |
+| `manifest.json`, `manifest.jws`             | The manifest (below) and its signature                                                                                                            | yes     | yes                                 |
+| `README.txt`                                | How to check each file: the open verifiers' commands and the DSS steps (§4.4)                                                                     | yes     | yes                                 |
+| `receipt.json`                              | The receipt as the API returns it: private, or as `GET /public/receipts/{id}`                                                                     | yes     | yes                                 |
+| `receipt.jws`                               | Each signature of the receipt, one per line                                                                                                       | yes     | yes                                 |
+| `jwks.json`                                 | Every public key that a JWS in the pack names, retired ones included, with its status as served (ADR-018 §5)                                      | yes     | yes                                 |
+| `anchors/<period>.json`                     | The `anchors[]` entries of every JWS in the pack whose leaf is in that period (ADR-023 §4.1)                                                      | yes     | yes                                 |
+| `anchors/<period>.root`                     | The period's Merkle root as 32 raw bytes, one root per period (ADR-023 §6)                                                                        | yes     | yes                                 |
+| `anchors/<period>.tst`                      | The RFC 3161 `TimeStampToken` (not the whole `TimeStampResp`) over that root, from must-have 4; absent until then                                 | yes     | yes                                 |
+| `evidence/<check>.json`                     | Each check's stored evidence (the judge's fields, hashes only)                                                                                    | yes     | no                                  |
+| `snapshot/<check>.json`                     | The object as read, only where the org opted in (ADR-032 §3.7 part 3), and only for a session                                                     | yes     | no                                  |
+| `rechecks/<id>/receipt.json`, `receipt.jws` | Each re-check's receipt and signatures; their anchors are in `anchors/`                                                                           | yes     | no (§2.6)                           |
+| `confirmations/<id>.jws`                    | Each confirmation and withdrawal (§3.3), its signatures one per line as in `receipt.jws` (a re-signing adds one); their anchors are in `anchors/` | yes     | yes (none for `host_private`, §3.2) |
+| `summary.pdf`                               | A readable copy (§4.3)                                                                                                                            | yes     | yes                                 |
 
 **Two files: the list, and a signed statement over it.** ADR-018 §2 caps a signed payload at
 16 KiB, which holds only about 85 file entries. So the list is not signed itself:
 
 - **`manifest.json`** lists every file: its path, its size (a string), its sha256 and its meaning, a
-  closed code (`receipt_signature`, `merkle_inclusion`, `timestamp_token`, `recheck_receipt`,
-  `confirmation`, `evidence`, `snapshot`, `summary`), or `withheld`. It has no size limit of its
-  own; the pack's 25 MiB limit applies.
+  closed code, or marks it `withheld`. Its exact form (amended 24/12/2026, so that the verifiers
+  share one format):
+  - **The object** has exactly these keys: `schema` (`levyrail.evidence_pack_manifest.v1`),
+    `receipt_kind`, `receipt_id`, `audience` (each as in `manifest.jws` below) and `files`, the
+    list. Every value but `files` is a string. The file is ASCII and its bytes are exactly the JCS
+    (RFC 8785) of the object, at most 25 MiB.
+  - **Each entry** has exactly `path`, `meaning`, `size` and `sha256`:
+    - `path`: `README.txt`, or 1 to 255 characters of
+      `^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$`;
+    - `meaning`, a closed code, each with the only paths it may name: `readme` (`README.txt`),
+      `receipt` (`receipt.json`), `receipt_signature` (`receipt.jws`), `public_keys`
+      (`jwks.json`), `merkle_inclusion` (`anchors/<period>.json`), `merkle_root`
+      (`anchors/<period>.root`), `timestamp_token` (`anchors/<period>.tst`), `evidence`
+      (`evidence/<check>.json`), `snapshot` (`snapshot/<check>.json`), `recheck_receipt`
+      (`rechecks/<id>/receipt.json` and `receipt.jws`), `confirmation` (`confirmations/<id>.jws`)
+      and `summary` (`summary.pdf`). `<period>` is ADR-023's, `<check>` a check label
+      (`^[a-z][a-z0-9_]{0,63}$`) and `<id>` a lower-case UUID. v1 is closed: any other code, or a
+      path its code does not allow, is refused. `recheck_receipt` is in the list so that re-checks,
+      after the debut, need no new schema; it promises nothing for the debut;
+    - `size`: the file's length in bytes, `^(0|[1-9][0-9]{0,7})$`, at most 25 MiB (26214400);
+      `sha256`: 64 lower-case hex of its bytes;
+    - **a withheld file** (§4.1: a `snapshot/` file for a caller below `approver`) has `meaning`
+      `snapshot`, a `snapshot/` path, and `size` and `sha256` both `null`; it is not in the ZIP.
+      Nothing else may be withheld, and `size` and `sha256` are both `null` or both strings.
+  - **Order:** `files` is sorted by `path`, byte-wise, with no path twice.
+  - **By audience:** a `public` list has no `evidence`, `snapshot` or `recheck_receipt` entry
+    (§2.6, the table above). A `private_withheld` list has every `snapshot` entry withheld; a
+    `private` list has none withheld. v1 allows a `public` list for either kind; the job signs one
+    for a verification only once its public page ships (ADR-032 §9 point 5, a separate amendment).
+- **The ZIP:** `manifest.json` first, then `manifest.jws` when there is one, then the listed files
+  in the list's order, with fixed entry times. A verifier refuses, as `malformed`:
+  - a duplicate name, a directory, encrypted or link entry, or a name that differs between the
+    central directory and its local header;
+  - a name that is not byte for byte a `path` of the grammar above, or `manifest.json` or
+    `manifest.jws` (no `./`, no backslash, no trailing `/`); such a name is never merely "not
+    listed";
+  - a general-purpose flag other than bits 1, 2 and 11 (amended 25/12/2026);
+  - a compression method other than stored (0) or deflate (8), any ZIP64 record, flag bit 3
+    (a data descriptor, in either of its forms: Levyrail writes the sizes up front, so nothing
+    honest sets it), and an archive comment or any byte after the
+    end-of-central-directory record;
+  - **one reading of the archive** (so every parser reads the same files): the
+    end-of-central-directory record is the last 22 bytes, its disk numbers are 0, both entry
+    counts equal the entries in the central directory, and `cd_offset + cd_size` is the length
+    minus 22; the local entries (header, name, extra, data) tile bytes 0 to
+    `cd_offset` in the central directory's order, with no byte before, between or after them;
+  - **a local header that says otherwise:** its flags, method, CRC and sizes equal the central
+    directory's, and each refusal above applies to it too; also a directory attribute (`0x10`) or flag bit 13;
+  - **an extra field** that is not whole records, or that holds a ZIP64 (`0x0001`) or Info-ZIP
+    Unicode path or comment (`0x7075`, `0x6375`) record, in the directory or the local header;
+  - **an entry whose data is not exactly what its sizes say:** a stored entry whose compressed and
+    uncompressed sizes differ; a deflate stream that ends before or after its compressed size, or
+    that does not inflate to exactly its uncompressed size with the directory's CRC;
+  - an extra field over 256 bytes, a file comment, or a "version needed" other than 10 or 20, or
+    not the same in both headers;
+  - a deflate entry whose compressed size is over its uncompressed size plus a hundredth plus
+    1024 bytes (more is padding of empty blocks, whose work is in the input, not the output);
+  - **more than 10 000 entries,** or listed sizes that add up to more than 10 times 25 MiB.
+    The central directory's entry count and `manifest.json`'s byte length are checked before it
+    is parsed, and the listed totals right after.
+
+  Names are compared as raw bytes, never decoded first, so a NUL or another encoding cannot turn a
+  name into a listed one. `manifest.jws` is exactly the compact JWS, ASCII, with no other byte: a
+  trailing line feed is `malformed`.
+
+  It does not require the order. It never inflates an entry past its listed `size` plus one byte,
+  nor past 25 MiB: an entry that would is `file_mismatch` (a listed file) or `malformed`
+  (`manifest.json`, `manifest.jws`).
+
 - **`manifest.jws`** signs a small payload, schema `levyrail.evidence_pack.v1`, header `typ`
-  `levyrail-pack+jws`, which follows ADR-018 §2:
-  - `iss`, `schema`, `receipt_kind`, `receipt_id`, `audience` (`private` or `public`);
-  - `files_sha256`: the sha256 of the JCS of `manifest.json`'s file list;
-  - `file_count`, as a string;
+  `levyrail-pack+jws`, which follows ADR-018 §2 (ASCII, strings only, no tenant, no free text, no
+  signing time, at most 16 KiB, the same `alg`, `kid` and issuer). Its keys are exactly:
+  - `iss`; `schema`;
+  - `receipt_kind`: `action` or `verification`; `receipt_id`: that receipt's id (UUID, lower case);
+  - `audience`: `private` (a session of `approver` or above, §4.1), `private_withheld` (any other
+    private caller, whose pack withholds the `snapshot/` files) or `public`. Each is its own
+    signed list, so a withheld file's hash is never shown to a caller who may not read it;
+  - `files_sha256`: the sha256, 64 lower-case hex, of the JCS of `manifest.json`'s `files` array;
+  - `file_count`: the number of entries in `files`, withheld ones included, as `size`'s pattern;
   - no time of its own: the pack's time is in the ZIP and the README, outside the signature.
+- **The verifier** takes the pack, the trusted keys of §4.4 (never the pack's `jwks.json`), the
+  expected issuer, and the receipt it expects: its kind and id. It runs these steps in order; the
+  first failure is the result:
+  1. the ZIP (above) and `manifest.json`: present, its bytes, keys, entries, codes and paths, order
+     and audience rules, and its `receipt_kind` and `receipt_id` equal to the expected receipt (as
+     ADR-032 §3.6); any failure is `malformed`;
+  2. `manifest.jws`: when there is none, the pack is unsigned, step 3 is skipped and step 4 still
+     runs. Otherwise the JWS as ADR-018 §6, with its results there (`malformed` includes a JWS over
+     22025 characters, a 16 KiB payload with this header and the signature): `unknown_kid`,
+     `invalid_signature`, `wrong_issuer`, `key_revoked`;
+  3. the payload against `manifest.json`: the same `receipt_kind`, `receipt_id` and `audience`, and
+     its `files` gives `files_sha256` and `file_count`, else `manifest_mismatch`;
+  4. each file against its entry, and no file beyond the list: a different size or hash, an entry
+     not in the ZIP and not withheld, a withheld entry that is in the ZIP, or a ZIP entry not
+     listed, is `file_mismatch`. Reading stops at the listed `size` plus one byte (above). A file is
+     read only if it is listed and its header size is the listed size; any other file is
+     `file_mismatch`, whether or not its data is damaged, and is never inflated. A listed file of
+     the listed size whose data is damaged is `malformed` (amended 25/12/2026);
+  5. otherwise `unsigned` (no `manifest.jws`: the files match an unauthenticated list, never a
+     pass), `valid` or `valid_key_retired` (ADR-018 §6).
+
+  The answer names the `audience` of the list it checked. A pass says only what §4.4 says the
+  manifest proves.
+
+  **The anchor files** list entries of each kind (ADR-023 §4.1 as amended with the
+  confirmation signing: receipt, verification, confirmation). Each entry is checked, by its own schema, against the JWS in the pack whose kind
+  and labels it names (ADR-023 §4.2). An entry that names no JWS in the pack is `malformed`, since
+  the file lists only the entries of the pack's own JWS. A verifier version that cannot check a
+  kind yet answers `not_checked` for that entry alone, says so per entry, and never counts it as
+  anchored. A file with more than 1000 entries (the cap of a receipt's `anchors[]`) is
+  `too_many`, a result of its own, never a pass.
+
+  Amended 25/12/2026 (C16, C13, C11 and C14 on #2255):
+  - **A verification entry beside re-checks.** A `levyrail.verification_anchor.v1` entry is parsed
+    by its schema first; a garbled one is `malformed`. A well-formed one that **proves** none of
+    the lines of `receipt.jws` is `not_checked` when the pack holds a `rechecks/<id>/receipt.jws`, in a
+    pack of either kind, since its only label is `kid` and a re-check signed with the same key
+    names the same line. Without such a file it has its usual result: `not_included` when it names a line of `receipt.jws` that it does not prove (ADR-023 §4.2), `malformed` when it names none. A receipt or confirmation entry
+    has its own id labels, so one that names no JWS of the pack stays `malformed` in every pack.
+  - **Bounds.** All bounds count over one pack. JWS files: 4 MiB and 2000 lines, `receipt.jws`
+    first, then the confirmations by name. Anchor files, by name: 4 MiB and 2000 entries, and in
+    one file 1000 entries and 10 000 `{` and `[` bytes. Proofs tried: 2000; an entry past that is
+    `too_many`. A file that does not fit in what is left is refused whole, and a smaller file after
+    it is still read. A file refused for its bytes uses up nothing; one refused for its lines or
+    entries uses up its bytes. A JWS file over a bound or not ASCII is one `malformed` line, and a well-formed
+    entry that may belong to it is `not_checked` (amended 25/12/2026). An anchor file over a bound
+    is one `too_many` entry.
+  - **Results** are listed by file name, byte-wise, then by line or entry. An anchor entry's
+    result is one of `included`, `not_included`, `no_root`, `root_mismatch`, `period_mismatch`,
+    `signature_not_valid`, `malformed`, `not_checked` or `too_many`, as the shared vectors pin each;
+    only `included` counts as anchored.
+
+  Each JWS in the pack (the receipt, each confirmation) keeps its own verifier and
+  its own result, whatever the pack's.
 
 **It is signed by the worker,** not by a request; ADR-018a §2.5 says the API never signs.
 
 - **When:** whenever the rows the list covers change (a new signature, anchor, re-check or
-  confirmation), a job builds the list and signs it. The private and public lists are signed
-  separately.
+  confirmation), a job builds the list and signs it. Each list (`private`, `private_withheld` and `public`)
+  is signed separately; a verification has no `public` list until its public page ships.
 - **What a pack serves:** the latest stored list and JWS. If the rows changed after the last
   signature, the pack carries the new list unsigned, with no `manifest.jws`, and `README.txt` says
-  the signature is pending. The next job run signs it; no list is too large to sign.
+  the signature is pending. The next job run signs it (except as below); no list is too large to
+  sign.
+- **Only for a receipt kind that Levyrail signs** (amended 25/12/2026, levyrail-ops #5
+  8064672599): a list is never signed where the receipt signers already refuse to sign. That is
+  a sandbox action (ADR-018a §2.4 step 2 and §2.5), an action whose execution is not closed (not
+  `SUCCEEDED`, `FAILED` or `UNKNOWN`; migration 0117), a verification still `reading` (ADR-032
+  §3.6), and an erased org (§4.3, "Erasure"). Such a pack is served unsigned, with no
+  `manifest.jws`, no `summary.pdf` entry and no PDF. Its `README.txt` gives the reason and promises
+  neither a signature nor a summary: a sandbox action's pack stays unsigned however late it is
+  downloaded, and an open action's or a `reading` verification's list is signed once the action
+  closes or the verification is `done`.
+  - A closed, real action's list is signed whatever its receipt's own signature state
+    (`held_for_review`, `not_signed_yet`, ADR-018a §2.4), with `receipt.jws` as stored.
 - **The builder** is a fourth source of ADR-018a §2.5, `evidence_pack_sign_input(kind, id,
 audience)`.
 - **What the manifest proves:** only that Levyrail's key signed this list of files. It is re-signed
   when rows change and is not a leaf, so it does not date the list. Each item's proof stays its own
-  JWS and its own leaf. §4.4 and the README say so.
+  JWS and its own leaf. §4.4 and the README say so. **A valid manifest does not show that the list
+  is the latest:** the payload has no time and no sequence, so an older pack, without a later
+  confirmation or withdrawal (§3.3) or a later re-signature, still verifies. A reader who needs the
+  current state reads the live receipt. `README.txt` says this in those words.
 - **What the codes mean** is written in `README.txt`, never more than the file shows. For example:
   "`timestamp_token`: a timestamp authority dated this root; DSS reports whether that authority is
   qualified."
@@ -448,6 +714,26 @@ audience)`.
   beyond the public receipt's allowlist (no client name).
 - **Its first line:** "This summary is a copy. The proof is in the signed files of this pack."
 - **Signing the PDF** (PAdES) is left to must-have 4's ADR (§8).
+- **Its bytes are stored** (amended 25/12/2026, C12's template #2216): the worker stores the PDF's
+  bytes with the list it signs, and a pack serves those stored bytes, never a new rendering. A
+  renderer, library or font change after signing therefore cannot make the served PDF differ from
+  the hash in the list.
+- **One PDF per list.** Each of the three lists (`private`, `private_withheld`, `public`) has its
+  own PDF, built with it. The `private_withheld` one shows each `snapshot/` file as withheld,
+  without its hash, so a withheld file's hash never reaches a caller who may not read it.
+- **Between a change and the next signing** (§4.2, "What a pack serves"), the unsigned new list has
+  no `summary.pdf` entry and the pack no PDF: a stored PDF of the older rows would show what is no
+  longer true (a withdrawn confirmation, the QR of a withdrawn publication). `README.txt` says the
+  summary comes with the signature, except for a pack whose list is never signed (§4.2, "Only for
+  a receipt kind that Levyrail signs"), whose README promises no summary. No verifier needs the file.
+- **The PDF's `/ID`** is the sha256 of the JCS of
+  `{ "audience", "files", "receipt_id", "receipt_kind" }`, where `files` is the list's `files`
+  without the `summary.pdf` entry, so the same rows give the same PDF.
+- **The QR** shows whenever the receipt is public, in the private packs too. Publishing,
+  withdrawing or republishing the receipt changes the rows, so each list and its PDF are rebuilt
+  and signed again.
+- **Erasure:** the org's erasure deletes its stored lists, their JWS and their PDFs, as it does the
+  confirmation address and the salt.
 
 ### 4.4 The EU DSS validator: what it checks and what it does not
 
@@ -494,7 +780,8 @@ audience)`.
   - a client is always the receipt's own org;
   - foreign ids are the generic `404`.
 - **Rule 3:** a re-check's row, event and job commit together. So do a confirmation, its event and
-  its signing job; a request with its outbox row; and a token's use with its confirmation.
+  its signing job; a request with its outbox row; and a token's use with its confirmation or
+  withdrawal.
 - **Rule 5:** re-checks only read. The pack is built from stored rows and signatures. Nothing is
   resent.
 - **Rule 6:** a re-check's verdict comes from its own stored read. A confirmation adds no
@@ -548,23 +835,68 @@ audience)`.
     - an unverified receipt gives `409 not_confirmable`;
     - for each new route of §3.2, the role just below its minimum gets `403 insufficient_role`, and
       ADR-017's drift test finds every route in its table;
-    - an agency person cannot withdraw a client confirmation.
+    - an agency person cannot withdraw a client confirmation through a session route;
+    - the account org's holder with an `approver` row in the client org confirms; a holder of
+      another account org with a row in this client org gets `403 not_agency_member`;
+    - the worker stores the token's hash before the mail call; an unknown outcome sends nothing
+      again and leaves the request open, even when the client org is locked or has no agency
+      afterwards; a refused address voids it; a send that provably sent nothing is tried again,
+      and the fifth such attempt voids it; a locked client org or one with no agency, before
+      anything is sent, voids it and sends nothing;
+    - a confirmation adds no row to `action_events` and does not change the receipt's version;
+    - two orgs: the account's holder, an `admin` of client org A, changes A's address, checks it and withdraws A's
+      confirmation through the link; the withdrawal carries `address_changed_since_confirmation`
+      and the page shows the added line; a withdrawal through an address unchanged since the
+      confirmation does not, nor one after the same checked address was entered again; nothing of client org B changes;
+    - the same address `PUT` again while checked sends no code, voids no open request and keeps the
+      check's time; while unchecked (its code expired) it sends a new code with 30 minutes and 5
+      attempts; a sixth code e-mail for one client org in an hour, or a fourth to one address from
+      any orgs, is `429 rate_limited`, and a `viewer`'s refused `PUT` counts toward neither;
+    - a person with the client-org role and no account-org row gets `403 not_agency_member`, and a
+      client-staff `viewer` with no account-org row gets `403 insufficient_role`, both for a receipt
+      that exists and one that does not;
+    - an agency person withdraws an agency confirmation; the list shows it `withdrawn`;
+    - a withdrawal naming a withdrawn, foreign or client confirmation is `409 not_withdrawable`;
+    - a second `{ "as": "agency" }` while one is active is `409 already_confirmed`;
+    - a withdrawal still succeeds once the receipt is no longer confirmable;
+    - a request with no checked address, or with one open, gives its own `409` of §3.2, and the
+      21st request in an hour is `429`.
 12. **Client confirmation:**
     - the link of client A's receipt confirms it;
     - opening the link alone confirms nothing;
     - no log line of the API holds the token (it travels in the fragment and a `POST` body);
     - a wrong token hash returns no row and touches no other org's rows;
-    - the address check: a wrong code 5 times locks it, and a code after 30 minutes fails;
+    - the address check: a wrong code 5 times locks it, and a code after 30 minutes fails; a wrong,
+      an expired and an exhausted code give the same `409 code_invalid` body;
     - a second `POST` is `404`, and so is a link after 7 days;
     - a link of client A never opens a receipt of client B;
     - a change of `confirmation_email` voids open requests;
-    - the page shows only its allowlist.
+    - the page shows only its allowlist;
+    - a second link after a client confirmation shows `client_confirmed_version` and its click
+      writes a withdrawal; a third link confirms again; a body with any other field is
+      `400 validation_failed` and writes nothing;
+    - the client confirmed version 1 and the receipt gained version 2: a new link shows version 1,
+      and its click withdraws it;
+    - the token is 22 base64url characters and only the SHA-256 of them is stored;
+    - `GET …/confirmations` of client A's receipt never lists a row of client B, and names no
+      person or address; another agent's key of the same org, and a foreign org, get the generic
+      `404`; rows are oldest first, and a withdrawn confirmation's state is `withdrawn`;
+    - the public receipt lists `confirmations` only when published, holds no person, address or
+      request id, and on a `host_private` receipt holds no JWS and no anchor entry; an unpublished
+      or withdrawn `public_id` is the generic `404`.
 13. **The JWS:**
     - a confirmation's JWS verifies off-line and names `receipt_payload_sha256`;
+    - a confirmation of a verification has `receipt_version` `1`, its `receipt_payload_sha256` is
+      that of the stored verification payload, and the builder refuses any other version (a shared
+      vector);
     - after a re-signature of the receipt, it still matches;
     - a withdrawal read off-line shows `withdraws`; a lone confirmation is reported with
       `status_not_checked`;
-    - no name, address or id is in either.
+    - no name, address or id is in either;
+    - a `levyrail.confirmation_anchor.v1` entry checks against its JWS; checked against a
+      receipt's JWS it is `malformed`, and so is a `levyrail.receipt_anchor.v1` entry against a
+      confirmation's, and a `levyrail.verification_anchor.v1` entry against an action receipt's;
+    - the org's erasure removes the confirmation salts, and nothing is signed for an erased org.
 14. **The private pack:**
     - every file in the manifest is present with its sha256;
     - `manifest.jws` verifies against the live key set, and its `files_sha256` matches the list;
@@ -575,12 +907,43 @@ audience)`.
     - a pack whose copy says `active` for a key the live set has revoked, with a signature after
       `untrusted_from`, never verifies as `valid`;
     - a key's pack and a `viewer`'s pack have no `snapshot/`.
+    - a key's or a `viewer`'s pack verifies with `audience` `private_withheld`, its `snapshot`
+      entries with `null` size and hash; a `private` signature over a withheld list is refused;
+    - a pack signed before a confirmation's withdrawal still verifies `valid`, and its README says
+      that a valid manifest does not show that the list is the latest;
+    - a `private_withheld` signature over a list with a `snapshot` hash is refused, as is the
+      reverse;
+    - the `private_withheld` PDF's text holds no `snapshot/` hash; a pack served between a change
+      and the next signing has no `summary.pdf` entry and no PDF; after the org's erasure no stored
+      list, JWS or PDF of it remains;
+    - shared vectors pin each ZIP refusal of §4.2 (method, ZIP64, bit 3 with a 12-byte and with a
+      16-byte descriptor, trailing bytes, a stored entry with two sizes, a deflate stream that ends
+      early or late, an extra over 256 bytes, a file comment, a version needed of 45, an over-padded deflate stream,
+      a name outside the grammar, an entry inflating past its `size`; bytes before the archive, a
+      hidden local entry, a local header that differs, each refused extra, a NUL in a name, the
+      totals, a line feed after `manifest.jws`), and each anchor-entry result (`malformed`,
+      `not_checked`, `too_many`), under `tests/contract/fixtures/evidence-packs/`, run by both SDKs;
+    - shared vectors give each result of §4.2's verifier, `unsigned`, `manifest_mismatch` and
+      `file_mismatch` included, and an unsigned pack with a changed file gives `file_mismatch`.
+    - the amended lines of §4.2: an unlisted or wrongly sized file, damaged or not, is
+      `file_mismatch`, and a listed file of the listed size with damaged data is `malformed`; a
+      garbled verification entry beside `rechecks/` is `malformed`, a well-formed one proving no
+      line is `not_checked`, the same entry with no `rechecks/<id>/receipt.jws` (no folder, or an empty one) is `not_included` in a verification's pack and `malformed` in an action's; a
+      JWS file over a bound or not ASCII is one `malformed` line, and a well-formed anchor entry
+      that may belong to it is `not_checked`;
 15. **The public pack:**
     - it has no `evidence/`, `snapshot/` or `rechecks/` and no client name;
     - a withdrawn public id is the generic `404`;
     - the public route is rate-limited.
-16. **Pending signature:** a confirmation added after the last manifest signature gives a pack with
-    no `manifest.jws` and a README that says so. The next job run signs it.
+16. **Pending and refused signatures:** a confirmation added after the last manifest signature gives a pack with
+    no `manifest.jws` and a README that says so; the verifier answers `unsigned`. The next job
+    run signs it.
+    With two orgs: the pack of a sandbox action, of an open action and of a verification still
+    `reading` is unsigned (no list job is queued, and the list's signing claim refuses one), with
+    no `summary.pdf`, a README that gives the reason and does not say "pending", and the verifier
+    answers `unsigned`; once the action closes or the verification is `done`, its list is signed;
+    a real closed action, including one `held_for_review`, gets its signed list; nothing of the
+    other org changes.
 17. **Deterministic:** two packs from the same rows have identical files.
 18. **DSS** (a CI job of its own, with a pinned DSS version, once must-have 4 ships): a pack's
     `.root` and `.tst` from a test timestamp authority validate as a valid timestamp. A test
@@ -613,13 +976,20 @@ audience)`.
 3. **C1:** the migrations, each with RLS and two-tenant tests:
    - the re-check columns, keys and check on `verifications`;
    - `receipt_confirmations`, the requests and `confirmation_signatures`;
-   - `confirmation_email` on orgs;
+   - `holder_person_id` (ADR-017 §2.5) first, as its own migration;
+   - `client_confirmation_emails` (the address, `confirmation_email_checked_at`, the code's HMAC),
+     `address_changed_since_confirmation` on confirmations, and `confirmation_events`;
    - the leaf table;
-   - the manifest store.
+   - the manifest store (the three lists, their JWS and their PDFs, deleted by the org's erasure).
 4. **C1:** the re-check scheduler, the confirmation and manifest signer jobs, and the pack builder.
 5. **C2:** the routes and the link page's API.
-6. **C3:** the verifiers' new schemas with shared vectors, and the SDK, MCP and n8n methods for the
-   pack and the history.
+6. **C3 (specs) and C16 (code, from 25/12/2026):** the verifiers' new schemas with shared vectors,
+   and the SDK, MCP and n8n methods for the pack and the history. Their shapes (amended 25/12/2026):
+   - **n8n:** two operations, each for an action or a verification: "Get Evidence Pack" gives the
+     ZIP as the item's binary data, "Get Confirmations" the list as JSON;
+   - **MCP:** one read tool, `get_confirmations`, offered only once the API serves the route; its
+     answer says that a confirmation is a person's statement and verifies nothing. No pack tool: a
+     pack is up to 25 MiB of ZIP, which a model cannot read.
 7. **C5/C8:** the history and confirmation parts of the receipt page, and the client's link page.
 8. **Must-have 4's owner:** the `.tst` files, once the timestamp ships.
 
@@ -641,8 +1011,9 @@ charged yet; (2) a follow-up amendment; (3) no public re-checks in this version;
    - (a) a confirmation recorded and signed by Levyrail, proposed;
    - (b) a real co-signature by the person's own passkey (WebAuthn), which needs the client to make
      one.
-5. **Who counts as the agency:** a person with rows in both the account org and the client org
-   (proposed).
+5. **Who counts as the agency:** the account org's holder, or a person with a row in the account org
+   (ADR-017a), with an `approver` row in the client org (proposed; amended 25/12/2026, since no
+   account-org row exists today).
 6. **The PDF:** unsigned, with the proof in the signed files (proposed), or signed with PAdES under
    must-have 4's qualified services.
 7. **Full verifications' 30-day re-check** keeps the payload for 31 days (ADR-032 §3.5). Keep that
