@@ -243,7 +243,7 @@ describePg("the evidence pack of an action receipt (real Postgres)", () => {
     expect(text).not.toContain("Signed by Levyrail");
   });
 
-  it("a verification has no reader yet: its job waits an hour and is never signed", async () => {
+  it("a job whose receipt is not found waits an hour and is never signed", async () => {
     const o = org(0);
     const job = { ...(await claim(o, "private")), kind: "verification" as const };
     expect(await runEvidencePackSign(pgx.worker, signing, job, now, builder)).toBe("held_no_pack");
