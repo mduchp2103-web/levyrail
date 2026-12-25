@@ -85,6 +85,10 @@ _ENTRY_KEYS: dict[str, frozenset[str]] = {
     "confirmation": frozenset(("schema", "confirmation_id", "kid", *_BODY_KEYS)),
 }
 _CHAIN_KEYS = frozenset(("chain", "tx", "status", "block", "block_time"))
+#: The day's RFC 3161 timestamp on an entry (ADR-035 §3.4): optional, outside the signature and
+#: outside the leaf, so it never changes whether a proof is `included`.
+_TIMESTAMP_KEYS = frozenset(("status", "gen_time", "tsa", "token_sha256"))
+_TSA = re.compile(r"[\x20-\x7e]{1,256}")
 
 
 def leaf_hash(data: bytes) -> bytes:
@@ -211,6 +215,27 @@ def _is_chain_entry(x: Any) -> bool:
     )
 
 
+def _is_timestamp(x: Any) -> bool:
+    """`AnchorTimestamp` of the contract: `gen_time`, `tsa` and `token_sha256` are set exactly when
+    `status` is `stamped`; `tsa` is printable ASCII, 1 to 256 characters."""
+    if not isinstance(x, dict) or set(x) != _TIMESTAMP_KEYS:
+        return False
+    status, gen_time, tsa, token = x["status"], x["gen_time"], x["tsa"], x["token_sha256"]
+    if not isinstance(status, str) or status not in ("pending", "stamped", "failed"):
+        return False
+    if status != "stamped":
+        return gen_time is None and tsa is None and token is None
+    return (
+        isinstance(gen_time, str)
+        and _TIME.fullmatch(gen_time) is not None
+        and _is_time(gen_time)
+        and isinstance(tsa, str)
+        and _TSA.fullmatch(tsa) is not None
+        and isinstance(token, str)
+        and _HEX32.fullmatch(token) is not None
+    )
+
+
 def _is_time(t: str) -> bool:
     """A time that exists (year 0001 or later), in the form `YYYY-MM-DDTHH:MM:SS.mmmZ`."""
     try:
@@ -235,7 +260,12 @@ class _Entry:
 
 def _parse_entry(a: Any, kind: str = "receipt") -> _Entry | None:
     """ADR-023 §4.2 step 1: the entry is exactly the schema of the JWS's kind, or None."""
-    if kind not in _SCHEMAS or not isinstance(a, dict) or set(a) != _ENTRY_KEYS[kind]:
+    if kind not in _SCHEMAS or not isinstance(a, dict):
+        return None
+    keys = set(a)
+    if keys not in (_ENTRY_KEYS[kind], _ENTRY_KEYS[kind] | {"timestamp"}):
+        return None
+    if "timestamp" in a and not _is_timestamp(a["timestamp"]):
         return None
     if a["schema"] != _SCHEMAS[kind] or not isinstance(a["schema"], str):
         return None
