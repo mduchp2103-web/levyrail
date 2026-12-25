@@ -261,3 +261,38 @@ it("a source that is not that of every line is said of a part only", () => {
   const mixed = [{ cost_status: "RECONCILED", amount: known("provider_billing") }, { cost_status: "RELEASED", amount: known("provider_billing") }]; // prettier-ignore
   expect(summary({ ...receipt, cost: { currency: "USD", lines: mixed, total } }).receipt.at(-1)?.label).toBe("Cost, billed by the provider"); // prettier-ignore
 });
+
+it("a fingerprint on Base is named only when the version shown is in one that is on Base", () => {
+  const BASE = "eip155:8453";
+  const entry = (chain: string, status: string, over: object = {}) => ({ schema: "levyrail.receipt_anchor.v1", receipt_version: 3, kid: "k", chains: [{ chain, status }], ...over }); // prettier-ignore
+  const anchored = (entries: object[], token: Uint8Array | null = null, r: object = receipt) =>
+    summary(r, { anchors: [{ period: "2026-12-24", entries, root: new Uint8Array(32), token }] }).proof; // prettier-ignore
+  const base = "the signed list of files and the receipt's place in a daily fingerprint on Base.";
+  expect(anchored([entry(BASE, "anchored")])).toContain(base);
+  for (const other of [
+    entry(BASE, "pending"),
+    entry(BASE, "unknown"),
+    // a test network is not Base
+    entry("eip155:84532", "anchored"),
+    entry(BASE, "anchored", { receipt_version: 2 }),
+    { schema: "levyrail.confirmation_anchor.v1", confirmation_id: ID, chains: [{ chain: BASE, status: "anchored" }] }, // prettier-ignore
+  ]) {
+    expect(anchored([other], new Uint8Array(1))).not.toMatch(/fingerprint|time stamp/);
+  }
+  // at version 1 too, a day that holds a confirmation alone is not the receipt's
+  const first = `${b64({ kid: "k" })}.${b64({ receipt_version: 1 })}.s`;
+  const lone = { schema: "levyrail.confirmation_anchor.v1", confirmation_id: ID, chains: [{ chain: BASE, status: "anchored" }] }; // prettier-ignore
+  expect(summary(receipt, { signatures: [first], anchors: [{ period: "2026-12-24", entries: [lone], root: new Uint8Array(32), token: null }] }).proof).not.toContain("fingerprint"); // prettier-ignore
+  // content that changed after the signature is in no day's tree
+  expect(anchored([entry(BASE, "anchored")], null, { ...receipt, unsigned_reason: "not_signed_yet" })).not.toContain("fingerprint"); // prettier-ignore
+  expect(anchored([entry(BASE, "anchored")], new Uint8Array(1))).toContain("a daily fingerprint on Base and an EU time stamp on that fingerprint."); // prettier-ignore
+});
+
+it("a verification's one version is in a day's tree by its own entry", () => {
+  const v = { verification_id: ID, state: "done", type: "notion.create_page", provider: "notion", object_id: null, since: AT, tier: "full", verdict: "NOT_FOUND", code: null, matched_by: null, duplicate_of: null, rechecks_of: null, signature: { kid: "k", jws: JWS }, created_at: AT, decided_at: AT }; // prettier-ignore
+  const of: PackOf = { kind: "verification", receiptId: ID, audience: "private" };
+  const entry = { schema: "levyrail.verification_anchor.v1", kid: "k", chains: [{ chain: "eip155:8453", status: "anchored" }] }; // prettier-ignore
+  const c: PackContent = { issuer: "https://x.example", receipt: v, signatures: [JWS], keys: { keys: [] }, anchors: [{ period: "2026-12-24", entries: [entry], root: new Uint8Array(32), token: null }], evidence: [], snapshots: [], confirmations: [], signaturesWithheld: false, stateAsOf: AT }; // prettier-ignore
+  const s = verificationSummary(of, { ...c, facts: { publicUrl: null, confirmations: [] } }, packList(of, packFiles(of, c, true))); // prettier-ignore
+  expect(s.proof).toContain("the receipt's place in a daily fingerprint on Base.");
+});

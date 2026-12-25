@@ -1,6 +1,6 @@
 import type { ActionReceiptV1, PublicReceiptV1, VerificationV1 } from "@levyrail/contracts/api";
 import type { VerificationCheck } from "@levyrail/pack-reader";
-import type { ListedConfirmationRow } from "@levyrail/db";
+import type { AnchorEntry, ListedConfirmationRow } from "@levyrail/db";
 import { type PackContent, type PackList, type PackOf, summaryId } from "@levyrail/evidence-pack";
 import { rational, toDecimalString } from "@levyrail/money";
 import { type PackSummary, formatTime } from "@levyrail/pack-summary";
@@ -233,13 +233,23 @@ const summaryOf = (
   },
 ): PackSummary => {
   const has = (path: RegExp) => list.files.some((f) => path.test(f.path));
+  // The days that hold the version shown and are on Base: not one that is still pending, a test network's,
+  // or one of an older version or of a confirmation alone.
+  const days = c.anchors.filter((d) =>
+    (d.entries as readonly AnchorEntry[]).some(
+      (e) =>
+        e.schema !== "levyrail.confirmation_anchor.v1" &&
+        ("receipt_version" in e ? e.receipt_version : 1) === own.current &&
+        e.chains.some((x) => x.chain === "eip155:8453" && x.status === "anchored"),
+    ),
+  );
   const proofs = [
     ...(has(/^receipt\.jws$/) ? ["Levyrail's signature on the receipt"] : []),
     ...(has(/^confirmations\//) ? ["the signed confirmations"] : []),
     // The summary is only ever drawn for a list that is signed next.
     "the signed list of files",
-    ...(has(/^anchors\/.*\.root$/) ? ["the receipt's place in a daily fingerprint on Base"] : []),
-    ...(has(/^anchors\/.*\.tst$/) ? ["an EU time stamp on that fingerprint"] : []),
+    ...(days.length > 0 ? ["the receipt's place in a daily fingerprint on Base"] : []),
+    ...(days.some((d) => d.token !== null) ? ["an EU time stamp on that fingerprint"] : []),
   ];
   const { checks, current, ...shown } = own;
   return {

@@ -1,6 +1,7 @@
 import { ReceiptKeysResponse } from "@levyrail/contracts/api";
 import {
   actions,
+  anchorEntries,
   type Db,
   type EvidencePackOf,
   evidencePackSignatures,
@@ -59,14 +60,20 @@ const signedParts = async (
 ): Promise<Omit<PackContent, "receipt" | "evidence">> => {
   const signed = await evidencePackSignatures(tx, of);
   const kids = new Set([...signed.kids, ...(listKid === null ? [] : [listKid])]);
+  // Where the signatures are withheld, so is what says where they are (ADR-037 §4).
+  const { receipt, confirmations, days } = signed.withheld
+    ? { receipt: [], confirmations: [], days: [] }
+    : await anchorEntries(tx, of);
+  const entries = [...receipt, ...confirmations];
+  const anchored = entries.flatMap((e) => [...e.chains.map((c) => c.block_time), e.timestamp?.gen_time]).filter((t) => typeof t === "string"); // prettier-ignore
   // Not signed yet is a fact of the receipt too, and the summary shows it.
   const confirmed = (await listConfirmations(tx, of)).map((c) => c.confirmedAt.toISOString());
   return {
     issuer,
     signatures: signed.receipt,
     keys: kids.size === 0 ? null : keysOf(issuer, await listReceiptSigningKeys(tx, issuer), kids),
-    // No contract for a pack's anchors yet: a period's files come with their reader (ADR-034 §7).
-    anchors: [],
+    // A day's file lists the entries of the pack's own JWS, whatever state its chains are in.
+    anchors: days.map(({ period, root, token }) => ({ period, root, token, entries: entries.filter((e) => e.period === period) })), // prettier-ignore
     // Nothing stores the object as read yet (ADR-032 §3.7 part 3); an action never will.
     snapshots: [],
     confirmations: signed.confirmations,
@@ -74,6 +81,7 @@ const signedParts = async (
     stateAsOf: newest([
       ...state,
       ...confirmed,
+      ...anchored,
       ...(signed.newest === null ? [] : [signed.newest.toISOString()]),
     ]),
   };
