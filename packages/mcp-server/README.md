@@ -55,7 +55,7 @@ still decide; `DENY`: do not do it). A failure is an `isError` result whose JSON
 `status`, `retryable`, `outcome_unknown`, `attempts`, `idempotency_key` and, when the API sent them,
 `retry_after_seconds`, `errors`, `scope` (of a `kill_switch_active`), and `limit` and `held` (of a
 `wallet_limit_exceeded`; `held` only for `per_day` or `per_month`, a decimal string of atomic
-units). When the outcome of a proposal is unknown, repeat the same call with the reported
+units), and `reason` (of a `not_undoable`). When the outcome of a proposal is unknown, repeat the same call with the reported
 `idempotency_key`: the API answers with the stored action.
 
 ## What it does not do
@@ -69,7 +69,8 @@ what the agent did with its own tools. The HTTP entry (`src/http-main.ts`) is de
 
 ```sh
 pnpm install
-pnpm exec tsx tests/contract/mock/cli.ts   # prints the URL and an agent key
+pnpm exec tsx tests/contract/mock/cli.ts   # prints the URL and an agent key; it keeps running
+# in a second terminal:
 LEVYRAIL_API_URL=<url> LEVYRAIL_API_KEY=<agent key> \
   pnpm --dir packages/mcp-server exec tsx src/main.ts
 ```
