@@ -175,6 +175,7 @@ const REQUESTS = {
   SetWebhookEndpointStateRequest: api.SetWebhookEndpointStateRequest,
   ResendWebhookDeliveryRequest: api.ResendWebhookDeliveryRequest,
   PublicationRequest: api.PublicationRequest,
+  VerificationPublicationRequest: api.VerificationPublicationRequest,
   VatFacts: api.VatFacts,
   SetWalletLimitRequest: api.SetWalletLimitRequest,
   X402Report: api.X402Report,
@@ -234,6 +235,8 @@ const RESPONSES = {
   UsageResponse: api.UsageResponse,
   PublicationResponse: api.PublicationResponse,
   PublicReceiptV1: api.PublicReceiptV1,
+  VerificationPublicationResponse: api.VerificationPublicationResponse,
+  PublicVerificationV1: api.PublicVerificationV1,
   ActionStatusV1: api.ActionStatusV1,
   ApiKeyV1: api.ApiKeyV1,
   MoneyAmountV1: api.MoneyAmountV1,
@@ -2287,6 +2290,48 @@ const DEFS: readonly Def[] = [
         "not_found (generic: a foreign, used, expired or voided token, or a receipt with a newer version)",
       "429": "rate_limited (per IP)",
     },
+  },
+  {
+    method: "post",
+    path: "/v1/verifications/{id}/publication",
+    id: "setVerificationPublication",
+    status: "planned",
+    summary:
+      "Publish or withdraw the public page of a VERIFIED, signed verification that is not a re-check (spec §6.6k; ADR-032 §3.6a)",
+    credential: "session",
+    audience: "dashboard",
+    params: [pathParam("id", undefined, "The verification_id.")],
+    request: "VerificationPublicationRequest",
+    forbiddenCodes:
+      "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
+    ok: [["200", "Recorded", "VerificationPublicationResponse"]],
+    errors: {
+      "409":
+        "not_publishable (not done, not VERIFIED, a re-check, not yet signed, its key revoked, or the org's content erased)",
+    },
+  },
+  {
+    method: "get",
+    path: "/public/verifications/{public_id}",
+    id: "getPublicVerification",
+    status: "planned",
+    summary:
+      "The public page of a published verification; the same 404 for anything else (spec §6.6k; ADR-032 §3.6a)",
+    credential: "none",
+    params: [pathParam("public_id", { type: "string" })],
+    ok: [
+      [
+        "200",
+        "The public verification",
+        "PublicVerificationV1",
+        {
+          "Cache-Control": {
+            description: "`no-store` (spec §6.6k).",
+            schema: { type: "string", const: "no-store" },
+          },
+        },
+      ],
+    ],
   },
   {
     method: "get",

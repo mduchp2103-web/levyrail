@@ -64,6 +64,11 @@ async function callAll(client: LevyrailClient) {
   await a.undo(ID, { summary: "wrong price" });
   await client.verify({} as never);
   await client.getVerification(ID);
+  await a.confirmations(ID);
+  await client.getVerificationConfirmations(ID);
+  // answered with JSON here, so refused after the request: only the route is looked at
+  await a.evidencePack(ID).catch(() => undefined);
+  await client.getVerificationEvidencePack(ID).catch(() => undefined);
 }
 
 describe("routes", () => {
@@ -94,6 +99,10 @@ describe("routes", () => {
       `POST /v1/actions/${ID}/undo [key]`,
       "POST /v1/verifications [key]",
       `GET /v1/verifications/${ID}`,
+      `GET /v1/actions/${ID}/confirmations`,
+      `GET /v1/verifications/${ID}/confirmations`,
+      `GET /v1/actions/${ID}/evidence-pack`,
+      `GET /v1/verifications/${ID}/evidence-pack`,
     ]);
     // an optional body that is left out is not sent as `undefined`
     expect(seen[4]?.body).toBeUndefined();
@@ -205,11 +214,8 @@ describe("the routes are those of the OpenAPI document", () => {
           op.operationId !== "getPublicAnchor" &&
           op.operationId !== "getPublicAnchorTimestampToken" &&
           op.operationId !== "getPublicAnchorRoot" &&
-          op.operationId !== "listActionConfirmations" &&
-          op.operationId !== "listVerificationConfirmations" &&
-          op.operationId !== "getActionEvidencePack" &&
-          op.operationId !== "getVerificationEvidencePack" &&
           op.operationId !== "getPublicEvidencePack" &&
+          op.operationId !== "getPublicVerification" &&
           op.operationId !== "getOpenApi" &&
           op.operationId !== "health",
       )

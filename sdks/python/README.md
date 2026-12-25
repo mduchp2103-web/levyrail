@@ -101,7 +101,7 @@ contract has none) is read as a `Decimal`, never a `float`.
   you (`e.retry_after_seconds`), and one it cannot read ends the retrying.
 - It never follows a redirect (code `unexpected_redirect`), refuses an id that is not a UUID before
   sending, makes `list_all` raise `invalid_response` at a repeated or empty cursor, and does not read an
-  answer over 1 MiB. Only an `application/problem+json` answer is taken for the API's own.
+  answer over 1 MiB (an evidence pack: 25 MiB). Only an `application/problem+json` answer is taken for the API's own.
 
 The tests run the shared cases of `tests/contract/vectors/retry.json` and `retry-after.json`, and the
 sample workflow against the mock (skipped without node and pnpm, never in CI).
@@ -129,6 +129,40 @@ person chose to publish, for anyone who has the link. It takes **no key and no c
 request carries no `Authorization` header. The id is 22 characters of base64url; anything else is a
 `ValueError` before a request is made. It is retried as every read is; a `404` (`not_found`) is the
 same for an id that was never public, was withdrawn or is no longer eligible, and is not retried.
+
+## Confirmations
+
+_Planned: these answer `404` until the API serves the routes (spec §6.6j)._
+
+`client.actions.confirmations(action_id)` and `client.get_verification_confirmations(verification_id)` list
+which side (`agency` or `client`) confirmed a receipt. `data` has every confirmation and withdrawal,
+oldest first, with its signatures once signed. `state` says for each confirmation whether it is `active`
+or `withdrawn`. No person and no address is in the answer.
+
+- **A confirmation is a person's statement that they have seen the receipt.** It is not that person's
+  signature, and it verifies nothing: the receipt's own verdict does.
+- **Read `state`, not the signature.** A withdrawn confirmation still has a valid signature.
+- **`active` means not withdrawn, not current.** A confirmation is of the `receipt_version` on its row.
+  Show an action's receipt as confirmed only when that equals the receipt's
+  `signatures[0]["receipt_version"]` and the receipt's `unsigned_reason` is `None`: with any other reason,
+  or neither field, the content shown is not the signed version. A verification has one version, `1`.
+- **`"as": "client"` means** "Confirmed through a link sent to the address the agency registered for the
+  client", and no more. When a withdrawal has `address_changed_since_confirmation` true, the
+  address was changed after the confirmation: show that too.
+- **No API key can confirm.** The agency confirms in the dashboard, and the client through the link.
+
+## The evidence pack
+
+_Planned: these answer `404` until the API serves the routes (spec §6.6i)._
+
+`client.actions.evidence_pack(action_id)`, `client.get_verification_evidence_pack(verification_id)`
+and, for a published receipt and with no key, `levyrail.get_public_evidence_pack(public_id, ...)`
+(the options of `get_public_receipt`) give the pack's ZIP as `bytes`, exactly as the API sent it.
+Keep those bytes: a pack that is unzipped and zipped again is another file. **Nothing in the pack is
+checked by the download.** A pack over 25 MiB is not built (`413 pack_too_large`). An answer that is not
+an `application/zip` file is an `invalid_response` error; one that is cut off, or whose end cannot be
+known, is a `LevyrailNetworkError`: never bytes. `timeout_ms` (30 seconds by default) covers the whole
+download, and a retry starts again from the first byte: raise it for large packs or a slow line.
 
 ## The signed receipt payload (off-line)
 
@@ -172,6 +206,20 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   exactly its 18 keys, and every value is a string or `null` apart from the `checks` list; it holds no `policy`, `approval`,
   `execution` or `cost`, because Levyrail ran and approved nothing. It runs the shared cases of
   `tests/contract/fixtures/verification-receipts/jws.json`, the same file the TypeScript SDK runs.
+
+- `levyrail.verify_confirmation(jws, jwks, expected_confirmation_id=..., expected_issuer=...)`
+  checks the JWS of a confirmation (ADR-034 §3.3: schema `levyrail.confirmation.v1`, header type
+  `levyrail-confirmation+jws`): a person's statement that they saw a receipt, recorded and signed
+  by Levyrail. It is its own entry point; every other kind's JWS is `malformed` here at the header,
+  and a confirmation's JWS is `malformed` in the other verifiers. `expected_confirmation_id` is
+  required and must be a `str`. The results, the keys and the issuer are as for `verify_receipt`.
+  The answer always has `status_not_checked` true: a lone JWS cannot show that a later withdrawal
+  exists (its `withdraws` names the confirmation it withdraws), so `valid` is never "still
+  confirmed"; read the receipt's live list or a newer pack. It is not tied to the receipt you hold:
+  before you show it beside one, compare `receipt_kind`, `receipt_id`, `receipt_version` and
+  `receipt_payload_sha256` (the SHA-256 of the payload bytes of that receipt's own verified JWS). A
+  `valid` row may be a withdrawal (`withdraws` set), which confirms nothing. It is not that
+  person's signature and holds no name, address or id of theirs. Needs the `verify` extra.
 
 - `levyrail.verify_evidence_pack(pack, jwks, ...)` checks an evidence pack off-line (ADR-034 §4.2),
   from the bytes you downloaded and for the receipt you expect (`expected_kind`,
