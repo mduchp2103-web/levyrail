@@ -261,8 +261,8 @@ https://challenges.cloudflare.com/turnstile/v0/siteverify` with `LEVYRAIL_TURNST
 
 ### 2.10 Daily action quota (Free)
 
-- A Free org may create at most `LEVYRAIL_FREE_DAILY_ACTIONS` actions per UTC day (default 100;
-  B6 sets it lower for the first week). The unit is **an action created** (a row in `actions`):
+- A Free org may create at most `LEVYRAIL_FREE_DAILY_ACTIONS` actions per UTC day (default 100,
+  which is also the launch value of 25/12; B6 had planned a lower first week and it was not kept). The unit is **an action created** (a row in `actions`):
   an idempotent replay or a refused body costs nothing; an action decided `DENY` (ADR-008) is
   created, so it counts.
 - Enforced **in the propose transaction, as its first write**, by `take_action_quota(org_id,
