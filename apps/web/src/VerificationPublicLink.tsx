@@ -19,8 +19,9 @@ type State =
   | { readonly kind: "confirm"; readonly asked: boolean; readonly before: Settled }
   | { readonly kind: "busy"; readonly asked: boolean; readonly before: Settled };
 
+/** ADR-032 §3.6a: said before the person confirms (C8 writes it, C9 reads the words). */
 export const PUBLISH_CONFIRM =
-  "Anyone with the link can see this check's result, its type and times, and its signed receipt. The receipt holds a fingerprint of the object, and a short object id can be found from it by trying ids.";
+  "Anyone with the link can see this check. A short page or post id, or a short id of your own sent with the check, can be worked out from what the page shows. Another organisation's public check of the same object can be matched to this one, and an earlier check of yours on the same object may show.";
 export const WITHDRAW_CONFIRM =
   "Withdraw the public link? The page stops working at once. Copies someone already saved stay as they are.";
 
