@@ -583,6 +583,10 @@ export function App({ client, humanCheck }: AppProps) {
             forgetSignInError();
             setOauthErrorPassed(true);
           }}
+          // The e-mail's code signs in as its link does: the Overview, as after the callback.
+          onSignedIn={(session) => {
+            signedIn(session, OVERVIEW_PATH);
+          }}
         />
         <OAuthSignIn
           api={api}

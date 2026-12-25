@@ -1270,6 +1270,34 @@
       "breakpoints": true
     },
     {
+      "idx": 181,
+      "version": "7",
+      "when": 1798196859021,
+      "tag": "0181_confirmation_anchor_leaves",
+      "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "7",
+      "when": 1798196859022,
+      "tag": "0182_confirmation_anchor_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1798196859023,
+      "tag": "0183_anchor_records",
+      "breakpoints": true
+    },
+    {
+      "idx": 184,
+      "version": "7",
+      "when": 1798196859024,
+      "tag": "0184_evidence_pack_anchor_queue",
+      "breakpoints": true
+    },
+    {
       "idx": 185,
       "version": "7",
       "when": 1798197900573,

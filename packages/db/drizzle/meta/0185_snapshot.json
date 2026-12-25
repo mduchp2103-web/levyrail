@@ -1,6 +1,6 @@
 {
-  "id": "52602a31-d1af-4361-b4e9-3938f4b3f31c",
-  "prevId": "3bb68b60-cef0-4440-b750-6d1ad03c4eb3",
+  "id": "4d80d861-5533-49a8-9a39-f3dbe81c5e71",
+  "prevId": "d4b916c2-bcef-471d-8f98-a91146b3c34c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1356,7 +1356,7 @@
         },
         "anchor_leaf_slots_kind": {
           "name": "anchor_leaf_slots_kind",
-          "value": "\"anchor_leaf_slots\".\"kind\" IN ('receipt', 'verification')"
+          "value": "\"anchor_leaf_slots\".\"kind\" IN ('receipt', 'verification', 'confirmation')"
         }
       },
       "isRLSEnabled": false
@@ -4001,6 +4001,177 @@
         "cms_sites_base_url_https": {
           "name": "cms_sites_base_url_https",
           "value": "\"cms_sites\".\"base_url\" ~ '^https://[^/?#]+(/[^?#]*)?$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.confirmation_anchor_leaves": {
+      "name": "confirmation_anchor_leaves",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "confirmation_signature_id": {
+          "name": "confirmation_signature_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "confirmation_id": {
+          "name": "confirmation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "batch_id": {
+          "name": "batch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "leaf_index": {
+          "name": "leaf_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "leaf_hash": {
+          "name": "leaf_hash",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "salt": {
+          "name": "salt",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "path": {
+          "name": "path",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "confirmation_anchor_leaves_org_idx": {
+          "name": "confirmation_anchor_leaves_org_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "confirmation_anchor_leaves_confirmation_idx": {
+          "name": "confirmation_anchor_leaves_confirmation_idx",
+          "columns": [
+            {
+              "expression": "confirmation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "confirmation_anchor_leaves_org_id_organizations_id_fk": {
+          "name": "confirmation_anchor_leaves_org_id_organizations_id_fk",
+          "tableFrom": "confirmation_anchor_leaves",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "confirmation_anchor_leaves_confirmation_id_receipt_confirmations_id_fk": {
+          "name": "confirmation_anchor_leaves_confirmation_id_receipt_confirmations_id_fk",
+          "tableFrom": "confirmation_anchor_leaves",
+          "tableTo": "receipt_confirmations",
+          "columnsFrom": [
+            "confirmation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "confirmation_anchor_leaves_batch_id_receipt_anchor_batches_id_fk": {
+          "name": "confirmation_anchor_leaves_batch_id_receipt_anchor_batches_id_fk",
+          "tableFrom": "confirmation_anchor_leaves",
+          "tableTo": "receipt_anchor_batches",
+          "columnsFrom": [
+            "batch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "confirmation_anchor_leaves_signature_key": {
+          "name": "confirmation_anchor_leaves_signature_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "confirmation_signature_id"
+          ]
+        },
+        "confirmation_anchor_leaves_batch_index_key": {
+          "name": "confirmation_anchor_leaves_batch_index_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "batch_id",
+            "leaf_index"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "confirmation_anchor_leaves_leaf_index": {
+          "name": "confirmation_anchor_leaves_leaf_index",
+          "value": "\"confirmation_anchor_leaves\".\"leaf_index\" >= 0"
+        },
+        "confirmation_anchor_leaves_leaf_hash_length": {
+          "name": "confirmation_anchor_leaves_leaf_hash_length",
+          "value": "octet_length(\"confirmation_anchor_leaves\".\"leaf_hash\") = 32"
+        },
+        "confirmation_anchor_leaves_salt_length": {
+          "name": "confirmation_anchor_leaves_salt_length",
+          "value": "octet_length(\"confirmation_anchor_leaves\".\"salt\") = 32"
+        },
+        "confirmation_anchor_leaves_path_length": {
+          "name": "confirmation_anchor_leaves_path_length",
+          "value": "octet_length(\"confirmation_anchor_leaves\".\"path\") BETWEEN 128 AND 640 AND octet_length(\"confirmation_anchor_leaves\".\"path\") % 32 = 0"
         }
       },
       "isRLSEnabled": false
