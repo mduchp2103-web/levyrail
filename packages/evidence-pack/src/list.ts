@@ -3,12 +3,14 @@ import { canonicalBytes } from "@levyrail/sdk";
 
 /** The pack's largest size, and so the largest file in it: 25 MiB (ADR-034 §4.1). */
 export const MAX_PACK_BYTES = 25 * 1024 * 1024;
+/** The ZIP's entries, `manifest.json` and `manifest.jws` among them. */
 export const MAX_PACK_FILES = 10_000;
 /**
- * What the files may add up to before they are compressed. A verifier takes ten times this (ADR-034 §4.2);
- * the builder does not, so that one pack never costs the worker or the API more work or memory than this.
+ * What one file costs the ZIP beside its data and twice its name: both headers. And room for
+ * `manifest.jws` (a verifier takes at most 22036 characters), its own headers and the end record.
  */
-export const MAX_LISTED_BYTES = MAX_PACK_BYTES;
+const ZIP_ENTRY = 30 + 46;
+const ZIP_ROOM = 32 * 1024;
 
 export interface PackOf {
   readonly kind: "action" | "verification";
@@ -58,6 +60,7 @@ export class PackTooLargeError extends Error {
 }
 
 const NOT_PUBLIC: readonly PackMeaning[] = ["evidence", "snapshot"];
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const byPath = (a: PackFile, b: PackFile): number =>
   a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
 
@@ -78,6 +81,13 @@ const PATHS: Readonly<Record<PackMeaning, RegExp>> = {
   summary: /^summary\.pdf$/,
 };
 
+/** `anchors/<day>.…` of a day that exists: a verifier and the database refuse another. */
+const onADay = (path: string): boolean => {
+  const day = path.slice("anchors/".length, "anchors/".length + 10);
+  const at = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(day);
+};
+
 /** The entries of the list. A `private_withheld` list withholds every snapshot, whoever built it. */
 const listFiles = (of: PackOf, files: readonly PackFile[]): ListedFile[] =>
   files.map(({ path, meaning, data }) => {
@@ -95,20 +105,29 @@ const listFiles = (of: PackOf, files: readonly PackFile[]): ListedFile[] =>
 
 /**
  * The list of these files, in any order: `manifest.json` (ADR-034 §4.2), the RFC 8785 form of the
- * object. The same files give the same bytes. A path twice, one its
- * code may not name, or a file the audience may not have, throws.
+ * object. The same files give the same bytes. A receipt id of another form, a path twice, one its code may
+ * not name, or a file the audience may not have, throws.
+ *
+ * Every list this gives fits a ZIP of 25 MiB with its signature, since an entry is never longer than its
+ * file: a list is never signed that no download could hold. So the files may add up to about 25 MiB before
+ * they are compressed; a verifier takes ten times that.
  */
 export const packList = (of: PackOf, files: readonly PackFile[]): PackList => {
+  if (!UUID.test(of.receiptId)) throw new Error("a receipt id is a lower-case UUID");
   const sorted = [...files].sort(byPath);
   sorted.forEach((f, i) => {
     // The path is not in the error: it could be a tenant's text.
-    if (!PATHS[f.meaning].test(f.path)) throw new Error(`not a path of ${f.meaning}`);
+    if (!PATHS[f.meaning].test(f.path) || (f.path.startsWith("anchors/") && !onADay(f.path)))
+      throw new Error(`not a path of ${f.meaning}`);
     if (f.path === sorted[i - 1]?.path) throw new Error(`${f.path} is in the pack twice`);
   });
   // Before any file is hashed; a withheld one counts too, since it was read.
-  const total = sorted.reduce((n, f) => n + f.data.length, 0);
-  if (sorted.length > MAX_PACK_FILES || total > MAX_LISTED_BYTES)
-    throw new PackTooLargeError("the pack is over a limit of its list");
+  const zipped = sorted.reduce(
+    (n, f) => n + f.data.length + ZIP_ENTRY + 2 * f.path.length,
+    ZIP_ROOM,
+  );
+  const tooLarge = () => new PackTooLargeError("the pack is over a limit of its list");
+  if (sorted.length > MAX_PACK_FILES - 2 || zipped > MAX_PACK_BYTES) throw tooLarge();
   const listed = listFiles(of, sorted);
   const kept = sorted.filter((_, i) => listed[i]?.size !== null);
   const manifest = canonicalBytes({
@@ -118,6 +137,7 @@ export const packList = (of: PackOf, files: readonly PackFile[]): PackList => {
     audience: of.audience,
     files: listed,
   });
+  if (zipped + manifest.length > MAX_PACK_BYTES) throw tooLarge();
   return { manifest, listed, files: kept };
 };
 

@@ -34,7 +34,7 @@ const receipt = {
 type Over = Partial<PackContent> & { facts?: Partial<SummaryFacts>; audience?: PackOf["audience"] };
 const summary = (r: object, over: Over = {}) => {
   const of: PackOf = { kind: "action", receiptId: ID, audience: over.audience ?? "private" };
-  const c: PackContent = { issuer: "https://x.example", receipt: r, signatures: [JWS], keys: { keys: [] }, anchors: [], evidence: [], snapshots: [], confirmations: [], signaturesWithheld: false, stateAsOf: AT, ...over }; // prettier-ignore
+  const c: PackContent = { issuer: "https://x.example", receipt: r, signatures: [JWS], keys: { keys: [] }, anchors: [], evidence: [], snapshots: [], confirmations: [], signaturesWithheld: false, orgErased: false, stateAsOf: AT, ...over }; // prettier-ignore
   const facts = { publicUrl: null, confirmations: [], ...over.facts };
   return actionSummary(of, { ...c, facts }, packList(of, packFiles(of, c, true)));
 };
@@ -167,7 +167,7 @@ it("a verification: its verdict as on its page; VERIFIED needs its last read to 
   };
   const of: PackOf = { kind: "verification", receiptId: ID, audience: "private" };
   const vs = (r: object, value: unknown, signatures = [JWS]) => {
-    const c: PackContent = { issuer: "https://x.example", receipt: r, signatures, keys: { keys: [] }, anchors: [], evidence: value === null ? [] : [{ check: "page_found", value }], snapshots: [], confirmations: [], signaturesWithheld: false, stateAsOf: AT }; // prettier-ignore
+    const c: PackContent = { issuer: "https://x.example", receipt: r, signatures, keys: { keys: [] }, anchors: [], evidence: value === null ? [] : [{ check: "page_found", value }], snapshots: [], confirmations: [], signaturesWithheld: false, orgErased: false, stateAsOf: AT }; // prettier-ignore
     const s = verificationSummary(of, { ...c, facts: { publicUrl: null, confirmations: [] } }, packList(of, packFiles(of, c, true))); // prettier-ignore
     return { ...s, rows: Object.fromEntries(s.receipt.map((x) => [x.label, x.value])) };
   };

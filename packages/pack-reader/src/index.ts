@@ -12,7 +12,7 @@ import {
   verificationSignature,
 } from "@levyrail/db";
 import type { PackContent } from "@levyrail/evidence-pack";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   buildReceipt,
   projectPublicReceipt,
@@ -59,6 +59,14 @@ const evidenceOf = (results: readonly { readonly check: string }[]): PackContent
   return [...byCheck].map(([check, all]) => ({ check, value: all.length === 1 ? all[0] : all }));
 };
 
+/** Whether the content of the session's own org was erased (ADR-010 §2.1), as `contentErasedAt` reads it. */
+const orgErased = async (tx: Db): Promise<boolean> => {
+  const r: unknown = await tx.execute(
+    sql`select exists (select 1 from org_content_erasures where org_id = app_current_org_id()) as erased`,
+  );
+  return (r as { rows: { erased: boolean }[] }).rows[0]?.erased !== false; // no answer: nothing is signed
+};
+
 /** What a pack holds beside the receipt and its evidence; `state` is the receipt's own times. */
 const signedParts = async (
   tx: Db,
@@ -81,6 +89,7 @@ const signedParts = async (
     snapshots: [],
     confirmations: signed.confirmations,
     signaturesWithheld: signed.withheld,
+    orgErased: await orgErased(tx),
     stateAsOf: newest([
       ...state,
       ...confirmed,

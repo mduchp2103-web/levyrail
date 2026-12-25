@@ -192,6 +192,15 @@ describePg("the evidence pack of a verification (real Postgres)", () => {
     expect((await readAs(t, id))?.evidence).toMatchObject([{ check: "page_found", value: [{ code: "pending" }, { code: null }] }]); // prettier-ignore
   });
 
+  it("says that the org was erased, and of that org only", async () => {
+    const [a, b] = orgs;
+    const [x, y] = [await decided(a), await decided(b)];
+    await setup(sql`insert into org_content_erasures (org_id, erased_at, erasure_request_id) values (${a.org}::uuid, now(), gen_random_uuid())`); // prettier-ignore
+    expect([(await readAs(a, x))?.orgErased, (await readAs(b, y))?.orgErased]).toEqual([true, false]); // prettier-ignore
+    await setup(sql`delete from org_content_erasures where org_id = ${a.org}::uuid`);
+    expect((await readAs(a, x))?.orgErased).toBe(false);
+  });
+
   it("a confirmation of it is of its one version", async () => {
     const t = orgs[1];
     const id = await decided(t);
