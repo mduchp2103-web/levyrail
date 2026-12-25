@@ -188,6 +188,24 @@ describePg("a request to the client (real Postgres)", () => {
           .append(change)
           .append(sql` where request_id = ${requestId}::uuid`),
       );
+    // the outbox row of another tenant's request
+    await expectDbError(
+      pgx.admin.transaction(async (tx) => {
+        const [q] = await queryRows<{ id: string }>(
+          tx,
+          sql`insert into confirmation_requests (id, org_id, verification_id, receipt_version, requested_by_user_id,
+                email, email_checked_at, created_at, expires_at)
+              values (gen_random_uuid(), ${A.org}::uuid, ${await w.verification(A)}::uuid, 1, ${a}::uuid,
+                'a@example.test', now(), now(), now() + interval '7 days') returning id`,
+        );
+        await queryRows(
+          tx,
+          sql`insert into confirmation_request_mails (request_id, org_id, next_attempt_at)
+                                values (${q?.id ?? ""}::uuid, ${B.org}::uuid, now())`,
+        );
+      }),
+      /organization|same org|cross/i,
+    );
     const no = /not a step of an outbox row/;
     await expectDbError(step(sql`status = 'sent', finished_at = now()`), no);
     await expectDbError(step(sql`status = 'unknown', attempt = 2, claimed_at = now()`), no);
