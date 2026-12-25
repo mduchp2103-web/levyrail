@@ -26,7 +26,7 @@ export interface FakeTsa {
   readonly unitKeyPem: string;
   /** What `/recorded` answers. */
   recorded: Uint8Array;
-  readonly seen: { path: string; headers: IncomingHttpHeaders; body: Buffer }[];
+  readonly seen: { path: string; url: string; headers: IncomingHttpHeaders; body: Buffer }[];
   readonly close: () => Promise<void>;
 }
 
@@ -62,7 +62,7 @@ digests = sha256\naccuracy = secs:1\nordering = no\ntsa_name = no\ness_cert_id_c
     req.on("end", () => {
       const path = new URL(req.url ?? "/", "https://x").pathname;
       const body = Buffer.concat(chunks);
-      fake.seen.push({ path, headers: req.headers, body });
+      fake.seen.push({ path, url: req.url ?? "/", headers: req.headers, body });
       const reply = (b: Uint8Array) =>
         res.writeHead(200, { "content-type": "application/timestamp-reply" }).end(Buffer.from(b));
       if (path === "/ts") {
