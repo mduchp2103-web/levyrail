@@ -1,4 +1,4 @@
-import { canonicalBytes, type JsonValue } from "@levyrail/sdk";
+import { canonicalBytes } from "@levyrail/sdk";
 import { type PackFile, type PackList, type PackOf, packList, type PackMeaning } from "./list.js";
 import { type NeverSigned, readmeText } from "./readme.js";
 import { packZip } from "./zip.js";
@@ -44,9 +44,24 @@ export interface PackContent {
 }
 
 const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
-const lines = (jws: readonly string[]): Uint8Array => utf8(jws.map((j) => `${j}\n`).join(""));
-/** For plain JSON values, as the API answers with: an absent (`undefined`) member is left out. */
-const json = (v: unknown): Uint8Array => canonicalBytes(JSON.parse(JSON.stringify(v)) as JsonValue);
+const lines = (jws: readonly string[]): Uint8Array => {
+  // One line each: anything else would add a line to the file, or lose a character.
+  if (!jws.every((j) => /^[\w-]+\.[\w-]+\.[\w-]+$/.test(j))) throw new Error("not a compact JWS");
+  return utf8(jws.map((j) => `${j}\n`).join(""));
+};
+/** `v` without its absent (`undefined`) members, as the API leaves them out of an answer. */
+const present = (v: unknown): unknown => {
+  if (Array.isArray(v)) return v.map(present);
+  if (typeof v !== "object" || v === null) return v;
+  const proto: unknown = Object.getPrototypeOf(v);
+  if (proto !== Object.prototype && proto !== null) return v;
+  // `fromEntries` defines each member, so one named `__proto__` stays a member.
+  return Object.fromEntries(
+    Object.entries(v).flatMap(([k, x]) => (x === undefined ? [] : [[k, present(x)]])),
+  );
+};
+/** A value never changes on its way into a file: `canonicalBytes` refuses what JSON has no form for. */
+const json = (v: unknown): Uint8Array => canonicalBytes(present(v));
 
 /**
  * What the audience may see of it, for the summary (ADR-034 §4.3): no value of a withheld snapshot, and in
@@ -78,13 +93,25 @@ const ENDED = ["SUCCEEDED", "FAILED", "UNKNOWN"];
 const field = (o: unknown, name: string): unknown =>
   typeof o === "object" && o !== null ? (o as Record<string, unknown>)[name] : undefined;
 
-/** Why the list of this receipt, as it is now, is never signed (ADR-034 §4.2); null: it is signed. */
+/**
+ * Why the list of this receipt, as it is now, is never signed (ADR-034 §4.2); null: it is signed. The
+ * database holds the same rule (`evidence_pack_signable`). A private receipt says what it is, so one that
+ * does not is not signed; the public answer leaves these members out.
+ */
 const neverSignedAs = (of: PackOf, { receipt, orgErased }: PackContent): NeverSigned | null => {
   if (orgErased) return "erased";
-  if (of.kind === "verification") return field(receipt, "state") === "reading" ? "reading" : null;
-  if (field(receipt, "sandbox") === true) return "sandbox";
+  const told = of.audience !== "public";
+  if (of.kind === "verification") {
+    const state = field(receipt, "state");
+    return state === "done" || (state === undefined && !told) ? null : "reading";
+  }
+  const sandbox = field(receipt, "sandbox");
+  if (sandbox === true) return "sandbox";
+  if (sandbox !== false && (sandbox !== undefined || told))
+    throw new Error("the receipt does not say whether it is a sandbox action's");
   const status = field(field(receipt, "execution"), "status");
-  return typeof status === "string" && !ENDED.includes(status) ? "not_ended" : null;
+  if (status === undefined && !told) return null;
+  return typeof status === "string" && ENDED.includes(status) ? null : "not_ended";
 };
 
 /** The files of a pack but its summary (ADR-034 §4.2). A confirmation nobody signed yet has no file. */
@@ -184,7 +211,9 @@ export const servePack = (
   c: PackContent,
   stored: StoredPack | null,
 ): { readonly zip: Uint8Array; readonly current: boolean } => {
-  if (stored !== null && !stored.pending && stored.summaryPdf !== null) {
+  // A list from before the receipt became one that is never signed is not served either.
+  const signable = neverSignedAs(of, c) === null;
+  if (signable && stored !== null && !stored.pending && stored.summaryPdf !== null) {
     const list = signedPackList(of, c, stored.summaryPdf);
     if (Buffer.from(list.manifest).equals(stored.manifest))
       return { zip: packZip(list, stored.jws), current: true };
