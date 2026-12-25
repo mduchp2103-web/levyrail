@@ -348,15 +348,23 @@ class Run:
             if call.started:
                 return False
             call.started = True
+            call.paused = False  # it ran (or failed): it no longer waits, and nothing replaces it
             return True
 
     def pause(self, call: Call) -> None:
         """The framework stopped the tool to wait, for an approval (LangGraph's ``interrupt()``):
         the tool did not fail and nothing was sent. The call stays unresolved, so the gate does not
-        pass while it waits, and the same call replaces it when the tool runs again."""
+        pass while it waits, and the same call replaces it when the tool runs again. The tool must
+        not have written anything before it paused: nothing here can tell, and the replacement
+        runs the whole tool again."""
         with self._lock:
             if not call.started:
                 call.paused = True
+
+    def _waiting(self) -> bool:
+        """Whether a call is paused: its tool was stopped to wait and has not run again."""
+        with self._lock:
+            return any(c.paused for c in self.calls)
 
     def tool_failed(self, call: Call) -> Outcome:
         """The tool threw: there is no claim to check and no request is sent."""

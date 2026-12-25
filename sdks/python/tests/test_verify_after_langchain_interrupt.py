@@ -7,6 +7,7 @@ arguments) replaces it when the graph resumes and runs the tool again, from its 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from typing import Any
 
 import pytest
@@ -212,3 +213,40 @@ def test_before_replaces_a_paused_call_too_and_a_started_call_cannot_be_paused()
     run.tool_failed(again)  # a call that tool_failed has been taken: a pause no longer changes it
     run.pause(again)
     assert not again.paused
+
+
+def test_a_paused_call_that_then_ran_and_is_not_confirmed_is_not_replaced_by_a_repeat() -> None:
+    # the tool ran after the approval and `after` took it: it is no longer waiting (rule 5)
+    run = run_of(Port("NOT_FOUND"))
+    first = run.start("create_page", {"title": "x"}, call_id="c1")
+    assert first is not None and not isinstance(first, Refusal)
+    run.pause(first)
+    run.after(first, "made page")
+    assert not first.paused
+    again = run.start("create_page", {"title": "x"}, call_id="c1")
+    assert isinstance(again, Refusal)
+    assert run.calls == [first] and first.outcome is not None and first.outcome.state == "NOT_FOUND"
+    assert isinstance(run.start("create_page", {"title": "x"}), Refusal)  # no id: a repeat too
+    assert len(run.calls) == 1
+
+
+def test_a_graph_that_returns_with_a_call_waiting_is_returned_without_a_gate() -> None:
+    # `graph.invoke` does not raise on `interrupt()`: it returns the state; the call is waiting
+    run = run_of(Port())
+    inner = PausingTool()
+    (tool,) = verify_tools(run, [inner])
+    gates: list[Any] = []
+
+    async def agent_run(messages: list[Any]) -> list[Any]:
+        with contextlib.suppress(GraphInterrupt):  # the graph hands back its state instead
+            await tool.arun({"title": "x"}, tool_call_id="c1")
+        gates.append(len(messages))
+        return [*messages, ("assistant", "waiting")]
+
+    history = asyncio.run(run_with_gate(run, agent_run, [("user", "go")]))
+    assert history[-1] == ("assistant", "waiting") and gates == [1]  # one turn, no gate message
+    assert run.gate_result is None  # the gate was not evaluated
+    # the resume goes through the same loop: the call is replaced, verified, and the gate passes
+    history = asyncio.run(run_with_gate(run, agent_run, [("user", "resume")]))
+    assert run.gate_result is not None and run.gate_result.passed
+    assert len(run.calls) == 1
