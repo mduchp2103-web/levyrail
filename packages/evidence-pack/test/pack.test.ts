@@ -10,6 +10,7 @@ import {
   MAX_PACK_BYTES,
   type PackFile,
   type PackOf,
+  PackSignatureError,
   PackTooLargeError,
   packList,
   packZip,
@@ -65,11 +66,19 @@ describe("the list and the ZIP", () => {
       ["anchors/2026-01-01.json", "merkle_root"],
       ["anchors/2026-13-45.json", "merkle_inclusion"],
       ["anchors/2026-02-30.root", "merkle_root"],
+      ["anchors/0000-01-01.json", "merkle_inclusion"],
+      [`evidence/a${"b".repeat(64)}.json`, "evidence"],
       ["readme.txt", "readme"],
     ] as const)
       expect(() => packList(OF, [file(path, meaning, "")])).toThrow(
         new Error(`not a path of ${meaning}`),
       );
+  });
+
+  it("a check's name has at most 64 characters, and the first year is 1", () => {
+    const paths = [`evidence/a${"b".repeat(63)}.json`, "anchors/0001-01-01.json"];
+    const l = packList(OF, [file(paths[0] ?? "", "evidence", ""), file(paths[1] ?? "", "merkle_inclusion", "")]); // prettier-ignore
+    expect(l.listed.map((f) => f.path).sort()).toEqual([...paths].sort());
   });
 
   it("a public pack refuses evidence and snapshots; a path twice is refused", () => {
@@ -87,7 +96,7 @@ describe("the list and the ZIP", () => {
     const dir = mkdtempSync(join(tmpdir(), "pack-"));
     try {
       const at = join(dir, "p.zip");
-      writeFileSync(at, packZip(l, "a.b.c"));
+      writeFileSync(at, packZip(l, signed(OF, l)));
       expect(execFileSync("unzip", ["-tq", at]).toString()).toContain("No errors detected");
       const py = `import json,sys,zipfile
 z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None
@@ -99,8 +108,9 @@ print(json.dumps([[i.filename,list(i.date_time),z.read(i).hex(),i.compress_type]
         expect(read[i + 2]?.[2]).toBe(Buffer.from(f.data).toString("hex"));
       });
       expect(new Set(read.map((e) => String(e[1])))).toEqual(new Set(["1980,1,1,0,0,0"]));
-      // the long receipt is deflated, the short JWS is stored
-      expect([read[1]?.[3], read.find((e) => e[0] === "receipt.json")?.[3]]).toEqual([0, 8]);
+      // the long receipt is deflated, the short snapshot is stored
+      const method = (path: string) => read.find((e) => e[0] === path)?.[3];
+      expect([method("snapshot/title.json"), method("receipt.json")]).toEqual([0, 8]);
     } finally {
       rmSync(dir, { recursive: true });
     }
@@ -137,7 +147,7 @@ print(json.dumps([[i.filename,list(i.date_time),z.read(i).hex(),i.compress_type]
   });
 
   it("the ZIP itself has at most 25 MiB, every header counted, and 10000 entries", () => {
-    const only = (n: number, files: PackFile[] = []) => ({ manifest: randomBytes(n), listed: [], files }); // prettier-ignore
+    const only = (n: number, files: PackFile[] = []) => ({ ...packList(OF, []), manifest: randomBytes(n), files }); // prettier-ignore
     // one stored entry, manifest.json: two headers, its name twice, the end record
     const most = MAX_PACK_BYTES - (30 + 46 + 2 * "manifest.json".length + 22);
     expect(packZip(only(most), null)).toHaveLength(MAX_PACK_BYTES);
@@ -151,8 +161,40 @@ print(json.dumps([[i.filename,list(i.date_time),z.read(i).hex(),i.compress_type]
       expect(() => packList({ ...OF, receiptId }, FILES)).toThrow(
         /^a receipt id is a lower-case UUID$/,
       );
-    for (const jws of ["", "a.ł.c", "a.b.c\n"])
+    for (const jws of [
+      "",
+      "a.ł.c",
+      "a.b.c\n",
+      "a.b",
+      "a..c",
+      "a.b.c.d",
+      "...",
+      `a.b.${"c".repeat(22_022)}`,
+    ])
       expect(() => packZip(packList(OF, FILES), jws)).toThrow(/^not a compact JWS$/);
+  });
+
+  it("holds the signature of its own list only", () => {
+    const l = packList(OF, FILES);
+    const other = (of: PackOf, files = FILES) => signed(of, packList(of, files));
+    for (const jws of [
+      other(OF, [README, RECEIPT]), // the list before
+      other(OF, [...FILES.slice(1), file("receipt.json", "receipt", "{}")]), // as many files
+      other({ ...OF, kind: "verification" }),
+      other({ ...OF, receiptId: ID.replace("0b", "0c") }),
+      signed({ ...OF, audience: "public" }, l),
+      signed(OF, l).replace(/\.[^.]+\./, `.${Buffer.from("[]").toString("base64url")}.`),
+      signed(OF, l).replace(/\.[^.]+\./, `.${Buffer.from("null").toString("base64url")}.`),
+      "a.b.c",
+    ])
+      expect(() => packZip(l, jws)).toThrow(PackSignatureError);
+    // a count that is not the list's
+    const [head, payload, sig] = signed(OF, l).split(".");
+    const said = Buffer.from(payload ?? "", "base64url").toString();
+    const three = Buffer.from(said.replace('"file_count":"4"', '"file_count":"3"')).toString("base64url"); // prettier-ignore
+    expect(three).not.toBe(payload);
+    expect(() => packZip(l, [head, three, sig].join("."))).toThrow(PackSignatureError);
+    expect(() => packZip(l, signed(OF, l))).not.toThrow();
   });
 
   it("the summary's id covers every file but the summary, the receipt and the audience", () => {
