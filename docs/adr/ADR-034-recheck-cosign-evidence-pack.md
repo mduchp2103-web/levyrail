@@ -556,6 +556,15 @@ audience)`.
   beyond the public receipt's allowlist (no client name).
 - **Its first line:** "This summary is a copy. The proof is in the signed files of this pack."
 - **Signing the PDF** (PAdES) is left to must-have 4's ADR (§8).
+- **Its bytes are stored** (amended 25/12/2026, C12's template #2216): the worker stores the PDF's
+  bytes with the list it signs, and a pack serves those stored bytes, never a new rendering. A
+  renderer, library or font change after signing therefore cannot make the served PDF differ from
+  the hash in the list.
+- **The PDF's `/ID`** is the sha256 of the JCS of the file list without the `summary.pdf` entry,
+  plus `receipt_id` and `audience`, so the same rows give the same PDF.
+- **The QR** shows whenever the receipt is public, in the private pack too. Publishing, withdrawing
+  or republishing the receipt changes the rows, so both lists and both PDFs are rebuilt and signed
+  again.
 
 ### 4.4 The EU DSS validator: what it checks and what it does not
 
