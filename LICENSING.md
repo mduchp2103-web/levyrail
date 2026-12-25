@@ -15,6 +15,7 @@ licence covers every file in the directory, generated files included.
 | [`packages/sdk-ts/`](packages/sdk-ts/)         | The TypeScript SDK `@levyrail/sdk`. It will also hold the signed-receipt verifier (ADR-018 §6) and the anchor-proof verifier (ADR-023 §4.2) |
 | [`sdks/python/`](sdks/python/)                 | The Python SDK `levyrail`. It will also hold the receipt verifier behind `levyrail[verify]` (ADR-018 §6)                                    |
 | [`packages/mcp-server/`](packages/mcp-server/) | The MCP server `@levyrail/mcp-server`                                                                                                       |
+| [`packages/langchain/`](packages/langchain/)   | The verify-after package for LangChain and LangGraph, `@levyrail/langchain` (ADR-033)                                                       |
 
 - **Build and test inputs** outside these directories stay under the root `LICENSE`. That covers
   `apps/api/openapi.json`, which the SDKs' types are generated from, and `tests/contract/vectors/`,
