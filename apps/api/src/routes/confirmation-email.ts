@@ -46,7 +46,7 @@ import { parseBody } from "./actions.js";
 import { signedInPerson } from "./person-session.js";
 
 export interface ConfirmationEmailRouteDeps {
-  /** The one sender of the API (the sign-in e-mail's). Absent → the routes are not registered. */
+  /** The one sender of the API (the sign-in e-mail's). Absent → the `PUT` answers 503 and stores nothing. */
   readonly emailSender: EmailSender;
   /** Code mails per client org an hour (ADR-034 §3.2: 5). */
   readonly orgPerHour?: number;
@@ -59,6 +59,11 @@ export interface ConfirmationEmailRouteDeps {
 const HOUR = 3600;
 /** What the table accepts (`client_confirmation_emails_shape`): printable ASCII, 3 to 254 characters. */
 const STORABLE = /^[!-~]{3,254}$/;
+/**
+ * No display-name or list syntax: a provider can read `a<victim@x.test>` or `a@x.test,b@y.test` as other
+ * addresses than the string, and each prefix would be a bucket of its own for the per-address limit.
+ */
+const BARE = /^[^<>()[\]\\,;:"]+$/;
 /** A lock or statement timeout, or a serialisation failure: nothing was written, try again. */
 const BUSY = new Set(["55P03", "57014", "40001", "40P01"]);
 const NO_STORE = { "Cache-Control": "no-store" } as const;
@@ -132,9 +137,6 @@ export function registerConfirmationEmailRoutes(
     const refused = requireRole(c, state.session.role, "admin");
     if (refused !== null) return refused;
     const { orgId, userId } = state.session;
-    // No sender is configured: the code could not be sent, so nothing is stored (the route exists and refuses).
-    if (mail === undefined)
-      return problemResponse(c, "service_unavailable", {}, { "Retry-After": "60" });
     try {
       const who = await person(c, orgId, userId);
       if (who !== "ok") return who;
@@ -143,13 +145,18 @@ export function registerConfirmationEmailRoutes(
       if (b !== null) return b;
       throw e;
     }
+    // No sender is configured: the code could not be sent, so nothing is stored (the route exists and
+    // refuses, after the person: a person who may not is told so first).
+    if (mail === undefined)
+      return problemResponse(c, "service_unavailable", {}, { "Retry-After": "60" });
 
     const body = await parseBody(c, PutConfirmationEmailRequest);
     if (body instanceof Response) return body;
     const email = normalizeEmail(body.email);
-    if (email === null || !STORABLE.test(email))
+    if (email === null || !STORABLE.test(email) || !BARE.test(email))
       return problemResponse(c, "validation_failed", {
-        detail: "the address is printable ASCII, 3 to 254 characters, with one @",
+        detail:
+          'the address is printable ASCII, 3 to 254 characters, with one @ and none of < > ( ) [ ] \\ , ; : "',
       });
 
     // The limits come after the person and the body and before the function: nothing is sent or

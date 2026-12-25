@@ -45,6 +45,8 @@ describePg("the client's confirmation address (ADR-034 §3.2, real Postgres)", (
   const logs: string[] = [];
   /** Every call of the sender, failed or not: a send that is tried again shows here. */
   let tries = 0;
+  /** The stored code HMAC seen by each send, at the moment of the call. */
+  let atSend: (string | null)[] = [];
   let n = 0;
 
   beforeAll(async () => {
@@ -56,8 +58,19 @@ describePg("the client's confirmation address (ADR-034 §3.2, real Postgres)", (
       session: { sessionSecret: SECRET },
       confirmationEmail: {
         emailSender: {
-          send: (m) => {
+          send: async (m) => {
             tries += 1;
+            // What the database holds at the moment the mail leaves: the row must be committed already.
+            atSend.push(
+              (
+                await queryRows<{ hmac: string | null }>(
+                  pgx.admin,
+                  sql`select code_hmac as hmac from client_confirmation_emails where email = ${m.to}`,
+                )
+              )[0]?.hmac ?? null,
+            );
+            // A provider error that quotes the whole message, as a careless one would.
+            if (mail.failing) throw new Error(`provider refused ${m.to}: ${m.text}`);
             return mail.send(m);
           },
         },
@@ -77,6 +90,7 @@ describePg("the client's confirmation address (ADR-034 §3.2, real Postgres)", (
     mail.failing = false;
     logs.length = 0;
     tries = 0;
+    atSend = [];
   });
 
   const signIn = async (org: string, user: string): Promise<Person> => {
@@ -177,6 +191,8 @@ describePg("the client's confirmation address (ADR-034 §3.2, real Postgres)", (
     expect(mail.sent[0]?.text).not.toMatch(/https?:|[0-9a-f]{8}-[0-9a-f]{4}-/i);
     // stored as the HMAC of the org and the code, recomputed here; never the digits
     const stored = await row(A.org);
+    // the row was committed before the mail left: the send saw the same HMAC
+    expect(atSend).toEqual([confirmationCodeHmac(SECRET, A.org, code)]);
     expect(stored).toMatchObject({
       email: "client.one+tag@example.test",
       checked: false,
@@ -363,8 +379,13 @@ describePg("the client's confirmation address (ADR-034 §3.2, real Postgres)", (
     expect(mail.sent).toHaveLength(1);
     expect((await row(A.org))?.hmac).not.toBe(lost);
     expect((await check(pa, lastCode())).status).toBe(200);
-    // no log line holds a code
-    for (const l of logs) expect(l).not.toMatch(/\b\d{6}\b/);
+    // the provider's error quoted the mail: no log line holds the code, the text or the address
+    expect(logs.length).toBeGreaterThan(0);
+    for (const l of logs) {
+      expect(l).not.toMatch(/\b\d{6}\b/);
+      expect(l).not.toContain("down@example.test");
+      expect(l).not.toContain("confirmation requests");
+    }
   });
 
   it("with no sender configured the routes exist, the PUT is 503 and stores nothing", async () => {
@@ -382,12 +403,51 @@ describePg("the client's confirmation address (ADR-034 §3.2, real Postgres)", (
     expect(res.status).toBe(503);
     expect((await problem(res)).code).toBe("service_unavailable");
     expect(await row(A.org)).toBeUndefined();
-    // a viewer is still told so first, and a stranger gets the 401 of any session route
+    // a person who may not is told so first, and a stranger gets the 401 of any session route
+    const staff = await signIn(A.org, await w.person(A, "admin"));
+    const viewer = await signIn(A.org, await w.agent(A, "viewer"));
+    for (const [who, code] of [
+      [staff, "not_agency_member"],
+      [viewer, "insufficient_role"],
+    ] as const) {
+      const refused = await bare.request(PUT, {
+        method: "PUT",
+        headers: {
+          Cookie: who.cookie,
+          "X-CSRF-Token": who.csrf,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email: "x@example.test" }),
+      });
+      expect(refused.status).toBe(403);
+      expect((await problem(refused)).code).toBe(code);
+    }
     expect((await bare.request(PUT, { method: "PUT" })).status).toBe(401);
+  });
+
+  it("when the counter cannot be written the PUT is 503: nothing is stored or sent", async () => {
+    const { A, pa } = await world();
+    await pgx.admin.execute(
+      sql`revoke execute on function rate_limit_hit(text, integer, integer) from levyrail_app`,
+    );
+    try {
+      const res = await put(pa, "closed@example.test");
+      expect(res.status).toBe(503);
+      expect((await problem(res)).code).toBe("service_unavailable");
+    } finally {
+      await pgx.admin.execute(
+        sql`grant execute on function rate_limit_hit(text, integer, integer) to levyrail_app`,
+      );
+    }
+    expect(await row(A.org)).toBeUndefined();
+    expect(mail.sent).toEqual([]);
+    expect(tries).toBe(0);
+    expect((await put(pa, "closed@example.test")).status).toBe(200);
   });
 
   it("refuses every other credential, a missing CSRF header and a bad body, and stores nothing", async () => {
     const { A, pa } = await world();
+    const addressBefore = await buckets("confirm_code_addr:%");
     expect((await put(null, "x@example.test")).status).toBe(401);
     expect((await check(null, "123456")).status).toBe(401);
     const noCsrf = await put(pa, "x@example.test", false);
@@ -413,6 +473,11 @@ describePg("the client's confirmation address (ADR-034 §3.2, real Postgres)", (
       { email: "x@example.test", org_id: A.org },
       { email: "x@example.test", code: "123456" },
       { email: "é@example.test" },
+      { email: "a<victim@example.test>" },
+      { email: "a@example.test,b@example.test" },
+      { email: '"a"@example.test' },
+      { email: "a(b)@example.test" },
+      { email: "a;b@example.test" },
       { email: `${"a".repeat(250)}@x.test` },
       "[]",
       "not json",
@@ -434,6 +499,9 @@ describePg("the client's confirmation address (ADR-034 §3.2, real Postgres)", (
     }
     expect(await row(A.org)).toBeUndefined();
     expect(mail.sent).toEqual([]);
+    // a refused body counts nothing: the limits come after it
+    expect(await buckets(`confirm_code_org:${A.org}`)).toBe(0);
+    expect(await buckets("confirm_code_addr:%")).toBe(addressBefore);
     // a check with no address set is the one answer of an invalid code
     const none = await check(pa, "123456");
     expect(none.status).toBe(409);

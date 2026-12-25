@@ -564,7 +564,7 @@ async function startApi(
       ? {}
       : { emailChecks: { emailSender: mailSender, appOrigin: signIn.appOrigin } }),
     // The code mail of the client org's confirmation address (ADR-034 §3.2): the same sender; without
-    // one the two routes are not registered.
+    // one the `PUT` answers 503.
     ...(mailSender === null ? {} : { confirmationEmail: { emailSender: mailSender } }),
     ...(e2eOutbox === null ? {} : { e2eOutbox }),
     ...(auth.clientAddressDiag === null ? {} : { clientAddressDiag: auth.clientAddressDiag }),
