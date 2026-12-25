@@ -1,0 +1,20 @@
+/* The evidence pack download (ADR-034 §4.1): the status line keeps one line of height while
+   empty, so "Preparing…" and the result move nothing below them. */
+.evidence-pack-status[data-failed] {
+  color: var(--lr-color-danger);
+}
+.evidence-pack-status {
+  min-block-size: 1.5em;
+  margin-block: var(--lr-space-2) 0;
+  color: var(--lr-color-text-muted);
+}
+
+/* In the page's top actions row (C12 S2): the button, its line under it. */
+.evidence-pack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.evidence-pack-status {
+  max-inline-size: 40ch;
+}
