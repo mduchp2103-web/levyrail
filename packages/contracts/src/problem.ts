@@ -67,12 +67,12 @@ export const PROBLEMS = {
   },
   not_withdrawable: {
     status: 409,
-    title: "There is no active agency confirmation of this receipt to withdraw",
+    title: "The withdrawal names no active agency confirmation of this receipt",
     retryable: false,
   },
   confirmation_email_unchecked: {
     status: 409,
-    title: "The client's confirmation address has not been checked yet",
+    title: "The client has no checked confirmation address",
     retryable: false,
   },
   confirmation_request_open: {
