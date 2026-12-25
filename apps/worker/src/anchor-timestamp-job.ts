@@ -11,7 +11,7 @@ import {
   settleAnchorTimestamp,
 } from "@levyrail/db";
 import { buildTimestampRequest, checkTimestampResponse } from "@levyrail/rfc3161";
-import type { TsaAnswer, TsaSetup } from "./anchor-tsa.js";
+import { TSA_TIMEOUT_MS, type TsaAnswer, type TsaSetup } from "./anchor-tsa.js";
 
 /**
  * The `anchor_timestamp` job (ADR-035 §3.2–§3.4, §4 Jobs): one request to the timestamp authority
@@ -20,8 +20,12 @@ import type { TsaAnswer, TsaSetup } from "./anchor-tsa.js";
  *
  * - **No authority configured** (`LEVYRAIL_TSA_URL` unset or refused): no attempt, no call; the job
  *   is deferred by an hour, and the day stays `pending` until the URL is set again.
+ * - **Too little lease left** (under `TSA_LEASE_LEFT_MS`, two request deadlines): no attempt and no
+ *   call; the claim is left as it is and handed out again when its lease ends. So a request is only
+ *   ever sent by a claim that outlives it, whoever calls the job (the anchor pass also checks its
+ *   own, larger budget).
  * - **An open attempt** (this job's earlier claim ended between record and settle): its request
- *   ended long ago (the lease exceeds the request's deadline), so it is settled `unknown`
+ *   ended long ago (the claim that sent it outlived it, see above), so it is settled `unknown`
  *   (`timeout`); the database defers the job, and the next claim asks afresh with a new nonce.
  *   An attempt of another job is settled so only 60 s after it was recorded; before that the job
  *   waits (`anchor_timestamp_not_yours`).
@@ -49,6 +53,7 @@ export interface AnchorTimestampDeps {
 
 export type AnchorTimestampRun =
   | "tsa_off"
+  | "lease_short"
   | "open_settled"
   | "open_not_yours"
   | "already_stamped"
@@ -59,6 +64,11 @@ export type AnchorTimestampRun =
 
 /** How long a job claimed with no authority waits before it looks again. */
 export const TSA_OFF_RETRY_MS = 3_600_000;
+/**
+ * The least lease a claim must have left to record and send a request: two deadlines, the request's
+ * own and one for the record before it and the settle after it.
+ */
+export const TSA_LEASE_LEFT_MS = 2 * TSA_TIMEOUT_MS;
 /** How long a job waits for another job's open attempt to be settled as stale (60 s in SQL). */
 export const OPEN_ATTEMPT_RETRY_MS = 120_000;
 
@@ -106,6 +116,12 @@ export async function runAnchorTimestamp(
     nonce,
     ...(tsa.policyOid === undefined ? {} : { policyOid: tsa.policyOid }),
   });
+  // a claim that would end before the request does: not sent (an open attempt is settled at once only
+  // because the claim that recorded it outlived its request)
+  if (job.leaseUntil.getTime() - now().getTime() < TSA_LEASE_LEFT_MS) {
+    deps.log("anchor_timestamp_skipped reason=lease_short");
+    return "lease_short";
+  }
   let attempt: number;
   try {
     attempt = await recordAnchorTimestampAttempt(db, claim, nonce);
