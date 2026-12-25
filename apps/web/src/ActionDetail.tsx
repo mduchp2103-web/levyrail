@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import { isDefiniteRefusal } from "./api.js";
 import {
   approverLabel,
@@ -46,7 +47,7 @@ function Content({ value }: { value: unknown }) {
   const base = useId();
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return (
-      <pre role="group" tabIndex={0} aria-label="Proposed content">
+      <pre role="group" tabIndex={0} aria-label="Proposed content" className="content-field">
         {JSON.stringify(value, null, 2)}
       </pre>
     );
@@ -56,7 +57,16 @@ function Content({ value }: { value: unknown }) {
         <div key={name}>
           <dt id={`${base}-${String(i)}`}>{name}</dt>
           <dd>
-            <pre role="group" tabIndex={0} aria-labelledby={`${base}-${String(i)}`}>
+            {/* Text reads as text: it wraps in the body font, never runs off the card (C12 on #2215).
+                Structured values keep the mono font, wrapped too. */}
+            <pre
+              role="group"
+              tabIndex={0}
+              aria-labelledby={`${base}-${String(i)}`}
+              className={
+                typeof v === "string" ? "content-field content-field--text" : "content-field"
+              }
+            >
               {typeof v === "string" ? v : JSON.stringify(v, null, 2)}
             </pre>
           </dd>
@@ -293,9 +303,10 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   return (
     <article>
       <h1>
-        {receipt.type}
+        {actionTypeWords(receipt.type)}
         {sandbox && ` · ${SANDBOX}`}
       </h1>
+      {hasTypeWords(receipt.type) && <p className="action-type-raw">{receipt.type}</p>}
       {sandbox && <SandboxNote />}
       {notice !== null && (
         <p role="status" ref={noticeRef} tabIndex={-1}>
