@@ -1,0 +1,331 @@
+// REAL POSTGRES: `POST /v1/auth/sign-in-code/verify` and the code in the sign-in e-mail
+// (ADR-005b §2 and §5), as the routes run in production: the sign-in through the auth pool
+// (`levyrail_auth`), every other statement through the tenant pool (`levyrail_app`, RLS applies).
+// Two people in two orgs throughout (hard rule 16). The route's own cases are the ADR's §5 numbers
+// 1 to 3, 5, 6, 7, 10 and the request route's e-mail; the database function's are C1's.
+import * as schema from "@levyrail/db";
+import type { Db } from "@levyrail/db";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Hono } from "hono";
+import pg from "pg";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { type FreshPostgres, describePg, freshPostgres } from "../../../../packages/db/test/pg.js";
+import { FakeEmailSender } from "../../src/auth/email-sender.js";
+import { fakeHumanCheck } from "../../src/auth/human-check.js";
+import { registerMagicLinkRequest } from "../../src/auth/magic-link.js";
+import { registerMagicLinkVerify } from "../../src/auth/magic-link-verify.js";
+import { registerSessionRoutes } from "../../src/auth/session.js";
+import { registerSignInCodeVerify } from "../../src/auth/sign-in-code-verify.js";
+
+const SECRET = "s".repeat(40);
+const KEY = "k".repeat(32);
+const ORIGIN = "https://app.example.com";
+
+describePg("the six-digit sign-in code on real Postgres", () => {
+  let pgx: FreshPostgres;
+  let authPool: pg.Pool;
+  let auth: Db;
+  const mail = new FakeEmailSender();
+  const logged: string[] = [];
+
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    authPool = new pg.Pool({ ...pgx.adminPool.options, max: 20 });
+    // Idle clients are terminated when the test database is dropped; that is expected.
+    authPool.on("error", () => undefined);
+    authPool.on("connect", (client) => {
+      void client.query("set role levyrail_auth");
+    });
+    auth = drizzle(authPool, { schema });
+    // The per-IP bucket is the clock hour of the database; a run that crossed it would restart.
+    const r: unknown = await pgx.admin.execute(
+      sql`select (3600 - (extract(epoch from clock_timestamp())::bigint % 3600))::int as left`,
+    );
+    const left = (r as { rows: { left: number }[] }).rows[0]?.left ?? 0;
+    if (left <= 20) await new Promise((done) => setTimeout(done, (left + 1) * 1000));
+  }, 60_000);
+  afterAll(async () => {
+    await authPool.end();
+    await pgx.close();
+  });
+
+  let ipN = 0;
+  /** The three routes on one app, each test on its own client address (its own per-IP bucket). */
+  const build = (perHour = 100) => {
+    const app = new Hono();
+    const ip = `203.0.113.${String(++ipN)}`;
+    const common = {
+      authDb: auth,
+      db: pgx.app,
+      sessionSecret: SECRET,
+      ipHashKey: KEY,
+      signupsPerIpDay: 500,
+      verifyIpPerHour: perHour,
+      freeBudgetMicros: 5_000_000n,
+      socketAddress: () => ip,
+      logger: { error: (m: string) => logged.push(m) },
+    };
+    registerMagicLinkRequest(app, {
+      authDb: auth,
+      limitDb: pgx.app,
+      magicLinkIpPerHour: 1_000,
+      humanCheck: fakeHumanCheck(),
+      emailSender: mail,
+      ipHashKey: KEY,
+      appOrigin: ORIGIN,
+      signInCodeSecret: SECRET,
+      socketAddress: () => ip,
+      logger: { error: (m: string) => logged.push(m) },
+    });
+    registerMagicLinkVerify(app, common);
+    registerSignInCodeVerify(app, common);
+    registerSessionRoutes(app, { db: pgx.app, sessionSecret: SECRET });
+    return app;
+  };
+
+  let n = 0;
+  const fresh = (name: string) => `${name}${String(++n)}@example.com`;
+  /** Asks for a link through the real request route and reads the e-mail the fake sender got. */
+  const request = async (
+    app: Hono,
+    email: string,
+  ): Promise<{ code: string; token: string; text: string }> => {
+    const before = mail.sent.length;
+    const res = await app.request("/v1/auth/magic-link", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, turnstile_token: "fake-human-token" }),
+    });
+    expect(res.status).toBe(202);
+    await expect.poll(() => mail.sent.length).toBeGreaterThan(before);
+    const message = mail.sent.filter((m) => m.to === email).at(-1);
+    if (message === undefined) throw new Error("no e-mail was sent");
+    const code = /type this code on the sign-in page: (\d{6})/.exec(message.text)?.[1];
+    const token = /#token=([A-Za-z0-9_-]{43})/.exec(message.text)?.[1];
+    if (code === undefined || token === undefined) throw new Error("no code or link in the e-mail");
+    return { code, token, text: message.text };
+  };
+  const post = async (app: Hono, route: string, body: unknown, headers = {}): Promise<Response> =>
+    await app.request(route, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  const verifyCode = (app: Hono, email: string, code: string) =>
+    post(app, "/v1/auth/sign-in-code/verify", { email, code });
+  const verifyLink = (app: Hono, token: string) =>
+    post(app, "/v1/auth/magic-link/verify", { token });
+  const cookies = (res: Response): string =>
+    res.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+  const wrongCode = (right: string): string => (right === "000000" ? "000001" : "000000");
+  const sessions = async (): Promise<number> => {
+    const r: unknown = await pgx.admin.execute(sql`select count(*)::int as n from sessions`);
+    return (r as { rows: { n: number }[] }).rows[0]?.n ?? -1;
+  };
+  const shape = async (res: Response) => ({
+    status: res.status,
+    body: await res.text(),
+    type: res.headers.get("Content-Type"),
+    cache: res.headers.get("Cache-Control"),
+    cookies: res.headers.getSetCookie(),
+  });
+
+  it("the e-mail carries the link and a six-digit code under it, the same text for a new and a known address", async () => {
+    const app = build();
+    const ann = fresh("ann");
+    const first = await request(app, ann);
+    expect((await verifyCode(app, ann, first.code)).status).toBe(200); // now a known address
+    const again = await request(app, ann);
+    const other = await request(app, fresh("bob"));
+    const shapeOf = (t: string) => t.replace(/\d{6}/, "<code>").replace(/#token=\S+/, "#token=<t>");
+    expect(shapeOf(first.text)).toBe(shapeOf(again.text));
+    expect(shapeOf(first.text)).toBe(shapeOf(other.text));
+    expect(first.text.indexOf("#token=")).toBeLessThan(first.text.indexOf(first.code));
+    expect(first.text).toContain("Do not give it to anyone. Levyrail never asks you for it.");
+  });
+
+  it("two people, two orgs: each code signs in its own person; a session never shows the other's address or org", async () => {
+    const app = build();
+    const ann = fresh("ann");
+    const bob = fresh("bob");
+    const a = await request(app, ann);
+    const b = await request(app, bob);
+    const ra = await verifyCode(app, ann, a.code);
+    const rb = await verifyCode(app, bob, b.code);
+    expect([ra.status, rb.status]).toEqual([200, 200]);
+    const orgB = ((await rb.clone().json()) as { org: { id: string } }).org.id;
+    const orgA = ((await ra.clone().json()) as { org: { id: string } }).org.id;
+    expect(orgA).not.toBe(orgB);
+    const me = await app.request("/v1/session", { headers: { Cookie: cookies(ra) } });
+    const text = await me.text();
+    expect(me.status).toBe(200);
+    expect(text).toContain(ann);
+    expect(text).not.toContain(bob);
+    expect(text).not.toContain(orgB);
+  });
+
+  it("person A's code cannot sign in person B, and the failed try does not spend A's code", async () => {
+    const app = build();
+    const ann = fresh("ann");
+    const bob = fresh("bob");
+    const a = await request(app, ann);
+    await request(app, bob);
+    const before = await sessions();
+    const crossed = await verifyCode(app, bob, a.code);
+    expect(crossed.status).toBe(400);
+    expect(((await crossed.json()) as { code: string }).code).toBe("invalid_code");
+    expect(await sessions()).toBe(before);
+    expect((await verifyCode(app, ann, a.code)).status).toBe(200);
+  });
+
+  it("a second use of a code, an unknown address, a wrong code and a voided code are one answer, byte for byte", async () => {
+    const app = build();
+    const ann = fresh("ann");
+    const { code } = await request(app, ann);
+    expect((await verifyCode(app, ann, code)).status).toBe(200);
+    const used = await shape(await verifyCode(app, ann, code));
+    const unknown = await shape(await verifyCode(app, fresh("nobody"), "123456"));
+    const bob = fresh("bob");
+    const b = await request(app, bob);
+    const wrong = await shape(await verifyCode(app, bob, wrongCode(b.code)));
+    await request(app, bob); // voids the first code
+    const voided = await shape(await verifyCode(app, bob, b.code));
+    for (const refused of [used, unknown, wrong, voided]) {
+      expect(refused.status).toBe(400);
+      expect(refused.cookies).toEqual([]);
+      expect(refused.body).toBe(used.body);
+      expect(refused.type).toBe(used.type);
+      expect(refused.cache).toBe("no-store");
+    }
+    expect((JSON.parse(used.body) as { code: string }).code).toBe("invalid_code");
+  });
+
+  it("five wrong codes void the code, even the right one is then refused, and the link of the same token still works", async () => {
+    const app = build();
+    const ann = fresh("ann");
+    const { code, token } = await request(app, ann);
+    for (let i = 0; i < 5; i++)
+      expect((await verifyCode(app, ann, wrongCode(code))).status).toBe(400);
+    expect((await verifyCode(app, ann, code)).status).toBe(400);
+    expect((await verifyLink(app, token)).status).toBe(200);
+  });
+
+  it("a code is dead once its link was used; a code does not consume a link nobody followed beyond its token", async () => {
+    const app = build();
+    const ann = fresh("ann");
+    const one = await request(app, ann);
+    expect((await verifyLink(app, one.token)).status).toBe(200);
+    expect((await verifyCode(app, ann, one.code)).status).toBe(400);
+    const bob = fresh("bob");
+    const two = await request(app, bob);
+    expect((await verifyCode(app, bob, two.code)).status).toBe(200);
+    expect((await verifyLink(app, two.token)).status).toBe(400); // consumed with its code
+  });
+
+  it("a new request voids the earlier code and leaves the earlier link working", async () => {
+    const app = build();
+    const ann = fresh("ann");
+    const first = await request(app, ann);
+    const second = await request(app, ann);
+    expect(second.code).not.toBe(first.code);
+    expect((await verifyCode(app, ann, first.code)).status).toBe(400);
+    expect((await verifyLink(app, first.token)).status).toBe(200);
+    // The second token is its own: using the first link does not touch it.
+    expect((await verifyCode(app, ann, second.code)).status).toBe(200);
+  });
+
+  it("ten wrong codes in a day spend that address' budget: a live right code is then refused, and another address is untouched", async () => {
+    const app = build();
+    const ann = fresh("ann");
+    const bob = fresh("bob");
+    for (let round = 0; round < 2; round++) {
+      const { code } = await request(app, ann);
+      for (let i = 0; i < 5; i++)
+        expect((await verifyCode(app, ann, wrongCode(code))).status).toBe(400);
+    }
+    const third = await request(app, ann);
+    expect((await verifyCode(app, ann, third.code)).status).toBe(400); // budget spent, code is live
+    const link = await verifyLink(app, third.token); // the link is the way in (ADR-005b §2.2)
+    expect(link.status).toBe(200);
+    // Bob's address has its own count: his right code works although ann's budget is spent.
+    const b = await request(app, bob);
+    expect((await verifyCode(app, bob, b.code)).status).toBe(200);
+  });
+
+  it("eight truly concurrent correct calls: exactly one session", async () => {
+    const app = build();
+    const ann = fresh("race");
+    const { code } = await request(app, ann);
+    const before = await sessions();
+    const results = await Promise.all(Array.from({ length: 8 }, () => verifyCode(app, ann, code)));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 400, 400, 400, 400, 400, 400, 400]);
+    expect(await sessions()).toBe(before + 1);
+  });
+
+  it("the body is strict: a tenant, a user or a credential is refused, and a code that is not six digits is a 400 validation_failed", async () => {
+    const app = build();
+    const ann = fresh("ann");
+    const { code } = await request(app, ann);
+    const bad: unknown[] = [
+      { email: ann, code, org_id: "00000000-0000-4000-8000-000000000001" },
+      { email: ann, code, user_id: "x" },
+      { email: ann },
+      { code },
+      { email: ann, code: "12345" },
+      { email: ann, code: "1234567" },
+      { email: ann, code: "12 456" },
+      { email: ann, code: 123456 },
+      { email: "not an address", code },
+      "[]",
+      "not json",
+    ];
+    for (const body of bad) {
+      const res = await post(app, "/v1/auth/sign-in-code/verify", body);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { code: string }).code).toBe("validation_failed");
+    }
+    const withKey = await post(
+      app,
+      "/v1/auth/sign-in-code/verify",
+      { email: ann, code },
+      { Authorization: "Bearer lr_live_x" },
+    );
+    expect(withKey.status).toBe(400);
+    const wrongType = await app.request("/v1/auth/sign-in-code/verify", {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({ email: ann, code }),
+    });
+    expect(wrongType.status).toBe(400);
+    // None of the refusals spent the code.
+    expect((await verifyCode(app, ann, code)).status).toBe(200);
+  });
+
+  it("the link's verify and the code's verify count in one per-IP bucket: the fourth call of three is 429", async () => {
+    const app = build(3);
+    const ann = fresh("ann");
+    const { code, token } = await request(app, ann);
+    expect((await verifyCode(app, ann, wrongCode(code))).status).toBe(400);
+    expect((await verifyLink(app, "x".repeat(43))).status).toBe(400);
+    expect((await verifyCode(app, fresh("nobody"), "123456")).status).toBe(400);
+    const limited = await verifyCode(app, ann, code);
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
+    const linkLimited = await verifyLink(app, token);
+    expect(linkLimited.status).toBe(429);
+  });
+
+  it("no code digit and no address reaches a log line", async () => {
+    const app = build();
+    const ann = fresh("ann");
+    const { code } = await request(app, ann);
+    await verifyCode(app, ann, wrongCode(code));
+    await verifyCode(app, ann, code);
+    expect(logged.join("\n")).not.toContain(code);
+    expect(logged.join("\n")).not.toContain(ann);
+  });
+});
