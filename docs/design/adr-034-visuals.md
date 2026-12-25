@@ -23,20 +23,20 @@ action on the right. At 640px or less the row stacks and the button is full widt
 to a person who may use them: `approver` or above in the client org **and** a row in the account
 org (§3.2). Anyone else sees the states and lines with no button.
 
-| State                               | Badge (tone)                                                                                          | Line                                               | Action                                                                                                   |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Receipt not confirmable             | none                                                                                                  | "Only a verified, signed receipt …"                | none (§3.2: `409 not_confirmable` is never offered)                                                      |
-| Not confirmable, with confirmations | each row keeps its badge and lines                                                                    | "Only a verified, signed receipt …"                | Withdraw (agency); **Send a confirmation link** while the client's confirmation is active; never Confirm |
-| Agency, none                        | Not confirmed (neutral)                                                                               | what confirming is (C9)                            | **Confirm as the agency** (secondary, `user-check`)                                                      |
-| Agency, confirmed                   | Confirmed by the agency (success)                                                                     | "at <time>"                                        | Withdraw (ghost, `x`)                                                                                    |
-| Client, no checked address          | No address (neutral)                                                                                  | `admin`: a link to client settings                 | none                                                                                                     |
-| Client, none                        | Not requested (neutral)                                                                               | "The link goes to the address …"                   | **Send a confirmation link** (secondary, `mail`)                                                         |
-| Client, link open                   | Link sent (info)                                                                                      | sent at, valid until, one link at a time           | none: one open request per receipt                                                                       |
-| Client, confirmed                   | Confirmed (success)                                                                                   | the §3.3 sentence, then the time                   | **Send a confirmation link** (the client may withdraw there)                                             |
-| Client, confirmed, link open        | Confirmed (success)                                                                                   | the §3.3 sentence; "Link sent, valid until <time>" | none: one open request per receipt                                                                       |
-| Either, an earlier version          | Confirmed (an earlier version) (neutral)                                                              | "Version <n>. This page shows version <m>."        | agency: Withdraw only; client: **Send a confirmation link**                                              |
-| Withdrawn                           | the party's empty state again ("Not confirmed" or "Not requested"); the history line keeps both times |                                                    |                                                                                                          |
-| Client, link expired                | Not requested (neutral); the history line says "Link expired <time>"                                  |                                                    | **Send a confirmation link**                                                                             |
+| State                               | Badge (tone)                                                                                          | Line                                                  | Action                                                                                                   |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Receipt not confirmable             | none                                                                                                  | "Only a verified, signed receipt …"                   | none (§3.2: `409 not_confirmable` is never offered)                                                      |
+| Not confirmable, with confirmations | each row keeps its badge and lines                                                                    | "Only a verified, signed receipt …"                   | Withdraw (agency); **Send a confirmation link** while the client's confirmation is active; never Confirm |
+| Agency, none                        | Not confirmed (neutral)                                                                               | what confirming is (C9)                               | **Confirm as the agency** (secondary, `user-check`)                                                      |
+| Agency, confirmed                   | Confirmed by the agency (success)                                                                     | "at <time>"                                           | Withdraw (ghost, `x`)                                                                                    |
+| Client, no checked address          | No address (neutral)                                                                                  | `admin`: a link to client settings                    | none                                                                                                     |
+| Client, none                        | Not requested (neutral)                                                                               | "The link goes to the address …"                      | **Send a confirmation link** (secondary, `mail`)                                                         |
+| Client, link open                   | Link sent (info)                                                                                      | sent at, valid until, one link at a time              | none: one open request per receipt                                                                       |
+| Client, confirmed                   | Confirmed (success)                                                                                   | the §3.3 sentence, then the time                      | **Send a confirmation link** (the client may withdraw there)                                             |
+| Client, confirmed, link open        | Confirmed (success)                                                                                   | the §3.3 sentence; "Link sent, valid until <time>"    | none: one open request per receipt                                                                       |
+| Either, an earlier version          | Confirmed (an earlier version) (neutral)                                                              | "Confirmed version <n>. This page shows version <m>." | agency: Withdraw only; client: **Send a confirmation link**                                              |
+| Withdrawn                           | the party's empty state again ("Not confirmed" or "Not requested"); the history line keeps both times |                                                       |                                                                                                          |
+| Client, link expired                | Not requested (neutral); the history line says "Link expired <time>"                                  |                                                       | **Send a confirmation link**                                                                             |
 
 **Rules:**
 
@@ -50,10 +50,10 @@ org (§3.2). Anyone else sees the states and lines with no button.
 - **Version (hard rule 4):** a confirmation of an earlier `receipt_version` says so in the badge
   words, "Confirmed (an earlier version)", as #2216 does, so it never differs from a current one by
   colour alone. Its badge is neutral, not success, because it does not confirm what the page shows.
-  Its line: "Version <n>. This page shows version <m>." (C9 to confirm). Because each side has one
+  Its line: "Confirmed version <n>. This page shows version <m>." (C9, ops #4 8059592503). Because each side has one
   active confirmation, confirming the current version needs a withdrawal first: the agency row
-  offers only Withdraw, with "To confirm this version, withdraw the earlier confirmation first." (C9
-  to confirm); the client row keeps **Send a confirmation link**, since the client withdraws through
+  offers only Withdraw, with "To confirm this version, withdraw the earlier confirmation first." (C9,
+  8059592503); the client row keeps **Send a confirmation link**, since the client withdraws through
   one link and confirms through the next (§3.2 step 5).
 - **No primary button in this card.** The receipt page keeps its one primary; both actions are
   secondary.
@@ -97,17 +97,17 @@ under it one muted line saying what confirming is and is not.
   reserved.
 - **Could not reach Levyrail, or `429`:** a separate neutral line with Try again. It never uses the
   unusable-link message, because the link may still work. Words: C9 (ops 8049388803), with "Your
-  link may still work." (C9 to confirm; the page cannot know that it does); on a `429` with
+  link may still work." (C9, 8059592503; the page cannot know that it does); on a `429` with
   `Retry-After` the last sentence is "Try again after <time>."
 - **Any unusable link** (foreign, used, expired, voided, a newer version): one neutral message (C9 8052479679), the
   same for every case (§3.2 point 4). No error tone, so it does not read as an attack.
 - **Already confirmed** (`client_confirmed_version` set): the same card, then **Withdraw the
   confirmation** as a secondary button (`x`), never danger-filled, so it is not the page's loudest
   thing. The lead reads "Version <n> of this receipt was confirmed through a link sent to the
-  address the agency registered for the client." (C9 to confirm): whoever opens the link may not be
+  address the agency registered for the client." (C9, 8059592503): whoever opens the link may not be
   who confirmed, so it never says "you" (§3.3, "the page says no more"). Then a line that is always
-  true: "To confirm a newer version, withdraw this confirmation, then ask the agency for a new
-  link." (C9 to confirm). The view has no current version (`ConfirmationViewV1` holds only
+  true: "To confirm a newer version, if there is one, withdraw this confirmation, then ask the agency for a new
+  link." (C9, 8059592503: the view does not know whether one exists). The view has no current version (`ConfirmationViewV1` holds only
   `client_confirmed_version`), so the page never says whether the receipt changed. It asks once
   inline ("Withdraw your confirmation? The agency will see it as withdrawn.", "Withdraw" / "Keep
   it"); after `withdrawn: true`: "Withdrawn. The agency sees it on the receipt. You can close this

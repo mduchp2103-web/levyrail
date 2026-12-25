@@ -7,36 +7,51 @@ import { type AnchorBuildDeps, runAnchorBuild } from "./anchor-build-job.js";
 import { type AnchorCheckDeps, runAnchorCheck } from "./anchor-check-job.js";
 import type { AnchorSetup } from "./anchor-config.js";
 import { type AnchorSendDeps, runAnchorSend } from "./anchor-send-job.js";
+import { type AnchorTimestampDeps, runAnchorTimestamp } from "./anchor-timestamp-job.js";
+import { TSA_TIMEOUT_MS, type TsaSetup } from "./anchor-tsa.js";
 import { errorLabel } from "./error-label.js";
 
 /** How often the loop starts a pass. Anchor jobs are due on minutes, never seconds. */
 export const ANCHOR_PASS_EVERY_MS = 30_000;
 /** Jobs claimed per pass. */
 export const ANCHOR_PASS_BATCH = 5;
-/** The lease of one claim: a build reads one day's receipts; a send or check is a few calls. */
+/**
+ * The lease of one claim: a build reads one day's receipts; a send or check is a few calls; a
+ * timestamp is one request, whose deadline the lease must exceed (ADR-035 §4).
+ */
 export const ANCHOR_LEASE_SECONDS = 300;
 /** A job starts only with this much of its lease left. */
 export const ANCHOR_JOB_BUDGET_MS = 120_000;
+// a job may start with only the budget left, so the budget (not the lease) must outlast a
+// timestamp request: otherwise a second claim could settle it unknown and pay for a second one
+if (ANCHOR_JOB_BUDGET_MS <= 2 * TSA_TIMEOUT_MS || ANCHOR_LEASE_SECONDS * 1000 < ANCHOR_JOB_BUDGET_MS) throw new Error("anchor job budget too short for a timestamp request"); // prettier-ignore
 
 export interface AnchorPassDeps {
   readonly build: AnchorBuildDeps;
   readonly send: AnchorSendDeps;
   readonly check: AnchorCheckDeps;
+  readonly timestamp: AnchorTimestampDeps;
   readonly now: () => Date;
   readonly log: (line: string) => void;
 }
 
-/** The deps of a pass from a set-up; null when anchoring is off (no chain configured). */
+/**
+ * The deps of a pass from a set-up; null when anchoring is off (no chain configured). With `tsa`
+ * the build enqueues each batch's timestamp job (ADR-035 §4 Jobs); without, it enqueues none, and
+ * a timestamp job claimed anyway is deferred.
+ */
 export function anchorPassDeps(
   setup: AnchorSetup,
   log: (line: string) => void,
   now: () => Date = () => new Date(),
+  tsa: TsaSetup | null = null,
 ): AnchorPassDeps | null {
   if (setup.chains.length === 0) return null;
   return {
-    build: { chains: setup.chains, dayBudgetMs: ANCHOR_JOB_BUDGET_MS / 2, log },
+    build: { chains: setup.chains, dayBudgetMs: ANCHOR_JOB_BUDGET_MS / 2, timestamps: tsa !== null, log }, // prettier-ignore
     send: { senders: setup.senders, log },
     check: { readers: setup.readers, log },
+    timestamp: { tsa, log },
     now,
     log,
   };
@@ -55,6 +70,8 @@ const runOne = (
       return runAnchorSend(db, d.send, job, d.now, stopped);
     case "anchor_check":
       return runAnchorCheck(db, d.check, job, d.now);
+    case "anchor_timestamp":
+      return runAnchorTimestamp(db, d.timestamp, job, d.now);
   }
 };
 
@@ -73,6 +90,7 @@ export async function runAnchorPass(
     "anchor_build",
     "anchor_send",
     "anchor_check",
+    "anchor_timestamp",
   ]);
   let ran = 0;
   for (const job of jobs) {

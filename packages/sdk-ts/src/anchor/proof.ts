@@ -70,7 +70,7 @@ const ENTRY_KEYS = [
 const CHAIN_KEYS = ["chain", "tx", "status", "block", "block_time"] as const;
 
 /** A date that exists, year 0001 or later, written as `toISOString` writes it. */
-const isDate = (p: string): boolean => isTime(`${p}T00:00:00.000Z`);
+export const isDate = (p: string): boolean => isTime(`${p}T00:00:00.000Z`);
 const isTime = (t: string): boolean => {
   const d = new Date(t);
   return !Number.isNaN(d.getTime()) && d.getUTCFullYear() >= 1 && d.toISOString() === t;
