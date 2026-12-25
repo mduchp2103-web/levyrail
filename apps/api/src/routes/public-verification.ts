@@ -57,7 +57,10 @@ export function registerPublicVerificationRoute(app: Hono<Env>, deps: ApiDeps): 
       tier: found.tier,
       object_sha256: found.objectSha256,
       signature: { kid: found.signature.kid, jws: found.signature.jws },
-      published_at: found.publishedAt.toISOString(),
+      // An invalid stored time fails the contract below rather than throwing here.
+      published_at: Number.isNaN(found.publishedAt.getTime())
+        ? ""
+        : found.publishedAt.toISOString(),
     });
     if (!page.success) {
       // A stored row outside the contract is a fault of ours, never a page: nothing of it is sent.

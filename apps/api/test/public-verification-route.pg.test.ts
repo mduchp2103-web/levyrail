@@ -322,11 +322,18 @@ describePg("GET /public/verifications/{public_id} (ADR-032 §3.6a, real Postgres
       ["A's agent key", { Authorization: `Bearer ${await agentKey(a)}` }],
       ["B's agent key", { Authorization: `Bearer ${await agentKey(b)}` }],
       ["A's session", await signIn(a)],
+      // Two at once is 400 on /v1, and a malformed key 401: here neither is read.
+      [
+        "A's session and A's key",
+        { ...(await signIn(a)), Authorization: `Bearer ${await agentKey(a)}` },
+      ],
+      ["a malformed key", { Authorization: "Bearer not-a-key" }],
     ];
     // Control: each credential is live, so the same credential on an authenticated read is answered.
     for (const [name, headers] of credentials) {
       const own = await app.request(`/v1/verifications/${va}`, { headers });
-      expect([name, own.status]).toEqual([name, name.startsWith("B") ? 404 : 200]);
+      const expected = name.startsWith("B") ? 404 : name.startsWith("A's session and") ? 400 : name.startsWith("a malformed") ? 401 : 200; // prettier-ignore
+      expect([name, own.status]).toEqual([name, expected]);
     }
     for (const [name, headers] of credentials) {
       expect(await answer(await get(ida, app, headers)), name).toEqual(anon);
@@ -478,5 +485,33 @@ describePg("GET /public/verifications/{public_id} (ADR-032 §3.6a, real Postgres
       "row_secret_check",
     ])
       expect(seen).not.toContain(value);
+  });
+
+  it("a stored time that is not a time takes the same fixed path, not the app's unhandled one", async () => {
+    // Review nit at 962838f3: the page is built inside the route's own guard, so an invalid
+    // published_at is the contract's 500 with its fixed line, never a thrown RangeError.
+    const row = {
+      verification_id: "9c3e1f4a-2b5d-4c6e-8f70-112233445566",
+      type: "notion.create_page",
+      provider: "notion",
+      verdict: "VERIFIED",
+      since: "2026-12-24T12:00:00.000Z",
+      checks: [{ check: "title", result: "pass", checked_at: "2026-12-24T12:00:03.120Z" }],
+      tier: "lite",
+      object_sha256: sha("notion:row-secret"),
+      kid: "lr-202612-feedbeef",
+      jws: "aaaa.bbbb.cccc",
+      published_at: "not a time",
+    };
+    const db = { execute: () => Promise.resolve({ rows: [row] }) } as unknown as typeof pgx.app;
+    const stubbed = createApp({
+      db,
+      roleGate: () => true,
+      logger: { error: (...x: unknown[]) => void logged.push(x) },
+    });
+    const r = await get(mint(), stubbed);
+    expect(r.status).toBe(500);
+    expect(r.headers.get("Cache-Control")).toBe("no-store");
+    expect(logged).toEqual([["public verification: the stored page does not match its contract"]]);
   });
 });
