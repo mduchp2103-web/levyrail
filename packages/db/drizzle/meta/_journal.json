@@ -1198,6 +1198,20 @@
       "when": 1798165215884,
       "tag": "0170_confirmation_link",
       "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1798165572492,
+      "tag": "0171_confirmation_signatures",
+      "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "7",
+      "when": 1798165594296,
+      "tag": "0172_confirmation_sign_writer",
+      "breakpoints": true
     }
   ]
 }
