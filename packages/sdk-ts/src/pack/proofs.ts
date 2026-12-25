@@ -18,7 +18,6 @@ import { verifyReceipt, type SignatureVerdict } from "../receipt/verify.js";
 import {
   checkPack,
   expectedOf,
-  keysOf,
   type EvidencePackVerdict,
   type Expected,
   type VerifyEvidencePackOptions,
@@ -311,8 +310,7 @@ export const verifyEvidencePackProofs = async (
   options: VerifyEvidencePackOptions,
 ): Promise<EvidencePackProofs> => {
   const expected = expectedOf(options);
-  const keys = keysOf(jwks); // the caller's keys changing while this awaits change nothing
-  const { verdict, zip } = await checkPack(pack, keys, expected);
+  const { verdict, zip } = await checkPack(pack, jwks, expected);
   if (zip === undefined)
     return {
       pack: verdict,
@@ -344,7 +342,7 @@ export const verifyEvidencePackProofs = async (
   const own = jwsLines("receipt.jws");
   const lines = own === "too_many" ? [null] : own;
   const signatures: (SignatureVerdict | VerificationVerdict)[] = [];
-  for (const line of lines) signatures.push(await signatureOf(line, keys, expected));
+  for (const line of lines) signatures.push(await signatureOf(line, jwks, expected));
   const contents = new Set<string>();
   for (const { payload } of signatures)
     if (payload !== undefined) contents.add(await contentOf(payload));
@@ -360,7 +358,7 @@ export const verifyEvidencePackProofs = async (
     // an empty file, or one over a bound, is one bad line
     const own = read === "too_many" || read.length === 0 ? [null] : read;
     for (const [line, jws] of own.entries())
-      checks.push(await confirmationOf(id, line, jws, keys, expected, contents));
+      checks.push(await confirmationOf(id, line, jws, jwks, expected, contents));
     confirmations.push(...checks);
     const verdicts = checks.map((c) => c.verdict);
     confirmationLeaves.set(id, read === "too_many" ? null : leavesOf(read, verdicts));
