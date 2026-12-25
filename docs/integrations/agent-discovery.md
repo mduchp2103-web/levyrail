@@ -14,9 +14,8 @@
 - Gate: C9 for this spec (the docs, spec and ADR-only gate of levyrail-ops #4). The code PRs that
   follow go to their usual gates. The new paths `scripts/gen-llms-full.ts` and
   `packages/mcp-server/eval/` are added to C3's area in rule 15 by C4 (§10 step 0).
-- Depends on ADR-032 (verify only) and ADR-033 (framework wrappers), both Proposed. Every route
-  below is written as `POST /v1/verifications`. ADR-032 §9 point 1 still decides the name; if it is
-  `/v1/verify`, every text here changes before anything is published.
+- Depends on ADR-032 (verify only) and ADR-033 (framework wrappers), both Accepted 23/12/2026. The
+  route is `POST /v1/verifications` (ADR-032 §9 point 1).
 
 ## 1. What exists today
 
@@ -319,9 +318,11 @@ possible, and both need data that does not exist yet:
 
 0. **C4:** add `scripts/gen-llms-full.ts` and `packages/mcp-server/eval/` to C3's area in rule 15.
 1. **C3:** the `verify` and `get_verification` tools, the descriptions of §3.1–3.3 and the
-   evaluation, once ADR-032's route is live.
+   evaluation, once ADR-032's route is live. The two tools are on `main`; the
+   evaluation is not built.
 2. **C3:** the generator, and the new `llms.txt` text.
-3. **C2:** `GET /openapi.json`, serving both files, and the drift test.
+3. **C2:** `GET /openapi.json`, serving both files, and the drift test. `GET /openapi.json` is on
+   `main`; `llms-full.txt` is not built.
 4. **C6:** `/docs-wrappers`, the verify variant in `listings.md`, and the listings.
 5. **C3:** keywords and `server.json`, once §9 point 5 is decided.
 6. **C5/C8:** the badge, once §9 point 4 is decided.
