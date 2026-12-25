@@ -1,6 +1,6 @@
 // REAL POSTGRES, ADR-017 §2.2 (finding C4-F1): `POST /v1/clients` is the `owner`'s. A `viewer`,
-// an `approver` and an `admin` get `403 insufficient_role` (`required_role: owner`) before the
-// limit, the body or the store is touched, so a viewer of one client cannot open another org
+// an `approver` and an `admin` get `403 insufficient_role` (`required_role: owner`) after the
+// per-session limit and before the body or the store is touched, so a viewer of one client cannot open another org
 // under the account; an `owner` reaches the store. Two tenants: the people of org B are owners,
 // so a refusal in org A cannot come from a shared org. The database function that adds the org
 // reads no role yet (C1, with invitations); this file proves the route's gate only.
