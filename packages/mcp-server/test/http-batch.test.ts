@@ -1,5 +1,5 @@
 // One request is one JSON-RPC message (docs/integrations/mcp-server.md, "The HTTP entry"): an array
-// body is refused whole, so the rate limits count what reaches the API. Two tenants, one address.
+// body is refused whole, so one request is at most one tool call. Two tenants, one address.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MockLevyrail, mockKey } from "../../../tests/contract/mock/server.js";
 import { DEFAULT_RATE, createHttpHandler } from "../src/index.js";
