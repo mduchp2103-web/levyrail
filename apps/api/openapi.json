@@ -12969,6 +12969,122 @@
         }
       }
     },
+    "/v1/auth/sign-in-code/verify": {
+      "post": {
+        "operationId": "verifySignInCode",
+        "summary": "Exchange the six-digit code of the sign-in e-mail for a session (spec §6.2; ADR-005b §2.2)",
+        "x-levyrail-status": "planned",
+        "x-levyrail-kind": "none",
+        "x-levyrail-audience": "dashboard",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInCodeVerifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in; cookies set",
+            "headers": {
+              "Set-Cookie": {
+                "description": "The session cookie `__Host-levyrail_session` (HttpOnly, Secure, SameSite=Strict, 8 hours) and the second cookie of spec §6.2; one header for each.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_code (one answer for every refusal of a well-formed code) or validation_failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "account_locked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/session": {
       "get": {
         "operationId": "getSession",
@@ -21386,6 +21502,21 @@
           }
         },
         "required": ["token"],
+        "additionalProperties": false
+      },
+      "SignInCodeVerifyRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "An address with one `@`, no blank or control character, at most 254 bytes of UTF-8 after the server normalises it (NFC, trimmed, lower case; spec §6.2)."
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$"
+          }
+        },
+        "required": ["email", "code"],
         "additionalProperties": false
       },
       "CreateApiKeyRequest": {
