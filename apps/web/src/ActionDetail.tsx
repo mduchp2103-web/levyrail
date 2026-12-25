@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import { isDefiniteRefusal } from "./api.js";
 import {
   approverLabel,
@@ -302,9 +303,10 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   return (
     <article>
       <h1>
-        {receipt.type}
+        {actionTypeWords(receipt.type)}
         {sandbox && ` · ${SANDBOX}`}
       </h1>
+      {hasTypeWords(receipt.type) && <p className="action-type-raw">{receipt.type}</p>}
       {sandbox && <SandboxNote />}
       {notice !== null && (
         <p role="status" ref={noticeRef} tabIndex={-1}>
@@ -323,17 +325,17 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         )}
         <dt>Snapshot hash</dt>
         <dd data-testid="snapshot-hash">{snapshot.hash}</dd>
-        {/* The API's word as given; the tone never carries the meaning alone. */}
+        {/* The state in words, as the Approvals table shows it (C9); the tone never carries the meaning alone. */}
         <dt>Authorization</dt>
-        <dd>
-          <StatusBadge status={status.status.authorization} label={status.status.authorization} />
+        <dd data-status={status.status.authorization}>
+          <StatusBadge status={status.status.authorization} />
         </dd>
         <dt>Execution</dt>
-        <dd>
-          <StatusBadge status={status.status.execution} label={status.status.execution} />
+        <dd data-status={status.status.execution}>
+          <StatusBadge status={status.status.execution} />
         </dd>
         <dt>Verification</dt>
-        <dd>
+        <dd data-status={status.status.verification}>
           <VerificationBadge
             label={verificationLabel(
               status.status.verification,

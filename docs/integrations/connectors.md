@@ -54,7 +54,9 @@ signed-in client sends these calls. This is what it sends.
 
 `POST` and `DELETE` need the `admin` role or above (ADR-017 §2.2). A `viewer` or `approver` gets
 `403 insufficient_role` with `required_role: "admin"`, before the body (for `POST`) or the id (for `DELETE`) is looked at; that refusal is not
-counted toward the ten `POST`s an hour. Listing is open to every role.
+counted toward the ten `POST`s an hour. Listing the accounts is open to every role; the count of an
+account's public links (`GET /v1/connectors/accounts/{id}/public-links`) needs `admin`, as the
+role that revokes.
 
 ```json
 {

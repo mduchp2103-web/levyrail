@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
 import { LoadFailed, Loading } from "./PageState.js";
@@ -195,6 +195,9 @@ export function PublicReceiptPage({
   const [passedFor, setPassedFor] = useState<unknown>(null);
   // A read that failed (not a 404) is read again by the button; the count restarts the effect.
   const [attempt, setAttempt] = useState(0);
+  // The attempt whose read last answered; 0 until a retried read answers. Each answer is a new
+  // value, so a failure that follows a failure still moves the focus (C14, ops #4 8059537893).
+  const [settled, setSettled] = useState(0);
   useEffect(() => {
     let current = true;
     setState({ kind: "loading" });
@@ -203,12 +206,14 @@ export function PublicReceiptPage({
       .then(
         (answer) => {
           if (!current) return;
+          setSettled(attempt);
           setState(
             isPublicReceipt(answer) ? { kind: "ready", receipt: answer } : { kind: "failed" },
           );
         },
         (err: unknown) => {
           if (!current) return;
+          setSettled(attempt);
           const missing = isDefiniteRefusal(err) && err.problem.status === 404;
           setState({ kind: missing ? "missing" : "failed" });
         },
@@ -219,15 +224,17 @@ export function PublicReceiptPage({
   }, [client, publicId, attempt]);
   // The button that was pressed is gone while the read is repeated, so when it settles the focus
   // goes to the answer: the receipt's heading, or the alert (WCAG 2.4.3, review S1).
-  const retried = useRef(false);
+  // It hangs on the answer itself, not on a flag the click sets: a flag could be used up by the
+  // effect of a draw that came before the click, and a failure after a failure never changed
+  // `state.kind`.
   useEffect(() => {
-    if (!retried.current || state.kind === "loading") return;
-    retried.current = false;
+    if (settled === 0) return;
     const target = document.querySelector(state.kind === "ready" ? "main h1" : '[role="alert"]');
     if (!(target instanceof HTMLElement)) return;
     if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
     target.focus();
-  }, [state.kind]);
+    // `state` is set in the same answer as `settled`, so the draw this runs after shows it.
+  }, [settled]);
 
   // Until a receipt is shown the page still has its landmark and its one heading (axe).
   if (state.kind === "loading")
@@ -250,7 +257,6 @@ export function PublicReceiptPage({
           <button
             type="button"
             onClick={() => {
-              retried.current = true;
               setAttempt((n) => n + 1);
             }}
           >
