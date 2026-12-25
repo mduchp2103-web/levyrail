@@ -265,6 +265,11 @@ describePg("the anchor leaves of confirmations (real Postgres)", () => {
     const rest = [await x.signReceipt("A", 2), (await x.signVerification("B", 2)).id];
     const later = await sign("B", 1);
     await sign("A", 0); // today's: waits for tomorrow's cut
+    // the fixtures' receipts are open; a signed one has ended, and only those have lists
+    await x.raw(async (c) => {
+      await c.query("update actions set sandbox = false, execution_status = 'SUCCEEDED'");
+      await c.query("update verifications set state = 'done', verdict = 'VERIFIED', decided_at = now()"); // prettier-ignore
+    });
     const j = await buildJob();
     const rows = await input(j);
     expect(rows.map((r) => r.signature_id)).toEqual([...given, ...rest].sort());
@@ -273,6 +278,8 @@ describePg("the anchor leaves of confirmations (real Postgres)", () => {
     expect(p.every((r) => r.ok)).toBe(true);
     expect(new Map(p.map((r) => [r.sig, r.org]))).toEqual(new Map([[given[0], x.ten.A.org], [given[1], x.ten.B.org]])); // prettier-ignore
     expect((await slots(batch)).map((s) => s.split(":")[1]).sort()).toEqual(["confirmation", "confirmation", "receipt", "verification"]); // prettier-ignore
+    // the batch asks for the packs of the receipts it anchors: A's action, B's action and B's verification
+    expect(await x.count("select count(distinct coalesce(action_id, verification_id)) as n from evidence_pack_sign_jobs where status = 'queued'")).toBe(3); // prettier-ignore
     // a day with a confirmation only is a day; one in a batch is not eligible again
     const next = await input(j);
     expect(next.map((r) => [r.kind, r.signature_id])).toEqual([["confirmation", later.id]]);
