@@ -3380,6 +3380,7 @@ All are added to `PROBLEMS` by C2 before the freeze (open set, §1.9).
 | ----------------------- | ------ | --------- | -------------------------------------------------------------------------------- |
 | `turnstile_failed`      | 400    | no        | The human check failed.                                                          |
 | `invalid_token`         | 400    | no        | A magic-link token is unknown, expired, used or malformed.                       |
+| `invalid_code`          | 400    | no        | A six-digit sign-in code is unknown, expired, used, wrong or voided.             |
 | `ambiguous_credentials` | 400    | no        | A session cookie and an `Authorization` header in one request.                   |
 | `csrf_failed`           | 403    | no        | `X-CSRF-Token` missing or wrong.                                                 |
 | `session_required`      | 403    | no        | A key was used on a session-only route.                                          |

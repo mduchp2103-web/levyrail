@@ -17,10 +17,11 @@ const rows = [...section.matchAll(/^\| `([a-z_]+)` *\| (\d{3}) +\| (yes|no) +\|/
 }));
 
 describe("the problem codes of §6.7", () => {
-  it("lists the nine codes of ADR-005", () => {
+  it("lists the ten codes of ADR-005 and ADR-005b", () => {
     expect(rows.map((r) => r.code)).toEqual([
       "turnstile_failed",
       "invalid_token",
+      "invalid_code",
       "ambiguous_credentials",
       "csrf_failed",
       "session_required",
