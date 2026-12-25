@@ -23,17 +23,17 @@ action on the right. At 640px or less the row stacks and the button is full widt
 to a person who may use them: `approver` or above in the client org **and** a row in the account
 org (§3.2). Anyone else sees the states and lines with no button.
 
-| State                      | Badge (tone)                                                                                          | Line                                     | Action                                                  |
-| -------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------- |
-| Receipt not confirmable    | none                                                                                                  | "Only a verified, signed receipt …"      | none (§3.2: `409 not_confirmable` is never offered)     |
-| Agency, none               | Not confirmed (neutral)                                                                               | what confirming is (C9)                  | **Confirm as the agency** (secondary, `user-check`)     |
-| Agency, confirmed          | Confirmed by the agency (success)                                                                     | "at <time>"                              | Withdraw (ghost, `x`)                                   |
-| Client, no checked address | No address (neutral)                                                                                  | `admin`: a link to client settings       | none                                                    |
-| Client, none               | Not requested (neutral)                                                                               | "The link goes to the address …"         | **Send a confirmation link** (secondary, `mail`)        |
-| Client, link open          | Link sent (info)                                                                                      | sent at, valid until, one link at a time | none: one open request per receipt                      |
-| Client, confirmed          | Confirmed (success)                                                                                   | the §3.3 sentence, then the time         | none: the agency cannot withdraw the client's statement |
-| Withdrawn                  | the party's empty state again ("Not confirmed" or "Not requested"); the history line keeps both times |                                          |                                                         |
-| Client, link expired       | Not requested (neutral); the history line says "Link expired <time>"                                  |                                          | **Send a confirmation link**                            |
+| State                      | Badge (tone)                                                                                          | Line                                     | Action                                                       |
+| -------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------ |
+| Receipt not confirmable    | none                                                                                                  | "Only a verified, signed receipt …"      | none (§3.2: `409 not_confirmable` is never offered)          |
+| Agency, none               | Not confirmed (neutral)                                                                               | what confirming is (C9)                  | **Confirm as the agency** (secondary, `user-check`)          |
+| Agency, confirmed          | Confirmed by the agency (success)                                                                     | "at <time>"                              | Withdraw (ghost, `x`)                                        |
+| Client, no checked address | No address (neutral)                                                                                  | `admin`: a link to client settings       | none                                                         |
+| Client, none               | Not requested (neutral)                                                                               | "The link goes to the address …"         | **Send a confirmation link** (secondary, `mail`)             |
+| Client, link open          | Link sent (info)                                                                                      | sent at, valid until, one link at a time | none: one open request per receipt                           |
+| Client, confirmed          | Confirmed (success)                                                                                   | the §3.3 sentence, then the time         | **Send a confirmation link** (the client may withdraw there) |
+| Withdrawn                  | the party's empty state again ("Not confirmed" or "Not requested"); the history line keeps both times |                                          |                                                              |
+| Client, link expired       | Not requested (neutral); the history line says "Link expired <time>"                                  |                                          | **Send a confirmation link**                                 |
 
 **Rules:**
 
@@ -52,9 +52,13 @@ org (§3.2). Anyone else sees the states and lines with no button.
   `download` icon) sits in the receipt page's top actions row, next to the title, the same on `/v`,
   `/r` and the owner's action receipt (ops 8049865776). The settings link in state E is a 44px row in
   the text colour, underlined.
-- **Open question for the ADR owner (C3):** §3.3 says a client withdraws only "through a new client
-  link", but no screen or route sends a withdrawal link or shows a withdraw view. Until that is
-  defined, a confirmed client row has no action.
+- **How a client withdraws** (C3, #2210): through a new link to the same link page. When the
+  view's `client_confirmed_version` is set, the page offers **Withdraw the confirmation** in place of
+  Confirm. So a confirmed client row keeps **Send a confirmation link** (secondary, `mail`), with
+  the line "The client can withdraw through a new link." The agency itself never withdraws it.
+- **Signature pending:** while a row's `signature_status` is `pending`, the meta line adds
+  "Signature pending". The badge stays "Confirmed": the statement is recorded, only Levyrail's
+  signature follows.
 
 ## 2. The client's link page, `/confirm#<token>`
 
@@ -75,6 +79,10 @@ under it one muted line saying what confirming is and is not.
   8049388803); on a `429` with `Retry-After` the last sentence is "Try again after <time>."
 - **Any unusable link** (foreign, used, expired, voided, a newer version): one neutral message, the
   same for every case (§3.2 point 4). No error tone, so it does not read as an attack.
+- **Already confirmed** (`client_confirmed_version` set): the same card, then **Withdraw the
+  confirmation** as a secondary button (`x`), never danger-filled, so it is not the page's loudest
+  thing. It asks once inline ("Withdraw" / "Keep it"); the answer with `withdrawn: true` shows
+  "Withdrawn. The agency sees it on the receipt. You can close this page." (words to C9).
 - **Opening never confirms:** the view loads with the button; only the press sends the confirm.
 - **Busy:** the button uses `loading` (spinner, keeps its width) and a `role="status"` line.
 

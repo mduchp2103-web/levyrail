@@ -450,10 +450,15 @@
                 >
                 <p class="cf-meta">
                   Confirmed through a link sent to the address the agency registered for the client,
-                  <time>25 Dec 2026, 08:10 UTC</time>
+                  <time>25 Dec 2026, 08:10 UTC</time>. Signature pending.
                 </p>
+                <p class="cf-meta">The client can withdraw through a new link.</p>
               </div>
-              <div class="cf-act"></div>
+              <div class="cf-act">
+                <button class="lr-btn lr-btn--secondary" type="button">
+                  <svg class="ico"><use href="#i-mail" /></svg>Send a confirmation link
+                </button>
+              </div>
             </li>
           </ul>
         </div>
@@ -577,6 +582,20 @@
               Levyrail could not be reached. Your link still works. Try again in a moment.
             </p>
             <button class="lr-btn lr-btn--secondary" type="button">Try again</button>
+          </div>
+        </div>
+
+        <p class="label">
+          Already confirmed: a new link offers withdrawal instead (client_confirmed_version set)
+        </p>
+        <div class="lr-card">
+          <div class="lr-card-body">
+            <p style="margin: 0 0 var(--lr-space-3)">
+              You confirmed this receipt on 25 Dec 2026, 08:10 UTC.
+            </p>
+            <button class="lr-btn lr-btn--secondary" type="button">
+              <svg class="ico"><use href="#i-x" /></svg>Withdraw the confirmation
+            </button>
           </div>
         </div>
 
