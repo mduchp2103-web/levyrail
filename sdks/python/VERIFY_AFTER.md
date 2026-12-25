@@ -19,6 +19,7 @@ from levyrail.verify_after import Refusal, Tool, create_verify_after
 
 verify = create_verify_after(
     api_key=os.environ["LEVYRAIL_API_KEY"],  # an agent key (it holds actions:write)
+    # base_url=os.environ["LEVYRAIL_BASE_URL"],  # only to point at a mock or another host
     tools={
         "create_notion_page": Tool(
             type="notion.create_page",  # an ADR-032 verifiable type
@@ -28,6 +29,10 @@ verify = create_verify_after(
     },
 )
 
+args = {
+    "parent": {"page_id": "<uuid>"},
+    "title": "Launch page",
+}  # "<uuid>": a real lowercase page UUID
 run = verify.run(run_id="thread-1")  # one run, one ledger: never shared; one per user turn
 step = run.start("create_notion_page", args)  # the guard and the record, one step
 if isinstance(step, Refusal):
@@ -79,8 +84,9 @@ Install the extra from this repository (`pip install "./sdks/python[claude-agent
 `levyrail[claude-agent-sdk]` once the package is published). It is tested with claude-agent-sdk
 0.2.204 and needs that or a later version. The SDK's hooks wrap the run: `PreToolUse` refuses an
 unmapped tool (`unmapped="block"`) or a repeat of an unverified write, `PostToolUse` verifies the
-write and adds the line for the model as `additionalContext`, and `Stop` blocks a stop while the gate
-has a round left. Requests carry `external.source` `claude_agent_sdk`.
+write and adds the line for the model as `additionalContext`, `PostToolUseFailure` marks the call
+as failed (it is never verified), and `Stop` blocks a stop while the gate has a round left.
+Requests carry `external.source` `claude_agent_sdk`.
 
 ```python
 from claude_agent_sdk import ClaudeAgentOptions
@@ -208,6 +214,16 @@ with the history and the gate's message as a user turn, then raises `LevyrailGat
   otherwise; call `run.finish()` after the graph ends to raise the error. When the recursion limit
   ends a run first, `run_with_gate` raises `LevyrailGateError` in its place if no write is verified
   (otherwise `GraphRecursionError`); in your own graph catch it and call `run.finish()` yourself.
+- **`interrupt()` inside a mapped tool** (an approval before the write) is a pause, not a failed
+  tool: nothing is sent, the call stays unresolved (the gate does not pass while it waits), and when
+  the graph resumes and runs the tool again with the same call id and arguments, that call replaces
+  it. The repeat guard still refuses the same arguments under another call id. **Put the
+  `interrupt()` before anything the tool writes:** on resume the whole tool runs again, and nothing
+  can tell that it had already written. `graph.invoke` does not raise on an interrupt; it returns
+  the state with `__interrupt__`. `run_with_gate` returns a turn that ends with a call waiting as it
+  is, with no gate, so resume with the same function; with your own graph, call `run.finish()` only
+  after the resumed graph ends. It is checked with langgraph 1.3.6 (`GraphInterrupt`, matched by
+  class name).
 - **A tool you keep using unwrapped is not guarded.** Give the agent only the copies. A tool is
   wrapped once per run; wrapping it again for the same run returns it, and for another run is an
   error. The copy cannot be pickled, so it does not cross a process pool.
@@ -227,7 +243,7 @@ with the history and the gate's message as a user turn, then raises `LevyrailGat
 | `source`          | `sdk_python` | the ADR-032 `external.source` value                                                                                                      |
 | `gate`            | `required`   | `required` continues the run until a write is verified; `report` only records; `off` skips the gate                                      |
 | `min_verified`    | `1`          | the distinct `VERIFIED` writes a run needs (0 to 1000); `0` lets a run with no mapped write pass                                         |
-| `on_no_verdict`   | `closed`     | `open` lets a call that Levyrail could not answer (network, spent quota) not fail the gate                                               |
+| `on_no_verdict`   | `closed`     | `open` lets a call that Levyrail could not answer (network, spent quota) not fail the gate; the run still needs `min_verified`           |
 | `max_gate_rounds` | `2`          | times the gate continues the run (0 to 10); then `result.exhausted` and `raise_if_exhausted()`                                           |
 | `unmapped`        | `allow`      | `block` refuses any unmapped tool except those in `read_only`                                                                            |
 | `read_only`       | none         | tool names that are never verified and never blocked                                                                                     |
@@ -237,9 +253,19 @@ with the history and the gate's message as a user turn, then raises `LevyrailGat
 
 ## What the gate checks, and what it does not
 
+The gate trusts the verdict it is given and reads nothing itself. With the Levyrail API the
+independent read happens on the server; a `verifications=` port of your own is only as good as the
+read behind it. The contract mock (`tests/contract/mock`) answers by
+the prefix of the object id and reads nothing, so a `VERIFIED` from the mock is not evidence, and a
+port of your own that returns `VERIFIED` passes the gate. Use the mock to try the flow, not to
+believe a result.
+
 It checks that each **mapped** write landed at the source, read by Levyrail with a read-only
 credential, and was made at or after `since`. A missing verdict is never a pass, except under
-`on_no_verdict="open"`, and then the result lists the call as not checked.
+`on_no_verdict="open"`, and then the result lists the call as not checked. `open` only stops that
+one call from failing the gate: the run still needs `min_verified` writes with a `VERIFIED` verdict
+(the default is 1), so with the network down the gate goes on asking until a retry is verified or
+its rounds are spent (then `LevyrailGateError`). Only a configuration with `min_verified=0` passes without one.
 
 It does **not** check that the agent's whole task was right, that an unmapped tool did what the
 model says, or that a write is the one the user wanted. Hosted or provider-executed tools, and tools
