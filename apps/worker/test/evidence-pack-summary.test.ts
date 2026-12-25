@@ -196,8 +196,12 @@ it("a verification: its verdict as on its page; VERIFIED needs its last read to 
   expect(shown.rows["Verdict"]).toMatch(/^Verified\. The object is there as expected/);
   expect(shown.checks.map((x) => x.result)).toEqual(["unknown", "pass"]);
   // an action's line does not fit it
-  expect(shown.notShown?.join(" ")).toContain("that the receipt is true;");
-  expect(shown.notShown?.join(" ")).not.toContain("action happened");
+  expect(shown.notShown).toEqual([
+    "That the object is right: the check compares only what it lists, as it was read.",
+    "That the object is still this way: it shows what was read by the decided time.",
+    "Who or what made the change, or when: the start time is given by the caller.",
+    "That this is the only check, or the latest: read the live page for the current state.",
+  ]);
   expect(vs(v, good).rows).toMatchObject({ Object: "obj-1 (found by a search)", "Start time": "24 Dec 2026, 21:40 UTC (given by the caller)", Tier: "Full", "Checked by": "Levyrail. Not run or approved by Levyrail." }); // prettier-ignore
   for (const value of [
     null,

@@ -289,12 +289,12 @@ const VERDICTS: Readonly<Record<NonNullable<VerificationV1["verdict"]>, string>>
     "Cannot be verified. Levyrail cannot say whether this happened. This is not a pass.",
 };
 
-/** As of an action's receipt, but of an object that was read, not of an action. */
+/** The words of the template (§2a): what was read says nothing beyond itself. */
 const NOT_SHOWN_OF_VERIFICATION = [
-  "that the receipt is true;",
-  "who made or changed the object;",
-  "that no receipt was left out;",
-  "that nothing changed after the time in the footer.",
+  "That the object is right: the check compares only what it lists, as it was read.",
+  "That the object is still this way: it shows what was read by the decided time.",
+  "Who or what made the change, or when: the start time is given by the caller.",
+  "That this is the only check, or the latest: read the live page for the current state.",
 ];
 
 /** The summary of a verification's receipt: the rows of its page (template §2a). */
