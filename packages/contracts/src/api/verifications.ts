@@ -211,8 +211,8 @@ export const VerificationV1 = z
     decided_at: OutRfc3339.nullable(),
     /**
      * The owner's read only (`GET /v1/verifications/{id}`, ADR-032 §3.6a): `true` and the public
-     * id only while the public read answers that id, else `false` and `null`. Absent from the
-     * answers of `POST /v1/verifications`. Both are present or both absent.
+     * id only while the public read answers that id, else `false` and `null`. Absent from every
+     * answer of `POST /v1/verifications`, its `200` replay included. Both are present or both absent.
      */
     public: z.boolean().optional(),
     public_id: PublicId.nullable().optional(),

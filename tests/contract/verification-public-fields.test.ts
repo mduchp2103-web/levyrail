@@ -71,5 +71,8 @@ describe("public and public_id on a verification (ADR-032 §3.6a)", () => {
     expect(v?.properties).toHaveProperty("public_id");
     expect(v?.required ?? []).not.toContain("public");
     expect(v?.required ?? []).not.toContain("public_id");
+    const id = JSON.stringify(v?.properties?.["public_id"]);
+    expect(id).toContain('"null"');
+    expect(id).toContain("[AQgw]");
   });
 });
