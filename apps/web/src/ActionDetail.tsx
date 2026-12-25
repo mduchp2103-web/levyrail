@@ -1,4 +1,13 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import { isDefiniteRefusal } from "./api.js";
 import {
@@ -314,75 +323,79 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         </p>
       )}
       {waitingLine !== null && <p>{waitingLine}</p>}
-      <dl>
-        {targetRows(target, snapshot.content, status.status.authorization === "AUTHORIZED").map(
-          ([label, text]) => (
-            <Fragment key={label}>
-              <dt>{label}</dt>
-              <dd>{text}</dd>
-            </Fragment>
-          ),
-        )}
-        <dt>Snapshot hash</dt>
-        <dd data-testid="snapshot-hash">{snapshot.hash}</dd>
-        {/* The state in words, as the Approvals table shows it (C9); the tone never carries the meaning alone. */}
-        <dt>Authorization</dt>
-        <dd data-status={status.status.authorization}>
-          <StatusBadge status={status.status.authorization} />
-        </dd>
-        <dt>Execution</dt>
-        <dd data-status={status.status.execution}>
-          <StatusBadge status={status.status.execution} />
-        </dd>
-        <dt>Verification</dt>
-        <dd data-status={status.status.verification}>
-          <VerificationBadge
-            label={verificationLabel(
-              status.status.verification,
-              receipt.verification.results,
-              erasedAtOf(receipt.snapshot),
-            )}
-            status={status.status.verification}
-          />
-        </dd>
-        <dt>Execution mode</dt>
-        <dd>{modeLabel(more.execution_mode)}</dd>
-        <dt>Evidence level</dt>
-        <dd>
-          {evidenceLabel(
-            more.evidence_level,
-            // The receipt of the same load carries the evidence; without it "verified" does not hold.
-            verifiedHolds(
-              status.status.execution,
-              status.status.verification,
-              receipt.verification.results,
-              erasedAtOf(receipt.snapshot),
+      {/* Two cards, as on the receipt page (C12 8054523014); the decision stays outside them. */}
+      <PlainCard title="Action">
+        <dl>
+          {targetRows(target, snapshot.content, status.status.authorization === "AUTHORIZED").map(
+            ([label, text]) => (
+              <Fragment key={label}>
+                <dt>{label}</dt>
+                <dd>{text}</dd>
+              </Fragment>
             ),
           )}
-        </dd>
-        {/* Only while the offer is open: once decided or lapsed, nothing is left to end (walk 4). */}
-        {authorization.status === "PENDING" && (
-          <>
-            <dt title="After this time the approval request expires and the action will not run.">
-              Offer ends
-            </dt>
-            <dd>
-              <Time at={authorization.expires_at} />
-            </dd>
-          </>
-        )}
-        {approval !== null && (
-          <>
-            <dt>Decision</dt>
-            <dd>
-              {approval.decision === "approve" ? "Approved" : "Rejected"} by{" "}
-              {approverLabel(approval.approver.display_name)}, <Time at={approval.decided_at} />
-            </dd>
-          </>
-        )}
-      </dl>
-      <h2>Proposed content</h2>
-      <Content value={snapshot.content} />
+          <dt>Snapshot hash</dt>
+          <dd data-testid="snapshot-hash">{snapshot.hash}</dd>
+          {/* The state in words, as the Approvals table shows it (C9); the tone never carries the meaning alone. */}
+          <dt>Authorization</dt>
+          <dd data-status={status.status.authorization}>
+            <StatusBadge status={status.status.authorization} />
+          </dd>
+          <dt>Execution</dt>
+          <dd data-status={status.status.execution}>
+            <StatusBadge status={status.status.execution} />
+          </dd>
+          <dt>Verification</dt>
+          <dd data-status={status.status.verification}>
+            <VerificationBadge
+              label={verificationLabel(
+                status.status.verification,
+                receipt.verification.results,
+                erasedAtOf(receipt.snapshot),
+              )}
+              status={status.status.verification}
+            />
+          </dd>
+          <dt>Execution mode</dt>
+          <dd>{modeLabel(more.execution_mode)}</dd>
+          <dt>Evidence level</dt>
+          <dd>
+            {evidenceLabel(
+              more.evidence_level,
+              // The receipt of the same load carries the evidence; without it "verified" does not hold.
+              verifiedHolds(
+                status.status.execution,
+                status.status.verification,
+                receipt.verification.results,
+                erasedAtOf(receipt.snapshot),
+              ),
+            )}
+          </dd>
+          {/* Only while the offer is open: once decided or lapsed, nothing is left to end (walk 4). */}
+          {authorization.status === "PENDING" && (
+            <>
+              <dt title="After this time the approval request expires and the action will not run.">
+                Offer ends
+              </dt>
+              <dd>
+                <Time at={authorization.expires_at} />
+              </dd>
+            </>
+          )}
+          {approval !== null && (
+            <>
+              <dt>Decision</dt>
+              <dd>
+                {approval.decision === "approve" ? "Approved" : "Rejected"} by{" "}
+                {approverLabel(approval.approver.display_name)}, <Time at={approval.decided_at} />
+              </dd>
+            </>
+          )}
+        </dl>
+      </PlainCard>
+      <PlainCard title="Proposed content">
+        <Content value={snapshot.content} />
+      </PlainCard>
       <p>
         <Link className="go" to={`/actions/${encodeURIComponent(id)}/receipt`}>
           Receipt
@@ -535,5 +548,20 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         </p>
       )}
     </article>
+  );
+}
+
+/**
+ * The card look of ui/Card without its named section: a named section is a landmark, and the
+ * content must not become one (walk 21, action-content-not-landmark). The h2 keeps the outline.
+ */
+function PlainCard({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="lr-card action-card">
+      <div className="lr-card-head">
+        <h2 className="lr-card-title">{title}</h2>
+      </div>
+      <div className="lr-card-body">{children}</div>
+    </div>
   );
 }
