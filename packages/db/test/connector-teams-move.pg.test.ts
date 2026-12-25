@@ -381,11 +381,12 @@ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)
         host,
         objectIds: ids,
       });
+      const refused = expect(second).rejects.toMatchObject({ name: "ConnectorAccountExists" });
       // the second waits for the first's lock, then sees its committed account
       await new Promise((r) => setTimeout(r, 200));
       release();
       await tx;
-      await expect(second).rejects.toMatchObject({ name: "ConnectorAccountExists" });
+      await refused;
     }
   });
 
