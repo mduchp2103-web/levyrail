@@ -133,6 +133,9 @@ const KEPT = [
   // 0097: which action was made public or withdrawn, by whom and when, and a random id; no text.
   // An erased org's receipts are never public (receipt_publishable).
   "receipt_publications",
+  // 0185: the same for a verification's public page; an erased org's are never public
+  // (verification_publishable).
+  "verification_publications",
   "report_branding_events",
   // 0086: a kind, a closed reason and a time of a connector account; no text.
   "connector_account_events",
