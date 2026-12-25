@@ -503,7 +503,10 @@ No name, address, user id or org id is in it (ADR-018 §2).
      its `files` gives `files_sha256` and `file_count`, else `manifest_mismatch`;
   4. each file against its entry, and no file beyond the list: a different size or hash, an entry
      not in the ZIP and not withheld, a withheld entry that is in the ZIP, or a ZIP entry not
-     listed, is `file_mismatch`. Reading stops at the listed `size` plus one byte (above);
+     listed, is `file_mismatch`. Reading stops at the listed `size` plus one byte (above). A file is
+     read only if it is listed and its header size is the listed size; any other file is
+     `file_mismatch`, whether or not its data is damaged, and is never inflated. A listed file of
+     the listed size whose data is damaged is `malformed` (amended 25/12/2026);
   5. otherwise `unsigned` (no `manifest.jws`: the files match an unauthenticated list, never a
      pass), `valid` or `valid_key_retired` (ADR-018 §6).
 
@@ -517,6 +520,17 @@ No name, address, user id or org id is in it (ADR-018 §2).
   kind yet answers `not_checked` for that entry alone, says so per entry, and never counts it as
   anchored. A file with more than 1000 entries (the cap of a receipt's `anchors[]`) is
   `too_many`, a result of its own, never a pass.
+
+  Amended 25/12/2026 (C16, C13, C11 and C14 on #2255):
+  - **A verification entry beside re-checks.** A `levyrail.verification_anchor.v1` entry is parsed
+    by its schema first; a garbled one is `malformed`. A well-formed one that **proves** none of
+    the lines of `receipt.jws` is `not_checked` when `rechecks/` holds at least one JWS file, in a
+    pack of either kind, since its only label is `kid` and a re-check signed with the same key
+    names the same line. Without such a file it is `malformed`. A receipt or confirmation entry
+    has its own id labels, so one that names no JWS of the pack stays `malformed` in every pack.
+  - **Bounds.** A JWS file over a bound is one `malformed` line, and a well-formed entry that may
+    belong to it is `not_checked`. An anchor file over a bound is one `too_many` entry. A JWS file
+    that is not ASCII is one `malformed` line.
 
   Each JWS in the pack (the receipt, each confirmation) keeps its own verifier and
   its own result, whatever the pack's.
@@ -720,6 +734,11 @@ audience)`.
       `not_checked`, `too_many`), under `tests/contract/fixtures/evidence-packs/`, run by both SDKs;
     - shared vectors give each result of §4.2's verifier, `unsigned`, `manifest_mismatch` and
       `file_mismatch` included, and an unsigned pack with a changed file gives `file_mismatch`.
+    - the amended lines of §4.2: an unlisted or wrongly sized file, damaged or not, is
+      `file_mismatch`, and a listed file of the listed size with damaged data is `malformed`; a
+      garbled verification entry beside `rechecks/` is `malformed`, a well-formed one proving no
+      line is `not_checked`, the same entry with no `rechecks/` or an empty one is `malformed`; a
+      JWS file over a bound or not ASCII is one `malformed` line;
 15. **The public pack:**
     - it has no `evidence/`, `snapshot/` or `rechecks/` and no client name;
     - a withdrawn public id is the generic `404`;
