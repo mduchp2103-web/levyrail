@@ -114,6 +114,11 @@ PAGES = {
             f'A Levyrail account: <a href="{APP}">sign up</a> with your email address.',
             1,
         ),
+        (
+            "<strong>Sign in.</strong> Enter your email and open the one-time link.",
+            f'<strong>Sign in.</strong> Open the <a href="{APP}">dashboard</a>, enter your email and open the one-time link.',
+            1,
+        ),
     ],
     "contact.html": [
         ("questions, early access, support,", "questions, your account, support,", 2),
