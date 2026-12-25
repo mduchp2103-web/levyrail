@@ -512,7 +512,7 @@ No name, address, user id or org id is in it (ADR-018 §2).
     `manifest.jws` are not in `files`) (amended 25/12/2026, levyrail-ops #5 8069649928). The sum is
     known from the stored list before any byte is assembled. A pack over either is
     `413 pack_too_large`, on both routes, even one whose ZIP would be smaller, and is never built
-    in part. The worker builds no list over the sum (§4.2: 26 214 400 bytes is built, 26 214 401 is not), and the worker opens the finished ZIP with its signature before it stores anything and stores no list and no signature when that ZIP is over 25 MiB (files that do not compress, whose headers and `manifest.json` push it over), so a signed list always fits a download; such a pack is `413`.
+    in part. The worker builds no list over the sum (§4.2: 26 214 400 bytes is built, 26 214 401 is not), and the worker opens the finished ZIP with its signature before it stores anything and stores no list and no signature when that ZIP is over 25 MiB (files that do not compress, whose headers and `manifest.json` push it over), so a signed list always fits a download. A route measures what it serves: the sum, then the finished ZIP, and answers `413` over either.
   - **The signing job of a pack over a bound (amended 25/12/2026, #2426):** it is **held**, not
     ended, and is released for a new try an hour later, as every held signing job is. A held try
     reads the receipt's rows in one snapshot and sums the files' sizes before any file is hashed;
@@ -524,9 +524,11 @@ No name, address, user id or org id is in it (ADR-018 §2).
     `end_evidence_pack_sign_job` keeps its three reasons (0178). A later change of the receipt's
     rows (a confirmation, a withdrawal, an erasure) moves the next try to that moment, so a pack
     that comes under the bound is signed then, and an erased org's job ends by the existing path.
-    While the sum is over, every route answers `413 pack_too_large`. A pack held only because its
-    summary or its signed ZIP takes it over is served as a list not yet signed (§4.2), which says
-    so, until a change brings it under.
+    A route measures what it serves: the sum, then the finished ZIP; over either it answers
+    `413 pack_too_large`. When only the worker's pack is over (with `summary.pdf` and
+    `manifest.jws`, which an unsigned pack does not carry), the route's own ZIP fits and is served
+    as a list not yet signed, with no `manifest.jws` and the `README.txt` line that the signature is
+    pending (§4.2, "What a pack serves"), until a change brings it under.
 
 ### 4.2 Contents, and the signed manifest
 
@@ -942,7 +944,7 @@ audience)`.
     - a pack of 300 files is signed (no 16 KiB problem);
     - with two orgs: a pack whose files add up to 26214401 bytes but would deflate below 25 MiB is
       `413 pack_too_large` on the action, verification and public routes, with a problem body and
-      no ZIP bytes, and no list of it is built or signed (the builder's edge: a sum of 26 214 400 bytes is built, 26 214 401 is not); one whose files add up to under the limit but whose ZIP is over it is `413` too, with no list stored or signed; an `approver`'s pack pushed over by `snapshot/` is `413`
+      no ZIP bytes, and no list of it is built or signed (the builder's edge: a sum of 26 214 400 bytes is built, 26 214 401 is not); one whose files add up to under the limit but whose served ZIP is over it is `413` too, with no list stored or signed; one whose served ZIP fits but whose worker pack (with `summary.pdf` and `manifest.jws`) is over is `200`, unsigned, its job held; an `approver`'s pack pushed over by `snapshot/` is `413`
       while the `viewer`'s `private_withheld` pack of the same receipt is `200`; the other org's
       pack is unchanged;
     - every JWS in the pack verifies with keys matched against the live set, including one signed
