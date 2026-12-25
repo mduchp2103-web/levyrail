@@ -16,8 +16,10 @@ import * as asn1js from "asn1js";
 import type pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
+import { anchorPassDeps, runAnchorPass } from "../src/anchor-pass.js";
 import { type AnchorTimestampDeps, genTimeRfc3339, runAnchorTimestamp } from "../src/anchor-timestamp-job.js"; // prettier-ignore
 import { type TsaSetup, tsaSetup } from "../src/anchor-tsa.js";
+import { anchorTimestampSetup } from "../src/main.js";
 import { FAKE_POLICY, type FakeTsa, TSA_HOST, startFakeTsa } from "./tsa-fake.js";
 
 const dir = join(import.meta.dirname, "../../../packages/rfc3161/test/vectors");
@@ -135,6 +137,19 @@ describe("tsaSetup (ADR-035 §3.2)", () => {
     const s = tsaSetup(env);
     expect(s.notes).toEqual([note]);
     expect(s.tsa === null).toBe(note !== "anchor_tsa_on");
+  });
+
+  it("an unreadable anchor turns the timestamp off at start: no authority, so no paid attempt", () => {
+    const lines: string[] = [];
+    const env = { LEVYRAIL_TSA_URL: "https://tsa.example/x", LEVYRAIL_TSA_TRUST: `${trust}\n${UNREADABLE}` }; // prettier-ignore
+    expect(anchorTimestampSetup(env, (l) => lines.push(l))).toBeNull();
+    expect(lines).toEqual(["anchor_tsa_off reason=trust_unparsable"]);
+  });
+
+  it("the worker logs anchor_tsa_off once at start when the URL is unset", () => {
+    const lines: string[] = [];
+    expect(anchorTimestampSetup({ LEVYRAIL_TSA_AUTH: AUTH }, (l) => lines.push(l))).toBeNull();
+    expect(lines).toEqual(["anchor_tsa_off reason=url_unset"]);
   });
 });
 
@@ -638,6 +653,14 @@ describePg("anchor_timestamp job (ADR-035 §3.2–§3.4, real Postgres)", () => 
     const job = await jobOf(b);
     expect(job?.status).toBe("queued");
     expect(job?.run_after.getTime()).toBeGreaterThan(Date.now() + 50 * 60_000);
+  });
+
+  it("the anchor pass claims and runs the timestamp job", async () => {
+    const b = await batch();
+    const d = anchorPassDeps({ chains: ["eip155:84532"], senders: new Map(), readers: new Map(), notes: [] }, (l) => lines.push(l), undefined, setup("/ts")); // prettier-ignore
+    if (d === null) throw new Error("fixture: anchoring off");
+    await runAnchorPass(pgx.worker, d);
+    expect((await rows(b)).map((r) => r.outcome)).toEqual(["stamped"]);
   });
 
   it("no URL or credential appears in any row, event or log line", async () => {
