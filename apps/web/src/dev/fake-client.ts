@@ -22,6 +22,7 @@ import {
 } from "./sample-orgs.js";
 import type { ActionStatus } from "../levyrail-api.js";
 import type { ResolveRequest } from "../resolution.js";
+import { MIN_FINISHED } from "../verified-rate.js";
 import type { NewApiKey, KillSwitchRequest } from "../planned-account.js";
 import {
   GALLERY_EXPIRES,
@@ -326,19 +327,55 @@ function fakeAccount(org: string) {
   };
 }
 
-/** A verified-rate answer (§4.18) for the window asked: 10 proposed, 8 finished, 6 verified. */
+/**
+ * A verified-rate answer (§4.18) for the window asked. The day of `since` picks one row of the
+ * workspace's week, so the Overview's 7-day sparklines show a trend rather than a flat line (C12,
+ * ops #5 8062778384 nit 4). Each row is [proposed, finished, verified]; the two workspaces differ.
+ */
+const WEEK: Readonly<Record<"a" | "b", readonly (readonly [number, number, number])[]>> = {
+  a: [
+    [6, 5, 3],
+    [8, 7, 5],
+    [7, 6, 5],
+    [10, 8, 6],
+    [12, 10, 9],
+    [9, 8, 7],
+    [14, 12, 11],
+  ],
+  b: [
+    [6, 5, 4],
+    [7, 5, 3],
+    [8, 6, 4],
+    [7, 6, 5],
+    [9, 7, 5],
+    [10, 8, 7],
+    [8, 7, 6],
+  ],
+};
+
 function fakeRates(org: string, query: string) {
   const q = new URLSearchParams(query);
+  const since = Date.parse(q.get("since") ?? "");
+  const until = Date.parse(q.get("until") ?? "");
+  // Only a one-day window (the Overview's sparklines ask seven of them) reads a row of the week;
+  // any other window keeps the earlier answer: 10 proposed, 8 finished, 6 verified.
+  const oneDay = !Number.isNaN(since) && until > since && until - since <= 86_400_000;
+  const row = oneDay
+    ? WEEK[org === ORG_B ? "b" : "a"][Math.floor(since / 86_400_000) % 7]
+    : undefined;
+  const [proposed, finished, verified] = row ?? [10, 8, 6];
+  // Of the finished actions that are not verified, one failed its check and the rest are unknown.
+  const failed = finished > verified ? 1 : 0;
   const counts = {
     denied_by_policy: 0,
     rejected: 0,
     invalidated: 0,
     lapsed: 0,
-    pending: 2,
+    pending: proposed - finished,
     execution_failed: 0,
-    unknown: 1,
-    verification_failed: 1,
-    verified: 6,
+    unknown: finished - verified - failed,
+    verification_failed: failed,
+    verified,
     not_checked: 0,
   };
   return {
@@ -347,10 +384,11 @@ function fakeRates(org: string, query: string) {
       {
         agent_id: `${org}-agent`,
         agent_name: "Publishing agent",
-        proposed: 10,
+        proposed,
         sandbox: 0,
-        finished: 8,
-        verified_rate_bp: 7500,
+        finished,
+        verified_rate_bp:
+          finished < MIN_FINISHED ? null : Math.floor((verified * 10_000) / finished),
         ...counts,
       },
     ],
