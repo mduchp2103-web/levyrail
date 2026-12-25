@@ -197,6 +197,42 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
     }
   });
 
+  it("a revoked kid: true on a published one that became ineligible is 409, and the page's id does not come back", async () => {
+    const [a] = await w.pair();
+    const pa = await signIn(a);
+    const { id } = await w.create(a);
+    const job = (await w.claim()).find((r) => r.verification_id === id);
+    await queryRows(
+      pgx.worker,
+      sql`select * from record_verification_read(${job?.job_id ?? ""}::uuid, ${job?.claim_token ?? ""}::uuid,
+            ${JSON.stringify(read())}::jsonb, 'VERIFIED', null, null, 'reported', 'obj-1')`,
+    );
+    // Its own key, so that revoking it leaves the other cases' key live.
+    const [k] = await queryRows<{ kid: string }>(
+      pgx.admin,
+      sql`select (add_receipt_signing_key('lr-202612-' || left(encode(sha256(decode(repeat('33', 32), 'hex')), 'hex'), 8),
+                  decode(repeat('33', 32), 'hex'), 'https://levyrail.test')).kid`,
+    );
+    const doomed = k?.kid ?? "";
+    const payload = Buffer.from('{"schema":"levyrail.verification_receipt.v1"}');
+    await queryRows(
+      pgx.admin,
+      sql`insert into verification_signatures (id, org_id, verification_id, kid, payload, payload_sha256, signature)
+          values (gen_random_uuid(), ${a.org}::uuid, ${id}::uuid, ${doomed}, ${payload},
+                  sha256(${payload}), decode(repeat('22', 64), 'hex'))`,
+    );
+    const on = VerificationPublicationResponse.parse(await (await send(pa, id, { public: true })).json());
+    expect(on.public_id).toMatch(ID);
+
+    await queryRows(pgx.admin, sql`select revoke_receipt_signing_key(${doomed}, 'compromised')`);
+    const r = await problemOf(await send(pa, id, { public: true }));
+    expect([r.status, r.code]).toEqual([409, "not_publishable"]);
+    expect(r.text).not.toContain(on.public_id ?? "-");
+    // Withdrawing still works, and answers no id.
+    const off = VerificationPublicationResponse.parse(await (await send(pa, id, { public: false })).json());
+    expect([off.public, off.public_id]).toEqual([false, null]);
+  });
+
   it("needs admin, read before the body: viewer and approver are 403 insufficient_role", async () => {
     const [a] = await w.pair();
     const id = await decided(a, "VERIFIED", true);
