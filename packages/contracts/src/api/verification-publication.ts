@@ -5,7 +5,7 @@ import { ActionTypeName } from "./delegated.js";
 import { Since } from "./verifications.js";
 
 /**
- * Publishing a verification (ADR-032 §3.6a, spec §6.6k; `planned`). The org and the user come from
+ * Publishing a verification (ADR-032 §3.6a, spec §6.6k; each route's status is its row in spec §2). The org and the user come from
  * the session (rule 2): no field below names an org, a client, an agent, a user or a key.
  */
 

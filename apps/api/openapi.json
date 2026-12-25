@@ -22746,6 +22746,20 @@
                 "type": "null"
               }
             ]
+          },
+          "public": {
+            "type": "boolean"
+          },
+          "public_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

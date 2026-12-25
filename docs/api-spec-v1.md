@@ -2239,8 +2239,9 @@ of a `MISMATCH`, or `object_older_than_token` on that `UNVERIFIABLE`, else null)
 `search`; null while reading), `duplicate_of` (an earlier `VERIFIED` of the same object within 30 days that the caller
 may read, else null), `rechecks_of`, `external`, `cost` (`{ "state": "known", "amount_micros":
 "0" }`, a declared zero, hard rule 7), `signature` (null while reading, `"pending"` once done
-until the signer runs, then `{ kid, jws }`), `created_at` and `decided_at`. The verdict is written
-once and never changed.
+until the signer runs, then `{ kid, jws }`), `created_at` and `decided_at`. `GET` alone adds
+`public` and `public_id` (§6.6k): both or neither, `public_id` set exactly when `public` is `true`;
+the answers of `POST` have neither. The verdict is written once and never changed.
 
 **How the verdict is found** (`verdictOf` in the contract, one source for the API and the worker):
 the reads are taken in plan order and the first that is not a pass decides, by the table below; a
@@ -3356,7 +3357,9 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   with the routes.
 - These follow ADR-034 §3.2 as amended by the signing amendment, which is under review.
 
-### 6.6k Publishing a verification (ADR-032 §3.6a; `planned`)
+### 6.6k Publishing a verification (ADR-032 §3.6a)
+
+Each route's status is its row in §2.
 
 `POST /v1/verifications/{id}/publication` — session only, CSRF, minimum role `admin` (ADR-017
 §2.2); an agent key is `403 wrong_principal_kind` and a person's key `403 session_required`. Body `VerificationPublicationRequest`,
@@ -3372,8 +3375,9 @@ an unknown one and a malformed id are the generic `404`.
 `public_id` answers again once the verification is signed again), and the org's content not erased.
 Otherwise `"public": true` is `409 not_publishable`, a signature still `"pending"` included. A later
 re-check does not end a page. Each publication or withdrawal records `verify_only.published` or
-`verify_only.unpublished` in the ledger; neither is sent as a webhook. `planned`:
-`GET /v1/verifications/{id}` (§4.20) gains `public` and `public_id`, `true` and the id only while
+`verify_only.unpublished` in the ledger; neither is sent as a webhook.
+`GET /v1/verifications/{id}` (§4.20) gains `public` and `public_id` (in the contract, optional
+until the owner's read sends them with the publication route), `true` and the id only while
 the public read answers that id, else `false` and `null` (agent keys read them too); and a connector revoke's
 count and `withdraw_public_links` (§6.6a) include verification pages on that account.
 

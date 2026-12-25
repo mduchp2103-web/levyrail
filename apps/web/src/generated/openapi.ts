@@ -2205,6 +2205,8 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             decided_at: string | null;
+            public?: boolean;
+            public_id?: string | null;
         };
         ExecutionTokenResponse: {
             /** Format: uuid */

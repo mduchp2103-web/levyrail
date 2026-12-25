@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AsciiId, OutMicros, OutRfc3339, Uuid } from "./common.js";
+import { PublicId } from "./auth.js";
 import { ActionTypeName } from "./delegated.js";
 
 /**
@@ -208,8 +209,29 @@ export const VerificationV1 = z
     signature: z.union([z.literal("pending"), VerificationSignature]).nullable(),
     created_at: OutRfc3339,
     decided_at: OutRfc3339.nullable(),
+    /**
+     * The owner's read only (`GET /v1/verifications/{id}`, ADR-032 §3.6a): `true` and the public
+     * id only while the public read answers that id, else `false` and `null`. Absent from the
+     * answers of `POST /v1/verifications`. Both are present or both absent.
+     */
+    public: z.boolean().optional(),
+    public_id: PublicId.nullable().optional(),
   })
   .strict()
+  .superRefine((v, ctx) => {
+    if ((v.public === undefined) !== (v.public_id === undefined))
+      ctx.addIssue({
+        code: "custom",
+        path: ["public_id"],
+        message: "public and public_id go together",
+      });
+    else if (v.public !== undefined && v.public !== (v.public_id !== null))
+      ctx.addIssue({
+        code: "custom",
+        path: ["public_id"],
+        message: "public_id is set exactly when public is true",
+      });
+  })
   .superRefine((v, ctx) => {
     const issue = (path: string, message: string): void => {
       ctx.addIssue({ code: "custom", path: [path], message });
