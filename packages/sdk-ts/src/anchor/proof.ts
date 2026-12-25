@@ -141,7 +141,7 @@ export interface AnchorEntry extends EntryBody {
 }
 
 /** An entry of any kind; each kind has only its own labels. */
-interface AnyEntry extends EntryBody {
+export interface AnyEntry extends EntryBody {
   readonly receipt_version?: number;
   readonly confirmation_id?: string;
 }
@@ -194,6 +194,14 @@ const parseEntry = (x: unknown, form: Form): AnyEntry | null => {
   };
 };
 
+/** The kind whose schema this is, or `null`. */
+export const kindOfSchema = (schema: unknown): AnchorKind | null => {
+  for (const [kind, form] of FORMS) if (form.schema === schema) return kind as AnchorKind;
+  return null;
+};
+export const parseEntryOf = (x: unknown, kind: AnchorKind): AnyEntry | null =>
+  parseEntry(x, FORMS.get(kind) as Form);
+
 /** ADR-023 §4.2 step 1: the entry is exactly `levyrail.receipt_anchor.v1`, or `null`. */
 export const parseAnchorEntry = (x: unknown): AnchorEntry | null =>
   parseEntry(x, FORMS.get("receipt") as Form) as AnchorEntry | null;
@@ -219,6 +227,29 @@ const jwsParts = (jws: string): readonly [Loose | null, Loose | null] => {
   return [obj(json(h)), obj(json(p))];
 };
 const own = (o: Loose, k: string): unknown => (Object.hasOwn(o, k) ? o[k] : undefined);
+
+/** What an entry's labels are compared with, as the JWS says it: no signature is checked. */
+export interface JwsLabels {
+  readonly kid: unknown;
+  readonly receipt_version: unknown;
+  readonly confirmation_id: unknown;
+}
+const labelsOf = (header: Loose, payload: Loose): JwsLabels => ({
+  kid: own(header, "kid"),
+  receipt_version: own(payload, "receipt_version"),
+  confirmation_id: own(payload, "confirmation_id"),
+});
+/** The labels of a compact JWS that `verifyAnchorProof` reads for `kind`; `null` for another line. */
+export const jwsLabels = (jws: string, kind: AnchorKind): JwsLabels | null => {
+  if (jws.length > (FORMS.get(kind) as Form).maxJws || !JWS.test(jws)) return null;
+  const [header, payload] = jwsParts(jws);
+  return header === null || payload === null ? null : labelsOf(header, payload);
+};
+/** Whether the entry's labels, those of its kind, are the JWS's (ADR-023 §4.2 step 5). */
+export const namesLabels = (a: AnyEntry, l: JwsLabels): boolean =>
+  l.kid === a.kid &&
+  (a.receipt_version === undefined || l.receipt_version === a.receipt_version) &&
+  (a.confirmation_id === undefined || l.confirmation_id === a.confirmation_id);
 
 /**
  * Checks one anchor entry against a JWS (ADR-023 §4.2), off-line, in this order: the entry's schema,
@@ -264,11 +295,6 @@ export const verifyAnchorProof = async (
   if (Array.from(root, (b) => b.toString(16).padStart(2, "0")).join("") !== a.root)
     return { result: "not_included" };
   if (header === null || payload === null) return malformed;
-  if (
-    own(header, "kid") !== a.kid ||
-    (a.receipt_version !== undefined && own(payload, "receipt_version") !== a.receipt_version) ||
-    (a.confirmation_id !== undefined && own(payload, "confirmation_id") !== a.confirmation_id)
-  )
-    return { result: "label_mismatch" };
+  if (!namesLabels(a, labelsOf(header, payload))) return { result: "label_mismatch" };
   return { result: "included", root: a.root, period: a.period, tree_size: a.tree_size };
 };

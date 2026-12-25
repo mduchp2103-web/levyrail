@@ -73,6 +73,13 @@ export type {
   EvidencePackVerdict,
   VerifyEvidencePackOptions,
 } from "./pack/verify.js";
+export { verifyEvidencePackProofs } from "./pack/proofs.js";
+export type {
+  EvidencePackProofs,
+  PackAnchorCheck,
+  PackAnchorResult,
+  PackConfirmationCheck,
+} from "./pack/proofs.js";
 export { compareReceipt, instantMs } from "./receipt/compare.js";
 export type { CompareOptions, ComparedField, Comparison } from "./receipt/compare.js";
 export { verifyReceiptSignatures } from "./receipt/verdict.js";
