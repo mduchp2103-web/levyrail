@@ -22,7 +22,9 @@ describe("C5 docs pages match the beta scope", () => {
     expect(t).not.toMatch(/\bminutes?\b/i);
     expect(t).not.toMatch(/\d+ actions per day/i);
     expect(t).toContain("Free during launch, with a daily limit on new actions.");
-    expect(t).toContain("The Usage page in the dashboard shows your limit and what is left today.");
+    expect(t).toContain(
+      'Settings › General in the dashboard ("Actions today") shows your limit and what is left today.',
+    );
     expect(t).toContain("Your workspace has a monthly budget;");
   });
 
@@ -35,7 +37,7 @@ describe("C5 docs pages match the beta scope", () => {
       /read-only link|\bpublish(ed|es)? (a |the )?(receipts?|links?)|auditor/i,
     );
     expect(t).toContain(
-      "Once an action has succeeded and been verified, a person in the workspace can make a public link on its receipt page.",
+      "An admin of the workspace can make a public link on the receipt page once the action has succeeded and been verified with stored evidence read from a public address.",
     );
     const spec = readFileSync(resolve(root, "docs/api-spec-v1.md"), "utf8");
     expect(spec).toMatch(

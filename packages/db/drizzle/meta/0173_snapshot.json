@@ -1,6 +1,6 @@
 {
-  "id": "9316a023-b571-4944-b453-7d1fb8594670",
-  "prevId": "c9f68885-43d1-416c-afc0-9b495428fd5b",
+  "id": "a6eb0da6-1b3c-4f7d-86f2-a3a379a4c3f2",
+  "prevId": "f19e8d66-e904-4dfd-9a9a-80fa6579e32c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3558,100 +3558,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.client_confirmation_emails": {
-      "name": "client_confirmation_emails",
-      "schema": "",
-      "columns": {
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "set_by_user_id": {
-          "name": "set_by_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "set_at": {
-          "name": "set_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "checked_at": {
-          "name": "checked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "code_hmac": {
-          "name": "code_hmac",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "code_expires_at": {
-          "name": "code_expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "code_attempts": {
-          "name": "code_attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "client_confirmation_emails_org_id_organizations_id_fk": {
-          "name": "client_confirmation_emails_org_id_organizations_id_fk",
-          "tableFrom": "client_confirmation_emails",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "client_confirmation_emails_set_by_user_id_users_id_fk": {
-          "name": "client_confirmation_emails_set_by_user_id_users_id_fk",
-          "tableFrom": "client_confirmation_emails",
-          "tableTo": "users",
-          "columnsFrom": [
-            "set_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "client_confirmation_emails_shape": {
-          "name": "client_confirmation_emails_shape",
-          "value": "\"client_confirmation_emails\".\"email\" = lower(\"client_confirmation_emails\".\"email\") AND \"client_confirmation_emails\".\"email\" ~ '^[!-~]{3,254}$' AND position('@' in \"client_confirmation_emails\".\"email\") > 1\n        AND (\"client_confirmation_emails\".\"code_hmac\" IS NULL OR \"client_confirmation_emails\".\"code_hmac\" ~ '^[0-9a-f]{64}$')\n        AND (\"client_confirmation_emails\".\"checked_at\" IS NULL) = (\"client_confirmation_emails\".\"code_hmac\" IS NOT NULL)\n        AND \"client_confirmation_emails\".\"code_attempts\" BETWEEN 0 AND 5\n        AND \"client_confirmation_emails\".\"code_expires_at\" > \"client_confirmation_emails\".\"set_at\" AND \"client_confirmation_emails\".\"code_expires_at\" <= \"client_confirmation_emails\".\"set_at\" + interval '30 minutes'"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.cms_drafts": {
       "name": "cms_drafts",
       "schema": "",
@@ -3939,801 +3845,6 @@
         "cms_sites_base_url_https": {
           "name": "cms_sites_base_url_https",
           "value": "\"cms_sites\".\"base_url\" ~ '^https://[^/?#]+(/[^?#]*)?$'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.confirmation_events": {
-      "name": "confirmation_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "type": {
-          "name": "type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "confirmation_id": {
-          "name": "confirmation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "request_id": {
-          "name": "request_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "actor_user_id": {
-          "name": "actor_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "occurred_at": {
-          "name": "occurred_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "confirmation_events_org_idx": {
-          "name": "confirmation_events_org_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "occurred_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "confirmation_events_org_id_organizations_id_fk": {
-          "name": "confirmation_events_org_id_organizations_id_fk",
-          "tableFrom": "confirmation_events",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "confirmation_events_confirmation_id_receipt_confirmations_id_fk": {
-          "name": "confirmation_events_confirmation_id_receipt_confirmations_id_fk",
-          "tableFrom": "confirmation_events",
-          "tableTo": "receipt_confirmations",
-          "columnsFrom": [
-            "confirmation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "confirmation_events_request_id_confirmation_requests_id_fk": {
-          "name": "confirmation_events_request_id_confirmation_requests_id_fk",
-          "tableFrom": "confirmation_events",
-          "tableTo": "confirmation_requests",
-          "columnsFrom": [
-            "request_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "confirmation_events_actor_user_id_users_id_fk": {
-          "name": "confirmation_events_actor_user_id_users_id_fk",
-          "tableFrom": "confirmation_events",
-          "tableTo": "users",
-          "columnsFrom": [
-            "actor_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "confirmation_events_type_known": {
-          "name": "confirmation_events_type_known",
-          "value": "\"confirmation_events\".\"type\" IN ('confirmation.requested', 'confirmation.request_expired', 'confirmation.request_voided', 'confirmation.confirmed', 'confirmation.withdrawn', 'confirmation.email_set', 'confirmation.email_checked')"
-        },
-        "confirmation_events_refs": {
-          "name": "confirmation_events_refs",
-          "value": "(\"confirmation_events\".\"type\" IN ('confirmation.confirmed', 'confirmation.withdrawn')) = (\"confirmation_events\".\"confirmation_id\" IS NOT NULL)\n        AND (\"confirmation_events\".\"type\" IN ('confirmation.email_set', 'confirmation.email_checked'))\n          = (num_nonnulls(\"confirmation_events\".\"confirmation_id\", \"confirmation_events\".\"request_id\") = 0)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.confirmation_request_mails": {
-      "name": "confirmation_request_mails",
-      "schema": "",
-      "columns": {
-        "request_id": {
-          "name": "request_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "attempt": {
-          "name": "attempt",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "next_attempt_at": {
-          "name": "next_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "claimed_at": {
-          "name": "claimed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "finished_at": {
-          "name": "finished_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "confirmation_request_mails_due_idx": {
-          "name": "confirmation_request_mails_due_idx",
-          "columns": [
-            {
-              "expression": "next_attempt_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"confirmation_request_mails\".\"status\" IN ('pending', 'retry')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "confirmation_request_mails_org_idx": {
-          "name": "confirmation_request_mails_org_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "confirmation_request_mails_request_id_confirmation_requests_id_fk": {
-          "name": "confirmation_request_mails_request_id_confirmation_requests_id_fk",
-          "tableFrom": "confirmation_request_mails",
-          "tableTo": "confirmation_requests",
-          "columnsFrom": [
-            "request_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "confirmation_request_mails_org_id_organizations_id_fk": {
-          "name": "confirmation_request_mails_org_id_organizations_id_fk",
-          "tableFrom": "confirmation_request_mails",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "confirmation_request_mails_status_known": {
-          "name": "confirmation_request_mails_status_known",
-          "value": "\"confirmation_request_mails\".\"status\" IN ('pending', 'retry', 'unknown', 'sent', 'failed')"
-        },
-        "confirmation_request_mails_shape": {
-          "name": "confirmation_request_mails_shape",
-          "value": "\"confirmation_request_mails\".\"attempt\" BETWEEN 0 AND 5 AND (\"confirmation_request_mails\".\"status\" = 'pending') = (\"confirmation_request_mails\".\"attempt\" = 0 AND \"confirmation_request_mails\".\"finished_at\" IS NULL)\n        AND (\"confirmation_request_mails\".\"claimed_at\" IS NULL) = (\"confirmation_request_mails\".\"attempt\" = 0)\n        AND (\"confirmation_request_mails\".\"status\" NOT IN ('sent', 'failed') OR \"confirmation_request_mails\".\"finished_at\" IS NOT NULL)\n        AND (\"confirmation_request_mails\".\"status\" NOT IN ('pending', 'retry') OR \"confirmation_request_mails\".\"finished_at\" IS NULL)\n        AND (\"confirmation_request_mails\".\"reason\" IS NULL OR \"confirmation_request_mails\".\"reason\" ~ '^[a-z][a-z0-9_]{0,63}$')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.confirmation_requests": {
-      "name": "confirmation_requests",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "action_id": {
-          "name": "action_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "verification_id": {
-          "name": "verification_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "receipt_version": {
-          "name": "receipt_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "requested_by_user_id": {
-          "name": "requested_by_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "email_checked_at": {
-          "name": "email_checked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'open'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "closed_at": {
-          "name": "closed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "confirmation_requests_one_open_action": {
-          "name": "confirmation_requests_one_open_action",
-          "columns": [
-            {
-              "expression": "action_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"confirmation_requests\".\"status\" = 'open'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "confirmation_requests_one_open_verification": {
-          "name": "confirmation_requests_one_open_verification",
-          "columns": [
-            {
-              "expression": "verification_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"confirmation_requests\".\"status\" = 'open'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "confirmation_requests_org_idx": {
-          "name": "confirmation_requests_org_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "confirmation_requests_org_id_organizations_id_fk": {
-          "name": "confirmation_requests_org_id_organizations_id_fk",
-          "tableFrom": "confirmation_requests",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "confirmation_requests_action_id_actions_id_fk": {
-          "name": "confirmation_requests_action_id_actions_id_fk",
-          "tableFrom": "confirmation_requests",
-          "tableTo": "actions",
-          "columnsFrom": [
-            "action_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "confirmation_requests_verification_id_verifications_id_fk": {
-          "name": "confirmation_requests_verification_id_verifications_id_fk",
-          "tableFrom": "confirmation_requests",
-          "tableTo": "verifications",
-          "columnsFrom": [
-            "verification_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "confirmation_requests_requested_by_user_id_users_id_fk": {
-          "name": "confirmation_requests_requested_by_user_id_users_id_fk",
-          "tableFrom": "confirmation_requests",
-          "tableTo": "users",
-          "columnsFrom": [
-            "requested_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "confirmation_requests_token_hash_key": {
-          "name": "confirmation_requests_token_hash_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "token_hash"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "confirmation_requests_status_known": {
-          "name": "confirmation_requests_status_known",
-          "value": "\"confirmation_requests\".\"status\" IN ('open', 'used', 'expired', 'voided')"
-        },
-        "confirmation_requests_receipt": {
-          "name": "confirmation_requests_receipt",
-          "value": "num_nonnulls(\"confirmation_requests\".\"action_id\", \"confirmation_requests\".\"verification_id\") = 1 AND \"confirmation_requests\".\"receipt_version\" >= 1 AND (\"confirmation_requests\".\"verification_id\" IS NULL OR \"confirmation_requests\".\"receipt_version\" = 1)"
-        },
-        "confirmation_requests_shape": {
-          "name": "confirmation_requests_shape",
-          "value": "(\"confirmation_requests\".\"token_hash\" IS NULL OR \"confirmation_requests\".\"token_hash\" ~ '^[0-9a-f]{64}$')\n        AND (\"confirmation_requests\".\"email\" IS NULL OR (\"confirmation_requests\".\"email\" = lower(\"confirmation_requests\".\"email\") AND \"confirmation_requests\".\"email\" ~ '^[!-~]{3,254}$' AND position('@' in \"confirmation_requests\".\"email\") > 1))\n        AND \"confirmation_requests\".\"expires_at\" > \"confirmation_requests\".\"created_at\" AND \"confirmation_requests\".\"expires_at\" <= \"confirmation_requests\".\"created_at\" + interval '7 days'\n        AND (\"confirmation_requests\".\"status\" = 'open') = (\"confirmation_requests\".\"closed_at\" IS NULL)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.confirmation_sign_jobs": {
-      "name": "confirmation_sign_jobs",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "confirmation_id": {
-          "name": "confirmation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'queued'"
-        },
-        "run_after": {
-          "name": "run_after",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "lease_until": {
-          "name": "lease_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "claim_token": {
-          "name": "claim_token",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "claims": {
-          "name": "claims",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "lapses": {
-          "name": "lapses",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "confirmation_sign_jobs_one_open": {
-          "name": "confirmation_sign_jobs_one_open",
-          "columns": [
-            {
-              "expression": "confirmation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"confirmation_sign_jobs\".\"status\" IN ('queued', 'claimed')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "confirmation_sign_jobs_due_idx": {
-          "name": "confirmation_sign_jobs_due_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "run_after",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "confirmation_sign_jobs_org_id_organizations_id_fk": {
-          "name": "confirmation_sign_jobs_org_id_organizations_id_fk",
-          "tableFrom": "confirmation_sign_jobs",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "confirmation_sign_jobs_confirmation_id_receipt_confirmations_id_fk": {
-          "name": "confirmation_sign_jobs_confirmation_id_receipt_confirmations_id_fk",
-          "tableFrom": "confirmation_sign_jobs",
-          "tableTo": "receipt_confirmations",
-          "columnsFrom": [
-            "confirmation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "confirmation_sign_jobs_status_known": {
-          "name": "confirmation_sign_jobs_status_known",
-          "value": "\"confirmation_sign_jobs\".\"status\" IN ('queued', 'claimed', 'done', 'cancelled')"
-        },
-        "confirmation_sign_jobs_lease": {
-          "name": "confirmation_sign_jobs_lease",
-          "value": "(\"confirmation_sign_jobs\".\"status\" = 'claimed') = (\"confirmation_sign_jobs\".\"lease_until\" IS NOT NULL) AND (\"confirmation_sign_jobs\".\"status\" = 'claimed') = (\"confirmation_sign_jobs\".\"claim_token\" IS NOT NULL) AND \"confirmation_sign_jobs\".\"claims\" >= 0 AND \"confirmation_sign_jobs\".\"lapses\" >= 0 AND \"confirmation_sign_jobs\".\"lapses\" <= \"confirmation_sign_jobs\".\"claims\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.confirmation_signatures": {
-      "name": "confirmation_signatures",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "confirmation_id": {
-          "name": "confirmation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kid": {
-          "name": "kid",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payload": {
-          "name": "payload",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payload_sha256": {
-          "name": "payload_sha256",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "signature": {
-          "name": "signature",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "signed_at": {
-          "name": "signed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "confirmation_signatures_org_idx": {
-          "name": "confirmation_signatures_org_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "confirmation_signatures_kid_idx": {
-          "name": "confirmation_signatures_kid_idx",
-          "columns": [
-            {
-              "expression": "kid",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "confirmation_signatures_org_id_organizations_id_fk": {
-          "name": "confirmation_signatures_org_id_organizations_id_fk",
-          "tableFrom": "confirmation_signatures",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "confirmation_signatures_confirmation_id_receipt_confirmations_id_fk": {
-          "name": "confirmation_signatures_confirmation_id_receipt_confirmations_id_fk",
-          "tableFrom": "confirmation_signatures",
-          "tableTo": "receipt_confirmations",
-          "columnsFrom": [
-            "confirmation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "confirmation_signatures_kid_receipt_signing_keys_kid_fk": {
-          "name": "confirmation_signatures_kid_receipt_signing_keys_kid_fk",
-          "tableFrom": "confirmation_signatures",
-          "tableTo": "receipt_signing_keys",
-          "columnsFrom": [
-            "kid"
-          ],
-          "columnsTo": [
-            "kid"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "confirmation_signatures_kid_key": {
-          "name": "confirmation_signatures_kid_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "confirmation_id",
-            "kid"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "confirmation_signatures_payload_size": {
-          "name": "confirmation_signatures_payload_size",
-          "value": "octet_length(\"confirmation_signatures\".\"payload\") BETWEEN 2 AND 16384"
-        },
-        "confirmation_signatures_payload_sha256": {
-          "name": "confirmation_signatures_payload_sha256",
-          "value": "\"confirmation_signatures\".\"payload_sha256\" = sha256(\"confirmation_signatures\".\"payload\")"
-        },
-        "confirmation_signatures_signature_length": {
-          "name": "confirmation_signatures_signature_length",
-          "value": "octet_length(\"confirmation_signatures\".\"signature\") = 64"
         }
       },
       "isRLSEnabled": false
@@ -6640,491 +5751,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.evidence_pack_sign_jobs": {
-      "name": "evidence_pack_sign_jobs",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "action_id": {
-          "name": "action_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "verification_id": {
-          "name": "verification_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "audience": {
-          "name": "audience",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'queued'"
-        },
-        "run_after": {
-          "name": "run_after",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "lease_until": {
-          "name": "lease_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "claim_token": {
-          "name": "claim_token",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "claims": {
-          "name": "claims",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "lapses": {
-          "name": "lapses",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "evidence_pack_sign_jobs_one_queued": {
-          "name": "evidence_pack_sign_jobs_one_queued",
-          "columns": [
-            {
-              "expression": "coalesce(\"action_id\", \"verification_id\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "audience",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"evidence_pack_sign_jobs\".\"status\" = 'queued'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "evidence_pack_sign_jobs_one_claimed": {
-          "name": "evidence_pack_sign_jobs_one_claimed",
-          "columns": [
-            {
-              "expression": "coalesce(\"action_id\", \"verification_id\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "audience",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"evidence_pack_sign_jobs\".\"status\" = 'claimed'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "evidence_pack_sign_jobs_due_idx": {
-          "name": "evidence_pack_sign_jobs_due_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "run_after",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "evidence_pack_sign_jobs_org_id_organizations_id_fk": {
-          "name": "evidence_pack_sign_jobs_org_id_organizations_id_fk",
-          "tableFrom": "evidence_pack_sign_jobs",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "evidence_pack_sign_jobs_action_id_actions_id_fk": {
-          "name": "evidence_pack_sign_jobs_action_id_actions_id_fk",
-          "tableFrom": "evidence_pack_sign_jobs",
-          "tableTo": "actions",
-          "columnsFrom": [
-            "action_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "evidence_pack_sign_jobs_verification_id_verifications_id_fk": {
-          "name": "evidence_pack_sign_jobs_verification_id_verifications_id_fk",
-          "tableFrom": "evidence_pack_sign_jobs",
-          "tableTo": "verifications",
-          "columnsFrom": [
-            "verification_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "evidence_pack_sign_jobs_audience_known": {
-          "name": "evidence_pack_sign_jobs_audience_known",
-          "value": "\"evidence_pack_sign_jobs\".\"audience\" IN ('private', 'private_withheld', 'public')"
-        },
-        "evidence_pack_sign_jobs_status_known": {
-          "name": "evidence_pack_sign_jobs_status_known",
-          "value": "\"evidence_pack_sign_jobs\".\"status\" IN ('queued', 'claimed', 'done', 'cancelled')"
-        },
-        "evidence_pack_sign_jobs_receipt": {
-          "name": "evidence_pack_sign_jobs_receipt",
-          "value": "num_nonnulls(\"evidence_pack_sign_jobs\".\"action_id\", \"evidence_pack_sign_jobs\".\"verification_id\") = 1 AND (\"evidence_pack_sign_jobs\".\"audience\" <> 'public' OR \"evidence_pack_sign_jobs\".\"action_id\" IS NOT NULL)"
-        },
-        "evidence_pack_sign_jobs_lease": {
-          "name": "evidence_pack_sign_jobs_lease",
-          "value": "(\"evidence_pack_sign_jobs\".\"status\" = 'claimed') = (\"evidence_pack_sign_jobs\".\"lease_until\" IS NOT NULL) AND (\"evidence_pack_sign_jobs\".\"status\" = 'claimed') = (\"evidence_pack_sign_jobs\".\"claim_token\" IS NOT NULL) AND \"evidence_pack_sign_jobs\".\"claims\" >= 0 AND \"evidence_pack_sign_jobs\".\"lapses\" >= 0 AND \"evidence_pack_sign_jobs\".\"lapses\" <= \"evidence_pack_sign_jobs\".\"claims\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.evidence_packs": {
-      "name": "evidence_packs",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "seq": {
-          "name": "seq",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "identity": {
-            "type": "always",
-            "name": "evidence_packs_seq_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "action_id": {
-          "name": "action_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "verification_id": {
-          "name": "verification_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "audience": {
-          "name": "audience",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "manifest": {
-          "name": "manifest",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "summary_pdf": {
-          "name": "summary_pdf",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kid": {
-          "name": "kid",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payload": {
-          "name": "payload",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payload_sha256": {
-          "name": "payload_sha256",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "signature": {
-          "name": "signature",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "signed_at": {
-          "name": "signed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "evidence_packs_action_idx": {
-          "name": "evidence_packs_action_idx",
-          "columns": [
-            {
-              "expression": "action_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "audience",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "seq",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "evidence_packs_verification_idx": {
-          "name": "evidence_packs_verification_idx",
-          "columns": [
-            {
-              "expression": "verification_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "audience",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "seq",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "evidence_packs_org_idx": {
-          "name": "evidence_packs_org_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "evidence_packs_kid_idx": {
-          "name": "evidence_packs_kid_idx",
-          "columns": [
-            {
-              "expression": "kid",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "evidence_packs_org_id_organizations_id_fk": {
-          "name": "evidence_packs_org_id_organizations_id_fk",
-          "tableFrom": "evidence_packs",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "evidence_packs_action_id_actions_id_fk": {
-          "name": "evidence_packs_action_id_actions_id_fk",
-          "tableFrom": "evidence_packs",
-          "tableTo": "actions",
-          "columnsFrom": [
-            "action_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "evidence_packs_verification_id_verifications_id_fk": {
-          "name": "evidence_packs_verification_id_verifications_id_fk",
-          "tableFrom": "evidence_packs",
-          "tableTo": "verifications",
-          "columnsFrom": [
-            "verification_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "evidence_packs_kid_receipt_signing_keys_kid_fk": {
-          "name": "evidence_packs_kid_receipt_signing_keys_kid_fk",
-          "tableFrom": "evidence_packs",
-          "tableTo": "receipt_signing_keys",
-          "columnsFrom": [
-            "kid"
-          ],
-          "columnsTo": [
-            "kid"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "evidence_packs_seq_unique": {
-          "name": "evidence_packs_seq_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "seq"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "evidence_packs_audience_known": {
-          "name": "evidence_packs_audience_known",
-          "value": "\"evidence_packs\".\"audience\" IN ('private', 'private_withheld', 'public')"
-        },
-        "evidence_packs_one_receipt": {
-          "name": "evidence_packs_one_receipt",
-          "value": "num_nonnulls(\"evidence_packs\".\"action_id\", \"evidence_packs\".\"verification_id\") = 1"
-        },
-        "evidence_packs_public_action": {
-          "name": "evidence_packs_public_action",
-          "value": "\"evidence_packs\".\"audience\" <> 'public' OR \"evidence_packs\".\"action_id\" IS NOT NULL"
-        },
-        "evidence_packs_sizes": {
-          "name": "evidence_packs_sizes",
-          "value": "octet_length(\"evidence_packs\".\"manifest\") BETWEEN 2 AND 26214400 AND octet_length(\"evidence_packs\".\"summary_pdf\") BETWEEN 1 AND 26214400 AND octet_length(\"evidence_packs\".\"payload\") BETWEEN 2 AND 16384"
-        },
-        "evidence_packs_payload_sha256": {
-          "name": "evidence_packs_payload_sha256",
-          "value": "\"evidence_packs\".\"payload_sha256\" = sha256(\"evidence_packs\".\"payload\")"
-        },
-        "evidence_packs_signature_length": {
-          "name": "evidence_packs_signature_length",
-          "value": "octet_length(\"evidence_packs\".\"signature\") = 64"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.execution_reports": {
@@ -9045,9 +7671,38 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "code_hmac": {
+          "name": "code_hmac",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "code_attempts": {
+          "name": "code_attempts",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {
+        "magic_link_tokens_one_code": {
+          "name": "magic_link_tokens_one_code",
+          "columns": [
+            {
+              "expression": "email",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"magic_link_tokens\".\"code_hmac\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "magic_link_tokens_email_idx": {
           "name": "magic_link_tokens_email_idx",
           "columns": [
@@ -9083,6 +7738,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "magic_link_tokens_code": {
+          "name": "magic_link_tokens_code",
+          "value": "\"magic_link_tokens\".\"code_attempts\" BETWEEN 0 AND 5 AND (\"magic_link_tokens\".\"code_hmac\" IS NULL OR (octet_length(\"magic_link_tokens\".\"code_hmac\") = 32 AND \"magic_link_tokens\".\"identity_provider\" IS NULL))"
+        },
         "magic_link_tokens_identity": {
           "name": "magic_link_tokens_identity",
           "value": "(\"magic_link_tokens\".\"identity_provider\" IS NULL AND \"magic_link_tokens\".\"identity_subject\" IS NULL AND \"magic_link_tokens\".\"binding_hash\" IS NULL) OR (\"magic_link_tokens\".\"identity_provider\" IN ('google', 'github') AND \"magic_link_tokens\".\"identity_subject\" ~ '^[!-~]{1,255}$' AND \"magic_link_tokens\".\"binding_hash\" ~ '^[0-9a-f]{64}$' AND \"magic_link_tokens\".\"expires_at\" <= \"magic_link_tokens\".\"created_at\" + interval '60 seconds')"
@@ -12847,6 +11506,22 @@
           "method": "btree",
           "with": {}
         },
+        "receipt_anchor_jobs_one_queued_timestamp": {
+          "name": "receipt_anchor_jobs_one_queued_timestamp",
+          "columns": [
+            {
+              "expression": "batch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"receipt_anchor_jobs\".\"status\" = 'queued' AND \"receipt_anchor_jobs\".\"kind\" = 'anchor_timestamp'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "receipt_anchor_jobs_due_idx": {
           "name": "receipt_anchor_jobs_due_idx",
           "columns": [
@@ -12890,7 +11565,7 @@
       "checkConstraints": {
         "receipt_anchor_jobs_kind_known": {
           "name": "receipt_anchor_jobs_kind_known",
-          "value": "\"receipt_anchor_jobs\".\"kind\" IN ('anchor_build', 'anchor_send', 'anchor_check')"
+          "value": "\"receipt_anchor_jobs\".\"kind\" IN ('anchor_build', 'anchor_send', 'anchor_check', 'anchor_timestamp')"
         },
         "receipt_anchor_jobs_status_known": {
           "name": "receipt_anchor_jobs_status_known",
@@ -12906,7 +11581,7 @@
         },
         "receipt_anchor_jobs_key": {
           "name": "receipt_anchor_jobs_key",
-          "value": "CASE WHEN \"receipt_anchor_jobs\".\"kind\" = 'anchor_build' THEN \"receipt_anchor_jobs\".\"batch_id\" IS NULL AND \"receipt_anchor_jobs\".\"chain\" IS NULL ELSE \"receipt_anchor_jobs\".\"batch_id\" IS NOT NULL AND \"receipt_anchor_jobs\".\"chain\" IS NOT NULL END"
+          "value": "CASE WHEN \"receipt_anchor_jobs\".\"kind\" = 'anchor_build' THEN \"receipt_anchor_jobs\".\"batch_id\" IS NULL AND \"receipt_anchor_jobs\".\"chain\" IS NULL WHEN \"receipt_anchor_jobs\".\"kind\" = 'anchor_timestamp' THEN \"receipt_anchor_jobs\".\"batch_id\" IS NOT NULL AND \"receipt_anchor_jobs\".\"chain\" IS NULL ELSE \"receipt_anchor_jobs\".\"batch_id\" IS NOT NULL AND \"receipt_anchor_jobs\".\"chain\" IS NOT NULL END"
         },
         "receipt_anchor_jobs_claims": {
           "name": "receipt_anchor_jobs_claims",
@@ -13086,8 +11761,8 @@
       },
       "isRLSEnabled": false
     },
-    "public.receipt_confirmations": {
-      "name": "receipt_confirmations",
+    "public.receipt_anchor_timestamp_events": {
+      "name": "receipt_anchor_timestamp_events",
       "schema": "",
       "columns": {
         "id": {
@@ -13096,140 +11771,216 @@
           "primaryKey": true,
           "notNull": true
         },
-        "org_id": {
-          "name": "org_id",
+        "batch_id": {
+          "name": "batch_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "action_id": {
-          "name": "action_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "verification_id": {
-          "name": "verification_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "receipt_version": {
-          "name": "receipt_version",
+        "seq": {
+          "name": "seq",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "receipt_payload_sha256": {
-          "name": "receipt_payload_sha256",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "party": {
-          "name": "party",
+        "state": {
+          "name": "state",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "withdraws": {
-          "name": "withdraws",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "request_id": {
-          "name": "request_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "confirmed_at": {
-          "name": "confirmed_at",
-          "type": "timestamp with time zone",
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "address_changed_since_confirmation": {
-          "name": "address_changed_since_confirmation",
-          "type": "boolean",
+        "made_by": {
+          "name": "made_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
-          "default": false
+          "default": "statement_timestamp()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "receipt_anchor_timestamp_events_batch_id_receipt_anchor_batches_id_fk": {
+          "name": "receipt_anchor_timestamp_events_batch_id_receipt_anchor_batches_id_fk",
+          "tableFrom": "receipt_anchor_timestamp_events",
+          "tableTo": "receipt_anchor_batches",
+          "columnsFrom": [
+            "batch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "receipt_anchor_timestamp_events_attempt_fk": {
+          "name": "receipt_anchor_timestamp_events_attempt_fk",
+          "tableFrom": "receipt_anchor_timestamp_events",
+          "tableTo": "receipt_anchor_timestamps",
+          "columnsFrom": [
+            "batch_id",
+            "attempt"
+          ],
+          "columnsTo": [
+            "batch_id",
+            "attempt"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "receipt_anchor_timestamp_events_seq_key": {
+          "name": "receipt_anchor_timestamp_events_seq_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "batch_id",
+            "seq"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "receipt_anchor_timestamp_events_seq": {
+          "name": "receipt_anchor_timestamp_events_seq",
+          "value": "\"receipt_anchor_timestamp_events\".\"seq\" >= 1"
+        },
+        "receipt_anchor_timestamp_events_state_known": {
+          "name": "receipt_anchor_timestamp_events_state_known",
+          "value": "\"receipt_anchor_timestamp_events\".\"state\" IN ('pending', 'stamped', 'failed')"
+        },
+        "receipt_anchor_timestamp_events_made_by_known": {
+          "name": "receipt_anchor_timestamp_events_made_by_known",
+          "value": "\"receipt_anchor_timestamp_events\".\"made_by\" IN ('worker', 'ops')"
+        },
+        "receipt_anchor_timestamp_events_ops": {
+          "name": "receipt_anchor_timestamp_events_ops",
+          "value": "\"receipt_anchor_timestamp_events\".\"made_by\" = 'worker' OR \"receipt_anchor_timestamp_events\".\"state\" = 'pending'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.receipt_anchor_timestamps": {
+      "name": "receipt_anchor_timestamps",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "batch_id": {
+          "name": "batch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nonce": {
+          "name": "nonce",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requested_at": {
+          "name": "requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "statement_timestamp()"
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "token": {
+          "name": "token",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "token_sha256": {
+          "name": "token_sha256",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gen_time": {
+          "name": "gen_time",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tsa": {
+          "name": "tsa",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "made_by": {
+          "name": "made_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
-        "receipt_confirmations_action_idx": {
-          "name": "receipt_confirmations_action_idx",
+        "receipt_anchor_timestamps_one_stamped": {
+          "name": "receipt_anchor_timestamps_one_stamped",
           "columns": [
             {
-              "expression": "action_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "confirmed_at",
+              "expression": "batch_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "receipt_confirmations_verification_idx": {
-          "name": "receipt_confirmations_verification_idx",
-          "columns": [
-            {
-              "expression": "verification_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "confirmed_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "receipt_confirmations_org_idx": {
-          "name": "receipt_confirmations_org_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
+          "isUnique": true,
+          "where": "\"receipt_anchor_timestamps\".\"outcome\" = 'stamped'",
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
       "foreignKeys": {
-        "receipt_confirmations_org_id_organizations_id_fk": {
-          "name": "receipt_confirmations_org_id_organizations_id_fk",
-          "tableFrom": "receipt_confirmations",
-          "tableTo": "organizations",
+        "receipt_anchor_timestamps_batch_id_receipt_anchor_batches_id_fk": {
+          "name": "receipt_anchor_timestamps_batch_id_receipt_anchor_batches_id_fk",
+          "tableFrom": "receipt_anchor_timestamps",
+          "tableTo": "receipt_anchor_batches",
           "columnsFrom": [
-            "org_id"
+            "batch_id"
           ],
           "columnsTo": [
             "id"
@@ -13237,64 +11988,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "receipt_confirmations_action_id_actions_id_fk": {
-          "name": "receipt_confirmations_action_id_actions_id_fk",
-          "tableFrom": "receipt_confirmations",
-          "tableTo": "actions",
+        "receipt_anchor_timestamps_job_id_receipt_anchor_jobs_id_fk": {
+          "name": "receipt_anchor_timestamps_job_id_receipt_anchor_jobs_id_fk",
+          "tableFrom": "receipt_anchor_timestamps",
+          "tableTo": "receipt_anchor_jobs",
           "columnsFrom": [
-            "action_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "receipt_confirmations_verification_id_verifications_id_fk": {
-          "name": "receipt_confirmations_verification_id_verifications_id_fk",
-          "tableFrom": "receipt_confirmations",
-          "tableTo": "verifications",
-          "columnsFrom": [
-            "verification_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "receipt_confirmations_withdraws_receipt_confirmations_id_fk": {
-          "name": "receipt_confirmations_withdraws_receipt_confirmations_id_fk",
-          "tableFrom": "receipt_confirmations",
-          "tableTo": "receipt_confirmations",
-          "columnsFrom": [
-            "withdraws"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "receipt_confirmations_user_id_users_id_fk": {
-          "name": "receipt_confirmations_user_id_users_id_fk",
-          "tableFrom": "receipt_confirmations",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "receipt_confirmations_request_id_confirmation_requests_id_fk": {
-          "name": "receipt_confirmations_request_id_confirmation_requests_id_fk",
-          "tableFrom": "receipt_confirmations",
-          "tableTo": "confirmation_requests",
-          "columnsFrom": [
-            "request_id"
+            "job_id"
           ],
           "columnsTo": [
             "id"
@@ -13305,34 +12004,64 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "receipt_confirmations_withdraws_key": {
-          "name": "receipt_confirmations_withdraws_key",
+        "receipt_anchor_timestamps_attempt_key": {
+          "name": "receipt_anchor_timestamps_attempt_key",
           "nullsNotDistinct": false,
           "columns": [
-            "withdraws"
+            "batch_id",
+            "attempt"
           ]
         },
-        "receipt_confirmations_request_id_key": {
-          "name": "receipt_confirmations_request_id_key",
+        "receipt_anchor_timestamps_nonce_key": {
+          "name": "receipt_anchor_timestamps_nonce_key",
           "nullsNotDistinct": false,
           "columns": [
-            "request_id"
+            "batch_id",
+            "nonce"
           ]
         }
       },
       "policies": {},
       "checkConstraints": {
-        "receipt_confirmations_party_known": {
-          "name": "receipt_confirmations_party_known",
-          "value": "\"receipt_confirmations\".\"party\" IN ('agency', 'client')"
+        "receipt_anchor_timestamps_attempt": {
+          "name": "receipt_anchor_timestamps_attempt",
+          "value": "\"receipt_anchor_timestamps\".\"attempt\" >= 1"
         },
-        "receipt_confirmations_receipt": {
-          "name": "receipt_confirmations_receipt",
-          "value": "num_nonnulls(\"receipt_confirmations\".\"action_id\", \"receipt_confirmations\".\"verification_id\") = 1 AND \"receipt_confirmations\".\"receipt_version\" >= 1 AND (\"receipt_confirmations\".\"verification_id\" IS NULL OR \"receipt_confirmations\".\"receipt_version\" = 1)"
+        "receipt_anchor_timestamps_nonce": {
+          "name": "receipt_anchor_timestamps_nonce",
+          "value": "octet_length(\"receipt_anchor_timestamps\".\"nonce\") = 8"
         },
-        "receipt_confirmations_shape": {
-          "name": "receipt_confirmations_shape",
-          "value": "(\"receipt_confirmations\".\"party\" = 'agency') = (\"receipt_confirmations\".\"user_id\" IS NOT NULL) AND (\"receipt_confirmations\".\"party\" = 'client') = (\"receipt_confirmations\".\"request_id\" IS NOT NULL)\n        AND \"receipt_confirmations\".\"withdraws\" IS DISTINCT FROM \"receipt_confirmations\".\"id\"\n        AND (\"receipt_confirmations\".\"receipt_payload_sha256\" IS NULL OR octet_length(\"receipt_confirmations\".\"receipt_payload_sha256\") = 32)"
+        "receipt_anchor_timestamps_gen_time": {
+          "name": "receipt_anchor_timestamps_gen_time",
+          "value": "\"receipt_anchor_timestamps\".\"gen_time\" IS NULL OR isfinite(\"receipt_anchor_timestamps\".\"gen_time\")"
+        },
+        "receipt_anchor_timestamps_outcome_known": {
+          "name": "receipt_anchor_timestamps_outcome_known",
+          "value": "\"receipt_anchor_timestamps\".\"outcome\" IS NULL OR \"receipt_anchor_timestamps\".\"outcome\" IN ('stamped', 'rejected', 'unknown')"
+        },
+        "receipt_anchor_timestamps_reason_known": {
+          "name": "receipt_anchor_timestamps_reason_known",
+          "value": "CASE \"receipt_anchor_timestamps\".\"outcome\" WHEN 'rejected' THEN \"receipt_anchor_timestamps\".\"reason\" IN ('tsa_refused', 'malformed_token', 'imprint_mismatch', 'nonce_mismatch', 'policy_mismatch', 'time_out_of_range', 'no_signed_attributes', 'bad_content_type', 'weak_digest', 'digest_mismatch', 'signer_cert_mismatch', 'bad_signature', 'bad_eku', 'untrusted_tsa') WHEN 'unknown' THEN \"receipt_anchor_timestamps\".\"reason\" IN ('timeout', 'network') ELSE \"receipt_anchor_timestamps\".\"reason\" IS NULL END"
+        },
+        "receipt_anchor_timestamps_settled": {
+          "name": "receipt_anchor_timestamps_settled",
+          "value": "CASE WHEN \"receipt_anchor_timestamps\".\"outcome\" IS NULL THEN \"receipt_anchor_timestamps\".\"reason\" IS NULL AND \"receipt_anchor_timestamps\".\"token\" IS NULL AND \"receipt_anchor_timestamps\".\"token_sha256\" IS NULL AND \"receipt_anchor_timestamps\".\"gen_time\" IS NULL AND \"receipt_anchor_timestamps\".\"tsa\" IS NULL WHEN \"receipt_anchor_timestamps\".\"outcome\" = 'stamped' THEN \"receipt_anchor_timestamps\".\"token\" IS NOT NULL AND \"receipt_anchor_timestamps\".\"token_sha256\" IS NOT NULL AND \"receipt_anchor_timestamps\".\"gen_time\" IS NOT NULL AND \"receipt_anchor_timestamps\".\"tsa\" IS NOT NULL ELSE \"receipt_anchor_timestamps\".\"reason\" IS NOT NULL AND \"receipt_anchor_timestamps\".\"token\" IS NULL AND \"receipt_anchor_timestamps\".\"token_sha256\" IS NULL AND \"receipt_anchor_timestamps\".\"gen_time\" IS NULL AND \"receipt_anchor_timestamps\".\"tsa\" IS NULL END"
+        },
+        "receipt_anchor_timestamps_token_size": {
+          "name": "receipt_anchor_timestamps_token_size",
+          "value": "\"receipt_anchor_timestamps\".\"token\" IS NULL OR octet_length(\"receipt_anchor_timestamps\".\"token\") BETWEEN 1 AND 16384"
+        },
+        "receipt_anchor_timestamps_token_sha256": {
+          "name": "receipt_anchor_timestamps_token_sha256",
+          "value": "\"receipt_anchor_timestamps\".\"token\" IS NULL OR \"receipt_anchor_timestamps\".\"token_sha256\" = sha256(\"receipt_anchor_timestamps\".\"token\")"
+        },
+        "receipt_anchor_timestamps_tsa": {
+          "name": "receipt_anchor_timestamps_tsa",
+          "value": "\"receipt_anchor_timestamps\".\"tsa\" IS NULL OR (char_length(\"receipt_anchor_timestamps\".\"tsa\") BETWEEN 1 AND 256 AND \"receipt_anchor_timestamps\".\"tsa\" !~ '[^ -~]')"
+        },
+        "receipt_anchor_timestamps_made_by_known": {
+          "name": "receipt_anchor_timestamps_made_by_known",
+          "value": "\"receipt_anchor_timestamps\".\"made_by\" IN ('worker', 'ops')"
         }
       },
       "isRLSEnabled": false
@@ -14587,6 +13316,54 @@
         "settlements_reversal_reference": {
           "name": "settlements_reversal_reference",
           "value": "(\"settlements\".\"kind\" = 'reversed') = (\"settlements\".\"reverses_settlement_id\" IS NOT NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.sign_in_code_wrong": {
+      "name": "sign_in_code_wrong",
+      "schema": "",
+      "columns": {
+        "address_hmac": {
+          "name": "address_hmac",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wrong": {
+          "name": "wrong",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "sign_in_code_wrong_address_hmac_day_pk": {
+          "name": "sign_in_code_wrong_address_hmac_day_pk",
+          "columns": [
+            "address_hmac",
+            "day"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "sign_in_code_wrong_address_hmac_sha256": {
+          "name": "sign_in_code_wrong_address_hmac_sha256",
+          "value": "\"sign_in_code_wrong\".\"address_hmac\" ~ '^[0-9a-f]{64}$'"
+        },
+        "sign_in_code_wrong_count": {
+          "name": "sign_in_code_wrong_count",
+          "value": "\"sign_in_code_wrong\".\"wrong\" BETWEEN 1 AND 10"
         }
       },
       "isRLSEnabled": false
@@ -19869,6 +18646,841 @@
         "x402_reports_mismatch": {
           "name": "x402_reports_mismatch",
           "value": "\"x402_reports\".\"mismatch\" <@ ARRAY['network', 'asset', 'payer', 'pay_to', 'amount']"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.confirmation_events": {
+      "name": "confirmation_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "confirmation_id": {
+          "name": "confirmation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor_user_id": {
+          "name": "actor_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "confirmation_events_org_idx": {
+          "name": "confirmation_events_org_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "confirmation_events_org_id_organizations_id_fk": {
+          "name": "confirmation_events_org_id_organizations_id_fk",
+          "tableFrom": "confirmation_events",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "confirmation_events_confirmation_id_receipt_confirmations_id_fk": {
+          "name": "confirmation_events_confirmation_id_receipt_confirmations_id_fk",
+          "tableFrom": "confirmation_events",
+          "tableTo": "receipt_confirmations",
+          "columnsFrom": [
+            "confirmation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "confirmation_events_request_id_confirmation_requests_id_fk": {
+          "name": "confirmation_events_request_id_confirmation_requests_id_fk",
+          "tableFrom": "confirmation_events",
+          "tableTo": "confirmation_requests",
+          "columnsFrom": [
+            "request_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "confirmation_events_actor_user_id_users_id_fk": {
+          "name": "confirmation_events_actor_user_id_users_id_fk",
+          "tableFrom": "confirmation_events",
+          "tableTo": "users",
+          "columnsFrom": [
+            "actor_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "confirmation_events_type_known": {
+          "name": "confirmation_events_type_known",
+          "value": "\"confirmation_events\".\"type\" IN ('confirmation.requested', 'confirmation.request_expired', 'confirmation.request_voided', 'confirmation.confirmed', 'confirmation.withdrawn', 'confirmation.email_set', 'confirmation.email_checked')"
+        },
+        "confirmation_events_refs": {
+          "name": "confirmation_events_refs",
+          "value": "(\"confirmation_events\".\"type\" IN ('confirmation.confirmed', 'confirmation.withdrawn')) = (\"confirmation_events\".\"confirmation_id\" IS NOT NULL)\n        AND (\"confirmation_events\".\"type\" IN ('confirmation.email_set', 'confirmation.email_checked'))\n          = (num_nonnulls(\"confirmation_events\".\"confirmation_id\", \"confirmation_events\".\"request_id\") = 0)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.confirmation_requests": {
+      "name": "confirmation_requests",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action_id": {
+          "name": "action_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "verification_id": {
+          "name": "verification_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "receipt_version": {
+          "name": "receipt_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requested_by_user_id": {
+          "name": "requested_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "email_checked_at": {
+          "name": "email_checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'open'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "closed_at": {
+          "name": "closed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "confirmation_requests_one_open_action": {
+          "name": "confirmation_requests_one_open_action",
+          "columns": [
+            {
+              "expression": "action_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"confirmation_requests\".\"status\" = 'open'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "confirmation_requests_one_open_verification": {
+          "name": "confirmation_requests_one_open_verification",
+          "columns": [
+            {
+              "expression": "verification_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"confirmation_requests\".\"status\" = 'open'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "confirmation_requests_org_idx": {
+          "name": "confirmation_requests_org_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "confirmation_requests_org_id_organizations_id_fk": {
+          "name": "confirmation_requests_org_id_organizations_id_fk",
+          "tableFrom": "confirmation_requests",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "confirmation_requests_action_id_actions_id_fk": {
+          "name": "confirmation_requests_action_id_actions_id_fk",
+          "tableFrom": "confirmation_requests",
+          "tableTo": "actions",
+          "columnsFrom": [
+            "action_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "confirmation_requests_verification_id_verifications_id_fk": {
+          "name": "confirmation_requests_verification_id_verifications_id_fk",
+          "tableFrom": "confirmation_requests",
+          "tableTo": "verifications",
+          "columnsFrom": [
+            "verification_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "confirmation_requests_requested_by_user_id_users_id_fk": {
+          "name": "confirmation_requests_requested_by_user_id_users_id_fk",
+          "tableFrom": "confirmation_requests",
+          "tableTo": "users",
+          "columnsFrom": [
+            "requested_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "confirmation_requests_token_hash_key": {
+          "name": "confirmation_requests_token_hash_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "confirmation_requests_status_known": {
+          "name": "confirmation_requests_status_known",
+          "value": "\"confirmation_requests\".\"status\" IN ('open', 'used', 'expired', 'voided')"
+        },
+        "confirmation_requests_receipt": {
+          "name": "confirmation_requests_receipt",
+          "value": "num_nonnulls(\"confirmation_requests\".\"action_id\", \"confirmation_requests\".\"verification_id\") = 1 AND \"confirmation_requests\".\"receipt_version\" >= 1 AND (\"confirmation_requests\".\"verification_id\" IS NULL OR \"confirmation_requests\".\"receipt_version\" = 1)"
+        },
+        "confirmation_requests_shape": {
+          "name": "confirmation_requests_shape",
+          "value": "(\"confirmation_requests\".\"token_hash\" IS NULL OR \"confirmation_requests\".\"token_hash\" ~ '^[0-9a-f]{64}$')\n        AND (\"confirmation_requests\".\"email\" IS NULL OR (\"confirmation_requests\".\"email\" = lower(\"confirmation_requests\".\"email\") AND \"confirmation_requests\".\"email\" ~ '^[!-~]{3,254}$' AND position('@' in \"confirmation_requests\".\"email\") > 1))\n        AND \"confirmation_requests\".\"expires_at\" > \"confirmation_requests\".\"created_at\" AND \"confirmation_requests\".\"expires_at\" <= \"confirmation_requests\".\"created_at\" + interval '7 days'\n        AND (\"confirmation_requests\".\"status\" = 'open') = (\"confirmation_requests\".\"closed_at\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.receipt_confirmations": {
+      "name": "receipt_confirmations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action_id": {
+          "name": "action_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "verification_id": {
+          "name": "verification_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "receipt_version": {
+          "name": "receipt_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "receipt_payload_sha256": {
+          "name": "receipt_payload_sha256",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "party": {
+          "name": "party",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "withdraws": {
+          "name": "withdraws",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "confirmed_at": {
+          "name": "confirmed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "address_changed_since_confirmation": {
+          "name": "address_changed_since_confirmation",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {
+        "receipt_confirmations_action_idx": {
+          "name": "receipt_confirmations_action_idx",
+          "columns": [
+            {
+              "expression": "action_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "confirmed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "receipt_confirmations_verification_idx": {
+          "name": "receipt_confirmations_verification_idx",
+          "columns": [
+            {
+              "expression": "verification_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "confirmed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "receipt_confirmations_org_idx": {
+          "name": "receipt_confirmations_org_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "receipt_confirmations_org_id_organizations_id_fk": {
+          "name": "receipt_confirmations_org_id_organizations_id_fk",
+          "tableFrom": "receipt_confirmations",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "receipt_confirmations_action_id_actions_id_fk": {
+          "name": "receipt_confirmations_action_id_actions_id_fk",
+          "tableFrom": "receipt_confirmations",
+          "tableTo": "actions",
+          "columnsFrom": [
+            "action_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "receipt_confirmations_verification_id_verifications_id_fk": {
+          "name": "receipt_confirmations_verification_id_verifications_id_fk",
+          "tableFrom": "receipt_confirmations",
+          "tableTo": "verifications",
+          "columnsFrom": [
+            "verification_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "receipt_confirmations_withdraws_receipt_confirmations_id_fk": {
+          "name": "receipt_confirmations_withdraws_receipt_confirmations_id_fk",
+          "tableFrom": "receipt_confirmations",
+          "tableTo": "receipt_confirmations",
+          "columnsFrom": [
+            "withdraws"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "receipt_confirmations_user_id_users_id_fk": {
+          "name": "receipt_confirmations_user_id_users_id_fk",
+          "tableFrom": "receipt_confirmations",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "receipt_confirmations_request_id_confirmation_requests_id_fk": {
+          "name": "receipt_confirmations_request_id_confirmation_requests_id_fk",
+          "tableFrom": "receipt_confirmations",
+          "tableTo": "confirmation_requests",
+          "columnsFrom": [
+            "request_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "receipt_confirmations_withdraws_key": {
+          "name": "receipt_confirmations_withdraws_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "withdraws"
+          ]
+        },
+        "receipt_confirmations_request_id_key": {
+          "name": "receipt_confirmations_request_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "request_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "receipt_confirmations_party_known": {
+          "name": "receipt_confirmations_party_known",
+          "value": "\"receipt_confirmations\".\"party\" IN ('agency', 'client')"
+        },
+        "receipt_confirmations_receipt": {
+          "name": "receipt_confirmations_receipt",
+          "value": "num_nonnulls(\"receipt_confirmations\".\"action_id\", \"receipt_confirmations\".\"verification_id\") = 1 AND \"receipt_confirmations\".\"receipt_version\" >= 1 AND (\"receipt_confirmations\".\"verification_id\" IS NULL OR \"receipt_confirmations\".\"receipt_version\" = 1)"
+        },
+        "receipt_confirmations_shape": {
+          "name": "receipt_confirmations_shape",
+          "value": "(\"receipt_confirmations\".\"party\" = 'agency') = (\"receipt_confirmations\".\"user_id\" IS NOT NULL) AND (\"receipt_confirmations\".\"party\" = 'client') = (\"receipt_confirmations\".\"request_id\" IS NOT NULL)\n        AND \"receipt_confirmations\".\"withdraws\" IS DISTINCT FROM \"receipt_confirmations\".\"id\"\n        AND (\"receipt_confirmations\".\"receipt_payload_sha256\" IS NULL OR octet_length(\"receipt_confirmations\".\"receipt_payload_sha256\") = 32)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.client_confirmation_emails": {
+      "name": "client_confirmation_emails",
+      "schema": "",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_by_user_id": {
+          "name": "set_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_at": {
+          "name": "set_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "code_hmac": {
+          "name": "code_hmac",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "code_expires_at": {
+          "name": "code_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_attempts": {
+          "name": "code_attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "client_confirmation_emails_org_id_organizations_id_fk": {
+          "name": "client_confirmation_emails_org_id_organizations_id_fk",
+          "tableFrom": "client_confirmation_emails",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "client_confirmation_emails_set_by_user_id_users_id_fk": {
+          "name": "client_confirmation_emails_set_by_user_id_users_id_fk",
+          "tableFrom": "client_confirmation_emails",
+          "tableTo": "users",
+          "columnsFrom": [
+            "set_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "client_confirmation_emails_shape": {
+          "name": "client_confirmation_emails_shape",
+          "value": "\"client_confirmation_emails\".\"email\" = lower(\"client_confirmation_emails\".\"email\") AND \"client_confirmation_emails\".\"email\" ~ '^[!-~]{3,254}$' AND position('@' in \"client_confirmation_emails\".\"email\") > 1\n        AND (\"client_confirmation_emails\".\"code_hmac\" IS NULL OR \"client_confirmation_emails\".\"code_hmac\" ~ '^[0-9a-f]{64}$')\n        AND (\"client_confirmation_emails\".\"checked_at\" IS NULL) = (\"client_confirmation_emails\".\"code_hmac\" IS NOT NULL)\n        AND \"client_confirmation_emails\".\"code_attempts\" BETWEEN 0 AND 5\n        AND \"client_confirmation_emails\".\"code_expires_at\" > \"client_confirmation_emails\".\"set_at\" AND \"client_confirmation_emails\".\"code_expires_at\" <= \"client_confirmation_emails\".\"set_at\" + interval '30 minutes'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.confirmation_request_mails": {
+      "name": "confirmation_request_mails",
+      "schema": "",
+      "columns": {
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "next_attempt_at": {
+          "name": "next_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "confirmation_request_mails_due_idx": {
+          "name": "confirmation_request_mails_due_idx",
+          "columns": [
+            {
+              "expression": "next_attempt_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"confirmation_request_mails\".\"status\" IN ('pending', 'retry')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "confirmation_request_mails_org_idx": {
+          "name": "confirmation_request_mails_org_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "confirmation_request_mails_request_id_confirmation_requests_id_fk": {
+          "name": "confirmation_request_mails_request_id_confirmation_requests_id_fk",
+          "tableFrom": "confirmation_request_mails",
+          "tableTo": "confirmation_requests",
+          "columnsFrom": [
+            "request_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "confirmation_request_mails_org_id_organizations_id_fk": {
+          "name": "confirmation_request_mails_org_id_organizations_id_fk",
+          "tableFrom": "confirmation_request_mails",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "confirmation_request_mails_status_known": {
+          "name": "confirmation_request_mails_status_known",
+          "value": "\"confirmation_request_mails\".\"status\" IN ('pending', 'retry', 'unknown', 'sent', 'failed')"
+        },
+        "confirmation_request_mails_shape": {
+          "name": "confirmation_request_mails_shape",
+          "value": "\"confirmation_request_mails\".\"attempt\" BETWEEN 0 AND 5 AND (\"confirmation_request_mails\".\"status\" = 'pending') = (\"confirmation_request_mails\".\"attempt\" = 0 AND \"confirmation_request_mails\".\"finished_at\" IS NULL)\n        AND (\"confirmation_request_mails\".\"claimed_at\" IS NULL) = (\"confirmation_request_mails\".\"attempt\" = 0)\n        AND (\"confirmation_request_mails\".\"status\" NOT IN ('sent', 'failed') OR \"confirmation_request_mails\".\"finished_at\" IS NOT NULL)\n        AND (\"confirmation_request_mails\".\"status\" NOT IN ('pending', 'retry') OR \"confirmation_request_mails\".\"finished_at\" IS NULL)\n        AND (\"confirmation_request_mails\".\"reason\" IS NULL OR \"confirmation_request_mails\".\"reason\" ~ '^[a-z][a-z0-9_]{0,63}$')"
         }
       },
       "isRLSEnabled": false

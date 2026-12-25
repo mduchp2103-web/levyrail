@@ -59,6 +59,7 @@ describe("the shared evidence pack vectors (ADR-034 §4.2)", () => {
     const pass = v.result === "valid" || v.result === "valid_key_retired";
     expect(v.payload !== undefined).toBe(pass);
     expect(v.files !== undefined).toBe(pass || v.result === "unsigned");
-    expect(p.not_checked !== null).toBe(v.files !== undefined);
+    for (const x of [p.signatures, p.anchors, p.confirmations, p.not_checked])
+      expect(x !== null).toBe(v.files !== undefined);
   });
 });
