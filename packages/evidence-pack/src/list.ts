@@ -45,11 +45,17 @@ export interface PackList {
   readonly listed: readonly ListedFile[];
   /** The files that go in the ZIP, in the list's order: a withheld one is not among them. */
   readonly files: readonly PackFile[];
+  /** What a signature of this list says of it (ADR-034 §4.2); `iss` and `schema` are the signer's. */
+  readonly signs: Readonly<Record<string, string>>;
 }
 
 /** The pack is over a limit of ADR-034 §4.1 or §4.2; the API answers `413 pack_too_large`. */
 export class PackTooLargeError extends Error {
   override readonly name = "PackTooLargeError";
+}
+/** The signature is of another list: an old one beside a new list, which a pack never holds (§4.3). */
+export class PackSignatureError extends Error {
+  override readonly name = "PackSignatureError";
 }
 
 const NOT_PUBLIC: readonly PackMeaning[] = ["evidence", "snapshot"];
@@ -78,7 +84,9 @@ const PATHS: Readonly<Record<PackMeaning, RegExp>> = {
 const onADay = (path: string): boolean => {
   const day = path.slice("anchors/".length, "anchors/".length + 10);
   const at = new Date(`${day}T00:00:00Z`);
-  return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(day);
+  return (
+    !Number.isNaN(at.getTime()) && at.getUTCFullYear() >= 1 && at.toISOString().startsWith(day)
+  );
 };
 
 /** A `private_withheld` list withholds every snapshot, whoever built it. */
@@ -130,7 +138,14 @@ export const packList = (of: PackOf, files: readonly PackFile[]): PackList => {
     audience: of.audience,
     files: listed,
   });
-  return { manifest, listed, files: kept };
+  const signs = {
+    receipt_kind: of.kind,
+    receipt_id: of.receiptId,
+    audience: of.audience,
+    files_sha256: createHash("sha256").update(canonicalBytes(listed)).digest("hex"),
+    file_count: String(listed.length),
+  };
+  return { manifest, listed, files: kept, signs };
 };
 
 /**
