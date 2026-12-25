@@ -63,6 +63,7 @@ const HANDLED = [
   // mutable tenant content
   "cms_site_secrets",
   "confirmation_requests",
+  "confirmation_signatures",
   "connector_account_objects",
   "connector_pending_secrets",
   "connector_accounts",
@@ -102,6 +103,7 @@ const KEPT = [
   "cms_drafts",
   "confirmation_events",
   "confirmation_request_mails",
+  "confirmation_sign_jobs",
   "connector_evidence_keys",
   "cost_entries",
   "cost_reservations",

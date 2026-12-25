@@ -5743,6 +5743,74 @@ export const confirmationRequestMails = pgTable(
 );
 
 /**
+ * ADR-034 §3.3: a confirmation's signature (levyrail.confirmation.v1), by the action receipts' keys
+ * (ADR-018a). Written only by the owner writer. The org's erasure deletes it: its payload holds the
+ * receipt's hash, which the erasure also takes out of the ledger.
+ */
+export const confirmationSignatures = pgTable(
+  "confirmation_signatures",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    confirmationId: uuid("confirmation_id")
+      .notNull()
+      .references(() => receiptConfirmations.id),
+    kid: text("kid")
+      .notNull()
+      .references(() => receiptSigningKeys.kid),
+    payload: bytea("payload").notNull(),
+    payloadSha256: bytea("payload_sha256").notNull(),
+    signature: bytea("signature").notNull(),
+    signedAt: tstz("signed_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("confirmation_signatures_kid_key").on(t.confirmationId, t.kid),
+    check(
+      "confirmation_signatures_payload_size",
+      sql`octet_length(${t.payload}) BETWEEN 2 AND 16384`,
+    ),
+    check("confirmation_signatures_payload_sha256", sql`${t.payloadSha256} = sha256(${t.payload})`),
+    check("confirmation_signatures_signature_length", sql`octet_length(${t.signature}) = 64`),
+    index("confirmation_signatures_org_idx").on(t.orgId),
+    index("confirmation_signatures_kid_idx").on(t.kid),
+  ],
+);
+
+/** One job per confirmation or withdrawal, queued in its transaction (rule 3); the worker claims it. */
+export const confirmationSignJobs = pgTable(
+  "confirmation_sign_jobs",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    confirmationId: uuid("confirmation_id")
+      .notNull()
+      .references(() => receiptConfirmations.id),
+    status: text("status").notNull().default("queued"),
+    runAfter: tstz("run_after").notNull(),
+    leaseUntil: tstz("lease_until"),
+    claimToken: uuid("claim_token"),
+    claims: integer("claims").notNull().default(0),
+    lapses: integer("lapses").notNull().default(0),
+    createdAt: tstz("created_at").notNull(),
+  },
+  (t) => [
+    oneOf("confirmation_sign_jobs", t.status, "status", JOB_STATUSES),
+    check(
+      "confirmation_sign_jobs_lease",
+      sql`(${t.status} = 'claimed') = (${t.leaseUntil} IS NOT NULL) AND (${t.status} = 'claimed') = (${t.claimToken} IS NOT NULL) AND ${t.claims} >= 0 AND ${t.lapses} >= 0 AND ${t.lapses} <= ${t.claims}`,
+    ),
+    uniqueIndex("confirmation_sign_jobs_one_open")
+      .on(t.confirmationId)
+      .where(sql`${t.status} IN ('queued', 'claimed')`),
+    index("confirmation_sign_jobs_due_idx").on(t.status, t.runAfter),
+  ],
+);
+
+/**
  * ADR-034 §3.2: where the client org's confirmation links go. A table of its own, not a column of
  * `organizations`, which every role of the org reads: no tenant role reads or writes this one. The
  * agency sets the address; it takes requests once its 6-digit code came back. The erasure deletes it.

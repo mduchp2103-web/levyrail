@@ -1219,6 +1219,13 @@
       "when": 1798187921106,
       "tag": "0173_confirmation_link",
       "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "7",
+      "when": 1798187921107,
+      "tag": "0174_confirmation_signatures",
+      "breakpoints": true
     }
   ]
 }
