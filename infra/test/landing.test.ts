@@ -486,9 +486,11 @@ describe("landing pages: what the page may and may not say", () => {
     const t = text(read("security.html"));
     expect(t).toContain("Our API, worker and database run in Frankfurt, Germany.");
     expect(t).toContain(
-      "WordPress access uses a dedicated Author-only account you can revoke at any time.",
+      "During the beta, Levyrail does not sign in to your WordPress site or hold its password.",
     );
-    expect(t).toContain("At launch: on request by email, we delete your account and its data.");
+    expect(t).toContain(
+      "At launch: on request by email, we close your account and delete or redact its personal data and content.",
+    );
     expect(t).toMatch(/keyed hash/);
     // not confirmed: data staying in the EU, holding no write-capable keys, anything about backups or model providers' copies
     expect(t).not.toMatch(
@@ -542,7 +544,7 @@ describe("landing pages: what the page may and may not say", () => {
       ],
       [
         "Where is my data?",
-        "The API, workers and database run in Frankfurt, Germany. API keys are stored only as keyed hashes. WordPress access uses a dedicated Author-only account you can revoke at any time. At launch, you can ask for your account and its data to be deleted.",
+        "The API, workers and database run in Frankfurt, Germany. API keys are stored only as keyed hashes. During the beta, Levyrail does not sign in to your WordPress site or hold its password. At launch, you can ask for your account to be closed and its personal data deleted or redacted.",
       ],
       [
         "How much does it cost?",
@@ -589,7 +591,7 @@ describe("landing pages: what the page may and may not say", () => {
       );
     }
     expect(faq).toContain(
-      "WordPress access uses a dedicated Author-only account you can revoke at any time.",
+      "During the beta, Levyrail does not sign in to your WordPress site or hold its password.",
     );
   });
 
