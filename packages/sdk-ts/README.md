@@ -96,6 +96,17 @@ has the link. It takes **no key and no client**, and the request carries no cred
 before a request is made. It is retried as every read is; a `404` (`not_found`) is the same for an
 id that was never public, was withdrawn or is no longer eligible, and is not retried.
 
+## The evidence pack
+
+_Planned: these answer `404` until the API serves the routes (spec §6.6i)._
+
+`client.actions.evidencePack(actionId)`, `client.getVerificationEvidencePack(verificationId)` and, for
+a published receipt and with no key, `getPublicEvidencePack(publicId, options)` give the pack's ZIP as
+a `Uint8Array`, byte for byte as the API sent it. Keep those bytes: a pack that is unzipped and zipped
+again is another file. **Nothing in the pack is checked by the download.** A pack over 25 MiB is not
+built (`413 pack_too_large`), and an answer that is not a whole `application/zip` file is an
+`invalid_response` error, never bytes.
+
 ## Checking a receipt signature (off-line)
 
 `await verifyReceipt(jws, jwks, { expectedIssuer })` checks one entry of a receipt's `signatures[]`

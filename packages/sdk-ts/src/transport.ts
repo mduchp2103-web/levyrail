@@ -62,6 +62,8 @@ export interface Call {
   readonly options?: CallOptions;
   /** Replaces `{id}` in `path`; it must be a UUID. */
   readonly id?: string;
+  /** The answer is a file of this type (the evidence pack, spec §6.6i): its bytes, never parsed. */
+  readonly file?: "application/zip";
 }
 
 /** A call that has been checked: everything an attempt needs, built once and reused by each. */
@@ -72,6 +74,8 @@ export interface Prepared {
   readonly body: string | undefined;
   /** The key of this call, the same on every attempt: that is what makes a resend safe. */
   readonly idempotencyKey: string | undefined;
+  /** See `Call.file`. */
+  readonly file: Call["file"];
 }
 
 export type Attempt<T> =
@@ -96,6 +100,8 @@ const KEY_PATTERN = /^[\x21-\x7E]+$/;
 const IDEMPOTENCY_KEY_PATTERN = /^[\x20-\x7E]{1,255}$/;
 /** An answer larger than this is not read: an API answer is far smaller (spec §1.9: 512 KiB bodies). */
 const MAX_ANSWER_BYTES = 1_048_576;
+/** A file is read up to the evidence pack's own limit (ADR-034 §4.1: 25 MiB). */
+const MAX_FILE_BYTES = 25 * 1_048_576;
 /** A timer longer than a day is no timer: `setTimeout` fires at once for a delay past 2^31 ms. */
 const MAX_TIMER_MS = 86_400_000;
 /** 5xx problem codes of the spec that say nothing was written (§1.7 `cms_unavailable`, §1.8). */
@@ -152,23 +158,29 @@ export function checkBaseUrl(value: string): string {
   return value.replace(/\/+$/, "");
 }
 
-/** The text of an answer, or `undefined` once it is over the limit (the rest is never read). */
-async function readLimited(res: Response): Promise<string | undefined> {
-  if (res.body === null) return "";
+/** The bytes of an answer, or `undefined` once it is over the limit (the rest is never read). */
+async function readLimited(res: Response, limit: number): Promise<Uint8Array | undefined> {
+  if (res.body === null) return new Uint8Array(0);
   const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  let bytes = 0;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) return text + decoder.decode();
-    bytes += value.byteLength;
-    if (bytes > MAX_ANSWER_BYTES) {
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
       void reader.cancel().catch(() => undefined);
       return undefined;
     }
-    text += decoder.decode(value, { stream: true });
+    chunks.push(value);
   }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return all;
 }
 
 /** A path carries an id only if it is a UUID: `..`, `a/b` and `?x=1` never leave it. */
@@ -211,7 +223,10 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
       .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
       .join("&");
     // (no `Authorization` here: a `Prepared` is a thing a caller may log, the key must not be in it)
-    const headers: Record<string, string> = { Accept: "application/json" };
+    const headers: Record<string, string> = {
+      Accept:
+        call.file === undefined ? "application/json" : `${call.file}, application/problem+json`,
+    };
     if (call.body !== undefined) headers["Content-Type"] = "application/json";
     // An RFC 9651 string: a quote and a backslash inside are escaped with a backslash.
     if (key !== undefined) headers["Idempotency-Key"] = `"${key.replace(/[\\"]/g, "\\$&")}"`;
@@ -221,6 +236,7 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
       headers,
       body: call.body === undefined ? undefined : JSON.stringify(call.body),
       idempotencyKey: key,
+      file: call.file,
     };
   }
 
@@ -242,7 +258,7 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
       controller.abort();
     }, timeoutMs);
     let res: Response;
-    let text: string | undefined;
+    let bytes: Uint8Array | undefined;
     try {
       res = await doFetch(req.url, {
         method: req.method,
@@ -258,9 +274,10 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
       });
       if (!isRedirect(res)) {
         // Not read past the limit, whatever the answer declares: a gateway may stream without end.
+        const limit = req.file !== undefined && res.ok ? MAX_FILE_BYTES : MAX_ANSWER_BYTES;
         const declared = Number(res.headers.get("Content-Length") ?? "0");
-        if (declared > MAX_ANSWER_BYTES) void res.body?.cancel();
-        else text = await readLimited(res);
+        if (declared > limit) void res.body?.cancel();
+        else bytes = await readLimited(res, limit);
       }
     } catch {
       // Any request that changes state may have been done, key or not (hard rule 5).
@@ -311,7 +328,15 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
           ...known(unreadable),
         }),
       );
-    if (text === undefined) return invalid(); // over the limit
+    if (bytes === undefined) return invalid(); // over the limit
+    if (req.file !== undefined && res.ok) {
+      // a whole file of the type asked for, or an error: never a page of a proxy, never a part
+      const type = (res.headers.get("Content-Type") ?? "").split(";")[0]?.trim().toLowerCase();
+      return res.status === 200 && type === req.file && bytes.byteLength > 0
+        ? { ok: true, value: bytes as T }
+        : invalid();
+    }
+    const text = new TextDecoder().decode(bytes);
 
     let json: unknown;
     let parsed = true;
