@@ -321,10 +321,13 @@ rule, and no confirmation builder can copy it.
      own it stores the hash with the send attempt, **before** the mail call (rule 5); the token is
      never in the database.
    - **An unknown outcome is never sent again.** The request then stays open until it expires, not
-     voided, since a token that may have arrived must still work; meanwhile `409
-confirmation_request_open` blocks the agency. Only a
-     provable permanent failure (the provider refused the address) voids it, so the agency can ask
-     again.
+     voided, since a token that may have arrived must still work; meanwhile
+     `409 confirmation_request_open` blocks the agency. A send that provably sent nothing is tried
+     again, up to five attempts. Apart from a change of the address (above), only these void a
+     request (amended 25/12/2026): a provable permanent failure (the provider refused the address,
+     or a fifth attempt that provably sent nothing), or, before anything is sent, a locked client
+     org (`org_locked`) or a client org with no agency any more (no agency or account name to
+     show). The agency can then ask again.
    - **Its form:** the 16 random bytes in base64url without padding, 22 characters. The stored hash
      is the SHA-256 of those 22 ASCII characters, so the API hashes what the page sends and C1's
      functions compare hashes only.
@@ -653,9 +656,9 @@ No name, address, user id or org id is in it (ADR-018 §2).
     one file 1000 entries and 10 000 `{` and `[` bytes. Proofs tried: 2000; an entry past that is
     `too_many`. A file that does not fit in what is left is refused whole, and a smaller file after
     it is still read. A file refused for its bytes uses up nothing; one refused for its lines or
-    entries uses up its bytes. A JWS file over a bound is one `malformed` line, and a well-formed entry that may
-    belong to it is `not_checked`. An anchor file over a bound is one `too_many` entry. A JWS file
-    that is not ASCII is one `malformed` line.
+    entries uses up its bytes. A JWS file over a bound or not ASCII is one `malformed` line, and a well-formed
+    entry that may belong to it is `not_checked` (amended 25/12/2026). An anchor file over a bound
+    is one `too_many` entry.
   - **Results** are listed by file name, byte-wise, then by line or entry. An anchor entry's
     result is one of `included`, `not_included`, `no_root`, `root_mismatch`, `period_mismatch`,
     `signature_not_valid`, `malformed`, `not_checked` or `too_many`, as the shared vectors pin each;
@@ -823,7 +826,10 @@ audience)`.
     - the account org's holder with an `approver` row in the client org confirms; a holder of
       another account org with a row in this client org gets `403 not_agency_member`;
     - the worker stores the token's hash before the mail call; an unknown outcome sends nothing
-      again and leaves the request open; a permanent failure voids it;
+      again and leaves the request open, even when the client org is locked or has no agency
+      afterwards; a refused address voids it; a send that provably sent nothing is tried again,
+      and the fifth such attempt voids it; a locked client org or one with no agency, before
+      anything is sent, voids it and sends nothing;
     - a confirmation adds no row to `action_events` and does not change the receipt's version;
     - two orgs: the account's holder, an `admin` of client org A, changes A's address, checks it and withdraws A's
       confirmation through the link; the withdrawal carries `address_changed_since_confirmation`
@@ -910,7 +916,8 @@ audience)`.
       `file_mismatch`, and a listed file of the listed size with damaged data is `malformed`; a
       garbled verification entry beside `rechecks/` is `malformed`, a well-formed one proving no
       line is `not_checked`, the same entry with no `rechecks/<id>/receipt.jws` (no folder, or an empty one) is `not_included` in a verification's pack and `malformed` in an action's; a
-      JWS file over a bound or not ASCII is one `malformed` line;
+      JWS file over a bound or not ASCII is one `malformed` line, and a well-formed anchor entry
+      that may belong to it is `not_checked`;
 15. **The public pack:**
     - it has no `evidence/`, `snapshot/` or `rechecks/` and no client name;
     - a withdrawn public id is the generic `404`;

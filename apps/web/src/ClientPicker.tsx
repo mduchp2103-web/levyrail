@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { refocus } from "./focus.js";
+import { Icon } from "./ui/Icon.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import type { SignedIn } from "./Callback.js";
 import type { Client, ClientsApi } from "./clients.js";
@@ -242,6 +243,7 @@ export function ClientPicker({
     <button
       ref={toggleButton}
       type="button"
+      className="client-toggle"
       aria-expanded={open}
       disabled={busy}
       onClick={() => {
@@ -251,6 +253,10 @@ export function ClientPicker({
         if (!open && clients === null) read(); // read once, when first opened
       }}
     >
+      {/* A 16px icon on every control (C12, ops #5 8062778384); the word stays the name. */}
+      <span className="lr-btn-icon" aria-hidden="true">
+        <Icon name="clients" />
+      </span>
       Clients
     </button>
   );
