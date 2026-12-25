@@ -88,6 +88,10 @@ class Call:
     body: dict[str, Any] | None = field(default=None, repr=False)
     #: Of a call whose tool ran: the key of ``args``, for the repeat guard.
     args_key: str = field(default="", repr=False)
+    #: The framework's own id for the call, ``None`` when it gave none (``call_id`` is then ours).
+    framework_id: str | None = field(default=None, repr=False)
+    #: ``pause`` marked it: the framework stopped the tool to wait (an approval), nothing was sent.
+    paused: bool = field(default=False, repr=False)
 
 
 class MapError(Exception):
@@ -295,6 +299,7 @@ class Run:
         parallel identical calls cannot both pass."""
         key, since = args_key(args), self._since()
         with self._lock:
+            self._drop_paused(tool, key, call_id)
             refusal = self._refusal(tool, key)
             if refusal is not None:
                 return refusal
@@ -307,7 +312,18 @@ class Run:
         ``None`` for a tool that is not mapped. It does not run the guard (see ``start``)."""
         key, since = args_key(args), self._since()
         with self._lock:
+            self._drop_paused(tool, key, call_id)
             return self._record(tool, args, key, since, call_id, trace_id)
+
+    def _drop_paused(self, tool: str, key: str, call_id: object) -> None:
+        """The caller holds the lock. A paused call is replaced by the same call (tool, the
+        framework's id and arguments) when the framework runs the tool again after the pause."""
+        fid = text.call_id_for(call_id) if call_id is not None else None
+        self.calls[:] = [
+            c
+            for c in self.calls
+            if not (c.paused and c.tool == tool and c.args_key == key and c.framework_id == fid)
+        ]
 
     def _since(self) -> str:
         return text.since_string(self._now(), self._margin)
@@ -321,6 +337,7 @@ class Run:
         cid = text.call_id_for(call_id)
         call = Call(tool, args, cid, since, self._take_attempt(cid), text.trace_id_for(trace_id))
         call.args_key = key
+        call.framework_id = cid if call_id is not None else None
         self.calls.append(call)
         return call
 
@@ -332,6 +349,14 @@ class Run:
                 return False
             call.started = True
             return True
+
+    def pause(self, call: Call) -> None:
+        """The framework stopped the tool to wait, for an approval (LangGraph's ``interrupt()``):
+        the tool did not fail and nothing was sent. The call stays unresolved, so the gate does not
+        pass while it waits, and the same call replaces it when the tool runs again."""
+        with self._lock:
+            if not call.started:
+                call.paused = True
 
     def tool_failed(self, call: Call) -> Outcome:
         """The tool threw: there is no claim to check and no request is sent."""

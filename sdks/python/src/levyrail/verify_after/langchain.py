@@ -35,6 +35,7 @@ from levyrail.verify_after._text import clean_name
 SOURCE = "langchain"  # the ``external.source`` of ADR-033 §2.3
 _MARK = "__levyrail_run__"
 _TURN_LIMIT = "GraphRecursionError"
+_PAUSE = "GraphInterrupt"  # also its ``NodeInterrupt``, by the class list
 
 
 @dataclass
@@ -109,8 +110,8 @@ def _wrap(run: Run, inner: Any) -> Any:
         token = _SLOT.set(slot)
         try:
             result = cls.run(self, tool_input, *args, tool_call_id=tool_call_id, **kw)
-        except BaseException:
-            run.tool_failed(step)
+        except BaseException as error:
+            _failed(run, step, error)
             raise
         finally:
             _SLOT.reset(token)
@@ -132,8 +133,8 @@ def _wrap(run: Run, inner: Any) -> Any:
         token = _SLOT.set(slot)
         try:
             result = await cls.arun(self, tool_input, *args, tool_call_id=tool_call_id, **kw)
-        except BaseException:
-            run.tool_failed(step)
+        except BaseException as error:
+            _failed(run, step, error)
             raise
         finally:
             _SLOT.reset(token)
@@ -179,6 +180,15 @@ def _wrap(run: Run, inner: Any) -> Any:
     wrapped = copy.copy(inner)
     object.__setattr__(wrapped, "__class__", sub)
     return wrapped
+
+
+def _failed(run: Run, step: Call, error: BaseException) -> None:
+    """The tool raised. LangGraph's pause (``interrupt()``) is an exception that is not a failure:
+    the call waits and the graph runs the tool again on resume. Matched by name, as the limit is."""
+    if any(c.__name__ == _PAUSE for c in type(error).__mro__):
+        run.pause(step)
+    else:
+        run.tool_failed(step)
 
 
 def _model_args(inner: Any, tool_input: Any) -> Any:
