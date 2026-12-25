@@ -368,6 +368,7 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
         what: "record_anchor_state(uuid,uuid,text,text,uuid,text,boolean,jsonb,bigint)",
         privilege: "EXECUTE",
       },
+      { what: "record_anchor_timestamp_attempt(uuid,uuid,bytea)", privilege: "EXECUTE" },
       {
         what: "record_receipt_signature(uuid,uuid,bytea,bytea,text,bytea,timestamp with time zone)",
         privilege: "EXECUTE",
@@ -385,6 +386,10 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
         privilege: "EXECUTE",
       },
       { what: "release_verification_sign_job(uuid,uuid,integer)", privilege: "EXECUTE" },
+      {
+        what: "settle_anchor_timestamp(uuid,uuid,integer,text,text,bytea,timestamp with time zone,text)",
+        privilege: "EXECUTE",
+      },
       { what: "stop_failing_webhook_endpoint(uuid)", privilege: "EXECUTE" },
       { what: "store_kill_switch_events(integer)", privilege: "EXECUTE" },
       { what: "verification_sign_input(uuid,uuid)", privilege: "EXECUTE" },
