@@ -19,7 +19,7 @@ const WORDS: Readonly<Record<string, string>> = {
   "slack.post_message": "Post a Slack message",
   "slack.delete_message": "Delete a Slack message",
   "discord.post_message": "Post a Discord message",
-  "teams.post_message": "Post a Teams message",
+  "teams.post_message": "Post a Microsoft Teams message",
   "bluesky.publish_post": "Publish a Bluesky post",
   "webflow.publish_item": "Publish a Webflow item",
   "search_console.submit_sitemap": "Submit a sitemap to Search Console",
