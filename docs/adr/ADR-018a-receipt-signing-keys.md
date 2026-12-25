@@ -325,7 +325,10 @@ keys, `kid` and issuer, under the rules of this section unchanged:
 
 - **A confirmation's job** is queued in the transaction that writes its row and event (rule 3).
   `receipt_payload_sha256` is read from the stored canonical bytes of the confirmed receipt version,
-  never rebuilt, so a re-signature of that version leaves it the same.
+  never rebuilt, so a re-signature of that version leaves it the same. For a verification,
+  `receipt_version` is always `1`, and the builder refuses any other value;
+  `receipt_payload_sha256` is the SHA-256 of the stored `verification_signatures.payload`, the
+  same bytes for every `kid`.
 - **A pack's job** is queued for each of its audiences (`private`, `private_withheld`, and
   `public` when the receipt is published) in the transaction that changes a row its list covers
   (rule 3). A change outside a tenant transaction, such as an anchor landing for a whole batch, is

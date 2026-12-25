@@ -653,6 +653,9 @@ audience)`.
       or withdrawn `public_id` is the generic `404`.
 13. **The JWS:**
     - a confirmation's JWS verifies off-line and names `receipt_payload_sha256`;
+    - a confirmation of a verification has `receipt_version` `1`, its `receipt_payload_sha256` is
+      that of the stored verification payload, and the builder refuses any other version (a shared
+      vector);
     - after a re-signature of the receipt, it still matches;
     - a withdrawal read off-line shows `withdraws`; a lone confirmation is reported with
       `status_not_checked`;
