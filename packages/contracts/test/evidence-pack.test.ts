@@ -185,3 +185,31 @@ describe("levyrail.evidence_pack.v1 (ADR-034 §4.2)", () => {
     );
   });
 });
+
+describe("the manifest's totals (ADR-034 §4.2, amended 25/12)", () => {
+  const many = (n: number, size = "12") =>
+    Array.from({ length: n }, (_, i) => ({
+      path: `evidence/f${String(i).padStart(5, "0")}.json`,
+      meaning: "evidence",
+      size,
+      sha256: H,
+    }));
+  it("holds at most 10 000 entries", () => {
+    expect(ok(manifest({ files: many(10_000) }))).toBe(true);
+    expect(ok(manifest({ files: many(10_001) }))).toBe(false);
+  });
+  it("lists at most 10 times 25 MiB in all", () => {
+    const max = String(25 * 1024 * 1024);
+    expect(ok(manifest({ files: many(10, max) }))).toBe(true);
+    expect(
+      ok(
+        manifest({
+          files: [
+            ...many(10, max),
+            ...many(1).map((f) => ({ ...f, path: "evidence/z.json", size: "1" })),
+          ],
+        }),
+      ),
+    ).toBe(false);
+  });
+});

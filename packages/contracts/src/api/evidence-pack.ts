@@ -22,6 +22,9 @@ const Decimal = z.string().regex(/^(0|[1-9][0-9]{0,7})$/);
 export const MAX_EVIDENCE_PACK_BYTES = 25 * 1024 * 1024;
 /** The longest `manifest.jws`: a 16 KiB payload with this header and the signature (ADR-034 §4.2). */
 export const MAX_EVIDENCE_PACK_JWS = 22025;
+/** At most 10 000 entries, listing at most 10 times 25 MiB in all (ADR-034 §4.2, amended 25/12). */
+export const MAX_EVIDENCE_PACK_FILES = 10_000;
+export const MAX_EVIDENCE_PACK_LISTED_BYTES = 10 * MAX_EVIDENCE_PACK_BYTES;
 export const EVIDENCE_PACK_JWS_TYP = "levyrail-pack+jws";
 
 export const EvidencePackReceiptKind = z.enum(["action", "verification"]);
@@ -120,10 +123,13 @@ export const EvidencePackManifest = z
     receipt_kind: EvidencePackReceiptKind,
     receipt_id: LowerUuid,
     audience: EvidencePackAudience,
-    files: z.array(EvidencePackFile),
+    files: z.array(EvidencePackFile).max(MAX_EVIDENCE_PACK_FILES),
   })
   .strict()
   .superRefine((m, ctx) => {
+    const listed = m.files.reduce((n, f) => n + (f.size === null ? 0 : Number(f.size)), 0);
+    if (listed > MAX_EVIDENCE_PACK_LISTED_BYTES)
+      ctx.addIssue({ code: "custom", path: ["files"], message: "over 10 times 25 MiB listed" });
     const paths = m.files.map((f) => f.path);
     for (let i = 1; i < paths.length; i++) {
       // byte-wise order: every path is ASCII, so UTF-16 code units compare as bytes
