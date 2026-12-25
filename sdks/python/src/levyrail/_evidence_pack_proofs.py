@@ -30,9 +30,11 @@ from levyrail._verify_receipt import (
 )
 
 _MAX_LINES = 64
-_MAX_ENTRIES = 64
+#: More entries than this in one file are `too_many` (ADR-034 §4.2: a receipt's `anchors[]` cap).
+_MAX_ENTRIES = 1000
 #: Proofs tried in all, over every anchor file of a pack: an entry costs one for each usable line of
-#: `receipt.jws` (64 lines, 64 entries and no more than this many tries).
+#: `receipt.jws`, and the tries of a whole pack stop at this many (a bound of this module's, not of
+#: the spec): the entries after that are `too_many` as well.
 _MAX_TRIES = 64 * 64
 #: The entry schemas of the other kinds of JWS in a pack (ADR-023 §4.1, amended): theirs are read by
 #: their own verifiers, so here they are neither a pass nor a tamper.
