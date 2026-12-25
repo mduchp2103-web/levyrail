@@ -47,14 +47,26 @@ describe("the bounds of the proofs in a pack", () => {
     const blank = (n: number) => text("\n".repeat(n));
     const { signatures, confirmations, not_checked } = await proofs([
       [cid(0), blank(1000)],
-      [cid(1), text(`${"\n".repeat(499)}x`)],
-      [cid(2), blank(1)],
+      [cid(1), blank(501)],
+      [cid(2), text(`${"\n".repeat(499)}x`)],
+      [cid(3), blank(1)],
       ["receipt.jws", blank(500)],
     ]);
     expect(signatures).toHaveLength(500);
-    expect(confirmations).toHaveLength(1501);
+    expect(confirmations).toHaveLength(1502);
     expect(confirmations?.every((c) => c.verdict.result === "malformed")).toBe(true);
-    expect(not_checked).toEqual([cid(2)]);
+    expect(not_checked).toEqual([cid(1), cid(3)]);
+  });
+
+  it("counts the bytes of a file that it then refuses for its lines", async () => {
+    const MIB = 1024 * 1024;
+    const { not_checked } = await proofs([
+      [cid(0), new Uint8Array(3 * MIB).fill(10)],
+      [cid(1), new Uint8Array(MIB + 1).fill(0x41)],
+      [cid(2), new Uint8Array(MIB).fill(0x41)],
+      ["receipt.jws", new Uint8Array()],
+    ]);
+    expect(not_checked).toEqual([cid(0), cid(1)]);
   });
 
   it("reads 4 MiB over a pack's JWS files, and as much over its anchor files", async () => {
@@ -83,15 +95,23 @@ describe("the bounds of the proofs in a pack", () => {
       { path: string[] },
     ];
     const jws = new TextDecoder().decode(bytes("receipt.jws")).trim();
-    // 50 lines with the entry's labels, no two the same: only the signature differs
-    const lines = Array.from({ length: 50 }, (_, i) => jws.slice(0, -4) + `AA${String(i + 10)}`);
+    // 60 lines with the entry's labels, no two the same (only the signature differs), and one of another key
+    const lines = Array.from({ length: 60 }, (_, i) => jws.slice(0, -4) + `AA${String(i + 10)}`);
+    const [header = "", ...rest] = jws.split(".");
+    const kid = "lr-202612-00000000";
+    const parsed = JSON.parse(Buffer.from(header, "base64url").toString()) as object;
+    lines.push(
+      [Buffer.from(JSON.stringify({ ...parsed, kid })).toString("base64url"), ...rest].join("."),
+    );
     const wrong = { ...entry, path: ["0".repeat(64), ...entry.path.slice(1)] };
+    // 33 × 60 tries leave 20: too few for one more entry of that kind, enough for the other key's
+    const list = [...Array.from({ length: 34 }, () => wrong), { ...wrong, kid }];
     const { anchors, not_checked } = await proofs([
-      ["anchors/2026-12-16.json", text(JSON.stringify(Array.from({ length: 41 }, () => wrong)))],
+      ["anchors/2026-12-16.json", text(JSON.stringify(list))],
       ["receipt.jws", text(lines.join("\n"))],
     ]);
-    expect(anchors?.slice(0, 40).every((a) => a.result === "not_included")).toBe(true);
-    expect(anchors?.[40]?.result).toBe("too_many");
+    expect(anchors?.slice(0, 33).every((a) => a.result === "not_included")).toBe(true);
+    expect(anchors?.slice(33).map((a) => a.result)).toEqual(["too_many", "not_included"]);
     expect(not_checked).toEqual(["anchors/2026-12-16.json"]);
   });
 

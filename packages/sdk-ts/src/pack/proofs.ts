@@ -385,7 +385,7 @@ export const verifyEvidencePackProofs = async (
     }
     const rootName = `anchors/${period}.root`;
     const rootBytes = zip.read(rootName, 32);
-    // a root file that is not 32 bytes is no root: "" equals none
+    // "" for a longer file; no entry's root is that, nor the hex of a shorter one
     const root =
       rootBytes instanceof Uint8Array ? hexOf(rootBytes) : rootBytes === undefined ? undefined : "";
     const checks: PackAnchorCheck[] = [];

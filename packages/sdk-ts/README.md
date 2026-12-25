@@ -157,10 +157,10 @@ signature to hold. An entry that may belong to a JWS not read here, such as a re
 `not_checked`. Neither function throws for a bad pack.
 
 The proofs step reads at most 4 MiB and 2000 lines of JWS files over a pack, 4 MiB and 2000 entries of
-anchor files (1000 in one file), and tries at most 2000 proofs. A JWS file past that is one `malformed`
-line, and an anchor file or entry one `too_many`; `not_checked` names every such file. Within these
-bounds, and the 25 MiB of a pack, a hostile one can still take about ten seconds of CPU, so check packs
-from strangers in a worker, away from a thread that must answer.
+anchor files (1000 entries, and 10 000 objects and arrays, in one file), and tries at most 2000 proofs.
+A JWS file past that is one `malformed` line, and an anchor file or entry one `too_many`; `not_checked`
+names every such file. Within these bounds, and the 25 MiB of a pack, a hostile one can still take ten to
+fifteen seconds of CPU, so check packs from strangers in a worker, away from a thread that must answer.
 
 ## Checking a webhook
 
