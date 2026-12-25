@@ -371,17 +371,21 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
     await w.raw(sql`delete from evidence_pack_sign_jobs where id = ${k.job}::uuid`); // else claimed next
   });
 
-  it("a job of a sandbox action signs nothing (ADR-018a §2.8)", async () => {
-    for (const t of await w.clients()) {
-      const j = await claim(t, "action", await w.action(t));
-      const m = jcs(manifest(j, BASE));
-      const payload = jcs({ ...(await input(j, m)), iss: ISS });
-      await w.raw(sql`update actions set sandbox = true where id = ${j.receipt}::uuid`);
-      await expectDbError(input(j, m), /this action is not signed/);
-      await expectDbError(record(j, m, payload), /this action is not signed/);
-      expect(await packs(j.receipt)).toEqual([]);
-      expect(await end(j)).toBe(true);
-    }
+  it("a job of a sandbox action or an open one signs nothing (ADR-018a §2.5)", async () => {
+    for (const t of await w.clients())
+      for (const state of [
+        sql`sandbox = true`,
+        sql`execution_status = 'DISPATCHING', verification_status = 'NOT_CHECKED'`,
+      ]) {
+        const j = await claim(t, "action", await w.action(t));
+        const m = jcs(manifest(j, BASE));
+        const payload = jcs({ ...(await input(j, m)), iss: ISS });
+        await w.raw(sql`update actions set ${state} where id = ${j.receipt}::uuid`);
+        await expectDbError(input(j, m), /this action is not signed/);
+        await expectDbError(record(j, m, payload), /this action is not signed/);
+        expect(await packs(j.receipt)).toEqual([]);
+        expect(await end(j)).toBe(true);
+      }
   });
 
   it("a public list is signed only while the receipt is public, and holds no evidence", async () => {
