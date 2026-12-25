@@ -83,6 +83,14 @@ export interface ChatSendSettings {
   readonly stopWaitMs?: number;
 }
 
+/** The e-mails of a client's confirmation link (ADR-034 §3.2): the chat sender's interval and stop. */
+export interface ConfirmationMailSettings {
+  /** One pass over the due e-mails (`sendConfirmationMails` with the process's e-mail sender). */
+  readonly run: (db: Db, stopped: () => boolean) => Promise<ChatSendReport>;
+  /** Replaced only in tests; default `CHAT_SEND_STOP_WAIT_MS`. */
+  readonly stopWaitMs?: number;
+}
+
 /** The weekly report is queued at start-up and then at most once per this interval, single flight. */
 export const WEEKLY_QUEUE_EVERY_MS = 600_000;
 
@@ -162,6 +170,8 @@ export interface LoopSettings {
    * `CHAT_SEND_EVERY_MS` and never while one is running. The loop does not wait for it.
    */
   readonly chat?: ChatSendSettings;
+  /** When set, the loop starts a pass of the confirmation e-mails, as for the chat sender. */
+  readonly confirmationMail?: ConfirmationMailSettings;
   /**
    * When set, the loop starts a queueing pass of the weekly report before a claim, at most once per
    * `WEEKLY_QUEUE_EVERY_MS` and never while one is running. The loop does not wait for it.
@@ -216,6 +226,7 @@ function report(
     | "housekeeping"
     | "anomaly scan"
     | "chat send"
+    | "confirmation mail"
     | "webhook send"
     | "kill switch events"
     | "weekly queue"
@@ -268,6 +279,9 @@ export async function runLoop(
   // The pass in flight, if any: single flight, so a slow provider costs one pass, never one per
   // poll, and two passes never hold claims of the same queue at once.
   let sending: Promise<void> | undefined;
+  // The same for the confirmation e-mails.
+  let mailing: Promise<void> | undefined;
+  let lastMail: number | undefined;
   let lastQueued: number | undefined;
   // The queueing pass in flight, if any: single flight, as for the chat sender.
   let queueing: Promise<void> | undefined;
@@ -388,6 +402,28 @@ export async function runLoop(
           })
           .finally(() => {
             sending = undefined;
+          });
+      }
+    }
+    const cm = settings.confirmationMail;
+    if (cm !== undefined && mailing === undefined) {
+      const at = deps.now().getTime();
+      if (lastMail === undefined || at - lastMail >= CHAT_SEND_EVERY_MS || at < lastMail) {
+        lastMail = at;
+        // Never a gate for the jobs, as the chat sender. Counts only: never an address or a token.
+        mailing = cm
+          .run(deps.db, stopped)
+          .then((r) => {
+            if (r.sent + r.retry + r.unknown + r.failed + r.unrecorded > 0)
+              console.log(
+                `worker confirmation mail: sent=${String(r.sent)} retry=${String(r.retry)} unknown=${String(r.unknown)} failed=${String(r.failed)} unrecorded=${String(r.unrecorded)}`,
+              );
+          })
+          .catch((e: unknown) => {
+            report("confirmation mail", e);
+          })
+          .finally(() => {
+            mailing = undefined;
           });
       }
     }
@@ -592,6 +628,7 @@ export async function runLoop(
     bounded(anchoring, settings.anchor?.stopWaitMs ?? ANCHOR_STOP_WAIT_MS),
     bounded(verifying, settings.verify?.stopWaitMs ?? VERIFY_STOP_WAIT_MS),
     bounded(sending, settings.chat?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS),
+    bounded(mailing, settings.confirmationMail?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS),
     bounded(sendingHooks, settings.webhooks?.stopWaitMs ?? WEBHOOK_SEND_STOP_WAIT_MS),
     bounded(
       storingSwitch,
