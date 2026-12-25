@@ -67,7 +67,7 @@ const json = (v: unknown): Uint8Array => canonicalBytes(present(v));
  * What the audience may see of it, for the summary (ADR-034 §4.3): no value of a withheld snapshot, and in
  * public neither evidence nor a snapshot. The list alone would leave this to whoever draws the PDF.
  */
-export const contentFor = (of: PackOf, c: PackContent): PackContent => ({
+export const contentFor = <C extends PackContent>(of: PackOf, c: C): C => ({
   ...c,
   evidence: of.audience === "public" ? [] : c.evidence,
   snapshots:
