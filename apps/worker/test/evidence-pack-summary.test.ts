@@ -201,5 +201,40 @@ it("a verification: its verdict as on its page; VERIFIED needs its last read to 
   const reading = vs({ ...v, state: "reading", verdict: null, decided_at: null, signature: null }, null, []); // prettier-ignore
   expect([reading.status, reading.signature[0]?.text]).toEqual(["READING", "Not signed yet"]);
   expect(reading.rows).not.toHaveProperty("Decided");
+  // decided and not signed yet: said so, with the times of each step and the verifications it names
+  const [asked, other, first] = ["2026-12-24T20:00:00.000Z", "id-same", "id-first"];
+  const p = vs({ ...v, signature: "pending", created_at: asked, duplicate_of: other, rechecks_of: first }, good, []); // prettier-ignore
+  expect(p.signature).toEqual([{ text: "Not signed yet" }]);
+  expect(p.rows).toMatchObject({ Asked: "24 Dec 2026, 20:00 UTC", Decided: "24 Dec 2026, 21:40 UTC", "Same as": other, "Re-check of": first }); // prettier-ignore
+  const words = (verdict: string) => vs({ ...v, verdict, code: "x" }, pending).rows["Verdict"];
+  expect(words("NOT_FOUND")).toMatch(
+    /^The connected read-only account cannot see such an object\./,
+  );
+  expect(words("PENDING")).toBe("Not decided yet at the source. Send a new verification later.");
+  // signed again with a new key: the newest, as `signature` of the receipt
+  const jws = (kid: string) => `${b64({ kid })}.${b64({})}.s`;
+  expect(vs(v, good, [jws("old"), jws("new")]).signature.map((x) => x.text)).toEqual(["Signed by Levyrail · key", "new", "· Version 1"]); // prettier-ignore
   expect(vs({ ...v, verdict: "MISMATCH", code: "title" }, { ...good, result: "fail" }).rows).toMatchObject({ Code: "title", Verdict: "The object is there but differs from what was claimed." }); // prettier-ignore
+});
+
+it("after a new signature of the same version the line names the newest key, as the receipt does", () => {
+  const jws = (version: number, kid: string) => `${b64({ kid })}.${b64({ receipt_version: version })}.s`; // prettier-ignore
+  // as a pack lists them: newest version first, then oldest signature first
+  const s = summary(receipt, { signatures: [jws(3, "old"), jws(3, "new"), jws(2, "older")] });
+  expect(s.signature.map((x) => x.text)).toEqual([
+    "Signed by Levyrail · key",
+    "new",
+    "· Version 3",
+  ]);
+});
+
+it("a source that is not that of every line is said of a part only", () => {
+  const cost = (bases: string[]) => {
+    const lines = bases.map((b) => ({ cost_status: "METERED", amount: known(b) }));
+    return summary({ ...receipt, cost: { currency: "USD", lines, total } }).receipt.at(-1)?.value;
+  };
+  expect(cost(["customer_reported", "customer_reported"])).toBe("0.042118 USD (self-reported by the customer)"); // prettier-ignore
+  expect(cost(["customer_reported", "provider_usage"])).toBe("0.042118 USD (partly self-reported by the customer)"); // prettier-ignore
+  const mixed = [{ cost_status: "RECONCILED", amount: known("provider_billing") }, { cost_status: "RELEASED", amount: known("provider_billing") }]; // prettier-ignore
+  expect(summary({ ...receipt, cost: { currency: "USD", lines: mixed, total } }).receipt.at(-1)?.label).toBe("Cost, billed by the provider"); // prettier-ignore
 });

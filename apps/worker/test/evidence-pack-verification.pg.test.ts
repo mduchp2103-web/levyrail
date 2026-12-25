@@ -100,9 +100,20 @@ describePg("the evidence pack of a verification (real Postgres)", () => {
     const { key } = await createApiKey(pgx.admin, t.org, ["actions:read"], { pepper: PEPPER, agentId: t.agent }); // prettier-ignore
     return (await call(app, "GET", `/v1/verifications/${id}`, key)).json() as Promise<JsonValue>;
   };
-  const readAs = (t: Org, id: string, audience: "private" | "public" = "private") =>
+  const readAs = (
+    t: Org,
+    id: string,
+    audience: "private" | "public" = "private",
+    agentId: string | null = null,
+  ) =>
     withOrgSnapshot(pgx.app, t.org, (tx) =>
-      readVerificationPack(tx, { kind: "verification", receiptId: id, audience }, SETTINGS, kid),
+      readVerificationPack(
+        tx,
+        { kind: "verification", receiptId: id, audience },
+        { agentId },
+        SETTINGS,
+        kid,
+      ),
     );
   /** Signs the packs the database queued for `id`, then serves one as the API does. */
   const packOf = async (t: Org, id: string) => {
@@ -113,7 +124,13 @@ describePg("the evidence pack of a verification (real Postgres)", () => {
     const of = { kind: "verification", receiptId: id, audience: "private" } as const;
     const { zip, current, pdf } = await withOrgSnapshot(pgx.app, t.org, async (tx) => {
       const stored = await latestEvidencePack(tx, of);
-      const content = await readVerificationPack(tx, of, SETTINGS, stored?.kid ?? null);
+      const content = await readVerificationPack(
+        tx,
+        of,
+        { agentId: null },
+        SETTINGS,
+        stored?.kid ?? null,
+      );
       if (content === null || stored?.summaryPdf == null) throw new Error("no stored pack");
       return { ...servePack(of, content, stored), pdf: Buffer.from(stored.summaryPdf) };
     });
@@ -145,6 +162,11 @@ describePg("the evidence pack of a verification (real Postgres)", () => {
       expect(all.join("\n")).not.toContain("Launch notes");
       expect(await readAs(other, id)).toBeNull();
       expect(await readAs(t, id, "public")).toBeNull();
+      // an agent's key finds its own agent's only (ADR-032 §3.2)
+      expect(await readAs(t, id, "private", t.agent)).toEqual(await readAs(t, id));
+      expect(await readAs(t, id, "private", randomUUID())).toBeNull();
+      // the newest of its own times: here the signature's, after the verdict
+      expect(c.stateAsOf > (answer as { decided_at: string }).decided_at).toBe(true);
     }
   });
 
@@ -156,6 +178,11 @@ describePg("the evidence pack of a verification (real Postgres)", () => {
     expect([first?.evidence, first?.signatures]).toEqual([[], []]);
     expect((await readOnce(id, "unknown", T1)).outcome).toBe("reread");
     expect((await readAs(t, id))?.evidence).toHaveLength(1);
+    // while it reads, the state is that of its last read
+    const { id: still } = await w.create(t, { tier: "full" });
+    const at = new Date(Date.now() + 1_000);
+    expect((await readOnce(still, "unknown", at)).outcome).toBe("reread");
+    expect((await readAs(t, still))?.stateAsOf).toBe(at.toISOString());
     expect((await readOnce(id, "pass", T2)).outcome).toBe("done");
     expect((await readAs(t, id))?.receipt).toEqual(await answerOf(t, id));
     await sign(id);
@@ -173,5 +200,25 @@ describePg("the evidence pack of a verification (real Postgres)", () => {
       values (${randomUUID()}::uuid, ${t.org}::uuid, ${id}::uuid, 1, sha256('x'), 'agency', ${t.user}::uuid, '2099-01-02T10:00:00Z')`);
     const text = (await packOf(t, id)).all.join(" ").replace(/ +/g, " ");
     expect(text).toContain("Confirmed by the agency, 2 Jan 2099, 10:00 UTC · version 1 · not signed yet."); // prettier-ignore
+  });
+
+  it("a read that did not pass shows the judge's words, never what the source holds; one that passed, all of it", async () => {
+    for (const t of orgs) {
+      const evidence = { fetched_at: "2026-12-24T12:00:03.120Z", provider: "notion", verdict: "mismatch", object_id: "re_1", object_status: "succeeded", amount_minor: "987654", currency: "EUR", created_at: null, failed: "amount", matched_by: "reported", error: null }; // prettier-ignore
+      const { id } = await w.create(t);
+      const job = (await claimVerificationJobs(pgx.worker, 100, 60)).find((j) => j.verificationId === id); // prettier-ignore
+      if (job === undefined) throw new Error("no read job was claimed");
+      await recordVerificationRead(pgx.worker, job, { checks: [{ check: "connector_read", result: "fail", code: "amount", evidence, checkedAt: T1 }], verdict: "MISMATCH", code: "amount", failed: "amount", matchedBy: null, objectKey: "re_1" }); // prettier-ignore
+      const shown = { fetched_at: evidence.fetched_at, provider: "notion", verdict: "mismatch", failed: "amount", matched_by: "reported", error: null }; // prettier-ignore
+      const withheld = ["amount_minor", "created_at", "currency", "object_id", "object_status"];
+      const read = await readAs(t, id);
+      expect(read?.evidence).toEqual([{ check: "connector_read", value: { check: "connector_read", result: "fail", code: "amount", checked_at: T1.toISOString(), evidence: shown, withheld } }]); // prettier-ignore
+      await sign(id);
+      const { all } = await packOf(t, id);
+      expect(all.slice(1, 3)).toEqual(["notion.create_page", "MISMATCH"]);
+      expect(all.join("\n")).not.toMatch(/987654|EUR/);
+      const passed = await readAs(t, await decided(t));
+      expect(passed?.evidence).toMatchObject([{ value: { evidence: { title_sha256: "ab" }, withheld: [] } }]); // prettier-ignore
+    }
   });
 });

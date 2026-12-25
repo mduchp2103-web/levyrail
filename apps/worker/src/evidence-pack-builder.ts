@@ -21,7 +21,7 @@ export const packBuilder = (
     withOrgSnapshot(db, job.orgId, async (tx) => {
       const { kind, receiptId, audience } = job;
       if (kind === "verification") {
-        const content = await readVerificationPack(tx, { kind, receiptId, audience }, settings, kid); // prettier-ignore
+        const content = await readVerificationPack(tx, { kind, receiptId, audience }, { agentId: null }, settings, kid); // prettier-ignore
         if (content === null) throw new NoPackError("evidence pack: no such verification");
         // It has no public page (§4.2), so no QR.
         return { ...content, facts: { publicUrl: null, confirmations: await listConfirmations(tx, { kind, receiptId }) } }; // prettier-ignore

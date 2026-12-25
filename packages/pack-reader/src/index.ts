@@ -7,6 +7,7 @@ import {
   listConfirmations,
   listReceiptSigningKeys,
   type ReceiptSigningKeyRow,
+  type VerificationReader,
   verificationOf,
   verificationSignature,
 } from "@levyrail/db";
@@ -123,25 +124,45 @@ export interface VerificationCheck {
   readonly code: string | null;
   readonly checked_at: string;
   readonly evidence: unknown;
+  /** The stored fields that this file leaves out, by name. */
+  readonly withheld: readonly string[];
 }
+
+/** The judge's own words, for a read that did not pass. */
+const JUDGED = ["fetched_at", "provider", "verdict", "failed", "matched_by", "error"];
+
+/**
+ * What a check's file says of the source. A pass shows what the caller had claimed. Any other read may hold
+ * what the source has instead (a refund's true amount), which no answer of the API shows (ADR-034 §4.2,
+ * ADR-032 §3.5): the judge's own words are kept, and every other field is named, never shown.
+ */
+const evidenceShown = (result: string, stored: unknown) => {
+  const all = Object.entries((stored ?? {}) as Record<string, unknown>);
+  const kept = (k: string) => result === "pass" || JUDGED.includes(k);
+  return {
+    evidence: Object.fromEntries(all.filter(([k]) => kept(k))),
+    withheld: all.filter(([k]) => !kept(k)).map(([k]) => k).sort(), // prettier-ignore
+  };
+};
 
 /**
  * The same for the receipt of a verification (ADR-032), as an owner reads it. Null when there is no such
- * pack: a verification has no public page (§4.2), and another org's or an unknown one is not found.
+ * pack: a verification has no public page (§4.2), and what `reader` may not see (another org's, or for an
+ * agent another agent's, ADR-032 §3.2) is not found.
  */
 export async function readVerificationPack(
   tx: Db,
   of: EvidencePackOf & { readonly kind: "verification" },
+  reader: VerificationReader,
   { issuer }: Pick<PackSettings, "issuer">,
   listKid: string | null,
 ): Promise<PackContent | null> {
   if (of.audience === "public") return null;
-  // The caller has checked who may ask, an agent's own verifications included (§4.1).
-  const v = await verificationOf(tx, of.receiptId, { agentId: null });
+  const v = await verificationOf(tx, of.receiptId, reader);
   if (v === null) return null;
   const signature = v.state === "done" ? await verificationSignature(tx, v.id) : null;
   // Every read, oldest first: a full verification may have read again while the source was pending.
-  const checks = v.checks.map((c): VerificationCheck => ({ check: c.check, result: c.result, code: c.code, checked_at: c.checkedAt.toISOString(), evidence: c.evidence })); // prettier-ignore
+  const checks = v.checks.map((c): VerificationCheck => ({ check: c.check, result: c.result, code: c.code, checked_at: c.checkedAt.toISOString(), ...evidenceShown(c.result, c.evidence) })); // prettier-ignore
   const times = [v.createdAt, ...(v.decidedAt === null ? [] : [v.decidedAt])];
   return {
     receipt: verificationBody(v, signature),
