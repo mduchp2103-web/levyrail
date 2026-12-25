@@ -139,6 +139,8 @@ const KEPT = [
   "verification_events",
   "verification_jobs",
   "verification_mismatches",
+  "verification_sign_jobs",
+  "verification_signatures",
   "wallet_spend",
   "wallet_spend_events",
   "webhook_endpoint_events",
