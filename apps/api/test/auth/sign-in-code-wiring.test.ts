@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 const SESSION = { sessionSecret: "s".repeat(40) };
-const VERIFY = { signupsPerIpDay: 50, freeBudgetMicros: 5_000_000n };
+const VERIFY = { signupsPerIpDay: 50, freeBudgetMicros: 5_000_000n, signInCode: true };
 const app = (over: { session?: boolean; verify?: boolean } = {}) =>
   createApp({
     db,
@@ -77,6 +77,43 @@ describe("the sign-in code through createApp", () => {
     const orgA = ((await ra.json()) as { org: { id: string } }).org.id;
     const orgB = ((await rb.json()) as { org: { id: string } }).org.id;
     expect(orgA).not.toBe(orgB);
+  });
+
+  it("the switch is off (the default): the e-mail is the link alone, the route does not exist, and the link still signs in", async () => {
+    const off = createApp({
+      db,
+      apiKey: { pepper: "p".repeat(40) },
+      session: SESSION,
+      auth: {
+        authDb: db,
+        limitDb: db,
+        humanCheck: fakeHumanCheck(),
+        emailSender: mail,
+        ipHashKey: "k".repeat(32),
+        appOrigin: "https://app.example.com",
+        socketAddress: () => "203.0.113.7",
+        verify: { signupsPerIpDay: 50, freeBudgetMicros: 5_000_000n },
+      } satisfies AuthDeps,
+    });
+    expect(routes(off)).not.toContain("POST /v1/auth/sign-in-code/verify");
+    expect(routes(off)).toContain("POST /v1/auth/magic-link/verify");
+    const text = await ask(off, "ann@example.com");
+    expect(codeOf(text)).toBeUndefined();
+    expect(text).not.toMatch(/\b\d{6}\b/);
+    const token = /#token=([^\s&]+)/.exec(text)?.[1];
+    expect(token).toBeTruthy();
+    expect(
+      (
+        await post(off, "/v1/auth/sign-in-code/verify", {
+          email: "ann@example.com",
+          code: "123456",
+        })
+      ).status,
+    ).toBe(404);
+    expect((await post(off, "/v1/auth/magic-link/verify", { token })).status).toBe(200);
+    // The same with the switch on, for a second person in a second org: code and link both exist.
+    const on = app();
+    expect(codeOf(await ask(on, "bob@example.com"))).toMatch(/^\d{6}$/);
   });
 
   it("without the verify settings the e-mail is the link alone and the route does not exist", async () => {

@@ -22,6 +22,12 @@ export interface VerifySettings {
   readonly freeBudgetMicros: bigint;
   /** `LEVYRAIL_RL_VERIFY_IP_PER_HOUR` (default 30): verifications per client per hour. */
   readonly verifyIpPerHour?: number;
+  /**
+   * `LEVYRAIL_SIGNIN_CODE_ENABLED` (ADR-005b, default off): the six-digit code in the sign-in e-mail
+   * and its verify route exist together, or neither does. Absent or `false` → no code is sent and
+   * `POST /v1/auth/sign-in-code/verify` is not registered.
+   */
+  readonly signInCode?: boolean;
 }
 
 /** What the sign-in routes need (ADR-005 §2.1, §2.5–§2.8; ADR-005a). */

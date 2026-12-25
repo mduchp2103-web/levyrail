@@ -36,6 +36,11 @@ export interface SignInConfig {
    */
   readonly signupsOpen: boolean;
   /**
+   * `LEVYRAIL_SIGNIN_CODE_ENABLED` (ADR-005b, default `false`): the six-digit code in the sign-in
+   * e-mail and its verify route, together. Off until the sign-in page has its field.
+   */
+  readonly signInCodeEnabled: boolean;
+  /**
    * `LEVYRAIL_FREE_BUDGET_MICROS` (ADR-005 §2.2, default 5 000 000 = 5 USD): the limit of the sample
    * budget, in micro-units. A bigint: money is never a JS number (hard rule 1).
    */
@@ -212,6 +217,14 @@ function int(env: Env, name: string, fallback: number, min: number, max: number)
   if (n < min || n > max)
     throw new AuthConfigError(`${name} must be between ${String(min)} and ${String(max)}`);
   return n;
+}
+
+/** A switch that is off unless it is exactly `true`; `false` is the same as unset; anything else is refused. */
+function flag(env: Env, name: string): boolean {
+  const raw = env[name];
+  if (raw === undefined || raw === "false") return false;
+  if (raw === "true") return true;
+  throw new AuthConfigError(`${name} must be true or false`);
 }
 
 /** A positive whole amount of micro-units, as a bigint (hard rule 1: money is never a `number`). */
@@ -476,6 +489,7 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
     humanCheck,
     signupsPerIpDay: int(env, "LEVYRAIL_SIGNUPS_PER_IP_DAY", 5, 1, 10_000),
     signupsOpen: enabled === "true",
+    signInCodeEnabled: flag(env, "LEVYRAIL_SIGNIN_CODE_ENABLED"),
     freeBudgetMicros: micros(
       env,
       "LEVYRAIL_FREE_BUDGET_MICROS",

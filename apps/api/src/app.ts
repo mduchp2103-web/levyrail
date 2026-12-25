@@ -189,8 +189,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       registerMagicLinkRequest(app as unknown as Hono, {
         ...deps.auth,
         // The key of the sign-in code is derived from the session secret (ADR-005b §2.1).
-        // Only where the verify route exists too: a code that no route accepts is never sent.
-        ...(deps.session === undefined || deps.auth.verify === undefined
+        // Only where the code is switched on (LEVYRAIL_SIGNIN_CODE_ENABLED, default off) and its
+        // verify route exists too: a code that no route accepts is never sent.
+        ...(deps.session === undefined || deps.auth.verify?.signInCode !== true
           ? {}
           : { signInCodeSecret: deps.session.sessionSecret }),
       });
@@ -222,8 +223,10 @@ export function createApp(deps: ApiDeps): Hono<Env> {
             : { socketAddress: deps.auth.socketAddress }),
         };
         registerMagicLinkVerify(app as unknown as Hono, verifyDeps);
-        // The six-digit code of the same e-mail (ADR-005b): the same settings, the same IP bucket.
-        registerSignInCodeVerify(app as unknown as Hono, verifyDeps, signInCodeCounter);
+        // The six-digit code of the same e-mail (ADR-005b): the same settings, the same IP bucket,
+        // and only while it is switched on, together with the e-mail text above.
+        if (verify.signInCode === true)
+          registerSignInCodeVerify(app as unknown as Hono, verifyDeps, signInCodeCounter);
       }
     }
   }
