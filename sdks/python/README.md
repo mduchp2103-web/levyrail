@@ -195,8 +195,12 @@ canonicalizer and the payload check need no crypto library; checking the signatu
   `anchors/<period>.root`'s, else `not_included`, `period_mismatch`, `root_mismatch` or `no_root`;
   `signature_not_valid` when it proves a line whose signature does not hold (an anchor is not a
   signature); an entry of a verification or a confirmation (ADR-023 §4.1) is `not_checked` in this
-  version, not even for its form, which is neither a pass nor a tamper, and more than 1000 entries in a file, or more tries than 4096 over
-  all the files, is `too_many`. An anchor never turns an invalid signature into a valid one. The
+  version, not even for its form, which is neither a pass nor a tamper. Two equal lines are one
+  leaf. An anchor file is read as `JSON.parse` reads it (`NaN` or a repeated key: the whole file is
+  `malformed`; a number too long to be an integer spoils its entry only). More than 1000 entries in a
+  file, a file over 4 MiB or with over 10 000 objects and arrays, more than 4096 results over all the
+  files, or more than 4096 tries, is `too_many` (bounds of this library's). An anchor never turns an
+  invalid signature into a valid one. The
   timestamp token (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4).
 
 - `levyrail.verify_receipt_signatures(receipt, jwks, expected_issuer=...)` gives the verdict of a
