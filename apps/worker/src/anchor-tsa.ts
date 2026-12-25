@@ -21,7 +21,12 @@ export type TsaAnswer =
   /** A final answer of any HTTP status, read whole within the cap. */
   | { readonly kind: "answer"; readonly status: number; readonly body: Uint8Array }
   /** No answer: it may have been answered (and paid) all the same. */
-  | { readonly kind: "unknown"; readonly reason: "timeout" | "network" }
+  | {
+      readonly kind: "unknown";
+      readonly reason: "timeout" | "network";
+      /** For `network`: bounded-http's closed error code, or `thrown`; logged, never stored. */
+      readonly error?: string;
+    }
   /** An answer that is not one: a redirect (not followed) or a body over the cap. */
   | { readonly kind: "refused"; readonly error: "redirect" | "too_large" };
 
@@ -83,14 +88,16 @@ export function tsaPort(
     try {
       read = await boundedPostBytes(url, opts, request, "application/timestamp-query", "application/timestamp-reply"); // prettier-ignore
     } catch {
-      return { kind: "unknown", reason: "network" };
+      // a set-up fault bounded-http throws (a development CA outside development)
+      return { kind: "unknown", reason: "network", error: "thrown" };
     }
     if (read.kind === "response")
       return { kind: "answer", status: read.status, body: new Uint8Array(read.body) };
     if (read.error === "timeout") return { kind: "unknown", reason: "timeout" };
     if (read.error === "redirect_limit") return { kind: "refused", error: "redirect" };
     if (read.error === "too_large") return { kind: "refused", error: "too_large" };
-    return { kind: "unknown", reason: "network" };
+    // a refused host or address is a configuration fault, not an outage: its code is logged
+    return { kind: "unknown", reason: "network", error: read.error };
   };
 }
 

@@ -408,6 +408,33 @@ describePg("anchor_timestamp job (ADR-035 §3.2–§3.4, real Postgres)", () => 
     expect(r[0]?.gen).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/);
   });
 
+  it("a refused address is unknown, network, with its closed code logged; no request leaves", async () => {
+    const b = await batch();
+    const tsa = tsaSetup(
+      {
+        LEVYRAIL_TSA_URL: fake.url("/ts"),
+        LEVYRAIL_TSA_AUTH: AUTH,
+        LEVYRAIL_TSA_TRUST: fake.trustPem,
+      },
+      {
+        ...fake.options,
+        lookup: () => Promise.resolve([{ address: "169.254.169.254", family: 4 }]),
+      },
+    ).tsa;
+    expect(await runAnchorTimestamp(pgx.worker, deps(tsa), await claim(), () => new Date())).toBe("pending"); // prettier-ignore
+    expect(await rows(b)).toEqual([expect.objectContaining({ attempt: 1, outcome: "unknown", reason: "network" })]); // prettier-ignore
+    expect(lines).toContain("anchor_timestamp_network attempt=1 error=blocked_address");
+    expect(fake.seen).toEqual([]);
+  });
+
+  it("a non-2xx answer: the status is logged and a body that is no TimeStampResp is malformed_token", async () => {
+    const b = await batch();
+    expect(await runAnchorTimestamp(pgx.worker, deps(setup("/nothing-here")), await claim(), () => new Date())).toBe("pending"); // prettier-ignore
+    expect(await rows(b)).toEqual([expect.objectContaining({ attempt: 1, outcome: "rejected", reason: "malformed_token" })]); // prettier-ignore
+    expect(lines).toContain("anchor_timestamp_http attempt=1 status=404");
+    expect(fake.seen.map((x) => x.path)).toEqual(["/nothing-here"]);
+  });
+
   it("a timeout is unknown and the job deferred; the next attempt is a new request with a new nonce", async () => {
     const b = await batch();
     expect(await runAnchorTimestamp(pgx.worker, deps(setup("/hang", {}, 500)), await claim(), () => new Date())).toBe("pending"); // prettier-ignore
