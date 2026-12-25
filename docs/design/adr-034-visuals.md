@@ -81,8 +81,12 @@ under it one muted line saying what confirming is and is not.
   same for every case (§3.2 point 4). No error tone, so it does not read as an attack.
 - **Already confirmed** (`client_confirmed_version` set): the same card, then **Withdraw the
   confirmation** as a secondary button (`x`), never danger-filled, so it is not the page's loudest
-  thing. It asks once inline ("Withdraw" / "Keep it"); the answer with `withdrawn: true` shows
-  "Withdrawn. The agency sees it on the receipt. You can close this page." (words to C9).
+  thing. The lead reads "You confirmed version <n> of this receipt.", plus C9's line about a newer
+  version when there is one. It asks once inline ("Withdraw your confirmation? The agency will see
+  it as withdrawn.", "Withdraw" / "Keep it"); after `withdrawn: true`: "Withdrawn. The agency sees
+  it on the receipt. You can close this page." Words: C9 (ops 8052043555). History lines use #2209's
+  "Withdrawn by the agency" and "Withdrawn through a link sent to the address the agency registered
+  for the client".
 - **Opening never confirms:** the view loads with the button; only the press sends the confirm.
 - **Busy:** the button uses `loading` (spinner, keeps its width) and a `role="status"` line.
 
