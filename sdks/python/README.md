@@ -6,14 +6,15 @@ rule of §1.8, the same as the TypeScript SDK ([`packages/sdk-ts`](../../package
 (`levyrail.schemas`, `TypedDict`s) are generated from
 [`apps/api/openapi.json`](../../apps/api/openapi.json) by `python tools/generate_schemas.py`.
 Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to PyPI as `levyrail` once the first release is approved
-(`.github/workflows/publish.yml`); until then install it from this repository.
+(`.github/workflows/publish.yml`); until then install it from this repository: `pip install ./sdks/python` (add the `[verify]` extra,
+`pip install "./sdks/python[verify]"`, to check receipts).
 
 ## Quickstart (against the local mock)
 
 ```sh
 pnpm install
 pnpm exec tsx tests/contract/mock/cli.ts      # keeps this terminal; prints the URL and two keys
-# in a second terminal:
+# in a second terminal, from the repository root:
 LEVYRAIL_BASE_URL=<url> LEVYRAIL_API_KEY=<agent key> LEVYRAIL_HUMAN_KEY=<human key> \
   PYTHONPATH=sdks/python/src python3 sdks/python/examples/quickstart.py
 ```
@@ -38,7 +39,8 @@ server (`propose_action`, `check_budget`, `get_receipt`, `get_action`, `list_act
 **Generated class names.** The receipt's `verification.results` gained a typed variant
 (`connector_read`, with #800). In `levyrail.schemas` the name `ActionReceiptV1VerificationResultsOption3`
 now means that variant, and the open fallback (a check the document does not name yet, evidence
-`dict[str, Any]`) moved to `...Option4`. Code that imported `...Option3` still imports, but gets a
+`dict[str, Any]`) moved to `...Option6` (`Option4` is the typed on-chain payment variant and `Option5` a result
+with no evidence). Code that imported `...Option3` still imports, but gets a
 different, stricter type. Do not import a numbered name in your own code: the numbers are generated,
 are not part of the contract and move when a variant is added.
 
@@ -84,10 +86,10 @@ contract has none) is read as a `Decimal`, never a `float`.
 
 - Any `GET` is resent after a network error, a timeout, a problem with `retryable: true` or a gateway
   429/502/503/504 with no problem body.
-- A call that creates (`actions.propose`, `actions.issue_execution_token`, `actions.report_result`)
-  carries an `Idempotency-Key` (made for you, or `idempotency_key=`), the **same** on every attempt.
-- A call that changes state and has no key (`cancel`, `decide`, `resolve_unknown`, `policy.publish`,
-  `kill_switch.set`) is **never** resent.
+- A call that creates (`actions.propose`, `actions.issue_execution_token`, `actions.report_result`,
+  `actions.undo`, `verifications.create` and `client.verify`) carries an `Idempotency-Key` (made for you, or `idempotency_key=`), the **same** on every attempt.
+- A call that changes state and has no key (`cancel`, `decide`, `resolve_unknown`, `policy.publish`, `policy.put`,
+  `kill_switch.set`, `anomaly.set_settings`) is **never** resent.
 - **No answer is an unknown outcome**: after a network error or a timeout of a call that changes
   state, `outcome_unknown` is `True`. The same holds for a gateway's 5xx, a 5xx of the API other than
   `cms_unavailable` and `kill_switch_busy`, and a success the SDK cannot read. Resend a create **with
@@ -179,8 +181,11 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   required and must be a `str`. The results, the keys and the issuer are as for `verify_receipt`.
   The answer always has `status_not_checked` true: a lone JWS cannot show that a later withdrawal
   exists (its `withdraws` names the confirmation it withdraws), so `valid` is never "still
-  confirmed"; read the receipt's live list or a newer pack. It is not that person's signature and
-  holds no name, address or id of theirs. Needs the `verify` extra.
+  confirmed"; read the receipt's live list or a newer pack. It is not tied to the receipt you hold:
+  before you show it beside one, compare `receipt_kind`, `receipt_id`, `receipt_version` and
+  `receipt_payload_sha256` (the SHA-256 of the payload bytes of that receipt's own verified JWS). A
+  `valid` row may be a withdrawal (`withdraws` set), which confirms nothing. It is not that
+  person's signature and holds no name, address or id of theirs. Needs the `verify` extra.
 
 - `levyrail.verify_evidence_pack(pack, jwks, ...)` checks an evidence pack off-line (ADR-034 §4.2),
   from the bytes you downloaded and for the receipt you expect (`expected_kind`,

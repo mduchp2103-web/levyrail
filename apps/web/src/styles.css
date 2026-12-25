@@ -203,6 +203,13 @@ header .account {
   align-items: center;
   gap: 8px;
 }
+/* The Clients toggle: its icon and word on one line, as the kit's buttons lay them (C12). */
+.client-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lr-space-2);
+}
 /* In the drawer's foot the Clients toggle is as wide as Sign out under it, not a pill at the
    end of the row (C12 nit on #1711). */
 .lr-sidebar-foot .client-picker > :first-child {
@@ -2055,4 +2062,9 @@ table.action-queue td {
   font-family: var(--lr-font-mono);
   font-size: var(--lr-text-sm);
   color: var(--lr-color-text-muted);
+}
+
+/* The action page's two cards: the receipt page's gap between cards (C12 8054523014). */
+.action-card {
+  margin-block-end: var(--lr-space-6);
 }
