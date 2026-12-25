@@ -4,6 +4,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { PUBLIC_PROVIDER_HOSTS } from "@levyrail/contracts/api";
 import { type Client, confirmationWorld } from "./confirmation-fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
@@ -398,5 +399,61 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
     await publish(true);
     expect(await signed(await claim(A, "action", x, "public"), BASE)).toBe(true);
     expect((await packs(x)).map((r) => r.audience)).toEqual(["public"]);
+  });
+
+  it("a public list never holds a signature that names the owner's host; a provider's host is shown", async () => {
+    // every action is eligible since the case above; the rule under test is ADR-037 §4's
+    for (const t of await w.clients()) {
+      const user = await w.person(t, "owner");
+      const signedHost = async (host: string | null, connector = true) => {
+        const x = await w.action(t);
+        const p = Buffer.from(JSON.stringify(host === null ? {} : { target: { host } }));
+        await w.raw(sql`update receipt_signatures set payload = ${p}::bytea, payload_sha256 = sha256(${p}::bytea)
+                         where action_id = ${x}::uuid`);
+        if (connector)
+          await w.raw(sql`insert into verification_results (id, org_id, action_id, job_id, "check", result, evidence, checked_at, recorded_at)
+            values (gen_random_uuid(), ${t.org}::uuid, ${x}::uuid, gen_random_uuid(), 'connector_read', 'pass', '{}', now(), now())`);
+        await w.raw(sql`insert into receipt_publications (id, org_id, action_id, public, public_id, actor_user_id)
+          values (gen_random_uuid(), ${t.org}::uuid, ${x}::uuid, true, ${randomUUID().replaceAll("-", "").slice(0, 21) + "A"}, ${user}::uuid)`);
+        return x;
+      };
+      const bare = [README, RECEIPT, file("jwks.json", "public_keys")];
+      const list = async (x: string, files: Entry[], audience = "public") => {
+        await w.raw(sql`delete from evidence_pack_sign_jobs where action_id = ${x}::uuid`);
+        const j = await claim(t, "action", x, audience);
+        return input(j, jcs(manifest(j, listOf(...files))));
+      };
+      for (const host of ["shop.example.com", "x.myshopify.com", null]) {
+        const x = await signedHost(host);
+        const c = await confirmation(t, "action", x);
+        expect((await list(x, bare))["file_count"]).toBe("3");
+        for (const e of [
+          JWS,
+          c,
+          file("anchors/2026-12-24.json", "merkle_inclusion"),
+          file("anchors/2026-12-24.root", "merkle_root"),
+          file("anchors/2026-12-24.tst", "timestamp_token"),
+        ])
+          await expectDbError(list(x, [...bare, e]), changed);
+        // the owner's own pack still has them all
+        expect((await list(x, [...BASE, c], "private"))["file_count"]).toBe("4");
+      }
+      for (const x of [
+        await signedHost("api.notion.com"),
+        await signedHost("shop.example.com", false),
+      ]) {
+        await expectDbError(list(x, bare), changed);
+        expect((await list(x, BASE))["file_count"]).toBe("3");
+      }
+    }
+  });
+
+  it("the database's provider hosts are the contract's", async () => {
+    const [r] = await queryRows<{ d: string }>(
+      pgx.admin,
+      sql`select pg_get_functiondef('receipt_signatures_public(uuid)'::regprocedure) as d`,
+    );
+    const array = /ARRAY\[([^\]]*)\]/.exec(r?.d ?? "")?.[1] ?? "";
+    expect([...array.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...PUBLIC_PROVIDER_HOSTS]);
   });
 });
