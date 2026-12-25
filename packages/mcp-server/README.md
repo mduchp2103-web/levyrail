@@ -6,7 +6,7 @@ public v1 API, through [`@levyrail/sdk`](../sdk-ts/README.md): `propose_action`,
 `get_verification` where the API serves verifications (`LEVYRAIL_MCP_VERIFY` below), and
 `get_confirmations` where it serves confirmations (no version of the API does yet). The contract is [`docs/integrations/mcp-server.md`](../../docs/integrations/mcp-server.md);
 the API's is [`docs/api-spec-v1.md`](../../docs/api-spec-v1.md). Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to npm as
-`@levyrail/mcp-server` (command `levyrail-mcp`) once the founder approves the first release; until
+`@levyrail/mcp-server` (command `levyrail-mcp`) once the first release is approved; until
 then use it from this repository. Tested with the MCP TypeScript SDK's own client over stdio; other MCP clients are
 expected to work through the same protocol, but have not been tested here.
 
