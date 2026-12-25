@@ -51,3 +51,44 @@ describe("docs pages for verify-only receipts, confirmations and the evidence pa
     expect(t).not.toMatch(/\b(certified|compliant|legally binding|qualified|official|partner)\b/i);
   });
 });
+
+// The pack part of /docs-evidence-pack against the routes on main (ADR-034 §4.1).
+describe("/docs-evidence-pack: the pack as the API serves it", () => {
+  const root = resolve(__dirname, "../..");
+  const src = (p: string) => readFileSync(resolve(root, p), "utf8");
+  const t = text(read("docs-evidence-pack.html"));
+
+  it("names the file, the 25 MiB bound and its 413, as the route does", () => {
+    expect(t).toContain("The file is called levyrail-evidence-&lt;id&gt;.zip .");
+    expect(t).toContain(
+      "A pack is at most 25 MiB; a larger one is refused with 413 pack_too_large and is never built in part.",
+    );
+    const route = src("apps/api/src/routes/evidence-pack.ts");
+    expect(route).toContain("`levyrail-evidence-${id}.zip`");
+    expect(route).toContain('"pack_too_large"');
+    expect(src("packages/evidence-pack/src/list.ts")).toContain(
+      "export const MAX_PACK_BYTES = 25 * 1024 * 1024;",
+    );
+  });
+
+  it("says who gets snapshot/ files: a signed-in approver or above, never a key", () => {
+    expect(t).toContain(
+      "Any API key, and any lower role, gets these files listed as withheld. Not in a public pack.",
+    );
+    expect(t).not.toContain("What the action sent");
+    expect(src("apps/api/src/routes/evidence-pack.ts")).toMatch(
+      /key\.keyId === null && roleAtLeast\(await credentialRole\(deps, key\), "approver"\)/,
+    );
+  });
+
+  it("says the pack is available now and only confirmations are still planned", () => {
+    expect(t).toContain(
+      "The evidence pack is available now. Confirmations are planned for January 2027",
+    );
+    const spec = JSON.parse(src("apps/api/openapi.json")) as {
+      paths: Record<string, Record<string, { "x-levyrail-status"?: string }>>;
+    };
+    for (const p of ["/v1/actions/{id}/evidence-pack", "/v1/verifications/{id}/evidence-pack"])
+      expect(spec.paths[p]?.get?.["x-levyrail-status"], p).toBe("implemented");
+  });
+});
