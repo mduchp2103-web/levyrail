@@ -72,7 +72,9 @@ export interface LevyrailAgents {
   /**
    * The agent's tools. Under `unmapped: "block"`, each unmapped function tool that is not
    * `readOnly` is replaced by one that refuses; every other tool is returned as it is. A mapped
-   * tool not built with `execute` is a TypeError: its failures could not be seen.
+   * tool whose name was never given to `execute` is a TypeError: its failures could not be seen.
+   * Only the name is checked. The SDK's tool does not show which `execute` it holds, so a second,
+   * raw tool with the same name is not noticed and runs unverified.
    */
   wrap<T>(tools: readonly T[]): T[];
   /**
@@ -139,6 +141,8 @@ export function levyrailAgents(
   const run = createVerifyAfter({ ...options, source: SOURCE }).run(runOptions);
   const mapped = new Set(Object.keys(options.tools));
   const readOnly = new Set(options.readOnly ?? []);
+  // read once, as the core reads it: a later change to the caller's object must not turn it off
+  const blocking = options.unmapped === "block";
   const viaExecute = new Set<string>();
 
   function execute<A, R>(name: string, fn: Execute<A, R>, eo?: { structured?: boolean }) {
@@ -194,7 +198,7 @@ export function levyrailAgents(
             );
           return t;
         }
-        if (options.unmapped !== "block" || readOnly.has(t.name)) return t;
+        if (!blocking || readOnly.has(t.name)) return t;
         return refusing(t);
       }),
     async runWithGate(runner, input) {

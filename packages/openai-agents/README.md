@@ -4,8 +4,8 @@ Levyrail's verify-after (ADR-033) for the [OpenAI Agents SDK](https://openai.git
 after each function tool you map, Levyrail reads the source with your org's read-only connector and
 answers a verdict, and the run does not end as done without a verified write.
 
-Levyrail is not affiliated with OpenAI. Written for `@openai/agents` 0.25.0 and checked against it
-by hand (its types, and runs with a fake model); this package's CI runs without the SDK.
+Levyrail is not affiliated with OpenAI. Tested in CI with `@openai/agents-core` 0.25.0 (the runtime
+of `@openai/agents`) and a fake model. The package itself does not depend on the SDK.
 
 ```ts
 import { Agent, run, tool } from "@openai/agents";
@@ -38,6 +38,9 @@ const { result, gate } = await levyrail.runWithGate(
   (input) => run(agent, input as Parameters<typeof run>[1]),
   "Write the launch notes page",
 );
+if (gate === null) {
+  // not done: a tool waits for approval (see Interruptions below)
+}
 ```
 
 ## What it does
@@ -50,7 +53,8 @@ const { result, gate } = await levyrail.runWithGate(
   handles its error as before.
 - **`levyrail.wrap(tools)`:** under `unmapped: "block"`, an unmapped function tool that is not in
   `readOnly` is replaced by one that refuses; every other tool is returned as the SDK made it. A
-  mapped tool not built with `levyrail.execute` is an error: its failures could not be seen.
+  mapped tool whose name was never given to `levyrail.execute` is an error: its failures could not
+  be seen.
 - **Refusals** (`unmapped: "block"`, or the same call again while it is not verified) do not run
   the tool; the model gets the reason as the tool's output.
 - **`runWithGate` is the outer loop.** The SDK cannot continue a run from its end, so while a
@@ -68,6 +72,10 @@ const { result, gate } = await levyrail.runWithGate(
   code interpreter, a hosted MCP tool); tools of `agent.mcpServers`, which the SDK makes during the
   run; and the local `computer`, `shell` and `apply_patch` tools, which can change things. Leave
   them off an agent where every write must be verified.
+- **Two tools with one mapped name:** `wrap` checks names, not tools. Once one `create_page` is
+  built with `levyrail.execute`, a second one built without it (for another agent on the same
+  handle, say) passes `wrap`, runs unverified and is not on the ledger. Build every tool with a
+  mapped name with `levyrail.execute`.
 - **A tool with an output schema:** use `levyrail.execute(name, fn, { structured: true })`. Its
   result goes to the SDK as it is, so the model does not see the line; the verdict is on
   `levyrail.run` and counts in the gate. A refusal is thrown as `LevyrailRefusal`, which the SDK's
