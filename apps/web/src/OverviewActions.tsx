@@ -93,6 +93,8 @@ export function OverviewActions({
     waiting
       ? {
           key: "when",
+          // The header is not text, so the stacked card needs its name here (C12, ops #5).
+          label: "Offer ends",
           header: (
             <span title="After this time the approval request expires and the action will not run.">
               Offer ends
