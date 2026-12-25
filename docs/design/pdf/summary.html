@@ -11,8 +11,8 @@
         size: A4;
         margin: 48pt 48pt 72pt;
         @bottom-left {
-          content: "Receipt 4f7c2a90-1b3e-4d5a-9c8e-2f6b1a0d7e31 · Page " counter(page) " of "
-            counter(pages) " · State as of 25 Dec 2026, 08:10 UTC";
+          content: "Receipt 4f7c2a90-1b3e-4d5a-9c8e-2f6b1a0d7e31 · State as of 25 Dec 2026, 08:10 UTC · Page "
+            counter(page) " of " counter(pages);
           font:
             7.5pt/10pt system-ui,
             sans-serif;
@@ -377,8 +377,8 @@
       <li>That nothing changed after the time in the footer.</li>
     </ul>
     <p class="note">
-      The signed files and an open verifier, with Levyrail's published keys, check the signatures
-      and the anchor. A timestamp authority dated the anchor's root.
+      The signed files in this pack, checked with an open verifier, are the proof; this page is a
+      copy.
     </p>
 
     <script>
