@@ -112,18 +112,16 @@ or less than the page.
    - that no receipt was left out;
    - that nothing changed after the time in the footer.
 
-   **Then one line, built from what the pack holds:**
-   - "The signed files and an open verifier, with Levyrail's published keys, check the signatures"
-     when a signature is listed;
-   - "and the anchor" when `anchors/` files are listed;
-   - "A timestamp authority dated the anchor's root." only when a `.tst` is listed.
+   Then one fixed line (C9 8052479679): "The signed files in this pack, checked with an open
+   verifier, are the proof; this page is a copy." It names no signature, anchor or timestamp, so it
+   stays true for an unsigned or unanchored receipt. The fourth bullet waits for C9's yes.
 
 **Re-check history** (§2.6) is left out until re-checks ship after the debut (maintainer
 8048068809). It then goes between 6 and 7, in the private pack only.
 
 ## 3. Page breaks
 
-- **Footer on every page:** "Receipt `<id>` · Page x of y · State as of `<time>`" (§4). It is a
+- **Footer on every page:** "Receipt `<id>` · State as of `<time>` · Page x of y" (§4). It is a
   tagged artifact.
 - **Rows:** table rows never split, and a table's head repeats on the next page.
 - **Headings:** a heading never ends a page; it moves with its first two rows.
