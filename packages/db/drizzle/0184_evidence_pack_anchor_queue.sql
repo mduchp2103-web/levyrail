@@ -4,7 +4,8 @@
 -- from unknown to pending counts; a new attempt that leaves it pending does not, since a queued list takes the
 -- signature off the pack until it is signed again.
 -- The timestamp's first job has no event: it is queued in the build's own transaction (0165), and reads as
--- pending from there, so the build has asked already.
+-- pending from there, so the build has asked already. A job queued later for an older batch (0165 allows
+-- one for a batch that has none) asks for nothing: the next download sees the change and asks (0177).
 -- One statement per event, however many leaves, in the event's own transaction (rule 3). It takes the job
 -- rows by receipt and then by audience in the order of queue_evidence_packs (0177), so two of them, or one
 -- and a change of a single receipt, never wait for each other in a circle. An erased org has no leaf.
@@ -66,8 +67,9 @@ BEGIN
               JOIN public.receipt_confirmations c ON c.id = l.confirmation_id
              WHERE l.batch_id = NEW.batch_id) r
       CROSS JOIN pg_catalog.unnest(ARRAY['private', 'private_withheld', 'public']) WITH ORDINALITY w(who, n)
-     WHERE w.who <> 'public' OR (SELECT p.public FROM public.receipt_publications p
-                                  WHERE p.action_id = r.action_id ORDER BY p.seq DESC LIMIT 1)
+     WHERE public.evidence_pack_signable(r.action_id, r.verification_id)
+       AND (w.who <> 'public' OR (SELECT p.public FROM public.receipt_publications p
+                                   WHERE p.action_id = r.action_id ORDER BY p.seq DESC LIMIT 1))
      ORDER BY coalesce(r.action_id, r.verification_id), w.n
     ON CONFLICT (coalesce(action_id, verification_id), audience) WHERE status = 'queued'
     DO UPDATE SET run_after = LEAST(j.run_after, EXCLUDED.run_after);

@@ -171,6 +171,34 @@ describePg("the anchor leaves of confirmations (real Postgres)", () => {
     expect(rows.map((r) => r.may)).toEqual(["levyrail_app SELECT", "levyrail_worker SELECT"]);
   });
 
+  it("only the owner's functions write or delete a leaf, though a role holds the grant and passes RLS", async () => {
+    const b = await x.ownerBatch();
+    for (const [k, i] of [
+      ["A", 0],
+      ["B", 1],
+    ] as const)
+      await leafOf(k, b, i);
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query("create role confirmation_leaf_probe nologin bypassrls");
+      await c.query("grant select, insert, delete on confirmation_anchor_leaves to confirmation_leaf_probe"); // prettier-ignore
+      await c.query("set local role confirmation_leaf_probe");
+      for (const q of [
+        "insert into confirmation_anchor_leaves select * from confirmation_anchor_leaves limit 1",
+        "delete from confirmation_anchor_leaves",
+      ]) {
+        await c.query("savepoint s");
+        await expectDbError(c.query(q), /owner functions only/);
+        await c.query("rollback to savepoint s");
+      }
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+    expect(await leaves()).toBe(2);
+  });
+
   it("a place in the tree is one leaf's over the three kinds, both ways", async () => {
     const b = await x.ownerBatch();
     await leafOf("A", b, 3);
@@ -233,6 +261,11 @@ describePg("the anchor leaves of confirmations (real Postgres)", () => {
     const rest = [await x.signReceipt("A", 2), (await x.signVerification("B", 2)).id];
     const later = await sign("B", 1);
     await sign("A", 0); // today's: waits for tomorrow's cut
+    // the fixtures' receipts are open; a signed one has ended, and only those have lists
+    await x.raw(async (c) => {
+      await c.query("update actions set sandbox = false, execution_status = 'SUCCEEDED'");
+      await c.query("update verifications set state = 'done', verdict = 'VERIFIED', decided_at = now()"); // prettier-ignore
+    });
     const j = await buildJob();
     const rows = await input(j);
     expect(rows.map((r) => r.signature_id)).toEqual([...given, ...rest].sort());

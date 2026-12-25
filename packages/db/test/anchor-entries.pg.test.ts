@@ -128,6 +128,7 @@ describePg("the anchor entries of a receipt (real Postgres)", () => {
       [x.ten.A.org],
     ); // prettier-ignore
     const [row] = rows;
+    expect(row).toBeDefined();
     expect([older?.schema === "levyrail.receipt_anchor.v1" && older.receipt_version, older?.salt, older?.path.join(""), older?.root, older?.period]) // prettier-ignore
       .toEqual([row?.v, row?.salt.toString("hex"), row?.path.toString("hex"), row?.root.toString("hex"), row?.period]); // prettier-ignore
     expect(got.confirmations.map((e) => [e.schema, e.confirmation_id, e.leaf_index])).toEqual([["levyrail.confirmation_anchor.v1", c, 7]]); // prettier-ignore
