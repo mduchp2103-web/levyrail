@@ -36,7 +36,7 @@ export const packBuilder = (
         // It has no public page (§4.2), so no QR.
         return { ...content, facts: { publicUrl: null, confirmations: await listConfirmations(tx, { kind, receiptId }) } }; // prettier-ignore
       }
-      const content = await readActionPack(tx, job.orgId, { kind, receiptId, audience }, settings, kid); // prettier-ignore
+      const content = await readActionPack(tx, { kind, receiptId, audience }, settings, kid); // prettier-ignore
       if (content === null) throw new NoPackError("evidence pack: the receipt is not public");
       // A QR only for a page that opens: a public pack's receipt is the public one already.
       const open = audience === "public" || projectPublicReceipt(content.receipt as ActionReceiptV1) !== null; // prettier-ignore

@@ -65,6 +65,8 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   const [load, setLoad] = useState<Load>("loading");
   // Only the latest request may write: an answer to an earlier filter is dropped.
   const latest = useRef(0);
+  // "Show all states" sends the focus to the State filter it changed, before the button unmounts.
+  const stateFilter = useRef<HTMLSelectElement>(null);
   // An answer that lands after the page has gone is dropped: setting state then reaches for a
   // window that may be gone (as ApiKeys, C11 run 51778758381).
   useEffect(
@@ -153,6 +155,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
         <label>
           State
           <select
+            ref={stateFilter}
             value={state}
             onChange={(e) => {
               setState(e.target.value);
@@ -304,6 +307,23 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           <p>
             {cursor === null ? "No actions." : "No matching actions among those loaded so far."}
           </p>
+          {cursor === null && state !== "" && !firstRun && (
+            // One state chosen and nothing in it: say which, and offer the way out (C12 nit 3).
+            <p>
+              None is “{statusLabel(state)}”.{" "}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setState("");
+                  keepState("");
+                  stateFilter.current?.focus();
+                }}
+              >
+                Show all states
+              </Button>
+            </p>
+          )}
           {firstRun && (
             // Nothing waiting (or nothing at all) points to the way in. The page opens on PENDING,
             // so an empty list does not say the workspace is new, and the API does not say whether
