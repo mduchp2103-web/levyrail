@@ -183,12 +183,12 @@ function Version({ policy, readAt }: { policy: PolicyVersion; readAt: string | n
 const NO_RULES: Readonly<Record<string, readonly [string, string]>> = {
   REQUIRE_APPROVAL: [
     "Ask before every action.",
-    "This policy has no rules, so every action waits for a person's approval.",
+    "This policy has no rules, so every action needs a person's approval.",
   ],
   DENY: ["Refuse every action.", "This policy has no rules, so every action is refused."],
   ALLOW: [
     "Allow every action without asking.",
-    "This policy has no rules, so no action waits for a person.",
+    "This policy has no rules, so no action waits for a person. Budgets and the kill switch still apply.",
   ],
 };
 

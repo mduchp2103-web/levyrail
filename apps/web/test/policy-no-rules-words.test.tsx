@@ -39,7 +39,7 @@ describe("a policy with no rules says what every action gets", () => {
   it("workspace A, fresh: 'Ask before every action.' first, and no empty list of rules", async () => {
     await open(policy("REQUIRE_APPROVAL", []));
     expect(summary()?.textContent).toBe(
-      "Ask before every action. This policy has no rules, so every action waits for a person's approval.",
+      "Ask before every action. This policy has no rules, so every action needs a person's approval.",
     );
     expect(summary()?.querySelector("strong")?.textContent).toBe("Ask before every action.");
     // The summary leads: it comes before the version line.
@@ -57,7 +57,7 @@ describe("a policy with no rules says what every action gets", () => {
     ["DENY", "Refuse every action. This policy has no rules, so every action is refused."],
     [
       "ALLOW",
-      "Allow every action without asking. This policy has no rules, so no action waits for a person.",
+      "Allow every action without asking. This policy has no rules, so no action waits for a person. Budgets and the kill switch still apply.",
     ],
     ["SOMETHING_NEW", "This policy has no rules: every action gets SOMETHING_NEW."],
   ])("default %s with no rules reads: %s", async (fallback, words) => {
