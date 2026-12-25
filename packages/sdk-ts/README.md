@@ -124,12 +124,13 @@ is compared with the receipt you show. `result` is `unsigned`, one of the result
 [Anchors of a whole receipt](#anchors-of-a-whole-receipt)). Beside it are the deciding `receipt_version`,
 the receipt's `unsigned_reason` and, where they apply, `kid`, `payload`, `signed_result` (the signature's
 own result under `payload_mismatch` and `older_version_signed`), `fields` (what differs) and
-`earlier_revoked`. `valid` covers only the compared fields: show nothing else on the receipt (cost,
+`earlier_revoked`. `valid` and `valid_key_retired` cover only the compared fields: show nothing else on the receipt (cost,
 approval, the evidence link) as signed, and a host as signed only from `payload.target`.
 
 `compareReceipt(payload, receipt, { fixedOnly })` is that compare alone, for a payload you have already
 verified. It returns `{ result: "match" }` or `{ result: "payload_mismatch", fields }`. `fixedOnly` compares
-only what no later version can change: use it when the receipt's `unsigned_reason` is set.
+only what no later version can change: use it when the receipt's own `unsigned_reason` is
+anything but `null` or absent.
 
 `await verifyVerificationReceipt(jws, jwks, { expectedVerificationId, expectedIssuer })` is the same
 check for the receipt of a verification (ADR-032 §3.6: schema `levyrail.verification_receipt.v1`,
@@ -207,5 +208,15 @@ made for another receipt or JWKS throw a `TypeError`. Without `anchors` the verd
 `createVerifyAfter(options)` is the TypeScript form of the Python SDK's `create_verify_after` (ADR-033):
 after an agent's write tool runs, it asks Levyrail whether the object is really at the source, and its gate
 refuses a "done" that has no verified write. The Python guide
-([`VERIFY_AFTER.md`](../../sdks/python/VERIFY_AFTER.md)) explains the steps and what is not live yet; the
-names here are the same in camel case.
+([`VERIFY_AFTER.md`](../../sdks/python/VERIFY_AFTER.md)) explains the steps and what is not live yet. The
+option and method names are the same here in camel case, except:
+
+- **A tool in the map is a plain object** (type `MappedTool`): there is no `Tool` class.
+- **`after`, `gate` and `finish` return promises:** await them. There is no `aafter` or `agate`.
+- **There is no `raiseIfExhausted`.** After your loop on `gate()`, throw
+  `new LevyrailGateError(result)` when `result.exhausted` is `true`, or the run ends with the model's
+  "done". `await run.finish()` is for streamed output: it runs the gate once, with no further round, and
+  throws that error itself when a `required` gate does not pass.
+- **`source` is `sdk_ts` by default.**
+
+The framework adapters in that guide are for Python. In TypeScript you call the core yourself.
