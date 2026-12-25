@@ -5,7 +5,7 @@ import { realpathSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { coerceMessageLikeToMessage, type BaseMessageLike } from "@langchain/core/messages";
+import type { BaseMessageLike } from "@langchain/core/messages";
 import { tool } from "@langchain/core/tools";
 import { END, MessagesAnnotation, START, StateGraph } from "@langchain/langgraph";
 import { ToolNode, toolsCondition } from "@langchain/langgraph/prebuilt";
@@ -99,8 +99,7 @@ export async function makePage(o: Options): Promise<GateResult> {
     .compile();
 
   const { gate } = await levyrail.runWithGate(
-    (messages: BaseMessageLike[]) =>
-      graph.invoke({ messages: messages.map(coerceMessageLikeToMessage) }, { recursionLimit: 10 }),
+    (messages: BaseMessageLike[]) => graph.invoke({ messages }, { recursionLimit: 10 }),
     `Create one Notion page with exactly this title: ${o.title}`,
   );
   // null: the run waits at an interrupt, and this graph has none

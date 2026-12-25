@@ -24,6 +24,9 @@ pnpm exec tsx packages/langchain/examples/notion-page.ts --wrong-title   # the g
 the fake Notion ([`fakes.ts`](fakes.ts)) picks an id that gets the verdict you asked for. It shows how
 a pass and a failure look in your code, and nothing about a real page.
 
+If LangSmith tracing is on in your shell (`LANGSMITH_TRACING`), LangChain sends the run's messages there.
+Unset it for a run with no network.
+
 ## Run it with your own key
 
 1. In Levyrail, connect Notion (Connectors → Connect Notion) and share a parent page with that
