@@ -44,9 +44,9 @@ describe("the work queue and sandbox actions", () => {
   it("marks a sandbox row next to its link and says what the mark means", async () => {
     render(<ActionQueue api={apiFor(ORG_A, ACTION_A1)} />);
     await screen.findByText(SITE_A, { selector: "td" });
-    expect(firstCell()).toBe("http.request · SANDBOX");
+    expect(firstCell()).toBe("HTTP requesthttp.request · SANDBOX");
     // The link keeps its name: the mark is beside it, not in it.
-    expect(screen.getByRole("link", { name: "http.request" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "HTTP request" })).toBeTruthy();
     expect(screen.getByText(/^Rows marked SANDBOX/).textContent).toBe(LINE);
   });
 
@@ -58,14 +58,14 @@ describe("the work queue and sandbox actions", () => {
   ])("with the flag %s marks nothing", async (_, other) => {
     render(<ActionQueue api={apiFor(ORG_A, "none", other)} />);
     await screen.findByText(SITE_A, { selector: "td" });
-    expect(firstCell()).toBe("cms.publish_post");
+    expect(firstCell()).toBe("Publish a WordPress postcms.publish_post");
     expect(document.body.textContent).not.toContain("SANDBOX");
   });
 
   it("in two workspaces, each sees only its own sandbox action marked", async () => {
     render(<ActionQueue api={apiFor(ORG_B, ACTION_B1)} />);
     await screen.findByText(SITE_B, { selector: "td" });
-    expect(firstCell()).toBe("http.request · SANDBOX");
+    expect(firstCell()).toBe("HTTP requesthttp.request · SANDBOX");
     cleanup();
     render(<ActionQueue api={apiFor(ORG_A, ACTION_B1)} />);
     await screen.findByText(SITE_A, { selector: "td" });
