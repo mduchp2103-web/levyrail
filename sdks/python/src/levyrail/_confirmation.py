@@ -109,6 +109,11 @@ def verify_confirmation(
     id is `malformed`, never `valid`. `status_not_checked` on the answer is always true. The issuer
     is as in `verify_receipt`.
 
+    It is not tied to the receipt you hold: before you show it beside one, compare `receipt_kind`,
+    `receipt_id`, `receipt_version` and `receipt_payload_sha256` (the SHA-256 of the payload bytes
+    of that receipt's own verified JWS) with the receipt. A `valid` row may be a withdrawal
+    (`withdraws` set), which confirms nothing.
+
     Untrusted input never raises: each failure is one result. Raises TypeError when
     `expected_confirmation_id` is not a str (the caller's own value), ImportError when the optional
     `cryptography` package is missing (`pip install levyrail[verify]`)."""

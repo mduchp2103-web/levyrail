@@ -176,8 +176,11 @@ canonicalizer and the payload check need no crypto library; checking the signatu
   required and must be a `str`. The results, the keys and the issuer are as for `verify_receipt`.
   The answer always has `status_not_checked` true: a lone JWS cannot show that a later withdrawal
   exists (its `withdraws` names the confirmation it withdraws), so `valid` is never "still
-  confirmed"; read the receipt's live list or a newer pack. It is not that person's signature and
-  holds no name, address or id of theirs. Needs the `verify` extra.
+  confirmed"; read the receipt's live list or a newer pack. It is not tied to the receipt you hold:
+  before you show it beside one, compare `receipt_kind`, `receipt_id`, `receipt_version` and
+  `receipt_payload_sha256` (the SHA-256 of the payload bytes of that receipt's own verified JWS). A
+  `valid` row may be a withdrawal (`withdraws` set), which confirms nothing. It is not that
+  person's signature and holds no name, address or id of theirs. Needs the `verify` extra.
 
 - `levyrail.verify_evidence_pack(pack, jwks, ...)` checks an evidence pack off-line (ADR-034 §4.2),
   from the bytes you downloaded and for the receipt you expect (`expected_kind`,
