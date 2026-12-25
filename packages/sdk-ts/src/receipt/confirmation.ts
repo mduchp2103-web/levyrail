@@ -25,6 +25,7 @@ export interface ConfirmationPayload {
   readonly receipt_id: string;
   readonly receipt_version: number;
   readonly receipt_payload_sha256: string;
+  /** `client`: through a link sent to the address the agency registered; not who clicked. */
   readonly as: "agency" | "client";
   readonly channel: "session" | "email_link";
   /** Set exactly on a withdrawal: the confirmation it withdraws. */
@@ -53,7 +54,7 @@ export interface ConfirmationVerdict {
 export interface VerifyConfirmationOptions {
   /** The issuer to trust; both the JWKS's `issuer` and the payload's `iss` must equal it. */
   readonly expectedIssuer?: string;
-  /** The confirmation the caller asked about (required): another one is `malformed`. */
+  /** The confirmation asked about (required), lower case as signed: another one is `malformed`. */
   readonly expectedConfirmationId: string;
 }
 

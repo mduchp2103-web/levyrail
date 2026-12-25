@@ -1,6 +1,6 @@
 // verifyConfirmation (ADR-034 §3.3, ADR-018 §2 as amended by the signing amendment) against the
 // shared vectors of tests/contract/fixtures/confirmations/ (TEST KEYS only, made by generate.py),
-// which the Python verifier is checked against too. Each kind refuses the others at the header.
+// which are the Python verifier's too. Each kind refuses the others at the header.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { verifyConfirmation, verifyReceipt, verifyVerificationReceipt } from "../src/index.js";
