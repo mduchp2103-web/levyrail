@@ -118,7 +118,7 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
     ).then((r) => Number(r[0]?.n));
 
   /** A verification of `o`, decided with `verdict`, and signed when `signed`. */
-  const decided = async (o: Org, verdict: "VERIFIED" | "MISMATCH", signed: boolean) => {
+  const decided = async (o: Org, verdict: "VERIFIED" | "NOT_FOUND", signed: boolean) => {
     const { id } = await w.create(o);
     const job = (await w.claim()).find((r) => r.verification_id === id);
     await queryRows(
@@ -127,7 +127,7 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
         ? sql`select * from record_verification_read(${job?.job_id ?? ""}::uuid, ${job?.claim_token ?? ""}::uuid,
                 ${JSON.stringify(read())}::jsonb, 'VERIFIED', null, null, 'reported', 'obj-1')`
         : sql`select * from record_verification_read(${job?.job_id ?? ""}::uuid, ${job?.claim_token ?? ""}::uuid,
-                ${JSON.stringify([{ ...read()[0], result: "fail" }])}::jsonb, 'MISMATCH', 'title_mismatch', 'title', 'reported', 'obj-1')`,
+                '[]'::jsonb, 'NOT_FOUND', 'item_not_found', null, 'reported', null)`,
     );
     if (signed) {
       const payload = Buffer.from('{"schema":"levyrail.verification_receipt.v1"}');
@@ -188,7 +188,7 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
     const pa = await signIn(a);
     for (const id of [
       await decided(a, "VERIFIED", false),
-      await decided(a, "MISMATCH", true),
+      await decided(a, "NOT_FOUND", true),
       (await w.create(a)).id, // still being read
     ]) {
       const r = await problemOf(await send(pa, id, { public: true }));
