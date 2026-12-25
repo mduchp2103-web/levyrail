@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { EmptyState } from "./EmptyState.js";
+import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { Badge, type Tone } from "./ui/Badge.js";
 import { buttonClass } from "./ui/Button.js";
@@ -145,6 +146,16 @@ export function WebhookDeliveries({
     setView((s) => (s.api === api ? f(s) : s));
   };
   const inFlight = useRef(false);
+  // After a press the list is read again: a queued row loses its button, and the focus would drop
+  // to <body> (WCAG 2.4.3). It goes to that row's note, which says what happened (C7 on ops #5).
+  const noteEls = useRef(new Map<string, HTMLParagraphElement>());
+  const settled = useRef<string | null>(null);
+  useEffect(() => {
+    if (v.busy !== null || settled.current === null) return;
+    const key = settled.current;
+    settled.current = null;
+    refocus(noteEls.current.get(key));
+  });
   const active = endpoints.filter((e) => e.active);
   const [chosen, setChosen] = useState<string>("");
   const target = active.find((e) => e.id === chosen) ?? active[0];
@@ -234,6 +245,7 @@ export function WebhookDeliveries({
     }
     if (again) await reload(false);
     inFlight.current = false;
+    settled.current = key;
     update((s) => ({ ...s, busy: null, waitUntil, notes: { ...s.notes, [key]: note } }));
   }
 
@@ -312,7 +324,15 @@ export function WebhookDeliveries({
                 {v.busy === key ? "Sending…" : "Send again"}
               </button>
             )}
-            <p role="status" className="webhook-again-note">
+            <p
+              role="status"
+              className="webhook-again-note"
+              tabIndex={-1}
+              ref={(el) => {
+                if (el === null) noteEls.current.delete(key);
+                else noteEls.current.set(key, el);
+              }}
+            >
               {v.notes[key] ?? ""}
             </p>
           </>

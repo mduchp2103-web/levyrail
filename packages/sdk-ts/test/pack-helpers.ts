@@ -1,5 +1,7 @@
-// A ZIP writer for the evidence pack tests: the shared vectors' own is in Python.
+// A ZIP and pack writer for the evidence pack tests: the shared vectors' own is in Python.
+import { createHash } from "node:crypto";
 import { crc32, deflateRawSync } from "node:zlib";
+import { canonicalBytes } from "../src/index.js";
 
 /** A plain ZIP, deflated; `raw` gives an entry's stream instead. */
 export const zip = (
@@ -35,3 +37,37 @@ export const zip = (
   return Buffer.concat([...local, directory, end]);
 };
 export const text = (s: string): Uint8Array => new TextEncoder().encode(s);
+
+export const RID = "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01";
+/** An unsigned pack of these files, in the order of their paths. */
+export const packOf = (
+  files: [string, Uint8Array][],
+  raw?: Record<string, Uint8Array>,
+): Uint8Array => {
+  const meaning = (path: string): string =>
+    path === "receipt.jws"
+      ? "receipt_signature"
+      : path.startsWith("confirmations/")
+        ? "confirmation"
+        : path.endsWith(".root")
+          ? "merkle_root"
+          : path.startsWith("anchors/")
+            ? "merkle_inclusion"
+            : path.startsWith("rechecks/")
+              ? "recheck_receipt"
+              : "evidence";
+  const list = files.map(([path, b]) => ({
+    path,
+    meaning: meaning(path),
+    size: String(b.length),
+    sha256: createHash("sha256").update(b).digest("hex"),
+  }));
+  const manifest = canonicalBytes({
+    schema: "levyrail.evidence_pack_manifest.v1",
+    receipt_kind: "action",
+    receipt_id: RID,
+    audience: "private",
+    files: list,
+  });
+  return zip([["manifest.json", manifest], ...files], raw);
+};
