@@ -1177,6 +1177,48 @@
       "when": 1798187921100,
       "tag": "0167_account_holder",
       "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1798187921101,
+      "tag": "0168_receipt_confirmations",
+      "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1798187921102,
+      "tag": "0169_confirmation_agency",
+      "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1798187921103,
+      "tag": "0170_client_confirmation_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1798187921104,
+      "tag": "0171_confirmation_request_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "7",
+      "when": 1798187921105,
+      "tag": "0172_confirmation_mail_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "7",
+      "when": 1798187921106,
+      "tag": "0173_confirmation_link",
+      "breakpoints": true
     }
   ]
 }
