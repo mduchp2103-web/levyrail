@@ -1191,6 +1191,13 @@
       "when": 1798165073393,
       "tag": "0169_confirmation_mail_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1798165215884,
+      "tag": "0170_confirmation_link",
+      "breakpoints": true
     }
   ]
 }

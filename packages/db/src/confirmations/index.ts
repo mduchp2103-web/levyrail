@@ -297,3 +297,65 @@ export async function finishConfirmationMail(
   );
   return oneOf(fn, ["recorded", "stale"] as const, row?.["outcome"]);
 }
+
+/** What the link page shows (ADR-034 §3.2, its own allowlist): no id, no address, no payload. */
+export interface ConfirmationLinkView {
+  readonly type: string;
+  readonly checks: readonly {
+    readonly check: string;
+    readonly result: "pass" | "fail" | "unknown";
+    readonly checkedAt: string;
+  }[];
+  readonly agencyName: string;
+  /** Set: the click withdraws the confirmation of this version. Null: it confirms. */
+  readonly clientConfirmedVersion: number | null;
+}
+
+const checkOf = (fn: string, c: unknown): ConfirmationLinkView["checks"][number] => {
+  if (typeof c === "object" && c !== null && "check" in c && "result" in c && "checked_at" in c) {
+    const { check, result, checked_at: checkedAt } = c;
+    if (typeof check === "string" && typeof checkedAt === "string")
+      return { check, result: oneOf(fn, ["pass", "fail", "unknown"] as const, result), checkedAt };
+  }
+  throw new Error(`${fn}: unexpected answer`);
+};
+
+/** What the link of the token with this SHA-256 acts on; null for every token that no longer works. */
+export async function viewConfirmationLink(
+  tx: Db,
+  tokenHash: string,
+): Promise<ConfirmationLinkView | null> {
+  const fn = "confirmation_view";
+  const row = await one(tx, fn, sql`select * from confirmation_view(${tokenHash})`);
+  if (row === undefined) return null;
+  const { type, checks, agency_name: agencyName, client_confirmed_version: version } = row;
+  if (
+    typeof type !== "string" ||
+    !Array.isArray(checks) ||
+    typeof agencyName !== "string" ||
+    (version !== null && typeof version !== "number")
+  )
+    throw new Error(`${fn}: unexpected answer`);
+  return {
+    type,
+    checks: checks.map((c) => checkOf(fn, c)),
+    agencyName,
+    clientConfirmedVersion: version,
+  };
+}
+
+/**
+ * The client's click: confirms, or withdraws while a client confirmation is active, and uses the
+ * token up. Null for every token that no longer works. No org context: the token is the authority.
+ */
+export async function confirmByLink(
+  tx: Db,
+  tokenHash: string,
+): Promise<{ readonly withdrawn: boolean; readonly confirmedAt: Date } | null> {
+  const fn = "confirmation_confirm";
+  const row = await one(tx, fn, sql`select * from confirmation_confirm(${tokenHash})`);
+  if (row === undefined) return null;
+  const withdrawn = row["withdrawn"];
+  if (typeof withdrawn !== "boolean") throw new Error(`${fn}: unexpected answer`);
+  return { withdrawn, confirmedAt: timeOf(fn, row["confirmed_at"]) };
+}
