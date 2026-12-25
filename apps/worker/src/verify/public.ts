@@ -154,7 +154,7 @@ const decode = (s: string) =>
  * One spelling for the forms in which WordPress shows a title (the filters `wptexturize` and
  * `capital_P_dangit`): dashes, `…`, `™`, `×`, and one mark for every quote, apostrophe and prime,
  * since a site language can show a single quote as a double one. Both sides are folded, so a title
- * shown as it was written is found too.
+ * shown as it was written is found too. Not covered: Burmese, which puts plain spaces in its quotes.
  */
 export const foldTitle = (s: string) =>
   s
