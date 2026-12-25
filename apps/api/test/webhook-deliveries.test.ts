@@ -23,6 +23,7 @@ import {
   type WebhookStore,
 } from "../src/routes/webhooks.js";
 import { PEPPER, setupActions } from "./actions-harness.js";
+import { awaitSafeWindow } from "./auth/window-guard.js";
 
 const SECRET = "s".repeat(40);
 const LIST = "/v1/webhooks/deliveries";
@@ -398,6 +399,7 @@ describe("the limit shared by test and resend (10 a minute per org)", () => {
     store.resendAnswer = delivery(1, { state: "pending", attempt: 0, nextAttemptAt: new Date(T0) });
     const a = await signIn(t.A.org, "ann");
     const b = await signIn(t.B.org, "bob");
+    await awaitSafeWindow();
     for (let i = 0; i < 10; i++)
       expect((await (i % 2 === 0 ? ping(a) : resend(a))).status).toBe(202);
     for (const r of [await ping(a), await resend(a)]) {
