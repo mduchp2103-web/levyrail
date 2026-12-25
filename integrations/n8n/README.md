@@ -47,17 +47,18 @@ address.
 
 ## Operations
 
-| Operation             | Call                                                              |
-| --------------------- | ----------------------------------------------------------------- |
-| Propose Action        | `POST /v1/actions` with an `Idempotency-Key`                      |
-| Get Action            | `GET /v1/actions/{id}`                                            |
-| List Actions          | `GET /v1/actions` (filters, `limit`, `cursor`)                    |
-| Get Budget            | `GET /v1/budget` (optional `currency`)                            |
-| Get Receipt           | `GET /v1/actions/{id}/receipt`                                    |
-| Issue Execution Token | `POST /v1/actions/{id}/execution-token` with an `Idempotency-Key` |
-| Report Result         | `POST /v1/actions/{id}/result` with an `Idempotency-Key`          |
-| Verify                | `POST /v1/verifications` with an `Idempotency-Key`                |
-| Get Verification      | `GET /v1/verifications/{id}`                                      |
+| Operation             | Call                                                                               |
+| --------------------- | ---------------------------------------------------------------------------------- |
+| Propose Action        | `POST /v1/actions` with an `Idempotency-Key`                                       |
+| Get Action            | `GET /v1/actions/{id}`                                                             |
+| List Actions          | `GET /v1/actions` (filters, `limit`, `cursor`)                                     |
+| Get Budget            | `GET /v1/budget` (optional `currency`)                                             |
+| Get Receipt           | `GET /v1/actions/{id}/receipt`                                                     |
+| Issue Execution Token | `POST /v1/actions/{id}/execution-token` with an `Idempotency-Key`                  |
+| Report Result         | `POST /v1/actions/{id}/result` with an `Idempotency-Key`                           |
+| Verify                | `POST /v1/verifications` with an `Idempotency-Key`                                 |
+| Get Verification      | `GET /v1/verifications/{id}`                                                       |
+| Get Evidence Pack     | `GET /v1/actions/{id}/evidence-pack` or `GET /v1/verifications/{id}/evidence-pack` |
 
 **Verify** goes after the node that did the work: Levyrail reads the source with your org's
 connected read-only account and answers a verdict. A verdict other than `VERIFIED` is an output
@@ -67,13 +68,24 @@ with `state: reading` (Sync does too when the source takes longer than its wait)
 with **Get Verification**. A sandbox key cannot verify: the API answers `422 sandbox_not_verifiable`. See
 [docs/integrations/templates.md](../../docs/integrations/templates.md).
 
+**Get Evidence Pack** (_planned: the API answers `404` until it serves the routes, spec §6.6i_) gives
+the ZIP of a receipt's proofs; pick **Receipt Of** an action or a verification. The file is the
+item's binary field `data`, at most 25 MiB, and the JSON holds its name and its size. Pass it on as it
+is, for example to a node that writes a file: a pack that is unzipped and zipped again is another
+file. Nothing in it is checked by the download. One attempt takes at most 30
+seconds, download included. There are at most three, with a wait of up to 10 seconds before the second
+and the third: on a slow line the item fails with `timeout`, never with a part of the file. **Use this
+operation as a step of the workflow, not as a tool of an AI agent:** n8n gives an agent only the JSON
+(the name and the size) and leaves the file out.
+
 It does not approve, deny or touch the kill switch. **The approval step is a person's**: they
 decide in the dashboard with their own key, never with the agent's key, and never from a workflow.
 
 Amounts (`amount_micros`) are decimal strings of micro-units (`"250000"` is 0.25). The node refuses
 an amount that is a number (an expression such as `{{ 250000 }}` gives one): write it as text.
 
-Each output item is the API's reply as JSON, untouched. One exception: if a reply contains the API
+Each output item is the API's reply as JSON, untouched, or the file of **Get Evidence Pack**. One
+exception for JSON: if a reply contains the API
 key (for example because it was typed into a payload), that text is replaced with `[redacted]`.
 
 ## Retry, and when the outcome is unknown
