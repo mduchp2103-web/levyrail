@@ -4006,7 +4006,7 @@
             }
           },
           "503": {
-            "description": "service_unavailable (a key the pack names is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
+            "description": "service_unavailable (a key that signed the receipt is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -19037,7 +19037,7 @@
             }
           },
           "503": {
-            "description": "service_unavailable (a key the pack names is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
+            "description": "service_unavailable (a key that signed the receipt is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
             "content": {
               "application/problem+json": {
                 "schema": {

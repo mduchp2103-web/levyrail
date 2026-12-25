@@ -280,7 +280,7 @@ describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
   });
 
   it("without an issuer the private route is 503, never an unsigned guess, and no tenant is read", async () => {
-    const { a, ida } = await tenants();
+    const { a, ida, idb } = await tenants();
     const noIssuer = createApp({
       db: pgx.app,
       apiKey: { pepper: PEPPER },
@@ -290,5 +290,11 @@ describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
     const r = await noIssuer.request(`/v1/actions/${ida}/evidence-pack`, { headers: approver });
     expect(r.status).toBe(503);
     expect(await jobsOf(a.org)).toBe(0);
+    // The lookup comes first: B's action and an unknown id are the generic 404, not the 503 (they would
+    // tell a stranger that the issuer is missing, and a sandbox key would learn the same).
+    const other = await noIssuer.request(`/v1/actions/${idb}/evidence-pack`, { headers: approver });
+    const none = await noIssuer.request(`/v1/actions/${randomUUID()}/evidence-pack`, { headers: approver }); // prettier-ignore
+    expect([other.status, none.status]).toEqual([404, 404]);
+    expect(await other.text()).toBe(await none.text());
   });
 });

@@ -9,7 +9,9 @@
 // caller `private_withheld`, the public route `public`.
 import { PackTooLargeError, type StoredPack, servePack } from "@levyrail/evidence-pack";
 import {
+  type Db,
   type EvidencePackKind,
+  type EvidencePackOf,
   type VerifiedApiKey,
   findOwnedAction,
   findPublicReceiptAction,
@@ -77,6 +79,26 @@ const privateAudience = async (
     ? "private"
     : "private_withheld";
 
+/**
+ * Reads the pack's content. A stored list signed by a key that has since been revoked must not turn the
+ * whole pack into a `503` (#1401): the receipt's own signatures may use good keys. So the read is repeated
+ * once without the list's key; `jwks.json` then lacks it, the stored list cannot match the rows, and its
+ * signature is never served. If the receipt's own key is the revoked one the reader throws again.
+ */
+const readContent = async (
+  tx: Db,
+  of: EvidencePackOf & { readonly kind: "action" },
+  s: { readonly issuer: string; readonly currency: string },
+  stored: Awaited<ReturnType<typeof latestEvidencePack>>,
+) => {
+  try {
+    return await readActionPack(tx, of, s, stored?.kid ?? null);
+  } catch (e) {
+    if (e instanceof RevokedKeyError && stored !== null) return readActionPack(tx, of, s, null);
+    throw e;
+  }
+};
+
 /** Asks the worker for a new signature after the snapshot closed; a failure is logged and never the answer's. */
 const requestSigning = async (
   deps: ApiDeps,
@@ -112,19 +134,29 @@ export function registerEvidencePackRoutes(app: Hono<Env>, deps: ApiDeps): void 
     if (principal === null || !UUID.test(id)) return notFound();
     const s = settings();
     if (s === null) {
+      // The lookup comes first: a missing, foreign or sandbox id is the generic 404 whatever the
+      // configuration is, and only the caller's own action learns that the issuer is missing.
+      const owned = await withOrgSnapshot(
+        deps.db,
+        key.orgId,
+        async (tx) => (await findOwnedAction(tx, principal, id)) !== undefined,
+      );
+      if (!owned) return notFound();
       deps.logger?.error("evidence pack: LEVYRAIL_RECEIPT_ISSUER is not configured");
       return sendProblem(problem("service_unavailable"), { ...NO_STORE, "Retry-After": "60" });
     }
     const audience = await privateAudience(deps, key);
     const of = { kind: "action", receiptId: id, audience } as const;
     try {
-      const served = await withOrgSnapshot(deps.db, key.orgId, async (tx) => {
+      // The transaction reads; hashing and compressing up to 25 MiB happens after it has closed.
+      const read = await withOrgSnapshot(deps.db, key.orgId, async (tx) => {
         if ((await findOwnedAction(tx, principal, id)) === undefined) return null;
         const stored = await latestEvidencePack(tx, of);
-        const content = await readActionPack(tx, of, s, stored?.kid ?? null);
-        return content === null ? null : servePack(of, content, asStored(stored));
+        const content = await readContent(tx, of, s, stored);
+        return content === null ? null : { content, stored };
       });
-      if (served === null) return notFound();
+      if (read === null) return notFound();
+      const served = servePack(of, read.content, asStored(read.stored));
       if (!served.current) await requestSigning(deps, key.orgId, "action", id, "evidence pack");
       return zipResponse(served.zip, `levyrail-evidence-${id}.zip`);
     } catch (e) {
@@ -155,12 +187,13 @@ export function registerEvidencePackRoutes(app: Hono<Env>, deps: ApiDeps): void 
       if (found === null) return refused();
       const { orgId, actionId } = found;
       const of = { kind: "action", receiptId: actionId, audience: "public" } as const;
-      const served = await withOrgSnapshot(deps.db, orgId, async (tx) => {
+      const read = await withOrgSnapshot(deps.db, orgId, async (tx) => {
         const stored = await latestEvidencePack(tx, of);
-        const content = await readActionPack(tx, of, s, stored?.kid ?? null);
-        return content === null ? null : servePack(of, content, asStored(stored));
+        const content = await readContent(tx, of, s, stored);
+        return content === null ? null : { content, stored };
       });
-      if (served === null) return refused();
+      if (read === null) return refused();
+      const served = servePack(of, read.content, asStored(read.stored));
       if (!served.current)
         await requestSigning(deps, orgId, "action", actionId, "public evidence pack");
       return zipResponse(served.zip, `levyrail-evidence-${publicId}.zip`);

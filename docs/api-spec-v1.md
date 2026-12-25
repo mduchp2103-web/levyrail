@@ -3288,10 +3288,13 @@ filename="levyrail-evidence-<id>.zip"` (`<id>` is the action or verification id;
   The files, the meaning codes, the verifier's steps and its results (`EvidencePackResult`) are
   ADR-034 §4.2's; this section does not repeat them.
 - **What a pack proves**, and what the EU DSS validator checks in it, is ADR-034 §4.4's.
-- **A revoked key:** while a key that signed the receipt, or the stored list, is revoked, the contract
-  cannot list it before its `untrusted_from` (#1401), so the pack is not built: `503
-service_unavailable` with `Retry-After: 60` and `Cache-Control: no-store`. The answer and the log
-  name neither the key nor the id. The same `503` answers while the issuer is not configured.
+- **A revoked key:** while a key that signed the receipt is revoked, the contract cannot list it
+  before its `untrusted_from` (#1401), so the pack is not built: `503 service_unavailable` with
+  `Retry-After: 60` and `Cache-Control: no-store`. The answer and the log name neither the key nor
+  the id. If only the key of the **stored list** is revoked, the pack is built without that list:
+  it is served unsigned (the stored signature is not served) and a new list is queued. The same
+  `503` answers while the issuer is not configured, but only for a receipt the caller may read: any
+  other id is the generic `404`.
 - `pack_too_large` is added to the problem codes with the routes.
 
 ### 6.6j Confirmations by agency and client (ADR-034 §3; `planned`)

@@ -1096,7 +1096,7 @@ const DEFS: readonly Def[] = [
       "404": "not_found (outside the receipt's visibility, spec §1.4)",
       "413": "pack_too_large (over 25 MiB; never built in part)",
       "503":
-        "service_unavailable (a key the pack names is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
+        "service_unavailable (a key that signed the receipt is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
     },
   },
   {
@@ -2398,7 +2398,7 @@ const DEFS: readonly Def[] = [
       "404": "not_found (the same answer for anything that is not a public action receipt)",
       "413": "pack_too_large (over 25 MiB; never built in part)",
       "503":
-        "service_unavailable (a key the pack names is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
+        "service_unavailable (a key that signed the receipt is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
       "429": "rate_limited",
     },
   },
