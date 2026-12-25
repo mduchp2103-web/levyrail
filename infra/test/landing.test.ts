@@ -49,7 +49,8 @@ const target = (path: string): string | undefined => {
 // The only links that may leave the site: our own canonical address (canonical, Open Graph; the
 // path must exist here too), the one mailbox, and the Turnstile script on the form page.
 const OWN_SITE = /^https:\/\/levyrail\.com(\/[a-z0-9/._-]*)$/;
-const EXTERNAL_OK = /^(https:\/\/levyrail\.com\/[a-z0-9/._-]*|mailto:dev@levyrail\.com)$/;
+const EXTERNAL_OK =
+  /^(https:\/\/levyrail\.com\/[a-z0-9/._-]*|mailto:dev@levyrail\.com|https:\/\/modelcontextprotocol\.io)$/;
 const TURNSTILE = "https://challenges.cloudflare.com/turnstile/v0/api.js";
 
 describe("landing pages: structure", () => {
@@ -339,7 +340,7 @@ describe("landing pages: what the page may and may not say", () => {
 
   it("names no paid price and no percentage before the founder says so", () => {
     for (const page of pages) {
-      const t = text(read(page));
+      const t = text(read(page).replace(/&quot;currency&quot;: &quot;USD&quot;/g, ""));
       expect(t, page).not.toMatch(/\$\s?\d|USD|€\s?\d|\d\s?%|per month|\/month|per client/i);
     }
   });
@@ -363,7 +364,7 @@ describe("landing pages: what the page may and may not say", () => {
       const named =
         page === "about.html"
           ? t.replace(/OpenAI Codex/g, "")
-          : page === "index.html"
+          : page === "index.html" || page === "integrations.html"
             ? t.replace(/Claude Agent SDK/g, "")
             : /^connect-[a-z0-9-]+\.html$/.test(page)
               ? t.replace(/\b(Claude|Codex|ChatGPT|Copilot)\b/gi, "")
@@ -408,34 +409,65 @@ describe("landing pages: what the page may and may not say", () => {
 
   it("the integrations page lists at launch only what C3 confirmed exists (#278 7500974826)", () => {
     const html = read("integrations.html");
-    const atLaunch = text(html.split('id="at-launch"')[1]?.split('id="coming-soon"')[0] ?? "");
-    const soon = text(html.split('id="coming-soon"')[1]?.split('id="ask"')[0] ?? "");
+    const card = (name: string) =>
+      text(
+        new RegExp(
+          `<li class="card ints-card"[^>]*>(?:(?!</li>)[\\s\\S])*?<h3>${name}</h3>[\\s\\S]*?</li>`,
+        ).exec(html)?.[0] ?? "",
+      );
     for (const name of [
       "REST API",
-      "MCP server",
-      "Python and TypeScript SDKs",
+      "MCP",
+      "Python",
+      "TypeScript",
       "LangChain",
-      "Make and Zapier",
-      "WordPress check",
+      "Make",
+      "Zapier",
+      "WordPress",
     ])
-      expect(atLaunch, name).toContain(name);
-    expect(atLaunch).toContain(
-      "the Python SDK will be on PyPI at launch, and the TypeScript SDK will come to npm later",
-    );
-    expect(atLaunch).toContain("not tested inside a LangChain agent");
-    expect(
-      html
-        .split('id="at-launch"')[1]
-        ?.split('id="coming-soon"')[0]
-        ?.match(/<th scope="row">/g),
-    ).toHaveLength(8);
-    expect(soon).toContain("Not available at launch.");
-    expect(soon).not.toMatch(/not built/i);
-    expect(atLaunch).toContain("not tested inside those tools");
-    for (const name of ["Shopify", "Stripe", "Gmail", "Slack", "Telegram"]) {
-      expect(soon, name).toContain(name);
-      expect(atLaunch, name).not.toContain(name);
+      expect(card(name), name).toContain(name);
+    expect(card("Python")).toContain("The Python SDK will be on PyPI at launch.");
+    expect(card("TypeScript")).toContain("The TypeScript SDK will come to npm later.");
+    expect(card("LangChain")).toContain("not tested inside a LangChain agent");
+    expect(card("Make")).toContain("not tested inside Make");
+    expect(card("Zapier")).toContain("not tested inside Zapier");
+    expect(text(html)).not.toMatch(/not built/i);
+    for (const name of ["Shopify", "Stripe", "Gmail", "Slack"]) {
+      expect(card(name), name).toContain("Coming soon");
+      expect(card(name), name).not.toMatch(/At launch|Beta|Live/);
     }
+    for (const page of ["integrations.html", "index.html"])
+      expect(text(read(page)), page).not.toMatch(/Telegram[^.]*At launch|At launch[^.]*Telegram/i);
+    // Every card that is not Coming soon, Later or Guide, by name: a new live label needs a test edit.
+    const offered = [
+      ...html.matchAll(
+        /<li class="card ints-card" data-label="([^"]+)">[\s\S]*?<h3>([^<]+)<\/h3>/g,
+      ),
+    ]
+      .filter((m) => !["coming-soon", "later", "guide"].includes(m[1] ?? ""))
+      .map((m) => m[2] ?? "")
+      .sort();
+    expect(offered).toEqual(
+      [
+        "Base",
+        "Claude Agent SDK",
+        "LangChain",
+        "MCP",
+        "n8n",
+        "Notion",
+        "OpenAI Agents",
+        "Python",
+        "REST API",
+        "TypeScript",
+        "WordPress",
+      ].sort(),
+    );
+    const data = JSON.parse(readFileSync(resolve(dir, "../data/integrations.json"), "utf8")) as {
+      rows: { items: unknown[] }[];
+    };
+    const count = data.rows.flatMap((r) => r.items).length;
+    expect(count).toBeGreaterThanOrEqual(20);
+    expect(html.match(/<li class="card ints-card"/g)).toHaveLength(count);
   });
 
   it("every page's footer reaches the integrations page, and the sitemap lists every page but the error ones", () => {

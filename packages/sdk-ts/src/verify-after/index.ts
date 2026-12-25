@@ -4,7 +4,8 @@
  *
  * The key comes from configuration (an option the developer fills from an environment variable),
  * never from the model or a tool's arguments; the tenant comes from the key on the server (rule 2).
- * Each run gets its own port, so two keys or two orgs never share state.
+ * Each run gets its own ledger, and its own client unless you pass one port, so two keys or two
+ * orgs never share state.
  */
 import { createClient } from "../client.js";
 import { checkBaseUrl } from "../transport.js";

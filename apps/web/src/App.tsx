@@ -848,6 +848,7 @@ function route(
   return (
     <>
       <h1>Page not found</h1>
+      <p>There is no page at this address.</p>
       <p>
         <Link className="go" to={APPROVALS_PATH}>
           Back to approvals
@@ -888,7 +889,7 @@ function navSections(path: string): NavSection[] {
       id: "agents",
       label: "Agents",
       items: [
-        verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Agents", "agents"),
+        verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Verified rate", "agents"),
         item(POLICIES_PATH, "Policies", "policy"),
       ],
     },

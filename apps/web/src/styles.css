@@ -427,7 +427,8 @@ button[data-variant="danger"]:focus-visible {
     color: #fff;
   }
 }
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -569,6 +570,12 @@ table.lr-scroll-cue {
     radial-gradient(farthest-side at 100% 50%, rgb(17 17 17 / 0.16), transparent) right center /
       14px 100% no-repeat scroll,
     var(--lr-color-surface);
+}
+/* A table of cards on a phone has no sideways scroll and no card behind it: no cue there. */
+@media (max-width: 640px) {
+  table.cards.lr-scroll-cue {
+    background: none;
+  }
 }
 /* Overview, "Waiting for you": the actions whose outcome is unknown, in the warning tone. */
 .lr-stat-review {
@@ -1228,6 +1235,11 @@ html.no-splash #splash {
 .activity-filters > button {
   margin: 0;
 }
+/* The filter's hint, a line of its own under the field and its buttons (walk 11, finding 3). */
+.activity-filters > .activity-type-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
 .activity-more {
   margin-top: var(--lr-space-4);
 }
@@ -1438,6 +1450,13 @@ html.no-splash #splash {
     font-size: var(--lr-text-sm);
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+}
+/* Again after the drawer's own animation below 960px: the rule above comes earlier at the same
+   specificity, so on its own it lost and the drawer still slid in (walk 17). */
+@media (prefers-reduced-motion: reduce) {
+  .lr-app-side:has(nav[data-open]) {
+    animation: none;
   }
 }
 
@@ -1677,6 +1696,11 @@ html.no-splash #splash {
   .lr-app-page {
     padding-bottom: calc(56px + env(safe-area-inset-bottom) + var(--lr-space-4));
   }
+  /* A control scrolled or tabbed into view stops above the fixed bar, never under it (walk 10,
+     finding 3): the bar's height, its top border and a little air. */
+  html {
+    scroll-padding-block-end: calc(56px + 1px + env(safe-area-inset-bottom) + var(--lr-space-2));
+  }
 }
 
 /* IA v2: while the org's kill switch is on, a red banner above every page (PauseAll.tsx). It
@@ -1725,6 +1749,14 @@ html.no-splash #splash {
   background: var(--lr-color-surface);
   color: inherit;
   box-shadow: var(--lr-shadow-lg);
+}
+/* On a short window (400% zoom, a phone on its side) the 12vh gap and the 6rem reserve left room
+   for about two results (walk 17); there the search takes the window less a small margin. */
+@media (max-height: 480px) {
+  .lr-palette {
+    max-height: calc(100dvh - 2rem);
+    margin: 1rem auto auto;
+  }
 }
 .lr-palette::backdrop {
   background: rgb(0 0 0 / 0.35);
@@ -1975,4 +2007,26 @@ code.lr-secret {
   align-items: center;
   gap: var(--lr-space-2);
   margin-top: var(--lr-space-2);
+}
+
+/* Forced colours drop backgrounds and box-shadows, so the selected search result, the search
+   field's focus and the current settings page each get a mark that survives (walk 17). */
+@media (forced-colors: active) {
+  .lr-palette-list li[aria-selected="true"] {
+    outline: 2px solid CanvasText;
+    outline-offset: -2px;
+  }
+  .lr-palette-field:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .lr-settings-nav a.go[aria-current="page"] {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+}
+
+/* Approvals: a decided row has no offer left to end; its dash reads as empty (walk 20, C12). */
+.lr-offer-none {
+  color: var(--lr-color-text-muted);
 }

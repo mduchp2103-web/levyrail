@@ -1,6 +1,6 @@
 /**
  * One item, one call, through the SDK: its retry rule (spec §1.8) is the only one. A keyed call
- * (propose, execution token, result) carries one `Idempotency-Key` per item per run, or the user's,
+ * (propose, execution token, result, verify) carries one `Idempotency-Key` per item per run, or the user's,
  * and the SDK resends it with that same key and body; nothing else that changes state is ever sent.
  * A 2xx is the reply, untouched; anything else is an error with `code` and `outcome_unknown`. The
  * key is in no output and no error: the SDK never writes it, and every text is redacted again here.
@@ -33,28 +33,47 @@ type ResultBody = Parameters<LevyrailClient["actions"]["reportResult"]>[1];
 /** The documented shape (spec §1.2): it also keeps the redaction from matching ordinary text. */
 const KEY_SHAPE = /^lr_(test|live)_[A-Za-z0-9_-]+$/;
 
-/** The credentials, checked; no message repeats a value (the key, or an address with a password). */
-export function connect(node: INode, credentials: Record<string, unknown>): Connection {
+/** The credentials, checked: the key or the address is refused with a message that repeats no value. */
+export type Checked =
+  | { readonly ok: true; readonly connection: Connection }
+  | { readonly ok: false; readonly message: string };
+
+const BAD_KEY =
+  "The Levyrail API key must have the documented shape: lr_test_ or lr_live_, then letters, digits, _ and -";
+const BAD_URL =
+  "The Levyrail base URL must be https (or http to localhost) with no user name, query or fragment";
+
+/** The checks of `connect`, as a value: the node throws them, the credential test reports them. */
+export function checkCredentials(
+  credentials: Record<string, unknown>,
+  limits: { readonly timeoutMs?: number; readonly maxRetries?: number } = {},
+): Checked {
   const apiKey = typeof credentials.apiKey === "string" ? credentials.apiKey : "";
   const baseUrl = typeof credentials.baseUrl === "string" ? credentials.baseUrl : "";
-  if (!KEY_SHAPE.test(apiKey))
-    throw new NodeOperationError(
-      node,
-      "The Levyrail API key must have the documented shape: lr_test_ or lr_live_, then letters, digits, _ and -",
-    );
+  if (!KEY_SHAPE.test(apiKey)) return { ok: false, message: BAD_KEY };
   try {
-    return { apiKey, client: createClient({ apiKey, baseUrl }) };
+    const client = createClient({ apiKey, baseUrl, ...limits });
+    return { ok: true, connection: { apiKey, client } };
   } catch {
     // the key is valid: only the address can be refused here
-    throw new NodeOperationError(
-      node,
-      "The Levyrail base URL must be https (or http to localhost) with no user name, query or fragment",
-    );
+    return { ok: false, message: BAD_URL };
   }
+}
+
+/** The credentials, checked; no message repeats a value (the key, or an address with a password). */
+export function connect(node: INode, credentials: Record<string, unknown>): Connection {
+  const checked = checkCredentials(credentials);
+  if (!checked.ok) throw new NodeOperationError(node, checked.message);
+  return checked.connection;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY_TEXT = /^[\x20-\x7e]{1,255}$/;
+/** `POST /v1/verifications` refuses a space in the key (spec §4.20): `!` to `~` only. */
+const VERIFY_KEY_TEXT = /^[\x21-\x7e]{1,255}$/;
+/** `external.action_id`: the contract's `AsciiId`, 1 to 255 printable ASCII with no space. */
+const ACTION_ID_TEXT = /^[\x21-\x7e]{1,255}$/;
+type VerifyBody = Parameters<LevyrailClient["verify"]>[0];
 
 /** A parameter refused before anything is sent. */
 export class ParameterError extends Error {}
@@ -63,14 +82,16 @@ const text = (v: unknown, name: string): string => {
   if (typeof v !== "string") throw new ParameterError(`${name} must be text, not a ${typeof v}`);
   return v;
 };
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
 const object = (v: unknown, name: string): Record<string, unknown> => {
-  let parsed: unknown = v;
-  if (typeof v === "string")
-    try {
-      parsed = JSON.parse(v);
-    } catch {
-      throw new ParameterError(`${name} must be a JSON object`);
-    }
+  // a text that is not JSON is no object either: the one refusal below, not a throw inside `catch`
+  const parsed: unknown = typeof v === "string" ? parseJson(v) : v;
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
     throw new ParameterError(`${name} must be a JSON object`);
   return parsed as Record<string, unknown>;
@@ -106,7 +127,7 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
   // the stored reply instead of making a second action (hard rule 5). A different request, item,
   // run or execution is a different key. Made here so an error can name it.
   /** `seed` is what the API compares for a replay: no more (spec 4.1: not `expires_at`; 4.2: not the body). */
-  const newKey = (seed: unknown): string => {
+  const newKey = (seed: unknown, pattern = KEY_TEXT): string => {
     const given = text(p("idempotencyKey"), "idempotencyKey");
     let key = given;
     if (given === "") {
@@ -123,8 +144,12 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
       ]);
       key = `n8n-${createHash("sha256").update(material).digest("hex").slice(0, 48)}`;
     }
-    if (!KEY_TEXT.test(key))
-      throw new ParameterError("idempotencyKey must be 1 to 255 printable ASCII characters");
+    if (!pattern.test(key))
+      throw new ParameterError(
+        pattern === KEY_TEXT
+          ? "idempotencyKey must be 1 to 255 printable ASCII characters"
+          : "idempotencyKey must be 1 to 255 printable ASCII characters, with no space",
+      );
     return key;
   };
   switch (operation) {
@@ -203,6 +228,53 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
         run: () => client.actions.reportResult(actionId, body, { idempotencyKey: key }),
       };
     }
+    case "verify": {
+      // ADR-032 §5: placed after any node that writes. The node names itself (`external.source`),
+      // and n8n's execution id is the caller's own id: stored and shown, never used to find
+      // anything. The tenant is the key's (rule 2): no field here names an org or a client.
+      const objectId = text(p("objectId"), "objectId");
+      const account = text(p("account"), "account");
+      // n8n's execution id names the caller's run, but only with a derived key: the API compares the
+      // whole body on a replay, so with the user's own key (set for re-runs, which are new
+      // executions) a changing `action_id` would turn the replay into 409 idempotency_key_mismatch
+      const execution =
+        text(p("idempotencyKey"), "idempotencyKey") === "" ? ctx.getExecutionId() : undefined;
+      const body = {
+        type: text(p("verifyType"), "verifyType"),
+        expected: object(p("expected"), "expected"),
+        ...(objectId === "" ? {} : { object: { id: objectId } }),
+        ...(account === "" ? {} : { account }),
+        since: text(p("since"), "since"),
+        tier: text(p("tier"), "tier"),
+        wait: text(p("wait"), "wait"),
+        external: {
+          source: "n8n",
+          ...(typeof execution === "string" && ACTION_ID_TEXT.test(execution)
+            ? { action_id: execution }
+            : {}),
+        },
+      } as VerifyBody;
+      // a verification is a read at the source: the same key and body is a replay that answers the
+      // record's current state (spec §4.20), so "Retry On Fail" never makes a second one. `wait`
+      // and `external` are not in the seed: within one execution they never change
+      const key = newKey(
+        {
+          type: body.type,
+          expected: body.expected,
+          object: body.object,
+          account: body.account,
+          since: body.since,
+          tier: body.tier,
+        },
+        VERIFY_KEY_TEXT,
+      );
+      return { key, run: () => client.verify(body, { idempotencyKey: key }) };
+    }
+    case "getVerification": {
+      const verificationId = text(p("verificationId"), "verificationId");
+      if (!UUID.test(verificationId)) throw new ParameterError("verificationId must be a UUID");
+      return read(() => client.getVerification(verificationId));
+    }
     default:
       throw new ParameterError(`unknown operation ${operation}`);
   }
@@ -225,7 +297,10 @@ export function redact(value: string, apiKey: string): string {
     .reduce((s, k) => s.split(k).join("[redacted]"), value);
 }
 
-/** The error of a failed call: never the key, the body or the address. */
+/**
+ * The error of a failed call: never the key, the request body or the address. A refusal keeps the
+ * API's own `title`, `detail` and `remediation`, redacted with the whole item in `runItem`.
+ */
 export function failure(e: unknown, idempotencyKey: string | null): Record<string, unknown> {
   if (e instanceof LevyrailError)
     return {
@@ -237,6 +312,11 @@ export function failure(e: unknown, idempotencyKey: string | null): Record<strin
       idempotency_key: e.idempotencyKey ?? idempotencyKey,
       ...(e.retryAfterSeconds === undefined ? {} : { retry_after_seconds: e.retryAfterSeconds }),
       ...(e.errors === undefined ? {} : { errors: e.errors }),
+      // the API's own words for a person (which field, what to do): never branched on, and
+      // redacted whole with the rest of the item (`clean` in runItem)
+      ...(e.title === undefined ? {} : { title: e.title }),
+      ...(e.detail === undefined ? {} : { detail: e.detail }),
+      ...(e.remediation === undefined ? {} : { remediation: e.remediation }),
     };
   if (e instanceof LevyrailNetworkError)
     return {
@@ -270,6 +350,10 @@ export function failure(e: unknown, idempotencyKey: string | null): Record<strin
   };
 }
 
+// a server's text in an n8n message stays on one line
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f]+/g;
+
 /** One item: the reply as the API gave it, or the failure (as output, or thrown). */
 export async function runItem(
   ctx: IExecuteFunctions,
@@ -290,7 +374,16 @@ export async function runItem(
     const f = clean(failure(e, key)) as Record<string, unknown>;
     if (ctx.continueOnFail()) return { json: { error: f }, pairedItem: { item: i } };
     const status = typeof f.status === "number" ? ` (${String(f.status)})` : "";
-    const detail = typeof f.message === "string" ? `: ${f.message}` : "";
+    // the API's own words (which field, what is wrong), else the local error's message; redacted
+    // the whole text is redacted first, then cut to one line of 200 characters: a cut or split
+    // key would no longer match (C4 B1 on #2137). The base URL is the user's: any server's text.
+    const said =
+      e instanceof LevyrailError
+        ? redact(e.detail ?? "", conn.apiKey)
+            .replace(CONTROL, " ")
+            .slice(0, 200)
+        : f.message;
+    const detail = typeof said === "string" && said !== "" ? `: ${said}` : "";
     const message = `Levyrail ${String(f.code)}${status}, outcome_unknown: ${String(f.outcome_unknown)}${detail}`;
     const description =
       f.outcome_unknown === true && key !== null

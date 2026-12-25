@@ -21,6 +21,8 @@ import {
 } from "@levyrail/db";
 import type { Hono } from "hono";
 import { type Env, requireScope } from "../auth.js";
+import { credentialRole } from "../auth/credential-role.js";
+import { requireRole } from "../auth/member-role.js";
 import { type ApiDeps, KILL_SWITCH_MARGIN_MS, killSwitchBudgetMs } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { notFound, parseBody } from "./actions.js";
@@ -82,6 +84,9 @@ export function registerKillSwitchRoutes(app: Hono<Env>, deps: ApiDeps): void {
     // A person sets it (ADR-008 §2.5): a credential with no user is refused, whatever its scopes.
     if (key.userId === undefined)
       return problemResponse(c, "wrong_principal_kind", { detail: "needs a person's credential" });
+    // ADR-017 §2.2: needs `admin`, read before the body (spec §6.3b).
+    const refused = requireRole(c, await credentialRole(deps, key), "admin");
+    if (refused !== null) return refused;
     const body = await parseBody(c, SetKillSwitchRequest);
     if (body instanceof Response) return body;
     // The contract counts the reason after NFC (spec §4.7), so it is stored after NFC: the

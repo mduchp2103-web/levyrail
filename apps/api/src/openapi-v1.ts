@@ -1805,7 +1805,7 @@ const DEFS: readonly Def[] = [
     id: "revokeConnectorAccount",
     status: "implemented",
     summary:
-      "Revoke an account and delete its ciphertext; a revoked account answers the same row again. With withdraw_public_links=true (ADR-037 §2, planned: no client sends it before the route ships), also withdraw the org's public links that rest on it, in the same transaction; the revoke already needs admin, so the query adds no role (spec §6.6a; F1 §5b)",
+      "Revoke an account and delete its ciphertext; a revoked account answers the same row again. With withdraw_public_links=true (ADR-037 §2), also withdraw the org's public links that rest on it, in the same transaction; the revoke already needs admin, so the query adds no role (spec §6.6a; F1 §5b)",
     credential: "session",
     audience: "dashboard",
     params: [CONNECTOR_ACCOUNT_ID],
@@ -1816,7 +1816,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/connectors/accounts/{id}/public-links",
     id: "countConnectorAccountPublicLinks",
-    status: "planned",
+    status: "implemented",
     summary:
       "How many of the org's public links rest on this account now, shown before a revoke (session, admin; spec §6.6a; ADR-037 §2)",
     credential: "session",

@@ -424,7 +424,7 @@ function ClientBody({
           <p className="client-tile-note">{verifiedShare(evidence.verified, totals.succeeded)}</p>
         </div>
         <div className="client-tile">
-          <p className="client-tile-label">Cost</p>
+          <p className="client-tile-label">Measured</p>
           {cost.length === 0 ? (
             <p className="client-tile-value">none</p>
           ) : (
@@ -434,7 +434,9 @@ function ClientBody({
               </p>
             ))
           )}
-          <p className="client-tile-note">measured; checked and self-reported below</p>
+          <p className="client-tile-note">
+            as in the cost table below; checked and self-reported costs are listed there separately
+          </p>
         </div>
         {budget !== null && current && (
           <div className="client-tile">

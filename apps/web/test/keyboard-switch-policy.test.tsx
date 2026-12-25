@@ -81,7 +81,7 @@ describe("publishing a policy by keyboard", () => {
     await screen.findByText(/^No policy has been published/);
     fireEvent.change(screen.getByLabelText(/^Policy document/), { target: { value: DOC } });
     press(button("Review before publishing"));
-    expect(focusedText()).toMatch(/^0 rules, 0 of them ALLOW/);
+    expect(focusedText()).toMatch(/^0 rules, 0 of them allow without asking \(ALLOW\)/);
     press(button("Cancel"));
     expect(focused()).toBe(button("Review before publishing"));
     press(button("Review before publishing"));

@@ -62,7 +62,7 @@ describe("publishing a policy version (docs/lev-005/screen-policy.md, PR 2)", ()
     await screen.findByText(/^No policy has been published/);
     type(TEXT);
     review();
-    expect(body()).toContain("3 rules, 2 of them ALLOW");
+    expect(body()).toContain("3 rules, 2 of them allow without asking (ALLOW)");
     expect(body()).toContain(
       "no approval is needed for an action an ALLOW rule matches, unless a DENY or REQUIRE_APPROVAL rule also matches",
     );

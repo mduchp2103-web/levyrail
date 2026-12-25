@@ -248,7 +248,7 @@ export function ReceiptPage({
             </p>
             {authorization.approval !== null && (
               <p>
-                {authorization.approval.decision} by{" "}
+                {authorization.approval.decision === "approve" ? "Approved" : "Rejected"} by{" "}
                 {approverLabel(authorization.approval.approver.display_name)} at{" "}
                 <AbsoluteTime at={authorization.approval.decided_at} />, on snapshot{" "}
                 {authorization.approval.snapshot_hash}
@@ -263,23 +263,48 @@ export function ReceiptPage({
             </p>
             {execution.closed_at !== null && (
               <p>
-                Closed at <AbsoluteTime at={execution.closed_at} />
+                {/* An action rejected, cancelled or expired before it ran also has a closing
+                time; "Closed at" alone read as if a run had closed (walk 20). */}
+                {execution.status === "NOT_STARTED" ? "Closed without running at " : "Closed at "}
+                <AbsoluteTime at={execution.closed_at} />
               </p>
             )}
             {execution.manual_check_required && (
               <p>The outcome is unknown: a manual check is required.</p>
             )}
+            {/* What the owner does next (walk 20): a delegated action is settled on its page; a
+            managed one is never sent again on its own (hard rule 5), so the site is checked. */}
+            {execution.status === "UNKNOWN" &&
+              (receipt.execution_mode === "delegated" ? (
+                <p>
+                  Your agent ran it, so you say what happened:{" "}
+                  <Link to={`/actions/${encodeURIComponent(receipt.action_id)}`}>
+                    settle the unknown outcome on the action page
+                  </Link>
+                  .
+                </p>
+              ) : (
+                execution.manual_check_required && (
+                  <p>
+                    Levyrail will not send it again on its own. Check on the site whether the change
+                    was made.
+                  </p>
+                )
+              ))}
             {execution.reconciliation_pending && (
               <p>The outcome is unknown: a read-only check is pending.</p>
             )}
             <DelegatedParts execution={execution} />
-            <ul>
-              {execution.attempts.map((a) => (
-                <li key={a.attempt_no}>
-                  Attempt {a.attempt_no} at {a.started_at}: {a.outcome ?? "no outcome recorded"}
-                </li>
-              ))}
-            </ul>
+            {/* No empty list: a screen reader says "list, 0 items" (walk 12, finding 9). */}
+            {execution.attempts.length > 0 && (
+              <ul>
+                {execution.attempts.map((a) => (
+                  <li key={a.attempt_no}>
+                    Attempt {a.attempt_no} at {a.started_at}: {a.outcome ?? "no outcome recorded"}
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
 
           <section aria-label="Verification" className="lr-card receipt-card">
@@ -287,26 +312,28 @@ export function ReceiptPage({
             <p>
               <VerificationBadge status={verification.status} label={verificationShown} />
             </p>
-            <ul>
-              {verification.results.map((r) => (
-                <li key={r.result_id}>
-                  {r.check}: {r.result} at {r.checked_at}
-                  {r.evidence === null ? (
-                    <p>
-                      {erasedAt !== null
-                        ? "The evidence was erased with the content."
-                        : "No evidence is stored for this check."}
-                    </p>
-                  ) : r.check === "connector_read" ? (
-                    <ConnectorRead evidence={r.evidence} result={r.result} type={receipt.type} />
-                  ) : (
-                    <pre role="region" tabIndex={0} aria-label="Evidence">
-                      {JSON.stringify(r.evidence, null, 2)}
-                    </pre>
-                  )}
-                </li>
-              ))}
-            </ul>
+            {verification.results.length > 0 && (
+              <ul>
+                {verification.results.map((r) => (
+                  <li key={r.result_id}>
+                    {r.check}: {r.result} at {r.checked_at}
+                    {r.evidence === null ? (
+                      <p>
+                        {erasedAt !== null
+                          ? "The evidence was erased with the content."
+                          : "No evidence is stored for this check."}
+                      </p>
+                    ) : r.check === "connector_read" ? (
+                      <ConnectorRead evidence={r.evidence} result={r.result} type={receipt.type} />
+                    ) : (
+                      <pre role="region" tabIndex={0} aria-label="Evidence">
+                        {JSON.stringify(r.evidence, null, 2)}
+                      </pre>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         </div>
         {/* The side panel of redesign spec v1, only when it has something to hold: the public
