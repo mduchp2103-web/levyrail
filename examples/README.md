@@ -19,8 +19,10 @@ For the Python examples, first run `pnpm install --frozen-lockfile` as above. Th
 
 ```sh
 pip install -e sdks/python pytest openai-agents crewai
-python -m pytest -p no:cacheprovider examples/test_python_examples.py examples/test_python_workflow_hint.py
+python -m pytest -p no:cacheprovider examples/test_python_examples.py examples/test_python_workflow_hint.py examples/test_python_workflow_finish.py
 ```
+
+Installed together, the two frameworks may not agree on the `openai` package, and `pip` then picks an older CrewAI than the one the [CrewAI page](crewai-python/) installs, without a warning. To test the CrewAI example with its current version, use a virtual environment without `openai-agents` and add `-k "not openai"` to the command.
 
 The Python tests supply scripted tool inputs to the real framework wrappers. The tests use loopback for Levyrail, a fake WordPress write, and a separate human fixture key for approval. The verification worker and a live LLM are outside this smoke test.
 

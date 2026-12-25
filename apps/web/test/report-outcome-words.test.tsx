@@ -44,7 +44,7 @@ const report: MonthlyReport = {
 describe("the Outcome column reads in words", () => {
   it.each([
     ["http.request.1", "Succeeded"],
-    ["http.request.2", "Unknown"],
+    ["http.request.2", "Outcome unknown"],
     ["http.request.3", "Failed"],
   ])("%s: %s", async (type, words) => {
     render(
@@ -69,7 +69,7 @@ describe("the Outcome column reads in words", () => {
     const tr = (await screen.findByRole("link", { name: "http.request.2" })).closest("tr");
     if (tr === null) throw new Error("no row");
     const cell = within(tr).getAllByRole("cell")[6];
-    expect(cell?.querySelector(".lr-badge--warning")?.textContent).toBe("Unknown");
+    expect(cell?.querySelector(".lr-badge--warning")?.textContent).toBe("Outcome unknown");
     expect(cell?.textContent).not.toMatch(/fail/i);
   });
 });
