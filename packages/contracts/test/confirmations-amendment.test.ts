@@ -3,6 +3,7 @@ import { ConfirmationAnchor } from "../src/api/receipt-anchor.js";
 import {
   ConfirmationConfirmedV1,
   ConfirmationList,
+  ConfirmationPayload,
   ConfirmationViewV1,
   PublicConfirmation,
 } from "../src/api/confirmations.js";
@@ -32,6 +33,7 @@ const row = {
   withdraws: null,
   confirmed_at: AT,
   signature_status: "pending",
+  address_changed_since_confirmation: false,
 };
 
 describe("the client's withdrawal through the link (§3.2 step 5)", () => {
@@ -92,7 +94,12 @@ describe("how a receipt lists its confirmations (§3.2)", () => {
   });
 
   it("a host_private public receipt lists state only, never a JWS or an anchor", () => {
-    const pub = { as: "client", confirmed_at: AT, status: "active" };
+    const pub = {
+      as: "client",
+      confirmed_at: AT,
+      status: "active",
+      address_changed_since_confirmation: false,
+    };
     expect(PublicConfirmation.safeParse(pub).success).toBe(true);
     expect(PublicConfirmation.safeParse({ ...pub, jws: "a.b.c" }).success).toBe(false);
   });
@@ -201,7 +208,13 @@ describe("the list's rows and state (review at 42de52f6)", () => {
     expect(ConfirmationConfirmedV1.safeParse({ as: "client", confirmed_at: AT }).success).toBe(
       false,
     );
-    const pub = { as: "client", confirmed_at: AT, status: "active" };
+    const pub = {
+      as: "client",
+      confirmed_at: AT,
+      status: "active",
+      address_changed_since_confirmation: false,
+    };
+    expect(PublicConfirmation.safeParse(pub).success).toBe(true);
     for (const over of [{ status: "x" }, { as: "x" }, { confirmed_at: "x" }])
       expect(PublicConfirmation.safeParse({ ...pub, ...over }).success).toBe(false);
   });
@@ -227,5 +240,69 @@ describe("pre-read at 135cdf25", () => {
     expect(listOk([first, { ...withdrawal, withdraws: ID2 }], state("active"))).toBe(false);
     const client = { ...withdrawal, as: "client", channel: "email_link" };
     expect(listOk([first, client], state("withdrawn"))).toBe(false);
+  });
+});
+
+describe("C13 at 76051215 and C11 (8052214066)", () => {
+  it("a withdrawal row says whether the address changed since the confirmation", () => {
+    const first = {
+      ...row,
+      signatures: [],
+      anchors: [],
+      address_changed_since_confirmation: false,
+    };
+    const W = "0a1b2c3d-0000-4000-8000-000000000003";
+    const client = {
+      ...first,
+      as: "client",
+      channel: "email_link",
+    };
+    const clientWithdrawal = {
+      ...client,
+      id: W,
+      withdraws: ID,
+      confirmed_at: "2026-12-25T00:00:00.000Z",
+      address_changed_since_confirmation: true,
+    };
+    const st = [{ confirmation_id: ID, as: "client", status: "withdrawn" }];
+    expect(listOk([client, clientWithdrawal], st)).toBe(true);
+    // required, and true only on a client withdrawal
+    const noFlag: Record<string, unknown> = { ...first };
+    delete noFlag.address_changed_since_confirmation;
+    expect(listOk([noFlag], state())).toBe(false);
+    expect(listOk([{ ...first, address_changed_since_confirmation: true }], state())).toBe(false);
+    const agencyWithdrawal = { ...clientWithdrawal, as: "agency", channel: "session" };
+    expect(listOk([first, agencyWithdrawal], state("withdrawn"))).toBe(false);
+    const pub = { as: "client", confirmed_at: AT, status: "withdrawn" };
+    expect(
+      PublicConfirmation.safeParse({ ...pub, address_changed_since_confirmation: true }).success,
+    ).toBe(true);
+    expect(PublicConfirmation.safeParse(pub).success).toBe(false);
+    for (const p of [
+      { ...pub, status: "active" },
+      { ...pub, as: "agency" },
+    ])
+      expect(
+        PublicConfirmation.safeParse({ ...p, address_changed_since_confirmation: true }).success,
+      ).toBe(false);
+  });
+
+  it("a signed time is in year 0001 or later", () => {
+    const payload = {
+      iss: "https://api.levyrail.com",
+      schema: "levyrail.confirmation.v1",
+      confirmation_id: ID,
+      receipt_kind: "action",
+      receipt_id: ID2,
+      receipt_version: 3,
+      receipt_payload_sha256: "b".repeat(64),
+      as: "agency",
+      channel: "session",
+      withdraws: null,
+      confirmed_at: "0001-01-01T00:00:00.000Z",
+    };
+    expect(ConfirmationPayload.safeParse(payload).success).toBe(true);
+    const zero = { ...payload, confirmed_at: "0000-01-01T00:00:00.000Z" };
+    expect(ConfirmationPayload.safeParse(zero).success).toBe(false);
   });
 });

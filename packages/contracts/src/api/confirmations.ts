@@ -16,7 +16,9 @@ const LowerUuid = z
   .string()
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 /** RFC 3339 UTC with exactly three fractional digits and `Z`, as every signed time (ADR-018 §2). */
-const SignedTime = z.iso.datetime({ precision: 3 });
+const SignedTime = z.iso
+  .datetime({ precision: 3 })
+  .refine((t) => !t.startsWith("0000"), { message: "year 0001 or later, as both SDKs read it" });
 /** 32 bytes in lower-case hex. */
 const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 
@@ -121,6 +123,11 @@ export const ListedConfirmation = z
     ...ConfirmationV1Fields,
     signatures: z.array(ConfirmationSignature).max(16),
     anchors: z.array(ConfirmationAnchor).max(16),
+    /**
+     * A client withdrawal whose link went to an address checked after the confirmation it withdraws
+     * (ADR-034 §3.2, "Except through the address"). Not signed; false on every other row.
+     */
+    address_changed_since_confirmation: z.boolean(),
   })
   .strict()
   .superRefine((c, ctx) => {
@@ -128,6 +135,8 @@ export const ListedConfirmation = z
       ctx.addIssue({ code: "custom", path: [path], message });
     };
     if (!roleChannel(c)) fail("channel", "agency is session, client is email_link");
+    if (c.address_changed_since_confirmation && (c.as !== "client" || c.withdraws === null))
+      fail("address_changed_since_confirmation", "only on a client withdrawal");
     if (c.signatures.length > 0 !== (c.signature_status === "signed"))
       fail("signatures", "signatures exactly when signature_status is signed");
     const kids = c.signatures.map((x) => x.kid);
@@ -186,8 +195,21 @@ export type ConfirmationList = z.infer<typeof ConfirmationList>;
  * `confirmations` field comes with its own contract.
  */
 export const PublicConfirmation = z
-  .object({ as: ConfirmationAs, confirmed_at: OutRfc3339, status: State })
-  .strict();
+  .object({
+    as: ConfirmationAs,
+    confirmed_at: OutRfc3339,
+    status: State,
+    /** Its withdrawal went through an address changed after it; only on a withdrawn client one. */
+    address_changed_since_confirmation: z.boolean(),
+  })
+  .strict()
+  .refine(
+    (c) => !c.address_changed_since_confirmation || (c.as === "client" && c.status === "withdrawn"),
+    {
+      path: ["address_changed_since_confirmation"],
+      message: "only on a withdrawn client confirmation",
+    },
+  );
 
 /** `POST …/confirmations`: confirm as the agency, or withdraw an agency confirmation. */
 export const CreateConfirmationRequest = z.union([
