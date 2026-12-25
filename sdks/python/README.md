@@ -263,9 +263,9 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   JWS files and 4 MiB of anchor files, and 2000 units of work each for the lines of the JWS files,
   the entries of the anchor files and the proofs tried. A JWS file past them is one `malformed`
   line, an anchor file past them (or with over 1000 entries, or over 10 000 objects and arrays) is
-  one `too_many` entry, and the entries after the proofs run out are `too_many`. `not_checked` lists, sorted, the files of the pack's list whose content nothing here checked, or not all of it (`receipt.json`, `jwks.json`, timestamp tokens, evidence, re-checks, the summary, a file over a bound, a JWS file that is not ASCII, an anchor file with an entry that was not checked): a pack that holds is not a pack whose every file was read. On Python 3.11 and
+  one `too_many` entry, and the entries after the proofs run out are `too_many`. `not_checked` lists, sorted, the files of the pack's list whose content nothing here checked, or not all of it (`receipt.json`, `jwks.json`, timestamp tokens, evidence, re-checks, the summary, a file over a bound, a JWS file that is not ASCII, an anchor file with an entry that was not checked, a period's `.root` that no entry used): a pack that holds is not a pack whose every file was read. On Python 3.11 and
   earlier an entry nested over about 1000 levels spoils its whole file as `malformed`, not only itself
-  (on 3.12 and 3.13 the same happens at about 9 990 levels). An anchor never
+  (on 3.12 and 3.13 the same happens at about 9 990 levels). Such a file is then not in `not_checked`, and its period's `.root` may be. An anchor never
   turns an invalid signature into a valid one. The
   timestamp token (`.tst`) is not read: give it to the EU DSS validator (ADR-034 §4.4). Each
   line of a `confirmations/<uuid>.jws` (a re-signing adds a line, as in `receipt.jws`) gets its own
