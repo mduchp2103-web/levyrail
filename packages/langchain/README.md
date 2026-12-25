@@ -124,6 +124,7 @@ error and call `levyrail.finish()`, or run the graph through `runWithGate` too.
   stream. When the stream has ended, call `await levyrail.finish()`, which throws `LevyrailGateError`
   if the gate does not pass; a graph with the gate node ends its stream with that error. Where "never
   shown as done" matters, show the text only after it.
+  A stream that stopped at an interrupt has not ended: resume it first, then call `finish()` once.
 - **The repeat guard compares exact arguments.** A model that changes one argument (a title's case)
   gets past it.
 - **One handle is one run.** Make a new one, and wrap your tools again, for each run. Once a run has
