@@ -46,8 +46,10 @@ What exists today:
 - A reader can fetch a public receipt and check its signature and anchor with the open verifiers,
   one file at a time.
 - **Clients:** an agency's clients are child orgs (`kind = 'seller'`) of one account org
-  (ADR-005 §12, ADR-017 §1). A receipt belongs to the client org. A person of the agency has a
-  `users` row in the account org and one in each client org they work on.
+  (ADR-005 §12, ADR-017 §1). A receipt belongs to the client org. A person of the agency is the
+  account org's holder (`holder_person_id`, ADR-017 §2.5), or, once ADR-017a adds them, has a
+  `users` row in the account org; either way they have a row in each client org they work on.
+  (Amended 25/12/2026: no `users` row exists in an account org today, ADR-017 §2.1.)
 
 ## 2. Re-checks (must-have 5)
 
@@ -222,13 +224,16 @@ signed. Anything else is `409 not_confirmable`.
 
 The two roles come from the receipt's org, which is always a client org (§1):
 
-- **As the agency:** a person (one `person_id`) who has, both read at each call and both with
-  `removed_at IS NULL` (ADR-017a):
-  - a `users` row in the **account org** (the client org's parent), and
-  - a `users` row in the client org with the role `approver` or above (ADR-017 §2.2).
+- **As the agency:** a person (one `person_id`) who, both read at each call (amended 25/12/2026):
+  - is the **account org's** holder (`organizations.holder_person_id` of the client org's parent,
+    ADR-017 §2.5), or has a `users` row there with `removed_at IS NULL` (ADR-017a), and
+  - has a `users` row in the client org with the role `approver` or above (ADR-017 §2.2) and
+    `removed_at IS NULL`.
 
-  The client's own staff, who have no row in the account org, cannot confirm as the agency. A person
-  removed from the account org loses this at the next call, even with the client row kept.
+  One database function, `confirmation_agency_person`, decides this; every route and function of
+  this section calls it. The client's own staff, who are neither, cannot confirm as the agency. A
+  person who stops being the holder, or is removed from the account org, loses this at the next
+  call, even with the client row kept.
 
 - **As the client:** through a link e-mailed to the client org's confirmation address (below). It
   needs no account and no login.
@@ -240,9 +245,9 @@ only, with CSRF; the session's org must be the receipt's org):
 
 | Route                                                                                                                                 | Minimum role                                                  |
 | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `POST /v1/actions/{id}/confirmations`, `POST /v1/verifications/{id}/confirmations` (`{ "as": "agency" }`, or `{ "withdraws": <id> }`) | `approver`, and a row in the account org                      |
-| `POST /v1/actions/{id}/confirmation-requests`, `POST /v1/verifications/{id}/confirmation-requests`                                    | `approver`, and a row in the account org                      |
-| `PUT /v1/client-org/confirmation-email` (`{ "email" }`) and `POST /v1/client-org/confirmation-email/check` (`{ "code" }`)             | `admin`, and a row in the account org                         |
+| `POST /v1/actions/{id}/confirmations`, `POST /v1/verifications/{id}/confirmations` (`{ "as": "agency" }`, or `{ "withdraws": <id> }`) | `approver`, and the agency (above)                            |
+| `POST /v1/actions/{id}/confirmation-requests`, `POST /v1/verifications/{id}/confirmation-requests`                                    | `approver`, and the agency (above)                            |
+| `PUT /v1/client-org/confirmation-email` (`{ "email" }`) and `POST /v1/client-org/confirmation-email/check` (`{ "code" }`)             | `admin`, and the agency (above)                               |
 | `GET /v1/actions/{id}/evidence-pack`, `GET /v1/verifications/{id}/evidence-pack`                                                      | `viewer` ("every `GET`"); `snapshot/` needs `approver` (§4.1) |
 | `GET /v1/actions/{id}/confirmations`, `GET /v1/verifications/{id}/confirmations` (amended 25/12/2026)                                 | `viewer` ("every `GET`"), or a key with `receipts:read`       |
 
@@ -253,7 +258,7 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
 
 | Case                                                                                                                           | Answer                                     |
 | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
-| A person with the client-org role but no row in the account org                                                                | `403 not_agency_member`                    |
+| A person with the client-org role who is not the agency (above)                                                                | `403 not_agency_member`                    |
 | `{ "as": "agency" }`, or a request while the client has no active confirmation, on a receipt that is not `VERIFIED` and signed | `409 not_confirmable`                      |
 | `{ "as": "agency" }` while an agency confirmation of the receipt is active                                                     | `409 already_confirmed`                    |
 | `withdraws` names no active agency confirmation of this receipt                                                                | `409 not_withdrawable`                     |
@@ -274,7 +279,10 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
   refused for the receipt's state: `not_confirmable` gates only what would confirm (§3.3, "Who may
   withdraw").
 
-**The client's address.** A new field `confirmation_email` on the client org's row.
+**The client's address.** `confirmation_email`, one per client org, in a table of its own
+(`client_confirmation_emails`, amended 25/12/2026) with the code's HMAC. The app role cannot read
+it: only functions reach it, so neither the address nor the HMAC is readable outside the `admin`
+rule, and no confirmation builder can copy it.
 
 - **It is checked first.** `PUT` stores the address as unchecked and e-mails a 6-digit code. The
   code is stored only as its HMAC, expires in 30 minutes and allows 5 attempts; the `check` route
@@ -287,10 +295,19 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
 **The request:**
 
 1. An agency person sends a confirmation request with an empty body.
-   - The request row, its event and the e-mail's outbox row commit together (rule 3).
+   - The request row, its event and the e-mail's outbox row commit together (rule 3). The row holds
+     no token yet.
    - There is at most one open request per receipt, and at most 20 requests per org per hour.
 2. Levyrail e-mails the address a single-use link, valid 7 days. The link carries a 128-bit random
    token, stored only as its hash.
+   - **The worker makes the token when it sends** (amended 25/12/2026). In a transaction of its
+     own it stores the hash with the send attempt, **before** the mail call (rule 5); the token is
+     never in the database.
+   - **An unknown outcome is never sent again.** The request then stays open until it expires, not
+     voided, since a token that may have arrived must still work; meanwhile `409
+confirmation_request_open` blocks the agency, and the list shows the request as sent. Only a
+     provable permanent failure (the provider refused the address) voids it, so the agency can ask
+     again.
    - **Its form:** the 16 random bytes in base64url without padding, 22 characters. The stored hash
      is the SHA-256 of those 22 ASCII characters, so the API hashes what the page sends and C1's
      functions compare hashes only.
@@ -328,6 +345,10 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
 
    The API role gains no cross-tenant `SELECT`. A wrong hash returns no row and touches no other
    org's rows.
+
+7. **The events** (amended 25/12/2026) go to their own append-only table, `confirmation_events`,
+   never to `action_events`: a confirmation must not move a receipt's version (its
+   `basis_event_seq`), since `receipt_payload_sha256` binds the version confirmed.
 
 **How a receipt lists its confirmations** (amended 25/12/2026):
 
@@ -633,7 +654,12 @@ audience)`.
     - for each new route of §3.2, the role just below its minimum gets `403 insufficient_role`, and
       ADR-017's drift test finds every route in its table;
     - an agency person cannot withdraw a client confirmation through a session route;
-    - two orgs: an agency `admin` of client org A changes A's address, checks it and withdraws A's
+    - the account org's holder with an `approver` row in the client org confirms; a holder of
+      another account org with a row in this client org gets `403 not_agency_member`;
+    - the worker stores the token's hash before the mail call; an unknown outcome sends nothing
+      again and leaves the request open; a permanent failure voids it;
+    - a confirmation adds no row to `action_events` and does not change the receipt's version;
+    - two orgs: the account's holder, an `admin` of client org A, changes A's address, checks it and withdraws A's
       confirmation through the link; the withdrawal carries `address_changed_since_confirmation`
       and the page shows the added line; a withdrawal through an address unchanged since the
       confirmation does not; nothing of client org B changes;
@@ -730,8 +756,9 @@ audience)`.
 3. **C1:** the migrations, each with RLS and two-tenant tests:
    - the re-check columns, keys and check on `verifications`;
    - `receipt_confirmations`, the requests and `confirmation_signatures`;
-   - `confirmation_email` and `confirmation_email_checked_at` on orgs, and
-     `address_changed_since_confirmation` on confirmations;
+   - `holder_person_id` (ADR-017 §2.5) first, as its own migration;
+   - `client_confirmation_emails` (the address, `confirmation_email_checked_at`, the code's HMAC),
+     `address_changed_since_confirmation` on confirmations, and `confirmation_events`;
    - the leaf table;
    - the manifest store.
 4. **C1:** the re-check scheduler, the confirmation and manifest signer jobs, and the pack builder.
@@ -759,8 +786,9 @@ charged yet; (2) a follow-up amendment; (3) no public re-checks in this version;
    - (a) a confirmation recorded and signed by Levyrail, proposed;
    - (b) a real co-signature by the person's own passkey (WebAuthn), which needs the client to make
      one.
-5. **Who counts as the agency:** a person with rows in both the account org and the client org
-   (proposed).
+5. **Who counts as the agency:** the account org's holder, or a person with a row in the account org
+   (ADR-017a), with an `approver` row in the client org (proposed; amended 25/12/2026, since no
+   account-org row exists today).
 6. **The PDF:** unsigned, with the proof in the signed files (proposed), or signed with PAdES under
    must-have 4's qualified services.
 7. **Full verifications' 30-day re-check** keeps the payload for 31 days (ADR-032 §3.5). Keep that
