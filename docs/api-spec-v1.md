@@ -346,7 +346,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/usage`                                     | any     | `actions:read`                                      | `implemented` | C2 · ADR-005 §2.10 (§6.5)                 |
 | `POST /v1/auth/magic-link`                          | none    | –                                                   | `implemented` | C2 · ADR-005 §2.1 (§6.2, dashboard)       |
 | `POST /v1/auth/magic-link/verify`                   | none    | –                                                   | `implemented` | C2 · ADR-005 §2.1 (§6.2, dashboard)       |
-| `POST /v1/auth/sign-in-code/verify`                 | none    | –                                                   | `planned`     | C2 · ADR-005b §2.2 (§6.2, dashboard)      |
+| `POST /v1/auth/sign-in-code/verify`                 | none    | –                                                   | `implemented` | C2 · ADR-005b §2.2 (§6.2, dashboard)      |
 | `GET /v1/auth/providers`                            | none    | –                                                   | `implemented` | C1 · ADR-011 §2.6 (§6.2a, dashboard)      |
 | `POST /v1/auth/oauth/{provider}/start`              | none    | –                                                   | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard)      |
 | `GET /v1/auth/oauth/{provider}/callback`            | none    | –                                                   | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard)      |
@@ -2356,7 +2356,7 @@ normal form (trimmed, lower case); `csrf_token` is opaque, 16 to 256 characters 
 The org `name` is text. `display_name` of a user is text or `null` (a user who has no name), in every
 answer that names a user (session, API keys, the receipt's approver).
 
-`POST /v1/auth/sign-in-code/verify` (ADR-005b §2.2; `planned`) — body `application/json`,
+`POST /v1/auth/sign-in-code/verify` (ADR-005b §2.2; `implemented`, off until `LEVYRAIL_SIGNIN_CODE_ENABLED=true`) — body `application/json`,
 `{ "email", "code" }`, closed (an unknown field is `400 validation_failed`), no credential, no
 Turnstile (the request for the e-mail passed it). `email` as in `POST /v1/auth/magic-link`; `code`
 is exactly six ASCII digits, else `400 validation_failed`. It counts in the same per-IP bucket as
