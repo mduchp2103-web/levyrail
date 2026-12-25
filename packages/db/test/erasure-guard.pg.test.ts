@@ -116,6 +116,7 @@ describePg("erasure write guard, append-only content (0065, real Postgres)", () 
       "connector_accounts refuse",
       "cost_alerts tombstone data",
       "cost_events tombstone reason,data",
+      "evidence_packs refuse",
       "execution_reports tombstone usage_result",
       "idempotency_keys tombstone response_body",
       "outbox_deliveries tombstone error",
