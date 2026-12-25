@@ -28,7 +28,7 @@ const levyrail = levyrailTools({
 const tools = levyrail.wrap({
   createNotionPage: tool({
     description: "Create a Notion page",
-    inputSchema: z.object({ parent: z.string(), title: z.string() }),
+    inputSchema: z.object({ parent: z.object({ page_id: z.string() }), title: z.string() }),
     execute: ({ parent, title }) => notion.pages.create({ parent, title }),
   }),
   webSearch,
