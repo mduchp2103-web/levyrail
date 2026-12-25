@@ -62,8 +62,8 @@ describePg("anomaly routes and who set a kill switch (LEV-019, real Postgres)", 
   const pair = async (): Promise<[DelegatedTenant, DelegatedTenant]> => {
     const k = String(++n);
     return [
-      await delegatedTenant(pgx, `ArA${k}`, 1_000_000n),
-      await delegatedTenant(pgx, `ArB${k}`, 1_000_000n),
+      await delegatedTenant(pgx, `ArA${k}`, 1_000_000n, { personOwner: true }),
+      await delegatedTenant(pgx, `ArB${k}`, 1_000_000n, { personOwner: true }),
     ];
   };
   const key = async (t: DelegatedTenant, scopes: ApiKeyScope[], agent = false) =>

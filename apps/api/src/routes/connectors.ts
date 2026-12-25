@@ -11,7 +11,10 @@ import {
 import {
   ConnectorAccount as ConnectorAccountBody,
   ConnectorAccountList,
+  ConnectorAccountPublicLinks,
   CreateConnectorAccountRequest,
+  RevokeConnectorAccountQuery,
+  RevokedConnectorAccount,
 } from "@levyrail/contracts/api";
 import { type BoundedGetOptions, boundedGet } from "@levyrail/bounded-http";
 import {
@@ -22,6 +25,7 @@ import {
   type ConnectorKey,
   connectConnectorAccount,
   connectorAccountFor,
+  connectorAccountPublicLinks,
   connectorKeyFromEnv,
   listConnectorAccounts,
   rateLimitHit,
@@ -111,6 +115,10 @@ function body(a: ConnectorAccount): ConnectorAccountBody {
   if (!out.success) throw new Error("a connector account does not match its contract");
   return out.data;
 }
+
+/** One value per query field, or the array itself for a repeated one (which the schema refuses). */
+const singleQuery = (q: Record<string, string[]>): Record<string, string | string[]> =>
+  Object.fromEntries(Object.entries(q).map(([k, v]) => [k, v.length === 1 ? (v[0] ?? "") : v]));
 
 export function registerConnectorRoutes(app: Hono<Env>, deps: ApiDeps): void {
   const connectors = deps.connectors ?? defaultDeps();
@@ -222,16 +230,53 @@ export function registerConnectorRoutes(app: Hono<Env>, deps: ApiDeps): void {
     // ADR-017 §2.2: revoking an account needs `admin`, before the id is looked at.
     const refused = requireRole(c, state.session.role, "admin");
     if (refused !== null) return refused;
+    // ADR-037 §2, spec §6.3b order: the role, then the query, then the account. A value other than
+    // "true" or "false", a repeated field or another field is `400 validation_failed`.
+    const query = RevokeConnectorAccountQuery.safeParse(singleQuery(c.req.queries()));
+    if (!query.success)
+      return problemResponse(c, "validation_failed", { detail: "unknown or invalid query" });
     const accountId = c.req.param("id");
     if (!UUID.test(accountId)) return notFound();
     const { orgId, userId } = state.session;
     try {
-      const account = await revokeConnectorAccount(deps.db, orgId, { userId, accountId });
-      return c.json(body(account), 200);
+      const { withdrawn, ...account } = await revokeConnectorAccount(deps.db, orgId, {
+        userId,
+        accountId,
+        withdrawLinks: query.data.withdraw_public_links === "true",
+      });
+      const out = RevokedConnectorAccount.safeParse({
+        ...body(account),
+        withdrawn_public_links: withdrawn,
+      });
+      if (!out.success) throw new Error("a revoked connector account does not match its contract");
+      return c.json(out.data, 200);
     } catch (e) {
       // Another org's id and an id that does not exist are the same answer.
       if (e instanceof ActionError && e.code === "not_found") return notFound();
       throw e;
     }
+  });
+
+  app.get("/v1/connectors/accounts/:id/public-links", async (c) => {
+    const state = await signedIn(c);
+    if (state instanceof Response) return state;
+    // ADR-017 §2.2: the count is read by the role that revokes, before the id is looked at.
+    const refused = requireRole(c, state.session.role, "admin");
+    if (refused !== null) return refused;
+    if (Object.keys(c.req.queries()).length > 0)
+      return problemResponse(c, "validation_failed", { detail: "unknown query parameter" });
+    const accountId = c.req.param("id");
+    if (!UUID.test(accountId)) return notFound();
+    const { orgId } = state.session;
+    // Another org's account and an unknown id are the same generic 404, never a count of 0.
+    const count = await withOrg(deps.db, orgId, async (tx) =>
+      (await listConnectorAccounts(tx, orgId)).some((a) => a.id === accountId)
+        ? connectorAccountPublicLinks(tx, accountId)
+        : null,
+    );
+    if (count === null) return notFound();
+    const out = ConnectorAccountPublicLinks.safeParse({ account_id: accountId, count });
+    if (!out.success) throw new Error("the public link count does not match its contract");
+    return c.json(out.data, 200, { "Cache-Control": "no-store" });
   });
 }

@@ -59,3 +59,21 @@
   color: var(--lr-color-text);
   font-weight: 600;
 }
+
+/* The revoke question's box (ADR-037 §2): a 44px row, as the branding check box (C12). */
+.connectors-withdraw {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  min-height: var(--lr-tap-target);
+}
+.connectors-withdraw input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex: none;
+}
+/* While the count is read: why Confirm waits, in the slot the count line takes (C12). */
+.connectors-counting {
+  color: var(--lr-color-text-muted);
+}

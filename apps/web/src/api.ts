@@ -81,10 +81,11 @@ const READS = new Set(["GET", "HEAD"]);
 // Reads the API guards with the CSRF token as well: the key list (spec §6.1, §6.4) and the routes
 // behind `signedInGate` (apps/api/src/routes/signed-in.ts: "CSRF is asked of every method"), and
 // the client list, which names tenants (ADR-005 §12 item 8), and the Slack installation read
-// (spec §4.15).
+// (spec §4.15), and `GET /v1/connectors/accounts/{id}/public-links` (ADR-037: the count the revoke
+// dialog shows).
 // One line: csrf-read-drift.test.ts reads this literal.
 // prettier-ignore
-const CSRF_READ = /^(?:.*\/)?v1\/(?:api-keys|report|report\/export|connectors\/accounts|clients|chat\/slack\/installation|webhooks\/endpoints)(?:[?#]|$)/;
+const CSRF_READ = /^(?:.*\/)?v1\/(?:api-keys|report|report\/export|connectors\/accounts|clients|chat\/slack\/installation|webhooks\/endpoints)(?:\/[^/?#]+\/public-links)?(?:[?#]|$)/;
 
 export function readCsrfCookie(cookie: string): string | null {
   for (const part of cookie.split(";")) {
