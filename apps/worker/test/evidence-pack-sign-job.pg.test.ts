@@ -5,6 +5,7 @@ import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:c
 import {
   type Db,
   type EvidencePackSignJob,
+  ReceiptSignerDbError,
   claimEvidencePackSignJobs,
   latestEvidencePack,
   recordEvidencePack,
@@ -285,6 +286,28 @@ describePg("the evidence-pack signing job (real Postgres)", () => {
       [{ ...builder, read: () => Promise.reject(new Error(CANARY)) }, "error=Error"],
       [{ ...builder, read: async (_, q) => ({ ...(await read(q)), stateAsOf: "now" }) }, "error=Error"], // prettier-ignore
       [{ ...builder, summary: () => Promise.reject(new TypeError(CANARY)) }, "error=TypeError"],
+      // the query would fail on this data every time; a file of the program is missing
+      [
+        {
+          ...builder,
+          read: () =>
+            Promise.reject(
+              new DrizzleQueryError(
+                "q",
+                [CANARY],
+                Object.assign(new Error(CANARY), { code: "22P02" }),
+              ),
+            ),
+        },
+        "error=DrizzleQueryError",
+      ],
+      [
+        {
+          ...builder,
+          summary: () => Promise.reject(Object.assign(new Error(CANARY), { code: "ENOENT" })),
+        },
+        "error=Error",
+      ],
       // the database refuses the list itself: an empty summary
       [{ ...builder, summary: () => Promise.resolve(new Uint8Array()) }, "error=refused"],
     ];
@@ -305,12 +328,26 @@ describePg("the evidence-pack signing job (real Postgres)", () => {
       new DrizzleQueryError("select 1", [], new Error("connection refused")),
       Object.assign(new Error("x"), { code: "ECONNREFUSED" }),
       Object.assign(new Error("x"), { code: "57P01" }),
+      Object.assign(new Error("x"), { code: "EAI_AGAIN" }),
+      new Error("x", { cause: Object.assign(new Error("y"), { code: "ECONNRESET" }) }),
+      new ReceiptSignerDbError("x", undefined, new Error("y")),
+      new Error("Query read timeout"),
+      new Error("Cannot use a pool after calling end on the pool"),
       new Error("Connection terminated unexpectedly"),
       new Error("timeout exceeded when trying to connect"),
     ];
     for (const down of downs)
     await expect(run(j, {}, signing, { ...builder, read: () => Promise.reject(down) })).rejects.toBe(down); // prettier-ignore
     expect(await status(j)).toMatchObject({ status: "claimed", n: 0 });
+  });
+
+  it("a pack that cannot be built, of an org that was erased since the claim, ends its job", async () => {
+    const [A] = await w.clients();
+    const j = await one(A);
+    await w.markErased(A.org);
+    const broken = { ...builder, read: () => Promise.reject(new Error("x")) };
+    expect(await run(j, {}, undefined, broken)).toBe("ended_void");
+    expect(await status(j)).toMatchObject({ status: "cancelled", n: 0 });
   });
 
   it("a signer that throws is not a pack that cannot be built", async () => {
