@@ -1207,6 +1207,73 @@ class _ReceiptX402Optional(TypedDict, total=False):
 class ReceiptX402(_ReceiptX402Required, _ReceiptX402Optional):
     pass
 
+class ConfirmationListDataSignatures(TypedDict):
+    kid: str
+    jws: str
+    signed_at: str
+
+class ConfirmationListDataAnchorsChains(TypedDict):
+    chain: Literal["eip155:8453", "eip155:84532", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"]
+    tx: str | None
+    status: Literal["pending", "anchored", "unknown"]
+    block: str | None
+    block_time: str | None
+
+class ConfirmationListDataAnchorsTimestamp(TypedDict):
+    status: Literal["pending", "stamped", "failed"]
+    gen_time: str | None
+    tsa: str | None
+    token_sha256: str | None
+
+class _ConfirmationListDataAnchorsRequired(TypedDict):
+    schema: Literal["levyrail.confirmation_anchor.v1"]
+    confirmation_id: str
+    kid: str
+    period: str
+    tree_size: int
+    leaf_index: int
+    salt: str
+    path: list[str]
+    root: str
+    chains: list[ConfirmationListDataAnchorsChains]
+
+class _ConfirmationListDataAnchorsOptional(TypedDict, total=False):
+    timestamp: ConfirmationListDataAnchorsTimestamp
+
+class ConfirmationListDataAnchors(_ConfirmationListDataAnchorsRequired, _ConfirmationListDataAnchorsOptional):
+    pass
+
+ConfirmationListData = TypedDict(
+    "ConfirmationListData",
+    {
+        "id": str,
+        "receipt_kind": Literal["action", "verification"],
+        "receipt_id": str,
+        "receipt_version": int,
+        "as": Literal["agency", "client"],
+        "channel": Literal["session", "email_link"],
+        "withdraws": str | None,
+        "confirmed_at": str,
+        "signature_status": Literal["pending", "signed"],
+        "signatures": list[ConfirmationListDataSignatures],
+        "anchors": list[ConfirmationListDataAnchors],
+        "address_changed_since_confirmation": bool,
+    },
+)
+
+ConfirmationListState = TypedDict(
+    "ConfirmationListState",
+    {
+        "confirmation_id": str,
+        "as": Literal["agency", "client"],
+        "status": Literal["active", "withdrawn"],
+    },
+)
+
+class ConfirmationList(TypedDict):
+    data: list[ConfirmationListData]
+    state: list[ConfirmationListState]
+
 class ReceiptSignature(TypedDict):
     receipt_version: int
     kid: str

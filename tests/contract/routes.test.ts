@@ -198,6 +198,15 @@ describe("the routes of the app, every dependency wired", () => {
         "createPlanReservation",
         // ADR-016 (§4.18): each agent's verified rate
         "getAgentVerifiedRates",
+        // ADR-034 §3 (§6.6j): confirmations by agency and client
+        "createActionConfirmation",
+        "createActionConfirmationRequest",
+        "createVerificationConfirmation",
+        "createVerificationConfirmationRequest",
+        "putConfirmationEmail",
+        "checkConfirmationEmail",
+        "viewConfirmation",
+        "confirmConfirmation",
       ].sort(),
     );
     // a dashboard operation answers to a session or to no one (a magic link is asked for signed out)
