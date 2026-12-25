@@ -2030,3 +2030,8 @@ code.lr-secret {
 .lr-offer-none {
   color: var(--lr-color-text-muted);
 }
+
+/* The action page's two cards: the receipt page's gap between cards (C12 8054523014). */
+.action-card {
+  margin-block-end: var(--lr-space-6);
+}
