@@ -33,6 +33,10 @@ export interface ConfirmationPayload {
 }
 
 export interface ConfirmationVerdict {
+  /**
+   * `valid`: Levyrail signed this row. Read `payload.withdraws` first: when it is set, the row
+   * withdraws that confirmation and confirms nothing.
+   */
   readonly result: SignatureResult;
   readonly kid: string | null;
   /** The signed payload: only for `valid` and `valid_key_retired`. */
@@ -113,6 +117,11 @@ export const checkConfirmationPayload = (
  * of ADR-018 §6 with this kind's header and schema. A confirmation other than
  * `expectedConfirmationId` is `malformed`, checked after the payload's form and before the issuer.
  * The answer always carries `status_not_checked`.
+ *
+ * A withdrawal is `valid` too: read `payload.withdraws` first; when it is set, this row withdraws
+ * that confirmation and confirms nothing. Nor is the row compared with any receipt: before you show
+ * it beside one, compare `receipt_kind`, `receipt_id`, `receipt_version` and `receipt_payload_sha256`
+ * (the SHA-256 of the payload bytes of that receipt's own verified JWS) yourself.
  */
 export const verifyConfirmation = async (
   jws: string,

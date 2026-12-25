@@ -119,6 +119,21 @@ payload with the receipt you show (ADR-018 §6).
 Needs Web Crypto Ed25519: Node 22 or later, or a current Chrome, Firefox or Safari. Without it,
 `verifyReceipt` throws.
 
+## Checking a confirmation (off-line)
+
+`await verifyConfirmation(jws, jwks, { expectedConfirmationId, expectedIssuer })` checks the JWS of one
+confirmation (ADR-034 §3.3): a person's statement that they saw a receipt, recorded and signed by
+Levyrail. The results, the keys and the issuer are as for `verifyReceipt`. `valid` says that Levyrail
+signed this row, and no more:
+
+- **It may be a withdrawal.** When `payload.withdraws` is set, the row withdraws that confirmation and
+  confirms nothing.
+- **It is not "still confirmed".** A later withdrawal is another row, so `status_not_checked` is always
+  `true`. Read the receipt's live list or a newer pack.
+- **It is not tied to the receipt you hold.** Compare `receipt_kind`, `receipt_id`, `receipt_version`
+  and `receipt_payload_sha256` (the SHA-256 of the payload bytes of that receipt's own verified JWS).
+- **It is not that person's signature,** and it holds no name, address or id of theirs.
+
 ## Checking a webhook
 
 `await verifyWebhook(headers, rawBody, { secrets })` checks a webhook from Levyrail (ADR-028; spec

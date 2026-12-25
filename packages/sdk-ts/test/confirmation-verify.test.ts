@@ -53,6 +53,16 @@ describe("verifyConfirmation (ADR-034 §3.3)", () => {
     expect(v.payload).toEqual(vectors.payload);
   });
 
+  it("a withdrawal is valid as well: only payload.withdraws tells it from a confirmation", async () => {
+    const c = vectors.cases.find((x) => x.name === "valid: a withdrawal");
+    if (c === undefined) throw new Error("jws.json has no withdrawal");
+    const v = await verifyConfirmation(c.jws, main, {
+      expectedConfirmationId: c.expected_confirmation_id,
+    });
+    expect([v.result, typeof v.payload?.withdraws]).toEqual(["valid", "string"]);
+    expect((await verifyConfirmation(good.jws, main, id)).payload?.withdraws).toBeNull();
+  });
+
   it("requires the expected confirmation id (as the Python verifier does)", async () => {
     for (const o of [undefined, null, {}, { expectedConfirmationId: 1 }])
       await expect(
