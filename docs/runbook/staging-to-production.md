@@ -16,7 +16,7 @@ check. The release of 23/12 (`a145e8ff`) therefore runs as staging. What that ch
 | New agent keys start with `lr_test_`, not `lr_live_`                | `apiKeyOptions` mints `live` keys only when the process runs as `production` (`main.ts`)          |
 | No real e-mail leaves; the sign-in link goes to an in-memory outbox | `LEVYRAIL_EMAIL_PROVIDER=outbox` (refused in production)                                          |
 | The human check is a fake                                           | `LEVYRAIL_HUMAN_CHECK=fake` (refused in production)                                               |
-| Only 3 live keys per org                                            | `LEVYRAIL_FREE_MAX_KEYS=3` (default 10; the Blueprint also says 3, see §5 question 1)             |
+| Only 3 live keys per org                                            | `LEVYRAIL_FREE_MAX_KEYS=3` (set by hand on staging; production and the Blueprint say 10)          |
 | Anchoring and the anchor address list use test networks only        | `LEVYRAIL_ANCHOR_CHAINS` and `LEVYRAIL_ANCHOR_ADDRESSES` are checked against the environment (§3) |
 
 ## 2. The probe: which environment is running (no key, no login)
@@ -143,4 +143,4 @@ a change in one service's Environment, then **Save Changes** (Render restarts th
 | Anchor addresses and anchors on test networks     | The published list may not contain a test network in production: see §3 and the open question below                       |
 | The outbox and the e-mail of the end-to-end tests | Gone with the staging variables. The suite runs on its own stack                                                          |
 
-**Decisions that need maintainer approval before step 3** (the questions are on the private tracker): the launch values of `LEVYRAIL_FREE_MAX_KEYS` and `LEVYRAIL_SIGNUPS_PER_IP_DAY` (the Blueprint's values are 3 and 3); the daily number `LEVYRAIL_FREE_DAILY_ACTIONS` is decided: 100, the maintainer's launch value of 25/12; `LEVYRAIL_SIGNUPS_ENABLED` at the switch (`true`, `existing` or `false`, see §3); anchoring off or mainnet at the switch (ADR-023a). One technical point is open for the anchoring owners: the published address list may not contain a test network in production, so any receipt already anchored on a test network needs a stated way to stay checkable.
+**Decisions that need maintainer approval before step 3** (the questions are on the private tracker): the launch values are decided (25/12): `LEVYRAIL_FREE_DAILY_ACTIONS` 100, `LEVYRAIL_FREE_MAX_KEYS` 10 and `LEVYRAIL_SIGNUPS_PER_IP_DAY` 3, as the Blueprint says; open: `LEVYRAIL_SIGNUPS_ENABLED` at the switch (`true`, `existing` or `false`, see §3); anchoring off or mainnet at the switch (ADR-023a). One technical point is open for the anchoring owners: the published address list may not contain a test network in production, so any receipt already anchored on a test network needs a stated way to stay checkable.
