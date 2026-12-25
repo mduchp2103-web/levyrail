@@ -132,6 +132,12 @@ def test_the_longest_jws_is_22036_characters() -> None:
     assert len(jws) < 22036
     assert check(jws + "a" * (22037 - len(jws))).result == "malformed"
     assert check("a" * 22037).result == "malformed"
+    # exactly 22036 is read (the header names the key, the signature does not hold); one more is not
+    header, _, signature = jws.split(".")
+    for length, result in ((22036, "invalid_signature"), (22037, "malformed")):
+        padded = header + "." + "A" * (length - len(header) - len(signature) - 2) + "." + signature
+        got = check(padded)
+        assert (got.result, got.kid is None) == (result, result == "malformed")
 
 
 def test_the_expected_id_is_the_callers_and_must_be_a_string() -> None:
