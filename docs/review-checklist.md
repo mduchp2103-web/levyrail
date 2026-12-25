@@ -181,6 +181,9 @@ finding. Items grow from `docs/escapes.md`.
       journal) run at least once against the repo's real data of that table, not only against a
       hand-made fixture, and does that run happen in CI rather than being skipped (escape of
       30/11/2026, #309)?
+- [ ] Does a new signer, signing queue or signing claim apply every refusal of the existing signers
+      of that receipt (sandbox, not finished, erased org, unusable key), each with a red-first test,
+      or does its ADR say why one does not apply (pattern 30)?
 
 ## 10. Known bug patterns
 
