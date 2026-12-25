@@ -73,9 +73,10 @@ the ZIP of a receipt's proofs; pick **Receipt Of** an action or a verification. 
 item's binary field `data`, at most 25 MiB, and the JSON holds its name and its size. Pass it on as it
 is, for example to a node that writes a file: a pack that is unzipped and zipped again is another
 file. Nothing in it is checked by the download. One attempt takes at most 30
-seconds, download included, and there are at most three: on a slow line the item fails with `timeout`,
-never with a part of the file. An AI agent that has this node as a tool cannot read a ZIP: use this
-operation as a step of the workflow.
+seconds, download included. There are at most three, with a wait of up to 10 seconds before the second
+and the third: on a slow line the item fails with `timeout`, never with a part of the file. **Use this
+operation as a step of the workflow, not as a tool of an AI agent:** n8n gives an agent only the JSON
+(the name and the size) and leaves the file out.
 
 It does not approve, deny or touch the kill switch. **The approval step is a person's**: they
 decide in the dashboard with their own key, never with the agent's key, and never from a workflow.

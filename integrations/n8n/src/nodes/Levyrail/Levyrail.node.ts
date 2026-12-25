@@ -53,7 +53,7 @@ const properties: INodeProperties[] = [
         value: "getEvidencePack",
         action: "Get a receipt's evidence pack",
         description:
-          "The ZIP of a receipt's proofs, as a file. Nothing in it is checked by the download.",
+          "The ZIP of a receipt's proofs, as a file. Nothing in it is checked by the download. As a tool of an AI agent it gives the name and size only, not the file.",
       },
     ],
   },
