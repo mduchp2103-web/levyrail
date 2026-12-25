@@ -154,7 +154,7 @@ jobs:
           }
           if [ "$EVENT" = "push" ]; then
             case "$BEFORE" in 0000000000000000000000000000000000000000|"") full "no previous head to compare with" ;; esac
-            if ! gh api --paginate "repos/${{ github.repository }}/compare/$BEFORE...$AFTER" --jq '.files[].filename' > "$list"; then
+            if ! gh api --paginate "repos/${{ github.repository }}/compare/$BEFORE...$AFTER" --jq '.files[] | .filename, (.previous_filename // empty)' > "$list"; then
               full "the push's file list could not be read"
             fi
             # compare lists at most 300 files: a longer list may be cut, so it is not trusted
