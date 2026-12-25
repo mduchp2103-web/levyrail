@@ -1,10 +1,11 @@
 """What an evidence pack's own proofs say, each with its own verifier and its own result, whatever
-the pack's (ADR-034 §4.2): the signatures of `receipt.jws` (one per line) and the anchor entries of
+the pack's (ADR-034 §4.2): the signatures of `receipt.jws` (one per line), the confirmations of
+`confirmations/<uuid>.jws` (one result per line, ADR-034 §3.3) and the anchor entries of
 `anchors/<period>.json` against `anchors/<period>.root`. It runs only on a pack whose list and
 files hold (`verify_evidence_pack`: `valid`, `valid_key_retired` or `unsigned`), with the same
-trusted keys, and the confirmations of `confirmations/<uuid>.jws` (ADR-034 §3.3). No network, and
-the timestamp token is not read (DSS's work, §4.4). Each anchor entry is read by its own
-schema (receipt, verification, confirmation) against the JWS of the pack of that kind."""
+trusted keys. No network, and the timestamp token is not read (DSS's work, §4.4). Each anchor entry
+is read by its own schema (receipt, verification, confirmation) against the JWS of the pack of
+that kind."""
 
 from __future__ import annotations
 
@@ -42,7 +43,6 @@ _MAX_WORK = 2000
 _MAX_FILE_NODES = 10_000
 #: More entries than this in one file are `too_many` (ADR-034 §4.2: a receipt's `anchors[]` cap).
 _MAX_ENTRIES = 1000
-_MAX_CONFIRMATION_JWS = 22036
 #: A compact JWS as a whole (`fullmatch`: `$` would also match before a final newline). Only such
 #: a line has labels, so only such a line can be named by an entry or cost a proof tried (§4.2).
 _COMPACT = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
@@ -186,9 +186,8 @@ def _confirmation(
     facts: set[tuple[int, str]],
 ) -> PackConfirmationCheck:
     # A blank line, a carriage return or a line past the longest JWS is no compact JWS, and
-    # `verify_confirmation` refuses it as `malformed`.
-    text = line if line is not None and len(line) <= _MAX_CONFIRMATION_JWS else ""
-    v = verify_confirmation(text, jwks, expected_confirmation_id=cid, expected_issuer=issuer)
+    # `verify_confirmation` refuses it as `malformed` (it holds the bound itself).
+    v = verify_confirmation(line or "", jwks, expected_confirmation_id=cid, expected_issuer=issuer)
     said = v.payload if v.payload is not None else v.untrusted_payload
     if said is not None and (said["receipt_kind"], said["receipt_id"]) != (kind, receipt_id):
         return PackConfirmationCheck(cid, ConfirmationVerdict("malformed", v.kid), None, line_no)

@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Literal
 
+from levyrail._confirmation import _MAX_CONFIRMATION_JWS
+
 AnchorProofResult = Literal["included", "not_included", "label_mismatch", "malformed"]
 
 #: The kinds of JWS an anchor entry can be for (ADR-023 §4.1, amended 25/12/2026): each has its own
@@ -60,7 +62,6 @@ _SOLANA_TX = re.compile(r"[1-9A-HJ-NP-Za-km-z]{64,88}")
 _TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
 _JWS = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 _MAX_JWS = 22029
-_MAX_CONFIRMATION_JWS = 22036
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 #: The header `typ` of each kind of JWS (ADR-018 §6, ADR-032, ADR-034 §3.3): the leaf is the same
 #: for all of them, so this is what tells an entry's own JWS from another kind's.
