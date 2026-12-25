@@ -5,14 +5,16 @@ rule of §1.8, the same as the TypeScript SDK ([`packages/sdk-ts`](../../package
 3.10 or later, standard library only (`verify_receipt` needs the `verify` extra); the types
 (`levyrail.schemas`, `TypedDict`s) are generated from
 [`apps/api/openapi.json`](../../apps/api/openapi.json) by `python tools/generate_schemas.py`.
-Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to PyPI as `levyrail` once the founder approves the first release
-(`.github/workflows/publish.yml`); until then install it from this repository.
+Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to PyPI as `levyrail` once the first release is approved
+(`.github/workflows/publish.yml`); until then install it from this repository: `pip install ./sdks/python` (add the `[verify]` extra,
+`pip install "./sdks/python[verify]"`, to check receipts).
 
 ## Quickstart (against the local mock)
 
 ```sh
 pnpm install
-pnpm exec tsx tests/contract/mock/cli.ts      # prints the URL and an agent key and a human key
+pnpm exec tsx tests/contract/mock/cli.ts      # keeps this terminal; prints the URL and two keys
+# in a second terminal, from the repository root:
 LEVYRAIL_BASE_URL=<url> LEVYRAIL_API_KEY=<agent key> LEVYRAIL_HUMAN_KEY=<human key> \
   PYTHONPATH=sdks/python/src python3 sdks/python/examples/quickstart.py
 ```
@@ -37,7 +39,8 @@ server (`propose_action`, `check_budget`, `get_receipt`, `get_action`, `list_act
 **Generated class names.** The receipt's `verification.results` gained a typed variant
 (`connector_read`, with #800). In `levyrail.schemas` the name `ActionReceiptV1VerificationResultsOption3`
 now means that variant, and the open fallback (a check the document does not name yet, evidence
-`dict[str, Any]`) moved to `...Option4`. Code that imported `...Option3` still imports, but gets a
+`dict[str, Any]`) moved to `...Option6` (`Option4` is the typed on-chain payment variant and `Option5` a result
+with no evidence). Code that imported `...Option3` still imports, but gets a
 different, stricter type. Do not import a numbered name in your own code: the numbers are generated,
 are not part of the contract and move when a variant is added.
 
@@ -83,10 +86,10 @@ contract has none) is read as a `Decimal`, never a `float`.
 
 - Any `GET` is resent after a network error, a timeout, a problem with `retryable: true` or a gateway
   429/502/503/504 with no problem body.
-- A call that creates (`actions.propose`, `actions.issue_execution_token`, `actions.report_result`)
-  carries an `Idempotency-Key` (made for you, or `idempotency_key=`), the **same** on every attempt.
-- A call that changes state and has no key (`cancel`, `decide`, `resolve_unknown`, `policy.publish`,
-  `kill_switch.set`) is **never** resent.
+- A call that creates (`actions.propose`, `actions.issue_execution_token`, `actions.report_result`,
+  `actions.undo`, `verifications.create` and `client.verify`) carries an `Idempotency-Key` (made for you, or `idempotency_key=`), the **same** on every attempt.
+- A call that changes state and has no key (`cancel`, `decide`, `resolve_unknown`, `policy.publish`, `policy.put`,
+  `kill_switch.set`, `anomaly.set_settings`) is **never** resent.
 - **No answer is an unknown outcome**: after a network error or a timeout of a call that changes
   state, `outcome_unknown` is `True`. The same holds for a gateway's 5xx, a 5xx of the API other than
   `cms_unavailable` and `kill_switch_busy`, and a success the SDK cannot read. Resend a create **with
@@ -131,7 +134,8 @@ same for an id that was never public, was withdrawn or is no longer eligible, an
 
 A signed receipt (ADR-018) is a JWS over the JCS form (RFC 8785) of a small payload. The
 canonicalizer and the payload check need no crypto library; checking the signature itself
-(`verify_receipt`) needs the optional extra: `pip install levyrail[verify]` (`cryptography`).
+(`verify_receipt`) needs the optional extra: `pip install "levyrail[verify]"` (`cryptography`); until the package is
+published, `pip install "./sdks/python[verify]"` from the repository.
 
 - `levyrail.canonicalize(value)` returns the JCS text of a JSON value (`canonical_bytes` gives its
   UTF-8 bytes): keys in UTF-16 order, numbers as ECMAScript writes them, no spaces. It raises
@@ -145,7 +149,8 @@ canonicalizer and the payload check need no crypto library; checking the signatu
   and says nothing about who signed it.
 
 - `levyrail.verify_receipt(jws, jwks, expected_issuer=...)` checks one compact JWS off-line
-  against a JWKS you hold (a saved copy of `GET /.well-known/levyrail-receipt-keys.json`); it never
+  against a JWKS you hold (a saved copy of `GET /.well-known/levyrail-receipt-keys.json`, passed as
+  the parsed JSON object: passing the file's text gives `unknown_kid`, not an error); it never
   fetches a key. `expected_issuer` defaults to `levyrail.LEVYRAIL_ISSUER`
   (`https://api.levyrail.com`, also when `None`); the JWKS's `issuer` and the payload's `iss` must
   both equal it. It returns a frozen `SignatureVerdict`: `result` (`valid`, `valid_key_retired`,
@@ -167,6 +172,24 @@ canonicalizer and the payload check need no crypto library; checking the signatu
   exactly its 18 keys, and every value is a string or `null` apart from the `checks` list; it holds no `policy`, `approval`,
   `execution` or `cost`, because Levyrail ran and approved nothing. It runs the shared cases of
   `tests/contract/fixtures/verification-receipts/jws.json`, the same file the TypeScript SDK runs.
+
+- `levyrail.verify_evidence_pack(pack, jwks, ...)` checks an evidence pack off-line (ADR-034 §4.2),
+  from the bytes you downloaded and for the receipt you expect (`expected_kind`,
+  `expected_receipt_id`; `expected_issuer` as for `verify_receipt`). The ZIP is read as every reader reads it (25 MiB; the end
+  record, the central directory and each local header agree, the entries tile the file with no
+  byte before, between or after them, no path that
+  leaves it, no link, no ZIP64, no extra field over 256 bytes); `manifest.json` must be in its exact form; `manifest.jws` must verify with a key of
+  `jwks`, a key set from outside the pack (never the pack's own `jwks.json`) and sign this very
+  list; every listed file must be present and exact, and no other (a file is read only if it is
+  listed and its header size is the listed size, and then its data must be exactly its sizes and CRC, or the pack is `malformed`; any other
+  file is `file_mismatch`, whether or not its data is damaged). `result` is the first failing
+  step: `malformed`, a signature result (`unknown_kid`, `invalid_signature`, `wrong_issuer`,
+  `key_revoked`), `manifest_mismatch`, `file_mismatch`, then `unsigned` (no `manifest.jws`: never a
+  pass), `valid` or `valid_key_retired`. A pass says only that Levyrail's key signed this list and
+  the files are the listed ones: it does not check the receipt, its anchors or the timestamp
+  token inside, it does not date the list, and it does not show that the list is the latest (an
+  older pack, before a confirmation or its withdrawal, still verifies; read the live receipt for
+  the current state). Needs the `verify` extra.
 
 - `levyrail.verify_receipt_signatures(receipt, jwks, expected_issuer=...)` gives the verdict of a
   whole receipt (ADR-018 §6) from its `signatures[]`: each entry is verified, the newest version
@@ -248,6 +271,12 @@ the receipt verdict; anchors made for another receipt or JWKS, or a copy of the 
 `verifyReceiptAnchors` gives the same results.
 
 ## Checks
+
+There is no `dev` extra. Install the tools CI uses first (versions as in `.github/workflows/ci.yml`):
+
+```sh
+python -m pip install pytest==9.2.0 coverage==7.16.2 mypy==2.4.1 ruff==0.17.6 cryptography==50.0.1
+```
 
 ```sh
 cd sdks/python && ruff check . && ruff format --check . && mypy && coverage run -m pytest -q && coverage report
