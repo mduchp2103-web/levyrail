@@ -79,40 +79,62 @@ describe("the sign-in code through createApp", () => {
     expect(orgA).not.toBe(orgB);
   });
 
-  it("the switch is off (the default): the e-mail is the link alone, the route does not exist, and the link still signs in", async () => {
-    const off = createApp({
-      db,
-      apiKey: { pepper: "p".repeat(40) },
-      session: SESSION,
-      auth: {
-        authDb: db,
-        limitDb: db,
-        humanCheck: fakeHumanCheck(),
-        emailSender: mail,
-        ipHashKey: "k".repeat(32),
-        appOrigin: "https://app.example.com",
-        socketAddress: () => "203.0.113.7",
-        verify: { signupsPerIpDay: 50, freeBudgetMicros: 5_000_000n },
-      } satisfies AuthDeps,
-    });
-    expect(routes(off)).not.toContain("POST /v1/auth/sign-in-code/verify");
-    expect(routes(off)).toContain("POST /v1/auth/magic-link/verify");
-    const text = await ask(off, "ann@example.com");
-    expect(codeOf(text)).toBeUndefined();
-    expect(text).not.toMatch(/\b\d{6}\b/);
-    const token = /#token=([^\s&]+)/.exec(text)?.[1];
-    expect(token).toBeTruthy();
-    expect(
-      (
-        await post(off, "/v1/auth/sign-in-code/verify", {
-          email: "ann@example.com",
+  // C4's condition (levyrail-ops #5 8069227504): the off state, unset and `false`, two people in two orgs.
+  it.each([
+    ["unset", {}],
+    ["false", { signInCode: false }],
+  ] as const)(
+    "the switch is %s: no code in the e-mail and none stored, the route answers like an unknown one, and the link still signs in",
+    async (_name, setting) => {
+      const off = createApp({
+        db,
+        apiKey: { pepper: "p".repeat(40) },
+        session: SESSION,
+        auth: {
+          authDb: db,
+          limitDb: db,
+          humanCheck: fakeHumanCheck(),
+          emailSender: mail,
+          ipHashKey: "k".repeat(32),
+          appOrigin: "https://app.example.com",
+          socketAddress: () => "203.0.113.7",
+          verify: { signupsPerIpDay: 50, freeBudgetMicros: 5_000_000n, ...setting },
+        } satisfies AuthDeps,
+      });
+      expect(routes(off)).not.toContain("POST /v1/auth/sign-in-code/verify");
+      expect(routes(off)).toContain("POST /v1/auth/magic-link/verify");
+      const unknown = await post(off, "/v1/auth/not-a-route", { email: "ann@example.com" });
+      const orgs: string[] = [];
+      for (const who of ["ann@example.com", "bob@example.com"]) {
+        const text = await ask(off, who);
+        expect(codeOf(text)).toBeUndefined();
+        expect(text).not.toMatch(/\b\d{6}\b/);
+        const token = /#token=([^\s&]+)/.exec(text)?.[1];
+        expect(token).toBeTruthy();
+        const refused = await post(off, "/v1/auth/sign-in-code/verify", {
+          email: who,
           code: "123456",
-        })
-      ).status,
-    ).toBe(404);
-    expect((await post(off, "/v1/auth/magic-link/verify", { token })).status).toBe(200);
-    // The same with the switch on, for a second person in a second org: code and link both exist.
+        });
+        expect(refused.status).toBe(404);
+        // The same answer as an unknown path, apart from `instance`, which names the path asked.
+        const bare = (body: unknown) => ({ ...(body as Record<string, unknown>), instance: null });
+        expect(bare(await refused.json())).toEqual(bare(await unknown.clone().json()));
+        const linked = await post(off, "/v1/auth/magic-link/verify", { token });
+        expect(linked.status).toBe(200);
+        orgs.push(((await linked.json()) as { org: { id: string } }).org.id);
+      }
+      expect(orgs[0]).not.toBe(orgs[1]);
+      // No code was stored for either token.
+      const stored = await client.query<{ n: number }>(
+        "select count(*)::int as n from magic_link_tokens where code_hmac is not null",
+      );
+      expect(stored.rows[0]?.n).toBe(0);
+    },
+  );
+
+  it("with the switch on (a second person, a second org): the e-mail has the code and the route exists", async () => {
     const on = app();
+    expect(routes(on)).toContain("POST /v1/auth/sign-in-code/verify");
     expect(codeOf(await ask(on, "bob@example.com"))).toMatch(/^\d{6}$/);
   });
 
