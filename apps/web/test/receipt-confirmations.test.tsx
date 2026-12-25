@@ -1,7 +1,13 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiProblem } from "../src/api.js";
-import { CLIENT_CONFIRMED, Confirmations } from "../src/Confirmations.js";
+import {
+  ADDRESS_CHANGED,
+  CLIENT_CONFIRMED,
+  CLIENT_WITHDRAWN,
+  Confirmations,
+  OUTCOME_UNKNOWN,
+} from "../src/Confirmations.js";
 import type { ConfirmationList, ConfirmationsApi, ConfirmationV1 } from "../src/confirmations.js";
 import { createFakeApi } from "../src/fake-api.js";
 import { ReceiptPage } from "../src/Receipt.js";
@@ -22,8 +28,14 @@ function fakeConfirmations(signedIn: string, owner: Record<string, string>) {
     if (owner[id] !== signedIn) throw new ApiProblem({ status: 404, code: "not_found" });
     return lists.get(id) ?? [];
   };
-  const add = (id: string, row: Omit<Listed, "id" | "receipt_id" | "signatures" | "anchors">) => {
+  const add = (id: string, row: Partial<Listed> & Pick<Listed, "as" | "withdraws">) => {
     const made: Listed = {
+      receipt_kind: "action",
+      receipt_version: 1,
+      confirmed_at: AT,
+      signature_status: "signed",
+      channel: row.as === "agency" ? "session" : "email_link",
+      address_changed_since_confirmation: false,
       ...row,
       id: `00000000-0000-4000-8000-${String(++next).padStart(12, "0")}`,
       receipt_id: id,
@@ -50,7 +62,7 @@ function fakeConfirmations(signedIn: string, owner: Record<string, string>) {
     confirmed_at: AT,
     signature_status: "pending" as const,
   };
-  const api: ConfirmationsApi & { refuseLink?: ApiProblem } = {
+  const api: ConfirmationsApi & { refuseLink?: ApiProblem; loseAnswer?: boolean } = {
     listConfirmations: async (id) => {
       await Promise.resolve();
       calls.push(`list ${id}`);
@@ -74,7 +86,15 @@ function fakeConfirmations(signedIn: string, owner: Record<string, string>) {
     withdrawConfirmation: async (id, confirmationId) => {
       await Promise.resolve();
       calls.push(`withdraw ${id} ${confirmationId}`);
-      return add(id, { ...base, as: "agency", channel: "session", withdraws: confirmationId });
+      const made = add(id, {
+        ...base,
+        as: "agency",
+        channel: "session",
+        withdraws: confirmationId,
+      });
+      // The row is saved, then the answer is lost on the way back (a timeout).
+      if (api.loseAnswer === true) throw new TypeError("network timeout");
+      return made;
     },
     requestConfirmationLink: async (id) => {
       await Promise.resolve();
@@ -99,7 +119,7 @@ afterEach(cleanup);
 const OWNERS = { [ACTION_A1]: "a", [ACTION_B1]: "b" };
 
 async function card(fake: ConfirmationsApi, actionId = ACTION_A1) {
-  render(<Confirmations api={fake} actionId={actionId} />);
+  render(<Confirmations api={fake} actionId={actionId} currentVersion={1} />);
   return screen.findByRole("region", { name: "Confirmations" }).then(async (region) => {
     await within(region).findByRole("heading", { name: "Agency" });
     return region;
@@ -129,22 +149,14 @@ describe("the Confirmations card (ADR-034 §3)", () => {
 
   it("the other workspace's receipt reads as a failure, not as an empty card", async () => {
     const { api } = fakeConfirmations("a", OWNERS);
-    render(<Confirmations api={api} actionId={ACTION_B1} />);
+    render(<Confirmations api={api} actionId={ACTION_B1} currentVersion={1} />);
     await screen.findByText("Could not load the confirmations.");
     expect(screen.queryByText("Not confirmed")).toBeNull();
   });
 
   it("withdraw asks first; Keep it changes nothing; Withdraw names the active confirmation", async () => {
     const { api, calls, add } = fakeConfirmations("a", OWNERS);
-    const first = add(ACTION_A1, {
-      receipt_kind: "action",
-      receipt_version: 1,
-      confirmed_at: AT,
-      signature_status: "signed",
-      as: "agency",
-      channel: "session",
-      withdraws: null,
-    });
+    const first = add(ACTION_A1, { as: "agency", withdraws: null });
     const region = await card(api);
     await within(region).findByText("Confirmed by the agency");
     expect(region.textContent).not.toContain("Signature pending");
@@ -161,7 +173,9 @@ describe("the Confirmations card (ADR-034 §3)", () => {
     );
     await within(region).findByText("Not confirmed");
     expect(calls).toContain(`withdraw ${ACTION_A1} ${first.id}`);
-    expect(region.textContent).toMatch(/Confirmed .+ · withdrawn /);
+    expect(region.textContent).toMatch(/Withdrawn by the agency, .+ \(confirmed .+\)\./);
+    // Focus does not fall to the page: it is on the row's heading (C7 S2).
+    expect(document.activeElement?.textContent).toBe("Agency");
   });
 
   it("a link sent shows its times and no second button", async () => {
@@ -214,24 +228,126 @@ describe("the Confirmations card (ADR-034 §3)", () => {
 
   it("a confirmed client shows the §3.3 sentence word for word", async () => {
     const { api, add } = fakeConfirmations("a", OWNERS);
-    add(ACTION_A1, {
-      receipt_kind: "action",
-      receipt_version: 1,
-      confirmed_at: AT,
-      signature_status: "signed",
-      as: "client",
-      channel: "email_link",
-      withdraws: null,
-    });
+    add(ACTION_A1, { as: "client", withdraws: null });
     const region = await card(api);
     await within(region).findByText("Confirmed");
     expect(region.textContent).toContain(`${CLIENT_CONFIRMED}, `);
     expect(region.textContent).toContain("The client can withdraw through a new link.");
   });
+  it("two agency confirmations, one withdrawn: the other still shows (§3.3, each confirmation)", async () => {
+    const { api, add } = fakeConfirmations("a", OWNERS);
+    const first = add(ACTION_A1, {
+      as: "agency",
+      withdraws: null,
+      confirmed_at: "2027-01-18T09:00:00Z",
+    });
+    add(ACTION_A1, { as: "agency", withdraws: null, confirmed_at: "2027-01-18T09:30:00Z" });
+    add(ACTION_A1, { as: "agency", withdraws: first.id, confirmed_at: "2027-01-18T10:00:00Z" });
+    const region = await card(api);
+    await within(region).findByText("Confirmed by the agency");
+    expect(within(region).getByRole("button", { name: "Withdraw" })).toBeTruthy();
+    const history = region.querySelectorAll(".lr-confirm-history li");
+    expect([...history].map((li) => li.textContent)).toEqual([
+      expect.stringMatching(/^Withdrawn by the agency, .+ \(confirmed .+\)\.$/),
+    ]);
+  });
+
+  it("a client withdrawal through a changed address says so, in the spec's words", async () => {
+    const { api, add } = fakeConfirmations("a", OWNERS);
+    const c = add(ACTION_A1, { as: "client", withdraws: null });
+    add(ACTION_A1, { as: "client", withdraws: c.id, address_changed_since_confirmation: true });
+    const region = await card(api);
+    await within(region).findByText("Not requested");
+    const line = region.querySelector(".lr-confirm-history li")?.textContent ?? "";
+    expect(line).toContain(`${CLIENT_WITHDRAWN}, `);
+    expect(line).toContain(ADDRESS_CHANGED);
+  });
+
+  it("a confirmation of an earlier version says which, and its badge is not the success one", async () => {
+    const { api, add } = fakeConfirmations("a", OWNERS);
+    add(ACTION_A1, { as: "agency", withdraws: null, receipt_version: 1 });
+    render(<Confirmations api={api} actionId={ACTION_A1} currentVersion={2} />);
+    const region = await screen.findByRole("region", { name: "Confirmations" });
+    const badge = await within(region).findByText("Confirmed by the agency");
+    expect(region.textContent).toContain("for an earlier version (v1)");
+    expect(badge.className).toContain("lr-badge--neutral");
+  });
+
+  it("a lost answer is not a failure: the card reads again and shows what was saved", async () => {
+    const { api, calls, add } = fakeConfirmations("a", OWNERS);
+    add(ACTION_A1, { as: "agency", withdraws: null });
+    api.loseAnswer = true;
+    const region = await card(api);
+    await within(region).findByText("Confirmed by the agency");
+    fireEvent.click(within(region).getByRole("button", { name: "Withdraw" }));
+    fireEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Withdraw" }),
+    );
+    expect((await within(region).findByRole("alert")).textContent).toBe(OUTCOME_UNKNOWN);
+    await within(region).findByText("Not confirmed");
+    // Read again (a GET); the withdrawal was sent once, never again (hard rule 5).
+    expect(calls.filter((c) => c.startsWith("withdraw"))).toHaveLength(1);
+    expect(calls.filter((c) => c.startsWith("list"))).toHaveLength(2);
+  });
+
+  it("an answer for an earlier read never replaces a newer one", async () => {
+    const { api } = fakeConfirmations("a", OWNERS);
+    const answers: ((l: ConfirmationList) => void)[] = [];
+    const slow: ConfirmationsApi = {
+      ...api,
+      listConfirmations: () => new Promise((res) => answers.push(res)),
+    };
+    render(<Confirmations api={slow} actionId={ACTION_A1} currentVersion={1} />);
+    const empty: ConfirmationList = { data: [], state: [] };
+    act(() => {
+      answers[0]?.(empty);
+    });
+    const region = screen.getByRole("region", { name: "Confirmations" });
+    // Two actions, each followed by a read: read 2 (after Confirm), then read 3 (after Send).
+    fireEvent.click(await within(region).findByRole("button", { name: "Confirm as the agency" }));
+    await waitFor(() => {
+      expect(answers).toHaveLength(2);
+    });
+    fireEvent.click(within(region).getByRole("button", { name: "Send a confirmation link" }));
+    await waitFor(() => {
+      expect(answers).toHaveLength(3);
+    });
+    const id = "00000000-0000-4000-8000-0000000000d1";
+    const confirmed: ConfirmationList = {
+      data: [
+        {
+          id,
+          receipt_kind: "action",
+          receipt_id: ACTION_A1,
+          receipt_version: 1,
+          as: "agency",
+          channel: "session",
+          withdraws: null,
+          confirmed_at: AT,
+          signature_status: "signed",
+          signatures: [],
+          anchors: [],
+          address_changed_since_confirmation: false,
+        },
+      ],
+      state: [{ confirmation_id: id, as: "agency", status: "active" }],
+    };
+    // The newest read answers first; the older one answers late with an older list.
+    act(() => {
+      answers[2]?.(confirmed);
+    });
+    await within(region).findByText("Confirmed by the agency");
+    act(() => {
+      answers[1]?.(empty);
+    });
+    // Give the late answer every chance to land before looking.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(within(region).getByText("Confirmed by the agency")).toBeTruthy();
+  });
 });
 
 describe("the receipt page holds the card only for a verified, signed receipt (§3.2)", () => {
-  async function page(signed: boolean, verified: boolean) {
+  async function page(signed: boolean, verified: boolean, sandbox = false) {
     const orgs = twoOrgs();
     const a = orgs[0]?.actions[0];
     if (a === undefined) throw new Error("fixture");
@@ -252,6 +368,7 @@ describe("the receipt page holds the card only for a verified, signed receipt (�
         ],
       });
     }
+    if (sandbox) Object.assign(a.status, { sandbox: true });
     const fake = createFakeApi(orgs);
     fake.signInAs(ORG_A);
     const { api: conf, calls } = fakeConfirmations("a", OWNERS);
@@ -278,8 +395,9 @@ describe("the receipt page holds the card only for a verified, signed receipt (�
   it.each([
     ["not signed", false, true],
     ["not verified", true, false],
-  ])("%s: no card, nothing read", async (_, signed, verified) => {
-    const { calls, region } = await page(signed, verified);
+    ["sandbox", true, true, true],
+  ])("%s: no card, nothing read", async (_, signed, verified, sandbox = false) => {
+    const { calls, region } = await page(signed, verified, sandbox);
     expect(region).toBeNull();
     expect(calls).toEqual([]);
   });

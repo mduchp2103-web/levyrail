@@ -90,6 +90,19 @@ function DelegatedParts({ execution }: { execution: object }) {
   );
 }
 
+/** The newest version among the receipt's signatures: the one this page shows signed. */
+function newestSignedVersion(signatures: unknown): number | null {
+  if (!Array.isArray(signatures)) return null;
+  const versions = signatures.flatMap((s: unknown) => {
+    const v =
+      typeof s === "object" && s !== null
+        ? (s as { receipt_version?: unknown }).receipt_version
+        : undefined;
+    return typeof v === "number" && Number.isInteger(v) ? [v] : [];
+  });
+  return versions.length === 0 ? null : Math.max(...versions);
+}
+
 /** The confirmations client, when the page was given all four of its calls. */
 function confirmationsOf(api: Partial<ConfirmationsApi>): ConfirmationsApi | undefined {
   const { listConfirmations, confirmAsAgency, withdrawConfirmation, requestConfirmationLink } = api;
@@ -353,7 +366,11 @@ export function ReceiptPage({
             verificationShown === "VERIFIED" &&
             Array.isArray(receipt.signatures) &&
             receipt.signatures.length > 0 && (
-              <Confirmations api={confirmations} actionId={receipt.action_id} />
+              <Confirmations
+                api={confirmations}
+                actionId={receipt.action_id}
+                currentVersion={newestSignedVersion(receipt.signatures)}
+              />
             )}
         </div>
         {/* The side panel of redesign spec v1, only when it has something to hold: the public

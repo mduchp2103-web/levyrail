@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import {
   partyState,
   type ConfirmationLinkRequest,
   type ConfirmationList,
+  type ConfirmationItem,
   type ConfirmationsApi,
   type PartyState,
 } from "./confirmations.js";
@@ -17,6 +18,14 @@ import { AbsoluteTime } from "./ui/Time.js";
 /** ADR-034 §3.3, word for word: it wraps rather than being shortened. */
 export const CLIENT_CONFIRMED =
   "Confirmed through a link sent to the address the agency registered for the client";
+/** api-spec §6.6j and ADR-034 as amended (#2209): the withdrawal words, and no more (rule 10). */
+export const AGENCY_WITHDRAWN = "Withdrawn by the agency";
+export const CLIENT_WITHDRAWN =
+  "Withdrawn through a link sent to the address the agency registered for the client";
+export const ADDRESS_CHANGED = "The agency changed that address after the confirmation.";
+/** No answer: the write may have landed (hard rule 5), so the card reads again, never re-sends. */
+export const OUTCOME_UNKNOWN =
+  "No answer came back, so it is not known whether this was saved. The card was read again to show what is.";
 
 type Load =
   | { readonly kind: "loading" }
@@ -31,7 +40,7 @@ type ClientNote =
 
 /** The words for a refusal (C9, ops 8048539806); anything else is not a refusal we can name. */
 function refusalLine(err: unknown): string {
-  if (!isDefiniteRefusal(err)) return "Could not be sent. Reload the page to see what was saved.";
+  if (!isDefiniteRefusal(err)) return OUTCOME_UNKNOWN;
   const { code, status, retryAfterSeconds } = err.problem;
   if (code === "confirmation_request_open") return "A link is already open for this receipt.";
   if (status === 429) {
@@ -50,14 +59,40 @@ function refusalLine(err: unknown): string {
   return "Could not be saved. Reload the page and try again.";
 }
 
-function History({ party }: { party: PartyState }) {
-  if (party.lastWithdrawn === null) return null;
-  const { confirmed, withdrawn } = party.lastWithdrawn;
+/** " · for an earlier version (v<n>)" when a confirmation is not of the version shown (rule 4). */
+function versionNote(version: number, current: number | null): string {
+  return current !== null && version !== current ? ` · for an earlier version (v${version})` : "";
+}
+
+/** Every other confirmation of the party, newest first, each in the spec's own words. */
+function History({ party, current }: { party: PartyState; current: number | null }) {
+  if (party.history.length === 0) return null;
+  const line = ({ confirmed, withdrawal }: ConfirmationItem) => {
+    const agency = confirmed.as === "agency";
+    const version = versionNote(confirmed.receipt_version, current);
+    if (withdrawal === null)
+      return (
+        <>
+          {agency ? "Confirmed by the agency" : CLIENT_CONFIRMED},{" "}
+          <AbsoluteTime at={confirmed.confirmed_at} />
+          {version}
+        </>
+      );
+    return (
+      <>
+        {agency ? AGENCY_WITHDRAWN : CLIENT_WITHDRAWN},{" "}
+        <AbsoluteTime at={withdrawal.confirmed_at} /> (confirmed{" "}
+        <AbsoluteTime at={confirmed.confirmed_at} />){version}.
+        {withdrawal.address_changed_since_confirmation && ` ${ADDRESS_CHANGED}`}
+      </>
+    );
+  };
   return (
-    <p className="lr-confirm-history">
-      Confirmed <AbsoluteTime at={confirmed.confirmed_at} /> · withdrawn{" "}
-      <AbsoluteTime at={withdrawn.confirmed_at} />
-    </p>
+    <ul className="lr-confirm-history">
+      {party.history.map((item) => (
+        <li key={item.confirmed.id}>{line(item)}</li>
+      ))}
+    </ul>
   );
 }
 
@@ -68,7 +103,9 @@ function Row({
   action,
   error,
   history,
+  headRef,
 }: {
+  headRef: Ref<HTMLHeadingElement>;
   name: string;
   badge: ReactNode;
   line: ReactNode;
@@ -79,7 +116,10 @@ function Row({
   return (
     <li className="lr-confirm-row">
       <div className="lr-confirm-state">
-        <h3>{name}</h3>
+        {/* Focus comes back here after an action, whatever the row now holds (C7 on #2220). */}
+        <h3 ref={headRef} tabIndex={-1}>
+          {name}
+        </h3>
         <p>{badge}</p>
         <p className="lr-confirm-line">{line}</p>
         {history}
@@ -102,7 +142,16 @@ function Row({
  * that is not (first-run test).
  * The buttons are shown to everyone: no read says who may use them, so the server's 403 answers.
  */
-export function Confirmations({ api, actionId }: { api: ConfirmationsApi; actionId: string }) {
+export function Confirmations({
+  api,
+  actionId,
+  currentVersion,
+}: {
+  api: ConfirmationsApi;
+  actionId: string;
+  /** The newest signed version of the receipt shown; a confirmation of another says so. */
+  currentVersion: number | null;
+}) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [busy, setBusy] = useState<"agency" | "withdraw" | "client" | null>(null);
   const [errors, setErrors] = useState<{ agency: string | null; client: string | null }>({
@@ -114,6 +163,11 @@ export function Confirmations({ api, actionId }: { api: ConfirmationsApi; action
   const [asking, setAsking] = useState(false);
   const withdrawWrap = useRef<HTMLSpanElement>(null);
   const latest = useRef(0);
+  const heads = {
+    agency: useRef<HTMLHeadingElement>(null),
+    client: useRef<HTMLHeadingElement>(null),
+  };
+  const [focusTo, setFocusTo] = useState<"agency" | "client" | null>(null);
 
   const read = useCallback(() => {
     const mine = ++latest.current;
@@ -127,6 +181,11 @@ export function Confirmations({ api, actionId }: { api: ConfirmationsApi; action
     );
   }, [api, actionId]);
   useEffect(read, [read]);
+  useEffect(() => {
+    if (focusTo === null) return;
+    (focusTo === "agency" ? heads.agency : heads.client).current?.focus();
+    setFocusTo(null);
+  }, [focusTo, heads.agency, heads.client]);
 
   if (load.kind === "loading")
     return (
@@ -177,13 +236,19 @@ export function Confirmations({ api, actionId }: { api: ConfirmationsApi; action
       if (isDefiniteRefusal(err) && err.problem.code === "confirmation_email_unchecked")
         setClient({ kind: "no_address" });
       else if (isDefiniteRefusal(err) && err.problem.code === "already_confirmed") read();
-      else setErrors((e) => ({ ...e, [row]: refusalLine(err) }));
+      else {
+        setErrors((e) => ({ ...e, [row]: refusalLine(err) }));
+        // The write may have landed: read again (a GET), never send it twice (hard rule 5).
+        if (!isDefiniteRefusal(err)) read();
+      }
     } finally {
       setBusy(null);
+      setFocusTo(row);
     }
   }
 
   const pending = (status: string) => (status === "pending" ? " · Signature pending" : "");
+  const earlier = (version: number) => currentVersion !== null && version !== currentVersion;
   const active = agency.active;
   const clientActive = clientParty.active;
 
@@ -211,10 +276,15 @@ export function Confirmations({ api, actionId }: { api: ConfirmationsApi; action
         {active !== null ? (
           <Row
             name="Agency"
-            badge={<Badge tone="success">Confirmed by the agency</Badge>}
+            badge={
+              <Badge tone={earlier(active.receipt_version) ? "neutral" : "success"}>
+                Confirmed by the agency
+              </Badge>
+            }
             line={
               <>
                 at <AbsoluteTime at={active.confirmed_at} />
+                {versionNote(active.receipt_version, currentVersion)}
                 {pending(active.signature_status)}
               </>
             }
@@ -233,7 +303,8 @@ export function Confirmations({ api, actionId }: { api: ConfirmationsApi; action
               </span>
             }
             error={errors.agency}
-            history={<History party={agency} />}
+            history={<History party={agency} current={currentVersion} />}
+            headRef={heads.agency}
           />
         ) : (
           <Row
@@ -257,23 +328,30 @@ export function Confirmations({ api, actionId }: { api: ConfirmationsApi; action
               </Button>
             }
             error={errors.agency}
-            history={<History party={agency} />}
+            history={<History party={agency} current={currentVersion} />}
+            headRef={heads.agency}
           />
         )}
         {clientActive !== null ? (
           <Row
             name="Client"
-            badge={<Badge tone="success">Confirmed</Badge>}
+            badge={
+              <Badge tone={earlier(clientActive.receipt_version) ? "neutral" : "success"}>
+                Confirmed
+              </Badge>
+            }
             line={
               <>
                 {CLIENT_CONFIRMED}, <AbsoluteTime at={clientActive.confirmed_at} />
+                {versionNote(clientActive.receipt_version, currentVersion)}
                 {pending(clientActive.signature_status)}. The client can withdraw through a new
                 link.
               </>
             }
             action={sendLink}
             error={errors.client}
-            history={<History party={clientParty} />}
+            history={<History party={clientParty} current={currentVersion} />}
+            headRef={heads.client}
           />
         ) : client.kind === "sent" && client.request.status === "open" ? (
           <Row
@@ -286,7 +364,8 @@ export function Confirmations({ api, actionId }: { api: ConfirmationsApi; action
               </>
             }
             error={errors.client}
-            history={<History party={clientParty} />}
+            history={<History party={clientParty} current={currentVersion} />}
+            headRef={heads.client}
           />
         ) : client.kind === "no_address" ? (
           <Row
@@ -294,7 +373,8 @@ export function Confirmations({ api, actionId }: { api: ConfirmationsApi; action
             badge={<Badge>No address</Badge>}
             line="An admin adds the client's address first."
             error={errors.client}
-            history={<History party={clientParty} />}
+            history={<History party={clientParty} current={currentVersion} />}
+            headRef={heads.client}
           />
         ) : (
           <Row
@@ -303,7 +383,8 @@ export function Confirmations({ api, actionId }: { api: ConfirmationsApi; action
             line="The link goes to the address the agency registered for the client."
             action={sendLink}
             error={errors.client}
-            history={<History party={clientParty} />}
+            history={<History party={clientParty} current={currentVersion} />}
+            headRef={heads.client}
           />
         )}
       </ul>
@@ -332,6 +413,7 @@ export function Confirmations({ api, actionId }: { api: ConfirmationsApi; action
             <Button
               variant="danger"
               onClick={() => {
+                if (busy !== null) return;
                 setAsking(false);
                 void act(
                   "withdraw",

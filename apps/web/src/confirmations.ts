@@ -41,30 +41,47 @@ export function createConfirmationsApi(client: ApiClient): ConfirmationsApi {
 
 type Listed = ConfirmationList["data"][number];
 
-/** One party's row: its active confirmation, if any, and its last withdrawn one for the history. */
-export interface PartyState {
-  readonly active: Listed | null;
-  readonly lastWithdrawn: { readonly confirmed: Listed; readonly withdrawn: Listed } | null;
+/** One confirmation and, once withdrawn, the row that withdrew it. */
+export interface ConfirmationItem {
+  readonly confirmed: Listed;
+  readonly withdrawal: Listed | null;
 }
 
+/** One party's confirmations: the one its badge shows, and every other one for the history. */
+export interface PartyState {
+  /** The newest active confirmation, or none. */
+  readonly active: Listed | null;
+  /** Every other confirmation of the party, newest first: other active ones and withdrawn ones. */
+  readonly history: readonly ConfirmationItem[];
+}
+
+const newestFirst = (a: ConfirmationItem, b: ConfirmationItem) =>
+  b.confirmed.confirmed_at.localeCompare(a.confirmed.confirmed_at);
+
 /**
- * The latest state of each party (§3.3): the badge shows the latest; an earlier, withdrawn
- * confirmation is one history line. A confirmation the `state` list does not name, or a row it
- * names that is not in `data`, is ignored rather than guessed.
+ * The latest state of **each** confirmation (§3.3): two people of the agency may both confirm,
+ * and one withdrawing leaves the other active. The badge shows the party from its newest active
+ * confirmation; the rest are history lines. A confirmation the `state` list does not name, or a
+ * row it names that is not in `data`, is ignored rather than guessed.
  */
 export function partyState(list: ConfirmationList, as: "agency" | "client"): PartyState {
   const byId = new Map(list.data.map((c) => [c.id, c]));
-  let active: Listed | null = null;
-  let lastWithdrawn: PartyState["lastWithdrawn"] = null;
+  const active: ConfirmationItem[] = [];
+  const withdrawn: ConfirmationItem[] = [];
   for (const s of list.state) {
     if (s.as !== as) continue;
     const confirmed = byId.get(s.confirmation_id);
     if (confirmed === undefined || confirmed.as !== as || confirmed.withdraws !== null) continue;
-    if (s.status === "active") active = confirmed;
+    if (s.status === "active") active.push({ confirmed, withdrawal: null });
     else {
-      const withdrawn = list.data.find((c) => c.withdraws === confirmed.id);
-      if (withdrawn !== undefined) lastWithdrawn = { confirmed, withdrawn };
+      const withdrawal = list.data.find((c) => c.withdraws === confirmed.id);
+      if (withdrawal !== undefined) withdrawn.push({ confirmed, withdrawal });
     }
   }
-  return { active, lastWithdrawn };
+  active.sort(newestFirst);
+  const [shown, ...others] = active;
+  return {
+    active: shown?.confirmed ?? null,
+    history: [...others, ...withdrawn].sort(newestFirst),
+  };
 }
