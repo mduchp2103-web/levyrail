@@ -13,7 +13,7 @@ export interface PackSummary {
   readonly title: string;
   readonly status: string;
   /** "Signed by Levyrail · key …" or "Not signed", then the version: pieces of one line, the kid in mono. */
-  readonly signature: readonly { readonly text: string; readonly mono?: boolean }[];
+  readonly signature: readonly { readonly text: string; readonly mono?: boolean; /** No space before it. */ readonly close?: boolean }[]; // prettier-ignore
   /** The public page, when the receipt is public: a QR and its address. */
   readonly publicUrl: string | null;
   readonly receipt: readonly { readonly label: string; readonly value: string; readonly mono?: boolean }[]; // prettier-ignore
@@ -22,6 +22,8 @@ export interface PackSummary {
   readonly confirmations: readonly { readonly party: string; readonly lines: readonly string[] }[];
   /** The list's entries but the summary, in its order; a withheld file has neither size nor hash. */
   readonly files: readonly { readonly path: string; readonly size: string | null; readonly sha256: string | null }[]; // prettier-ignore
+  /** What this summary does not show, one line each; without it, the lines of an action's receipt. */
+  readonly notShown?: readonly string[];
   /** The last line, assembled from what the pack holds (template §2, item 8). */
   readonly proof: string;
 }
@@ -108,7 +110,7 @@ const refuse = (s: PackSummary): void => {
   const bad = (what: string) => new RangeError(what);
   if (!/^[0-9a-f]{64}$/.test(s.documentId)) throw bad("documentId is 64 hex");
   if (!/^[0-9a-f-]{36}$/.test(s.receiptId)) throw bad("receiptId is an id");
-  if (!/^[A-Z_]{1,20}$/.test(s.status)) throw bad("status is one word");
+  if (!/^[A-Z_ ]{1,20}$/.test(s.status)) throw bad("status is a short code");
   if ((s.publicUrl ?? "").length > 300) throw bad("publicUrl is too long");
   for (const f of s.files)
     if ((f.sha256 !== null && !/^[0-9a-f]{64}$/.test(f.sha256)) || (f.size ?? "").length > 9)
@@ -221,7 +223,7 @@ class Page {
   pieces(all: PackSummary["signature"], x: number, width: number): void {
     const typed = all.map((r) => {
       const type = r.mono === true ? MONO : BODY;
-      return { type, text: this.clean(r.text, type) };
+      return { type, text: this.clean(r.text, type), close: r.close === true };
     });
     this.use(BODY);
     const gap = this.doc.widthOfString(" ");
@@ -229,9 +231,16 @@ class Page {
       this.use(r.type);
       return this.doc.widthOfString(r.text);
     });
-    const total = sizes.reduce((n, w) => n + w + gap, -gap);
+    const spaced = typed.map((_, i) => i < typed.length - 1 && typed[i + 1]?.close !== true);
+    const total = sizes.reduce((n, w, i) => n + w + (spaced[i] === true ? gap : 0), 0);
     if (total > width) {
-      this.block(this.root, "P", all.map((r) => r.text).join(" "), BODY, { x, width });
+      this.block(
+        this.root,
+        "P",
+        all.map((r, i) => `${r.text}${spaced[i] === true ? " " : ""}`).join(""),
+        BODY,
+        { x, width },
+      );
       return;
     }
     this.mark(this.root, "P", () => {
@@ -239,9 +248,9 @@ class Page {
       typed.forEach((r, i) => {
         this.use(r.type);
         // The space belongs to the text, so that it is there when the line is copied.
-        const text = i === typed.length - 1 ? r.text : `${r.text} `;
+        const text = spaced[i] === true ? `${r.text} ` : r.text;
         this.doc.text(text, left, this.y + BASELINE, { lineBreak: false, baseline: "alphabetic" });
-        left += (sizes[i] ?? 0) + gap;
+        left += (sizes[i] ?? 0) + (spaced[i] === true ? gap : 0);
       });
     });
     this.y += BODY.line;
@@ -491,7 +500,7 @@ const drawTables = (p: Page, s: PackSummary): void => {
 const drawLimits = (p: Page, s: PackSummary): void => {
   p.heading("What this summary does not show", 2 * BODY.line);
   const list = p.doc.struct("L");
-  for (const text of NOT_SHOWN) {
+  for (const text of s.notShown ?? NOT_SHOWN) {
     p.room(BODY.line);
     const item = p.doc.struct("LI");
     const y = p.y;
