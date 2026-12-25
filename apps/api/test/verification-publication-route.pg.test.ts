@@ -137,6 +137,48 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
     return id;
   };
 
+  /** A signed, VERIFIED re-check of a full VERIFIED verification of `o` (the scheduler's row). */
+  const recheck = async (o: Org) => {
+    const { id: orig } = await w.create(o, { tier: "full" });
+    const first = (await w.claim()).find((r) => r.verification_id === orig);
+    await queryRows(
+      pgx.worker,
+      sql`select * from record_verification_read(${first?.job_id ?? ""}::uuid, ${first?.claim_token ?? ""}::uuid,
+            ${JSON.stringify(read())}::jsonb, 'VERIFIED', null, null, 'reported', 'obj-1')`,
+    );
+    const [re] = await queryRows<{ id: string }>(
+      pgx.admin,
+      sql`insert into verifications (id, org_id, agent_id, api_key_id, created_by_user_id, type, provider,
+            account_id, object_id, since, tier, wait, external, expected_sha256, payload, state,
+            rechecks_of, created_at)
+          select gen_random_uuid(), org_id, agent_id, api_key_id, created_by_user_id, type, provider,
+            account_id, object_id, since, tier, wait, external, expected_sha256, '{"title":"Launch notes"}',
+            'reading', id, now()
+            from verifications where id = ${orig}::uuid
+          returning id`,
+    );
+    const id = re?.id ?? "";
+    await queryRows(
+      pgx.admin,
+      sql`insert into verification_jobs (id, org_id, verification_id, run_after, created_at)
+          values (gen_random_uuid(), ${o.org}::uuid, ${id}::uuid, now(), now())`,
+    );
+    const job = (await w.claim()).find((r) => r.verification_id === id);
+    await queryRows(
+      pgx.worker,
+      sql`select * from record_verification_read(${job?.job_id ?? ""}::uuid, ${job?.claim_token ?? ""}::uuid,
+            ${JSON.stringify(read())}::jsonb, 'VERIFIED', null, null, 'reported', 'obj-1')`,
+    );
+    const payload = Buffer.from('{"schema":"levyrail.verification_receipt.v1"}');
+    await queryRows(
+      pgx.admin,
+      sql`insert into verification_signatures (id, org_id, verification_id, kid, payload, payload_sha256, signature)
+          values (gen_random_uuid(), ${o.org}::uuid, ${id}::uuid, ${kid}, ${payload},
+                  sha256(${payload}), decode(repeat('22', 64), 'hex'))`,
+    );
+    return id;
+  };
+
   it("publishes a signed VERIFIED verification, answers the contract, and the same call again changes nothing", async () => {
     const [a] = await w.pair();
     const pa = await signIn(a);
@@ -186,6 +228,12 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
         sql`select count(*)::text as n from verification_events where verification_id = ${id}::uuid`,
       ).then((r) => Number(r[0]?.n));
     const eventsBefore = await events(idA);
+    const rowOf = (id: string) =>
+      queryRows<{ r: unknown }>(
+        pgx.admin,
+        sql`select to_jsonb(v) as r from verifications v where id = ${id}::uuid`,
+      ).then((r) => JSON.stringify(r[0]?.r));
+    const rowBefore = await rowOf(idA);
 
     // B's admin session on A's verification, for both bodies: the 404 of an unknown and of a
     // malformed id, status and body byte for byte.
@@ -201,6 +249,7 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
     // Nothing written for A: no publication row, no event.
     expect(await rows(idA)).toBe(0);
     expect(await events(idA)).toBe(eventsBefore);
+    expect(await rowOf(idA)).toBe(rowBefore);
 
     // The 404 is not the route failing for everyone: each org's own admin gets its 200.
     expect((await send(pa, idA, { public: true })).status).toBe(200);
@@ -208,13 +257,14 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
     expect([await rows(idA), await rows(idB)]).toEqual([1, 1]);
   });
 
-  it("not publishable is 409 not_publishable and writes nothing: unsigned, or any verdict but VERIFIED", async () => {
+  it("not publishable is 409 not_publishable and writes nothing: unsigned, any verdict but VERIFIED, or a re-check", async () => {
     const [a] = await w.pair();
     const pa = await signIn(a);
     for (const id of [
       await decided(a, "VERIFIED", false),
       await decided(a, "NOT_FOUND", true),
       (await w.create(a)).id, // still being read
+      await recheck(a), // a signed, VERIFIED re-check
     ]) {
       const r = await problemOf(await send(pa, id, { public: true }));
       expect([r.status, r.code]).toEqual([409, "not_publishable"]);
@@ -298,6 +348,13 @@ describePg("verification publication route (ADR-032 §3.6a, real Postgres)", () 
     const other = (await createApiKey(pgx.admin, b.org, ["actions:write", "actions:read"], { pepper: PEPPER, agentId: b.agent })).key; // prettier-ignore
     const byOther = await problemOf(await call(app, "POST", path(id), other, { public: true }));
     expect([byOther.status, byOther.code]).toEqual([403, "wrong_principal_kind"]);
+    // Before any lookup: an unknown id with an agent key is the same 403, never the 404 (the body
+    // differs only in `instance`, which echoes the path).
+    const unknownByAgent = await problemOf(
+      await call(app, "POST", path(randomUUID()), agent, { public: true }),
+    );
+    const noInstance = (text: string) => ({ ...(JSON.parse(text) as object), instance: null });
+    expect(noInstance(unknownByAgent.text)).toEqual(noInstance(byAgent.text));
     const byHuman = await problemOf(await call(app, "POST", path(id), human, { public: true }));
     expect([byHuman.status, byHuman.code]).toEqual([403, "session_required"]);
     expect((await app.request(path(id), { method: "POST" })).status).toBe(401);
