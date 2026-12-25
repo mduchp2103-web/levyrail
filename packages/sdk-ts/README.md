@@ -330,4 +330,7 @@ option and method names are the same here in camel case, except:
   throws that error itself when a `required` gate does not pass.
 - **`source` is `sdk_ts` by default.**
 
-The framework adapters in that guide are for Python. In TypeScript you call the core yourself.
+The framework adapters in that guide are for Python. For TypeScript there are
+[`@levyrail/claude-agent-sdk`](../claude-agent-sdk/README.md),
+[`@levyrail/openai-agents`](../openai-agents/README.md), [`@levyrail/ai-sdk`](../ai-sdk/README.md) and
+[`@levyrail/langchain`](../langchain/README.md); with any other framework, call the core yourself.
