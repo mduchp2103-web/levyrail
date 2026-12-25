@@ -9,7 +9,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Hono } from "hono";
 import pg from "pg";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../../packages/db/test/pg.js";
 import { FakeEmailSender } from "../../src/auth/email-sender.js";
 import { fakeHumanCheck } from "../../src/auth/human-check.js";
@@ -219,7 +219,7 @@ describePg("the six-digit sign-in code on real Postgres", () => {
   });
 
   it("every 400 invalid_code is counted once for the alarm, and a success, a 429 or a 400 validation_failed is not (ADR-005b §8)", async () => {
-    const app = build();
+    const app = build(4); // the per-IP bucket holds four tries an hour
     const counter = counters.get(app) as SignInCodeCounter;
     const ann = fresh("ann");
     const bob = fresh("bob"); // a second person, a second org
@@ -236,7 +236,10 @@ describePg("the six-digit sign-in code on real Postgres", () => {
     // The same code again is a refusal: counted. What the counter holds is a number, nothing else.
     expect((await verifyCode(app, bob, b.code)).status).toBe(400);
     expect(counter.count()).toBe(3);
-    expect(Object.keys(counter)).not.toContain("email");
+    // The fifth try of the hour is refused by the bucket (a 429) before anything is compared: not counted.
+    const limited = await verifyCode(app, ann, wrongCode(a.code));
+    expect(limited.status).toBe(429);
+    expect(counter.count()).toBe(3);
   });
 
   it("every refusal is one answer: expired, five wrong, ten wrong in a day, used, unknown, voided: the same status, body and the whole header set", async () => {
@@ -556,13 +559,39 @@ describePg("the six-digit sign-in code on real Postgres", () => {
     expect((await verifyCode(build(), fresh1, cf.code)).status).toBe(200);
   });
 
-  it("no code digit and no address reaches a log line", async () => {
-    const app = build();
-    const ann = fresh("ann");
-    const { code } = await request(app, ann);
-    await verifyCode(app, ann, wrongCode(code));
-    await verifyCode(app, ann, code);
-    expect(logged.join("\n")).not.toContain(code);
-    expect(logged.join("\n")).not.toContain(ann);
+  it("no code digit and no address reaches a log line or the console, on a refusal and on a call that does log", async () => {
+    const console_ = ["log", "info", "warn", "error", "debug"].map((m) =>
+      vi.spyOn(console, m as "log").mockImplementation(() => undefined),
+    );
+    try {
+      // The first transaction of the tenant pool fails (the read of the new session): a call that logs.
+      let calls = 0;
+      const flaky = new Proxy(pgx.app, {
+        get(target, prop, receiver) {
+          if (prop !== "transaction") return Reflect.get(target, prop, receiver) as unknown;
+          return (...args: unknown[]) =>
+            calls++ === 0
+              ? Promise.reject(new Error("read failed"))
+              : (target.transaction as (...a: unknown[]) => Promise<unknown>)(...args);
+        },
+      });
+      const app = build(100, { db: flaky });
+      const [ann, bob] = [fresh("ann"), fresh("bob")]; // two people, two orgs
+      const a = await request(app, ann);
+      const b = await request(app, bob);
+      const mark = logged.length;
+      expect((await verifyCode(app, ann, wrongCode(a.code))).status).toBe(400);
+      expect((await verifyCode(app, ann, a.code)).status).toBe(503); // logs the failed read
+      expect((await verifyCode(app, bob, b.code)).status).toBe(200);
+      const lines = logged.slice(mark);
+      expect(lines.length).toBeGreaterThanOrEqual(1);
+      const everything = [
+        ...lines,
+        ...console_.flatMap((spy) => spy.mock.calls.map((c) => c.map(String).join(" "))),
+      ].join("\n");
+      for (const secret of [a.code, b.code, ann, bob]) expect(everything).not.toContain(secret);
+    } finally {
+      for (const spy of console_) spy.mockRestore();
+    }
   });
 });

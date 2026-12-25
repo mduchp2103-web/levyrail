@@ -132,6 +132,51 @@ describe("the sign-in code through createApp", () => {
     },
   );
 
+  it("on, then off, then on: a code asked for while on is refused after an e-mail sent while off (which stored none); the other person's code is untouched", async () => {
+    const on = app();
+    const off = createApp({
+      db,
+      apiKey: { pepper: "p".repeat(40) },
+      session: SESSION,
+      auth: {
+        authDb: db,
+        limitDb: db,
+        humanCheck: fakeHumanCheck(),
+        emailSender: mail,
+        ipHashKey: "k".repeat(32),
+        appOrigin: "https://app.example.com",
+        socketAddress: () => "203.0.113.7",
+        verify: { signupsPerIpDay: 50, freeBudgetMicros: 5_000_000n },
+      } satisfies AuthDeps,
+    });
+    const live = async () =>
+      (
+        await client.query<{ n: number }>(
+          "select count(*)::int as n from magic_link_tokens where code_hmac is not null and consumed_at is null",
+        )
+      ).rows[0]?.n;
+    const [ann, bob] = ["ann@example.com", "bob@example.com"]; // two people, two orgs
+    const annFirst = codeOf(await ask(on, ann)) ?? "";
+    const bobCode = codeOf(await ask(on, bob)) ?? "";
+    expect(await live()).toBe(2);
+    // While off: the e-mail has no code, none is stored, and the earlier code of this address is void.
+    expect(codeOf(await ask(off, ann))).toBeUndefined();
+    expect(await live()).toBe(1);
+    // On again: the first code is refused with the one answer, the other person's code works.
+    const refused = await post(on, "/v1/auth/sign-in-code/verify", { email: ann, code: annFirst });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { code: string }).code).toBe("invalid_code");
+    expect(
+      (await post(on, "/v1/auth/sign-in-code/verify", { email: bob, code: bobCode })).status,
+    ).toBe(200);
+    // A new e-mail while on carries a new code that works.
+    const annSecond = codeOf(await ask(on, ann)) ?? "";
+    expect(annSecond).toMatch(/^\d{6}$/);
+    expect(
+      (await post(on, "/v1/auth/sign-in-code/verify", { email: ann, code: annSecond })).status,
+    ).toBe(200);
+  });
+
   it("a signInCodeSecret passed in by the caller does not send a code while the switch is off", async () => {
     const off = createApp({
       db,
