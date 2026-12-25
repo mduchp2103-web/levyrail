@@ -1,11 +1,12 @@
 # ADR-005b — A six-digit sign-in code next to the magic link
 
-- Status: **Proposed** on 23/12/2026; needs maintainer approval (§8). It is one item of the debut
-  feature list (levyrail-ops #4, 7872929060 and 7987562826 group B). The source says only "six-digit
-  sign-in code"; this ADR fixes what that means (§8 point 1 asks to confirm it).
+- Status: **Accepted** on 25/12/2026 by the maintainer (levyrail-ops #5 8065972582); proposed on
+  23/12/2026. It is one item of the debut feature list (levyrail-ops #4, 7872929060 and 7987562826
+  group B), not part of the 28/12 release. The source says only "six-digit sign-in code"; this ADR
+  fixes what that means.
 - Date: 2026-12-23
 - Ticket: pre-debut feature list, sign-in code · hard rules 2, 8 and 16
-- Amends, once accepted: ADR-005 §2.1 (the e-mail and one more verify route), ADR-005 §2.5 (one more
+- Amends: ADR-005 §2.1 (the e-mail and one more verify route), ADR-005 §2.5 (one more
   limit), ADR-005a §2 (one more sign-in function for the auth role), and api-spec §6.1 (the route).
 - Owner of what follows:
   - **C3:** the contract and OpenAPI for the new route (`planned` until it is live);
@@ -157,10 +158,10 @@ new table for the code itself. An erased person's rows go with the existing eras
 - **SMS or an authenticator app:** a new channel, a new provider and a new data class; later.
 - **A code that works for every live token of an address:** each token would add guesses.
 
-## 8. Needs maintainer decision
+## 8. Decided
 
-1. **Link plus code in one e-mail** (proposed), or the code instead of the link.
-2. **Five tries per code and ten wrong codes a day per address** (proposed), or other numbers; §2.3 has
-   the resulting bounds.
-3. **Key by HKDF from the session secret** (proposed, no new variable), or a separate
-   `LEVYRAIL_SIGNIN_CODE_KEY` that the maintainer sets on Render.
+Accepted as proposed on 25/12/2026 (levyrail-ops #5 8065972582):
+
+1. **Link plus code in one e-mail.**
+2. **Five tries per code and ten wrong codes a day per address**; §2.3 has the resulting bounds.
+3. **Key by HKDF from the session secret**, no new variable.
