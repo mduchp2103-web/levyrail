@@ -87,6 +87,7 @@ describePg("the evidence-pack signing job (real Postgres)", () => {
       snapshots: [{ check: "title", value: { title: CANARY } }],
       confirmations: rows.map((r) => ({ id: r.id, signatures: ["h.c.s"] })),
       signaturesWithheld: false,
+      orgErased: false,
       stateAsOf: "2026-12-25T03:00:00.000Z",
     };
   }; // prettier-ignore

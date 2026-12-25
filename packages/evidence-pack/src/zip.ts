@@ -29,9 +29,11 @@ const u32 = (n: number): Buffer => {
 /**
  * The ZIP of ADR-034 §4.2: `manifest.json`, then `manifest.jws` when the list is signed, then the files
  * in the list's order. No data descriptor, ZIP64, comment or extra field; sizes up front; fixed times.
- * Over 25 MiB it throws and nothing is built in part.
+ * Over 25 MiB it throws and nothing is built in part; a list of `packList` is never over it.
  */
 export const packZip = (list: PackList, jws: string | null): Uint8Array => {
+  // Another character would be lost without a word below.
+  if (jws !== null && !/^[A-Za-z0-9_.-]+$/.test(jws)) throw new Error("not a compact JWS");
   const entries: { readonly path: string; readonly data: Uint8Array }[] = [
     { path: "manifest.json", data: list.manifest },
     ...(jws === null ? [] : [{ path: "manifest.jws", data: Buffer.from(jws, "ascii") }]),
