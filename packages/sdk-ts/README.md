@@ -147,6 +147,11 @@ transaction on chain, and it never turns an invalid signature into a valid one. 
 `inclusionPath` and `rootFromInclusionPath` are the RFC 9162 functions it uses. Receipts carry
 `anchors[]` only once anchoring runs on production.
 
+A verification receipt and a confirmation have entries of their own (ADR-023 §4.1). Say which one you
+hold: `verifyAnchorProof(jws, anchor, { kind: "verification" })`, or `"confirmation"`. A verification's
+label is `kid` alone, and a confirmation's are `confirmation_id` and `kid`. An entry or a JWS of another
+kind is `malformed`. Neither is anchored yet.
+
 ## Checking an anchor on chain
 
 `await checkAnchorOnChain(anchor, chainEntry, { rpcUrl, expectedAnchorAddress, from, until })`

@@ -44,9 +44,7 @@ const entryFor = async (jws: string, kind: AnchorKind): Promise<Loose> => {
     salt: hex(salt),
     path: (await inclusionPath(5, leaves)).map(hex),
     root: hex(await treeHash(leaves)),
-    chains: [
-      { chain: "eip155:84532", tx: null, status: "pending", block: null, block_time: null },
-    ],
+    chains: [{ chain: "eip155:84532", tx: null, status: "pending", block: null, block_time: null }],
   };
 };
 const check = async (jws: string, entry: unknown, kind?: AnchorKind): Promise<string> =>
@@ -87,7 +85,7 @@ describe("verifyAnchorProof for each kind of JWS", () => {
     const [ve, ce] = [await entryFor(v, "verification"), await entryFor(c, "confirmation")];
     expect(await check(v, { ...ve, receipt_version: 1 }, "verification")).toBe("malformed");
     expect(await check(v, { ...ve, confirmation_id: CID }, "verification")).toBe("malformed");
-    const { confirmation_id: _, ...without } = ce;
+    const without = Object.fromEntries(Object.entries(ce).filter(([k]) => k !== "confirmation_id"));
     for (const bad of [
       without,
       { ...ce, receipt_version: 1 },
@@ -135,15 +133,15 @@ describe("verifyAnchorProof for each kind of JWS", () => {
   });
 
   it("a confirmation's JWS may be 22036 characters, the others 22029", async () => {
-    const ofLength = (typ: string, total: number): string => {
-      for (let n = total - 400 < 0 ? 0 : Math.floor(((total - 400) * 3) / 4); ; n++) {
+    const ofLength = (typ: string, size: number): string => {
+      for (let n = size - 400 < 0 ? 0 : Math.floor(((size - 400) * 3) / 4); ; n++) {
         const jws = jwsOf(typ, { pad: "x".repeat(n) });
-        if (jws.length === total) return jws;
-        if (jws.length > total) throw new Error(`no JWS of ${String(total)} characters`);
+        if (jws.length === size) return jws;
+        if (jws.length > size) throw new Error(`no JWS of ${String(size)} characters`);
       }
     };
-    const at = async (kind: AnchorKind, total: number) => {
-      const jws = ofLength(TYP[kind], total);
+    const at = async (kind: AnchorKind, size: number) => {
+      const jws = ofLength(TYP[kind], size);
       return check(jws, await entryFor(jws, kind), kind);
     };
     const fits = async (kind: AnchorKind, max: number): Promise<[string, string]> => {
