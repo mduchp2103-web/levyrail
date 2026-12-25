@@ -122,6 +122,7 @@ describePg("the queue of a confirmation's signature (real Postgres)", () => {
     await w.raw(
       sql`update confirmation_sign_jobs set lease_until = now() - interval '1 second' where id = ${k.job}::uuid`,
     );
+    expect(await release(k)).toBe(false);
     const l = await claimed(id);
     expect(await jobs(id)).toMatchObject([{ status: "claimed", lapses: 1 }]);
     await w.raw(
