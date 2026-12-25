@@ -228,7 +228,8 @@ Rules:
 9. **It answers before the client gives up.** An MCP client waits 60 s by default. Each of the two
    calls takes at most 35 s, so the tool starts the report only within 20 s of its own start: 55 s at
    most. After that it sends no report and returns `code: "report_not_sent"` with
-   `outcome_unknown: false`; the agent repeats the same call with the same input, which rule 2 makes
+   `outcome_unknown: false`, which is about this call alone: a report of an earlier call may have been
+   stored, and the text says so. The agent repeats the same call with the same input, which rule 2 makes
    safe while the token lives (`test/report-time.test.ts`).
 
 Tests that define done (in process, SDK mock API, real MCP client; `test/report-result.test.ts` and

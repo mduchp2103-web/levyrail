@@ -111,7 +111,7 @@ describe("report_result ends before the MCP client's request timeout", () => {
       idempotency_key: `mcp-result-${ID}`,
       step: "report",
     });
-    expect(r.content[1]?.text).toContain("The report was not sent");
+    expect(r.content[1]?.text).toContain("This call sent no report");
     expect(r.content[1]?.text).toContain("Repeat the same call with the same input");
     expect(JSON.stringify(r)).not.toContain(TOKEN);
   });
@@ -124,6 +124,17 @@ describe("report_result ends before the MCP client's request timeout", () => {
     expect(again.isError).toBeFalsy();
     expect(paths()).toEqual(["execution-token", "execution-token", "execution-token", "result"]);
     expect(new Set(seen.map((s) => s.key)).size).toBe(2);
+  });
+
+  it("after a report whose outcome is unknown, it never says that nothing was recorded", async () => {
+    tokenDelays = [0, null, 10_000];
+    reportDelays = [null, null];
+    const first = await report();
+    expect(JSON.parse(first.content[0]?.text ?? "")).toMatchObject({ outcome_unknown: true });
+    const second = await report();
+    expect(JSON.parse(second.content[0]?.text ?? "")).toMatchObject({ code: "report_not_sent" });
+    expect(second.content[1]?.text).toContain("A report of an earlier call may have been stored.");
+    expect(JSON.stringify(second)).not.toMatch(/no result was recorded|nothing was recorded/i);
   });
 
   it("a slow permission within the limit, then a report that hangs: the outcome is unknown, in time", async () => {

@@ -195,7 +195,8 @@ const REPORT_UNKNOWN_OUTCOME =
   "change outcome or cost, and do not do the work again.";
 
 const REPORT_NOT_SENT =
-  "The report was not sent: the permission took too long to arrive, and no result was recorded. " +
+  "This call sent no report: the permission took too long to arrive. A report of an earlier call " +
+  "may have been stored. " +
   "Repeat the same call with the same input now (it is safe). Do not do the work again.";
 
 const NO_DECISION =
