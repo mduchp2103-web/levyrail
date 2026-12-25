@@ -6,9 +6,10 @@
 // - `LEVYRAIL_TSA_AUTH` (optional, a secret): the whole value of the `Authorization` header, e.g.
 //   `Basic …` or `Bearer …`, sent to that URL only (never redirected), never logged or stored.
 // - `LEVYRAIL_TSA_POLICY_OID` (optional): the `reqPolicy`, checked again in the answer (§3.3 5).
-// - `LEVYRAIL_TSA_TRUST`: the authority's root or issuing CAs, PEM, at least one certificate (§3.3 8).
+// - `LEVYRAIL_TSA_TRUST`: the authority's root or issuing CAs, PEM, at least one certificate (§3.3 8);
+//   a block the check cannot read turns the timestamp off (`trust_unparsable`).
 import { type BoundedGetOptions, boundedPostBytes } from "@levyrail/bounded-http";
-import { buildTimestampRequest } from "@levyrail/rfc3161";
+import { buildTimestampRequest, trustAnchorsReadable } from "@levyrail/rfc3161";
 
 /** §3.2: the whole request, lookup to last byte. The anchor lease must exceed it (§4). */
 export const TSA_TIMEOUT_MS = 15_000;
@@ -109,6 +110,8 @@ export function tsaSetup(
   if (policy !== undefined && policy !== "" && !validOid(policy)) return off("policy_malformed");
   const trust = env.LEVYRAIL_TSA_TRUST ?? "";
   if (!CERTIFICATE.test(trust)) return off("trust_unset");
+  // every anchor is parsed now, as the check will: one it cannot read would refuse every paid answer
+  if (!trustAnchorsReadable(trust)) return off("trust_unparsable");
   const port = tsaPort(target.url, target.host, auth === "" ? undefined : auth, given);
   return {
     tsa: Object.freeze({

@@ -47,6 +47,23 @@ function parseAnchors(pem: string) {
 }
 
 /**
+ * True when `pem` holds at least one certificate block and every block is a certificate the check reads
+ * (the same parse as an answer's anchors). For a caller's set-up: an anchor it cannot read would make
+ * every answer `untrusted_tsa`, each a paid attempt.
+ */
+export function trustAnchorsReadable(pem: string): boolean {
+  const blocks = [...pem.matchAll(PEM_BLOCK)];
+  return (
+    blocks.length > 0 &&
+    blocks.every(
+      (m) =>
+        loadCertificate(new Uint8Array(Buffer.from((m[1] ?? "").replace(/\s+/g, ""), "base64"))) !==
+        undefined,
+    )
+  );
+}
+
+/**
  * Checks 1–8 of ADR-035 §3.3 on a whole `TimeStampResp`, in that order, each with its own closed reason.
  * Pure: no network, database or clock (`now` is passed in). It never throws on an answer, whatever its
  * bytes; a `root` that is not 32 bytes is the caller's error and throws, as `buildTimestampRequest` does.

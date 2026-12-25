@@ -22,6 +22,8 @@ export interface FakeTsa {
   readonly options: TsaPortOptions;
   /** The throw-away CA of the unit, PEM. */
   readonly trustPem: string;
+  /** The unit's throw-away key, PEM: a test re-signs an answer with a genTime of its choosing. */
+  readonly unitKeyPem: string;
   /** What `/recorded` answers. */
   recorded: Uint8Array;
   readonly seen: { path: string; headers: IncomingHttpHeaders; body: Buffer }[];
@@ -50,6 +52,7 @@ digests = sha256\naccuracy = secs:1\nordering = no\ntsa_name = no\ness_cert_id_c
   const cert = readFileSync(join(dir, "tls.crt"), "utf8");
   const key = readFileSync(join(dir, "tls.key"), "utf8");
   const trustPem = readFileSync(join(dir, "ca.crt"), "utf8");
+  const unitKeyPem = readFileSync(join(dir, "unit.key"), "utf8");
 
   const fake = { recorded: new Uint8Array(), seen: [] } as unknown as FakeTsa & { recorded: Uint8Array }; // prettier-ignore
   const hanging = new Set<import("node:http").ServerResponse>();
@@ -85,6 +88,7 @@ digests = sha256\naccuracy = secs:1\nordering = no\ntsa_name = no\ness_cert_id_c
       lookup: () => Promise.resolve([{ address: "127.0.0.1", family: 4 }]),
     },
     trustPem,
+    unitKeyPem,
     close: async () => {
       for (const r of hanging) r.destroy();
       server.closeAllConnections();
