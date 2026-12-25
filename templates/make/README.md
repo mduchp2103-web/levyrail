@@ -57,6 +57,10 @@ once per pass).
 - `target_url` must be `https` with no query string, `#fragment`, user name or password, and `target_method` upper case,
   or the answer is `422 invalid_payload`. `expires_at` is not compared on a resend: the same
   `Idempotency-Key` with a new `expires_at` gets the first action back, with its first expiry.
+- Text you map into the body must be valid inside JSON quotes: a double quote, a backslash or a
+  line break in it (a customer's note, an order title) must be escaped, or removed first. Otherwise
+  the call fails with `400 validation_failed` and nothing is proposed, or worse, a backslash changes
+  the text without an error (`C:\new` arrives with a line break in it).
 - `expires_at` is a UTC time after now and at most 7 days away; build it with Make's date
   functions (check the format in your account).
 - Make's raw JSON body does not escape what you map into it. A quote, a backslash or a line break
@@ -89,7 +93,7 @@ key, never `{{agent_key}}`, and it has no place in the scenario.
 - Map: `execution_token`, `expires_at` (ten minutes at most). Do the work and report before
   `expires_at`: after it the execution becomes `UNKNOWN`, and a later report is taken (`late: true`)
   does not change it, even for `succeeded`; a person settles it. Still send the report: its cost is
-  recorded. A resend of this call returns the same token, expired or not. Check `expires_at` before
+  recorded (or, if a person has already settled it, kept in a cost alert for them to read). A resend of this call returns the same token, expired or not. Check `expires_at` before
   step 4 and do not start the work if it has passed. A token that has not expired does not prove the
   work has not run: when this call was a resend and step 4 may already have started, do not run it;
   go on to step 5 with `outcome` `unknown`. The token is a secret: keep it out of notes and logs.
@@ -122,9 +126,10 @@ a crash), do not run it again: go on to step 5 with `outcome` `unknown`.
 }
 ```
 
-- When the cost is not known, send this body instead. The receipt then shows the cost as pending,
-  not 0. Never send `"items": []` for an unknown cost: the API reads it as a cost of nothing, and the
-  receipt shows 0. Never invent a `provider_request_id`.
+- When the cost is not known, send this body instead. The receipt then shows the cost as pending, not 0.
+  Never send `"items": []` for an unknown cost: the API reads it as a cost of nothing, and the
+  receipt shows 0. Never invent a `provider_request_id`. Send `"items": []` only when you know the
+  work was free: the receipt then shows a cost of 0.
 
 ```json
 {

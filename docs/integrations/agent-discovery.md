@@ -14,25 +14,24 @@
 - Gate: C9 for this spec (the docs, spec and ADR-only gate of levyrail-ops #4). The code PRs that
   follow go to their usual gates. The new paths `scripts/gen-llms-full.ts` and
   `packages/mcp-server/eval/` are added to C3's area in rule 15 by C4 (§10 step 0).
-- Depends on ADR-032 (verify only) and ADR-033 (framework wrappers), both Proposed. Every route
-  below is written as `POST /v1/verifications`. ADR-032 §9 point 1 still decides the name; if it is
-  `/v1/verify`, every text here changes before anything is published.
+- Depends on ADR-032 (verify only) and ADR-033 (framework wrappers), both Accepted 23/12/2026. The
+  route is `POST /v1/verifications` (ADR-032 §9 point 1).
 
 ## 1. What exists today
 
-| Part                          | Today                                                                                                                       |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `llms.txt`                    | `infra/landing/public/llms.txt`: 17 lines about the propose-first product and the about page. No API, no MCP, no verify     |
-| `llms-full.txt`               | None                                                                                                                        |
-| Public OpenAPI                | `apps/api/openapi.json` is in the repository only; no route serves it                                                       |
-| MCP server                    | `@levyrail/mcp-server` 0.1.0, unpublished. Its tools propose first (`propose_action`, `report_result`, …). No `verify` tool |
-| MCP registry entry            | A draft description in `listings.md` §3, held until 7/1/2027. No `server.json`                                              |
-| A2A agent card                | None                                                                                                                        |
-| x402 Bazaar                   | Nothing: there is no paid resource to list (ADR-032 §9 point 3)                                                             |
-| npm and PyPI keywords, topics | None set                                                                                                                    |
-| "Verified by Levyrail" badge  | None                                                                                                                        |
-| Measuring agent-led adoption  | Nothing. Page views are not measured per org (ADR-022 §3)                                                                   |
-| Docs pages                    | Flat pages on the landing: `/docs`, `/docs-api`, `/docs-mcp`, `/docs-python`, `/docs-quickstart`, `/docs-receipts`          |
+| Part                          | Today                                                                                                                                                                                    |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `llms.txt`                    | `infra/landing/public/llms.txt`: 17 lines about the propose-first product and the about page. No API, no MCP, no verify                                                                  |
+| `llms-full.txt`               | None                                                                                                                                                                                     |
+| Public OpenAPI                | `apps/api/openapi.json`; its public projection is served at `GET /openapi.json`                                                                                                          |
+| MCP server                    | `@levyrail/mcp-server` 0.1.0, unpublished. Its tools propose first (`propose_action`, `report_result`, …); `verify` and `get_verification` are offered once the API serves verifications |
+| MCP registry entry            | A draft description in `listings.md` §3, held until 7/1/2027. No `server.json`                                                                                                           |
+| A2A agent card                | None                                                                                                                                                                                     |
+| x402 Bazaar                   | Nothing: there is no paid resource to list (ADR-032 §9 point 3)                                                                                                                          |
+| npm and PyPI keywords, topics | None set                                                                                                                                                                                 |
+| "Verified by Levyrail" badge  | None                                                                                                                                                                                     |
+| Measuring agent-led adoption  | Nothing. Page views are not measured per org (ADR-022 §3)                                                                                                                                |
+| Docs pages                    | Flat pages on the landing: `/docs`, `/docs-api`, `/docs-mcp`, `/docs-python`, `/docs-quickstart`, `/docs-receipts`                                                                       |
 
 ## 2. Rules for every machine-readable text
 
@@ -169,7 +168,6 @@ and human approval first can propose the action before acting.
 
 ## Agents
 - [MCP server](https://levyrail.com/docs-mcp): the verify tool and the propose-first tools
-- [Framework wrappers](https://levyrail.com/docs-wrappers): verify after every write tool
 - [Quickstart](https://levyrail.com/docs-quickstart)
 
 ## Optional
@@ -179,7 +177,7 @@ and human approval first can propose the action before acting.
 
 - **"anyone can check"** is added to the summary line only once both verifier libraries are
   published (`listings.md` row H).
-- **`/docs-wrappers`** is a new page (C6), needed before the file names it.
+- **`/docs-wrappers`** is a new page (C6); the file leaves its link out until the page exists.
 - **The founder lines** of today's file are a maintainer decision (§9 point 3). Until it is made, the
   file keeps them unchanged, and §2's rule on names applies only to the texts this spec adds.
 
@@ -320,9 +318,11 @@ possible, and both need data that does not exist yet:
 
 0. **C4:** add `scripts/gen-llms-full.ts` and `packages/mcp-server/eval/` to C3's area in rule 15.
 1. **C3:** the `verify` and `get_verification` tools, the descriptions of §3.1–3.3 and the
-   evaluation, once ADR-032's route is live.
+   evaluation, once ADR-032's route is live. The two tools are on `main`; the
+   evaluation is not built.
 2. **C3:** the generator, and the new `llms.txt` text.
-3. **C2:** `GET /openapi.json`, serving both files, and the drift test.
+3. **C2:** `GET /openapi.json`, serving both files, and the drift test. `GET /openapi.json` is on
+   `main`; `llms-full.txt` is not built.
 4. **C6:** `/docs-wrappers`, the verify variant in `listings.md`, and the listings.
 5. **C3:** keywords and `server.json`, once §9 point 5 is decided.
 6. **C5/C8:** the badge, once §9 point 4 is decided.
