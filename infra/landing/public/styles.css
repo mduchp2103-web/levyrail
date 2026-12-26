@@ -4518,6 +4518,11 @@ html:not(.js) .clip-play {
   min-height: 65px;
   max-width: 100%;
 }
+/* While the check has not drawn yet, a faint outline says something belongs there. */
+.ea .cf-turnstile:empty {
+  outline: 1px dashed var(--line);
+  border-radius: var(--lr-radius-md, 8px);
+}
 .ea .form .btn {
   width: 100%;
 }
@@ -4546,8 +4551,8 @@ html:not(.js) .clip-play {
   top: 0.3em;
   width: 16px;
   height: 9px;
-  border-left: 2px solid var(--ok);
-  border-bottom: 2px solid var(--ok);
+  border-left: 2px solid var(--ink);
+  border-bottom: 2px solid var(--ink);
   transform: rotate(-45deg);
 }
 .ea-pic {
@@ -4576,8 +4581,9 @@ html:not(.js) .clip-play {
     gap: 64px;
     align-items: start;
   }
+  /* The right column starts level with the form card (C12). */
   .ea-side {
-    margin-top: 176px;
+    margin-top: 217px;
   }
 }
 @media (max-width: 640px) {

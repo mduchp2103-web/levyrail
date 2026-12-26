@@ -35,25 +35,25 @@
         <a class="brand" href="/" aria-label="Levyrail home"
           ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
         >
-        <div class="nav" role="navigation" aria-label="Sections">
+        <nav class="nav" aria-label="Sections">
           <a href="/#connect">Connect</a>
           <a href="/#how">How it works</a>
           <a href="/integrations">Integrations</a>
           <a href="/#pricing">Pricing</a>
           <a href="/docs">Docs</a>
-        </div>
+        </nav>
         <div class="top-end">
           <details class="menu-d">
             <summary class="menu-btn">
               <span class="menu-icon" aria-hidden="true"></span><span class="menu-text">Menu</span>
             </summary>
-            <div class="menu-panel" role="navigation" aria-label="Sections">
+            <nav class="menu-panel" aria-label="Menu">
               <a href="/#connect">Connect</a>
               <a href="/#how">How it works</a>
               <a href="/integrations">Integrations</a>
               <a href="/#pricing">Pricing</a>
               <a href="/docs">Docs</a>
-            </div>
+            </nav>
           </details>
         </div>
       </div>
@@ -84,7 +84,7 @@
               <label for="use"
                 >What do you use agents for? <span class="hint">(optional)</span></label
               >
-              <textarea id="use" name="use" maxlength="1000"></textarea>
+              <textarea id="use" name="use" maxlength="1000" rows="2"></textarea>
             </div>
             <div class="hp" aria-hidden="true">
               <label for="website">Leave this empty</label>
@@ -97,7 +97,8 @@
                 described in the <a href="/privacy#early-access">privacy notice</a>.</label
               >
             </div>
-            <div class="cf-turnstile" data-sitekey="" data-language="en"></div>
+            <!-- prettier-ignore -->
+            <div class="cf-turnstile" data-sitekey="" data-language="en" data-theme="light" data-size="flexible"></div>
             <div>
               <button class="btn btn-p" type="submit">Get early access</button>
             </div>

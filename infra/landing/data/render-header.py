@@ -3,8 +3,8 @@
 # /menu.js. The other pages load no script (infra/test/landing.test.ts), so their menu is a
 # <details>: the summary looks like home's menu button, and the panel holds the same five links,
 # with the home page's sections written as /#… so they work from any page. Both lists are
-# <div role="navigation">, not <nav>: a docs page's first <nav> stays its docs list
-# (infra/test/landing.test.ts, "the docs are five short pages"). Above 1000px the five
+# real <nav> elements; the docs list is read as <nav class="docs-nav"> (rule 9 docs-nav-scope,
+# C9 8093497227). Above 1000px the five
 # links show in the bar and the menu is hidden, as on home. /early-access has no "Get early access"
 # button in its own header (infra/test/landing-header-cta.test.ts). Every page holds the printed
 # block (no script at run time); infra/test/landing-early-access-v2.test.ts checks it. Run with
@@ -37,17 +37,17 @@ def block(page):
         <a class="brand" href="/" aria-label="Levyrail home"
           ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
         >
-        <div class="nav" role="navigation" aria-label="Sections">
+        <nav class="nav" aria-label="Sections">
 {links(page, 10)}
-        </div>
+        </nav>
         <div class="top-end">{cta}
           <details class="menu-d">
             <summary class="menu-btn">
               <span class="menu-icon" aria-hidden="true"></span><span class="menu-text">Menu</span>
             </summary>
-            <div class="menu-panel" role="navigation" aria-label="Sections">
+            <nav class="menu-panel" aria-label="Menu">
 {links(page, 14)}
-            </div>
+            </nav>
           </details>
         </div>
       </div>

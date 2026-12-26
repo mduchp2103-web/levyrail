@@ -45,7 +45,7 @@ describe("/early-access, the home page's look", () => {
     );
     expect(fields).toEqual([
       '<input id="email" name="email" type="email" required maxlength="254" autocomplete="email" />',
-      '<textarea id="use" name="use" maxlength="1000">',
+      '<textarea id="use" name="use" maxlength="1000" rows="2">',
       '<input id="website" name="website" type="text" tabindex="-1" autocomplete="off" />',
       '<input id="consent" name="consent" type="checkbox" value="yes" required />',
       '<button class="btn btn-p" type="submit">',
@@ -89,10 +89,19 @@ describe("/early-access, the home page's look", () => {
     expect(text(side)).not.toMatch(/\d+ (people|users|teams)|“|”|partner|trusted by|official/i);
   });
 
-  // Cloudflare's box turns black on a phone in dark mode. The order asks for data-theme="light"
-  // and data-size="flexible" on the Turnstile element, but merged infra/test/landing.test.ts:230
-  // pins the element exactly, so the attributes wait for a maintainer's rule 9 answer.
-  it.todo('sets data-theme="light" and data-size="flexible" on the Turnstile element');
+  it('the Turnstile box is light and fits the card: data-theme="light", data-size="flexible"', () => {
+    // Cloudflare's box turned black on a phone in dark mode; the page is light only.
+    expect(page).toContain(
+      '<div class="cf-turnstile" data-sitekey="" data-language="en" data-theme="light" data-size="flexible"></div>',
+    );
+    expect(page).toContain('<textarea id="use" name="use" maxlength="1000" rows="2"></textarea>');
+  });
+
+  it("the ticks of What you get are ink, not the green of a verdict (C12)", () => {
+    const tick = /\n\.ea-get li::before \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(tick).toMatch(/border-left: 2px solid var\(--ink\);/);
+    expect(tick).not.toMatch(/--ok|green/);
+  });
 
   it("/thanks and /try-again share the look, their words unchanged", () => {
     for (const [name, words] of [
@@ -112,19 +121,14 @@ describe("the home page's menu button on every page with the header", () => {
   it.each(pages.filter((p) => p !== "index.html"))("%s", (name) => {
     const h = header(read(name));
     expect(h, name).not.toBe("");
-    const bar =
-      /<div class="nav" role="navigation" aria-label="Sections">([\s\S]*?)<\/div>/.exec(h)?.[1] ??
-      "";
+    const bar = /<nav class="nav" aria-label="Sections">([\s\S]*?)<\/nav>/.exec(h)?.[1] ?? "";
     const menu = /<details class="menu-d">([\s\S]*?)<\/details>/.exec(h)?.[1] ?? "";
     expect(menu, `${name}: a closed <details> menu`).not.toBe("");
     expect(h).not.toMatch(/<details[^>]*\bopen\b/);
     expect(menu).toMatch(
       /<summary class="menu-btn">\s*<span class="menu-icon" aria-hidden="true"><\/span><span class="menu-text">Menu<\/span>\s*<\/summary>/,
     );
-    const panel =
-      /<div class="menu-panel" role="navigation" aria-label="Sections">([\s\S]*?)<\/div>/.exec(
-        menu,
-      )?.[1];
+    const panel = /<nav class="menu-panel" aria-label="Menu">([\s\S]*?)<\/nav>/.exec(menu)?.[1];
     const items = (s: string) =>
       [...s.matchAll(/<a href="([^"]+)"[^>]*>([^<]+)</g)].map((m) => [m[1], m[2]]);
     expect(items(bar)).toEqual(NAV);
