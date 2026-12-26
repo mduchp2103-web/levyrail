@@ -1100,6 +1100,7 @@ pre code {
 .mock {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 14px;
   min-height: 30px;
@@ -2484,6 +2485,22 @@ pre code {
 .hero .wrap {
   display: grid;
   gap: var(--lr-space-10);
+}
+@media (min-width: 1024px) {
+  /* Wide screens: the text on the left (5/12), the panel on the right (7/12), as every section. */
+  .hero .wrap {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    align-items: center;
+  }
+  .hero-demo {
+    max-width: none;
+  }
+  .hero h1 {
+    font-size: var(--lr-text-5xl);
+  }
+  .hero .sub {
+    font-size: var(--lr-text-xl, 20px);
+  }
 }
 .hero-text {
   max-width: 820px;
