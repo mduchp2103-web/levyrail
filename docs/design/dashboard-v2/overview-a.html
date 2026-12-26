@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Dashboard v2 · Overview, direction A: the desk</title>
+<link rel="stylesheet" href="../../../apps/web/src/design/tokens.css" />
+<link rel="stylesheet" href="base.css" />
+<style>
+  .waiting .item { grid-template-columns: 1fr auto auto; }
+  .waiting .item .r { grid-row: span 2; }
+  .who { display: flex; gap: 8px; align-items: center; font-size: var(--lr-text-xs); color: var(--lr-color-text-subtle); }
+  .who .host { font-family: var(--lr-font-mono); color: var(--lr-color-text-muted); }
+  .ends { font-size: var(--lr-text-xs); color: var(--lr-color-text-subtle); text-align: right; white-space: nowrap; }
+  .ends b { display: block; color: var(--lr-color-text); font-size: var(--lr-text-sm); }
+  .ends.soon b { color: var(--lr-color-warning); }
+  .meter { height: 8px; border-radius: 99px; background: var(--lr-color-surface-sunken); display: flex; overflow: hidden; margin-top: 10px; }
+  .meter i { display: block; height: 100%; }
+  .meter .spent { background: var(--lr-ink); }
+  .meter .held { background: repeating-linear-gradient(135deg, var(--lr-neutral-500) 0 3px, var(--lr-neutral-300) 3px 6px); }
+  .ev { display: flex; height: 8px; border-radius: 99px; overflow: hidden; margin-top: 10px; gap: 2px; }
+  .ev i { display: block; }
+  .ev .v { background: var(--lr-color-success); }
+  .ev .o { background: var(--lr-blue-200); }
+  .ev .s { background: var(--lr-neutral-300); }
+  .ev .u { background: var(--lr-color-warning); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: var(--lr-text-xs); color: var(--lr-color-text-subtle); }
+  .legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; background: var(--c); }
+  .look .item { grid-template-columns: auto 1fr auto; }
+  .look .ico { width: 32px; height: 32px; border-radius: var(--lr-radius-md); display: grid; place-items: center; background: var(--lr-color-warning-soft); color: var(--lr-color-warning); font-weight: 700; grid-row: span 2; }
+  .setup { display: flex; align-items: center; gap: 16px; padding: 12px 20px; }
+  .setup .bar { flex: 0 0 160px; height: 6px; border-radius: 99px; background: var(--lr-color-surface-sunken); overflow: hidden; }
+  .setup .bar i { display: block; width: 50%; height: 100%; background: var(--lr-color-accent); }
+  .rcpt .item { grid-template-columns: 64px 1fr auto auto; }
+  .rcpt .time { font-family: var(--lr-font-mono); font-size: var(--lr-text-xs); color: var(--lr-color-text-subtle); grid-row: span 2; }
+  .rcpt .amt { grid-row: span 2; font-size: var(--lr-text-sm); text-align: right; min-width: 90px; }
+  .rcpt .amt.pending { color: var(--lr-color-text-subtle); font-weight: 500; }
+  .pk .kpi .v { font-size: 22px; }
+  .pwait .item { padding: 14px 16px; grid-template-columns: 1fr auto; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header>
+    <p class="cap">Dashboard v2 proposal · pictures only · sample data</p>
+    <h1>Overview, direction A: the desk</h1>
+    <p>What waits for you comes first, with what you need to decide in the row itself: the amount, the site, the agent and when the offer ends. The health of the workspace comes second, and the setup list shrinks to one line once it is half done.</p>
+  </header>
+
+  <section class="notes">
+    <h2>What changes from today</h2>
+    <ol>
+      <li><b>Order follows the job.</b> Today the four figures come first and the waiting list sits under "Actions today". Here the list is first and shows what you decide on, not the type code.</li>
+      <li><b>One figure per question.</b> "Verified, 7 days" becomes a bar that splits verified, observed, self-reported and unknown, so 82 % cannot be read as "82 % checked at the source".</li>
+      <li><b>Money: spent and held are two parts of one meter.</b> The held part is hatched and labelled "not settled yet". It is never folded into spent and never shown as 0.</li>
+      <li><b>"Needs a look"</b> gathers what only a person can close: outcome unknown, a failed read, an offer about to end.</li>
+      <li><b>Each row is one link to the whole row,</b> with a 44 px target and a pressed state in the same frame.</li>
+    </ol>
+  </section>
+
+  <div>
+    <p class="cap">Desktop · 1280</p>
+    <div class="frame desk">
+      <div class="shell">
+        <aside class="side">
+          <div class="brand"><span class="mark"></span>Levyrail</div>
+          <div class="ws"><span class="avatar">NS</span><div><b>Northwind Studio</b><small>Client: Harbor Coffee</small></div><span class="chev">⌄</span></div>
+          <a class="nav on"><span class="ic"></span>Overview</a>
+          <a class="nav"><span class="ic"></span>Approvals<span class="count">3</span></a>
+          <a class="nav"><span class="ic"></span>Receipts</a>
+          <div class="navh">Agents</div>
+          <a class="nav"><span class="ic"></span>Policies</a>
+          <a class="nav"><span class="ic"></span>Connections</a>
+          <div class="navh">Spend</div>
+          <a class="nav"><span class="ic"></span>Budgets</a>
+          <a class="nav"><span class="ic"></span>Reports</a>
+          <div class="grow"></div>
+          <a class="nav"><span class="ic"></span>Settings</a>
+          <div class="me"><span class="avatar">MK</span>maya@northwind.example</div>
+        </aside>
+        <div>
+          <div class="top">
+            <span class="crumbs">Harbor Coffee / <b>Overview</b></span>
+            <span class="search">Search actions, receipts, keys<span class="kbd">⌘K</span></span>
+            <span class="state-pill"><span class="dot"></span>Agents running</span>
+          </div>
+          <div class="main">
+            <div class="ph">
+              <div><h1>Overview</h1><p>Friday 26 December · times in UTC</p></div>
+            </div>
+
+            <div class="grid g-main">
+              <section class="card waiting">
+                <div class="hd"><h2>Waiting for you</h2><span class="badge warn plain">3</span><a class="more">All approvals</a></div>
+                <ul class="list" style="margin-top:8px">
+                  <li class="item">
+                    <div class="t">Refund 2,500.00 EUR</div>
+                    <div class="ends soon"><b>in 18 min</b>offer ends</div>
+                    <div class="r"><a class="btn">Review</a></div>
+                    <div class="who"><span>Support agent</span>·<span class="host">api.stripe.com</span>·<span>estimate 0.01 EUR</span></div>
+                    <div></div>
+                  </li>
+                  <li class="item">
+                    <div class="t">Publish “Winter menu” on the blog</div>
+                    <div class="ends"><b>in 3 h</b>offer ends</div>
+                    <div class="r"><a class="btn">Review</a></div>
+                    <div class="who"><span>Content agent</span>·<span class="host">blog.harborcoffee.example</span>·<span>draft 4</span></div>
+                    <div></div>
+                  </li>
+                  <li class="item">
+                    <div class="t">Send the December newsletter</div>
+                    <div class="ends"><b>tomorrow</b>offer ends</div>
+                    <div class="r"><a class="btn">Review</a></div>
+                    <div class="who"><span>Content agent</span>·<span class="host">us21.api.mailchimp.com</span>·<span>2,340 people</span></div>
+                    <div></div>
+                  </li>
+                </ul>
+              </section>
+
+              <section class="card look">
+                <div class="hd"><h2>Needs a look</h2></div>
+                <ul class="list" style="margin-top:8px">
+                  <li class="item"><span class="ico">?</span><div class="t">Outcome unknown</div><a class="more muted" style="grid-row:span 2;font-size:14px">Settle</a><div class="m" style="font-family:inherit">HTTP request to api.example.com · 2 h ago</div></li>
+                  <li class="item"><span class="ico">!</span><div class="t">Read-back failed</div><a class="more muted" style="grid-row:span 2;font-size:14px">Open</a><div class="m" style="font-family:inherit">Notion page · the page was not found</div></li>
+                </ul>
+              </section>
+            </div>
+
+            <div class="grid g4" style="margin-top:16px">
+              <section class="card kpi"><div class="l">Actions, 7 days</div><div class="v">56</div><svg class="spark" viewBox="0 0 100 36" preserveAspectRatio="none"><polyline fill="none" stroke="var(--lr-color-accent)" stroke-width="1.6" points="0,24 16,20 33,23 50,14 66,28 83,22 100,25"/></svg></section>
+              <section class="card kpi"><div class="l">Read at the source, 7 days</div><div class="v">46 <small>of 56</small></div>
+                <div class="ev"><i class="v" style="flex:46"></i><i class="o" style="flex:5"></i><i class="s" style="flex:4"></i><i class="u" style="flex:1"></i></div>
+                <div class="legend"><span style="--c:var(--lr-color-success)">Verified 46</span><span style="--c:var(--lr-blue-200)">Observed 5</span><span style="--c:var(--lr-neutral-300)">Self-reported 4</span><span style="--c:var(--lr-color-warning)">Unknown 1</span></div></section>
+              <section class="card kpi"><div class="l">Spent this month</div><div class="v">1.24 <small>USD</small></div>
+                <div class="meter"><i class="spent" style="width:2.5%"></i><i class="held" style="width:0.5%;min-width:6px"></i></div>
+                <div class="s">+ 0.25 USD held, not settled yet · limit 50.00 USD</div></section>
+              <section class="card kpi"><div class="l">Actions today</div><div class="v">3 <small>of 100</small></div><div class="meter"><i class="spent" style="width:3%"></i></div><div class="s">Resets at 00:00 UTC, in 5 h</div></section>
+            </div>
+
+            <section class="card rcpt" style="margin-top:16px">
+              <div class="hd"><h2>Latest receipts</h2><a class="more">All receipts</a></div>
+              <ul class="list" style="margin-top:8px">
+                <li class="item"><span class="time">14:02</span><div class="t">Published “Opening hours” on the blog</div><span class="badge ok">Verified</span><span class="amt">0.03 USD</span><div class="m">blog.harborcoffee.example · read back 14:02:09</div><div></div></li>
+                <li class="item"><span class="time">13:40</span><div class="t">Refund 12.00 EUR</div><span class="badge info">Observed</span><span class="amt pending">pending</span><div class="m">api.stripe.com · Stripe answered; no independent read yet</div><div></div></li>
+                <li class="item"><span class="time">11:15</span><div class="t">HTTP request</div><span class="badge warn">Outcome unknown</span><span class="amt">0.01 USD</span><div class="m">api.example.com · no answer; not sent again</div><div></div></li>
+              </ul>
+            </section>
+
+            <section class="card setup" style="margin-top:16px"><b style="font-size:14px">Set up Levyrail</b><span class="bar"><i></i></span><span class="subtle" style="font-size:14px">2 of 4 done · next: publish your policy</span><a class="btn quiet" style="margin-left:auto">Continue</a></section>
+          </div>
+        </div>
+      </div>
+      <span class="pin" style="left:440px;top:244px">1</span>
+      <div class="note" style="left:560px;top:66px;max-width:300px"><b>The decision in the row</b>Amount in money, site host, agent name, offer end. "Review" opens the approval page; there is no approve button here (R10-F4).</div>
+      <span class="pin" style="left:930px;top:575px">2</span>
+      <div class="note" style="left:806px;top:650px;max-width:180px"><b>Held is never 0</b>Hatched part, its own words.</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div>
+      <p class="cap">Phone · 390</p>
+      <div class="frame phone">
+        <div class="ptop"><span class="mark"></span><span class="ws-chip">Harbor Coffee ⌄</span><span class="sp"></span><span class="state-pill" style="height:32px;padding:0 10px"><span class="dot"></span>Running</span></div>
+        <div class="pmain">
+          <h1>Overview</h1><p class="subtle" style="margin:0 0 14px;font-size:14px">Friday 26 December · UTC</p>
+          <section class="card pwait">
+            <div class="hd"><h2>Waiting for you</h2><span class="badge warn plain">3</span></div>
+            <ul class="list" style="margin-top:6px">
+              <li class="item"><div class="t" style="font-size:16px">Refund 2,500.00 EUR</div><div class="ends soon" style="grid-row:span 2"><b>18 min</b></div><div class="who"><span>Support agent</span>·<span class="host">api.stripe.com</span></div></li>
+              <li class="item"><div class="t" style="font-size:16px">Publish “Winter menu”</div><div class="ends" style="grid-row:span 2"><b>3 h</b></div><div class="who"><span>Content agent</span>·<span class="host">blog.harbor…</span></div></li>
+              <li class="item"><div class="t" style="font-size:16px">Send the December newsletter</div><div class="ends" style="grid-row:span 2"><b>1 day</b></div><div class="who"><span>Content agent</span>·<span>2,340 people</span></div></li>
+            </ul>
+          </section>
+          <section class="card look" style="margin-top:12px"><ul class="list"><li class="item" style="padding:14px 16px"><span class="ico">?</span><div class="t">1 outcome unknown, 1 failed read</div><span class="subtle">›</span><div class="m" style="font-family:inherit">Only you can settle these</div></li></ul></section>
+          <div class="grid g2 pk" style="margin-top:12px;gap:12px">
+            <section class="card kpi"><div class="l">Read at source</div><div class="v">46<small>/56</small></div><div class="ev"><i class="v" style="flex:46"></i><i class="o" style="flex:5"></i><i class="s" style="flex:4"></i><i class="u" style="flex:1"></i></div></section>
+            <section class="card kpi"><div class="l">Spent, month</div><div class="v">1.24 <small>USD</small></div><div class="s">+ 0.25 held</div></section>
+          </div>
+          <section class="card rcpt" style="margin-top:12px"><div class="hd"><h2>Latest receipts</h2></div>
+            <ul class="list" style="margin-top:6px">
+              <li class="item" style="grid-template-columns:1fr auto;padding:12px 16px"><div class="t">Published “Opening hours”</div><span class="badge ok">Verified</span><div class="m">14:02 · blog.harbor…</div></li>
+              <li class="item" style="grid-template-columns:1fr auto;padding:12px 16px"><div class="t">Refund 12.00 EUR</div><span class="badge info">Observed</span><div class="m">13:40 · cost pending</div></li>
+            </ul></section>
+        </div>
+        <nav class="tabbar"><span class="tab on"><span class="ic"></span>Overview</span><span class="tab"><span class="count">3</span><span class="ic"></span>Approvals</span><span class="tab"><span class="ic"></span>Receipts</span><span class="tab"><span class="ic"></span>Menu</span></nav>
+      </div>
+    </div>
+    <section class="notes" style="max-width:520px">
+      <h2>Phone</h2>
+      <ul>
+        <li>The waiting list is the first thing under the title; each row is a 64 px target.</li>
+        <li>"Needs a look" folds to one row when it holds two items or fewer.</li>
+        <li>The figures shrink to two: what was read at the source, and money with its held part. The rest is one tap away in Reports.</li>
+        <li>Pause all moves into the state chip "Running": one tap opens the sheet with its reason field. The red icon is not one tap from a mis-press any more.</li>
+        <li>The bottom bar gets Receipts instead of a third copy of the menu, and shows the waiting count.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+</body>
+</html>
