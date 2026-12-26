@@ -867,6 +867,7 @@ function route(
             api={api}
             id={actionId}
             signatureCheck={receiptSignatureCheck()}
+            pack={api}
           />
         );
       return <ActionDetail key={actionId} api={api} id={actionId} />;
