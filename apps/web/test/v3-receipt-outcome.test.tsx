@@ -104,4 +104,13 @@ describe("the receipt page draws the verdict first", () => {
     });
     expect(v.textContent).toBe("Self-reported by the customer: not checked by Levyrail");
   });
+
+  it("the ids, hashes and signature sit in one card at the end, after the cost (item 5)", async () => {
+    await page(ORG_A, ACTION_A1, {});
+    const ids = screen.getByRole("region", { name: "Ids and signature" });
+    expect(ids.querySelector(".receipt-meta")?.textContent).toContain(`action ${ACTION_A1}`);
+    const events = screen.getByRole("region", { name: "Events" });
+    expect(events.compareDocumentPosition(ids) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.body.textContent).not.toContain(ACTION_B1);
+  });
 });
