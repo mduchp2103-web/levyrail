@@ -38,14 +38,14 @@ describe("endSplashWhenPainted", () => {
   it("waits for the paint (two frames), then for the end of the drawing", () => {
     vi.useFakeTimers();
     const frame = frames();
-    endSplashWhenPainted(() => 300, false);
+    endSplashWhenPainted(() => 100, false);
     vi.advanceTimersByTime(5000);
     expect(root.classList.contains("splash-end")).toBe(false); // no frame yet: not painted
     frame();
     vi.advanceTimersByTime(5000);
     expect(root.classList.contains("splash-end")).toBe(false); // one frame: before the paint
     frame();
-    vi.advanceTimersByTime(DRAWN_MS - 300 - 1);
+    vi.advanceTimersByTime(DRAWN_MS - 100 - 1);
     expect(root.classList.contains("splash-end")).toBe(false);
     vi.advanceTimersByTime(1);
     expect(root.classList.contains("splash-end")).toBe(true);
