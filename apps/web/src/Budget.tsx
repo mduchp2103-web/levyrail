@@ -5,6 +5,7 @@ import { formatMicros } from "./money.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
 import "./budget.css";
+import { SpendMeter } from "./v3/charts.js";
 import { utcText } from "./ui/Time.js";
 
 type State =
@@ -119,6 +120,16 @@ function Figures({ budget }: { budget: BudgetStatus }) {
         Period {utcText(budget.period.start)} to {utcText(budget.period.end)}, currency{" "}
         {budget.currency}.
       </p>
+      {/* Spent and held against the limit, drawn; the figures below are its words (web-v3). */}
+      {[budget.limit_micros, budget.spent_micros, budget.held_micros].every((m) =>
+        /^\d+$/.test(m),
+      ) && (
+        <SpendMeter
+          spent={BigInt(budget.spent_micros)}
+          held={BigInt(budget.held_micros)}
+          limit={BigInt(budget.limit_micros)}
+        />
+      )}
       <dl data-testid="budget" className="budget-figures">
         {amounts.map(([label, micros]) => (
           <div key={label}>

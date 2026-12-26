@@ -27,3 +27,14 @@
 .lr-app .overview-kpis > .receipt-counter {
   margin: 0;
 }
+
+/* Activity: the verdicts a day in a card above the list; its place is held while it reads. */
+.activity-verdicts {
+  box-sizing: border-box;
+  max-width: 520px;
+  min-height: 205px; /* the drawn chart's height: nothing below moves when it lands */
+  padding: var(--lr-space-4);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  background: var(--lr-color-surface);
+}
