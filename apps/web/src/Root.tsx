@@ -13,7 +13,7 @@ import {
   PublicVerificationPage,
   verificationCheck,
 } from "./PublicVerification.js";
-import { CONFIRM_PATH, confirmPageOn } from "./confirm-link.js";
+import { CONFIRM_PATH } from "./confirm-link.js";
 import { ConfirmRoute } from "./ConfirmPage.js";
 import { receiptSignatureCheck } from "./receipt-check.js";
 import { usePath } from "./router.js";
@@ -28,16 +28,11 @@ export interface PublicPages {
   readonly publicMetrics: boolean;
   readonly planReservations: boolean;
   readonly publicAnchors?: boolean;
-  /** `/confirm` (ADR-034 §3.2): by default from `VITE_CONFIRMATIONS`. */
-  readonly confirmations?: boolean;
-  /** `/rv/<public id>` (ADR-032 §9 point 5): planned, off until its route is in the contract. */
-  readonly publicVerifications?: boolean;
 }
 const PUBLIC_PAGES: PublicPages = {
   publicMetrics: import.meta.env.VITE_PUBLIC_METRICS === "1",
   planReservations: import.meta.env.VITE_PLAN_RESERVATIONS === "1",
   publicAnchors: rootsPageOn(),
-  publicVerifications: import.meta.env.VITE_PUBLIC_VERIFICATIONS === "1",
 };
 
 /**
@@ -90,13 +85,13 @@ function Screens({
   // One check per mount: a fresh object would restart the page's read on every render (C7 S1).
   const vCheck = useMemo(() => verificationCheck(), []);
   const isPublic = path === "/r" || path.startsWith("/r/");
-  const isVerification =
-    publicPages.publicVerifications === true && (path === "/rv" || path.startsWith("/rv/"));
+  // The public page of a verification (ADR-032 §3.6a): its route ships with the dashboard, no flag.
+  const isVerification = path === "/rv" || path.startsWith("/rv/");
   const numbers = path === "/numbers" && publicPages.publicMetrics;
   const reserve = path === "/reserve" && publicPages.planReservations;
   const anchors = path === "/anchors" && publicPages.publicAnchors === true;
-  // The client's link page (ADR-034 §3.2, planned): only when its build flag is "1".
-  const confirm = path === CONFIRM_PATH && (publicPages.confirmations ?? confirmPageOn());
+  // The client's link page (ADR-034 §3.2): its routes ship with the dashboard, so no flag.
+  const confirm = path === CONFIRM_PATH;
   // The tab of every public page names the page (WCAG 2.4.2); the signed-in app sets its own.
   const title = isPublic
     ? PUBLIC_TITLE

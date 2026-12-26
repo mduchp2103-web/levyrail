@@ -3,10 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "../src/api.js";
 import { EvidencePackButton } from "../src/EvidencePackButton.js";
 import {
-  createPackApi,
   packWords,
   fetchPack,
-  packDownloadOn,
   packFilename,
   packPath,
   type PackAnswer,
@@ -343,28 +341,4 @@ describe("where the button is", () => {
       expect(calls.some((u) => u.includes(receipt(n).action_id))).toBe(false);
     },
   );
-
-  it("/r/<id> with the flag off: no button, the pack never asked", async () => {
-    expect(packDownloadOn()).toBe(false);
-    const { publicId } = ORGS[0];
-    const calls: string[] = [];
-    const c = client(
-      {
-        [`/public/receipts/${publicId}`]: () =>
-          new Response(JSON.stringify(receipt(1)), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          }),
-      },
-      calls,
-    );
-    render(<PublicReceiptPage client={c} publicId={publicId} />);
-    const h1 = await screen.findByRole("heading", { level: 1, name: "Levyrail receipt" });
-    expect(screen.queryByRole("button", { name: /Download evidence pack/ })).toBeNull();
-    // With the pack off the title stands alone, and the lead follows it as before.
-    expect(h1.parentElement?.tagName).toBe("MAIN");
-    expect(h1.nextElementSibling?.className).toBe("public-receipt-lead");
-    expect(createPackApi).toBeTypeOf("function");
-    expect(calls.filter((u) => u.endsWith("/evidence-pack"))).toEqual([]);
-  });
 });
