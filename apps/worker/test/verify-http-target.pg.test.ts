@@ -1,5 +1,5 @@
-// REAL POSTGRES, F12-1 (ADR-006): the verify job and `httpCheckRefusal`. Two tenants, each with
-// its own shop host; the fixture is the one of verify-http-run.pg.test.ts.
+// REAL POSTGRES, F12-1 (ADR-006 A1): the verify and observe jobs and `httpCheckIneligible`. Two
+// tenants, each with its own shop host; the fixture is the one of verify-http-run.pg.test.ts.
 import {
   actionSnapshot,
   createRegistry,
@@ -10,6 +10,7 @@ import type { Json } from "@levyrail/contracts";
 import {
   type ClaimedJob,
   type Db,
+  actionObservations,
   actionSnapshots,
   actions,
   apiKeys,
@@ -24,6 +25,7 @@ import {
 } from "@levyrail/db";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { runObserve } from "../src/observe.js";
 import { runVerify } from "../src/verify/index.js";
 import {
   T0,
@@ -86,17 +88,18 @@ describePg(
       site.seen.length = 0;
     });
 
-    const deps = (withRegistry = true) => ({
+    const publicCheck = () => ({
+      devPrivateHosts: new Set<string>(Object.values(HOST)),
+      ca: site.ca,
+      lookup: checkLookup,
+      env: { LEVYRAIL_ENV: "development" },
+    });
+    const deps = () => ({
       db: pgx.worker,
       reader: null as never, // a generic action never reads a CMS
       now: () => new Date(),
-      ...(withRegistry ? { registry } : {}),
-      publicCheck: {
-        devPrivateHosts: new Set<string>(Object.values(HOST)),
-        ca: site.ca,
-        lookup: checkLookup,
-        env: { LEVYRAIL_ENV: "development" },
-      },
+      registry,
+      publicCheck: publicCheck(),
     });
 
     /** A delegated action as the generic propose stores it, approved, with its hold. */
@@ -169,7 +172,7 @@ describePg(
         return a.id;
       });
     }
-    /** Token, then a live `succeeded` report that asks for verification; returns the verify job. */
+    /** The stored plan and verification status of an action. */
     const planOf = async (id: string) =>
       (
         await queryRows<{ plan: string[] | null; v: string }>(
@@ -214,6 +217,40 @@ describePg(
       ).filter((j) => j.actionId === action);
       return job;
     }
+    /** Token, then a report `unknown`: execution UNKNOWN; returns its reconcile job, if any. */
+    async function unknownJob(k: K, action: string): Promise<ClaimedJob | undefined> {
+      const t = ten[k];
+      const tokenId = crypto.randomUUID();
+      const tokenHash = hex(`token:${action}`);
+      await withOrg(app, t.org, (tx) =>
+        issueExecutionToken(tx, {
+          actionId: action,
+          tokenId,
+          apiKeyId: t.key,
+          kid: "k1",
+          tokenHash,
+          expiresAt: new Date(Math.floor(Date.now() / 1000) * 1000 + 300_000),
+          idempotencyKey: `issue:${action}`,
+        }),
+      );
+      await withOrg(app, t.org, (tx) =>
+        reportExecutionResult(tx, {
+          actionId: action,
+          tokenId,
+          tokenHash,
+          apiKeyId: t.key,
+          outcome: "unknown",
+          externalActionId: null,
+          cost: { state: "unknown" },
+          idempotencyKey: `report:${action}`,
+          fingerprint: hex(`report:${action}`),
+        }),
+      );
+      const [job] = (
+        await claimJobs(app, new Date(Date.now() + 1_000), 60, 100, ["reconcile"])
+      ).filter((j) => j.actionId === action);
+      return job;
+    }
     async function reported(k: K, action: string): Promise<ClaimedJob> {
       const job = await reportedJob(k, action);
       if (job === undefined) throw new Error("no verify job");
@@ -233,6 +270,13 @@ describePg(
           sql`select verification_status as v, evidence_level as level from actions where id = ${id}`,
         )
       )[0];
+    const execution = async (id: string) =>
+      (
+        await queryRows<{ exec: string }>(
+          pgx.admin,
+          sql`select execution_status as exec from actions where id = ${id}`,
+        )
+      )[0]?.exec;
     const rows = (id: string) =>
       pgx.admin.select().from(verificationResults).where(eq(verificationResults.actionId, id));
 
@@ -243,6 +287,65 @@ describePg(
           sql`select kind from jobs where action_id = ${id} order by kind`,
         )
       ).map((j) => j.kind);
+
+    const INELIGIBLE = [
+      [
+        "check_not_on_target",
+        (k: K) =>
+          request(k, k === "A" ? "B" : "A", "/orders/1234", {
+            status: 200,
+            body_contains: "shipped",
+          }),
+      ],
+      ["check_status_only", (k: K) => request(k, k, "/orders/1234", { status: 200 })],
+    ] as const;
+
+    it.each(INELIGIBLE)(
+      "%s, an older row whose stored plan names the check: the verify job is skipped, nothing read",
+      async (_code, payload) => {
+        for (const k of ["A", "B"] as const) {
+          site.seen.length = 0;
+          const id = await proposed(k, "http.request", payload(k), ["http_check"]);
+          expect(await planOf(id)).toEqual({ plan: ["http_check"], v: "NOT_CHECKED" });
+          expect(await runVerify(deps(), await reported(k, id))).toBe("skipped");
+          expect((await state(id))?.v).not.toBe("VERIFIED");
+          expect(await rows(id)).toEqual([]);
+          expect(site.seen).toEqual([]);
+        }
+      },
+    );
+
+    it.each(
+      INELIGIBLE.flatMap(([code, payload]) =>
+        [[], ["http_check"]].map((plan) => [code, JSON.stringify(plan), payload, plan] as const),
+      ),
+    )(
+      "%s, stored plan %s: nothing observed, nothing read, execution stays UNKNOWN",
+      async (_code, _shown, payload, plan) => {
+        for (const k of ["A", "B"] as const) {
+          site.seen.length = 0;
+          const id = await proposed(k, "http.request", payload(k), [...plan]);
+          const job = await unknownJob(k, id);
+          // An empty stored plan queues no reconcile job at all; an older row's job observes nothing.
+          if (plan.length === 0) expect(job).toBeUndefined();
+          else if (job === undefined) throw new Error("no reconcile job");
+          else
+            await runObserve(
+              { db: pgx.worker, now: () => new Date(), registry, publicCheck: publicCheck() },
+              job,
+            );
+          expect(
+            await pgx.admin
+              .select()
+              .from(actionObservations)
+              .where(eq(actionObservations.actionId, id)),
+          ).toEqual([]);
+          expect(site.seen).toEqual([]);
+          expect(await execution(id)).toBe("UNKNOWN");
+          expect((await state(id))?.v).not.toBe("VERIFIED");
+        }
+      },
+    );
 
     it.each([
       [
