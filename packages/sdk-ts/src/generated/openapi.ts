@@ -2321,6 +2321,9 @@ export interface components {
                     observed: number;
                     self_reported: number;
                 };
+                invalidated?: number;
+                expired?: number;
+                verification_failed?: number;
             };
             cost: {
                 currency: string;
@@ -2363,9 +2366,11 @@ export interface components {
                 agent_name: string;
                 /** @enum {string} */
                 policy_decision: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
-                approval: ("approved" | "refused" | "waiting") | null;
+                approval: ("approved" | "refused" | "waiting" | "invalidated" | "expired") | null;
                 outcome: ("SUCCEEDED" | "FAILED" | "UNKNOWN") | null;
                 evidence_level: ("self_reported" | "observed" | "verified") | null;
+                /** @enum {string} */
+                verification?: "VERIFIED" | "FAILED" | "UNKNOWN" | "NOT_CHECKED";
                 settled_by_customer: boolean;
                 cost: {
                     /** @enum {string} */
