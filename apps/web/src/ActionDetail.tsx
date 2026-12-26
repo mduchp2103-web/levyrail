@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { askedMoney } from "./asked-money.js";
+import { useReadCache } from "./read-cache.js";
 import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import { isDefiniteRefusal } from "./api.js";
 import {
@@ -46,7 +47,30 @@ type State =
   | { readonly kind: "loading" }
   | { readonly kind: "missing" }
   | { readonly kind: "failed" }
-  | { readonly kind: "ready"; readonly status: ActionStatus; readonly receipt: ActionReceipt };
+  | {
+      readonly kind: "ready";
+      readonly status: ActionStatus;
+      readonly receipt: ActionReceipt;
+      /**
+       * Web v3 (C7 8102279818): the session's kept copy, drawn at once while both fresh reads are
+       * out. Nothing is decided on it: every decision waits for the fresh pair, which replaces it.
+       */
+      readonly kept?: boolean;
+      /** The fresh reads under a kept copy failed: still nothing to decide on; a retry is offered. */
+      readonly checkFailed?: boolean;
+    };
+
+/** The page's two reads, as the session's read cache keeps them (memory only, per session). */
+interface Pair {
+  readonly status: ActionStatus;
+  readonly receipt: ActionReceipt;
+}
+const keyOf = (id: string) => `action:${id}`;
+function keptPair(value: unknown): Pair | null {
+  return typeof value === "object" && value !== null && "status" in value && "receipt" in value
+    ? (value as Pair)
+    : null;
+}
 
 /** The server refused the decision because the action is no longer what was shown. */
 const CHANGED = new Set(["snapshot_mismatch", "not_pending", "action_expired"]);
@@ -122,7 +146,12 @@ function sameTarget(status: ActionStatus, target: ReceiptTarget): boolean {
  * or refused, the action is loaded again; a decision is never sent a second time by the page.
  */
 export function ActionDetail({ api, id }: { api: Api; id: string }) {
-  const [state, setState] = useState<State>({ kind: "loading" });
+  const cache = useReadCache();
+  const [state, setState] = useState<State>(() => {
+    const kept = cache.peek(keyOf(id));
+    const pair = kept?.kind === "ready" ? keptPair(kept.value) : null;
+    return pair === null ? { kind: "loading" } : { kind: "ready", ...pair, kept: true };
+  });
   const [notice, setNotice] = useState<string | null>(null);
   const latest = useRef(0);
   // An answer that lands after the page has gone is dropped: setting state then reaches for a
@@ -168,20 +197,45 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
 
   const load = useCallback(() => {
     const mine = ++latest.current;
-    setState({ kind: "loading" }); // nothing decidable stays on the screen while loading
+    // A kept copy of this session is drawn, but checking: nothing is decided on it (C7). Without
+    // one, nothing decidable stays on the screen while loading, as before.
+    const kept = cache.peek(keyOf(id));
+    const pair = kept?.kind === "ready" ? keptPair(kept.value) : null;
+    setState(pair === null ? { kind: "loading" } : { kind: "ready", ...pair, kept: true });
     deciding.current = false;
     setConfirmingCancel(false);
-    Promise.all([api.getAction(id), api.getActionReceipt(id)]).then(
-      ([status, receipt]) => {
+    const fresh = Promise.all([api.getAction(id), api.getActionReceipt(id)]).then(
+      ([status, receipt]): Pair => ({ status, receipt }),
+    );
+    // Kept for the next visit only once both reads landed (the cache stores nothing that failed).
+    void cache.load(keyOf(id), () => fresh, true, 0);
+    fresh.then(
+      ({ status, receipt }) => {
         if (mine === latest.current) setState({ kind: "ready", status, receipt });
       },
       (err: unknown) => {
         if (mine !== latest.current) return;
         const missing = isDefiniteRefusal(err) && err.problem.status === 404;
-        setState({ kind: missing ? "missing" : "failed" });
+        if (pair !== null && !missing)
+          // The kept copy stays drawn, but no decision is ever made on it.
+          setState({ kind: "ready", ...pair, kept: true, checkFailed: true });
+        else setState({ kind: missing ? "missing" : "failed" });
       },
     );
-  }, [api, id]);
+  }, [api, id, cache]);
+  // Still checking after 2 s: the bar says so and offers a retry (C12 8102220763).
+  const [slow, setSlow] = useState(false);
+  const checking = state.kind === "ready" && state.kept === true;
+  useEffect(() => {
+    setSlow(false);
+    if (!checking) return undefined;
+    const t = window.setTimeout(() => {
+      setSlow(true);
+    }, 2_000);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [checking, state]);
   useEffect(() => {
     setNotice(null); // a notice belongs to the decision just made, not to a later visit
     setDraft(EMPTY_DRAFT); // another action, another settlement
@@ -189,7 +243,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   }, [load]);
 
   async function decide(decision: "approve" | "reject", shownHash: string) {
-    if (deciding.current) return;
+    if (deciding.current || checking) return;
     deciding.current = true;
     setState({ kind: "loading" });
     try {
@@ -206,12 +260,13 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
             : `Your decision was refused (${err.problem.code}) and was not recorded.`,
       );
     }
+    cache.invalidate(keyOf(id)); // what was kept before the write is not drawn after it
     load();
   }
 
   async function cancel() {
     // The same latch as a decision: one request per review, cleared when the reload starts.
-    if (deciding.current || api.cancelAction === undefined) return;
+    if (deciding.current || checking || api.cancelAction === undefined) return;
     deciding.current = true;
     setState({ kind: "loading" });
     try {
@@ -227,12 +282,13 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
             : `Cancel was refused (${err.problem.code}) and did not take effect.`,
       );
     }
+    cache.invalidate(keyOf(id)); // what was kept before the write is not drawn after it
     load();
   }
 
   async function resolve(resolution: Resolution, note: string) {
     // The same latch as a decision and a cancel: one request per review.
-    if (deciding.current || api.resolveAction === undefined) return;
+    if (deciding.current || checking || api.resolveAction === undefined) return;
     deciding.current = true;
     setState({ kind: "loading" });
     try {
@@ -253,6 +309,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
               : `Your answer was refused (${err.problem.code}) and was not recorded.`,
       );
     }
+    cache.invalidate(keyOf(id)); // what was kept before the write is not drawn after it
     load();
   }
 
@@ -476,12 +533,36 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           Reject stops it: it will not run.
         </p>
       )}
+      {(reviewable || cancellable) && checking && (
+        // The bar's version slot while the fresh reads are out (C12 8102220763): the buttons keep
+        // their size and place, disabled, so nothing shifts when they come alive.
+        <p role="status" className="lr-stat-hint decision-check">
+          {state.checkFailed === true ? (
+            <>Could not check for changes, so no decision can be made on this copy. </>
+          ) : slow ? (
+            <>Still checking for changes… </>
+          ) : (
+            <>Checking for changes…</>
+          )}
+          {(state.checkFailed === true || slow) && (
+            <button
+              type="button"
+              onClick={() => {
+                setNotice(null);
+                load();
+              }}
+            >
+              Retry
+            </button>
+          )}
+        </p>
+      )}
       {reviewable && targetKnown(target) && (
         <p>
           <button
             type="button"
             className={buttonClass("primary")}
-            disabled={confirmingCancel || confirmingReject}
+            disabled={checking || confirmingCancel || confirmingReject}
             onClick={() => void decide("approve", snapshot.hash)}
           >
             <span className="lr-btn-icon" aria-hidden="true">
@@ -493,7 +574,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
             type="button"
             ref={rejectButton}
             className={buttonClass("secondary")}
-            disabled={confirmingCancel || confirmingReject}
+            disabled={checking || confirmingCancel || confirmingReject}
             onClick={() => {
               setConfirmingReject(true);
             }}
@@ -561,6 +642,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
             type="button"
             ref={cancelButton}
             className={buttonClass("ghost")}
+            disabled={checking}
             onClick={() => {
               setConfirmingCancel(true);
             }}
