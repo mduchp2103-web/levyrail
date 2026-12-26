@@ -22,8 +22,11 @@ describePg("a confirmation is signed again after a revocation (real Postgres)", 
     w = await confirmationWorld(pgx, "Cr");
     [A, B] = await w.clients();
     [a, b] = [await w.agent(A), await w.agent(B)];
-    for (const t of [A, B])
-      receipts.set(t.org, [await w.verification(t), await w.verification(t), await w.verification(t), await w.verification(t)]); // prettier-ignore
+    for (const t of [A, B]) {
+      const ids: string[] = [];
+      for (let i = 0; i < 5; i++) ids.push(await w.verification(t));
+      receipts.set(t.org, ids);
+    }
   });
   afterAll(async () => {
     await pgx.close();
@@ -45,7 +48,8 @@ describePg("a confirmation is signed again after a revocation (real Postgres)", 
   const revoke = (kid: string) =>
     admin(sql`select revoke_receipt_signing_key(${kid}, 'compromised')`);
   const confirm = async (t: Client, user: string): Promise<string> => {
-    const receiptId = receipts.get(t.org)?.pop() ?? "";
+    const receiptId = receipts.get(t.org)?.pop();
+    if (receiptId === undefined) throw new Error("no receipt left");
     const r = await withOrg(pgx.app, t.org, (tx) =>
       confirmReceiptAsAgency(tx, {
         userId: user,
