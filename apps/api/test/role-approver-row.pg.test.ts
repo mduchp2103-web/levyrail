@@ -165,9 +165,33 @@ describePg("a viewer is refused on the approver row, an approver is not (real Po
           }
           expect(await stateOf(a)).toBe("PENDING");
         }
+        // A user with no person reads as viewer (0109), whatever its role column says (`owner`).
+        const orphan = (
+          (await createApiKey(pgx.admin, t.org, ["approvals:decide"], {
+            pepper: PEPPER,
+            userId: t.user,
+          })) as { key: string }
+        ).key;
+        const lone = await newAction(t);
+        const refused = await post(
+          { Authorization: `Bearer ${orphan}` },
+          probe.path(lone),
+          probe.ok(lone),
+        );
+        expect([k, "no person", refused.status, refused.body.code]).toEqual([
+          k,
+          "no person",
+          403,
+          "insufficient_role",
+        ]);
+        expect(await stateOf(lone)).toBe("PENDING");
+        // Every role from approver up goes through (a check for "exactly approver" would fail here).
+        const [admin, owner] = [await person(t, "admin"), await person(t, "owner")];
         for (const [how, headers] of [
           ["session", approver.session],
           ["key", approver.bearer],
+          ["admin key", admin.bearer],
+          ["owner session", owner.session],
         ] as const) {
           const a = await newAction(t);
           const r = await post(headers, probe.path(a), probe.ok(a));
