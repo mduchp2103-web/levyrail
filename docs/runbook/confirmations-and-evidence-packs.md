@@ -7,8 +7,8 @@ the daily anchoring is in [anchor-wallets.md](anchor-wallets.md).
 **The rule for all three: a job that waits does no harm.** A pack is served without a signature while its list waits, and says so in its
 `README.txt`. Nobody signs, sends or edits a row by hand.
 
-**Status (26/12):** all of it is on `main`: the tables (migrations 0168 to 0184), the worker's three queues, and the routes for the packs, the
-confirmations, the client's address, the request and the client's link. Whether it is in the release of 28/12 depends on the commit that release is cut from: it is there only if that release's last migration is 0184 or higher (the release notes name the commit and its last migration). The confirmation e-mail also needs the worker's four e-mail values; without them the worker logs `worker confirmation mail: off (no e-mail sender is configured)` and sends nothing.
+**Status (26/12):** all of it is on `main`: the tables (migrations 0168 to 0187), the worker's three queues, and the routes for the packs, the
+confirmations, the client's address, the request and the client's link. Whether it is in the release of 28/12 depends on the commit that release is cut from: it is there only if the release commit contains migration 0187 (`confirmation_agency_name`; without it the client's page can show an account name made from a person's address) and the commit of 26/12 02:06 that added the confirmation routes (`git merge-base --is-ancestor 0322edbfa <release SHA>` answers yes). The release notes name the commit and its last migration. The confirmation e-mail also needs the worker's four e-mail values (`LEVYRAIL_EMAIL_PROVIDER=resend`, `LEVYRAIL_RESEND_API_KEY`, `LEVYRAIL_EMAIL_FROM`, `LEVYRAIL_APP_ORIGIN`, the worker table of [staging-to-production.md](staging-to-production.md)); with the provider unset, `outbox`, `fake` or `console` the worker logs `worker confirmation mail: off (no e-mail sender is configured)` and sends nothing, and with `resend` a missing or malformed value of the other three stops its start.
 
 **The first deploy, in this order:**
 
