@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionDetail } from "../src/ActionDetail.js";
 import { createFakeApi, type FakeApi } from "../src/fake-api.js";
@@ -63,6 +63,8 @@ function gated(fake: FakeApi): { api: FakeApi; gates: Gate[]; sent: string[] } {
 const approve = () => screen.queryByRole("button", { name: "Approve this version" });
 const reject = () => screen.queryByRole("button", { name: "Reject" });
 const cancelAction = () => screen.queryByRole("button", { name: "Cancel this action" });
+const term = (name: string) =>
+  screen.queryByText(name, { selector: "dt" })?.nextElementSibling?.textContent;
 
 /** A first visit through the cache, so the second visit has a kept copy. */
 async function firstVisit(cache: ReadCache, fake: FakeApi, id = ACTION_A1) {
@@ -146,7 +148,9 @@ describe("v3 approval page: a kept copy is drawn, decisions wait for fresh reads
       gates[0]?.open();
       gates[1]?.open();
     });
-    await screen.findByText("AUTHORIZED");
+    await waitFor(() => {
+      expect(term("Authorization")).toBe("Authorized");
+    });
     expect(approve()).toBeNull();
     expect(reject()).toBeNull();
   });
@@ -163,7 +167,9 @@ describe("v3 approval page: a kept copy is drawn, decisions wait for fresh reads
       gates[0]?.open();
       gates[1]?.open();
     });
-    await screen.findByText("INVALIDATED");
+    await waitFor(() => {
+      expect(term("Authorization")).toBe("Invalidated");
+    });
     expect(approve()).toBeNull();
   });
 
@@ -182,6 +188,10 @@ describe("v3 approval page: a kept copy is drawn, decisions wait for fresh reads
     fireEvent.click(approve() as HTMLElement);
     // The reload after the decision asks again; the pre-decision copy is not drawn meanwhile.
     expect(screen.queryByText("Checking for changes…")).toBeNull();
+    // The reload's two reads leave once the decision has been answered.
+    await waitFor(() => {
+      expect(gates).toHaveLength(4);
+    });
     act(() => {
       for (const g of gates.slice(2)) g.open();
     });
