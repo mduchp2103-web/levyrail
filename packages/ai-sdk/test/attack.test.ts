@@ -1,7 +1,7 @@
 // Attack tests for @levyrail/ai-sdk (ADR-033 step 5), on the real AI SDK
 // with its own mock model: what a tool's own text, a reused call id, a hostile server answer or a
 // second handle can make the model believe, or leak to it. Two handles stand for two tenants.
-import { LevyrailGateError } from "@levyrail/sdk";
+import { LevyrailGateError, type VerificationsPort } from "@levyrail/sdk";
 import { tool } from "ai";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -204,15 +204,30 @@ describe("a gate that never passes", () => {
   });
 
   it("a MISMATCH beside a VERIFIED: only the MISMATCH is asked again, with a new key, and passes when fixed", async () => {
-    const { p, sent } = port([v("VERIFIED", 1), v("MISMATCH", 2, "title"), v("VERIFIED", 3)]);
+    // two calls of one turn reach the port in either order (each hashes its body first), so the
+    // fake answers by the call's own action id and never by arrival
+    const sent: { body: Record<string, unknown>; key: string }[] = [];
+    let second = 0;
+    const p: VerificationsPort = {
+      create: (body, { idempotencyKey }) => {
+        sent.push({ body: structuredClone(body), key: idempotencyKey });
+        const call = (body.external as { action_id: string }).action_id;
+        if (call === "c1") return Promise.resolve(v("VERIFIED", 1));
+        second += 1;
+        return Promise.resolve(second === 1 ? v("MISMATCH", 2, "title") : v("VERIFIED", 3));
+      },
+      get: () => Promise.reject(new Error("no read expected")),
+    };
     const lr = handle(p);
     const s = setup(lr, [[write("A", "c1"), write("B", "c2")]], {
       create_page: echo((title) => ({ title })),
     });
     const r = await lr.runWithGate(s.go, "go");
-    expect(r.gate?.verificationIds).toEqual([id(1), id(3)]);
+    expect([...(r.gate?.verificationIds ?? [])].sort()).toEqual([id(1), id(3)]);
     const ids = sent.map((x) => (x.body.external as { action_id: string }).action_id);
-    expect(ids).toEqual(["c1", "c2", "c2"]);
+    expect(ids.slice(0, 2).sort()).toEqual(["c1", "c2"]);
+    expect(ids[2]).toBe("c2");
+    expect(ids).toHaveLength(3);
     expect(new Set(sent.map((x) => x.key)).size).toBe(3);
   });
 
