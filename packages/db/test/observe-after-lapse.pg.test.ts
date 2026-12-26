@@ -266,6 +266,20 @@ describePg("F12-2: no SUCCEEDED by observation after a lapsed token (0188, real 
     },
   );
 
+  it("token lapsed unused: not_seen keeps the backoff; the later present is stored and a person decides", async () => {
+    for (const s of await lapsed("revoked")) {
+      const first = await claim(s.action);
+      expect(await record(s.k, first, seen("not_seen"))).toBe("retry_scheduled");
+      expect((await jobsOf(s.action)).map((j) => j.status)).toEqual(["done", "queued"]);
+      const next = await claim(s.action, "reconcile", new Date(Date.now() + 86_400_000));
+      expect(await record(s.k, next, seen("present"))).toBe("manual_check");
+      expect(await state(s.action)).toEqual({ exec: "UNKNOWN", level: null });
+      expect((await rowsOf(s.action)).map((r) => r.result)).toEqual(["not_seen", "present"]);
+      expect((await jobsOf(s.action)).map((j) => j.status)).toEqual(["done", "done"]);
+      expect(await jobsOf(s.action, "verify")).toEqual([]);
+    }
+  });
+
   it("a late report after the lapse changes nothing", async () => {
     for (const s of await lapsed("expired")) {
       await report(s, "succeeded");
