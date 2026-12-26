@@ -131,9 +131,9 @@ describe("landing pages: structure", () => {
           continue;
         }
         expect(url, `${page}: ${url} leaves the site`).toMatch(
-          /^\/(?!\/)[a-z0-9/._-]*(#[a-z-]+)?$/,
+          /^\/(?!\/)[a-z0-9/._-]*(\?v=[0-9a-f]{10})?(#[a-z-]+)?$/,
         );
-        const [path = "", anchor] = url.split("#");
+        const [path = "", anchor] = url.replace(/\?v=[0-9a-f]{10}/, "").split("#");
         const file = target(path);
         expect(file, `${page}: ${url} has no file`).toBeDefined();
         if (anchor !== undefined && file !== undefined)
