@@ -47,14 +47,14 @@ describePg("receipt publication: a busy row is 503, not 500 (A14-2, real Postgre
 
   beforeAll(async () => {
     pgx = await freshPostgres();
-    // The app's transactions give up after 200 ms, by one setting or the other, far under the app's
+    // The app's transactions give up after 1 s, by one setting or the other, far under the app's
     // own time budget (see the head of this file).
     for (const setting of ["lock_timeout", "statement_timeout"] as const) {
       const quick = (f: unknown, c?: unknown) =>
         (
           pgx.app as unknown as { transaction: (f: unknown, c?: unknown) => Promise<unknown> }
         ).transaction(async (tx: { execute: (q: unknown) => Promise<unknown> }) => {
-          await tx.execute(sql.raw(`set local ${setting} = '200ms'`));
+          await tx.execute(sql.raw(`set local ${setting} = '1s'`));
           return (f as (t: unknown) => Promise<unknown>)(tx);
         }, c);
       apps.set(
@@ -167,7 +167,10 @@ describePg("receipt publication: a busy row is 503, not 500 (A14-2, real Postgre
         expect(first.status).toBe(200);
         standing = ((await first.json()) as { public_id: string }).public_id;
       }
-      const before = [await count("receipt_publications", xa), await count("action_events", xa)];
+      const before = [
+        await count("receipt_publications", xa),
+        await count("evidence_pack_sign_jobs", xa),
+      ];
 
       let held: Response | undefined;
       let other: Response | undefined;
@@ -184,9 +187,10 @@ describePg("receipt publication: a busy row is 503, not 500 (A14-2, real Postgre
       // The problem echoes only the path (`instance`); no public id is in it.
       expect(Object.keys(JSON.parse(text) as object)).not.toContain("public_id");
       if (standing !== "") expect(text).not.toContain(standing);
-      expect([await count("receipt_publications", xa), await count("action_events", xa)]).toEqual(
-        before,
-      );
+      expect([
+        await count("receipt_publications", xa),
+        await count("evidence_pack_sign_jobs", xa),
+      ]).toEqual(before);
       // B's own action is another row: it is not held by A's lock.
       expect(other?.status).toBe(200);
       // Once the lock is free, the same call goes through.
