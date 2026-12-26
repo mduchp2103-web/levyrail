@@ -661,7 +661,9 @@ describe("landing pages: what the page may and may not say", () => {
     for (const d of docs) {
       const html = read(`${d}.html`);
       expect(text(html), d).toContain("PRE-LAUNCH");
-      for (const other of docs) expect(part(html, "nav"), d).toContain(`href="/${other}"`);
+      const nav = /<nav class="docs-nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+      expect(nav, d).not.toBe("");
+      for (const other of docs) expect(nav, d).toContain(`href="/${other}"`);
     }
     expect(text(read("docs-python.html"))).toMatch(/Not on PyPI yet/);
   });
