@@ -125,8 +125,8 @@ export type BoundedRead = Trace &
         readonly body?: Buffer | null;
       }
     /**
-     * A final 2xx response whose whole body was read within the cap. From `boundedPostForm` and
-     * `boundedPostJson`, a final response of any status.
+     * A final 2xx response whose whole body was read within the cap and before the deadline. From
+     * `boundedPostForm` and `boundedPostJson`, a final response of any status.
      */
     | {
         readonly kind: "response";
@@ -345,6 +345,8 @@ async function bounded(
             // A body cut off or stalled to the deadline: the status is known, the body is not.
             bytes = Number.POSITIVE_INFINITY;
           }
+          // A body with no length that the deadline cut ends as if whole (see below): not returned.
+          if (signal.aborted) bytes = Number.POSITIVE_INFINITY;
           body = { body: bytes > limit ? null : Buffer.concat(chunks) };
         }
         res.destroy();
