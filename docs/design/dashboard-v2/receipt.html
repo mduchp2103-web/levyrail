@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Dashboard v2 · One receipt</title>
+<link rel="stylesheet" href="../../../apps/web/src/design/tokens.css" />
+<link rel="stylesheet" href="base.css" />
+<style>
+  .verdict { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 18px; align-items: center; padding: 20px 24px; }
+  .seal { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--lr-color-success-soft); border: 2px solid var(--lr-color-success); color: var(--lr-color-success); font-size: 26px; font-weight: 700; grid-row: span 2; }
+  .verdict h1 { margin: 0; font-size: var(--lr-text-2xl); letter-spacing: var(--lr-tracking-tight); }
+  .verdict p { margin: 0; color: var(--lr-color-text-muted); font-size: var(--lr-text-sm); }
+  .verdict .acts { grid-row: span 2; display: flex; gap: 8px; }
+  .evidence { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border-top: 1px solid var(--lr-color-border); }
+  .evidence > div { padding: 14px 24px; }
+  .evidence > div + div { border-left: 1px solid var(--lr-color-border); }
+  .evidence h3 { margin: 0 0 6px; font-size: var(--lr-text-xs); letter-spacing: var(--lr-tracking-caps); text-transform: uppercase; color: var(--lr-color-text-subtle); }
+  .evidence .q { font-size: var(--lr-text-sm); }
+  .evidence code { font-family: var(--lr-font-mono); font-size: 12px; background: var(--lr-color-surface-sunken); border-radius: 4px; padding: 1px 5px; }
+  .match { color: var(--lr-color-success); font-weight: 600; }
+  .steps { list-style: none; margin: 0; padding: 4px 0 0; }
+  .steps li { display: grid; grid-template-columns: 20px 1fr auto; gap: 2px 12px; padding: 8px 0; position: relative; }
+  .steps li::before { content: ""; position: absolute; left: 9px; top: 28px; bottom: -8px; width: 2px; background: var(--lr-color-border); }
+  .steps li:last-child::before { display: none; }
+  .steps .o { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--lr-color-success); background: var(--lr-color-success-soft); }
+  .steps .t { font-weight: 600; font-size: var(--lr-text-sm); }
+  .steps .w { font-family: var(--lr-font-mono); font-size: 12px; color: var(--lr-color-text-subtle); }
+  .steps .d { grid-column: 2 / 4; font-size: 13px; color: var(--lr-color-text-subtle); }
+  table.cost { width: 100%; border-collapse: collapse; font-size: var(--lr-text-sm); }
+  table.cost th { text-align: right; font-weight: 600; font-size: var(--lr-text-xs); color: var(--lr-color-text-subtle); padding: 8px 10px; border-bottom: 1px solid var(--lr-color-border); }
+  table.cost th:first-child, table.cost td:first-child { text-align: left; }
+  table.cost td { text-align: right; padding: 10px; border-bottom: 1px solid var(--lr-color-border); font-variant-numeric: tabular-nums; }
+  table.cost td.none { color: var(--lr-color-text-subtle); }
+  table.cost td.best { font-weight: 600; }
+  table.cost tr.total td { border-bottom: 0; font-weight: 600; }
+  .ids { font-family: var(--lr-font-mono); font-size: 12px; color: var(--lr-color-text-subtle); display: grid; grid-template-columns: auto 1fr auto; gap: 6px 12px; align-items: center; }
+  .copy { font: 600 12px/1 var(--lr-font-sans); color: var(--lr-color-text-muted); border: 1px solid var(--lr-color-border); border-radius: 6px; padding: 4px 7px; }
+  .share p { margin: 0 0 10px; font-size: 14px; color: var(--lr-color-text-muted); }
+  .share ul { margin: 0 0 12px; padding-left: 18px; font-size: 13px; color: var(--lr-color-text-muted); }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; max-width: 1280px; }
+  .vbox { background: var(--lr-color-surface); border-radius: var(--lr-radius-lg); padding: 16px; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center; }
+  .vbox .seal { width: 44px; height: 44px; font-size: 20px; }
+  .vbox b { font-size: var(--lr-text-lg); }
+  .vbox p { margin: 0; font-size: 13px; color: var(--lr-color-text-muted); grid-column: 2; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header>
+    <p class="cap">Dashboard v2 proposal · pictures only · sample data</p>
+    <h1>One receipt</h1>
+    <p>A receipt answers four questions, in this order: did it happen, how do we know, what did it cost, and how was it decided. The verdict and its evidence come first and side by side. The ids, hashes and signature move into one card at the bottom with copy buttons.</p>
+  </header>
+
+  <section class="notes">
+    <h2>What changes from today</h2>
+    <ol>
+      <li><b>One verdict, said with its evidence.</b> Today Authorization, Execution and Verification are three cards with a status word each. Here the top line is the outcome, and next to it what was read, where and when, and what was expected. Without a stored read the verdict is never Verified (hard rule 6).</li>
+      <li><b>Cost keeps its four values</b> (estimated, reserved, metered, reconciled) and one "best known" column. Pending is written as "pending" with what is held, never 0 (hard rule 7).</li>
+      <li><b>Steps</b> become one timeline with absolute UTC times, including the approval with who decided and which version.</li>
+      <li><b>Sharing says what leaves the workspace</b> before the button: the public page shows the action, verdict, times and the target host, never ids, people or keys. Make public asks once in place (R10-F12).</li>
+      <li><b>The UUIDs move to "Ids and signature"</b> at the end, each with Copy, instead of three lines of hashes under the title.</li>
+    </ol>
+  </section>
+
+  <div>
+    <p class="cap">Desktop · 1280</p>
+    <div class="frame desk">
+      <div class="shell">
+        <aside class="side">
+          <div class="brand"><span class="mark"></span>Levyrail</div>
+          <div class="ws"><span class="avatar">NS</span><div><b>Northwind Studio</b><small>Client: Harbor Coffee</small></div><span class="chev">⌄</span></div>
+          <a class="nav"><span class="ic"></span>Overview</a>
+          <a class="nav"><span class="ic"></span>Approvals<span class="count">3</span></a>
+          <a class="nav on"><span class="ic"></span>Receipts</a>
+          <div class="navh">Agents</div>
+          <a class="nav"><span class="ic"></span>Policies</a>
+          <a class="nav"><span class="ic"></span>Connections</a>
+          <div class="navh">Spend</div>
+          <a class="nav"><span class="ic"></span>Budgets</a>
+          <a class="nav"><span class="ic"></span>Reports</a>
+          <div class="grow"></div>
+          <a class="nav"><span class="ic"></span>Settings</a>
+          <div class="me"><span class="avatar">MK</span>maya@northwind.example</div>
+        </aside>
+        <div>
+          <div class="top">
+            <span class="crumbs">Harbor Coffee / Receipts / <b>Published “Opening hours”</b></span>
+            <span class="search">Search actions, receipts, keys<span class="kbd">⌘K</span></span>
+            <span class="state-pill"><span class="dot"></span>Agents running</span>
+          </div>
+          <div class="main">
+            <section class="card">
+              <div class="verdict">
+                <span class="seal">✓</span>
+                <h1>Published “Opening hours” on the blog</h1>
+                <div class="acts"><a class="btn">Download evidence pack</a><a class="btn">Share…</a></div>
+                <p><span class="badge ok">Verified</span>&nbsp; Levyrail read the page back after the action and found what was declared. <span class="mono">cms.publish_post</span></p>
+              </div>
+              <div class="evidence">
+                <div><h3>What was read</h3><div class="q"><code>GET https://blog.harborcoffee.example/opening-hours</code><br/>at 14:02:09 UTC, 200, 18.4 kB, by Levyrail, not by the agent</div></div>
+                <div><h3>Against what was approved</h3><div class="q">Title, body and status of draft 4 <span class="match">match</span> · content hash <code>a41c…09be</code> in both</div></div>
+              </div>
+            </section>
+
+            <div class="grid g-main" style="margin-top:16px">
+              <div class="grid" style="gap:16px;align-content:start">
+                <section class="card"><div class="hd"><h2>Cost</h2><span class="subtle" style="font-size:13px">in USD · micro-unit amounts, rounded only here</span></div><div class="bd">
+                  <table class="cost"><thead><tr><th>Line</th><th>Estimated</th><th>Reserved</th><th>Metered</th><th>Reconciled</th><th>Best known</th></tr></thead>
+                    <tbody>
+                      <tr><td>Model, generation</td><td>0.03</td><td>0.05</td><td>0.028</td><td class="none">pending</td><td class="best">0.028 metered</td></tr>
+                      <tr><td>Read-back</td><td>0.001</td><td>0.001</td><td>0.001</td><td>0.001</td><td class="best">0.001</td></tr>
+                      <tr class="total"><td>Total</td><td>0.031</td><td>0.051</td><td>0.029</td><td class="none">pending</td><td class="best">0.029, not final</td></tr>
+                    </tbody></table>
+                  <p class="subtle" style="font-size:13px;margin:10px 0 0">“Not final” until the provider's invoice line is reconciled. 0.022 USD of the hold is released then.</p></div></section>
+                <section class="card"><div class="hd"><h2>Ids and signature</h2></div><div class="bd">
+                  <div class="ids"><span>Action</span><span>00000000-0000-4000-8000-000000000a03</span><span class="copy">Copy</span><span>Snapshot</span><span>sha256 3333…3333</span><span class="copy">Copy</span><span>Site id</span><span>00000000-0000-4000-8000-0000000000a1</span><span class="copy">Copy</span><span>Signature</span><span>ed25519, key lr-2026-12 · in the day's anchor 26 Dec</span><span class="copy">Copy</span></div></div></section>
+              </div>
+              <div class="grid" style="gap:16px;align-content:start">
+                <section class="card"><div class="hd"><h2>Steps</h2></div><div class="bd" style="padding-top:8px">
+                  <ol class="steps">
+                    <li><span class="o"></span><span class="t">Proposed</span><span class="w">13:58:40</span><span class="d">Content agent, key lr_live_…4b2</span></li>
+                    <li><span class="o"></span><span class="t">Approved</span><span class="w">14:01:55</span><span class="d">by maya@northwind.example, version 3333…3333</span></li>
+                    <li><span class="o"></span><span class="t">Ran once</span><span class="w">14:02:03</span><span class="d">WordPress answered 201</span></li>
+                    <li><span class="o"></span><span class="t">Read back</span><span class="w">14:02:09</span><span class="d">match, stored</span></li>
+                  </ol></div></section>
+                <section class="card share"><div class="hd"><h2>Show it to your client</h2></div><div class="bd">
+                  <p>A public link shows:</p>
+                  <ul><li>the action, the verdict and the times;</li><li>the target host, <span class="mono">blog.harborcoffee.example</span>;</li><li>never your ids, people, keys or the content.</li></ul>
+                  <a class="btn">Make a public link…</a></div></section>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <span class="pin" style="left:264px;top:196px">1</span>
+      <div class="note" style="left:14px;top:520px;max-width:205px"><b>Verdict and evidence together</b>What was read, where, when and against what.</div>
+      <span class="pin" style="left:264px;top:420px">2</span>
+      <div class="note" style="left:14px;top:650px;max-width:205px"><b>Pending is a word, never 0</b>The four values stay; "best known" says which one it is.</div>
+    </div>
+  </div>
+
+  <div>
+    <p class="cap">The verdict line for the other outcomes</p>
+    <div class="three">
+      <div class="vbox"><span class="seal" style="background:var(--lr-color-info-soft);border-color:var(--lr-color-info);color:var(--lr-color-info)">◐</span><b>Observed</b><p>Stripe answered 200 to Levyrail's own call. No independent read yet: the refunds list is read within 10 min.</p></div>
+      <div class="vbox"><span class="seal" style="background:var(--lr-color-neutral-soft);border-color:var(--lr-neutral-500);color:var(--lr-neutral-700)">○</span><b>Self-reported</b><p>Only the agent says this happened. There is no read connection for Notion in this workspace. <u>Connect Notion</u></p></div>
+      <div class="vbox"><span class="seal" style="background:var(--lr-color-warning-soft);border-color:var(--lr-color-warning);color:var(--lr-color-warning)">?</span><b>Outcome unknown</b><p>The call got no answer and was not sent again. A read found nothing either way. <u>Settle it yourself</u></p></div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div>
+      <p class="cap">Phone · 390</p>
+      <div class="frame phone">
+        <div class="ptop"><span class="icbtn" style="border:0">‹</span><span class="ttl">Receipt</span><span class="sp"></span><span class="icbtn" style="border:0">⋯</span></div>
+        <div class="pmain">
+          <div style="display:flex;gap:12px;align-items:center"><span class="seal" style="width:44px;height:44px;font-size:20px">✓</span><span class="badge ok">Verified</span></div>
+          <h1 style="font-size:24px;margin-top:10px">Published “Opening hours” on the blog</h1>
+          <p class="muted" style="font-size:14px;margin:4px 0 12px">Levyrail read the page back at 14:02:09 UTC and found what was declared.</p>
+          <section class="card" style="padding:12px 14px;font-size:13px"><b style="font-size:14px">What was read</b><div class="mono" style="margin-top:4px;overflow-wrap:anywhere">GET blog.harborcoffee.example/opening-hours</div><div class="subtle">200 · 18.4 kB · draft 4 <span class="match">matches</span></div></section>
+          <section class="card" style="padding:12px 14px;margin-top:10px;font-size:14px;display:flex;justify-content:space-between"><b>Cost</b><span><b class="amt">0.029 USD</b> <span class="subtle">not final</span></span></section>
+          <section class="card" style="padding:12px 14px;margin-top:10px;font-size:14px"><b>Steps</b>
+            <ol class="steps" style="margin-top:4px"><li><span class="o"></span><span class="t">Proposed</span><span class="w">13:58</span></li><li><span class="o"></span><span class="t">Approved by maya</span><span class="w">14:01</span></li><li><span class="o"></span><span class="t">Ran once</span><span class="w">14:02</span></li><li><span class="o"></span><span class="t">Read back, match</span><span class="w">14:02</span></li></ol></section>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px"><a class="btn">Evidence pack</a><a class="btn">Share…</a></div>
+        </div>
+      </div>
+    </div>
+    <section class="notes" style="max-width:520px">
+      <h2>Phone</h2>
+      <ul>
+        <li>The verdict, the sentence and what was read fit above the fold.</li>
+        <li>The cost table folds to its "best known" total with its state word. A tap opens the four columns.</li>
+        <li>Ids and signature sit in the ⋯ menu as "Copy ids". Today they are the second thing on the page.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+</body>
+</html>
