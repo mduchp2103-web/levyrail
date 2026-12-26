@@ -137,9 +137,9 @@ export function registerPublicAnchorsRoutes(app: Hono<Env>, deps: ApiDeps): void
     }
   });
 
-  // One handler for every path below it: the date and the suffix are read from the path as asked,
+  // One handler for the three day paths: the date and the suffix are read from the path as asked,
   // so a path that is not exactly `{period}`, `{period}.tst` or `{period}.root` is the generic 404.
-  app.get("/public/anchors/*", async (c: Context<Env>) => {
+  const day = async (c: Context<Env>): Promise<Response> => {
     const m = PATH.exec(new URL(c.req.url).pathname);
     const period = m?.[1];
     const next = period === undefined ? null : nextDay(period);
@@ -178,5 +178,11 @@ export function registerPublicAnchorsRoutes(app: Hono<Env>, deps: ApiDeps): void
     } catch (e) {
       return failed("a row could not be shaped", e);
     }
-  });
+  };
+  // The three documented paths, as the OpenAPI document names them, then every other path below
+  // `/public/anchors/`, of any method: the same generic 404 (the handler's own refusal).
+  app.get("/public/anchors/:period", day);
+  app.get("/public/anchors/:period.tst", day);
+  app.get("/public/anchors/:period.root", day);
+  app.all("/public/anchors/*", () => refused());
 }

@@ -52,7 +52,9 @@ describe("the routes", () => {
   it("are registered with it (the switch on)", () => {
     const app = createApp({ db: {} as never, publicAnchors: { days: () => Promise.resolve([]) } });
     expect(app.routes.some((r) => r.method === "GET" && r.path === "/public/anchors")).toBe(true);
-    expect(app.routes.some((r) => r.method === "GET" && r.path === "/public/anchors/*")).toBe(true);
+    expect(
+      app.routes.some((r) => r.method === "GET" && r.path === "/public/anchors/:period.tst"),
+    ).toBe(true);
   });
 
   it("are given by main.ts only when the switch is on", () => {
