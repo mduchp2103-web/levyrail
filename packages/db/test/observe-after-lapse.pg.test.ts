@@ -270,19 +270,33 @@ describePg("F12-2: no SUCCEEDED by observation after a lapsed token (0188, real 
     }
   });
 
-  it("the database refuses UNKNOWN → SUCCEEDED by reconcile after a lapse, even with its present row", async () => {
-    for (const s of await lapsed("expired")) {
+  it("a late report before the expiry job: the same, whatever ran first", async () => {
+    for (const s of [await started("A", PLAN, 2), await started("B", PLAN, 2)]) {
+      await wait(2_100);
+      await report(s, "succeeded");
+      expect((await state(s.action))?.exec).toBe("UNKNOWN");
       const job = await claim(s.action);
-      await expectDbError(
-        withOrg(app, ten[s.k].org, async (tx) => {
-          const [r] = await row(tx, s.k, s.action, job.jobId);
-          await succeed(tx, s.k, s.action, { observation_id: r?.id });
-        }),
-        /observation_after_lapse/,
-      );
+      expect(await record(s.k, job, seen("present"))).toBe("manual_check");
       expect((await state(s.action))?.exec).toBe("UNKNOWN");
     }
   });
+
+  it.each(["expired", "revoked"] as const)(
+    "the database refuses UNKNOWN → SUCCEEDED by reconcile after a token %s, even with its present row",
+    async (how) => {
+      for (const s of await lapsed(how)) {
+        const job = await claim(s.action);
+        await expectDbError(
+          withOrg(app, ten[s.k].org, async (tx) => {
+            const [r] = await row(tx, s.k, s.action, job.jobId);
+            await succeed(tx, s.k, s.action, { observation_id: r?.id });
+          }),
+          /observation_after_lapse/,
+        );
+        expect((await state(s.action))?.exec).toBe("UNKNOWN");
+      }
+    },
+  );
 
   it("control: after a report `unknown`, present still makes it SUCCEEDED, for each tenant", async () => {
     for (const k of ["A", "B"] as const) {

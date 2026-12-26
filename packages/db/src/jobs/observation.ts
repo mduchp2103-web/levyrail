@@ -1,6 +1,6 @@
-import { and, count, eq, inArray } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 import type { Db } from "../db.js";
-import { actionEvents, actionObservations, actions, jobs } from "../schema.js";
+import { actionEvents, actionObservations, actions, executionReports, jobs } from "../schema.js";
 import { lockAction, transition } from "../actions/transitions.js";
 import {
   type HeldJob,
@@ -29,8 +29,8 @@ export interface Observation {
  * `not_seen` and `inconclusive` change nothing and schedule the next read on the schedule of
  * ADR-001c §1; after the last one nothing is scheduled (manual check). `null` = this action
  * cannot be observed: the job ends, nothing is stored, nothing is scheduled. Never FAILED.
- * F12-2 (0188): once the execution went UNKNOWN because its token expired or was revoked, the
- * observation is stored and the job ends as a manual check; nothing moves, nothing is scheduled.
+ * F12-2 (0188): once the token lapsed (the token_expiry job ended the execution UNKNOWN) or the
+ * report came late, the observation is stored and the job ends as a manual check.
  */
 export async function recordObservation(
   db: Db,
@@ -75,11 +75,22 @@ export async function recordObservation(
           eq(actionEvents.actionId, job.actionId),
           eq(actionEvents.axis, "execution"),
           eq(actionEvents.toStatus, "UNKNOWN"),
-          inArray(actionEvents.reason, ["token_expired", "token_revoked"]),
+          eq(actionEvents.source, "token_expiry"),
         ),
       )
       .limit(1);
-    if (lapse !== undefined) {
+    const [late] = await tx
+      .select({ id: executionReports.id })
+      .from(executionReports)
+      .where(
+        and(
+          eq(executionReports.orgId, job.orgId),
+          eq(executionReports.actionId, job.actionId),
+          eq(executionReports.late, true),
+        ),
+      )
+      .limit(1);
+    if (lapse !== undefined || late !== undefined) {
       await finish(tx, job);
       return "manual_check" as const;
     }

@@ -1,7 +1,9 @@
--- Hand-written. F12-2 (ADR-006 amendment): a delegated execution that went UNKNOWN because its
--- token expired or was revoked (a kill switch revokes it) never leaves UNKNOWN by observation.
--- The guard of 0080 (apply_action_event) still decides every other transition; this one only
--- refuses UNKNOWN -> SUCCEEDED by `reconcile` for such an execution. It stays for a manual check.
+-- Hand-written. F12-2: ADR-007 §2.4 item 1, as amended by ADR-006 A1. A delegated execution
+-- whose token lapsed (the token_expiry job ended it UNKNOWN: expired, or revoked, which a kill
+-- switch does) or whose only report came after the deadline (late) never leaves UNKNOWN by
+-- observation; it stays for a person's decision. The source `token_expiry` and the report's `late`
+-- flag are matched, not the event's reason, which the erasure guard may rewrite. The guard of
+-- 0080 (apply_action_event) still decides every other transition.
 CREATE FUNCTION refuse_observed_after_lapse() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
@@ -9,11 +11,13 @@ BEGIN
      AND EXISTS (SELECT 1 FROM public.actions a
                    WHERE a.id = NEW.action_id AND a.org_id = NEW.org_id
                      AND a.execution_mode = 'delegated')
-     AND EXISTS (SELECT 1 FROM public.action_events e
-                   WHERE e.org_id = NEW.org_id AND e.action_id = NEW.action_id
-                     AND e.axis = 'execution' AND e.to_status = 'UNKNOWN'
-                     AND e.reason IN ('token_expired', 'token_revoked')) THEN
-    RAISE EXCEPTION 'observation_after_lapse: the token of this execution lapsed unused'
+     AND (EXISTS (SELECT 1 FROM public.action_events e
+                    WHERE e.org_id = NEW.org_id AND e.action_id = NEW.action_id
+                      AND e.axis = 'execution' AND e.to_status = 'UNKNOWN'
+                      AND e.source = 'token_expiry')
+          OR EXISTS (SELECT 1 FROM public.execution_reports r
+                       WHERE r.org_id = NEW.org_id AND r.action_id = NEW.action_id AND r.late)) THEN
+    RAISE EXCEPTION 'observation_after_lapse: the token of this execution lapsed before a report'
       USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
