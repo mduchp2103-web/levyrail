@@ -81,19 +81,61 @@ describe("/docs-evidence-pack: the pack as the API serves it", () => {
     );
   });
 
-  it("says what is available now and that only the client link request and address are planned", () => {
+  it("says every confirmation call is available now, as the spec marks it", () => {
     expect(t).toContain(
-      "The evidence pack, the agency's confirmations, the list of confirmations and the client's link page are available now. Asking for a client link and setting the client's address are planned for January 2027",
+      "The evidence pack and every confirmation call on this page are available now: the agency's confirmation, the list, the client's address, the request for a client link and the client's link page.",
     );
+    expect(t).not.toContain("planned");
     const spec = JSON.parse(src("apps/api/openapi.json")) as {
       paths: Record<string, Record<string, { "x-levyrail-status"?: string }>>;
     };
-    for (const p of ["/v1/actions/{id}/evidence-pack", "/v1/verifications/{id}/evidence-pack"])
-      expect(spec.paths[p]?.get?.["x-levyrail-status"], p).toBe("implemented");
-    for (const p of ["/v1/actions/{id}/confirmations", "/v1/verifications/{id}/confirmations"])
-      expect(spec.paths[p]?.post?.["x-levyrail-status"], p).toBe("implemented");
-    expect(spec.paths["/v1/actions/{id}/confirmation-requests"]?.post?.["x-levyrail-status"]).toBe(
-      "planned",
+    const live: [string, string][] = [
+      ["/v1/actions/{id}/evidence-pack", "get"],
+      ["/v1/verifications/{id}/evidence-pack", "get"],
+      ["/v1/actions/{id}/confirmations", "post"],
+      ["/v1/verifications/{id}/confirmations", "post"],
+      ["/v1/actions/{id}/confirmation-requests", "post"],
+      ["/v1/verifications/{id}/confirmation-requests", "post"],
+      ["/v1/client-org/confirmation-email", "put"],
+      ["/v1/client-org/confirmation-email/check", "post"],
+    ];
+    for (const [p, m] of live)
+      expect(spec.paths[p]?.[m]?.["x-levyrail-status"], p).toBe("implemented");
+  });
+
+  it("says who asks for a client link, the address code and the limits, as the routes do", () => {
+    expect(t).toContain(
+      "Asking for a link needs a signed-in person of the agency with the approver role or above for that client; an API key cannot ask.",
+    );
+    expect(t).toContain(
+      "Levyrail sends at most 5 codes for one client, and 3 to one address, in an hour;",
+    );
+    expect(t).toContain("An organization can ask for 20 links in an hour");
+    const problems = src("packages/contracts/src/problem.ts");
+    for (const code of [
+      "code_invalid",
+      "confirmation_email_unchecked",
+      "confirmation_request_open",
+    ]) {
+      expect(t, code).toContain(code);
+      expect(problems, code).toContain(`${code}: {`);
+    }
+    const email = src("apps/api/src/routes/confirmation-email.ts");
+    expect(email).toContain('requireRole(c, state.session.role, "admin")');
+    expect(email).toContain("5 code mails per client org and the 3 per");
+    expect(src("apps/api/src/routes/confirmation-requests.ts")).toContain(
+      "The database counts 20 requests per org in a sliding hour",
+    );
+  });
+
+  it("says an admin can publish a check's receipt, as the route does", () => {
+    const v = text(read("docs-verify-only.html"));
+    expect(v).toContain(
+      "An admin of the workspace can make a check's receipt public with POST /v1/verifications/{id}/publication",
+    );
+    expect(v).not.toContain("A public page for a verify-only receipt");
+    expect(src("apps/api/src/routes/verification-publication.ts")).toContain(
+      'requireRole(c, state.session.role, "admin")',
     );
   });
 

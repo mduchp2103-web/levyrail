@@ -84,10 +84,9 @@
             and you hand over one file that anyone can check without Levyrail.
           </p>
           <p>
-            The evidence pack, the agency's confirmations, the list of confirmations and the
-            client's link page are available now. Asking for a client link and setting the client's
-            address are planned for January 2027 and can still change; until then those calls answer
-            <code>404</code>.
+            The evidence pack and every confirmation call on this page are available now: the
+            agency's confirmation, the list, the client's address, the request for a client link and
+            the client's link page.
           </p>
           <h2 id="confirm">Confirmations</h2>
           <p>
@@ -110,17 +109,30 @@
             The client confirms through a link e-mailed to it, without signing in to Levyrail. An
             agency person with the admin role for that client sets the client's confirmation
             address; Levyrail e-mails it a 6-digit code, valid for 30 minutes and 5 attempts, that
-            this person enters to check it. Once the address is checked, the agency asks for a link
-            with
+            this person enters to check it. The code goes to the client's address, so the client
+            passes it on. A wrong, expired or used-up code answers <code>409 code_invalid</code>.
+            Levyrail sends at most 5 codes for one client, and 3 to one address, in an hour; more
+            answers <code>429</code>. Changing the address cancels every open link. Once the address
+            is checked, the agency asks for a link with
             <code>POST /v1/actions/{id}/confirmation-requests</code> (or
             <code>/v1/verifications/{id}/confirmation-requests</code>). Levyrail e-mails the client
             a link that works once and for seven days.
+          </p>
+          <p>
+            Asking for a link needs a signed-in person of the agency with the approver role or above
+            for that client; an API key cannot ask. The request answers <code>201</code> with the
+            time the link stops working. It answers
+            <code>409 confirmation_email_unchecked</code> until the address is checked, and
+            <code>409 confirmation_request_open</code> while a working link for that receipt is
+            still open; a new request never cancels it. An organization can ask for 20 links in an
+            hour; more answers <code>429</code>. The e-mail names the agency, asks the client to
+            confirm a receipt or to withdraw its confirmation, and says when the link stops working.
           </p>
           <ul>
             <li>Opening the link shows the receipt and its checks. It never confirms by itself.</li>
             <li>The client confirms with one button, or later withdraws through a new link.</li>
             <li>
-              A link that was used, has run out, was replaced, belongs to another receipt or is for
+              A link that was used, has run out, was cancelled, belongs to another receipt or is for
               a receipt that has changed since shows the same message, and says nothing about the
               receipt.
             </li>
