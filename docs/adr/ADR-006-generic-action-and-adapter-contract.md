@@ -310,11 +310,12 @@ Real PostgreSQL, two tenants and two sites wherever tenant data is touched.
 ### 7.2 Decision
 
 1. **An eligible check.** The `http_check` of an `http.request` is eligible when both hold:
-   - **The host matches.** The `host` of `verification.url` equals the `host` of `url`. Both are
-     canonical `href`s from `prepare`: lower case, IDN as punycode, default port dropped, a
-     non-default port kept. They are compared after removing one trailing dot, so
-     `www.example.com` is not `example.com`. A check of `url` itself is allowed, since Levyrail
-     only sends an anonymous `GET` of it.
+   - **The host name matches.** The host name (`URL.hostname`, without the port) of
+     `verification.url` equals that of `url`. Both are canonical `href`s from `prepare`: lower
+     case, IDN as punycode. They are compared after removing one trailing dot. The compare is
+     exact: `www.example.com` is not `example.com`. The port is not compared: whoever controls a
+     host name controls each of its ports, so a port adds no binding. A check of `url` itself is
+     allowed, since Levyrail only sends an anonymous `GET` of it.
    - **The content is named.** `expect` declares `body_contains`, `body_sha256` or both. A
      status alone does not say what was read.
 
@@ -346,7 +347,10 @@ Real PostgreSQL, two tenants and two sites wherever tenant data is touched.
 3. **Leaving `UNKNOWN`, `http.request` only (amends ADR-007 §2.4 item 1).**
    - An observation may make the action `SUCCEEDED` only when a result report with outcome
      `unknown` was accepted **while its token was live**: `execution_reports.late = false`. That
-     is, the agent said it called and could not tell the outcome.
+     is, the agent said it called and could not tell the outcome. Said the other way: once the
+     execution went `UNKNOWN` by `token_expired` or `token_revoked`, no observation makes it
+     `SUCCEEDED`, whatever is reported later. The database refuses that transition (C1's
+     migration).
    - In every other case a `present` read changes nothing: the token expired with no report, a
      late report (`late = true`, which also covers a token revoked by the kill switch, since
      `late` is true once `revoked_at` is set), or a token that was revoked. The read is stored as
@@ -369,7 +373,11 @@ Real PostgreSQL, two tenants and two sites wherever tenant data is touched.
    - the verified badge;
    - the pack summary ("Levyrail read the result itself", `apps/worker/src/evidence-pack-summary.ts`);
    - `docs/integrations/quickstart.md` and the SDK READMEs: their example checks `www.example.com`
-     for an action on `api.example.com`, which is now ineligible.
+     for an action on `api.example.com`, which is now ineligible;
+   - the public pages of `infra/landing` (C6): the home page FAQ ("an independent read of the
+     result at the source, for example a public page you named") and `how-it-works` ("Levyrail
+     reads a public HTTPS page you name") say "a page on the action's own site", and claim no
+     more than §7.3 allows.
 
    For an `http.request`, `verified` says what was read: "Levyrail read <host> and found the
    declared content". It never says that Levyrail made the call or saw it being made.

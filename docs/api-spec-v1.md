@@ -1362,8 +1362,8 @@ receipt leaves such a host out (§6.6). The `estimate` is the customer's declare
 **A check that can verify** (ADR-006 §7, amendment A1, `planned`, needs maintainer approval).
 `verification` makes the action verifiable only when it is **eligible**:
 
-- the host of `verification.url` equals the host of `url` (the canonical `host`, port included,
-  one trailing dot removed);
+- the host name of `verification.url` equals the host name of `url` (canonical, without the port,
+  one trailing dot removed; exact, so `www.example.com` is not `example.com`);
 - `expect` declares `body_contains` and/or `body_sha256`.
 
 Any other declared check is still accepted with the rules above and kept in the payload and the
