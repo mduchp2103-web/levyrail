@@ -22,11 +22,13 @@ const HEADS: Record<string, string> = {
   "/length": "HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\nfirst",
   "/chunked":
     "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nfirst\r\n",
+  "/denied": 'HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n{"code":"a"}',
 };
 const TAILS: Record<string, string> = {
   "/close": "rest",
   "/length": "rest",
   "/chunked": "4\r\nrest\r\n0\r\n\r\n",
+  "/denied": ',"more":1}',
 };
 
 describe("boundedGet: a body cut by the deadline (F14-13)", () => {
@@ -109,10 +111,31 @@ describe("boundedGet: a body cut by the deadline (F14-13)", () => {
     },
   );
 
+  it("an error body still coming at the deadline is no body; its status stands", async () => {
+    const r = await boundedGet(
+      url("/denied/slow"),
+      { ...dev(), errorBodyBytes: 4096 },
+      "text/html",
+    );
+    expect(r).toMatchObject({ kind: "error", error: "http_error", status: 404, body: null });
+  });
+
+  it("an error body whole before the deadline is returned (control)", async () => {
+    const r = await boundedGet(
+      url("/denied"),
+      { ...dev(), timeoutMs: 5_000, errorBodyBytes: 4096 },
+      "text/html",
+    );
+    expect(r).toMatchObject({ kind: "error", error: "http_error", status: 404 });
+    if (r.kind !== "error" || r.error !== "http_error") throw new Error("not an http error");
+    expect(r.body?.toString()).toBe('{"code":"a"},"more":1}');
+  });
+
+  // The controls have a deadline of their own, so a slow runner cannot turn one into a timeout.
   it.each(["/close", "/length", "/chunked"])(
     "%s: a body whole before the deadline is the response (control)",
     async (kind) => {
-      const r = await boundedGet(url(kind), dev(), "text/html");
+      const r = await boundedGet(url(kind), { ...dev(), timeoutMs: 5_000 }, "text/html");
       expect(r).toMatchObject({ kind: "response", status: 200 });
       expect(r.kind === "response" ? r.body.toString() : "").toBe("firstrest");
     },
