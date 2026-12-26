@@ -9488,7 +9488,7 @@
       },
       "put": {
         "operationId": "setReportBranding",
-        "summary": "Replace the org's report branding, the whole object; recorded as an event (session, a person of the org; spec §4.12a)",
+        "summary": "Replace the org's report branding, the whole object; recorded as an event (session, admin or above; spec §4.12a)",
         "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
@@ -9595,7 +9595,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, session_required or account_locked",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -18183,7 +18183,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, session_required or account_locked",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {

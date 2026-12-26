@@ -734,6 +734,9 @@ const operation = (d: Def): Json => {
   };
 };
 
+/** A session write that needs `admin` (ADR-017 §2.2), the role read before the body (spec §6.3b). */
+const ADMIN_WRITE_403 =
+  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked";
 const ACTION_ID = pathParam("id");
 const CONFIRM_403 =
   "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the receipt's client org; required_role names it), not_agency_member (no row in the account org; no required_role) or account_locked";
@@ -1557,10 +1560,11 @@ const DEFS: readonly Def[] = [
     id: "setReportBranding",
     status: "implemented",
     summary:
-      "Replace the org's report branding, the whole object; recorded as an event (session, a person of the org; spec §4.12a)",
+      "Replace the org's report branding, the whole object; recorded as an event (session, admin or above; spec §4.12a)",
     credential: "session",
     audience: "dashboard",
     request: "PutReportBrandingRequest",
+    forbiddenCodes: ADMIN_WRITE_403,
     ok: [["200", "The stored branding", "ReportBranding"]],
   },
   {
@@ -2275,6 +2279,7 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     params: [ACTION_ID],
     request: "PublicationRequest",
+    forbiddenCodes: ADMIN_WRITE_403,
     ok: [["200", "Recorded", "PublicationResponse"]],
     errors: {
       "409":
@@ -2350,8 +2355,7 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     params: [pathParam("id", undefined, "The verification_id.")],
     request: "VerificationPublicationRequest",
-    forbiddenCodes:
-      "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
+    forbiddenCodes: ADMIN_WRITE_403,
     ok: [["200", "Recorded", "VerificationPublicationResponse"]],
     errors: {
       "409":

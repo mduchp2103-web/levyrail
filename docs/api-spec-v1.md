@@ -218,6 +218,10 @@ The `retryable` flag says whether the **same** request may succeed later. A clie
 - `POST /v1/kill-switch`, which is idempotent by state (§1.6): after a network error, a timeout or
   `503 kill_switch_busy` (nothing was changed).
 
+A request that runs out of time is `503 service_unavailable` "request timed out", with no
+`Retry-After`; the database may still write it after the answer. Read the state before sending
+such a request again.
+
 A client must **never** resend any other request that changes state and has no idempotency key (a policy publish among them: it would create another version), and must
 not resend after an `UNKNOWN` outcome: an action whose execution is `UNKNOWN` is settled by
 read-only reconciliation or by a person, never by repeating the call (hard rule 5). The generated
@@ -2489,9 +2493,10 @@ routes need a role that depends on the request, so they check it later:
 The two callbacks that finish a connect or an install (`GET /v1/connectors/oauth/{provider}/callback`,
 `GET /v1/chat/slack/install/callback`) check the role when they complete and answer
 `303 …?error=insufficient_role` (§6.6b, §4.15), not a problem body. An agent key holds no role and
-is unchanged: it never approves (ADR-001 §10). Today's operations do not answer `insufficient_role`
-yet, so their OpenAPI `403` text does not name it: it is added to each gated operation with C2's
-route PR, which turns this section `implemented`.
+is unchanged: it never approves (ADR-001 §10). The check is served on the routes of the `admin`
+row and on `POST /v1/clients` (ADR-017 §2.2; the drift test `apps/api/test/role-admin-row.pg.test.ts`);
+the other rows follow with their route PRs. Where it is served, the problem carries `required_role`;
+the OpenAPI `403` text of some of these operations does not name `insufficient_role` yet.
 
 **Adding a client** (`POST /v1/clients`, §6.3a) needs an `owner` **who is the account's holder**
 (ADR-017 §2.5). An owner who is not the holder (every owner, while the account has no holder) is
@@ -2599,6 +2604,10 @@ The answer is the state that stands, so a second call changes nothing:
 | `"public": true`  | a sandbox action          | `409 sandbox_receipt_not_public`; nothing is written (§4.16; ADR-014 §2.6)                                       |
 | `"public": false` | public                    | `200`, `public_id: null`; the link stops working at once                                                         |
 | `"public": false` | not public (or never was) | `200`, `public_id: null`; nothing is written                                                                     |
+
+When the database is busy (a lock or statement timeout, a serialisation failure or a
+deadlock), the answer is the retryable `503 service_unavailable` with `Retry-After: 1`, and
+nothing was written.
 
 Eligible (ADR-005 §2.11, read again at every public read): execution `SUCCEEDED`, verification
 `VERIFIED` with `evidence_level` `verified`, not a sandbox action, the org's content not erased;
@@ -3315,7 +3324,9 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   never an edit. A second agency confirmation while one is active is `409 already_confirmed`; a
   `withdraws` that names no active agency confirmation is `409 not_withdrawable`. A role below
   `approver` is `403 insufficient_role`, and a person with no row in the account org is
-  `403 not_agency_member` (no `required_role`), both before the receipt is read.
+  `403 not_agency_member` (no `required_role`), both before the receipt is read. When the database is busy (a lock or statement timeout, a serialisation failure or a
+  deadlock), the answer is the retryable `503 service_unavailable` with `Retry-After: 1`, and
+  nothing was written.
 - **As the client:** an agency person asks with `POST …/confirmation-requests` and `{}` or no body.
   The client is the receipt's own org and is never named in a request. Levyrail e-mails the client
   org's checked address a single-use link, valid 7 days, with a 128-bit token in the URL fragment.
@@ -3328,9 +3339,11 @@ created_at, expires_at }`: no address, no token, no link. The route sends no mai
   limit of 20 per org per hour is `429 rate_limited` with `Retry-After: 3600` (the window, since the
   database says only "refused"; it can be late, never early). The per-session limit answers
   `429 rate_limited` too, with its own `Retry-After`. A malformed id and another org's receipt are the generic `404`.
+  A busy database is `503 service_unavailable` with `Retry-After: 1`, and nothing was written.
 - **The address** (`admin` only, `implemented`): `PUT /v1/client-org/confirmation-email` stores it
   unchecked and e-mails a 6-digit code; `POST …/confirmation-email/check` checks it (30 minutes, 5
-  attempts). A wrong, an expired and an exhausted code give the same `409 code_invalid`. Both answer
+  attempts). A wrong, an expired and an exhausted code give the same `409 code_invalid`. A busy
+  database is `503 service_unavailable` with `Retry-After: 1` on both, and nothing was written. Both answer
   `200` with `{ email, status }`: the `PUT` `unchecked` (or `checked` when it was the checked
   address already: nothing is sent and nothing changes), the `check` `checked`. The address is
   stored as typed after the sign-in's normalisation (NFC, trimmed, lower case) and must be printable
@@ -3407,7 +3420,9 @@ an unknown one and a malformed id are the generic `404`.
 **Eligible** (read again at every public read): `done`, verdict `VERIFIED`, not a re-check
 (`rechecks_of` is `null`), signed by a key that is not revoked (with every key revoked the page is the `404`, and the same
 `public_id` answers again once the verification is signed again), and the org's content not erased.
-Otherwise `"public": true` is `409 not_publishable`, a signature still `"pending"` included. A later
+Otherwise `"public": true` is `409 not_publishable`, a signature still `"pending"` included. When the database is busy (a lock or statement timeout, a serialisation failure or a
+deadlock), the answer is the retryable `503 service_unavailable` with `Retry-After: 1`, and
+nothing was written. A later
 re-check does not end a page. Each publication or withdrawal records `verify_only.published` or
 `verify_only.unpublished` in the ledger; neither is sent as a webhook. `planned`:
 `GET /v1/verifications/{id}` (§4.20) gains `public` and `public_id` (optional in
