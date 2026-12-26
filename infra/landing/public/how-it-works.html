@@ -488,6 +488,64 @@
           No. Your policy decides which actions need a person. The rest run inside your rules and
           budget.
         </p>
+        <h2 id="launch-demo">The launch demo</h2>
+        <p class="lead">Approve before. Verify after. On real work.</p>
+        <p>
+          Two setups are being connected for launch to show both halves. The receipts below are
+          illustrations with sample data; real receipts, with private data hidden, replace them at
+          launch.
+        </p>
+        <div class="g2 demo">
+          <article class="card">
+            <p class="tag">Part 1 · Approve before</p>
+            <h3 class="demo-title">EuroVN's content pipeline</h3>
+            <p>
+              EuroVN runs its own content pipeline in Python. Before it publishes an article or
+              calls a paid API, it asks Levyrail: the policy decides, a person approves, and the
+              budget holds.
+            </p>
+            <div class="receipt">
+              <div class="receipt-head">
+                <span>Receipt · publish article</span>
+                <span class="badge b-self">SELF-REPORTED</span>
+              </div>
+              <dl>
+                <dt>Approved</dt>
+                <dd>by a person, before it ran</dd>
+                <dt>Cost</dt>
+                <dd>within the budget</dd>
+                <dt>Result</dt>
+                <dd>reported by the pipeline; Levyrail did not read it back</dd>
+              </dl>
+              <p class="illus">Illustration · sample data</p>
+            </div>
+          </article>
+          <article class="card">
+            <p class="tag">Part 2 · Verify after</p>
+            <h3 class="demo-title">A demo WordPress site</h3>
+            <p>
+              In our demo, an agent publishes a post on a WordPress site. Levyrail then reads the
+              post back from the site's API and stores what it read, so the receipt can say
+              verified, with the evidence. On your own site, Levyrail reads a public HTTPS page you
+              name, such as the published post.
+            </p>
+            <div class="receipt">
+              <div class="receipt-head">
+                <span>Receipt · cms_post</span>
+                <span class="badge b-ok">VERIFIED</span>
+              </div>
+              <dl>
+                <dt>Approved</dt>
+                <dd>by a person, before it ran</dd>
+                <dt>Checked</dt>
+                <dd>independent read of the post: title and text match</dd>
+                <dt>Evidence</dt>
+                <dd>stored with the receipt</dd>
+              </dl>
+              <p class="illus">Illustration · sample data</p>
+            </div>
+          </article>
+        </div>
         <h2 id="more">Read more</h2>
         <ul>
           <li><a href="/human-in-the-loop-ai-agents">Human-in-the-loop approval patterns</a></li>
