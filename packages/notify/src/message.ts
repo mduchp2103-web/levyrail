@@ -80,6 +80,85 @@ function amountField(payload: Readonly<Record<string, unknown>>): MessageField |
   return shown === null ? null : { label: "Amount", value: shown, code: true };
 }
 
+const HEX64 = /^[0-9a-f]{64}$/;
+const CHECK_SHOWN_MAX = 2400;
+
+/** Characters a chat renderer writes for a text: `&` is escaped as `&amp;` in Slack and Telegram. */
+const chatLength = (t: string): number => t.length + 4 * (t.split("&").length - 1);
+
+/** ADR-006 A1 §7.2 item 1: the host name, case folded by the parser, without one trailing dot. */
+const hostName = (u: string): string => new URL(u).hostname.replace(/\.$/, "");
+
+/**
+ * The `http_check` an agent declared for an `http.request` (ADR-006 A1 §7.2 item 4). `[]` when none
+ * is declared; `null` when one is declared but cannot be shown whole (then the message has no
+ * buttons and the approval stays on the dashboard). A check that cannot verify the action is shown
+ * with the reason: another host than the action's, or no content compared.
+ */
+function checkFields(v: unknown, actionUrl: string): MessageField[] | null {
+  if (v === undefined) return [];
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
+  const c = v as Record<string, unknown>;
+  const e = c["expect"];
+  if (c["check"] !== "http_check" || typeof e !== "object" || e === null || Array.isArray(e))
+    return null;
+  const x = e as Record<string, unknown>;
+  const url = c["url"];
+  if (typeof url !== "string" || !SHOWABLE_URL.test(url) || UNSHOWABLE_IN_URL.test(url))
+    return null;
+  if (/[?#]/.test(url)) return null;
+  const status = x["status"];
+  if (typeof status !== "number" || !Number.isInteger(status) || status < 200 || status > 299)
+    return null;
+  const contains = x["body_contains"];
+  if (
+    contains !== undefined &&
+    (typeof contains !== "string" ||
+      !/^[\x20-\x7E]{1,256}$/.test(contains) ||
+      UNSHOWABLE_IN_URL.test(contains))
+  )
+    return null;
+  const sha = x["body_sha256"];
+  if (sha !== undefined && (typeof sha !== "string" || !HEX64.test(sha))) return null;
+  // one chat message holds at most 3000 characters in Slack and 4096 in Telegram: a check that would
+  // not fit next to the action's own URL is not shown, so there are no buttons (never a message the
+  // provider refuses, and never a part of the check cut off)
+  // (counted as the renderers write it: an `&` takes 5 characters, `&amp;`)
+  const shownLength =
+    chatLength(actionUrl) +
+    chatLength(url) +
+    (typeof contains === "string" ? chatLength(contains) : 0);
+  if (shownLength > CHECK_SHOWN_MAX) return null;
+  let sameHost: boolean;
+  try {
+    sameHost = hostName(url) === hostName(actionUrl);
+  } catch {
+    return null;
+  }
+  const reasons = [
+    ...(sameHost ? [] : ["it does not read the action's own host"]),
+    ...(contains === undefined && sha === undefined ? ["it compares no content"] : []),
+  ];
+  const expects = [
+    `status ${status}`,
+    ...(typeof contains === "string" ? [`body contains "${contains}"`] : []),
+    ...(typeof sha === "string" ? [`body sha256 ${sha}`] : []),
+  ];
+  return [
+    { label: "Check URL", value: url, code: true },
+    { label: "Check expects", value: expects.join("; "), code: true },
+    ...(reasons.length === 0
+      ? []
+      : [
+          {
+            label: "About this check",
+            value: `This check cannot verify the action: ${reasons.join("; ")}.`,
+            code: false,
+          },
+        ]),
+  ];
+}
+
 /** `null` means: not every decisive field can be shown in full, so no buttons. */
 function decisiveFields(
   type: string,
@@ -102,8 +181,10 @@ function decisiveFields(
     if (url === null || !SHOWABLE_URL.test(url) || UNSHOWABLE_IN_URL.test(url) || /[?#]/.test(url))
       return null;
     const bound = p["body_sha256"];
-    if (bound !== undefined && (typeof bound !== "string" || !/^[0-9a-f]{64}$/.test(bound)))
-      return null;
+    if (bound !== undefined && (typeof bound !== "string" || !HEX64.test(bound))) return null;
+    // ADR-006 A1 §7.2 item 4: the declared check is shown, whole, or there are no buttons
+    const checked = checkFields(p["verification"], url);
+    if (checked === null) return null;
     return [
       { label: "Method", value: method, code: true },
       { label: "URL", value: url, code: true },
@@ -112,6 +193,7 @@ function decisiveFields(
         value: typeof bound === "string" ? `yes (${bound.slice(0, 8)}…)` : "no",
         code: false,
       },
+      ...checked,
     ];
   }
   if (type === "stripe.refund") {
