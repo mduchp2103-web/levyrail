@@ -1466,6 +1466,8 @@ never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
   API (hard rule 1); an unknown cost is an empty amount with `cost_state` `pending`, never `0`
   (hard rule 7); `cost_currency` is empty exactly when the amount is; `null` is an empty field;
   times are RFC 3339 in UTC with milliseconds. The settle note is not exported.
+  `planned` (ADR-027 §7.2 item 4): a `verification` column after `evidence_level`, and the
+  `approval` cells may hold `invalidated` and `expired`.
 - **The file.** RFC 4180, every field quoted, `CRLF` between rows, a header row, UTF-8 with a byte
   order mark. Control, bidirectional, separator and tag characters become `U+FFFD` first; then a
   field whose first character that is not a space (`U+0020`, `U+00A0`, `U+3000`) or a tab is `=`,

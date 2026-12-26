@@ -72,7 +72,9 @@ describe("GET /v1/report: approval and verification states (ADR-027 §7)", () =>
     expect(report).toBeDefined();
     const items = report?.properties.rows.items;
     const t = report?.properties.totals;
-    expect(JSON.stringify(items?.properties.approval)).toContain("invalidated");
+    for (const v of ["invalidated", "expired"])
+      expect(JSON.stringify(items?.properties.approval)).toContain(`"${v}"`);
+    expect(JSON.stringify(items?.properties.verification)).toContain('"NOT_CHECKED"');
     expect(items?.required ?? []).not.toContain("verification");
     expect(t?.required ?? []).not.toContain("verification_failed");
     expect(Object.keys(t?.properties ?? {})).toEqual(

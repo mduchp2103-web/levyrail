@@ -504,7 +504,8 @@ A test names the case it covers. Every database, worker or route test uses two o
      (hard rule 4), whether or not a person had approved.
    - `expired`: a person was needed or decided, and the authorization ended `EXPIRED`, decided or
      not. This covers an approval offer that expired before dispatch.
-   - `null`: no person was needed, so an `ALLOW` action that ends `INVALIDATED` is `null`. A
+   - `null`: no person was needed, so an `ALLOW` action that ends `INVALIDATED` or `EXPIRED`
+     (an authorization that expired before dispatch) is `null`. A
      request withdrawn (`CANCELLED`) before any decision is also `null`. A request approved and then
      withdrawn stays `approved`.
 2. **`verification`** is new on every row: `VERIFIED`, `FAILED`, `UNKNOWN` or `NOT_CHECKED`. It is
@@ -517,8 +518,8 @@ A test names the case it covers. Every database, worker or route test uses two o
    - `approved_by_person` counts only rows whose `approval` is `approved`;
    - new `invalidated` and `expired` count those rows;
    - new `verification_failed` counts the month's actions whose verification is `FAILED`. It is a
-     part of `succeeded`, not next to it: only a `SUCCEEDED` action has a verification state
-     (`actions_verification_needs_execution`, migration 0028).
+     part of `succeeded`, not next to it: only a `SUCCEEDED` action has a verification state other than
+     `NOT_CHECKED` (`actions_verification_needs_execution`, migration 0028).
    - The other totals are unchanged.
 4. **Export (§2.7).** The CSV adds one column, `verification`, after `evidence_level`. `approval`
    cells may hold the two new values. The safe-cell rules of §2.8 apply unchanged.
@@ -532,7 +533,7 @@ A test names the case it covers. Every database, worker or route test uses two o
 
 - `MonthlyReport` is strict, and the API checks its own answer with it
   (`apps/api/src/routes/report.ts`). So in C3's contract PR the new row field and the three totals
-  are **optional** (absent, never `null` in their place), as `public_id` was. They become required in
+  are **optional** (absent, never `null` in their place), as `public_id` still is. They become required in
   the PR that fills them (C1's count with C2's route).
 
 - `/v1/report` and its export are session routes for the dashboard. They are not in the v1 freeze,
@@ -551,13 +552,13 @@ Real PostgreSQL, two orgs, two sites.
    `approved_by_person`.
 3. A `REQUIRE_APPROVAL` action expired undecided, and one approved whose offer expired before
    dispatch: both `approval expired`, counted in `expired`, not in `approved_by_person`.
-4. An `ALLOW` action: `approval null`, also when it ends `INVALIDATED`. A request withdrawn before
+4. An `ALLOW` action: `approval null`, also when it ends `INVALIDATED` or `EXPIRED`. A request withdrawn before
    any decision: `null`.
 5. The other org's actions change none of the figures.
 
 ### 7.5 Owners and gates
 
-- **C3** (gate C14): this text, spec §4.12 and §4.12b, the contract (`ReportRow`, `ReportTotals`).
+- **C3** (gate C14): this text, spec §4.12 and §4.12b (`planned` lines), the contract (`ReportRow`, `ReportTotals`).
 - **C1** (gate C14): the counting function and its tests (the red test of F8-1 and F8-2 is in the
   finding).
 - **C2** (gate C14): the CSV column and the e-mail lines.
