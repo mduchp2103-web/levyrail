@@ -296,7 +296,7 @@ export function AnomalyAlerts({
         ];
 
   return (
-    <section aria-labelledby="alerts-title">
+    <section aria-labelledby="alerts-title" className="lr-card section-card">
       <h2 id="alerts-title">Alerts</h2>
       <p>
         An alert counts rows Levyrail holds against a threshold. It does not say why, and a rule

@@ -2200,11 +2200,12 @@ dl.asked-money {
   font-variant-numeric: tabular-nums;
 }
 
-/* Web v3: the publish form is a kit card; its title sits in the card's head, the form in its body. */
-.policy-publish.lr-card {
-  margin-block-start: var(--lr-space-4);
+/* Web v3: a section of text and form in a kit card, its heading first (Policies' publish form,
+   General's usage, kill switch and alerts). */
+.lr-card.section-card {
+  margin-block: var(--lr-space-4) 0;
   padding: var(--lr-space-4);
 }
-.policy-publish > .lr-card-title {
-  margin-block-end: var(--lr-space-3);
+.section-card > h2:first-child {
+  margin-block: 0 var(--lr-space-3);
 }

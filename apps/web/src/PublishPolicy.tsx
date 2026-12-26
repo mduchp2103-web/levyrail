@@ -165,7 +165,7 @@ export function PublishPolicy({
 
   if (phase.kind === "unknown") {
     return (
-      <section aria-label="Publish a version" className="lr-card policy-publish">
+      <section aria-label="Publish a version" className="lr-card section-card">
         <h2 className="lr-card-title">Publish a new version</h2>
         <p role="alert" ref={unknownRef} tabIndex={-1}>
           It may or may not have been published. Read the policy again before sending anything.
@@ -187,7 +187,7 @@ export function PublishPolicy({
     );
   }
   return (
-    <section aria-label="Publish a version" className="lr-card policy-publish">
+    <section aria-label="Publish a version" className="lr-card section-card">
       <h2 className="lr-card-title">Publish a new version</h2>
       {/* Label above, the field across the width, as the draft of Preview (C5 walk 9, W9-6). */}
       <label className="policy-preview-draft">
