@@ -27,6 +27,7 @@ const app = createApp({
     },
   },
   telegram: { webhookSecret: "w".repeat(32) },
+  publicAnchors: {} as never,
   branding: {} as never,
   webhooks: {} as never,
   webhookDeliveries: {} as never,
