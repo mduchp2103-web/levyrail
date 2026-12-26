@@ -143,7 +143,7 @@ export async function boundedPostWebhook(
     const res = await new Promise<IncomingMessage>((resolve, reject) => {
       // F13-19: Node answers an upgrade (101) with neither `response` nor `error`, and a later abort
       // with no event either, so the upgrade settles the call here. The abort listener is a defence:
-      // Node's own \`signal\` handling has settled every other case tried, before it fires.
+      // Node's own `signal` handling has settled every other case tried, before it fires.
       const onAbort = () => {
         req.destroy();
         reject(new Error("aborted"));
