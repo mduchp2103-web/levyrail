@@ -1359,7 +1359,7 @@ receipt leaves such a host out (§6.6). The `estimate` is the customer's declare
 `missing_field`, `invalid_method`, `invalid_url`, `invalid_summary`, `invalid_hash` or
 `invalid_verification`.
 
-**A check that can verify** (ADR-006 §7, amendment A1, `planned`, needs maintainer approval).
+**A check that can verify** (ADR-006 §7, amendment A1, accepted; `planned` until the deploy of 28/12).
 `verification` makes the action verifiable only when it is **eligible**:
 
 - the host name of `verification.url` equals the host name of `url` (canonical, without the port,

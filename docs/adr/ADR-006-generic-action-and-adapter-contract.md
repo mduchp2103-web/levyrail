@@ -2,8 +2,8 @@
 
 - Status: **Accepted** (Brief 34 A0, founder approval of 29/11/2026)
 - Amendment A1 (§7, a check of the action's own target, `http.request` only; findings F12-1 and
-  F12-2): **Proposed**,
-  needs maintainer approval.
+  F12-2): **Accepted** (maintainer approval of 26/12/2026, levyrail-ops #5 8091841592 and
+  8092487152).
 - Date: 2026-11-29
 - Ticket: LEV-012 · F-IDs: F01, F02, F04, F05
 - Amends: ADR-001 §4 (`actions.type`, the CMS columns of `actions`), ADR-001 §5 (fingerprint of
@@ -283,9 +283,11 @@ Real PostgreSQL, two tenants and two sites wherever tenant data is touched.
 - Reversible only before generic rows exist; after that it is forward-only, like every
   migration here.
 
-## 7. Amendment A1 (proposed 26/12/2026): a check of the action's own target
+## 7. Amendment A1 (accepted 26/12/2026): a check of the action's own target
 
-- Status: **Proposed**, needs maintainer approval. Raised by the Fable audit, round 2, row 12
+- Status: **Accepted**. The maintainer approved the four points of levyrail-ops #5 8091638379
+  (8091841592), and by name the exact host name of item 1 and the end of public pages of item 6
+  (8092487152). Raised by the Fable audit, round 2, row 12
   (findings F12-1 and F12-2, levyrail-ops #2 8091324696); the rule put to the maintainer is
   levyrail-ops #5 8091638379.
 - Amends: §2.3 (footnote ²), §2.6 and §4 (rule 6) of this ADR, and ADR-007 §2.4 item 1, **for
