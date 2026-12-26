@@ -33,6 +33,7 @@ import {
 import { createApp } from "../src/index.js";
 import { PEPPER, call } from "./actions-harness.js";
 import { type Reply, Store, makeCert } from "./woo-store-harness.js";
+import { awaitSafeWindow } from "./auth/window-guard.js";
 
 const SECRET = "s".repeat(40);
 const SEAL: ConnectorKey = { id: "k1", key: randomBytes(32) };
@@ -482,6 +483,7 @@ describePg("Mailchimp connect route (spec §6.6g, real Postgres)", () => {
   it("shares the bucket of POST /v1/connectors/accounts: ten per org per hour, refused ones included, 429 after", async () => {
     const { a, b, pa, pb } = await pair();
     // Five refused posts to each route make ten hits of one bucket.
+    await awaitSafeWindow();
     for (let i = 0; i < 5; i++) {
       expect((await send(pa, body({ writes_acknowledged: false }))).status).toBe(400);
       expect((await send(pa, { provider: "stripe" }, undefined, app, ACCOUNTS)).status).toBe(400);

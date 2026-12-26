@@ -167,6 +167,7 @@ const REQUESTS = {
   SetAnomalySettingsRequest: api.SetAnomalySettingsRequest,
   MagicLinkRequest: api.MagicLinkRequest,
   VerifyRequest: api.VerifyRequest,
+  SignInCodeVerifyRequest: api.SignInCodeVerifyRequest,
   CreateApiKeyRequest: api.CreateApiKeyRequest,
   SwitchClientRequest: api.SwitchClientRequest,
   CreateClientRequest: api.CreateClientRequest,
@@ -175,6 +176,7 @@ const REQUESTS = {
   SetWebhookEndpointStateRequest: api.SetWebhookEndpointStateRequest,
   ResendWebhookDeliveryRequest: api.ResendWebhookDeliveryRequest,
   PublicationRequest: api.PublicationRequest,
+  VerificationPublicationRequest: api.VerificationPublicationRequest,
   VatFacts: api.VatFacts,
   SetWalletLimitRequest: api.SetWalletLimitRequest,
   X402Report: api.X402Report,
@@ -190,6 +192,12 @@ const REQUESTS = {
   CreateEmailCheckRequest: api.CreateEmailCheckRequest,
   ConfirmEmailCheckRequest: api.ConfirmEmailCheckRequest,
   PlanReservationRequest: api.PlanReservationRequest,
+  CreateConfirmationRequest: api.CreateConfirmationRequest,
+  CreateConfirmationLinkRequest: api.CreateConfirmationLinkRequest,
+  PutConfirmationEmailRequest: api.PutConfirmationEmailRequest,
+  CheckConfirmationEmailRequest: api.CheckConfirmationEmailRequest,
+  ConfirmationViewRequest: api.ConfirmationViewRequest,
+  ConfirmationConfirmRequest: api.ConfirmationConfirmRequest,
   UndoActionRequest: api.UndoActionRequest,
   CreateVerificationRequest: api.CreateVerificationRequest,
 } as const;
@@ -228,6 +236,8 @@ const RESPONSES = {
   UsageResponse: api.UsageResponse,
   PublicationResponse: api.PublicationResponse,
   PublicReceiptV1: api.PublicReceiptV1,
+  VerificationPublicationResponse: api.VerificationPublicationResponse,
+  PublicVerificationV1: api.PublicVerificationV1,
   ActionStatusV1: api.ActionStatusV1,
   ApiKeyV1: api.ApiKeyV1,
   MoneyAmountV1: api.MoneyAmountV1,
@@ -265,6 +275,12 @@ const RESPONSES = {
   AgentVerifiedRate: api.AgentVerifiedRate,
   VerifiedRateResponse: api.VerifiedRateResponse,
   PlanReservationAccepted: api.PlanReservationAccepted,
+  ConfirmationV1: api.ConfirmationV1,
+  ConfirmationList: api.ConfirmationList,
+  ConfirmationLinkRequestV1: api.ConfirmationLinkRequestV1,
+  ConfirmationEmailV1: api.ConfirmationEmailV1,
+  ConfirmationViewV1: api.ConfirmationViewV1,
+  ConfirmationConfirmedV1: api.ConfirmationConfirmedV1,
   ReceiptSignature: api.ReceiptSignature,
   ReceiptKeysResponse: api.ReceiptKeysResponse,
   AnchorAddressesResponse: api.AnchorAddressesResponse,
@@ -719,6 +735,10 @@ const operation = (d: Def): Json => {
 };
 
 const ACTION_ID = pathParam("id");
+const CONFIRM_403 =
+  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the receipt's client org; required_role names it), not_agency_member (no row in the account org; no required_role) or account_locked";
+const CONFIRM_EMAIL_403 =
+  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below admin; required_role names it), not_agency_member (no row in the account org; no required_role) or account_locked";
 const CONNECTOR_ACCOUNT_ID = pathParam("id", undefined, "The id of a connector account.");
 const PROVIDER = (which: string) =>
   pathParam("provider", { type: "string", pattern: "^[a-z][a-z0-9_]{0,31}$" }, which);
@@ -899,6 +919,232 @@ const DEFS: readonly Def[] = [
     scope: "actions:read",
     params: [pathParam("id", undefined, "The verification_id.")],
     ok: [["200", "State", "VerificationV1"]],
+  },
+  // ADR-034 §3: confirmations by agency and client (spec §6.6j). A statement recorded and signed by
+  // Levyrail, never the person's own signature, and no verification of its own (rules 6, 10).
+  {
+    method: "get",
+    path: "/v1/actions/{id}/confirmations",
+    id: "listActionConfirmations",
+    status: "implemented",
+    summary:
+      "Every confirmation and withdrawal of the action receipt, oldest first, with its JWS once signed, and each confirmation's latest state; no person, no address (spec §6.6j; ADR-034 §3.2)",
+    credential: "any",
+    scope: "receipts:read",
+    params: [pathParam("id", undefined, "The action id.")],
+    ok: [["200", "The list", "ConfirmationList"]],
+    errors: {
+      "404": "not_found (generic body: other tenant, other agent or no such id)",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/actions/{id}/confirmations",
+    id: "createActionConfirmation",
+    status: "implemented",
+    summary:
+      "Confirm the action receipt as the agency, or withdraw an agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
+    credential: "session",
+    audience: "dashboard",
+    params: [pathParam("id", undefined, "The action id.")],
+    request: "CreateConfirmationRequest",
+    forbiddenCodes: CONFIRM_403,
+    ok: [
+      ["201", "The confirmation or withdrawal; its JWS follows from the worker", "ConfirmationV1"],
+    ],
+    errors: {
+      "404": "not_found (generic body: another org's receipt, or no such id)",
+      "409":
+        "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active) or not_withdrawable (withdraws names no active agency confirmation of this receipt)",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/actions/{id}/confirmation-requests",
+    id: "createActionConfirmationRequest",
+    status: "implemented",
+    summary:
+      "E-mail the client org's checked address a single-use link to confirm the action receipt; the client is the receipt's own org (session; spec §6.6j; ADR-034 §3.2)",
+    credential: "session",
+    audience: "dashboard",
+    params: [pathParam("id", undefined, "The action id.")],
+    request: "CreateConfirmationLinkRequest",
+    forbiddenCodes: CONFIRM_403,
+    ok: [["201", "The request; the address is not in the answer", "ConfirmationLinkRequestV1"]],
+    errors: {
+      "404": "not_found (generic body: another org's receipt, or no such id)",
+      "409":
+        "not_confirmable (not VERIFIED and signed, and the client has no active confirmation to withdraw), confirmation_email_unchecked or confirmation_request_open",
+      "429":
+        "rate_limited (20 requests per org per hour: Retry-After 3600, late but never early; or the per-session limit, with its own Retry-After)",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/verifications/{id}/confirmations",
+    id: "listVerificationConfirmations",
+    status: "implemented",
+    summary:
+      "Every confirmation and withdrawal of the verification receipt, oldest first, with its JWS once signed, and each confirmation's latest state; no person, no address (spec §6.6j; ADR-034 §3.2)",
+    credential: "any",
+    scope: "receipts:read",
+    params: [pathParam("id", undefined, "The verification id.")],
+    ok: [["200", "The list", "ConfirmationList"]],
+    errors: {
+      "404": "not_found (generic body: other tenant, other agent or no such id)",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/verifications/{id}/confirmations",
+    id: "createVerificationConfirmation",
+    status: "implemented",
+    summary:
+      "Confirm the verification receipt as the agency, or withdraw an agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
+    credential: "session",
+    audience: "dashboard",
+    params: [pathParam("id", undefined, "The verification id.")],
+    request: "CreateConfirmationRequest",
+    forbiddenCodes: CONFIRM_403,
+    ok: [
+      ["201", "The confirmation or withdrawal; its JWS follows from the worker", "ConfirmationV1"],
+    ],
+    errors: {
+      "404": "not_found (generic body: another org's receipt, or no such id)",
+      "409":
+        "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active) or not_withdrawable (withdraws names no active agency confirmation of this receipt)",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/verifications/{id}/confirmation-requests",
+    id: "createVerificationConfirmationRequest",
+    status: "implemented",
+    summary:
+      "E-mail the client org's checked address a single-use link to confirm the verification receipt; the client is the receipt's own org (session; spec §6.6j; ADR-034 §3.2)",
+    credential: "session",
+    audience: "dashboard",
+    params: [pathParam("id", undefined, "The verification id.")],
+    request: "CreateConfirmationLinkRequest",
+    forbiddenCodes: CONFIRM_403,
+    ok: [["201", "The request; the address is not in the answer", "ConfirmationLinkRequestV1"]],
+    errors: {
+      "404": "not_found (generic body: another org's receipt, or no such id)",
+      "409":
+        "not_confirmable (not VERIFIED and signed, and the client has no active confirmation to withdraw), confirmation_email_unchecked or confirmation_request_open",
+      "429":
+        "rate_limited (20 requests per org per hour: Retry-After 3600, late but never early; or the per-session limit, with its own Retry-After)",
+    },
+  },
+  {
+    method: "put",
+    path: "/v1/client-org/confirmation-email",
+    id: "putConfirmationEmail",
+    status: "implemented",
+    summary:
+      "Set the client org's confirmation address; stored unchecked until its e-mailed 6-digit code is checked (session, admin; spec §6.6j; ADR-034 §3.2)",
+    credential: "session",
+    audience: "dashboard",
+    request: "PutConfirmationEmailRequest",
+    forbiddenCodes: CONFIRM_EMAIL_403,
+    ok: [
+      [
+        "200",
+        "The address in its normal form: `unchecked` (a new 6-digit code is e-mailed once, after the commit), or `checked` when it was the checked address already (nothing is sent, nothing changes)",
+        "ConfirmationEmailV1",
+      ],
+    ],
+    errors: {
+      "429":
+        "rate_limited (5 code e-mails per client org and 3 per address an hour, counted after the role and the membership; a PUT that ends unchanged counts; Retry-After)",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/client-org/confirmation-email/check",
+    id: "checkConfirmationEmail",
+    status: "implemented",
+    summary:
+      "Check the address with its code: valid 30 minutes, 5 attempts (session, admin; spec §6.6j; ADR-034 §3.2)",
+    credential: "session",
+    audience: "dashboard",
+    request: "CheckConfirmationEmailRequest",
+    forbiddenCodes: CONFIRM_EMAIL_403,
+    ok: [["200", "The address, checked", "ConfirmationEmailV1"]],
+    errors: {
+      "409":
+        "code_invalid (the same body for a wrong, an expired and an exhausted code; a new PUT sends a new code)",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/actions/{id}/evidence-pack",
+    id: "getActionEvidencePack",
+    status: "implemented",
+    summary:
+      "An action receipt's evidence pack (spec §6.6i; ADR-034 §4): `snapshot/` only for a session of approver or above, else listed as withheld",
+    credential: "any",
+    scope: "receipts:read",
+    params: [pathParam("id")],
+    ok: [
+      [
+        "200",
+        "The pack: a ZIP whose `manifest.json` follows `EvidencePackManifest` and whose `manifest.jws` signs `levyrail.evidence_pack.v1` (ADR-034 §4.2)",
+        undefined,
+        {
+          "Content-Type": { schema: { type: "string", const: "application/zip" } },
+          "Content-Disposition": {
+            schema: {
+              type: "string",
+              pattern: '^attachment; filename="levyrail-evidence-[A-Za-z0-9_-]{1,64}\\.zip"$',
+            },
+          },
+          "Cache-Control": { schema: { type: "string", const: "no-store" } },
+          "X-Content-Type-Options": { schema: { type: "string", const: "nosniff" } },
+        },
+      ],
+    ],
+    errors: {
+      "404": "not_found (outside the receipt's visibility, spec §1.4)",
+      "413": "pack_too_large (over 25 MiB; never built in part)",
+      "503":
+        "service_unavailable (a key that signed the receipt is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/verifications/{id}/evidence-pack",
+    id: "getVerificationEvidencePack",
+    status: "implemented",
+    summary:
+      "A verification receipt's evidence pack (spec §6.6i; ADR-034 §4): `snapshot/` only for a session of approver or above, else listed as withheld",
+    credential: "any",
+    scope: "receipts:read",
+    params: [pathParam("id")],
+    ok: [
+      [
+        "200",
+        "The pack: a ZIP whose `manifest.json` follows `EvidencePackManifest` and whose `manifest.jws` signs `levyrail.evidence_pack.v1` (ADR-034 §4.2)",
+        undefined,
+        {
+          "Content-Type": { schema: { type: "string", const: "application/zip" } },
+          "Content-Disposition": {
+            schema: {
+              type: "string",
+              pattern: '^attachment; filename="levyrail-evidence-[A-Za-z0-9_-]{1,64}\\.zip"$',
+            },
+          },
+          "Cache-Control": { schema: { type: "string", const: "no-store" } },
+          "X-Content-Type-Options": { schema: { type: "string", const: "nosniff" } },
+        },
+      ],
+    ],
+    errors: {
+      "404": "not_found (outside the receipt's visibility, spec §1.4)",
+      "413": "pack_too_large (over 25 MiB; never built in part)",
+      "503":
+        "service_unavailable (a key that signed the receipt is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
+    },
   },
   {
     method: "post",
@@ -1642,6 +1888,37 @@ const DEFS: readonly Def[] = [
     },
   },
   {
+    method: "post",
+    path: "/v1/auth/sign-in-code/verify",
+    id: "verifySignInCode",
+    setsSession: true,
+    status: "implemented",
+    summary:
+      "Exchange the six-digit code of the sign-in e-mail for a session (spec §6.2; ADR-005b §2.2)",
+    credential: "none",
+    audience: "dashboard",
+    request: "SignInCodeVerifyRequest",
+    ok: [
+      [
+        "200",
+        "Signed in; cookies set",
+        "VerifyResponse",
+        {
+          "Set-Cookie": {
+            description:
+              "The session cookie `__Host-levyrail_session` (HttpOnly, Secure, SameSite=Strict, 8 hours) and the second cookie of spec §6.2; one header for each.",
+            schema: { type: "string" },
+          },
+        },
+      ],
+    ],
+    errors: {
+      "400":
+        "invalid_code (one answer for every refusal of a well-formed code) or validation_failed",
+      "403": "account_locked",
+    },
+  },
+  {
     method: "get",
     path: "/v1/session",
     id: "getSession",
@@ -2025,6 +2302,119 @@ const DEFS: readonly Def[] = [
         },
       ],
     ],
+  },
+  // ADR-034 §3.2: the client's link. The token is read from the URL fragment by the page and sent in
+  // a POST body only; a foreign, used, expired or voided token is the same generic 404.
+  {
+    method: "post",
+    path: "/public/confirmations/view",
+    id: "viewConfirmation",
+    status: "implemented",
+    summary:
+      "What the client's link page shows: its own allowlist, never the payload, cost, policy, ids or the address (spec §6.6j; ADR-034 §3.2)",
+    credential: "none",
+    audience: "dashboard",
+    request: "ConfirmationViewRequest",
+    ok: [["200", "The receipt, as the link page shows it", "ConfirmationViewV1"]],
+    errors: {
+      "404":
+        "not_found (generic: a foreign, used, expired or voided token, or a receipt with a newer version)",
+      "429": "rate_limited (per IP)",
+    },
+  },
+  {
+    method: "post",
+    path: "/public/confirmations/confirm",
+    id: "confirmConfirmation",
+    status: "implemented",
+    summary:
+      "Confirm as the client: records the confirmation and consumes the token in one transaction (spec §6.6j; ADR-034 §3.2)",
+    credential: "none",
+    audience: "dashboard",
+    request: "ConfirmationConfirmRequest",
+    ok: [["201", "Recorded; its JWS follows from the worker", "ConfirmationConfirmedV1"]],
+    errors: {
+      "404":
+        "not_found (generic: a foreign, used, expired or voided token, or a receipt with a newer version)",
+      "429": "rate_limited (per IP)",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/verifications/{id}/publication",
+    id: "setVerificationPublication",
+    status: "implemented",
+    summary:
+      "Publish or withdraw the public page of a VERIFIED, signed verification that is not a re-check (spec §6.6k; ADR-032 §3.6a)",
+    credential: "session",
+    audience: "dashboard",
+    params: [pathParam("id", undefined, "The verification_id.")],
+    request: "VerificationPublicationRequest",
+    forbiddenCodes:
+      "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
+    ok: [["200", "Recorded", "VerificationPublicationResponse"]],
+    errors: {
+      "409":
+        "not_publishable (not done, not VERIFIED, a re-check, not yet signed, its key revoked, or the org's content erased)",
+    },
+  },
+  {
+    method: "get",
+    path: "/public/verifications/{public_id}",
+    id: "getPublicVerification",
+    status: "implemented",
+    summary:
+      "The public page of a published verification; the same 404 for anything else (spec §6.6k; ADR-032 §3.6a)",
+    credential: "none",
+    params: [pathParam("public_id", { type: "string" })],
+    ok: [
+      [
+        "200",
+        "The public verification",
+        "PublicVerificationV1",
+        {
+          "Cache-Control": {
+            description: "`no-store` (spec §6.6k).",
+            schema: { type: "string", const: "no-store" },
+          },
+        },
+      ],
+    ],
+  },
+  {
+    method: "get",
+    path: "/public/receipts/{public_id}/evidence-pack",
+    id: "getPublicEvidencePack",
+    status: "implemented",
+    summary:
+      "The public evidence pack of a public action receipt, with the public files only (spec §6.6i; ADR-034 §4.1); the same 404 for anything else",
+    credential: "none",
+    params: [pathParam("public_id", { type: "string" })],
+    ok: [
+      [
+        "200",
+        "The pack: a ZIP whose `manifest.json` follows `EvidencePackManifest` and whose `manifest.jws` signs `levyrail.evidence_pack.v1` (ADR-034 §4.2)",
+        undefined,
+        {
+          "Content-Type": { schema: { type: "string", const: "application/zip" } },
+          "Content-Disposition": {
+            schema: {
+              type: "string",
+              pattern: '^attachment; filename="levyrail-evidence-[A-Za-z0-9_-]{1,64}\\.zip"$',
+            },
+          },
+          "Cache-Control": { schema: { type: "string", const: "no-store" } },
+          "X-Content-Type-Options": { schema: { type: "string", const: "nosniff" } },
+        },
+      ],
+    ],
+    errors: {
+      "404": "not_found (the same answer for anything that is not a public action receipt)",
+      "413": "pack_too_large (over 25 MiB; never built in part)",
+      "503":
+        "service_unavailable (a key that signed the receipt is revoked and cannot be listed yet, or the issuer is not configured; `Retry-After: 60`; spec §6.6i)",
+      "429": "rate_limited",
+    },
   },
   {
     method: "get",

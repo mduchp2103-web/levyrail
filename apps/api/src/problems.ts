@@ -17,6 +17,23 @@ export interface ProblemExtra {
   required_role?: "viewer" | "approver" | "admin" | "owner";
 }
 
+/**
+ * The path a problem names as its `instance`, or `undefined`. Every public id is a bearer link
+ * (ADR-005 §2.11; ADR-032 §3.6a): under `/public/receipts/` and `/public/verifications/` no problem
+ * names the path, whatever built it (the time budget, the closed gate, the 404), and such an answer
+ * is never stored. (The second prefix: C2's OK, levyrail-ops #5 8069849708.)
+ */
+const BEARER_PREFIXES = ["/public/receipts/", "/public/verifications/"] as const;
+
+function instanceOf(c: Context): string | undefined {
+  // The routed path (decoded: `/public/%72eceipts/<id>` reaches the same handler as the plain one),
+  // read without case or repeated slashes; the answer names the path as it was asked, for the rest.
+  const routed = c.req.path.replace(/\/{2,}/g, "/").toLowerCase();
+  return BEARER_PREFIXES.some((p) => routed.startsWith(p))
+    ? undefined
+    : new URL(c.req.url).pathname;
+}
+
 /** RFC 9457 response. Never carries a stack trace or an internal message. */
 export function problemResponse(
   c: Context,
@@ -24,7 +41,11 @@ export function problemResponse(
   extra: ProblemExtra = {},
   headers: Record<string, string> = {},
 ): Response {
-  return sendProblem(problem(code, { ...extra, instance: new URL(c.req.url).pathname }), headers);
+  const instance = instanceOf(c);
+  return sendProblem(
+    problem(code, { ...extra, ...(instance === undefined ? {} : { instance }) }),
+    instance === undefined ? { "Cache-Control": "no-store", ...headers } : headers,
+  );
 }
 
 export function sendProblem(p: Problem, headers: Record<string, string> = {}): Response {
@@ -40,6 +61,7 @@ export function problemAnswer(
   code: ProblemCode,
   extra: ProblemExtra = {},
 ): { status: number; body: Problem } {
-  const p = problem(code, { ...extra, instance: new URL(c.req.url).pathname });
+  const instance = instanceOf(c);
+  const p = problem(code, { ...extra, ...(instance === undefined ? {} : { instance }) });
   return { status: p.status, body: p };
 }

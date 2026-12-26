@@ -4,6 +4,7 @@
 // `recordVerification` runs as levyrail_worker (0107). Two tenants, each with its own actions
 // and verify jobs; the execution's SUCCEEDED event carries the source the claim rule reads.
 import { WebhookVerificationMismatch } from "@levyrail/contracts/api";
+import { randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -13,8 +14,10 @@ import {
   actions,
   apiKeys,
   jobs,
+  kekFromBytes,
   outboxEvents,
   recordVerification,
+  registerWebhookEndpoint,
   verificationMismatches,
   verificationResults,
   withOrg,
@@ -31,8 +34,24 @@ import {
   workflow,
 } from "./action-fixtures.js";
 import { delegatedTenant, reportDelegated, startDelegated } from "./delegated-fixtures.js";
-import { createOrg } from "./fixtures.js";
+import { createOrg, createUser } from "./fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
+
+const kek = kekFromBytes(randomBytes(32));
+/** An endpoint of `org` that lists the mismatch type: an event is stored only when someone listens (ADR-028 §2.2). */
+async function listen(pgx: FreshPostgres, org: string): Promise<void> {
+  const user = await createUser(pgx.admin, org);
+  await withOrg(pgx.app, org, (tx) =>
+    registerWebhookEndpoint(
+      tx,
+      kek,
+      org,
+      "https://listen.example/h",
+      ["action.verification_mismatch"],
+      user,
+    ),
+  );
+}
 
 type K = "A" | "B";
 const T1 = new Date(T0.getTime() + 1000);
@@ -62,6 +81,7 @@ describePg("the verifier's run records its mismatch (real Postgres)", () => {
     for (const k of ["A", "B"] as const) {
       const org = await createOrg(pgx.admin, k);
       ten[k] = await withOrg(app, org, (tx) => tenant(tx, k, 30, org));
+      await listen(pgx, org);
     }
   });
   afterAll(async () => {
@@ -207,6 +227,8 @@ describePg("the verifier's run records its mismatch (real Postgres)", () => {
     });
     const da = await delegatedTenant(pgx, "MmDa", 1_000_000n);
     const db = await delegatedTenant(pgx, "MmDb", 1_000_000n);
+    await listen(pgx, da.org);
+    await listen(pgx, db.org);
     const sa = await startDelegated(pgx.app, da, da.keys[0], { plan: ["http_check"] });
     const sb = await startDelegated(pgx.app, db, db.keys[0], { plan: ["http_check"] });
     await reportDelegated(pgx.app, sa, "succeeded");
@@ -230,6 +252,7 @@ describePg("the verifier's run records its mismatch (real Postgres)", () => {
       checkedAt: T1,
     });
     const t = await delegatedTenant(pgx, "MmSbx", 1_000_000n);
+    await listen(pgx, t.org);
     const [k] = await pgx.admin
       .insert(apiKeys)
       .values({

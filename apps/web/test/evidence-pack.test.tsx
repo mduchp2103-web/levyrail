@@ -3,10 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "../src/api.js";
 import { EvidencePackButton } from "../src/EvidencePackButton.js";
 import {
-  createPackApi,
   packWords,
   fetchPack,
-  packDownloadOn,
   packFilename,
   packPath,
   type PackAnswer,
@@ -332,32 +330,15 @@ describe("where the button is", () => {
         calls,
       );
       render(<PublicReceiptPage client={c} publicId={publicId} />);
-      fireEvent.click(await screen.findByRole("button", { name: /Download evidence pack/ }));
+      const button = await screen.findByRole("button", { name: /Download evidence pack/ });
+      // Beside the title, as on /v (C12 8050227041): one header row holds both.
+      const row = button.closest(".lr-page-header-row");
+      expect(row?.querySelector("h1")?.textContent).toBe("Levyrail receipt");
+      fireEvent.click(button);
       await waitFor(() => {
         expect(calls).toContain(`/public/receipts/${publicId}/evidence-pack`);
       });
       expect(calls.some((u) => u.includes(receipt(n).action_id))).toBe(false);
     },
   );
-
-  it("/r/<id> with the flag off: no button, the pack never asked", async () => {
-    expect(packDownloadOn()).toBe(false);
-    const { publicId } = ORGS[0];
-    const calls: string[] = [];
-    const c = client(
-      {
-        [`/public/receipts/${publicId}`]: () =>
-          new Response(JSON.stringify(receipt(1)), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          }),
-      },
-      calls,
-    );
-    render(<PublicReceiptPage client={c} publicId={publicId} />);
-    await screen.findByRole("heading", { level: 1, name: "Levyrail receipt" });
-    expect(screen.queryByRole("button", { name: /Download evidence pack/ })).toBeNull();
-    expect(createPackApi).toBeTypeOf("function");
-    expect(calls.filter((u) => u.endsWith("/evidence-pack"))).toEqual([]);
-  });
 });

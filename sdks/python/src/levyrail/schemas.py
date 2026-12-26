@@ -309,6 +309,8 @@ class _VerificationV1Required(TypedDict):
 
 class _VerificationV1Optional(TypedDict, total=False):
     hint: Literal["send an earlier since"]
+    public: bool
+    public_id: str | None
 
 class VerificationV1(_VerificationV1Required, _VerificationV1Optional):
     pass
@@ -1025,6 +1027,28 @@ class _PublicReceiptV1Optional(TypedDict, total=False):
 class PublicReceiptV1(_PublicReceiptV1Required, _PublicReceiptV1Optional):
     pass
 
+class PublicVerificationV1Checks(TypedDict):
+    check: str
+    result: Literal["pass", "fail", "unknown"]
+    checked_at: str
+
+class PublicVerificationV1Signature(TypedDict):
+    kid: str
+    jws: str
+
+class PublicVerificationV1(TypedDict):
+    schema: Literal["levyrail.public_verification.v1"]
+    verification_id: str
+    type: str
+    provider: str
+    verdict: Literal["VERIFIED"]
+    since: str
+    checks: list[PublicVerificationV1Checks]
+    tier: Literal["lite", "full"]
+    object_sha256: str
+    signature: PublicVerificationV1Signature
+    published_at: str
+
 class ActionStatusV1Status(TypedDict):
     authorization: Literal["PENDING", "AUTHORIZED", "DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"]
     execution: Literal["NOT_STARTED", "QUEUED", "DISPATCHING", "SUCCEEDED", "FAILED", "UNKNOWN"]
@@ -1206,6 +1230,73 @@ class _ReceiptX402Optional(TypedDict, total=False):
 
 class ReceiptX402(_ReceiptX402Required, _ReceiptX402Optional):
     pass
+
+class ConfirmationListDataSignatures(TypedDict):
+    kid: str
+    jws: str
+    signed_at: str
+
+class ConfirmationListDataAnchorsChains(TypedDict):
+    chain: Literal["eip155:8453", "eip155:84532", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"]
+    tx: str | None
+    status: Literal["pending", "anchored", "unknown"]
+    block: str | None
+    block_time: str | None
+
+class ConfirmationListDataAnchorsTimestamp(TypedDict):
+    status: Literal["pending", "stamped", "failed"]
+    gen_time: str | None
+    tsa: str | None
+    token_sha256: str | None
+
+class _ConfirmationListDataAnchorsRequired(TypedDict):
+    schema: Literal["levyrail.confirmation_anchor.v1"]
+    confirmation_id: str
+    kid: str
+    period: str
+    tree_size: int
+    leaf_index: int
+    salt: str
+    path: list[str]
+    root: str
+    chains: list[ConfirmationListDataAnchorsChains]
+
+class _ConfirmationListDataAnchorsOptional(TypedDict, total=False):
+    timestamp: ConfirmationListDataAnchorsTimestamp
+
+class ConfirmationListDataAnchors(_ConfirmationListDataAnchorsRequired, _ConfirmationListDataAnchorsOptional):
+    pass
+
+ConfirmationListData = TypedDict(
+    "ConfirmationListData",
+    {
+        "id": str,
+        "receipt_kind": Literal["action", "verification"],
+        "receipt_id": str,
+        "receipt_version": int,
+        "as": Literal["agency", "client"],
+        "channel": Literal["session", "email_link"],
+        "withdraws": str | None,
+        "confirmed_at": str,
+        "signature_status": Literal["pending", "signed"],
+        "signatures": list[ConfirmationListDataSignatures],
+        "anchors": list[ConfirmationListDataAnchors],
+        "address_changed_since_confirmation": bool,
+    },
+)
+
+ConfirmationListState = TypedDict(
+    "ConfirmationListState",
+    {
+        "confirmation_id": str,
+        "as": Literal["agency", "client"],
+        "status": Literal["active", "withdrawn"],
+    },
+)
+
+class ConfirmationList(TypedDict):
+    data: list[ConfirmationListData]
+    state: list[ConfirmationListState]
 
 class ReceiptSignature(TypedDict):
     receipt_version: int

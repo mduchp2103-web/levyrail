@@ -33,7 +33,11 @@ import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { ClientPicker } from "./ClientPicker.js";
 import { createClientsApi } from "./clients.js";
-import { createPackApi, packDownloadOn, type PackApi } from "./evidence-pack.js";
+import { createPackApi, type PackApi } from "./evidence-pack.js";
+import {
+  createVerificationSignatureApi,
+  type VerificationSignatureApi,
+} from "./verification-check.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
 import {
   EMAIL_CHECK_PATH,
@@ -61,6 +65,11 @@ import { REPORT_PATH, Report } from "./Report.js";
 import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
 import { VerificationPage } from "./VerificationPage.js";
 import { createVerificationApi, verificationIdOf, type VerificationApi } from "./verification.js";
+import {
+  createVerificationPublicationApi,
+  verificationPublicationOn,
+  type VerificationPublicationApi,
+} from "./verification-publication.js";
 import { Overview } from "./Overview.js";
 import { OVERVIEW_PATH } from "./overview.js";
 import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
@@ -78,7 +87,7 @@ import {
 } from "./policy.js";
 import type { PolicySaveApi } from "./policy-save.js";
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
-import { TEMPLATES_PATH, templatesOn } from "./policy-templates.js";
+import { TEMPLATES_PATH } from "./policy-templates.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
 import { createPublicationApi, type PublicationApi } from "./publication.js";
 import { SIGNED_OUT_TITLE, titleOf } from "./page-title.js";
@@ -297,8 +306,11 @@ export function App({ client, humanCheck }: AppProps) {
       ...createWebhookDeliveriesApi(api),
       ...createVerifiedRateApi(api),
       ...createVerificationApi(api),
+      ...createVerificationPublicationApi(api),
       ...createReportExportApi(api),
       ...createPackApi(api),
+      // The owner's check of a verification's signature: none when the build names no issuer.
+      verificationSignature: createVerificationSignatureApi(api),
     }),
     [api, planned],
   );
@@ -571,6 +583,10 @@ export function App({ client, humanCheck }: AppProps) {
             forgetSignInError();
             setOauthErrorPassed(true);
           }}
+          // The e-mail's code signs in as its link does: the Overview, as after the callback.
+          onSignedIn={(session) => {
+            signedIn(session, OVERVIEW_PATH);
+          }}
         />
         <OAuthSignIn
           api={api}
@@ -756,9 +772,10 @@ function route(
     WebhookDeliveriesApi &
     VerifiedRateApi &
     VerificationApi &
+    VerificationPublicationApi &
     ReportExportApi &
     PackApi &
-    OnboardingApi,
+    OnboardingApi & { readonly verificationSignature: VerificationSignatureApi | undefined },
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -799,7 +816,7 @@ function route(
   if (path === BUDGETS_PATH) return <Budget api={api} />;
   if (path === POLICIES_PATH) return <PolicyScreen api={api} publish={api} />;
   if (path === PREVIEW_PATH) return <PolicyPreview api={api} />;
-  if (path === TEMPLATES_PATH && templatesOn())
+  if (path === TEMPLATES_PATH)
     return (
       <Suspense fallback={<Loading>Loading the templates…</Loading>}>
         <PolicyTemplatesPage api={api} />
@@ -822,7 +839,9 @@ function route(
         key={verification}
         api={api}
         id={verification}
-        pack={packDownloadOn() ? api : undefined}
+        pack={api}
+        signatureCheck={api.verificationSignature}
+        publication={verificationPublicationOn() ? api : undefined}
       />
     );
   if (path === NOTIFICATIONS_PATH)

@@ -54,9 +54,9 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     expect(screen.getByText(/Open <b>daily<\/b>/).textContent).toBe(CONTENT.content);
     expect(document.querySelector("article script, article b")).toBeNull();
     expect([term("Authorization"), term("Execution"), term("Verification")]).toEqual([
-      "PENDING",
-      "NOT_STARTED",
-      "NOT_CHECKED",
+      "Pending",
+      "Not run yet",
+      "Not checked",
     ]);
   });
 
@@ -66,7 +66,7 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Approve this version" }));
     await screen.findByText("Approved.");
     expect(sent).toEqual([{ decision: "approve", snapshot_hash: HASH_A }]);
-    expect(term("Authorization")).toBe("AUTHORIZED");
+    expect(term("Authorization")).toBe("Authorized");
     expect(term("Decision")).toMatch(/^Approved by Anna, /);
     expect(button("Approve this version")).toBeNull();
     expect(button("Reject")).toBeNull();
@@ -91,7 +91,7 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm: reject" }));
     await screen.findByText("Rejected.");
     expect(sent).toEqual([{ decision: "reject", snapshot_hash: HASH_A }]);
-    expect(term("Authorization")).toBe("REJECTED");
+    expect(term("Authorization")).toBe("Rejected");
   });
 
   it("a snapshot changed after the page opened: the approval is refused, INVALIDATED is shown, nothing is resent", async () => {
@@ -101,7 +101,7 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     fake.invalidate(ACTION_A1);
     fireEvent.click(approve);
     await screen.findByText(/your decision was not recorded/);
-    expect(term("Authorization")).toBe("INVALIDATED");
+    expect(term("Authorization")).toBe("Invalidated");
     expect(button("Approve this version")).toBeNull();
     expect(sent).toHaveLength(1);
     expect(screen.queryByText("Approved.")).toBeNull();
@@ -118,14 +118,14 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Approve this version" }));
     await screen.findByText(/could not be confirmed/);
     expect(sent).toHaveLength(1);
-    expect(term("Authorization")).toBe("AUTHORIZED");
+    expect(term("Authorization")).toBe("Authorized");
     expect(screen.queryByText("Approved.")).toBeNull();
   });
 
   it("an action that is not pending offers no decision", async () => {
     const { api } = setup();
     render(<ActionDetail api={api} id={ACTION_A2} />);
-    await screen.findByText("AUTHORIZED");
+    await screen.findByText("Authorized");
     expect(button("Approve this version")).toBeNull();
     expect(button("Reject")).toBeNull();
   });
@@ -178,7 +178,7 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     render(<ActionDetail api={api} id={ACTION_A1} />);
     fireEvent.click(await screen.findByRole("button", { name: "Approve this version" }));
     await screen.findByText("Your decision was refused (forbidden_scope) and was not recorded.");
-    expect(term("Authorization")).toBe("PENDING");
+    expect(term("Authorization")).toBe("Pending");
   });
 
   it("an answer to an earlier load that arrives late does not replace the newer one", async () => {
@@ -196,10 +196,10 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     }));
     const view = render(<ActionDetail api={api} id={ACTION_A1} />);
     view.rerender(<ActionDetail api={api} id={ACTION_A2} />);
-    await screen.findByText("AUTHORIZED");
+    await screen.findByText("Authorized");
     for (const deliver of late) deliver();
     await new Promise((r) => setTimeout(r, 0));
-    expect(term("Authorization")).toBe("AUTHORIZED");
+    expect(term("Authorization")).toBe("Authorized");
     expect(screen.queryByText("Winter opening hours")).toBeNull();
   });
 
@@ -332,7 +332,7 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     expect(screen.queryByText("Site", { selector: "dt" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Approve this version" }));
     await screen.findByText("Approved.");
-    expect([term("Authorization"), term("Execution")]).toEqual(["AUTHORIZED", "NOT_STARTED"]);
+    expect([term("Authorization"), term("Execution")]).toEqual(["Authorized", "Not run yet"]);
   });
 
   it("a pending action whose target kind this page does not know offers no decision", async () => {
@@ -357,10 +357,10 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
   // Hard rule 6: the Verification row says VERIFIED only when the receipt of the same load carries
   // passing evidence; otherwise it reads as the receipt page reads it (independent review).
   it.each([
-    ["VERIFIED", [passing], "VERIFIED"],
-    ["VERIFIED", [], /^UNKNOWN \(.*does not carry passing evidence/],
-    ["VERIFIED", [passing, failing], /^UNKNOWN \(.*does not carry passing evidence/],
-    ["NOT_CHECKED", [], "NOT_CHECKED"],
+    ["VERIFIED", [passing], "Verified"],
+    ["VERIFIED", [], /^Outcome unknown \(.*does not carry passing evidence/],
+    ["VERIFIED", [passing, failing], /^Outcome unknown \(.*does not carry passing evidence/],
+    ["NOT_CHECKED", [], "Not checked"],
   ])("the Verification row with %s and %j as evidence", async (verification, results, text) => {
     const { api } = setup((real) => ({
       getAction: async (id) => {
@@ -384,5 +384,11 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     const shown = term("Verification") ?? "";
     if (typeof text === "string") expect(shown).toBe(text);
     else expect(shown).toMatch(text);
+    // Rule 6 by the tone, not the word: only evidence-backed VERIFIED is in the success tone.
+    expect(
+      screen
+        .getByText("Verification", { selector: "dt" })
+        .nextElementSibling?.querySelector(".lr-badge--success") !== null,
+    ).toBe(text === "Verified");
   });
 });

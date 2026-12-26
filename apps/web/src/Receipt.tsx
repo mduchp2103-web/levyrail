@@ -26,8 +26,8 @@ import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { anchorsOf } from "./anchor-lines.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
-import { VerificationBadge } from "./StateBadge.js";
-import { receiptSteps } from "./receipt-steps.js";
+import { StateCode, VerificationBadge } from "./StateBadge.js";
+import { asksNoCheck, receiptSteps } from "./receipt-steps.js";
 import { AbsoluteTime } from "./ui/Time.js";
 import { Timeline } from "./ui/Timeline.js";
 import { APPROVALS_PATH } from "./routes.js";
@@ -128,6 +128,14 @@ export function ReceiptPage({
   );
   const [state, setState] = useState<State>({ kind: "loading" });
   const latest = useRef(0);
+  // An answer that lands after the page has gone is dropped: setting state then reaches for a
+  // window that may be gone (as ApiKeys, C11 run 51778758381).
+  useEffect(
+    () => () => {
+      latest.current++;
+    },
+    [],
+  );
   const load = useCallback(() => {
     const mine = ++latest.current;
     setState({ kind: "loading" });
@@ -261,9 +269,10 @@ export function ReceiptPage({
           </section>
           <section aria-label="Authorization" className="lr-card receipt-card">
             <h2>Authorization</h2>
-            {/* The API's word as given; the tone never carries the meaning alone. */}
+            {/* The state in words, then the API's code; the tone never carries the meaning alone. */}
             <p>
-              <StatusBadge status={authorization.status} label={authorization.status} />
+              <StatusBadge status={authorization.status} />
+              <StateCode code={authorization.status} />
             </p>
             {authorization.approval !== null && (
               <p>
@@ -278,7 +287,8 @@ export function ReceiptPage({
           <section aria-label="Execution" className="lr-card receipt-card">
             <h2>Execution</h2>
             <p>
-              <StatusBadge status={execution.status} label={execution.status} />
+              <StatusBadge status={execution.status} />
+              <StateCode code={execution.status} />
             </p>
             {execution.closed_at !== null && (
               <p>
@@ -329,8 +339,16 @@ export function ReceiptPage({
           <section aria-label="Verification" className="lr-card receipt-card">
             <h2>Verification</h2>
             <p>
-              <VerificationBadge status={verification.status} label={verificationShown} />
+              <VerificationBadge
+                status={verification.status}
+                label={verificationShown}
+                words
+                code
+              />
             </p>
+            {verification.status === "NOT_CHECKED" && asksNoCheck(receipt.snapshot) && (
+              <p>This action did not ask for a check.</p>
+            )}
             {verification.results.length > 0 && (
               <ul>
                 {verification.results.map((r) => (

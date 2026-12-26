@@ -265,7 +265,10 @@ export function createPool(
 export function createAuthPool(
   config: ApiConfig,
   // Only the pool settings: the pool needs none of the sign-up limits (ADR-005a).
-  auth: Omit<SignInConfig, "signupsPerIpDay" | "signupsOpen" | "freeBudgetMicros">,
+  auth: Omit<
+    SignInConfig,
+    "signupsPerIpDay" | "signupsOpen" | "signInCodeEnabled" | "freeBudgetMicros"
+  >,
   log: (line: string) => void = (line) => {
     console.error(line);
   },
@@ -560,6 +563,9 @@ async function startApi(
     ...(mailSender === null || signIn === null
       ? {}
       : { emailChecks: { emailSender: mailSender, appOrigin: signIn.appOrigin } }),
+    // The code mail of the client org's confirmation address (ADR-034 §3.2): the same sender; without
+    // one the `PUT` answers 503.
+    ...(mailSender === null ? {} : { confirmationEmail: { emailSender: mailSender } }),
     ...(e2eOutbox === null ? {} : { e2eOutbox }),
     ...(auth.clientAddressDiag === null ? {} : { clientAddressDiag: auth.clientAddressDiag }),
     // The report branding (F3 §3, api-spec §4.12a): two session routes over migration 0079.
@@ -614,6 +620,7 @@ async function startApi(
             verify: {
               signupsPerIpDay: signIn.signupsPerIpDay,
               signupsOpen: signIn.signupsOpen,
+              signInCode: signIn.signInCodeEnabled,
               freeBudgetMicros: signIn.freeBudgetMicros,
               verifyIpPerHour: auth.limits.verifyIpPerHour,
             },

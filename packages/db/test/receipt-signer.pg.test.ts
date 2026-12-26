@@ -508,6 +508,10 @@ describePg("receipt signer wrappers (worker side, real Postgres)", () => {
       probes.push([k, moved, ISS, false], [k, fresh, "https://none.signer.example", true]);
       for (let i = 0; i < 25; i++) await succeeded(k);
     }
+    // Outside a transaction: drops the dead index entries of these writes, which an open
+    // transaction in another database on the same server would otherwise keep visible to the
+    // index scans below as entries read (C14 8052502051, C11 8053493265).
+    await pgx.admin.execute(sql`vacuum (analyze) actions, jobs`);
     for (const [k, a, iss, readsJobs] of probes) {
       const got = await withOrg(pgx.app, ten[k].org, async (tx) => {
         type S = { t: string; s: number; r: number };
@@ -538,7 +542,8 @@ describePg("receipt signer wrappers (worker side, real Postgres)", () => {
       expect(got.seq).toEqual({});
       expect(got.rows.actions ?? 0).toBeGreaterThan(0);
       if (readsJobs) expect(got.rows.jobs ?? 0).toBeGreaterThan(0);
-      for (const [t, r] of Object.entries(got.rows)) expect([t, r <= 12]).toEqual([t, true]);
+      for (const [t, r] of Object.entries(got.rows))
+        expect(r, `${t}: ${String(r)} rows read`).toBeLessThanOrEqual(12);
     }
   });
 });

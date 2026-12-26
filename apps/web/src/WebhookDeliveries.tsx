@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { EmptyState } from "./EmptyState.js";
+import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { Badge, type Tone } from "./ui/Badge.js";
 import { buttonClass } from "./ui/Button.js";
@@ -93,7 +94,12 @@ const TYPE_WORDS: Readonly<Record<string, string>> = {
 };
 
 const keyOf = (d: WebhookDelivery) => `${d.event_id} ${d.endpoint_id}`;
-const minute = (at: string) => `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+/** "2026-12-17 08:30 UTC"; a time it cannot read says so, as ui/Time does, instead of throwing. */
+const minute = (at: string) => {
+  const t = new Date(at);
+  if (Number.isNaN(t.getTime())) return "time unknown";
+  return `${t.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+};
 
 /** `test` and `resend` share 10 a minute per org (ADR-028 §2.6): the wait after a `429`. */
 export const RATE_WINDOW_S = 60;
@@ -145,6 +151,16 @@ export function WebhookDeliveries({
     setView((s) => (s.api === api ? f(s) : s));
   };
   const inFlight = useRef(false);
+  // After a press the list is read again: a queued row loses its button, and the focus would drop
+  // to <body> (WCAG 2.4.3). It goes to that row's note, which says what happened (C7 on ops #5).
+  const noteEls = useRef(new Map<string, HTMLParagraphElement>());
+  const settled = useRef<string | null>(null);
+  useEffect(() => {
+    if (v.busy !== null || settled.current === null) return;
+    const key = settled.current;
+    settled.current = null;
+    refocus(noteEls.current.get(key));
+  });
   const active = endpoints.filter((e) => e.active);
   const [chosen, setChosen] = useState<string>("");
   const target = active.find((e) => e.id === chosen) ?? active[0];
@@ -234,6 +250,7 @@ export function WebhookDeliveries({
     }
     if (again) await reload(false);
     inFlight.current = false;
+    settled.current = key;
     update((s) => ({ ...s, busy: null, waitUntil, notes: { ...s.notes, [key]: note } }));
   }
 
@@ -312,7 +329,15 @@ export function WebhookDeliveries({
                 {v.busy === key ? "Sending…" : "Send again"}
               </button>
             )}
-            <p role="status" className="webhook-again-note">
+            <p
+              role="status"
+              className="webhook-again-note"
+              tabIndex={-1}
+              ref={(el) => {
+                if (el === null) noteEls.current.delete(key);
+                else noteEls.current.set(key, el);
+              }}
+            >
               {v.notes[key] ?? ""}
             </p>
           </>
