@@ -86,3 +86,41 @@
 .lr-app .lr-empty-art {
   display: none;
 }
+
+/* At 640px or less a stacked table is list rows (C12's part 3), not a column of labelled lines:
+   the first cell is the title line; the others share one meta line, each named inline. */
+@media (max-width: 640px) {
+  .lr-app .lr-table.lr-table.lr-table--stack tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--lr-space-1) var(--lr-space-3);
+    padding: var(--lr-space-3) var(--lr-space-4);
+  }
+  .lr-app .lr-table.lr-table.lr-table--stack tbody td {
+    padding: 0;
+    color: var(--lr-color-text-muted);
+    font-size: var(--lr-text-xs);
+  }
+  .lr-app .lr-table.lr-table.lr-table--stack tbody td:first-child {
+    flex-basis: 100%;
+    color: var(--lr-color-text);
+    font-size: var(--lr-text-sm);
+  }
+  .lr-app .lr-table.lr-table.lr-table--stack tbody td:first-child .row-type-raw {
+    display: block;
+    font-weight: var(--lr-weight-regular);
+  }
+  .lr-app .lr-table.lr-table.lr-table--stack td::before {
+    display: inline;
+    margin-right: var(--lr-space-1);
+    font-weight: var(--lr-weight-regular);
+  }
+  /* A badge says what it is: no name before it. */
+  .lr-app .lr-table.lr-table.lr-table--stack td:has(> .lr-badge)::before {
+    content: none;
+  }
+  .lr-app .lr-table.lr-table.lr-table--stack .lr-table-empty {
+    flex-basis: 100%;
+  }
+}

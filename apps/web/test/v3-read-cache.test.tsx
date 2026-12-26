@@ -178,4 +178,18 @@ describe("useRead", () => {
       expect(screen.getByText("hash 1: fresh")).toBeTruthy();
     });
   });
+
+  it("a part rendered on its own (no provider) never holds: its placeholder is drawn at once", () => {
+    function Alone() {
+      const r = useRead("alone", () => new Promise<string>(() => undefined));
+      return <p>{r.kind}</p>;
+    }
+    render(
+      <Suspense fallback={<p>held</p>}>
+        <Alone />
+      </Suspense>,
+    );
+    expect(screen.getByText("loading")).toBeTruthy();
+    expect(screen.queryByText("held")).toBeNull();
+  });
 });

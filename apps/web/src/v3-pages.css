@@ -44,3 +44,20 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* The page's frame while its code or first reads come (PageState's PageSkeleton). */
+.page-skeleton > div {
+  display: grid;
+  gap: var(--lr-space-4);
+}
+.page-skeleton-title.lr-skeleton {
+  width: 220px;
+  height: 34px;
+}
+.page-skeleton-line.lr-skeleton {
+  width: min(480px, 80%);
+}
+.page-skeleton-block.lr-skeleton {
+  height: 160px;
+  border-radius: var(--lr-radius-lg);
+}
