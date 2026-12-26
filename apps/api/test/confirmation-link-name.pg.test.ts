@@ -72,6 +72,10 @@ describePg("the agency's name on the client's page (real Postgres)", () => {
       "me@evil.example",
       "Call 600 700 800",
       "evil\u200b.example",
+      // nothing that a person can see
+      "\u2800",
+      "\u3164\u200b",
+      "\u0301",
     ]) {
       await rename(A, a, name);
       const page = await shown(ofA.token);

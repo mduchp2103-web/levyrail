@@ -25,12 +25,17 @@ const TOKEN = /^[A-Za-z0-9_-]{22}$/;
 const LINK_LIKE =
   /:\/\/|@|www\.|[^\s.][.\u3002]\p{L}[\p{L}\p{M}]|(?:\p{N}{1,3}\.){3}\p{N}|(?:\p{N}[^\p{L}\p{N}]*){7}/iu;
 const UNSEEN = /\p{Default_Ignorable_Code_Point}|\u2800/gu;
-/** The agency's name for its client: in the e-mail below, and on the page behind its link. */
+/** What a person can see: a letter, a digit, a mark of punctuation or a symbol. */
+const SEEN = /[\p{L}\p{N}\p{P}\p{S}]/u;
+
+/**
+ * The agency's name for its client: in the e-mail below, and on the page behind its link. A name that
+ * shows nothing to a person is withheld as a link-like one is.
+ */
 export const confirmationAgencyName = (name: string): string => {
   const clean = cleanOrgName(name);
-  return LINK_LIKE.test(clean.replace(UNSEEN, "").normalize("NFKC"))
-    ? "An agency that uses Levyrail"
-    : clean;
+  const read = clean.replace(UNSEEN, "").normalize("NFKC");
+  return LINK_LIKE.test(read) || !SEEN.test(read) ? "An agency that uses Levyrail" : clean;
 };
 
 /**
