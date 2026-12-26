@@ -19,6 +19,7 @@ import { registerMagicLinkVerify } from "../../src/auth/magic-link-verify.js";
 import { registerSessionRoutes } from "../../src/auth/session.js";
 import { registerSignInCodeVerify } from "../../src/auth/sign-in-code-verify.js";
 import { SignInCodeCounter } from "../../src/signin-code-counter.js";
+import { awaitSafeWindow } from "./window-guard.js";
 
 const SECRET = "s".repeat(40);
 const KEY = "k".repeat(32);
@@ -226,6 +227,7 @@ describePg("the six-digit sign-in code on real Postgres", () => {
     const a = await request(app, ann);
     const b = await request(app, bob);
     expect(counter.count()).toBe(0);
+    await awaitSafeWindow();
     expect((await verifyCode(app, ann, wrongCode(a.code))).status).toBe(400);
     expect((await verifyCode(app, fresh("nobody"), "123456")).status).toBe(400);
     expect(counter.count()).toBe(2);
@@ -275,6 +277,7 @@ describePg("the six-digit sign-in code on real Postgres", () => {
     answers.push(await full(await verifyCode(app, cy, c.code)));
     // ten wrong codes of the day spent: a live right code is refused
     const dee = fresh("dee");
+    await awaitSafeWindow();
     for (let round = 0; round < 2; round++) {
       const r = await request(app, dee);
       for (let i = 0; i < 5; i++) await verifyCode(app, dee, wrongCode(r.code));
@@ -328,6 +331,7 @@ describePg("the six-digit sign-in code on real Postgres", () => {
     const app = build();
     const ann = fresh("ann");
     const bob = fresh("bob");
+    await awaitSafeWindow();
     for (let round = 0; round < 2; round++) {
       const { code } = await request(app, ann);
       for (let i = 0; i < 5; i++)
@@ -355,6 +359,7 @@ describePg("the six-digit sign-in code on real Postgres", () => {
     const solo = fresh("solo");
     const sent = await request(app, solo);
     expect((await verifyCode(app, solo.toUpperCase(), sent.code)).status).toBe(200);
+    await awaitSafeWindow();
     for (let round = 0; round < 2; round++) {
       const { code } = await request(app, ann);
       for (let i = 0; i < 5; i++)
@@ -419,6 +424,7 @@ describePg("the six-digit sign-in code on real Postgres", () => {
     const app = build(3);
     const ann = fresh("ann");
     const { code, token } = await request(app, ann);
+    await awaitSafeWindow();
     expect((await verifyCode(app, ann, wrongCode(code))).status).toBe(400);
     expect((await verifyLink(app, "x".repeat(43))).status).toBe(400);
     expect((await verifyCode(app, fresh("nobody"), "123456")).status).toBe(400);
@@ -533,6 +539,7 @@ describePg("the six-digit sign-in code on real Postgres", () => {
     const b = fresh("new");
     const ca = await request(tight, a);
     const cb = await request(tight, b);
+    await awaitSafeWindow();
     expect((await verifyCode(tight, a, ca.code)).status).toBe(200);
     const throttled = await verifyCode(tight, b, cb.code);
     expect(throttled.status).toBe(429);

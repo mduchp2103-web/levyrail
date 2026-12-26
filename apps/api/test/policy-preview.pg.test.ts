@@ -27,6 +27,7 @@ import {
 } from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
 import { PEPPER, call } from "./actions-harness.js";
+import { awaitSafeWindow } from "./auth/window-guard.js";
 
 const SECRET = "s".repeat(40);
 const PATH = "/v1/policy/preview";
@@ -344,6 +345,7 @@ describePg("policy preview route (F5 §2, real Postgres)", () => {
   it("is limited per org: the 121st call of an hour is 429 for A, and B is not affected", async () => {
     const { pa, pb } = await pair();
     // Counted before the body is read, so refused calls count too.
+    await awaitSafeWindow();
     for (let i = 0; i < 120; i++) expect((await send(pa, "{")).status).toBe(400);
     const r = await send(pa, { document: DRAFT, period_days: 7 });
     expect(r.status).toBe(429);

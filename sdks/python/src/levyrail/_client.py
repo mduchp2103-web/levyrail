@@ -90,7 +90,7 @@ class Actions(_Routes):
         return cast("s.ActionReceiptV1", self._get("/v1/actions/{id}/receipt", None, action_id))
 
     def confirmations(self, action_id: str) -> s.ConfirmationList:
-        """Which side confirmed the receipt (spec 6.6j, ADR-034 section 3; planned): every
+        """Which side confirmed the receipt (spec 6.6j, ADR-034 section 3): every
         confirmation and withdrawal, oldest first, and the state of each confirmation. A
         confirmation is a person's statement that Levyrail recorded; it adds no verification.
         ``active`` means not withdrawn: it is of the row's ``receipt_version``, which may not be the
@@ -100,7 +100,7 @@ class Actions(_Routes):
         return cast("s.ConfirmationList", self._get(path, None, check_id(action_id)))
 
     def evidence_pack(self, action_id: str) -> bytes:
-        """The receipt's evidence pack (spec 6.6i, ADR-034 section 4; planned): the ZIP's bytes, at
+        """The receipt's evidence pack (spec 6.6i, ADR-034 section 4): the ZIP's bytes, at
         most 25 MiB, as the API sent them. Nothing in it is checked here."""
         return self._pack("/v1/actions/{id}/evidence-pack", action_id)
 
@@ -119,7 +119,7 @@ class Actions(_Routes):
         *,
         idempotency_key: str | None = None,
     ) -> s.UndoActionResponse:
-        """Propose the undo of an action (spec 4.1b, ADR-020; planned): a new action that reverses
+        """Propose the undo of an action (spec 4.1b, ADR-020): a new action that reverses
         it, through approval and verification like any other. An agent key, for its own actions;
         a person's key for managed ones. ``summary`` is shown to the approver."""
         path = "/v1/actions/{id}/undo"
@@ -177,7 +177,7 @@ class Policy(_Routes):
 
     def put(self, body: s.PutPolicyRequest) -> s.PublishPolicyResponse:
         """Publish only if the org is still at ``if_version`` (``None``: no policy yet); a person
-        only (spec 4.5b, planned). A ``409 policy_version_conflict`` wrote nothing: read the policy
+        only (spec 4.5b). A ``409 policy_version_conflict`` wrote nothing: read the policy
         and decide again. Never sent again by itself."""
         return cast("s.PublishPolicyResponse", self._put("/v1/policy", body))
 
@@ -274,7 +274,7 @@ class Client:
     def verify(
         self, body: s.CreateVerificationRequest, *, idempotency_key: str | None = None
     ) -> s.VerificationV1:
-        """Verify only (spec 4.20, ADR-032 section 5; planned): the agent acted with its own tools,
+        """Verify only (spec 4.20, ADR-032 section 5): the agent acted with its own tools,
         Levyrail reads the source and answers a verdict. Only ``VERIFIED`` means it happened as
         claimed; never repeat the write after another answer. ``201`` with the verdict, or ``202``
         (``state: "reading"``): read it again with ``get_verification``. The SDK makes the key."""
@@ -288,14 +288,14 @@ class Client:
         return self.verifications.get(verification_id)
 
     def get_verification_confirmations(self, verification_id: str) -> s.ConfirmationList:
-        """A verification's confirmations, as ``actions.confirmations`` (planned)."""
+        """A verification's confirmations, as ``actions.confirmations``."""
         path = "/v1/verifications/{id}/confirmations"
         return cast(
             "s.ConfirmationList", self.verifications._get(path, None, check_id(verification_id))
         )
 
     def get_verification_evidence_pack(self, verification_id: str) -> bytes:
-        """A verification's evidence pack, as ``actions.evidence_pack`` (planned)."""
+        """A verification's evidence pack, as ``actions.evidence_pack``."""
         path = "/v1/verifications/{id}/evidence-pack"
         return self.verifications._pack(path, verification_id)
 
