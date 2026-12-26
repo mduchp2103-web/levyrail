@@ -28,14 +28,11 @@ export interface PublicPages {
   readonly publicMetrics: boolean;
   readonly planReservations: boolean;
   readonly publicAnchors?: boolean;
-  /** `/rv/<public id>` (ADR-032 §9 point 5): planned, off until its route is in the contract. */
-  readonly publicVerifications?: boolean;
 }
 const PUBLIC_PAGES: PublicPages = {
   publicMetrics: import.meta.env.VITE_PUBLIC_METRICS === "1",
   planReservations: import.meta.env.VITE_PLAN_RESERVATIONS === "1",
   publicAnchors: rootsPageOn(),
-  publicVerifications: import.meta.env.VITE_PUBLIC_VERIFICATIONS === "1",
 };
 
 /**
@@ -88,8 +85,8 @@ function Screens({
   // One check per mount: a fresh object would restart the page's read on every render (C7 S1).
   const vCheck = useMemo(() => verificationCheck(), []);
   const isPublic = path === "/r" || path.startsWith("/r/");
-  const isVerification =
-    publicPages.publicVerifications === true && (path === "/rv" || path.startsWith("/rv/"));
+  // The public page of a verification (ADR-032 §3.6a): its route ships with the dashboard, no flag.
+  const isVerification = path === "/rv" || path.startsWith("/rv/");
   const numbers = path === "/numbers" && publicPages.publicMetrics;
   const reserve = path === "/reserve" && publicPages.planReservations;
   const anchors = path === "/anchors" && publicPages.publicAnchors === true;
