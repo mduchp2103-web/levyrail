@@ -195,9 +195,13 @@ describeRefusals("the confirmation routes refuse exactly, two tenants", () => {
   it("A cannot withdraw B's confirmation, and is told no more than for an id nobody made; B's stays active", async () => {
     const a = need(t.a);
     const b = need(t.b);
-    const made = await stack().request(confirmations(b.id), {
-      session: b.session,
-      body: { as: "agency" },
+    // The receipt is confirmable once it is signed: until then the answer is 409 `not_confirmable`.
+    const made = await waitFor("B's confirmation", async () => {
+      const x = await stack().request(confirmations(b.id), {
+        session: b.session,
+        body: { as: "agency" },
+      });
+      return x.status === 409 && problem(x).code === "not_confirmable" ? undefined : x;
     });
     expect(made.status).toBe(201);
     const theirs = (json(made) as { id: string }).id;
