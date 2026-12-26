@@ -43,6 +43,14 @@ describe("F12-1: an http_check is planned only on the action's own host, naming 
       "https://shop.example.com:8443/v1",
     ],
     ["upper case in the check", "https://SHOP.example.com/orders/1234", content, base.url],
+    [
+      "another port of the same name",
+      "https://shop.example.com:8443/orders/1234",
+      content,
+      base.url,
+    ],
+    ["a trailing dot on the check", "https://shop.example.com./orders/1234", content, base.url],
+    ["a trailing dot on the target", ON, content, "https://shop.example.com./v1/orders"],
   ])("eligible: %s", (_what, url, exp, target) => {
     expect(verdict(withCheck(url, exp, target))).toEqual({ reason: null, plan: ["http_check"] });
   });
@@ -51,7 +59,7 @@ describe("F12-1: an http_check is planned only on the action's own host, naming 
     ["another host", "https://status.example.org/ok", base.url],
     ["a subdomain of the target", "https://www.shop.example.com/orders/1234", base.url],
     ["the parent of the target", "https://example.com/orders/1234", base.url],
-    ["another port of the same name", "https://shop.example.com:8443/orders/1234", base.url],
+    ["a trailing dot on a subdomain", "https://www.shop.example.com./orders/1234", base.url],
   ])("not on the target: %s", (_what, url, target) => {
     expect(verdict(withCheck(url, content, target))).toEqual({
       reason: "check_not_on_target",
