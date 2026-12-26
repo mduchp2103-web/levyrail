@@ -333,8 +333,20 @@ describe("landing pages: what the page may and may not say", () => {
     for (const page of pages)
       expect(text(read(page)), page).not.toMatch(/each client a report|report of the agents/i);
     const t = text(read("index.html"));
-    expect(t).toMatch(/At launch: receipts anchored on Base\. Next: an EU time stamp \(eIDAS\)\./);
+    expect(t).toContain(
+      "Each day's signed receipts are sealed into one fingerprint on Base, a public blockchain. An EU time stamp on that fingerprint is coming soon.",
+    );
     expect(t).toMatch(/at launch/i);
+    // The present tense above is held by the Base card: tagged At launch and Illustration.
+    const proof = /<section id="proof"[\s\S]*?<\/section>/.exec(read("index.html"))?.[0] ?? "";
+    const base =
+      /<li class="[^"]*\bpf-card\b[^"]*">\s*<span class="flow-k">Base<\/span>[\s\S]*?<\/li>/.exec(
+        proof,
+      )?.[0];
+    expect(base).toBeDefined();
+    expect(base).toContain('<span class="tag">At launch</span>');
+    expect(base).toContain('<span class="tag">Illustration</span>');
+    expect(text(proof)).not.toMatch(/qualified|certified|compliant|token/i);
     expect(t).not.toMatch(/you copy one prompt/i);
     expect(t).not.toMatch(/show each client what was done/i);
     expect(t).not.toMatch(/No code needed/i);
