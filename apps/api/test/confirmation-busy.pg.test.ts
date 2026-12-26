@@ -3,7 +3,7 @@
 // serialisation failure and a deadlock wrote nothing, so they are `503` with `Retry-After`, never `500`.
 // Any other failure stays `500`: its outcome is not known to be "nothing written". Two agencies, a client org each.
 import { randomUUID } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { DrizzleQueryError, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type Client, confirmationWorld } from "../../../packages/db/test/confirmation-fixtures.js";
 import {
@@ -98,7 +98,7 @@ describePg("the agency confirms while the database is busy (ADR-034 §3, real Po
   it.each(["actions", "verifications"] as const)(
     "%s: a lock that is not free in time is 503 with Retry-After, writes nothing, and holds up no other org",
     async (kind) => {
-      // The app's transactions give up on a lock after 200 ms (the production setting is the database's).
+      // The app's transactions give up on a lock after 200 ms (in production, after the pool's own limit).
       const app = appWith(async (tx, body) => {
         await tx.execute(sql`set local lock_timeout = '200ms'`);
         return body(tx);
@@ -128,8 +128,14 @@ describePg("the agency confirms while the database is busy (ADR-034 §3, real Po
     ["23514", 1, [500, "internal", null]],
     ["23514", 2, [500, "internal", null]],
     ["08006", 2, [500, "internal", null]],
+    // no answer came: whether the row was written is not known, so "try again" would be wrong
+    [undefined, 1, [500, "internal", null]],
+    [undefined, 2, [500, "internal", null]],
   ] as const)("the database's %s at call %i of the function", async (code, at, expected) => {
-    for (const kind of ["actions", "verifications"] as const) {
+    for (const [kind, client] of [
+      ["actions", a],
+      ["verifications", b],
+    ] as const) {
       let calls = 0;
       const app = appWith((tx, body) =>
         body(
@@ -138,15 +144,21 @@ describePg("the agency confirms while the database is busy (ADR-034 §3, real Po
               if (prop !== "execute") return Reflect.get(target, prop, receiver) as unknown;
               return (q: unknown) => {
                 if (JSON.stringify(q).includes("confirm_receipt_as_agency") && ++calls === at)
-                  return Promise.reject(Object.assign(new Error("refused"), { code }));
+                  return Promise.reject(
+                    new DrizzleQueryError(
+                      "select",
+                      [],
+                      Object.assign(new Error("refused"), { code }),
+                    ),
+                  );
                 return target.execute(q);
               };
             },
           }),
         ),
       );
-      const id = await receipt(kind, a);
-      expect(await answer(await post(app, kind, id, await agency(a)))).toEqual(expected);
+      const id = await receipt(kind, client);
+      expect(await answer(await post(app, kind, id, await agency(client)))).toEqual(expected);
       expect(calls).toBe(at);
       expect(await rowsOf(id)).toBe("0");
     }
