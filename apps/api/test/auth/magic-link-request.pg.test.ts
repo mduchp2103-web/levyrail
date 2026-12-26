@@ -15,6 +15,7 @@ import { type FreshPostgres, describePg, freshPostgres } from "../../../../packa
 import { FakeEmailSender } from "../../src/auth/email-sender.js";
 import { fakeHumanCheck } from "../../src/auth/human-check.js";
 import { registerMagicLinkRequest } from "../../src/auth/magic-link.js";
+import { awaitSafeWindow } from "./window-guard.js";
 
 const KEY = "k".repeat(32);
 const IP_A = "203.0.113.7";
@@ -80,6 +81,7 @@ describePg("POST /v1/auth/magic-link per-IP limit on real Postgres", () => {
 
   it("the third request of one address is 429 before the human check; another address is untouched", async () => {
     const a = instance(IP_A, 2);
+    await awaitSafeWindow();
     expect((await post(a, "p1@one.example")).status).toBe(202);
     expect((await post(a, "p2@one.example")).status).toBe(202);
     const before = checked.length;
@@ -100,6 +102,7 @@ describePg("POST /v1/auth/magic-link per-IP limit on real Postgres", () => {
     // Its own addresses, so the case stands alone. Every request is a new instance: nothing of
     // an earlier one (its remembered refusals, its queue) lives in the next.
     const [first, second] = ["192.0.2.10", "192.0.2.20"];
+    await awaitSafeWindow();
     expect((await post(instance(first, 2), "r0@five.example")).status).toBe(202);
     expect((await post(instance(first, 2), "r1@five.example")).status).toBe(202);
     expect((await post(instance(second, 2), "t0@five.example")).status).toBe(202);
@@ -115,6 +118,7 @@ describePg("POST /v1/auth/magic-link per-IP limit on real Postgres", () => {
 
   it("requests that fail the human check are counted too", async () => {
     const ip = "192.0.2.44";
+    await awaitSafeWindow();
     for (let i = 0; i < 2; i++)
       expect((await post(instance(ip, 2), "s@three.example", "wrong")).status).toBe(400);
     expect((await post(instance(ip, 2), "s@three.example")).status).toBe(429);
@@ -124,6 +128,7 @@ describePg("POST /v1/auth/magic-link per-IP limit on real Postgres", () => {
   it("twelve concurrent requests of one address over two replicas: exactly the limit pass", async () => {
     const ip = "192.0.2.77";
     const replicas = [instance(ip, 5), instance(ip, 5)];
+    await awaitSafeWindow();
     const results = await Promise.all(
       Array.from({ length: 12 }, (_, i) =>
         post(replicas[i % 2] ?? instance(ip, 5), `c${String(i)}@four.example`),

@@ -22,6 +22,7 @@ import {
 } from "../../../packages/db/test/pg.js";
 import { createApp } from "../src/index.js";
 import { PEPPER } from "./actions-harness.js";
+import { awaitSafeWindow } from "./auth/window-guard.js";
 
 const VIEW = "/public/confirmations/view";
 const CONFIRM = "/public/confirmations/confirm";
@@ -295,6 +296,7 @@ describePg("the routes of the client's link (real Postgres)", () => {
         publicIpPerMinute: 3,
       },
     });
+    await awaitSafeWindow();
     // the limit counts a token that opens nothing and a body that is none, too
     expect((await post(VIEW, { token }, {}, limited)).status).toBe(200);
     expect((await post(CONFIRM, { token: mint() }, {}, limited)).status).toBe(404);

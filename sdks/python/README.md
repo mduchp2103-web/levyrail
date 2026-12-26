@@ -132,7 +132,7 @@ same for an id that was never public, was withdrawn or is no longer eligible, an
 
 ## Confirmations
 
-_Planned: these answer `404` until the API serves the routes (spec §6.6j)._
+_An API release from before these routes answers `404` (spec §6.6j)._
 
 `client.actions.confirmations(action_id)` and `client.get_verification_confirmations(verification_id)` list
 which side (`agency` or `client`) confirmed a receipt. `data` has every confirmation and withdrawal,

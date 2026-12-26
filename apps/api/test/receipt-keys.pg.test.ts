@@ -15,6 +15,7 @@ import { type FreshPostgres, describePg, freshPostgres } from "../../../packages
 import { SESSION_COOKIE, newSessionSecret, sealSession } from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
 import { PEPPER } from "./actions-harness.js";
+import { awaitSafeWindow } from "./auth/window-guard.js";
 
 const ISS_A = "https://api.a.example";
 const ISS_B = "https://api.b.example";
@@ -185,6 +186,7 @@ describePg("receipt keys route (api-spec §6.6d, real Postgres)", () => {
         publicIpPerMinute: 2,
       },
     });
+    await awaitSafeWindow();
     const closed = await get(gated);
     expect(closed.status).toBe(503);
     expect(closed.headers.get("retry-after")).toBe("5");
