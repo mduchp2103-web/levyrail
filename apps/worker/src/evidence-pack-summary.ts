@@ -20,7 +20,7 @@ const money = (micros: string, currency: string): string =>
 const part = (jws: string, i: number): Record<string, unknown> =>
   JSON.parse(Buffer.from(jws.split(".")[i] ?? "", "base64url").toString("utf8")) as Record<string, unknown>; // prettier-ignore
 
-/** The evidence words of the receipt page (`apps/web/src/evidence.ts`; ADR-006 A1 §7.2 item 5), for a receipt that holds them. */
+/** What a level may claim (ADR-006 A1 §7.2 item 5); the receipt page (`apps/web/src/evidence.ts`) says the same. */
 const LEVELS: Readonly<Record<string, string>> = {
   verified:
     "Verified: Levyrail read the target itself, found what was declared, and stored the evidence",
