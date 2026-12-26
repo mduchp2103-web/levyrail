@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Dashboard v2 · Shared parts</title>
+<link rel="stylesheet" href="../../../apps/web/src/design/tokens.css" />
+<link rel="stylesheet" href="base.css" />
+<style>
+  .parts { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; max-width: 1280px; }
+  .part { background: var(--lr-color-surface); border-radius: var(--lr-radius-lg); padding: 18px; display: grid; gap: 12px; align-content: start; }
+  .part.wide { grid-column: 1 / -1; }
+  .part > h2 { margin: 0; font-size: var(--lr-text-lg); display: flex; gap: 10px; align-items: baseline; }
+  .part > h2 .n { font: 700 13px/1 var(--lr-font-mono); color: var(--lr-color-accent); }
+  .spec { margin: 0; padding-left: 18px; font-size: 13px; color: var(--lr-color-text-muted); }
+  .spec li + li { margin-top: 3px; }
+  .stage { border: 1px dashed var(--lr-color-border-strong, var(--lr-neutral-300)); border-radius: 10px; padding: 16px; background: var(--lr-color-bg); }
+  /* page head */
+  .phx { display: flex; align-items: flex-end; gap: 12px; }
+  .phx h1 { margin: 0; font-size: 28px; letter-spacing: var(--lr-tracking-tight); }
+  .phx p { margin: 2px 0 0; font-size: 14px; color: var(--lr-color-text-subtle); }
+  .phx .sp { flex: 1; }
+  /* table */
+  table.t { width: 100%; border-collapse: collapse; font-size: 14px; table-layout: fixed; background: var(--lr-color-surface); border: 1px solid var(--lr-color-border); border-radius: 10px; overflow: hidden; }
+  table.t th { text-align: left; font-weight: 600; font-size: 12px; color: var(--lr-color-text-subtle); padding: 10px 14px; border-bottom: 1px solid var(--lr-color-border); background: var(--lr-color-surface); }
+  table.t td { padding: 0 14px; height: 48px; border-bottom: 1px solid var(--lr-color-border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  table.t tr:last-child td { border-bottom: 0; }
+  table.t tr.hover td { background: var(--lr-neutral-50, #fafaf9); }
+  table.t .num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.t .mono { font-size: 12px; }
+  /* status */
+  .stats { display: flex; flex-wrap: wrap; gap: 8px; }
+  /* filter */
+  .fl { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { height: 32px; padding: 0 12px; border-radius: var(--lr-radius-full); border: 1px solid var(--lr-color-border); background: var(--lr-color-surface); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+  .chip.on { background: var(--lr-ink); color: var(--lr-color-text-inverse); border-color: var(--lr-ink); }
+  .chip .c { font-variant-numeric: tabular-nums; color: inherit; opacity: 0.7; }
+  /* empty */
+  .empty { text-align: center; padding: 28px 16px; border: 1px solid var(--lr-color-border); border-radius: 10px; background: var(--lr-color-surface); }
+  .empty b { display: block; font-size: 16px; }
+  .empty p { margin: 4px auto 12px; font-size: 14px; color: var(--lr-color-text-muted); max-width: 340px; }
+  .err { border-color: var(--lr-color-danger-border); background: var(--lr-color-danger-soft); }
+  /* charts */
+  .ch { background: var(--lr-color-surface); border: 1px solid var(--lr-color-border); border-radius: 10px; padding: 14px 16px; }
+  .ch .l { font-size: 13px; color: var(--lr-color-text-subtle); }
+  .ch .v { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .ch .v small { font-size: 13px; font-weight: 500; color: var(--lr-color-text-subtle); }
+  .ch svg { display: block; width: 100%; height: 56px; margin-top: 6px; }
+  .ch .ax { display: flex; justify-content: space-between; font: 11px/1 var(--lr-font-mono); color: var(--lr-color-text-subtle); margin-top: 4px; }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .leg { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--lr-color-text-muted); margin-top: 6px; }
+  .leg i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: 0; }
+  /* form */
+  .field { display: grid; gap: 4px; font-size: 14px; }
+  .field label { font-weight: 600; }
+  .field .in { height: 40px; border: 1px solid var(--lr-color-border); border-radius: 8px; background: var(--lr-color-surface); padding: 0 12px; display: flex; align-items: center; }
+  .field .in.focus { border-color: var(--lr-color-accent); box-shadow: 0 0 0 3px var(--lr-color-accent-soft); }
+  .field .in.bad { border-color: var(--lr-color-danger); }
+  .field .h { font-size: 12px; color: var(--lr-color-text-subtle); }
+  .field .e { font-size: 12px; color: var(--lr-color-danger); }
+  /* dialog */
+  .dlg { width: 420px; background: var(--lr-color-surface); border-radius: 14px; box-shadow: var(--lr-shadow-lg); border: 1px solid var(--lr-color-border); padding: 20px; }
+  .dlg h3 { margin: 0 0 6px; font-size: 18px; }
+  .dlg p { margin: 0 0 16px; font-size: 14px; color: var(--lr-color-text-muted); }
+  .dlg .b { display: flex; gap: 8px; justify-content: flex-end; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .tok { font: 12px/1.5 var(--lr-font-mono); color: var(--lr-color-text-subtle); }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header>
+    <p class="cap">Dashboard v2 · for claude/web-v3 · one sheet, the parts every page is built from</p>
+    <h1>Shared parts</h1>
+    <p>Ten parts. A page is made only of these, inside the shell of shell.html. Sizes are fixed so content lands without a shift, and every value is a token already in <span class="mono">tokens.css</span>; no new colour. A page with its own table, button or badge style is not done.</p>
+  </header>
+
+  <div class="parts">
+    <div class="part wide"><h2><span class="n">1</span>Page head</h2>
+      <div class="stage"><div class="phx"><div><h1>Receipts</h1><p>Harbor Coffee · last 30 days · times in UTC</p></div><span class="sp"></span><a class="btn quiet">Export CSV</a><a class="btn primary">New policy</a></div></div>
+      <ul class="spec"><li>The title is 28 px / 600, with one line of context (client, range, "times in UTC") in 14 px subtle. There is no lead paragraph of marketing words; that is today's "Approve what your agents do…".</li><li>At most one primary button, on the right. Other actions are quiet buttons or go in a ⋯ menu. At 390 the buttons move under the title.</li><li>The head's height is fixed, at 64 px plus 24 px below.</li></ul></div>
+
+    <div class="part wide"><h2><span class="n">2</span>Table</h2>
+      <div class="stage"><table class="t"><colgroup><col style="width:88px"><col><col style="width:150px"><col style="width:160px"><col style="width:110px"></colgroup>
+        <thead><tr><th>Time</th><th>Action</th><th>Verdict</th><th>Agent</th><th class="num">Cost</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">14:02</td><td>Published “Opening hours” <span class="subtle mono">blog.harborcoffee.example</span></td><td><span class="badge ok">Verified</span></td><td>Content agent</td><td class="num">0.03 USD</td></tr>
+          <tr class="hover"><td class="mono">13:40</td><td>Refund 12.00 EUR <span class="subtle mono">api.stripe.com</span></td><td><span class="badge info">Observed</span></td><td>Support agent</td><td class="num subtle">pending</td></tr>
+          <tr><td class="mono">11:15</td><td>HTTP request <span class="subtle mono">api.example.com</span></td><td><span class="badge warn">Outcome unknown</span></td><td>Ops agent</td><td class="num">0.01 USD</td></tr>
+          <tr><td class="mono"><span class="skel" style="width:40px;display:block"></span></td><td><span class="skel" style="width:60%;display:block"></span></td><td><span class="skel" style="width:70px;display:block"></span></td><td><span class="skel" style="width:90px;display:block"></span></td><td><span class="skel" style="width:60px;display:block;margin-left:auto"></span></td></tr>
+        </tbody></table></div>
+      <ul class="spec"><li>Fixed column widths (<span class="mono">table-layout: fixed</span>) and rows 48 px high, one line each. Long text ends in "…" with the full text in a title. Today's titles wrap onto two lines.</li><li>The whole row is the link, and the row darkens on hover and on press. Numbers are right-aligned in tabular figures, and money keeps its currency.</li><li>Loading rows are the same 48 px rows in grey (last row), so content lands without a shift. Five of them on a first visit, none on a revisit.</li><li>At 390 the table becomes the list row (3): never a stack of labelled lines.</li></ul></div>
+
+    <div class="part"><h2><span class="n">3</span>List row</h2>
+      <div class="stage" style="padding:0;background:var(--lr-color-surface)">
+        <div class="item" style="padding:12px 16px"><div><div class="t">Refund 2,500.00 EUR</div><div class="m">Support agent · <span class="mono">api.stripe.com</span> · ends 14:20 UTC</div></div><div class="r"><a class="btn">Review</a></div></div>
+        <div class="item" style="padding:12px 16px;border-top:1px solid var(--lr-color-border)"><div><div class="t">Published “Opening hours”</div><div class="m">14:02 · Verified · 0.03 USD</div></div><div class="r subtle">›</div></div></div>
+      <ul class="spec"><li>Two lines: a title in 14 px / 600, then a meta line in 12 px subtle. One trailing slot holds a button, an amount or ›. The row is at least 64 px high.</li><li>The same part serves the phone's version of every table.</li></ul></div>
+
+    <div class="part"><h2><span class="n">4</span>Card</h2>
+      <div class="stage"><section class="card"><div class="hd"><h2>Needs a look</h2><a class="subtle" style="font-size:13px">All</a></div><div class="bd" style="font-size:14px" class="muted">Body: a list row, a chart, a table or a key–value list.</div></section></div>
+      <ul class="spec"><li>One radius (<span class="mono">--lr-radius-lg</span>), a 1 px border and no shadow. The head is 52 px: a 16 px / 600 title and one quiet link on the right.</li><li>Never a card that holds one badge. Today Authorization, Execution and Verification are a card each.</li></ul></div>
+
+    <div class="part"><h2><span class="n">5</span>Status</h2>
+      <div class="stage"><div class="stats"><span class="badge ok">Verified</span><span class="badge info">Observed</span><span class="badge">Self-reported</span><span class="badge warn">Outcome unknown</span><span class="badge warn">Waiting</span><span class="badge danger">Rejected</span><span class="badge plain">Not run yet</span></div></div>
+      <ul class="spec"><li>One badge per state: a word and a dot, with the colour from the <span class="mono">-soft</span>/<span class="mono">-border</span> tokens, so it switches in dark mode.</li><li>Never the raw enum beside it, as today's "Authorized AUTHORIZED" does. Never colour without its word.</li><li>Verified only with stored independent evidence. The words are round 3's and do not change.</li></ul></div>
+
+    <div class="part"><h2><span class="n">6</span>Filter</h2>
+      <div class="stage"><div class="fl"><span class="chip on">All <span class="c">56</span></span><span class="chip">Waiting <span class="c">3</span></span><span class="chip">Unknown <span class="c">1</span></span><span class="chip">Verified <span class="c">46</span></span><span class="chip">Agent ⌄</span><span class="chip">Last 7 days ⌄</span></div></div>
+      <ul class="spec"><li>32 px chips with a count only when the API gives that count. The filter lives in the URL, so Back and a shared link keep it.</li><li>A filter change keeps the old rows, dimmed, until the new ones come. It never blanks the table.</li></ul></div>
+
+    <div class="part"><h2><span class="n">7</span>Empty and error</h2>
+      <div class="stage" style="display:grid;gap:10px"><div class="empty"><b>No receipts yet</b><p>A receipt appears here when an agent's first action finishes.</p><a class="btn">Read the quickstart</a></div>
+        <div class="empty err" style="text-align:left;padding:14px 16px"><b style="font-size:14px">Could not load receipts</b><p style="margin:2px 0 8px;max-width:none">The server did not answer. What you saw before is still shown below. <span class="mono">req 7f3a…</span></p><a class="btn quiet">Try again</a></div></div>
+      <ul class="spec"><li>Empty: what will appear and the one step that makes it appear. No illustration.</li><li>Error: in place of the part that failed, never the whole page. Kept data stays on screen under it, and the request id can be copied.</li></ul></div>
+
+    <div class="part wide"><h2><span class="n">8</span>Chart: three kinds, nothing else</h2>
+      <div class="stage"><div class="three">
+        <div class="ch"><div class="l">Actions, 14 days</div><div class="v">56</div>
+          <svg viewBox="0 0 300 56" preserveAspectRatio="none"><path d="M0 40 L23 36 L46 38 L69 30 L92 34 L115 22 L138 28 L161 26 L184 18 L207 30 L230 24 L253 20 L276 26 L300 16 L300 56 L0 56Z" fill="var(--lr-color-accent-soft)"/><path d="M0 40 L23 36 L46 38 L69 30 L92 34 L115 22 L138 28 L161 26 L184 18 L207 30 L230 24 L253 20 L276 26 L300 16" fill="none" stroke="var(--lr-color-accent)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>
+          <div class="ax"><span>13 Dec</span><span>26 Dec</span></div></div>
+        <div class="ch"><div class="l">Verdicts a day</div><div class="v">46 <small>of 56 verified</small></div>
+          <svg viewBox="0 0 300 56" preserveAspectRatio="none"><g>
+            <rect x="0" y="20" width="36" height="28" fill="var(--lr-color-success)"/><rect x="0" y="14" width="36" height="6" fill="var(--lr-blue-200)"/><rect x="0" y="48" width="36" height="8" fill="var(--lr-neutral-300)"/>
+            <rect x="44" y="26" width="36" height="22" fill="var(--lr-color-success)"/><rect x="44" y="48" width="36" height="8" fill="var(--lr-neutral-300)"/>
+            <rect x="88" y="16" width="36" height="32" fill="var(--lr-color-success)"/><rect x="88" y="48" width="36" height="8" fill="var(--lr-blue-200)"/>
+            <rect x="132" y="30" width="36" height="22" fill="var(--lr-color-success)"/><rect x="132" y="52" width="36" height="4" fill="var(--lr-color-warning)"/>
+            <rect x="176" y="22" width="36" height="34" fill="var(--lr-color-success)"/>
+            <rect x="220" y="34" width="36" height="22" fill="var(--lr-color-success)"/>
+            <rect x="264" y="40" width="36" height="12" fill="var(--lr-color-success)"/><rect x="264" y="52" width="36" height="4" fill="var(--lr-neutral-300)"/></g></svg>
+          <div class="ax"><span>20 Dec</span><span>26 Dec</span></div>
+          <div class="leg"><span><i style="background:var(--lr-color-success)"></i>Verified</span><span><i style="background:var(--lr-blue-200)"></i>Observed</span><span><i style="background:var(--lr-neutral-300)"></i>Self-reported</span><span><i style="background:var(--lr-color-warning)"></i>Unknown</span></div></div>
+        <div class="ch"><div class="l">Spent this month</div><div class="v">1.24 <small>USD · 0.25 held · limit 50.00</small></div>
+          <svg viewBox="0 0 300 56" preserveAspectRatio="none"><defs><pattern id="h" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="var(--lr-neutral-400)"/></pattern></defs>
+            <line x1="0" y1="8" x2="300" y2="8" stroke="var(--lr-neutral-400)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
+            <path d="M0 54 L40 52 L80 50 L120 49 L160 46 L200 44 L230 42 L230 56 L0 56Z" fill="var(--lr-ink)" opacity="0.85"/>
+            <rect x="230" y="38" width="20" height="18" fill="url(#h)"/>
+            <text x="296" y="6" text-anchor="end" font-size="9" fill="var(--lr-color-text-subtle)" font-family="sans-serif">limit</text></svg>
+          <div class="ax"><span>1 Dec</span><span>today</span><span>31 Dec</span></div></div>
+      </div></div>
+      <ul class="spec">
+        <li><b>Line</b> for a count over days, <b>stacked bars</b> for verdicts a day, and the <b>cumulative spend</b> with its held part hatched and the limit dashed. Nothing else: no pie, no gauge, no 3D, no gradient beyond the soft fill.</li>
+        <li>No axis lines and no grid, only the first and last date. A 1.5 px stroke and a fixed height (56 px in a card, 120 px as a page's lead chart), so nothing shifts.</li>
+        <li>Each chart has a visually hidden table of the same numbers, and the chart itself is <span class="mono">aria-hidden</span>.</li>
+        <li><b>A gap in the data is a gap in the line, never a zero.</b> With no data the chart's place says "No data yet" in words, at the same height.</li>
+        <li>Pressing a bar or a day filters the page below to that day.</li>
+      </ul></div>
+
+    <div class="part"><h2><span class="n">9</span>Form</h2>
+      <div class="stage" style="display:grid;gap:12px">
+        <div class="field"><label>Monthly limit</label><div class="in focus">50.00 <span class="subtle" style="margin-left:auto">USD</span></div><span class="h">Actions that would pass it wait for a person.</span></div>
+        <div class="field"><label>Webhook URL</label><div class="in bad">http://hooks.example</div><span class="e">Use an https:// address.</span></div>
+        <div style="display:flex;gap:8px"><a class="btn primary">Save</a><a class="btn quiet">Cancel</a><span class="subtle" style="font-size:13px;align-self:center">Saved 14:05 UTC</span></div></div>
+      <ul class="spec"><li>The label sits above the field. Fields are 40 px high, with the hint below. The error is in words below the field, not only a red border.</li><li>Save shows its pressed state at once and becomes "Saving…" in place. The page does not jump on success: a "Saved" line appears beside the button.</li><li>Money fields keep the currency in the field and are parsed by <span class="mono">packages/money</span>, never as a JS number.</li></ul></div>
+
+    <div class="part"><h2><span class="n">10</span>Dialog and in-place confirm</h2>
+      <div class="stage" style="display:grid;gap:12px;justify-items:start">
+        <div class="dlg"><h3>Revoke the key “Support agent”?</h3><p>Calls with this key fail at once. This cannot be undone; you can make a new key.</p><div class="b"><a class="btn quiet">Keep it</a><a class="btn danger">Revoke key</a></div></div>
+        <div class="confirm" style="display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-radius:10px;background:var(--lr-color-accent-soft);border:1px solid var(--lr-color-accent-border);font-size:14px;width:420px"><span>Reject <b>refund 2,500.00 EUR</b>?</span><span style="flex:1"></span><a class="btn quiet">Back</a><a class="btn primary">Yes, reject</a></div></div>
+      <ul class="spec"><li>A dialog is used only for something that cannot be undone and is not on the page's main path. Its title is the question with the object named, and its buttons name the act ("Revoke key", not "OK").</li><li>Everything else asks in place, like the confirm under it. Escape or Back undoes it, and focus returns to the button.</li><li>The dialog opens in one frame with no slide, and shows a fade only when reduced motion is off.</li></ul></div>
+  </div>
+
+  <section class="notes">
+    <h2>The chart list (8101556059), corrected</h2>
+    <ol>
+      <li><b>One rule first: a chart only from a number the API adds up.</b> A chart drawn from one page of a list (50 rows) undercounts without saying so; it is the "invented zero" in another form. Where no served total exists, there is no chart for 29/12.</li>
+      <li><b>Budgets</b>, spent and held against the limit over the month: yes, the third kind above, if the budget endpoint serves per-day spend. If not, use the meter from overview-a, today's number with no history.</li>
+      <li><b>Agents</b>, actions and share verified over 14 days: yes, but 7 days. The Overview already makes one verified-rate call a day for 7 days (slowness item 4), and 14 calls per agent row would multiply that. One line per agent only if a per-agent daily figure is served in one call; else the agent's count and verified share as numbers, with no line.</li>
+      <li><b>Receipts</b>, verdicts a day as the filter: the best chart of the set, if a count by day and verdict is served; otherwise the chips with counts only.</li>
+      <li><b>Connections</b>, reads that worked and failed; <b>Webhooks</b>, delivered and failed: as a number and the last failure in words ("Last failed 14:05 UTC, 401"), not a chart, unless a served daily count exists. One failure matters more than its share.</li>
+      <li><b>Reports</b>, verified, mismatch and unknown by week: yes, stacked bars by week, from the totals the report serves for each week; a week with no report is a gap.</li>
+      <li><b>API keys</b>, last use as text: agreed.</li>
+    </ol>
+  </section>
+</div>
+</body>
+</html>
