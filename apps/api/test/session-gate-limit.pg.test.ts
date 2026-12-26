@@ -22,6 +22,7 @@ import {
 import * as schema from "../../../packages/db/src/schema.js";
 import { FakeEmailSender } from "../src/auth/email-sender.js";
 import { fakeHumanCheck } from "../src/auth/human-check.js";
+import { dbBrandingStore } from "../src/db-branding-store.js";
 import { dbClientsStore } from "../src/db-clients-store.js";
 import { createApp } from "../src/index.js";
 import { PEPPER } from "./actions-harness.js";
@@ -48,12 +49,23 @@ const ROUTES: readonly (readonly [method: string, path: string, body: string | u
   ["GET", "/v1/wallets/limits", undefined],
   ["GET", "/v1/agents/verified-rate", undefined],
   ["GET", "/v1/notifications/settings", undefined],
+  ["PUT", "/v1/notifications/settings", "{}"],
+  ["GET", "/v1/report/branding", undefined],
+  ["PUT", "/v1/report/branding", "{}"],
+  ["PUT", "/v1/wallets/limits", "{}"],
+  ["POST", "/v1/notifications/email-checks", "{}"],
+  ["POST", "/v1/notifications/email-checks/confirm", "{}"],
+  ["POST", "/v1/chat/links", "{}"],
+  ["GET", "/v1/chat/identities", undefined],
+  ["POST", `/v1/chat/identities/${ID}/confirm`, "{}"],
+  ["DELETE", `/v1/chat/identities/${ID}`, undefined],
   // the routes that counted by themselves before: still once, not twice
   ["GET", "/v1/clients", undefined],
   ["POST", "/v1/clients", "{}"],
   ["POST", "/v1/session/client", "{}"],
   ["POST", `/v1/actions/${ID}/confirmation-requests`, undefined],
   ["PUT", "/v1/client-org/confirmation-email", "{}"],
+  ["POST", "/v1/client-org/confirmation-email/check", "{}"],
 ];
 
 interface Person {
@@ -93,10 +105,14 @@ describePg(
           verify: { signupsPerIpDay: 1000, freeBudgetMicros: 1_000_000n },
         },
         clients: dbClientsStore(pgx.app, authDb),
+        branding: dbBrandingStore(pgx.app),
+        chat: { codeKey: new Uint8Array(32).fill(5) },
+        emailChecks: { emailSender: new FakeEmailSender(), appOrigin: "https://app.example.com" },
         maxClients: 3,
         clientsPerHour: 1000,
         rateLimit: {
           keyPerMinute: 2,
+          ipPerMinute: 100_000, // the per-address limit (120) must not answer for the session limit
           ipHashKey: "k".repeat(40),
           socketAddress: () => "203.0.113.9",
         },
