@@ -30,13 +30,13 @@ export interface PackSettings {
 }
 
 /**
- * A key the pack needs is revoked: the contract cannot list one before `untrusted_from` (#1401). There is
- * then no pack of this receipt at all, not even an unsigned one: a route answers that it is unavailable.
+ * The key that signs the pack's list is revoked: no verifier accepts that list, so none is made or served
+ * for it. A revoked key that signed the receipt or a confirmation is no error: `jwks.json` says `revoked`.
  */
 export class RevokedKeyError extends Error {
   override readonly name = "RevokedKeyError";
   constructor(readonly kid: string) {
-    super("evidence pack: a key is revoked and cannot be listed yet");
+    super("evidence pack: the key of the list is revoked");
   }
 }
 
@@ -45,11 +45,12 @@ const keysOf = (
   issuer: string,
   rows: readonly ReceiptSigningKeyRow[],
   kids: ReadonlySet<string>,
+  listKid: string | null,
 ) => {
   const keys = rows.filter((k) => kids.has(k.kid));
   if (keys.length !== kids.size) throw new Error("evidence pack: a signature names a key that is not listed"); // prettier-ignore
-  const revoked = keys.find((k) => k.revokedAt !== null);
-  if (revoked !== undefined) throw new RevokedKeyError(revoked.kid);
+  if (listKid !== null && keys.some((k) => k.kid === listKid && k.revokedAt !== null))
+    throw new RevokedKeyError(listKid);
   const body = ReceiptKeysResponse.safeParse({ issuer, keys: keys.map(publicKeyJwk) });
   if (!body.success) throw new Error("evidence pack: a key does not meet the contract");
   return body.data;
@@ -116,7 +117,7 @@ const signedParts = async (
   return {
     issuer,
     signatures: signed.receipt,
-    keys: kids.size === 0 ? null : keysOf(issuer, await listReceiptSigningKeys(tx, issuer), kids),
+    keys: kids.size === 0 ? null : keysOf(issuer, await listReceiptSigningKeys(tx, issuer), kids, listKid), // prettier-ignore
     // A day's file lists the entries of the pack's own JWS, whatever state its chains are in.
     anchors: days.map(({ period, root, token }) => ({ period, root, token, entries: entries.filter((e) => e.period === period) })), // prettier-ignore
     // Nothing stores the object as read yet (ADR-032 §3.7 part 3); an action never will.

@@ -449,27 +449,26 @@ describePg("production receipt signing (local only)", () => {
         kid,
       });
     }
-    // The local API still answers 503 for revoked rows until it can publish untrusted_from.
-    // Check an offline standards-shaped document separately from that current API behavior.
+    // The key list of the API itself, after the revocation: it still answers, and shows the key.
     const revocation = await db.adminPool.query<{ revoked_at: Date }>(
       "select revoked_at from revoke_receipt_signing_key($1, 'compromised')",
       [kid],
     );
     const revokedAt = revocation.rows[0]?.revoked_at.toISOString();
     if (revokedAt === undefined) throw new Error("Missing revocation timestamp");
-    const revokedKeys = ReceiptKeysResponse.parse({
-      issuer,
-      keys: ReceiptKeysResponse.parse(retiredKeys).keys.map((entry) =>
-        entry.kid === kid
-          ? {
-              ...entry,
-              status: "revoked",
-              revoked_at: revokedAt,
-              untrusted_from: entry.activated_at,
-            }
-          : entry,
-      ),
+    const revokedResponse = await app.request(keysPath);
+    expect(revokedResponse.status).toBe(200);
+    expect(revokedResponse.headers.get("cache-control")).toBe("public, max-age=300");
+    const revokedBytes = await revokedResponse.text();
+    const revokedKeys = ReceiptKeysResponse.parse(JSON.parse(revokedBytes));
+    const revokedEntry = revokedKeys.keys.find((entry) => entry.kid === kid);
+    // No time was given, so the key is untrusted from the moment it was added (ADR-023 §4.3).
+    expect(revokedEntry).toMatchObject({
+      status: "revoked",
+      revoked_at: revokedAt,
+      untrusted_from: revokedEntry?.created_at,
     });
+    expect(revokedKeys.keys.map((entry) => entry.status).sort()).toEqual(["active", "revoked"]);
     await expect(
       verifyReceipt(signature.jws, revokedKeys, { expectedIssuer: issuer }),
     ).resolves.toMatchObject({ result: "key_revoked", kid });
@@ -479,9 +478,6 @@ describePg("production receipt signing (local only)", () => {
         kid,
       });
     }
-    const revokedResponse = await app.request(keysPath);
-    expect(revokedResponse.status).toBe(503);
-    expect(revokedResponse.headers.get("cache-control")).toBe("no-store");
 
     const surfaces = [
       receiptBytes,
@@ -489,15 +485,11 @@ describePg("production receipt signing (local only)", () => {
       replacementReceiptBytes,
       await otherTenant.text(),
       await unavailable.text(),
-      await revokedResponse.text(),
+      revokedBytes,
       ...lines,
     ].join("\n");
     expect(surfaces.includes(key)).toBe(false);
     expect(surfaces.includes(replacementKey)).toBe(false);
     expect(surfaces).not.toMatch(/MC4CAQ|postgres(?:ql)?:\/\//);
   });
-
-  it.todo(
-    "serves untrusted_from and verifies a revoked key after the JWKS route implements revocation",
-  );
 });

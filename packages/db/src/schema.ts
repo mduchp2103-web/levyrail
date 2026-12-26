@@ -4838,6 +4838,8 @@ export const receiptSigningKeys = pgTable(
     retiredAt: tstz("retired_at"),
     revokedAt: tstz("revoked_at"),
     revokeReason: text("revoke_reason", { enum: RECEIPT_KEY_REVOKE_REASONS }),
+    /** The earliest time the private key may have been in other hands (ADR-023 §4.3). */
+    untrustedFrom: tstz("untrusted_from"),
   },
   (t) => [
     check("receipt_signing_keys_alg", sql`${t.alg} = 'EdDSA'`),
@@ -4855,6 +4857,10 @@ export const receiptSigningKeys = pgTable(
     check(
       "receipt_signing_keys_revoke_reason",
       sql`(${t.revokedAt} IS NULL) = (${t.revokeReason} IS NULL) AND (${t.revokeReason} IS NULL OR ${t.revokeReason} IN ('compromised', 'lost', 'other'))`,
+    ),
+    check(
+      "receipt_signing_keys_untrusted_from",
+      sql`(${t.revokedAt} IS NULL) = (${t.untrustedFrom} IS NULL) AND (${t.untrustedFrom} IS NULL OR ${t.untrustedFrom} BETWEEN ${t.createdAt} AND ${t.revokedAt})`,
     ),
     index("receipt_signing_keys_issuer_idx").on(t.issuer),
   ],
