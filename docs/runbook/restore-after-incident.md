@@ -8,15 +8,17 @@ guess.** The commands that restore a file are in [infra/RUNBOOK.md](../../infra/
 **A restore is decided on #5, never alone.** Two things are true after any restore:
 
 - Everything written after the backup is gone. Actions that were **approved or sent** after it are
-  unknown to the restored database. **Never send them again by hand** (hard rule 5: an action whose
-  outcome is unknown is checked by a read, or left for a person; it is never replayed).
+  unknown to the restored database. **Never send them again, by hand or by the worker** (hard rule 5: an action whose
+  outcome is unknown is checked by a read, or left for a person; it is never replayed). Step 5 is what
+  keeps the worker from doing it.
 - Receipts, signing keys and anchors already published outside the database stay as they are. Say so
   on #5 if a receipt someone holds is newer than the backup.
 
 ## 1. Stop what writes or sends (nothing may run from two databases)
 
 1. Render → `levyrail-worker` → **⋯** → **Suspend Service**. This first: the worker sends e-mails,
-   webhooks and signs receipts.
+   webhooks and signs receipts. It also stays suspended
+   until §5 is done, so that it cannot send again what was sent after the backup.
 2. The same for `levyrail-api`. People see an error page meanwhile; that is intended.
 3. The same for `levyrail-mcp`. The cron jobs `levyrail-migrate`, `levyrail-backup` and `levyrail-probe`
    run only when scheduled or triggered: check that none is running now, and do not trigger any.
@@ -54,6 +56,10 @@ in the restored data. Do not type their passwords again by hand: the migration j
    `DATABASE_URL_AUTH`) are typed by hand with the old host in them. For each of `levyrail-api` and
    `levyrail-worker`: Environment → change **only the host part** of those values to the new internal
    host, keep the user and the password → Save.
+   **Right:** after the Save, the service restarts; `/ready` of the API (and the worker's log line at start) is
+   green, and the newest action time that C1 reads in §5.1 is the restored one. **Wrong:** a service that cannot
+   connect, or one that shows a newer time than the backup: it is still on the old database, and the old
+   database may still be writing: stop and tell #5.
 4. If the restore was a Render recovery that **replaced** the name `levyrail-db`, nothing else changes. If
    it made a **new name**, `levyrail-backup` and `levyrail-migrate` still point at the old one:
    change their `PG*` and `MIGRATION_DATABASE_URL` values the same way, or the next night's backup
@@ -61,15 +67,29 @@ in the restored data. Do not type their passwords again by hand: the migration j
 
 ## 5. Look before you resume
 
+**The worker stays suspended until step 5.** An action that was approved, queued or being sent at the time of
+the backup, and was sent **after** it, reads in the restored database as still to send, with its job back.
+A running worker would claim that job and send the call a second time. That is the replay that hard rule 5
+forbids. So the order is: the switch, then C1's move, then the worker.
+
 1. On #5, ask C1 for the read-only counts: the newest action and receipt times in the restored
-   database, and the number of actions in the states `approved`, `dispatching` or `unknown`. Compare with
-   the time of the backup. **Anything approved or sent after the backup is not in the data: it stays
-   as it is.**
-2. `levyrail-api` → **Resume Service**. **Right:** `/ready` says `"status":"ready"` and its header is
+   database, and the number of actions in the states `approved`, `queued`, `dispatching` or `unknown`.
+   Compare with the time of the backup.
+2. On #5, ask C1 to turn the **global kill switch** on (the operator function `set_global_kill_switch`,
+   ADR-008 §2.5). While it is on, the worker does not claim dispatch jobs (ADR-008: managed dispatch stops
+   within one poll and the action stays `QUEUED`). Its state in the restored database is the state at the
+   backup time, so do not assume it is on.
+3. C1 moves every action that was past approval at the backup time and could have been sent after it to
+   `UNKNOWN`, for read-only reconciliation or manual review, and says so on #5 with the count. **Do not
+   continue before that line.** If C1 says the switch does not stop already queued jobs, keep the worker
+   suspended until the move is done.
+4. `levyrail-api` → **Resume Service**. **Right:** `/ready` says `"status":"ready"` and its header is
    `levyrail-env: production`.
-3. Open `https://app.levyrail.com`, sign in. **Right:** your account and workspaces are there.
-4. Only now `levyrail-worker` → **Resume Service**. **Right:** its log has no line starting
-   `ConfigError:`, and `/ready` shows `worker.heartbeat_age_ms` under 60000 within two minutes.
-5. `levyrail-mcp` → **Resume Service**.
-6. Write on #5: the time of the backup, the time of the restore, what was lost, and every action
+5. Open `https://app.levyrail.com`, sign in. **Right:** your account and workspaces are there.
+6. Only now `levyrail-worker` → **Resume Service**. **Right:** its log has no line starting
+   `ConfigError:`, and `/ready` shows `worker.heartbeat_age_ms` under 60000 within two minutes. The
+   switch is still on: nothing is sent yet.
+7. `levyrail-mcp` → **Resume Service**.
+8. When C1 has read the actions in `UNKNOWN` and the maintainer agrees on #5, C1 turns the switch off.
+9. Write on #5: the time of the backup, the time of the restore, what was lost, and every action
    someone must check by hand.

@@ -35,7 +35,9 @@ beforeAll(() => {
   const hash = spawnSync("sha256sum", [dump], { encoding: "utf8" }).stdout.split(" ")[0] ?? "";
   writeFileSync(`${dump}.sha256`, `${hash}  b.dump\n`);
 });
-afterAll(() => rmSync(work, { recursive: true, force: true }));
+afterAll(() => {
+  rmSync(work, { recursive: true, force: true });
+});
 
 const run = (mode: string) => {
   writeFileSync(calls, "");
