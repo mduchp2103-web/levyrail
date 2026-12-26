@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { VerificationV1 } from "@levyrail/contracts/api";
 import { notionCreatePageAdapter } from "@levyrail/connectors-verified";
 import { createRegistry } from "@levyrail/actions-core";
-import { createApiKey, verificationOf, withOrg } from "@levyrail/db";
+import { actionAgents, createApiKey } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -26,11 +26,12 @@ import {
   sealSession,
 } from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
-import { verificationBody } from "../src/routes/verifications.js";
 import { PEPPER, call } from "./actions-harness.js";
 
 const SECRET = "s".repeat(40);
 const ID = /^[A-Za-z0-9_-]{21}[AQgw]$/;
+const PAGE = "0190a1b2-c3d4-4e5f-8a6b-7c8d9e0f1a2b";
+const OBJ = "0190a1b2-c3d4-4e5f-8a6b-7c8d9e0f1a30";
 
 const read = () => [
   {
@@ -123,9 +124,8 @@ describePg("GET /v1/verifications/{id}: the owner's public and public_id (ADR-03
       )
     )[0]?.verification_id ?? null;
 
-  /** A signed VERIFIED verification of `o`, done by the worker as in production. */
-  const signedVerified = async (o: Org) => {
-    const { id } = await w.create(o);
+  /** Decide verification `id` of `o` VERIFIED by the worker, as in production, and sign it under `by`. */
+  const decideAndSign = async (o: Org, id: string, by = kid) => {
     const job = (await w.claim()).find((r) => r.verification_id === id);
     await queryRows(
       pgx.worker,
@@ -136,9 +136,14 @@ describePg("GET /v1/verifications/{id}: the owner's public and public_id (ADR-03
     await queryRows(
       pgx.admin,
       sql`insert into verification_signatures (id, org_id, verification_id, kid, payload, payload_sha256, signature)
-          values (gen_random_uuid(), ${o.org}::uuid, ${id}::uuid, ${kid}, ${payload},
+          values (gen_random_uuid(), ${o.org}::uuid, ${id}::uuid, ${by}, ${payload},
                   sha256(${payload}), decode(repeat('22', 64), 'hex'))`,
     );
+  };
+  /** A signed VERIFIED verification of `o`, signed under `by`. */
+  const signedVerified = async (o: Org, by = kid) => {
+    const { id } = await w.create(o);
+    await decideAndSign(o, id, by);
     return id;
   };
 
@@ -186,6 +191,22 @@ describePg("GET /v1/verifications/{id}: the owner's public and public_id (ADR-03
       expect(r.text).not.toContain(pa ?? "");
       expect(r.text).not.toContain("public");
     }
+    // A second agent of the same org: the same 404 on the first agent's published verification, in
+    // both orgs; the org's people (above) still read it.
+    for (const [o, id, own] of [
+      [a, va, pa],
+      [b, vb, pb],
+    ] as const) {
+      const [second] = await pgx.admin
+        .insert(actionAgents)
+        .values({ orgId: o.org, name: "second" })
+        .returning({ id: actionAgents.id });
+      const k2 = (await createApiKey(pgx.admin, o.org, ["actions:write", "actions:read"], { pepper: PEPPER, agentId: second?.id ?? "" })).key; // prettier-ignore
+      const r = await get(k2, id);
+      expect(r.status).toBe(404);
+      expect(r.text).toBe(unknown.text.replace(unknownId, id));
+      expect(r.text).not.toContain(own ?? "");
+    }
   });
 
   it("withdrawn: false and null, and the old id answers nowhere; published again: the new id", async () => {
@@ -208,29 +229,54 @@ describePg("GET /v1/verifications/{id}: the owner's public and public_id (ADR-03
     });
   });
 
-  it("POST /v1/verifications never carries them: the body of a stored row without the owner's read has neither key", async () => {
+  it("POST /v1/verifications never carries them: not on create, not on the replay of a published one", async () => {
     const [a, b] = await w.pair();
     for (const o of [a, b]) {
-      const id = await signedVerified(o);
-      await publish(o, id, true);
-      const row = await withOrg(pgx.app, o.org, (tx) =>
-        verificationOf(tx, id, { agentId: o.agent }),
-      );
-      expect(row).not.toBeNull();
-      if (row === null) return;
-      const body = verificationBody(row, { kid, jws: "x.y.z" });
-      expect(Object.keys(body)).not.toContain("public");
-      expect(Object.keys(body)).not.toContain("public_id");
+      const { agent } = await readers(o);
+      const idem = `owner-${randomUUID()}`;
+      const body = {
+        type: "notion.create_page",
+        account: o.notion,
+        expected: { parent: { page_id: PAGE }, title: "Launch notes" },
+        object: { id: OBJ },
+        since: new Date(Date.now() - 5 * 60_000).toISOString(),
+      };
+      const made = await call(app, "POST", "/v1/verifications", agent, body, idem);
+      expect([201, 202]).toContain(made.status);
+      const first = (await made.json()) as Record<string, unknown>;
+      expect(Object.keys(first)).not.toContain("public");
+      expect(Object.keys(first)).not.toContain("public_id");
+      const id = String(first.verification_id);
+
+      await decideAndSign(o, id);
+      const publicId = await publish(o, id, true);
+      expect(state((await get(agent, id)).text)).toEqual({ public: true, public_id: publicId });
+
+      const replay = await call(app, "POST", "/v1/verifications", agent, body, idem);
+      expect(replay.status).toBe(200);
+      const again = (await replay.json()) as Record<string, unknown>;
+      expect(again.verification_id).toBe(id);
+      expect(again.state).toBe("done");
+      expect(Object.keys(again)).not.toContain("public");
+      expect(Object.keys(again)).not.toContain("public_id");
     }
   });
 
-  // Last: it revokes the one signing key of this database.
   it("still public in its latest row but no longer eligible (every key revoked): false and null, as the public read gives no row", async () => {
     const [a, b] = await w.pair();
-    const [va, vb] = [await signedVerified(a), await signedVerified(b)];
+    // A key of this case only (its own issuer, which may add one at once), so that revoking it
+    // leaves the other cases' key alone.
+    const [k] = await queryRows<{ kid: string }>(
+      pgx.admin,
+      sql`select (add_receipt_signing_key('lr-202612-' || left(encode(sha256(decode(repeat('44', 32), 'hex')), 'hex'), 8),
+                  decode(repeat('44', 32), 'hex'), 'https://revoked.levyrail.test')).kid`,
+    );
+    const own = k?.kid ?? "";
+    const [va, vb] = [await signedVerified(a, own), await signedVerified(b, own)];
     const [pa, pb] = [await publish(a, va, true), await publish(b, vb, true)];
+    expect(await publicRead(pa ?? "")).toBe(va);
     await pgx.admin.execute(
-      sql`update receipt_signing_keys set revoked_at = now(), revoke_reason = 'other' where kid = ${kid}`,
+      sql`update receipt_signing_keys set revoked_at = now(), revoke_reason = 'other' where kid = ${own}`,
     );
     for (const [o, id, old] of [
       [a, va, pa],

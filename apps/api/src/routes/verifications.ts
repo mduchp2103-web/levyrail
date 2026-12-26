@@ -385,11 +385,13 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
         if (read === null) return null;
         // The owner's read only (ADR-032 §3.6a): true and the id only while the public read answers
         // that id. Asked only for a row `verificationOf` returned, as `verificationPublicationOf`
-        // requires; a row of this org it cannot see (it never should) reads as not public.
-        const publication = (await verificationPublicationOf(tx, id)) ?? {
-          public: false,
-          publicId: null,
-        };
+        // requires. Both read the session's own org, so no row here means the two disagree: it is
+        // logged and reads as not public, never as public.
+        const publication = await verificationPublicationOf(tx, id);
+        if (publication === null) {
+          deps.logger?.error("verifications: publication state missing for a readable row");
+          return { ...read, publication: { public: false, publicId: null } };
+        }
         return { ...read, publication };
       });
       if (found === null) return problemResponse(c, "not_found");
