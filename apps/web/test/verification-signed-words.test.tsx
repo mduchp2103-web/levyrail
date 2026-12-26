@@ -101,7 +101,6 @@ function open(id: string, jws: string, answer: () => Response = keys, issuer: un
   );
   return calls;
 }
-const line = () => document.querySelector(".verification-signature-check");
 
 const facts = () => document.querySelector(".verification-facts")?.textContent ?? "";
 const KID = "lr-202612-1a61e8bc";
