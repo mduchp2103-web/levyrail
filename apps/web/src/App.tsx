@@ -87,7 +87,7 @@ import { createConfirmationsApi } from "./confirmations.js";
 import { createPublicationApi, type PublicationApi } from "./publication.js";
 import { SIGNED_OUT_TITLE, titleOf } from "./page-title.js";
 import { endSplashWhenPainted } from "./splash.js";
-import { go, Link, navigate, setPrefetcher, usePath } from "./router.js";
+import { go, lastMoveOf, Link, navigate, setPrefetcher, usePath } from "./router.js";
 import { ReadCache, ReadCacheProvider } from "./read-cache.js";
 import { readsFor } from "./page-reads.js";
 // An action's page and its receipt stay in the main file: an approval leads there, from a link
@@ -265,12 +265,31 @@ export function App({ client, humanCheck }: AppProps) {
   // its content itself (its effects run first) keeps it.
   const main = useRef<HTMLElement>(null);
   const focusedPath = useRef(path);
+  const scrolledPath = useRef(path);
+  useLayoutEffect(() => {
+    if (scrolledPath.current === path) return;
+    scrolledPath.current = path;
+    // A new page lands at its top; Back and Forward go where that entry was left (C12 8102775507).
+    // The browser's own restoring is off: it ran before the next page was drawn.
+    const move = lastMoveOf();
+    if (move.kind !== "replace") {
+      try {
+        window.scrollTo(0, move.kind === "pop" ? move.scrollY : 0);
+      } catch {
+        // jsdom has no scrolling; a browser always has it
+      }
+    }
+  }, [path]);
   useEffect(() => {
     if (focusedPath.current === path) return;
     focusedPath.current = path;
     if (main.current === null || main.current.contains(document.activeElement)) return;
-    main.current.focus();
+    // Without scrolling: focusing <main> would put its top under the sticky top bar.
+    main.current.focus({ preventScroll: true });
   }, [path]);
+  useEffect(() => {
+    if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
+  }, []);
 
   // WCAG 2.4.2: the tab names the page shown. The client version keeps the title it sets itself
   // (this effect runs after the screen's own, so it must not overwrite it).
