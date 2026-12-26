@@ -144,3 +144,16 @@ def test_a_page_that_shows_no_provider_and_no_level_keeps_its_old_reading() -> N
     # only a `cms.publish_post` page and a page that shows a status are read for it
     page = _page(SUCCEEDED, verification={"checks": []})
     assert compare_receipt(SUCCEEDED, page) == Comparison("match")
+
+
+def test_a_signed_null_level_matches_a_shown_null_and_not_a_shown_verified() -> None:
+    signed = _signed("SUCCEEDED", "OBSERVED", "observed")
+    signed["verification"]["evidence_level"] = None
+    shown = {"status": "OBSERVED", "checks": []}
+    execution = {"status": "SUCCEEDED", "closed_at": CLOSED}
+    page = _page(signed, execution=execution, verification={**shown, "evidence_level": None})
+    assert compare_receipt(signed, page) == Comparison("match")
+    page = _page(signed, execution=execution, verification={**shown, "evidence_level": "verified"})
+    assert compare_receipt(signed, page) == Comparison(
+        "payload_mismatch", ("verification.evidence_level",)
+    )
