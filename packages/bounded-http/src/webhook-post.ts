@@ -141,6 +141,12 @@ export async function boundedPostWebhook(
     signal.throwIfAborted();
 
     const res = await new Promise<IncomingMessage>((resolve, reject) => {
+      // F13-19: Node answers an upgrade (101) with neither `response` nor `error`, and a later abort
+      // with no event either, so the deadline and the upgrade each settle the call here.
+      const onAbort = () => {
+        req.destroy();
+        reject(new Error("aborted"));
+      };
       const req = request(
         url,
         {
@@ -160,8 +166,18 @@ export async function boundedPostWebhook(
           ...(opts.ca !== undefined ? { ca: opts.ca } : {}),
           lookup: pinnedLookup(first.address, first.family),
         },
-        resolve,
+        (r) => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(r);
+        },
       );
+      signal.addEventListener("abort", onAbort, { once: true });
+      req.once("upgrade", (_r, socket) => {
+        signal.removeEventListener("abort", onAbort);
+        socket.destroy();
+        req.destroy();
+        reject(new Error("upgrade"));
+      });
       // Node writes the request as soon as the handshake is done, so this is the last point at
       // which "it did not leave" can be said.
       req.once("socket", (socket) => {
@@ -169,7 +185,10 @@ export async function boundedPostWebhook(
           state.sent = true;
         });
       });
-      req.once("error", reject);
+      req.once("error", (e) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      });
       req.end(body);
     });
     const status = res.statusCode ?? 0;

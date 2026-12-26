@@ -293,6 +293,12 @@ async function bounded(
       signal.throwIfAborted();
       const target: URL = url;
       const res = await new Promise<IncomingMessage>((resolve, reject) => {
+        // F13-19: Node answers an upgrade (101) with neither `response` nor `error`, and a later abort
+        // with no event either, so the deadline and the upgrade each settle the call here.
+        const onAbort = () => {
+          req.destroy();
+          reject(new Error("aborted"));
+        };
         const req = request(
           target,
           {
@@ -312,9 +318,22 @@ async function bounded(
             ...(opts.ca !== undefined ? { ca: opts.ca } : {}),
             lookup: pinnedLookup(first.address, first.family),
           },
-          resolve,
+          (r) => {
+            signal.removeEventListener("abort", onAbort);
+            resolve(r);
+          },
         );
-        req.once("error", reject);
+        signal.addEventListener("abort", onAbort, { once: true });
+        req.once("upgrade", (_r, socket) => {
+          signal.removeEventListener("abort", onAbort);
+          socket.destroy();
+          req.destroy();
+          reject(new Error("upgrade"));
+        });
+        req.once("error", (e) => {
+          signal.removeEventListener("abort", onAbort);
+          reject(e);
+        });
         req.end(form ?? undefined);
       });
       const status = res.statusCode ?? 0;
