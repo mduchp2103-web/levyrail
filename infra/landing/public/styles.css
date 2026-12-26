@@ -2297,8 +2297,52 @@ pre code {
   place-items: center;
   min-inline-size: 44px;
   min-block-size: 44px;
-  margin: -8px;
-  border-radius: 6px;
+  margin: -2px;
+  border-radius: 10px;
+}
+/* Every mark sits on one tile: 40px, the page's sunken cream, no border (C12, ops #5 8093137025).
+   An owner's logo is fitted into 24px, unaltered (n8n, wide, is 32px wide); our drawings are 22px,
+   so both weigh the same. */
+.ints-tile {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 8px;
+  background: var(--lr-color-surface-sunken, #eeece6);
+}
+.ints-tile img {
+  inline-size: 24px;
+  block-size: 24px;
+}
+.ints-tile img[src^="/icon-"] {
+  inline-size: 22px;
+  block-size: 22px;
+}
+.ints-tile img[src="/n8n.svg"] {
+  inline-size: 32px;
+  block-size: auto;
+}
+.ints-head:has(.ints-tile) {
+  column-gap: 12px;
+}
+/* An owner's wordmark (Zapier) stands in place of the mark and the name, about 20px high and
+   unaltered; the name stays for screen readers. */
+.ints-word {
+  min-block-size: 40px;
+}
+.ints-word img {
+  inline-size: auto;
+  block-size: 20px;
+}
+.ints-word h3 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .ints-tag {
   margin: 0;

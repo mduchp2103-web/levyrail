@@ -162,17 +162,24 @@
         },
         {
           "name": "Make",
-          "label": "Guide",
+          "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "A step-by-step guide for its HTTP module. A guide, not an app in its store, and not tested inside Make."
+          "checks": "A step-by-step guide for its HTTP module, still being written. Not an app in its store, and not tested inside Make."
         },
         {
           "name": "Zapier",
-          "label": "Guide",
+          "label": "Coming soon",
           "evidence": null,
-          "logo": null,
-          "checks": "A step-by-step guide for its HTTP module. A guide, not an app in its store, and not tested inside Zapier."
+          "logo": {
+            "file": "zapier-logo.svg",
+            "source": "https://zapier.com/brand",
+            "retrieved": "2026-12-26",
+            "rule": "Zapier trademark notice (https://zapier.com/legal/trademark-notice): the marks may be used to identify Zapier and its products, unaltered. Its brand page has no small symbol, so the wordmark stands in place of the icon and the name.",
+            "sha256": "c6a08123e46c77fd665b59113b0fa3fbf4ef98177866b34ac7b70eb769f6b3e8"
+          },
+          "checks": "A step-by-step guide for its HTTP module, still being written. Not an app in its store, and not tested inside Zapier.",
+          "wordmark": true
         },
         {
           "name": "LangChain",
