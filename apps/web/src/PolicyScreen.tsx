@@ -95,26 +95,32 @@ export function PolicyScreen({
     <section>
       <h1>Policies</h1>
       <PolicyTabs />
+      {/* Web v3: the policy in force in one card of the kit (ops #5 8101556059). */}
+      {/* Right after the tabs (policy-tabs.test), above its card. */}
       <h2>Policy in force</h2>
-      {state.kind === "loading" && <Loading>Loading the policy…</Loading>}
-      {state.kind === "failed" && (
-        <LoadFailed onRetry={() => void read()}>Could not read the policy.</LoadFailed>
-      )}
-      {published !== null && (
-        <Published
-          published={published}
-          held={state.kind === "ready" ? state.value : null}
-          focusRef={publishedRef}
-        />
-      )}
-      {state.kind === "ready" && <Version policy={state.value} readAt={readAt} />}
-      {publish !== undefined && settled && (
-        <p>
-          <Link className="go" to={PREVIEW_PATH}>
-            Preview a draft on your past actions
-          </Link>
-        </p>
-      )}
+      <div className="lr-card">
+        <div className="lr-card-body">
+          {state.kind === "loading" && <Loading>Loading the policy…</Loading>}
+          {state.kind === "failed" && (
+            <LoadFailed onRetry={() => void read()}>Could not read the policy.</LoadFailed>
+          )}
+          {published !== null && (
+            <Published
+              published={published}
+              held={state.kind === "ready" ? state.value : null}
+              focusRef={publishedRef}
+            />
+          )}
+          {state.kind === "ready" && <Version policy={state.value} readAt={readAt} />}
+          {publish !== undefined && settled && (
+            <p>
+              <Link className="go" to={PREVIEW_PATH}>
+                Preview a draft on your past actions
+              </Link>
+            </p>
+          )}
+        </div>
+      </div>
       {publish !== undefined && settled && (
         <PublishPolicy
           api={publish}

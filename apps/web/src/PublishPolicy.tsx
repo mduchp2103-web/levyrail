@@ -1,3 +1,4 @@
+import { buttonClass } from "./ui/Button.js";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { refocus } from "./focus.js";
@@ -164,8 +165,8 @@ export function PublishPolicy({
 
   if (phase.kind === "unknown") {
     return (
-      <section aria-label="Publish a version">
-        <h2>Publish a new version</h2>
+      <section aria-label="Publish a version" className="lr-card policy-publish">
+        <h2 className="lr-card-title">Publish a new version</h2>
         <p role="alert" ref={unknownRef} tabIndex={-1}>
           It may or may not have been published. Read the policy again before sending anything.
         </p>
@@ -186,8 +187,8 @@ export function PublishPolicy({
     );
   }
   return (
-    <section aria-label="Publish a version">
-      <h2>Publish a new version</h2>
+    <section aria-label="Publish a version" className="lr-card policy-publish">
+      <h2 className="lr-card-title">Publish a new version</h2>
       {/* Label above, the field across the width, as the draft of Preview (C5 walk 9, W9-6). */}
       <label className="policy-preview-draft">
         Policy document (JSON)
@@ -226,6 +227,7 @@ export function PublishPolicy({
         <button
           type="button"
           ref={reviewButton}
+          className={buttonClass("primary")}
           disabled={text.trim() === "" || current === undefined}
           onClick={review}
         >
@@ -241,6 +243,7 @@ export function PublishPolicy({
           </p>
           <button
             type="button"
+            className={buttonClass("primary")}
             disabled={phase.kind === "sending" || current === undefined}
             onClick={() => void send(phase.document)}
           >
@@ -248,6 +251,7 @@ export function PublishPolicy({
           </button>{" "}
           <button
             type="button"
+            className={buttonClass("secondary")}
             disabled={phase.kind === "sending"}
             onClick={() => {
               setPhase({ kind: "edit" });

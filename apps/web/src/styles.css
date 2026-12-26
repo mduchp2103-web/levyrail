@@ -2199,3 +2199,12 @@ dl.asked-money {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
+/* Web v3: the publish form is a kit card; its title sits in the card's head, the form in its body. */
+.policy-publish.lr-card {
+  margin-block-start: var(--lr-space-4);
+  padding: var(--lr-space-4);
+}
+.policy-publish > .lr-card-title {
+  margin-block-end: var(--lr-space-3);
+}
