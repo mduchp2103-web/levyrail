@@ -8,7 +8,7 @@ import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { absoluteUtc } from "./ui/Time.js";
 import { VerifiedBadge } from "./VerifiedBadge.js";
 import { EvidencePackButton } from "./EvidencePackButton.js";
-import { createPackApi, packDownloadOn, type PackApi } from "./evidence-pack.js";
+import { createPackApi, type PackApi } from "./evidence-pack.js";
 import "./public-receipt.css";
 
 /**
@@ -176,7 +176,7 @@ export function PublicReceiptPage({
   publicId,
   copy,
   signatureCheck,
-  pack = packDownloadOn() ? createPackApi(client) : undefined,
+  pack = createPackApi(client),
 }: {
   client: ApiClient;
   publicId: string;
