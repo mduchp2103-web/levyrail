@@ -10,7 +10,8 @@ import { ACTION_A1, ACTION_B1, ORG_A, ORG_B, SITE_A, SITE_B, twoOrgs } from "./f
  * Audit R10-F2: a WordPress publish named its site only by its UUID. The receipt's `cms_post`
  * target carries the site's public host when it has one (the contract's optional `host`, filled by
  * the server); the approval page now names that host first, with the id beside it, and the
- * receipt's one "Target" line names it too. Without a host, both stay as they were. Two orgs.
+ * receipt's one "Target" line names it too. Without a host, the id is labelled "Site id", never
+ * "Site", so it is not read as the site's name (C12 on #2581). Two orgs.
  */
 afterEach(cleanup);
 
@@ -49,11 +50,11 @@ describe("R10-F2: the approval page names the site by its host first", () => {
     expect(document.body.textContent).not.toContain(SITE_A);
   });
 
-  it("no public host: the site id alone, as before", async () => {
+  it("no public host: the id alone, labelled 'Site id', never 'Site' (C12)", async () => {
     render(<ActionDetail api={api(ORG_A)} id={ACTION_A1} />);
     await screen.findByText("Post", { selector: "dt" });
-    expect(term("Site")).toBe(SITE_A);
-    expect(term("Site id")).toBeUndefined();
+    expect(term("Site id")).toBe(SITE_A);
+    expect(term("Site")).toBeUndefined();
   });
 });
 
@@ -65,9 +66,9 @@ describe("R10-F2: the receipt's one Target line names the host too", () => {
     expect(term("Site")).toBeUndefined();
   });
 
-  it("without a host, as before", async () => {
+  it("without a host: 'site id <uuid>', so the id is not read as the site's name (C12)", async () => {
     render(<ReceiptPage api={api(ORG_A)} id={ACTION_A1} />);
     await screen.findByRole("region", { name: "Execution" });
-    expect(term("Target")).toBe(`site ${SITE_A}, post 42, draft version 1`);
+    expect(term("Target")).toBe(`site id ${SITE_A}, post 42, draft version 1`);
   });
 });
