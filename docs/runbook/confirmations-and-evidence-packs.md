@@ -7,17 +7,25 @@ the daily anchoring is in [anchor-wallets.md](anchor-wallets.md).
 **The rule for all three: a job that waits does no harm.** A pack is served without a signature while its list waits, and says so in its
 `README.txt`. Nobody signs, sends or edits a row by hand.
 
-**Status (26/12):** on `main` are the tables (migrations 0168 to 0184), the worker's signing of confirmations, the e-mail, and the worker's
-evidence packs. The routes that serve a pack, set a client's address or ask for a confirmation come with their own pull requests: what is said here
-of a download, and of what an agency does, holds once those are deployed.
+**Status (26/12):** all of it is on `main`: the tables (migrations 0168 to 0184), the worker's three queues, and the routes for the packs, the
+confirmations, the client's address, the request and the client's link. None of it is in the release of 28/12.
+
+**The first deploy, in this order:**
+
+1. the migrations;
+2. the API, the worker and the dashboard, all from the same commit. The client's link opens the page `/confirm` of the dashboard, which asks
+   the API's `/public/confirmations/*`, and the worker sends the link;
+3. look at the start lines of the worker (§1), and open `<app>/confirm` without a link: it says that the link cannot be used, and shows no sign-in;
+4. only then does an agency ask a client. Asked earlier, the link waits, or opens a page that is not there, and it runs out after seven days.
 
 ## 1. What switches each one on
 
-| Queue                   | Runs when                                                                                                          | Otherwise                                                                                                               |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| confirmation e-mail     | the worker has an e-mail sender (`LEVYRAIL_EMAIL_PROVIDER=resend` with its key, address and `LEVYRAIL_APP_ORIGIN`) | one line at the start: `worker confirmation mail: off …`. Due e-mails wait; their requests expire                       |
-| confirmation signatures | the receipt signing key is on                                                                                      | the jobs wait                                                                                                           |
-| evidence packs          | the receipt signing key is on, and `LEVYRAIL_RECEIPT_ISSUER` and `LEVYRAIL_APP_ORIGIN` are set                     | one line at the start: `worker evidence packs: off …` (for the two variables). The jobs wait; packs are served unsigned |
+| Queue                      | Runs when                                                                                                          | Otherwise                                                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| confirmation e-mail        | the worker has an e-mail sender (`LEVYRAIL_EMAIL_PROVIDER=resend` with its key, address and `LEVYRAIL_APP_ORIGIN`) | one line at the start: `worker confirmation mail: off …`. Due e-mails wait; their requests expire                       |
+| the client's address (API) | the API has its sign-in settings with an e-mail provider; the code goes out through that sender                    | `PUT /v1/client-org/confirmation-email` answers `503` and stores nothing                                                |
+| confirmation signatures    | the receipt signing key is on                                                                                      | the jobs wait                                                                                                           |
+| evidence packs             | the receipt signing key is on, and `LEVYRAIL_RECEIPT_ISSUER` and `LEVYRAIL_APP_ORIGIN` are set                     | one line at the start: `worker evidence packs: off …` (for the two variables). The jobs wait; packs are served unsigned |
 
 `LEVYRAIL_COST_CURRENCY` **must have the same value on the API and on the worker** (both use `USD` when it is not set). With two values
 the two services write a different `receipt.json` for an action, so no signed list of an action ever matches and its packs are served
