@@ -84,6 +84,20 @@ export function classifyHop(
   return dev ? "dev_allowed" : "public";
 }
 
+/**
+ * The `lookup` of a request pinned to an address already checked. Node asks with { all: true } when
+ * it races address families, and then expects a list. It answers on a later turn (F13-1), so that
+ * a connection error is always an `error` of the request, which the caller handles.
+ */
+export function pinnedLookup(address: string, family: number): never {
+  return ((_h: string, o: { all?: boolean }, cb: (...args: unknown[]) => void) => {
+    setImmediate(() => {
+      if (o.all === true) cb(null, [{ address, family }]);
+      else cb(null, address, family);
+    });
+  }) as never;
+}
+
 /** What every outcome of a bounded read carries; never an address, never a body. */
 interface Trace {
   /** The link as asked, cleaned; null when it is not a URL. */
@@ -295,12 +309,7 @@ async function bounded(
                   }),
             },
             ...(opts.ca !== undefined ? { ca: opts.ca } : {}),
-            // Pinned to the checked address. Node asks with { all: true } when it races
-            // address families, and then expects a list.
-            lookup: ((_h: string, o: { all?: boolean }, cb: (...args: unknown[]) => void) => {
-              if (o.all === true) cb(null, [{ address: first.address, family: first.family }]);
-              else cb(null, first.address, first.family);
-            }) as never,
+            lookup: pinnedLookup(first.address, first.family),
           },
           resolve,
         );

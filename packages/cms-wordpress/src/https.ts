@@ -60,8 +60,12 @@ async function exchange(
         agent: false,
         family: address.family,
         ca: options.ca,
+        // Pinned to the checked address, answered on a later turn (F13-1), so that a connection
+        // error is always an `error` of the request below.
         lookup: (_host, _options, callback) => {
-          callback(null, address.address, address.family);
+          setImmediate(() => {
+            callback(null, address.address, address.family);
+          });
         },
       },
       resolve,
