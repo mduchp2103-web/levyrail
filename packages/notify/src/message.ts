@@ -81,6 +81,69 @@ function amountField(payload: Readonly<Record<string, unknown>>): MessageField |
 }
 
 /** `null` means: not every decisive field can be shown in full, so no buttons. */
+const HEX64 = /^[0-9a-f]{64}$/;
+
+/**
+ * The `http_check` an agent declared for an `http.request` (ADR-006 A1 §7.2 item 4). `[]` when none
+ * is declared; `null` when one is declared but cannot be shown whole (then the message has no
+ * buttons and the approval stays on the dashboard). A check that cannot verify the action is shown
+ * with the reason: another host than the action's, or no content compared.
+ */
+function checkFields(v: unknown, actionUrl: string): MessageField[] | null {
+  if (v === undefined) return [];
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
+  const c = v as Record<string, unknown>;
+  const e = c["expect"];
+  if (c["check"] !== "http_check" || typeof e !== "object" || e === null || Array.isArray(e))
+    return null;
+  const x = e as Record<string, unknown>;
+  const url = c["url"];
+  if (typeof url !== "string" || !SHOWABLE_URL.test(url) || UNSHOWABLE_IN_URL.test(url))
+    return null;
+  if (/[?#]/.test(url)) return null;
+  const status = x["status"];
+  if (typeof status !== "number" || !Number.isInteger(status) || status < 200 || status > 299)
+    return null;
+  const contains = x["body_contains"];
+  if (
+    contains !== undefined &&
+    (typeof contains !== "string" ||
+      !/^[\x20-\x7E]{1,256}$/.test(contains) ||
+      UNSHOWABLE_IN_URL.test(contains))
+  )
+    return null;
+  const sha = x["body_sha256"];
+  if (sha !== undefined && (typeof sha !== "string" || !HEX64.test(sha))) return null;
+  let sameHost: boolean;
+  try {
+    sameHost = new URL(url).host === new URL(actionUrl).host;
+  } catch {
+    return null;
+  }
+  const reasons = [
+    ...(sameHost ? [] : ["it does not read the action's own host"]),
+    ...(contains === undefined && sha === undefined ? ["it compares no content"] : []),
+  ];
+  const expects = [
+    `status ${status}`,
+    ...(typeof contains === "string" ? [`body contains "${contains}"`] : []),
+    ...(typeof sha === "string" ? [`body sha256 ${sha.slice(0, 8)}…`] : []),
+  ];
+  return [
+    { label: "Check URL", value: url, code: true },
+    { label: "Check expects", value: expects.join("; "), code: true },
+    ...(reasons.length === 0
+      ? []
+      : [
+          {
+            label: "Check result",
+            value: `This check cannot verify the action: ${reasons.join("; ")}.`,
+            code: false,
+          },
+        ]),
+  ];
+}
+
 function decisiveFields(
   type: string,
   payload: Readonly<Record<string, unknown>>,
@@ -104,6 +167,9 @@ function decisiveFields(
     const bound = p["body_sha256"];
     if (bound !== undefined && (typeof bound !== "string" || !/^[0-9a-f]{64}$/.test(bound)))
       return null;
+    // ADR-006 A1 §7.2 item 4: the declared check is shown, whole, or there are no buttons
+    const checked = checkFields(p["verification"], url);
+    if (checked === null) return null;
     return [
       { label: "Method", value: method, code: true },
       { label: "URL", value: url, code: true },
@@ -112,6 +178,7 @@ function decisiveFields(
         value: typeof bound === "string" ? `yes (${bound.slice(0, 8)}…)` : "no",
         code: false,
       },
+      ...checked,
     ];
   }
   if (type === "stripe.refund") {

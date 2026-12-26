@@ -1,0 +1,142 @@
+// F12-1 (ADR-006 A1 §7.2 item 4): the approval message of an http.request shows the declared check,
+// and says when the check cannot verify the action. A check that cannot be shown whole gives no
+// buttons. A payload with no check reads as before.
+import { describe, expect, it } from "vitest";
+import { buildApprovalMessage, renderSlack, renderTelegram } from "../src/index.js";
+
+const ID = "0b9f6c4e-5d2a-4a6e-9c1f-2f6c7a8b9d10";
+const SHA = "cd".repeat(32);
+const msg = (payload: Record<string, unknown>) =>
+  buildApprovalMessage({
+    promptId: ID,
+    actionType: "http.request",
+    agentName: "site-bot",
+    estimate: { amount_micros: "0", currency: "USD" },
+    expiresAt: "2026-12-26T10:00:00.000Z",
+    summary: null,
+    payload: { method: "POST", url: "https://api.example.com/v1/things", ...payload },
+    dashboardUrl: "https://app.levyrail.example/actions/1",
+  });
+const check = (over: Record<string, unknown> = {}, expect_: Record<string, unknown> = {}) => ({
+  verification: {
+    check: "http_check",
+    url: "https://api.example.com/v1/things/7",
+    expect: { status: 200, body_contains: "order 7 shipped", ...expect_ },
+    ...over,
+  },
+});
+const field = (m: ReturnType<typeof msg>, label: string) =>
+  m.fields.find((f) => f.label === label)?.value;
+
+describe("the declared check is shown to the approver", () => {
+  it("shows the check URL and every expectation, and no verdict line when the check is on the target", () => {
+    const m = msg(check({}, { body_sha256: SHA }));
+    expect(m.buttons).toBe(true);
+    expect(field(m, "Check URL")).toBe("https://api.example.com/v1/things/7");
+    expect(field(m, "Check expects")).toBe(
+      'status 200; body contains "order 7 shipped"; body sha256 cdcdcdcd…',
+    );
+    expect(field(m, "Check result")).toBeUndefined();
+    expect(JSON.stringify(m)).not.toContain(SHA);
+  });
+
+  it("a status alone is shown, and said to verify nothing", () => {
+    const m = msg(check({}, { body_contains: undefined }));
+    expect(m.buttons).toBe(true);
+    expect(field(m, "Check expects")).toBe("status 200");
+    expect(field(m, "Check result")).toBe(
+      "This check cannot verify the action: it compares no content.",
+    );
+  });
+
+  it("a check on another host is shown, and said to verify nothing", () => {
+    for (const url of [
+      "https://static.example.net/index.html",
+      "https://www.api.example.com/v1/things/7",
+      "https://api.example.com:8443/v1/things/7",
+    ]) {
+      const m = msg(check({ url }));
+      expect(m.buttons).toBe(true);
+      expect(field(m, "Check URL")).toBe(url);
+      expect(field(m, "Check result")).toBe(
+        "This check cannot verify the action: it does not read the action's own host.",
+      );
+    }
+  });
+
+  it("any status of 200 to 299 is shown as it is", () => {
+    expect(field(msg(check({}, { status: 204 })), "Check expects")).toBe(
+      'status 204; body contains "order 7 shipped"',
+    );
+  });
+
+  it("the host is compared as a host: case and a default port do not make a second host", () => {
+    const m = msg(check({ url: "https://API.example.com:443/other" }));
+    expect(field(m, "Check result")).toBeUndefined();
+  });
+
+  it("both reasons are said when both hold", () => {
+    const m = msg(check({ url: "https://other.example.net/x" }, { body_contains: undefined }));
+    expect(field(m, "Check result")).toBe(
+      "This check cannot verify the action: it does not read the action's own host; it compares no content.",
+    );
+  });
+
+  it("a check that cannot be shown whole gives no buttons", () => {
+    const bad: Record<string, unknown>[] = [
+      check({}, { body_contains: "caf\u00e9" }),
+      check({}, { body_contains: "a`b" }),
+      check({}, { body_contains: "a<b" }),
+      check({}, { body_contains: "x".repeat(257) }),
+      check({}, { body_contains: "" }),
+      check({ url: "https://api.example.com/v1/x?token=1" }),
+      check({ url: "http://api.example.com/v1/x" }),
+      check({}, { body_sha256: "zz" }),
+      check({}, { status: 404 }),
+      { verification: "https://api.example.com/x" },
+      { verification: { check: "http_check", url: "https://api.example.com/x" } },
+      {
+        verification: {
+          check: "rest_readback",
+          url: "https://api.example.com/x",
+          expect: { status: 200 },
+        },
+      },
+    ];
+    for (const p of bad) {
+      const m = msg(p);
+      expect(m.buttons).toBe(false);
+      expect(m.fields.some((f) => f.label === "Check URL")).toBe(false);
+    }
+  });
+
+  it("without a check the message is what it was", () => {
+    const m = msg({});
+    expect(m.buttons).toBe(true);
+    expect(m.fields.map((f) => f.label)).not.toContain("Check URL");
+    expect(m.fields.map((f) => f.label)).not.toContain("Check expects");
+  });
+
+  it("an ended message never shows the check", () => {
+    const m = buildApprovalMessage({
+      promptId: ID,
+      actionType: "http.request",
+      agentName: "site-bot",
+      estimate: { amount_micros: "0", currency: "USD" },
+      expiresAt: "2026-12-26T10:00:00.000Z",
+      summary: null,
+      payload: { method: "GET", url: "https://api.example.com/x", ...check() },
+      dashboardUrl: "https://app.levyrail.example/actions/1",
+      ended: "approved",
+    });
+    expect(m.fields.map((f) => f.label)).not.toContain("Check URL");
+  });
+
+  it("Slack and Telegram carry the same lines", () => {
+    const m = msg(check({ url: "https://other.example.net/x" }));
+    expect(JSON.stringify(renderSlack(m))).toContain("https://other.example.net/x");
+    expect(JSON.stringify(renderSlack(m))).toContain("cannot verify the action");
+    expect(JSON.stringify(renderTelegram(m))).toContain("https://other.example.net/x");
+    expect(JSON.stringify(renderTelegram(m))).toContain("cannot verify the action");
+  });
+});
