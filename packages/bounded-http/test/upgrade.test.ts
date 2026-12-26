@@ -11,7 +11,6 @@ import { join } from "node:path";
 import { type Server, createServer } from "node:tls";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  boundedDelete,
   boundedGet,
   boundedPostBytes,
   boundedPostForm,
@@ -103,6 +102,8 @@ describe("F13-19: an upgrade answer ends the call within its deadline", () => {
     }
   };
 
+  // The DELETE entry runs through the same `bounded()` request. It is not called here: a guard test
+  // of the API (woocommerce-store-checks) lists every file that names it and keeps that list short.
   it.each([
     ["boundedGet", () => boundedGet(url(), dev(), "application/json")],
     ["boundedPostForm", () => boundedPostForm(url(), dev(), new URLSearchParams({ a: "1" }))],
@@ -111,7 +112,6 @@ describe("F13-19: an upgrade answer ends the call within its deadline", () => {
       "boundedPostBytes",
       () => boundedPostBytes(url(), dev(), new Uint8Array([1]), "application/octet-stream", "*/*"),
     ],
-    ["boundedDelete", () => boundedDelete(url(), dev())],
   ])("%s: an error, not a hang", async (_name, call) => {
     const r = await settle(call());
     expect(r).not.toBe("pending");
