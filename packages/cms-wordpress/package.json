@@ -8,8 +8,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@levyrail/contracts": "workspace:*",
-    "ipaddr.js": "2.3.0"
+    "@levyrail/bounded-http": "workspace:*",
+    "@levyrail/contracts": "workspace:*"
   },
   "devDependencies": {
     "@levyrail/wordpress-fake": "workspace:*"
