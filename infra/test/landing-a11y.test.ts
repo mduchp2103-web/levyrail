@@ -45,9 +45,8 @@ describe("the landing is usable with a keyboard and a screen reader", () => {
   });
 
   it("the focus ring on a dark ground is the light accent (rust on near-black is about 2:1)", () => {
-    expect(rule(".dark :focus-visible,\nfooter :focus-visible")).toMatch(
-      /outline-color:\s*var\(--dark-accent\)/,
-    );
+    // the footer is a light band now (rule 9 8086646746): it keeps the default rust ring
+    expect(rule(".dark :focus-visible")).toMatch(/outline-color:\s*var\(--dark-accent\)/);
   });
 });
 
