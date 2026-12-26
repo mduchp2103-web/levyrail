@@ -1,14 +1,17 @@
 // REAL POSTGRES, ADR-006 §7.2 item 6 (migration 0189): receipt_publishable, read again at every
 // public read, is false for an `http.request` whose snapshot declares an http_check that is not
-// eligible. Two tenants each.
+// eligible, and (F13-32) for a delegated `http.request` made SUCCEEDED by reconcile with no live
+// `unknown` report, a row 0188 now refuses but that may have been written before it. Two tenants each.
 import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   type Db,
   actionEvents,
+  actionObservations,
   actionSnapshots,
   actions,
+  claimJobs,
   jobs,
   setReceiptPublication,
   verificationResults,
@@ -255,5 +258,97 @@ describePg("ADR-006 A1 item 6: receipt_publishable (0189, real Postgres)", () =>
       ),
     );
     expect(await lookup(pub)).toHaveLength(1);
+  });
+
+  /**
+   * UNKNOWN → SUCCEEDED by reconcile, as the worker writes it: a claimed reconcile job of the
+   * action, its `present` row and the event naming it, in one transaction. `old` writes it as it
+   * could have been written before 0188, with that trigger off for this one transaction.
+   */
+  const reconciled = async (s: { org: string; action: string }, old: boolean) => {
+    const job = (
+      await claimJobs(app, new Date(Date.now() + 3_600_000), 600, 100, ["reconcile"])
+    ).find((j) => j.actionId === s.action);
+    if (job === undefined) throw new Error("no reconcile job to claim");
+    await pgx.admin
+      .transaction(async (tx) => {
+        if (old)
+          await tx.execute(
+            sql`alter table action_events disable trigger action_events_observed_after_lapse`,
+          );
+        const [o] = await tx
+          .insert(actionObservations)
+          .values({
+            orgId: s.org,
+            actionId: s.action,
+            jobId: job.jobId,
+            check: "http_check",
+            result: "present",
+            addressClass: "public",
+            evidence: {},
+            checkedAt: T0,
+          })
+          .returning({ id: actionObservations.id });
+        await tx.insert(actionEvents).values({
+          orgId: s.org,
+          actionId: s.action,
+          axis: "execution",
+          fromStatus: "UNKNOWN",
+          toStatus: "SUCCEEDED",
+          actorKind: "system",
+          source: "reconcile",
+          data: { observation_id: o?.id },
+          occurredAt: T0,
+        });
+      })
+      .finally(async () => {
+        // On again once the transaction ends (its deferred triggers keep the table in use until then).
+        if (old)
+          await pgx.admin.execute(
+            sql`alter table action_events enable trigger action_events_observed_after_lapse`,
+          );
+      });
+  };
+
+  it("F13-32: a receipt made SUCCEEDED by reconcile after a revoked token, before 0188, is not publishable, nor after a late report; after a live unknown report it is", async () => {
+    const [a, b] = await pair();
+    const eligible = {
+      url: "https://shop.example.com/orders/1",
+      expect: { status: 200, body_contains: "x" },
+    };
+    for (const t of [a, b]) {
+      // The token is revoked unused; the expiry function ends the execution UNKNOWN.
+      const lapsed = await startDelegated(app, t, t.keys[0], { plan: ["http_check"] });
+      await pgx.admin.execute(
+        sql`update execution_tokens set revoked_at = clock_timestamp() where action_id = ${lapsed.action}`,
+      );
+      await withOrg(app, t.org, (tx) =>
+        tx.execute(sql`select expire_execution_token(${lapsed.action}::uuid)`),
+      );
+      await reconciled(lapsed, true);
+      await snapshot(t, lapsed.action, eligible);
+      await verified(t, lapsed.action);
+      expect(await publishable(lapsed.action)).toBe(false);
+      // The same after a late `unknown` report (stored, late = true): a report alone does not count.
+      const late = await startDelegated(app, t, t.keys[0], { plan: ["http_check"] });
+      await pgx.admin.execute(
+        sql`update execution_tokens set revoked_at = clock_timestamp() where action_id = ${late.action}`,
+      );
+      await withOrg(app, t.org, (tx) =>
+        tx.execute(sql`select expire_execution_token(${late.action}::uuid)`),
+      );
+      expect(await reportDelegated(app, late, "unknown")).toMatchObject({ late: true });
+      await reconciled(late, true);
+      await snapshot(t, late.action, eligible);
+      await verified(t, late.action);
+      expect(await publishable(late.action)).toBe(false);
+      // Control: a live `unknown` report, then the same reconcile (0188 allows it).
+      const live = await startDelegated(app, t, t.keys[0], { plan: ["http_check"] });
+      await reportDelegated(app, live, "unknown");
+      await reconciled(live, false);
+      await snapshot(t, live.action, eligible);
+      await verified(t, live.action);
+      expect(await publishable(live.action)).toBe(true);
+    }
   });
 });
