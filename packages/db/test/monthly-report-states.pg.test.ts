@@ -3,7 +3,7 @@
 // with its own site, agent, user and keys; each report holds its own org's rows only.
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { type Db, readReportWindow, withOrgSnapshot } from "../src/index.js";
+import { type Db, readMonthlyReport, readReportWindow, withOrgSnapshot } from "../src/index.js";
 import {
   type DelegatedTenant,
   delegatedTenant,
@@ -118,6 +118,20 @@ describePg("F8-1 and F8-2: the report's verification and approval states (real P
         // A part of `succeeded`, not next to it.
         verificationFailed: 1,
       });
+    }
+  });
+
+  it("F8-5: a month of the years 0000 to 0099 is that month, not one of the 1900s", async () => {
+    for (const name of ["RyA", "RyB"]) {
+      const t = await delegatedTenant(pgx, name, 1_000_000n);
+      const s = await startDelegated(app, t, t.keys[0], { token: false });
+      await owner(
+        sql`update actions set created_at = '0050-01-15T00:00:00Z' where id = ${s.action}::uuid`,
+      );
+      const month = (m: string) =>
+        withOrgSnapshot(app, t.org, (tx) => readMonthlyReport(tx, { month: m, limit: 10 }));
+      expect((await month("0050-01")).rows.map((r) => r.actionId)).toEqual([s.action]);
+      expect((await month("1950-01")).rows).toEqual([]);
     }
   });
 });
