@@ -1,6 +1,6 @@
 import { and, count, eq } from "drizzle-orm";
 import type { Db } from "../db.js";
-import { actionObservations, actions, jobs } from "../schema.js";
+import { actionObservations, actions, executionReports, jobs } from "../schema.js";
 import { lockAction, transition } from "../actions/transitions.js";
 import {
   type HeldJob,
@@ -29,6 +29,8 @@ export interface Observation {
  * `not_seen` and `inconclusive` change nothing and schedule the next read on the schedule of
  * ADR-001c §1; after the last one nothing is scheduled (manual check). `null` = this action
  * cannot be observed: the job ends, nothing is stored, nothing is scheduled. Never FAILED.
+ * F12-2 (0188): for an `http.request` with no live `unknown` report (an unused, revoked or late
+ * token), the observation is stored and the job ends as a manual check.
  */
 export async function recordObservation(
   db: Db,
@@ -39,7 +41,7 @@ export async function recordObservation(
   return underClaim(db, job, "reconcile", now, async (tx) => {
     await lockAction(tx, job.actionId);
     const [a] = await tx
-      .select({ exec: actions.executionStatus, mode: actions.executionMode })
+      .select({ exec: actions.executionStatus, mode: actions.executionMode, type: actions.type })
       .from(actions)
       .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId)));
     if (a?.exec !== "UNKNOWN" || a.mode !== "delegated") {
@@ -65,6 +67,29 @@ export async function recordObservation(
       .returning({ id: actionObservations.id });
     if (row === undefined) throw new Error("observation not stored");
     if (seen.result === "present") {
+      // F12-2 (0188, ADR-006 §7.2 item 3): a `present` read makes an `http.request` SUCCEEDED only
+      // after a live `unknown` report. Otherwise the read is stored, nothing more is queued, and a
+      // person decides. A `not_seen` or `inconclusive` read keeps the backoff below either way.
+      const mayLeave =
+        a.type !== "http.request" ||
+        (
+          await tx
+            .select({ id: executionReports.id })
+            .from(executionReports)
+            .where(
+              and(
+                eq(executionReports.orgId, job.orgId),
+                eq(executionReports.actionId, job.actionId),
+                eq(executionReports.late, false),
+                eq(executionReports.outcome, "unknown"),
+              ),
+            )
+            .limit(1)
+        ).length > 0;
+      if (!mayLeave) {
+        await finish(tx, job);
+        return "manual_check" as const;
+      }
       await transition(
         tx,
         job.orgId,
