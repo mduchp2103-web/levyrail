@@ -21,6 +21,9 @@ const base: WeeklyReportInput = {
     unknown: 1,
     inProgress: 2,
     succeededByEvidence: { verified: 5, observed: 2, selfReported: 1 },
+    invalidated: 0,
+    expired: 0,
+    verificationFailed: 0,
   },
   cost: [
     {
@@ -46,6 +49,9 @@ const empty = {
     unknown: 0,
     inProgress: 0,
     succeededByEvidence: { verified: 0, observed: 0, selfReported: 0 },
+    invalidated: 0,
+    expired: 0,
+    verificationFailed: 0,
   },
   cost: [],
 };
