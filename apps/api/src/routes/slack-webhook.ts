@@ -94,6 +94,7 @@ export function slackOtherSecretsOf(env: Readonly<Record<string, string | undefi
     "LEVYRAIL_CONNECTOR_SECRET_KEY",
     "LEVYRAIL_TURNSTILE_SECRET",
     "LEVYRAIL_E2E_SECRET",
+    "LEVYRAIL_WEB_FORWARD_SECRET",
     "LEVYRAIL_RESEND_API_KEY",
     "LEVYRAIL_TOKEN_KEYS",
     "LEVYRAIL_RUNTIME_ROLE_PASSWORD",
