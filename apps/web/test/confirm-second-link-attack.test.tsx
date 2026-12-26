@@ -82,10 +82,11 @@ function stack(held: string[] = []) {
   return {
     api,
     asked,
+    /** Lands a held answer, then lets the page run whatever it does with it (a macrotask). */
     release: async (key: string) => {
       await act(async () => {
         waiting.get(key)?.();
-        await Promise.resolve();
+        await new Promise((r) => setTimeout(r, 25));
       });
     },
   };
