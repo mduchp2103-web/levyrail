@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Dashboard v2 · Overview, direction B: the ledger</title>
+<link rel="stylesheet" href="../../../apps/web/src/design/tokens.css" />
+<link rel="stylesheet" href="base.css" />
+<style>
+  .ledger { display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 20px; align-items: start; }
+  .sum { position: sticky; top: 16px; display: grid; gap: 12px; }
+  .sum .card { padding: 16px 18px; }
+  .big { font-size: 40px; font-weight: 600; letter-spacing: var(--lr-tracking-tight); line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .big small { font-size: var(--lr-text-md); color: var(--lr-color-text-muted); font-weight: 500; }
+  .rows { display: grid; gap: 6px; margin-top: 12px; font-size: var(--lr-text-sm); }
+  .rows div { display: flex; align-items: center; gap: 8px; }
+  .rows b { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .sq { width: 10px; height: 10px; border-radius: 3px; background: var(--c); flex: none; }
+  .meter { height: 8px; border-radius: 99px; background: var(--lr-color-surface-sunken); display: flex; overflow: hidden; margin-top: 10px; }
+  .meter i { display: block; height: 100%; }
+  .meter .spent { background: var(--lr-ink); }
+  .meter .held { background: repeating-linear-gradient(135deg, var(--lr-neutral-500) 0 3px, var(--lr-neutral-300) 3px 6px); }
+  .filters { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .chip { height: 32px; padding: 0 12px; border-radius: var(--lr-radius-full); border: 1px solid var(--lr-color-border); background: var(--lr-color-surface); font-size: var(--lr-text-sm); display: inline-flex; align-items: center; gap: 6px; }
+  .chip.on { background: var(--lr-ink); color: var(--lr-color-text-inverse); border-color: var(--lr-ink); }
+  .day { font: 600 var(--lr-text-xs)/1 var(--lr-font-sans); letter-spacing: var(--lr-tracking-caps); text-transform: uppercase; color: var(--lr-color-text-subtle); margin: 18px 0 8px; }
+  .stream { background: var(--lr-color-surface); border: 1px solid var(--lr-color-border); border-radius: var(--lr-radius-lg); overflow: hidden; }
+  .ev { display: grid; grid-template-columns: 58px 4px minmax(0, 1fr) 132px 84px; gap: 0 14px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--lr-color-border); }
+  .ev:first-child { border-top: 0; }
+  .ev .time { font-family: var(--lr-font-mono); font-size: var(--lr-text-xs); color: var(--lr-color-text-subtle); }
+  .ev .rail { align-self: stretch; border-radius: 2px; background: var(--c, var(--lr-neutral-200)); }
+  .ev .t { font-weight: 600; font-size: var(--lr-text-sm); }
+  .ev .m { font-size: var(--lr-text-xs); color: var(--lr-color-text-subtle); }
+  .ev .m code { font-family: var(--lr-font-mono); }
+  .ev .amt { text-align: right; font-size: var(--lr-text-sm); }
+  .ev .amt.pending { color: var(--lr-color-text-subtle); font-weight: 500; }
+  .ev.waiting { background: var(--lr-color-warning-soft); }
+  .ev.waiting .btn { height: 34px; }
+  .pev { grid-template-columns: 4px minmax(0, 1fr) auto; padding: 12px 14px; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header>
+    <p class="cap">Dashboard v2 proposal · pictures only · sample data</p>
+    <h1>Overview, direction B: the ledger</h1>
+    <p>One stream of what the agents did, newest first, each line a receipt with its verdict and its cost. What waits for you is pinned on top of the stream in amber. The left column holds the three numbers that answer "can I trust this week": how it was checked, what it cost, what is left.</p>
+  </header>
+
+  <section class="notes">
+    <h2>A or B</h2>
+    <ul>
+      <li><b>A, the desk,</b> suits someone who opens Levyrail to decide: the queue is the page. It needs Receipts as its own page.</li>
+      <li><b>B, the ledger,</b> suits someone who opens Levyrail to check, such as an agency owner reviewing a client's week. The Overview and the receipt list become one page, and the rail colour carries the verdict down the page.</li>
+      <li>Both keep the same rules: the decision fields in the row, held money never 0, verdict words with their evidence, no approve button outside the approval page.</li>
+      <li>My pick is <b>A</b> for launch, with B's stream as the Receipts page. It moves the least of today's code, since Overview already has these parts.</li>
+    </ul>
+  </section>
+
+  <div>
+    <p class="cap">Desktop · 1280</p>
+    <div class="frame desk">
+      <div class="shell">
+        <aside class="side">
+          <div class="brand"><span class="mark"></span>Levyrail</div>
+          <div class="ws"><span class="avatar">NS</span><div><b>Northwind Studio</b><small>Client: Harbor Coffee</small></div><span class="chev">⌄</span></div>
+          <a class="nav on"><span class="ic"></span>Activity</a>
+          <a class="nav"><span class="ic"></span>Approvals<span class="count">3</span></a>
+          <div class="navh">Agents</div>
+          <a class="nav"><span class="ic"></span>Policies</a>
+          <a class="nav"><span class="ic"></span>Connections</a>
+          <div class="navh">Spend</div>
+          <a class="nav"><span class="ic"></span>Budgets</a>
+          <a class="nav"><span class="ic"></span>Reports</a>
+          <div class="grow"></div>
+          <a class="nav"><span class="ic"></span>Settings</a>
+          <div class="me"><span class="avatar">MK</span>maya@northwind.example</div>
+        </aside>
+        <div>
+          <div class="top">
+            <span class="crumbs">Harbor Coffee / <b>Activity</b></span>
+            <span class="search">Search actions, receipts, keys<span class="kbd">⌘K</span></span>
+            <span class="state-pill"><span class="dot"></span>Agents running</span>
+          </div>
+          <div class="main">
+            <div class="ph"><div><h1>Activity</h1><p>Last 7 days · times in UTC</p></div>
+              <div class="actions"><a class="btn">Export report</a></div></div>
+            <div class="ledger">
+              <div class="sum">
+                <section class="card"><div class="l subtle" style="font-size:14px">Checked at the source</div>
+                  <div class="big">46 <small>of 56 actions</small></div>
+                  <div class="rows">
+                    <div><span class="sq" style="--c:var(--lr-color-success)"></span>Verified, read at the source<b>46</b></div>
+                    <div><span class="sq" style="--c:var(--lr-blue-200)"></span>Observed, the service answered<b>5</b></div>
+                    <div><span class="sq" style="--c:var(--lr-neutral-300)"></span>Self-reported by the agent<b>4</b></div>
+                    <div><span class="sq" style="--c:var(--lr-color-warning)"></span>Outcome unknown<b>1</b></div>
+                  </div></section>
+                <section class="card"><div class="subtle" style="font-size:14px">Spent this month</div>
+                  <div class="big">1.24 <small>USD</small></div>
+                  <div class="meter"><i class="spent" style="width:2.5%"></i><i class="held" style="width:0.5%;min-width:6px"></i></div>
+                  <div class="rows"><div>Settled<b>1.24 USD</b></div><div>Held, not settled yet<b>0.25 USD</b></div><div>Limit<b>50.00 USD</b></div></div></section>
+                <section class="card"><div class="subtle" style="font-size:14px">Actions today</div><div class="big">3 <small>of 100</small></div><div class="subtle" style="font-size:12px;margin-top:4px">Resets at 00:00 UTC, in 5 h</div></section>
+              </div>
+              <div>
+                <div class="filters"><span class="chip on">All</span><span class="chip">Waiting · 3</span><span class="chip">Unknown · 1</span><span class="chip">Verified</span><span class="chip">Agent ⌄</span><span class="chip">Site ⌄</span></div>
+                <div class="day">Waiting for you</div>
+                <div class="stream">
+                  <div class="ev waiting" style="--c:var(--lr-color-warning)"><span class="time">ends 18m</span><span class="rail"></span><div><div class="t">Refund 2,500.00 EUR</div><div class="m">Support agent · <code>api.stripe.com</code> · estimate 0.01 EUR</div></div><span><span class="badge warn">Waiting</span></span><span style="text-align:right"><a class="btn">Review</a></span></div>
+                  <div class="ev waiting" style="--c:var(--lr-color-warning)"><span class="time">ends 3h</span><span class="rail"></span><div><div class="t">Publish “Winter menu” on the blog</div><div class="m">Content agent · <code>blog.harborcoffee.example</code> · draft 4</div></div><span><span class="badge warn">Waiting</span></span><span style="text-align:right"><a class="btn">Review</a></span></div>
+                </div>
+                <div class="day">Today</div>
+                <div class="stream">
+                  <div class="ev" style="--c:var(--lr-color-success)"><span class="time">14:02</span><span class="rail"></span><div><div class="t">Published “Opening hours” on the blog</div><div class="m">Content agent · <code>blog.harborcoffee.example</code> · read back 14:02:09</div></div><span><span class="badge ok">Verified</span></span><span class="amt">0.03 USD</span></div>
+                  <div class="ev" style="--c:var(--lr-blue-200)"><span class="time">13:40</span><span class="rail"></span><div><div class="t">Refund 12.00 EUR</div><div class="m">Support agent · <code>api.stripe.com</code> · Stripe answered; no independent read yet</div></div><span><span class="badge info">Observed</span></span><span class="amt pending">pending</span></div>
+                  <div class="ev" style="--c:var(--lr-color-warning)"><span class="time">11:15</span><span class="rail"></span><div><div class="t">HTTP request</div><div class="m">Ops agent · <code>api.example.com</code> · no answer; not sent again · <u>Settle</u></div></div><span><span class="badge warn">Outcome unknown</span></span><span class="amt">0.01 USD</span></div>
+                  <div class="ev" style="--c:var(--lr-neutral-300)"><span class="time">09:31</span><span class="rail"></span><div><div class="t">Updated a Notion page</div><div class="m">Content agent · the agent's own report; no read connection</div></div><span><span class="badge">Self-reported</span></span><span class="amt">0.02 USD</span></div>
+                </div>
+                <div class="day">Yesterday</div>
+                <div class="stream">
+                  <div class="ev" style="--c:var(--lr-color-success)"><span class="time">17:48</span><span class="rail"></span><div><div class="t">Published “Holiday hours” on the blog</div><div class="m">Content agent · <code>blog.harborcoffee.example</code></div></div><span><span class="badge ok">Verified</span></span><span class="amt">0.03 USD</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <span class="pin" style="left:612px;top:420px">1</span>
+      <div class="note" style="left:640px;top:62px;max-width:380px"><b>The rail carries the verdict</b>Green: read at the source. Blue: the service answered. Grey: the agent's word. Amber: waiting or unknown. The word is always there too; colour is never alone.</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div>
+      <p class="cap">Phone · 390</p>
+      <div class="frame phone">
+        <div class="ptop"><span class="mark"></span><span class="ws-chip">Harbor Coffee ⌄</span><span class="sp"></span><span class="state-pill" style="height:32px;padding:0 10px"><span class="dot"></span>Running</span></div>
+        <div class="pmain">
+          <h1>Activity</h1>
+          <section class="card" style="padding:14px 16px;margin-top:10px"><div style="display:flex;align-items:baseline;gap:8px"><span class="big" style="font-size:30px">46</span><span class="subtle" style="font-size:14px">of 56 read at the source</span></div>
+            <div class="meter" style="gap:2px"><i style="flex:46;background:var(--lr-color-success)"></i><i style="flex:5;background:var(--lr-blue-200)"></i><i style="flex:4;background:var(--lr-neutral-300)"></i><i style="flex:1;background:var(--lr-color-warning)"></i></div>
+            <div class="subtle" style="font-size:13px;margin-top:8px">1.24 USD spent · 0.25 held, not settled</div></section>
+          <div class="filters" style="margin-top:12px;overflow:hidden"><span class="chip on">All</span><span class="chip">Waiting · 3</span><span class="chip">Unknown · 1</span></div>
+          <div class="stream">
+            <div class="ev pev waiting" style="--c:var(--lr-color-warning)"><span class="rail"></span><div><div class="t">Refund 2,500.00 EUR</div><div class="m">ends in 18 min · api.stripe.com</div></div><span class="subtle">›</span></div>
+            <div class="ev pev waiting" style="--c:var(--lr-color-warning)"><span class="rail"></span><div><div class="t">Publish “Winter menu”</div><div class="m">ends in 3 h · blog.harbor…</div></div><span class="subtle">›</span></div>
+            <div class="ev pev" style="--c:var(--lr-color-success)"><span class="rail"></span><div><div class="t">Published “Opening hours”</div><div class="m">14:02 · Verified · 0.03 USD</div></div><span class="subtle">›</span></div>
+            <div class="ev pev" style="--c:var(--lr-blue-200)"><span class="rail"></span><div><div class="t">Refund 12.00 EUR</div><div class="m">13:40 · Observed · cost pending</div></div><span class="subtle">›</span></div>
+            <div class="ev pev" style="--c:var(--lr-color-warning)"><span class="rail"></span><div><div class="t">HTTP request</div><div class="m">11:15 · Outcome unknown · settle</div></div><span class="subtle">›</span></div>
+          </div>
+        </div>
+        <nav class="tabbar"><span class="tab on"><span class="ic"></span>Activity</span><span class="tab"><span class="count">3</span><span class="ic"></span>Approvals</span><span class="tab"><span class="ic"></span>Spend</span><span class="tab"><span class="ic"></span>Menu</span></nav>
+      </div>
+    </div>
+    <section class="notes" style="max-width:520px">
+      <h2>Phone</h2>
+      <ul>
+        <li>One card on top: what was checked at the source, and money with its held part.</li>
+        <li>The stream is the page. Each line is a 64 px target and opens the receipt or the approval page.</li>
+        <li>On a phone the verdict word moves into the second line, so the rail and the word stay together.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+</body>
+</html>
