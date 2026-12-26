@@ -195,41 +195,49 @@
             <input class="pause-in" type="checkbox" id="pause-connect" />
             <div id="start" class="connect-start lp-fig clip-slot" data-clip-slot="connect">
               <figure class="install-demo" aria-labelledby="install-cap">
-                <ol class="install-track" role="list">
-                  <li class="install-step is1">
-                    <span class="install-n" aria-hidden="true">1</span>
+                <ol class="ch-steps" role="list">
+                  <li class="ch-step ch-st1">
+                    <span class="ch-n" aria-hidden="true">1</span>
                     <strong>Copy the install prompt</strong>
-                    <span
-                      >From your dashboard. It holds a new agent key, made when you press; revoke it
-                      when you are done trying.</span
-                    >
-                    <span class="mock" aria-hidden="true"
-                      ><span class="mock-btn">Copy install prompt</span
-                      ><span class="mock-chip">Copied</span></span
-                    >
                   </li>
-                  <li class="install-step is2">
-                    <span class="install-n" aria-hidden="true">2</span>
+                  <li class="ch-step ch-st2">
+                    <span class="ch-n" aria-hidden="true">2</span>
                     <strong>Your agent adds Levyrail</strong>
-                    <span
-                      >Paste it into an AI agent you already use that can add tools. It adds
-                      Levyrail to its own settings and proposes the test action.</span
-                    >
-                    <span class="mock" aria-hidden="true"
-                      ><span class="mock-dots"><i></i><i></i><i></i></span
-                      ><span class="mock-chip">Levyrail added</span></span
+                  </li>
+                  <li class="ch-step ch-st3">
+                    <span class="ch-n" aria-hidden="true">3</span>
+                    <strong>Approve its first action</strong>
+                  </li>
+                </ol>
+                <ol class="ch-log" role="list">
+                  <li class="ch-msg ch-you ch-m1 lp-a">
+                    <span class="ch-who">You</span>
+                    <span class="ch-paste"
+                      ><span class="ch-doc" aria-hidden="true"></span>Install prompt, pasted</span
                     >
                   </li>
-                  <li class="install-step is3">
-                    <span class="install-n" aria-hidden="true">3</span>
-                    <strong>Approve its first action</strong>
-                    <span
-                      >You approve it in the dashboard. The receipt records that your agent asked
-                      and you said yes.</span
+                  <li class="ch-msg ch-m2 lp-a">
+                    <span class="ch-who">Agent</span>
+                    <span class="ch-text"><span class="ch-tick">Levyrail added</span></span>
+                  </li>
+                  <li class="ch-msg ch-m3 lp-a">
+                    <span class="ch-who">Agent</span>
+                    <span class="ch-text"
+                      >I sent one harmless test action. It waits for your approval.</span
                     >
-                    <span class="mock" aria-hidden="true"
-                      ><span class="mock-btn">Approve</span
-                      ><span class="mock-chip">Approved</span></span
+                  </li>
+                  <li class="ch-msg ch-you ch-m4 lp-a">
+                    <span class="ch-who">You, in the dashboard</span>
+                    <span class="ch-approve"
+                      ><span class="ch-btn lp-a" aria-hidden="true">Approve</span
+                      ><span class="ch-done lp-a">Approved by you</span></span
+                    >
+                  </li>
+                  <li class="ch-msg ch-m5 lp-a">
+                    <span class="ch-who">Levyrail</span>
+                    <span class="ch-receipt"
+                      ><span class="ch-rk">First receipt</span
+                      ><span class="ch-rv">Your agent asked. You said yes. Signed.</span></span
                     >
                   </li>
                 </ol>
@@ -242,25 +250,26 @@
             <div class="pic-controls">
               <label class="pause-l" for="pause-connect">Pause the animation</label>
             </div>
-            <div class="card connect-card ctabs" role="group" aria-labelledby="ctabs-h">
-              <h3 id="ctabs-h">MCP, SDK, API or n8n <span class="pill">No plan needed</span></h3>
-              <input class="ctab-in" type="radio" name="ctab" id="ctab-mcp" checked />
-              <label class="ctab" for="ctab-mcp" id="ctab-l-mcp">MCP</label>
-              <input class="ctab-in" type="radio" name="ctab" id="ctab-sdk" />
-              <label class="ctab" for="ctab-sdk" id="ctab-l-sdk">SDK</label>
-              <input class="ctab-in" type="radio" name="ctab" id="ctab-api" />
-              <label class="ctab" for="ctab-api" id="ctab-l-api">API</label>
-              <input class="ctab-in" type="radio" name="ctab" id="ctab-n8n" />
-              <label class="ctab" for="ctab-n8n" id="ctab-l-n8n">n8n</label>
-              <div class="ctab-panels">
-                <div class="ctab-panel ctab-p-mcp">
-                  <p class="ctab-status"><span class="tag">Beta</span></p>
-                  <p>
-                    Add Levyrail to your AI agent. When accounts open, its MCP server has a verify
-                    tool, so you can ask the agent to check what it just did.
-                  </p>
-                  <div class="code" tabindex="0" role="group" aria-labelledby="ctab-l-mcp">
-                    <pre><code>{
+          </div>
+          <div class="card connect-card ctabs" role="group" aria-labelledby="ctabs-h">
+            <h3 id="ctabs-h">MCP, SDK, API or n8n <span class="pill">No plan needed</span></h3>
+            <input class="ctab-in" type="radio" name="ctab" id="ctab-mcp" checked />
+            <label class="ctab" for="ctab-mcp" id="ctab-l-mcp">MCP</label>
+            <input class="ctab-in" type="radio" name="ctab" id="ctab-sdk" />
+            <label class="ctab" for="ctab-sdk" id="ctab-l-sdk">SDK</label>
+            <input class="ctab-in" type="radio" name="ctab" id="ctab-api" />
+            <label class="ctab" for="ctab-api" id="ctab-l-api">API</label>
+            <input class="ctab-in" type="radio" name="ctab" id="ctab-n8n" />
+            <label class="ctab" for="ctab-n8n" id="ctab-l-n8n">n8n</label>
+            <div class="ctab-panels">
+              <div class="ctab-panel ctab-p-mcp">
+                <p class="ctab-status"><span class="tag">Beta</span></p>
+                <p>
+                  Add Levyrail to your AI agent. When accounts open, its MCP server has a verify
+                  tool, so you can ask the agent to check what it just did.
+                </p>
+                <div class="code" tabindex="0" role="group" aria-labelledby="ctab-l-mcp">
+                  <pre><code>{
   &quot;mcpServers&quot;: {
     &quot;levyrail&quot;: {
       &quot;url&quot;: &quot;https://mcp.levyrail.com/mcp&quot;,
@@ -270,19 +279,19 @@
     }
   }
 }</code></pre>
-                  </div>
                 </div>
-                <div class="ctab-panel ctab-p-sdk">
-                  <p class="ctab-status">
-                    <span class="tag">Beta</span> The Python SDK will be on PyPI at launch.
-                  </p>
-                  <p>
-                    Python, with ready-made hooks for the Claude Agent SDK, OpenAI Agents and
-                    LangChain. The TypeScript SDK has the same verify calls, without the framework
-                    hooks (not on npm yet).
-                  </p>
-                  <div class="code" tabindex="0" role="group" aria-labelledby="ctab-l-sdk">
-                    <pre><code>import os
+              </div>
+              <div class="ctab-panel ctab-p-sdk">
+                <p class="ctab-status">
+                  <span class="tag">Beta</span> The Python SDK will be on PyPI at launch.
+                </p>
+                <p>
+                  Python, with ready-made hooks for the Claude Agent SDK, OpenAI Agents and
+                  LangChain. The TypeScript SDK has the same verify calls, without the framework
+                  hooks (not on npm yet).
+                </p>
+                <div class="code" tabindex="0" role="group" aria-labelledby="ctab-l-sdk">
+                  <pre><code>import os
 
 from levyrail.verify_after import Tool, create_verify_after
 
@@ -299,16 +308,16 @@ verify = create_verify_after(
         ),
     },
 )</code></pre>
-                  </div>
                 </div>
-                <div class="ctab-panel ctab-p-api">
-                  <p class="ctab-status"><span class="tag">Beta</span></p>
-                  <p>
-                    One HTTP call from any language. <code>since</code> is when your agent started:
-                    UTC, with milliseconds, at most 7 days back.
-                  </p>
-                  <div class="code" tabindex="0" role="group" aria-labelledby="ctab-l-api">
-                    <pre><code>curl -sS &quot;https://api.levyrail.com/v1/verifications&quot; \
+              </div>
+              <div class="ctab-panel ctab-p-api">
+                <p class="ctab-status"><span class="tag">Beta</span></p>
+                <p>
+                  One HTTP call from any language. <code>since</code> is when your agent started:
+                  UTC, with milliseconds, at most 7 days back.
+                </p>
+                <div class="code" tabindex="0" role="group" aria-labelledby="ctab-l-api">
+                  <pre><code>curl -sS &quot;https://api.levyrail.com/v1/verifications&quot; \
   -H &quot;Authorization: Bearer YOUR_AGENT_KEY&quot; \
   -H &quot;Idempotency-Key: \&quot;$(uuidgen)\&quot;&quot; \
   -H &quot;Content-Type: application/json&quot; \
@@ -321,29 +330,28 @@ verify = create_verify_after(
     &quot;object&quot;: { &quot;id&quot;: &quot;&lt;the Notion page id&gt;&quot; },
     &quot;since&quot;: &quot;&lt;when your agent started, UTC&gt;&quot;
   }&#x27;</code></pre>
-                  </div>
                 </div>
-                <div class="ctab-panel ctab-p-n8n">
-                  <p class="ctab-status">
-                    <span class="tag">At launch</span> Planned for launch and not released yet.
-                  </p>
-                  <p>No code: add the Levyrail Verify step after the node that did the work.</p>
-                  <figure class="n8n-flow" aria-labelledby="n8n-cap">
-                    <ol class="nf-track" role="list">
-                      <li class="nf-node">
-                        <span class="nf-k">Notion</span><span class="nf-v">Update a page</span>
-                      </li>
-                      <li class="nf-node nf-lr">
-                        <span class="nf-k">Levyrail Verify</span
-                        ><span class="nf-v">Read the page back</span>
-                      </li>
-                      <li class="nf-node nf-end"><span class="badge b-ok">VERIFIED</span></li>
-                    </ol>
-                    <figcaption id="n8n-cap">
-                      Illustration: a workflow with the Verify step after the Notion node.
-                    </figcaption>
-                  </figure>
-                </div>
+              </div>
+              <div class="ctab-panel ctab-p-n8n">
+                <p class="ctab-status">
+                  <span class="tag">At launch</span> Planned for launch and not released yet.
+                </p>
+                <p>No code: add the Levyrail Verify step after the node that did the work.</p>
+                <figure class="n8n-flow" aria-labelledby="n8n-cap">
+                  <ol class="nf-track" role="list">
+                    <li class="nf-node">
+                      <span class="nf-k">Notion</span><span class="nf-v">Update a page</span>
+                    </li>
+                    <li class="nf-node nf-lr">
+                      <span class="nf-k">Levyrail Verify</span
+                      ><span class="nf-v">Read the page back</span>
+                    </li>
+                    <li class="nf-node nf-end"><span class="badge b-ok">VERIFIED</span></li>
+                  </ol>
+                  <figcaption id="n8n-cap">
+                    Illustration: a workflow with the Verify step after the Notion node.
+                  </figcaption>
+                </figure>
               </div>
             </div>
           </div>
@@ -367,59 +375,79 @@ verify = create_verify_after(
           </div>
           <div class="sec-pic">
             <input class="pause-in" type="checkbox" id="pause-control" />
-            <div class="ctl-grid lp-fig clip-slot" data-clip-slot="control">
-              <article class="card ctl" id="guard-policy">
-                <p class="tag">Policy</p>
-                <h3>Your rules decide</h3>
-                <p>Each action is allowed, refused or sent to a person.</p>
-                <span class="mock ctl-art" aria-hidden="true"
-                  ><span class="m-row"
-                    ><span class="m-name">publish_post</span
-                    ><span class="m-st"
-                      ><span class="m-wait lp-a">Checking</span
-                      ><span class="m-allow lp-a">Allowed</span></span
+            <div class="ctl-pic lp-fig clip-slot" data-clip-slot="control">
+              <input class="ctl-in" type="radio" name="ctl" id="ctl-rules" checked />
+              <input class="ctl-in" type="radio" name="ctl" id="ctl-approve" />
+              <input class="ctl-in" type="radio" name="ctl" id="ctl-limit" />
+              <input class="ctl-in" type="radio" name="ctl" id="ctl-pause" />
+              <div class="seg ctl-bar" role="group" aria-label="What your rules control">
+                <label class="seg-l" for="ctl-rules">Rules</label
+                ><label class="seg-l" for="ctl-approve">Approve</label
+                ><label class="seg-l" for="ctl-limit">Limit</label
+                ><label class="seg-l" for="ctl-pause">Pause</label>
+              </div>
+              <div class="ctl-grid">
+                <article class="card ctl ctl-p1" id="guard-policy">
+                  <div class="ctl-words">
+                    <p class="tag">Policy</p>
+                    <h3>Your rules decide</h3>
+                    <p>Each action is allowed, refused or sent to a person.</p>
+                    <p class="card-link">
+                      <a href="/how-it-works">How Levyrail works</a>
+                    </p>
+                  </div>
+                  <span class="mock ctl-art" aria-hidden="true"
+                    ><span class="m-row"
+                      ><span class="m-name">publish_post</span
+                      ><span class="m-st"
+                        ><span class="m-wait lp-a">Checking</span
+                        ><span class="m-allow lp-a">Allowed</span></span
+                      ></span
                     ></span
-                  ></span
-                >
-                <p class="card-link">
-                  <a href="/how-it-works">How Levyrail works</a>
-                </p>
-              </article>
-              <article class="card ctl" id="guard-approve">
-                <p class="tag">Approval</p>
-                <h3>A person approves this version</h3>
-                <p>Change the content and the approval no longer applies.</p>
-                <span class="mock ctl-art" aria-hidden="true"
-                  ><span class="mock-btn m-press lp-a">Approve this version</span></span
-                >
-                <p class="card-link">
-                  <a href="/approve-ai-agent-actions">Approving agent actions</a>
-                </p>
-              </article>
-              <article class="card ctl" id="guard-budget">
-                <p class="tag">Limit</p>
-                <h3>The budget is a limit</h3>
-                <p>The cost is checked against your budget before the action runs.</p>
-                <span class="mock ctl-art" aria-hidden="true"
-                  ><span class="m-meter"><span class="m-fill lp-a"></span></span
-                  ><span class="m-meta"><span>Held</span><span>Budget</span></span></span
-                >
-                <p class="card-link">
-                  <a href="/ai-agent-spending-limits">Spending limits for agents</a>
-                </p>
-              </article>
-              <article class="card ctl" id="guard-kill">
-                <p class="tag">Pause</p>
-                <h3>One switch pauses new actions</h3>
-                <p>For one agent key or all of them. A call already started is not stopped.</p>
-                <span class="mock ctl-art" aria-hidden="true"
-                  ><span class="m-switch"><span class="m-knob lp-a"></span></span
-                  ><span class="m-run"><span class="m-dot lp-a"></span></span
-                ></span>
-                <p class="card-link">
-                  <a href="/ai-agent-kill-switch">A kill switch for AI agents</a>
-                </p>
-              </article>
+                  >
+                </article>
+                <article class="card ctl ctl-p2" id="guard-approve">
+                  <div class="ctl-words">
+                    <p class="tag">Approval</p>
+                    <h3>A person approves this version</h3>
+                    <p>Change the content and the approval no longer applies.</p>
+                    <p class="card-link">
+                      <a href="/approve-ai-agent-actions">Approving agent actions</a>
+                    </p>
+                  </div>
+                  <span class="mock ctl-art" aria-hidden="true"
+                    ><span class="mock-btn m-press lp-a">Approve this version</span></span
+                  >
+                </article>
+                <article class="card ctl ctl-p3" id="guard-budget">
+                  <div class="ctl-words">
+                    <p class="tag">Limit</p>
+                    <h3>The budget is a limit</h3>
+                    <p>The cost is checked against your budget before the action runs.</p>
+                    <p class="card-link">
+                      <a href="/ai-agent-spending-limits">Spending limits for agents</a>
+                    </p>
+                  </div>
+                  <span class="mock ctl-art" aria-hidden="true"
+                    ><span class="m-meter"><span class="m-fill lp-a"></span></span
+                    ><span class="m-meta"><span>Held</span><span>Budget</span></span></span
+                  >
+                </article>
+                <article class="card ctl ctl-p4" id="guard-kill">
+                  <div class="ctl-words">
+                    <p class="tag">Pause</p>
+                    <h3>One switch pauses new actions</h3>
+                    <p>For one agent key or all of them. A call already started is not stopped.</p>
+                    <p class="card-link">
+                      <a href="/ai-agent-kill-switch">A kill switch for AI agents</a>
+                    </p>
+                  </div>
+                  <span class="mock ctl-art" aria-hidden="true"
+                    ><span class="m-switch"><span class="m-knob lp-a"></span></span
+                    ><span class="m-run"><span class="m-dot lp-a"></span></span
+                  ></span>
+                </article>
+              </div>
             </div>
             <div class="pic-controls">
               <span class="illus">Illustration with sample data</span>
@@ -459,6 +487,7 @@ verify = create_verify_after(
                   <dd>after the start time</dd>
                 </dl>
               </div>
+              <span class="vf-light lp-a" aria-hidden="true"></span>
               <div class="vf-read">
                 <p class="vf-cap">What Levyrail read</p>
                 <ol class="vf-lines" role="list">
@@ -466,7 +495,10 @@ verify = create_verify_after(
                   <li class="vf-l2 lp-a">Title = Launch notes, as claimed</li>
                   <li class="vf-l3 lp-a">Edited after the start time</li>
                 </ol>
-                <p class="vf-end lp-a"><span class="badge b-ok">VERIFIED</span></p>
+                <p class="vf-end lp-a">
+                  <span class="badge b-ok">VERIFIED</span
+                  ><span class="vf-say">Read at the source.</span>
+                </p>
               </div>
             </div>
             <div class="pic-controls">
