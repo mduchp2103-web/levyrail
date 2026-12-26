@@ -127,10 +127,20 @@ function verification(v: Json | undefined, path: string): Obj {
 export const CHECK_INELIGIBLE = ["check_not_on_target", "check_status_only"] as const;
 export type CheckIneligible = (typeof CHECK_INELIGIBLE)[number];
 
-/** The host of a canonical https `href` as ADR-006 §7.2 item 1 compares it: one trailing dot off. */
+/**
+ * The host of a stored canonical https `href` as ADR-006 §7.2 item 1 compares it: one trailing dot
+ * off, a non-default port kept. Read from the href as stored, with no length limit, so that
+ * `http_check_eligible` (migration 0189) reads the same host.
+ */
 function comparedHost(href: unknown): string | null {
-  const u = parseHttpsUrl(href);
-  if (u === null) return null;
+  if (typeof href !== "string" || !href.startsWith("https://")) return null;
+  let u: URL;
+  try {
+    u = new URL(href);
+  } catch {
+    return null;
+  }
+  if (u.hostname === "") return null;
   const name = u.hostname.endsWith(".") ? u.hostname.slice(0, -1) : u.hostname;
   return u.port === "" ? name : `${name}:${u.port}`;
 }

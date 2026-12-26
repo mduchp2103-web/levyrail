@@ -79,3 +79,13 @@ describe("F12-1: an http_check is planned only on the action's own host, naming 
     });
   });
 });
+
+describe("F12-1: the host is read from the stored canonical href, whatever its length", () => {
+  it("a check whose canonical href outgrows 2048 characters is still on the target host", () => {
+    const long = `https://shop.example.com/${"é".repeat(600)}`;
+    const s = snap(withCheck(long, content));
+    const stored = (s.payload as { verification: { url: string } }).verification.url;
+    expect(stored.length).toBeGreaterThan(2048);
+    expect(verdict(withCheck(long, content))).toEqual({ reason: null, plan: ["http_check"] });
+  });
+});
