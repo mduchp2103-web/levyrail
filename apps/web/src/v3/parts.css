@@ -186,18 +186,19 @@
 .v3-row:last-child {
   border-bottom: 0;
 }
-.v3-row-main {
+.v3-row-main,
+.v3-row > [data-v3-row] {
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
-.v3-row-link {
+.v3-row > [data-v3-row] {
   color: inherit;
   text-decoration: none;
 }
-.v3-row:has(.v3-row-link:active) {
+.v3-row:has([data-v3-row]:active) {
   background: var(--lr-color-surface-sunken);
 }
 .v3-row-title {
@@ -248,7 +249,7 @@
   color: var(--lr-color-text-subtle);
   font-weight: var(--lr-weight-regular);
 }
-.v3-card-link {
+.v3-card-head [data-v3-card-link] {
   color: var(--lr-color-text-muted);
   font-size: var(--lr-text-sm);
 }
@@ -453,25 +454,30 @@
   stroke-width: 0.5;
   vector-effect: non-scaling-stroke;
 }
-rect[data-kind="verified"],
-.v3-legend [data-kind="verified"]::before {
+rect[data-tone="success"],
+.v3-legend [data-tone="success"]::before {
   fill: var(--lr-color-success);
   background: var(--lr-color-success);
 }
-rect[data-kind="observed"],
-.v3-legend [data-kind="observed"]::before {
+rect[data-tone="info"],
+.v3-legend [data-tone="info"]::before {
   fill: var(--lr-color-info-border);
   background: var(--lr-color-info-border);
 }
-rect[data-kind="self_reported"],
-.v3-legend [data-kind="self_reported"]::before {
+rect[data-tone="neutral"],
+.v3-legend [data-tone="neutral"]::before {
   fill: var(--lr-color-neutral-border);
   background: var(--lr-color-neutral-border);
 }
-rect[data-kind="unknown"],
-.v3-legend [data-kind="unknown"]::before {
+rect[data-tone="warning"],
+.v3-legend [data-tone="warning"]::before {
   fill: var(--lr-color-warning);
   background: var(--lr-color-warning);
+}
+rect[data-tone="danger"],
+.v3-legend [data-tone="danger"]::before {
+  fill: var(--lr-color-danger);
+  background: var(--lr-color-danger);
 }
 g[data-picked] rect {
   stroke: var(--lr-color-text);
@@ -522,7 +528,7 @@ g[data-picked] rect {
   .v3-limit {
     stroke: CanvasText;
   }
-  rect[data-kind] {
+  rect[data-tone] {
     fill: CanvasText;
   }
 }
@@ -638,4 +644,41 @@ g[data-picked] rect {
   min-width: 12ch;
   margin: 0;
   font-size: var(--lr-text-sm);
+}
+
+/* The spend meter: spent solid, held hatched, the track is the limit. 8px, fixed. */
+.v3-meter {
+  display: flex;
+  width: 100%;
+  height: 8px;
+  box-shadow: inset 0 0 0 1px var(--lr-color-border);
+  overflow: hidden;
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-surface-sunken);
+}
+.v3-meter-spent {
+  background: var(--lr-color-text);
+}
+.v3-meter-held {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--lr-color-text-subtle) 0 2px,
+    transparent 2px 4px
+  );
+}
+.v3-meter[data-over] .v3-meter-spent {
+  background: var(--lr-color-danger);
+}
+@media (forced-colors: active) {
+  .v3-meter-spent {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+.v3-chart-title {
+  display: block;
+}
+.v3-chart-value,
+.v3-chart-ends {
+  line-height: var(--lr-leading-snug);
 }

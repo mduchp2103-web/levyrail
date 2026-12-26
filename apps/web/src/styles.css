@@ -1293,12 +1293,6 @@ html.no-splash #splash {
   display: grid;
   gap: var(--lr-space-6);
 }
-/* What the product does, under the h1: one measure that reads in a sweep (C12 S1 on #2082); the
-   grid's gap spaces it like every other block of the page. */
-.overview-what {
-  max-inline-size: 70ch;
-  margin: 0;
-}
 .overview-lists {
   display: grid;
   gap: var(--lr-space-6);

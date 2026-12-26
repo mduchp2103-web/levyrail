@@ -246,7 +246,7 @@ describe("charts", () => {
     render(
       <VerdictBars
         title="Verdicts a day"
-        days={[{ day: "2026-12-25", verified: 5, observed: 1, self_reported: 0, unknown: 1 }, null]}
+        days={[{ day: "2026-12-25", counts: { verified: 5, observed: 1, unknown: 1 } }, null]}
         onPick={pick}
       />,
     );
@@ -273,5 +273,19 @@ describe("charts", () => {
     expect(within(t).getByRole("row", { name: "Limit 5000 cents" })).toBeTruthy();
     expect(document.querySelector(".v3-limit")).not.toBeNull();
     expect(document.querySelector(".v3-held")).not.toBeNull();
+  });
+});
+
+describe("spend meter", () => {
+  it("widths come from micro-units, capped at the limit; the drawing is hidden", async () => {
+    const { share, SpendMeter } = await import("../src/v3/charts.js");
+    expect(share(1_240_000n, 50_000_000n)).toBe(24);
+    expect(share(60_000_000n, 50_000_000n)).toBe(1000);
+    expect(share(1n, 0n)).toBe(0);
+    render(<SpendMeter spent={45_000_000n} held={10_000_000n} limit={50_000_000n} />);
+    const m = document.querySelector(".v3-meter") as HTMLElement;
+    expect(m.getAttribute("aria-hidden")).toBe("true");
+    expect(m.hasAttribute("data-over")).toBe(true);
+    expect((m.querySelector(".v3-meter-held") as HTMLElement).style.width).toBe("10%");
   });
 });

@@ -10,6 +10,7 @@
  * - Money stays bigint micro-units; only the drawing's coordinates become numbers.
  */
 import { type ReactNode, useId } from "react";
+import "./parts.css";
 
 const W = 320;
 
@@ -140,7 +141,7 @@ export function LineChart({
       last={days[days.length - 1]}
       empty={empty}
       table={
-        <table>
+        <table tabIndex={0} aria-label={title}>
           <caption>{title}</caption>
           <thead>
             <tr>
@@ -168,17 +169,22 @@ export function LineChart({
 
 export interface VerdictDay {
   day: string;
-  verified: number;
-  observed: number;
-  self_reported: number;
-  unknown: number;
+  /** A count for each kind's key, as the API added it up. */
+  counts: Readonly<Record<string, number>>;
 }
-const KINDS = [
-  ["verified", "Verified"],
-  ["observed", "Observed"],
-  ["self_reported", "Self-reported"],
-  ["unknown", "Unknown"],
-] as const;
+/** A kind of verdict: its key in `counts`, its word, its tone for the bar's colour. */
+export type VerdictKind = readonly [
+  key: string,
+  word: string,
+  tone: "success" | "info" | "neutral" | "warning" | "danger",
+];
+/** C12's sheet: the evidence words of round 3. */
+export const EVIDENCE_KINDS: readonly VerdictKind[] = [
+  ["verified", "Verified", "success"],
+  ["observed", "Observed", "info"],
+  ["self_reported", "Self-reported", "neutral"],
+  ["unknown", "Unknown", "warning"],
+];
 
 /** Verdicts a day, stacked; pressing a day filters the page below to it. */
 export function VerdictBars({
@@ -186,6 +192,7 @@ export function VerdictBars({
   value,
   sub,
   days,
+  kinds = EVIDENCE_KINDS,
   height = 56,
   onPick,
   picked,
@@ -194,12 +201,14 @@ export function VerdictBars({
   value?: ReactNode;
   sub?: ReactNode;
   days: readonly (VerdictDay | null)[];
+  kinds?: readonly VerdictKind[];
   height?: number;
   onPick?: (day: string) => void;
   picked?: string | null;
 }) {
   const known = days.filter((d): d is VerdictDay => d !== null);
-  const total = (d: VerdictDay) => d.verified + d.observed + d.self_reported + d.unknown;
+  const n0 = (d: VerdictDay, k: string) => d.counts[k] ?? 0;
+  const total = (d: VerdictDay) => kinds.reduce((t, [k]) => t + n0(d, k), 0);
   const max = Math.max(1, ...known.map(total));
   const n = Math.max(1, days.length);
   const slot = W / n;
@@ -216,20 +225,20 @@ export function VerdictBars({
         empty={known.length === 0}
         legend={
           <ul className="v3-legend" aria-hidden="true">
-            {KINDS.map(([k, w]) => (
-              <li key={k} data-kind={k}>
+            {kinds.map(([k, w, tone]) => (
+              <li key={k} data-tone={tone}>
                 {w}
               </li>
             ))}
           </ul>
         }
         table={
-          <table>
+          <table tabIndex={0} aria-label={title}>
             <caption>{title}</caption>
             <thead>
               <tr>
                 <th scope="col">Day</th>
-                {KINDS.map(([k, w]) => (
+                {kinds.map(([k, w]) => (
                   <th key={k} scope="col">
                     {w}
                   </th>
@@ -240,8 +249,8 @@ export function VerdictBars({
               {known.map((d) => (
                 <tr key={d.day}>
                   <th scope="row">{shortDay(d.day)}</th>
-                  {KINDS.map(([k]) => (
-                    <td key={k}>{d[k]}</td>
+                  {kinds.map(([k]) => (
+                    <td key={k}>{n0(d, k)}</td>
                   ))}
                 </tr>
               ))}
@@ -255,11 +264,11 @@ export function VerdictBars({
           const x = i * slot + (slot - bar) / 2;
           return (
             <g key={d.day} data-picked={picked === d.day || undefined}>
-              {KINDS.map(([k]) => {
-                const h = (d[k] / max) * height;
+              {kinds.map(([k, , tone]) => {
+                const h = (n0(d, k) / max) * height;
                 y -= h;
                 return h > 0 ? (
-                  <rect key={k} x={x} y={y} width={bar} height={h} data-kind={k} />
+                  <rect key={k} x={x} y={y} width={bar} height={h} data-tone={tone} />
                 ) : null;
               })}
             </g>
@@ -345,7 +354,7 @@ export function SpendChart({
       last={days[days.length - 1]}
       empty={known.length === 0}
       table={
-        <table>
+        <table tabIndex={0} aria-label={title}>
           <caption>{title}</caption>
           <thead>
             <tr>
@@ -397,5 +406,27 @@ export function SpendChart({
         />
       )}
     </Frame>
+  );
+}
+
+/** Thousandths of the whole, from micro-units, capped to 0..1000: the meter's widths only. */
+export function share(part: bigint, whole: bigint): number {
+  if (whole <= 0n || part <= 0n) return 0;
+  const t = (part * 1000n) / whole;
+  return Number(t > 1000n ? 1000n : t);
+}
+
+/**
+ * Spent and held against the limit, today's figures with no history (C12's chart list: the budget
+ * endpoint serves no per-day spend). The drawing is aria-hidden: the figures beside it are its words.
+ */
+export function SpendMeter({ spent, held, limit }: { spent: bigint; held: bigint; limit: bigint }) {
+  const s = share(spent, limit);
+  const h = Math.min(1000 - s, share(held, limit));
+  return (
+    <div className="v3-meter" aria-hidden="true" data-over={spent + held > limit || undefined}>
+      <span className="v3-meter-spent" style={{ width: `${String(s / 10)}%` }} />
+      <span className="v3-meter-held" style={{ width: `${String(h / 10)}%` }} />
+    </div>
   );
 }

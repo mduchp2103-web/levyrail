@@ -148,6 +148,11 @@ export function ReadCacheProvider({
 }
 
 /** The session's cache; outside a provider (a page rendered alone in a test) a private one. */
+/** True under a ReadCacheProvider: the app, whose page change waits for a held read. */
+function useProvided(): boolean {
+  return useContext(Context) !== null;
+}
+
 export function useReadCache(): ReadCache {
   const shared = useContext(Context);
   const own = useRef<ReadCache | null>(null);
@@ -200,6 +205,7 @@ export function useRead<T>(
   } = {},
 ): Read<T> {
   const cache = useReadCache();
+  const provided = useProvided();
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const readNow = useRef(read);
   readNow.current = read;
@@ -222,7 +228,9 @@ export function useRead<T>(
     entry = cache.peek(key);
   }
   if (entry?.kind === "pending") {
-    const left = hold ? cache.holdLeft(key) : 0;
+    // Only inside the app's page change (a provider above, with its Suspense): a part rendered
+    // on its own draws its placeholder at once.
+    const left = hold && provided ? cache.holdLeft(key) : 0;
     if (left > 0)
       // eslint-disable-next-line @typescript-eslint/only-throw-error -- Suspense takes a promise
       throw Promise.race([

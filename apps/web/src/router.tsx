@@ -27,12 +27,41 @@ export function setLeaveCheck(check: (() => boolean) | null): void {
 }
 
 /** `replace` leaves no history entry behind (the sign-in callback, a page that no longer applies). */
+/**
+ * How the address last changed (web-v3, C12 8102775507): a new page lands at its top, and Back or
+ * Forward goes to where that entry was left. Each entry keeps its scroll position in its state.
+ */
+let lastMove: "push" | "replace" | "pop" = "push";
+if (typeof window !== "undefined")
+  window.addEventListener("popstate", () => {
+    lastMove = "pop";
+  });
+
+/** The last move, and for a step back or forward the scroll position its entry was left at. */
+export function lastMoveOf(): { kind: "push" | "replace" | "pop"; scrollY: number } {
+  const state: unknown = window.history.state;
+  const y =
+    typeof state === "object" && state !== null ? (state as { scrollY?: unknown }).scrollY : 0;
+  return { kind: lastMove, scrollY: typeof y === "number" ? y : 0 };
+}
+
 export function navigate(path: string, { replace = false }: { replace?: boolean } = {}): void {
-  if (replace) window.history.replaceState(null, "", path);
+  if (replace) {
+    lastMove = "replace";
+    window.history.replaceState(null, "", path);
+  }
   // Each pushed entry remembers the path it was pushed from, so a "back to …" link can step back
   // instead of stacking a new entry (walk 6, W6-3).
-  else if (path !== window.location.pathname)
+  else if (path !== window.location.pathname) {
+    lastMove = "push";
+    // The entry left behind keeps where it was scrolled to, for Back.
+    const here: unknown = window.history.state;
+    window.history.replaceState(
+      { ...(typeof here === "object" && here !== null ? here : {}), scrollY: window.scrollY },
+      "",
+    );
     window.history.pushState({ from: window.location.pathname }, "", path);
+  }
   for (const listener of listeners) listener();
 }
 

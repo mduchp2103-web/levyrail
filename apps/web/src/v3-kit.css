@@ -1,0 +1,196 @@
+/* web-v3: the kit's existing parts (ui/Card, Table, StatCard, PageHeader, EmptyState) in the look
+   of C12's parts sheet (bff850a1c), so no page keeps the old look while it moves onto src/v3.
+   Loaded last. Tokens only. */
+
+/* Page titles: 28px / 600; no page carries its own size. */
+.lr-app main h1,
+.lr-app main .lr-page-header h1 {
+  font-size: 28px;
+  font-weight: var(--lr-weight-semibold);
+  line-height: var(--lr-leading-tight);
+  letter-spacing: var(--lr-tracking-tight);
+}
+
+/* Card: one radius, 1px border, no shadow; a 52px head with a line under it. */
+.lr-app .lr-card,
+.lr-app .lr-stat {
+  box-shadow: none;
+}
+.lr-app .lr-card-head {
+  align-items: center;
+  min-height: 52px;
+  padding: var(--lr-space-2) var(--lr-space-4);
+  border-bottom: 1px solid var(--lr-color-border);
+}
+.lr-app .lr-card-title {
+  font-size: var(--lr-text-md);
+  font-weight: var(--lr-weight-semibold);
+}
+.lr-app .lr-card-body {
+  padding: var(--lr-space-4);
+}
+.lr-app .lr-card--flush > .lr-card-body {
+  padding: 0;
+}
+.lr-app .lr-card-actions a {
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+
+/* Table: 48px rows; quiet heads; the row's link reads as text, the row darkens on hover. */
+@media (min-width: 641px) {
+  .lr-app .lr-table.lr-table tbody td {
+    height: 48px;
+    padding-block: var(--lr-space-2);
+  }
+}
+.lr-app .lr-table.lr-table td,
+.lr-app .lr-table.lr-table thead th {
+  padding-inline: var(--lr-space-4);
+}
+.lr-app .lr-table.lr-table thead th {
+  height: 36px;
+  padding-block: 0;
+  background: transparent;
+  color: var(--lr-color-text-subtle);
+  font-weight: var(--lr-weight-medium);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.lr-app .lr-table a[data-row-link],
+.lr-app .lr-table a.go[data-row-link] {
+  color: var(--lr-color-text);
+  font-weight: var(--lr-weight-medium);
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .lr-app .lr-table a[data-row-link]:hover {
+    text-decoration: underline;
+  }
+}
+.lr-app .lr-table .row-type-raw {
+  color: var(--lr-color-text-subtle);
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-xs);
+}
+
+/* Stat cards: denser, the figure first. */
+.lr-app .lr-stat {
+  padding: var(--lr-space-4);
+}
+.lr-app .lr-stat-label.lr-stat-label {
+  color: var(--lr-color-text-muted);
+}
+
+/* Empty: words and the one step, no picture. */
+.lr-app .lr-empty-art {
+  display: none;
+}
+
+/* At 640px or less a stacked table is list rows (C12's part 3), not a column of labelled lines:
+   the first cell is the title line; the others share one meta line, each named inline. */
+@media (max-width: 640px) {
+  .lr-app .lr-table.lr-table.lr-table--stack tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--lr-space-1) var(--lr-space-3);
+    padding: var(--lr-space-3) var(--lr-space-4);
+  }
+  .lr-app .lr-table.lr-table.lr-table--stack tbody td {
+    padding: 0;
+    color: var(--lr-color-text-muted);
+    font-size: var(--lr-text-xs);
+  }
+  .lr-app .lr-table.lr-table.lr-table--stack tbody td:first-child {
+    flex-basis: 100%;
+    color: var(--lr-color-text);
+    font-size: var(--lr-text-sm);
+  }
+  .lr-app .lr-table.lr-table.lr-table--stack tbody td:first-child .row-type-raw {
+    display: block;
+    font-weight: var(--lr-weight-regular);
+  }
+  .lr-app .lr-table.lr-table.lr-table--stack td::before {
+    display: inline;
+    margin-right: var(--lr-space-1);
+    font-weight: var(--lr-weight-regular);
+  }
+  /* A badge says what it is: no name before it. */
+  .lr-app .lr-table.lr-table.lr-table--stack td:has(> .lr-badge)::before {
+    content: none;
+  }
+  .lr-app .lr-table.lr-table.lr-table--stack .lr-table-empty {
+    flex-basis: 100%;
+  }
+}
+
+/* Bare buttons in a page take the kit's look (C8 8103536415): a plain <button> is the secondary
+   button, a submit is the primary. Only class-less buttons: a part with its own class (tabs, chips,
+   the kit's lr-btn) keeps its look; data-variant="danger" keeps its rule. Names and roles are
+   unchanged, so no page test moves. */
+.lr-app main button:not([class]):not([data-variant]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lr-space-2);
+  min-height: 40px;
+  padding: 0 var(--lr-space-4);
+  border: 1px solid var(--lr-color-border-strong);
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-surface);
+  color: var(--lr-color-text);
+  font: var(--lr-weight-semibold) var(--lr-text-sm) / 1.2 var(--lr-font-sans);
+}
+.lr-app main button[type="submit"]:not([class]):not([data-variant]) {
+  border-color: transparent;
+  background: var(--lr-color-accent);
+  color: var(--lr-color-on-accent);
+}
+@media (hover: hover) {
+  .lr-app main button:not([class]):not([data-variant]):hover:not(:disabled) {
+    background: var(--lr-color-surface-sunken);
+    color: var(--lr-color-text);
+  }
+  .lr-app main button[type="submit"]:not([class]):not([data-variant]):hover:not(:disabled) {
+    background: var(--lr-color-accent-hover);
+    color: var(--lr-color-on-accent);
+  }
+}
+.lr-app main button:not([class]):not([data-variant]):active:not(:disabled) {
+  background: var(--lr-color-surface-sunken);
+}
+.lr-app main button[type="submit"]:not([class]):not([data-variant]):active:not(:disabled) {
+  background: var(--lr-color-accent-pressed);
+}
+@media (pointer: coarse) {
+  .lr-app main button:not([class]):not([data-variant]) {
+    min-height: var(--lr-tap-target);
+  }
+}
+.lr-app main button:not([class]):disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* A label that wraps its text field puts the text above it, as the Field part does (C8
+   8104146612); the field is at most 32rem wide. Checkboxes and radios keep their row. */
+.lr-app
+  main
+  label:has(
+    > input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+    > select,
+    > textarea
+  ) {
+  display: grid;
+  gap: var(--lr-space-1);
+  justify-items: start;
+}
+.lr-app
+  main
+  label
+  > :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea) {
+  width: 100%;
+  max-width: 32rem;
+  margin: 0;
+}

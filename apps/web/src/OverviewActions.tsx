@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
 import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import type { ActionStatus } from "./levyrail-api.js";
 import { noAccessState, LoadFailed, NoAccess } from "./PageState.js";
 import type { PlannedApi } from "./planned.js";
+import { useRead } from "./read-cache.js";
 import { Link } from "./router.js";
 import { StatusBadge } from "./ui/Badge.js";
 import { Card } from "./ui/Card.js";
@@ -51,26 +51,17 @@ export function OverviewActions({
   allHref: string;
   empty: string;
 }) {
-  const [rows, setRows] = useState<Load>("loading");
   const status = query.authorization_status;
-  const read = useCallback(() => {
-    let live = true;
-    setRows("loading");
+  // Through the session's read cache (web-v3): the page is held until the list lands (up to
+  // HOLD_MS), so the cards below never move when it does; a revisit draws the kept list at once.
+  const r = useRead(`overview-actions:${status ?? "all"}:${String(limit)}`, () =>
     api
       .listActions({ ...(status === undefined ? {} : { authorization_status: status }), limit })
-      .then(
-        (page) => {
-          if (live) setRows(page.data.slice(0, limit));
-        },
-        (err: unknown) => {
-          if (live) setRows(noAccessState(err));
-        },
-      );
-    return () => {
-      live = false;
-    };
-  }, [api, status, limit]);
-  useEffect(read, [read]);
+      .then((page) => page.data.slice(0, limit)),
+  );
+  const rows: Load =
+    r.kind === "loading" ? "loading" : r.kind === "failed" ? noAccessState(r.error) : r.value;
+  const read = r.kind === "failed" ? r.retry : r.kind === "ready" ? r.reload : () => undefined;
 
   const waiting = status !== undefined;
   const columns: readonly Column<ActionStatus>[] = [

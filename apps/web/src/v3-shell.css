@@ -298,3 +298,15 @@
 .lr-app-banner .account > .sign-out {
   grid-column: 3;
 }
+
+/* The slow-page mark (busy.tsx) sits under the top bar, never over it, the banner above it or the
+   phone's bottom bar (C12 8102504615, 5). */
+.busy-mark {
+  top: calc(var(--lr-above-app, 0px) + var(--lr-topbar-height) + var(--lr-space-2));
+}
+@media (max-width: 768px) {
+  .busy-mark {
+    top: auto;
+    bottom: calc(64px + var(--lr-space-3) + env(safe-area-inset-bottom));
+  }
+}
