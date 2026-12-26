@@ -102,8 +102,8 @@ verify transaction. It creates, and commits all together or nothing:
 - In the beta a person has exactly one `users` row (one client org). Several orgs per person,
   invitations and memberships are after the beta (LEV-006 later); nothing in the schema
   prevents them.
-- Sign-up throttle: at most `LEVYRAIL_SIGNUPS_PER_IP_DAY` (default 5) new accounts per IP HMAC
-  per UTC day, counted inside `provision_account`; over it → `429 rate_limited` and the token is
+- Sign-up throttle: at most `LEVYRAIL_SIGNUPS_PER_IP_DAY` (default 5) new accounts per client
+  (the keyed hash of the §7 subject, §13 item 4) per UTC day, counted inside `provision_account`; over it → `429 rate_limited` and the token is
   **not** consumed (the transaction rolls back).
 
 ### 2.3 Session
@@ -915,6 +915,16 @@ caller of the direct host choose the counted address (the case C3 pointed out fo
 `LEVYRAIL_RL_IP_PER_MIN`), put back after the fix. Not a production setting: it moves the shared
 bucket, it does not give anyone their own.
 
+**Interim production exception (decided 25 to 26/12/2026, in force from the 28/12 deploy).** The three
+limits above that count the shared address and the limit of `/public` (`LEVYRAIL_RL_PUBLIC_IP_PER_MIN`) are
+set on `levyrail-api` only, to `LEVYRAIL_RL_MAGIC_IP_PER_HOUR=100`, `LEVYRAIL_RL_VERIFY_IP_PER_HOUR=300`,
+`LEVYRAIL_RL_IP_PER_MIN=600` and `LEVYRAIL_RL_PUBLIC_IP_PER_MIN=300`, because the defaults would refuse real
+visitors who all arrive as one address. It raises the price of an attack and does not give anyone their own
+bucket, so it is not the fix. `LEVYRAIL_SIGNUPS_PER_IP_DAY` is deliberately not raised. It ends when
+`LEVYRAIL_CLIENT_ADDRESS_SOURCE` (item 5) is set to the source the measurement chose and the four values go
+back to their defaults; until the measurement is done and that is set, sign-ups stay closed (`existing` or
+`false`).
+
 **Decision.**
 
 1. **A measurement before the fix, behind the secret of §8 item 1.** One diagnostic route,
@@ -965,6 +975,26 @@ bucket, it does not give anyone their own.
 3. **What does not change.** The bucket names, limits and order of §2.5; the per-address rule of
    `create_magic_link` (3 links an hour, 10 a day, 3 live: it is per e-mail address and
    not changed here); the per-key limits; Turnstile still receives the address the API counted.
+
+4. **One subject, everywhere (F14-3, 26/12/2026).** §7 says one client is one IPv4 address or one
+   IPv6 /64. The rate-limit buckets already counted that subject (`ipSubject`); the daily sign-up
+   limit (`signup:<ip_hmac>`, migration 0167) counted the full address, so six addresses of one /64
+   made six accounts. Every `ip_hmac` the API passes to the database (sign-in by link, code, GitHub
+   and Google, the client's session) is now the keyed hash of that subject, so the limit and the
+   stored value are one value, and a person who moves inside a /64 is one client. Sessions stored
+   before this change keep their old value; no stored row is rewritten.
+5. **One function, chosen by one setting (26/12/2026).** Both variants of item 2 are one function,
+   `countedClientAddress` (`apps/api/src/auth/client-address.ts`), and `LEVYRAIL_CLIENT_ADDRESS_SOURCE`
+   picks the source: `chain` (the default, today's count, so nothing changes until it is set),
+   `true-client-ip` or `cf-connecting-ip` (variant (a): that header when it is an address, the chain
+   otherwise), or `forwarder` (variant (b), needing `LEVYRAIL_WEB_FORWARD_SECRET`: 32 bytes or more,
+   different from every other secret, `sync: false`). Unset or empty is `chain`; any other value stops
+   the start-up, so a typo is not read as `chain`. The secret, whenever it is set, is 32 or more visible
+   ASCII characters (it travels in a header) and different from every other secret, also with
+   `chain`, so one set without its source is not silent. The measurement of item 1 decides which value is set, and it is set only when
+   the call with invented headers shows that a caller cannot choose its own address on any path.
+   A forwarder secret that does not match is one log line with a counter and no value; a matching one
+   with an address that is none is `503`, never the chain.
 
 **Acceptance (C2, two tenants/visitors).** The probe answers `404` with the flag off; with it on, its
 output holds no address and no header value (a canary address sent in each header never appears).

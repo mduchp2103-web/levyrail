@@ -16,6 +16,7 @@ import { clientIp, keyedHash, tokenHash } from "./identity.js";
 import {
   createCounter,
   ipSubject,
+  ipSubjectHash,
   nodeSocketAddress,
   positiveInt,
   refusal,
@@ -285,7 +286,7 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
           signInWithMagicLink(tx, {
             tokenHash: hash,
             sessionSecretHash: secretHash,
-            ipHmac: keyedHash(deps.ipHashKey, "ip", ip),
+            ipHmac: ipSubjectHash(deps.ipHashKey, ip),
             sessionTtlSeconds: SESSION_TTL_SECONDS,
             signupsPerIpDay: signupsOpen ? deps.signupsPerIpDay : 0,
             budgetLimitMicros: deps.freeBudgetMicros,

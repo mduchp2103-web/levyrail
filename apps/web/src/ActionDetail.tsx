@@ -35,6 +35,7 @@ import { Icon } from "./ui/Icon.js";
 import { Time } from "./ui/Time.js";
 import { VerificationBadge } from "./StateBadge.js";
 import { APPROVALS_PATH } from "./routes.js";
+import { HIDDEN_NOTICE, Marked, hasHidden } from "./hidden-marks.js";
 
 type Api = Pick<LevyrailApi, "getAction" | "getActionReceipt" | "decideApproval"> &
   // Without it the page offers no cancel (a caller that cannot cancel does not get the button).
@@ -57,34 +58,50 @@ const CHANGED = new Set(["snapshot_mismatch", "not_pending", "action_expired"]);
  */
 function Content({ value }: { value: unknown }) {
   const base = useId();
+  // R3-3: hidden characters are shown as markers, never applied; the notice is said once.
+  // JSON.stringify answers undefined at run time for undefined, though its type says string.
+  const json = JSON.stringify(value) as string | undefined;
+  const notice = hasHidden(json ?? "") && (
+    <p className="hidden-note" role="note">
+      {HIDDEN_NOTICE}
+    </p>
+  );
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return (
-      <pre role="group" tabIndex={0} aria-label="Proposed content" className="content-field">
-        {JSON.stringify(value, null, 2)}
-      </pre>
+      <>
+        {notice}
+        <pre role="group" tabIndex={0} aria-label="Proposed content" className="content-field">
+          <Marked text={JSON.stringify(value, null, 2)} />
+        </pre>
+      </>
     );
   return (
-    <dl>
-      {Object.entries(value).map(([name, v], i) => (
-        <div key={name}>
-          <dt id={`${base}-${String(i)}`}>{name}</dt>
-          <dd>
-            {/* Text reads as text: it wraps in the body font, never runs off the card (C12 on #2215).
+    <>
+      {notice}
+      <dl>
+        {Object.entries(value).map(([name, v], i) => (
+          <div key={name}>
+            <dt id={`${base}-${String(i)}`}>
+              <Marked text={name} />
+            </dt>
+            <dd>
+              {/* Text reads as text: it wraps in the body font, never runs off the card (C12 on #2215).
                 Structured values keep the mono font, wrapped too. */}
-            <pre
-              role="group"
-              tabIndex={0}
-              aria-labelledby={`${base}-${String(i)}`}
-              className={
-                typeof v === "string" ? "content-field content-field--text" : "content-field"
-              }
-            >
-              {typeof v === "string" ? v : JSON.stringify(v, null, 2)}
-            </pre>
-          </dd>
-        </div>
-      ))}
-    </dl>
+              <pre
+                role="group"
+                tabIndex={0}
+                aria-labelledby={`${base}-${String(i)}`}
+                className={
+                  typeof v === "string" ? "content-field content-field--text" : "content-field"
+                }
+              >
+                <Marked text={typeof v === "string" ? v : JSON.stringify(v, null, 2)} />
+              </pre>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </>
   );
 }
 

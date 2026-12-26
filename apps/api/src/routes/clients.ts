@@ -24,7 +24,7 @@ import { resolveSession } from "@levyrail/db";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { Env } from "../auth.js";
-import { clientIp, keyedHash } from "../auth/identity.js";
+import { clientIp } from "../auth/identity.js";
 import {
   createCounter,
   nodeSocketAddress,
@@ -32,6 +32,7 @@ import {
   rateLimitHeaders,
   refusal,
   tooMany,
+  ipSubjectHash,
 } from "../auth/rate-limit.js";
 import {
   accountLocked,
@@ -265,7 +266,7 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
       ...credentialOf(state),
       clientOrgId: body.client_id,
       newSecretHash,
-      ipHmac: keyedHash(limits.ipHashKey, "ip", ip),
+      ipHmac: ipSubjectHash(limits.ipHashKey, ip),
     });
     if (r.kind === "not_found") return problemResponse(c, "not_found", {}, NO_STORE);
     if (r.kind === "invalid_session") return unauthorized({ kind: "invalid" });

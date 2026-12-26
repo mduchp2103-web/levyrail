@@ -20,10 +20,12 @@ const money = (micros: string, currency: string): string =>
 const part = (jws: string, i: number): Record<string, unknown> =>
   JSON.parse(Buffer.from(jws.split(".")[i] ?? "", "base64url").toString("utf8")) as Record<string, unknown>; // prettier-ignore
 
-/** The evidence words of the receipt page (`apps/web/src/evidence.ts`), for a receipt that holds them. */
+/** What a level may claim, and no more (ADR-006 A1 §7.2 item 5). The receipt page has its own copy: `apps/web/src/evidence.ts`. */
 const LEVELS: Readonly<Record<string, string>> = {
-  verified: "Verified: Levyrail read the result itself and stored the evidence",
-  observed: "Observed: Levyrail saw the outcome of its own call; no independent check",
+  verified:
+    "Verified: Levyrail read the target itself, found what was declared, and stored the evidence",
+  observed:
+    "Observed: Levyrail saw a sign of the outcome (the answer to its own call, or a read of the target); not an independent check",
   self_reported: "Self-reported by the customer: not checked by Levyrail",
 };
 
