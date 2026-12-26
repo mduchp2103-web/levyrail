@@ -59,10 +59,14 @@ describe("F13-19: an upgrade answer ends the call within its deadline", () => {
     }
     // Whatever the request, the answer is an upgrade, and then the socket stays open and silent.
     server = createServer({ cert, key }, (socket) => {
-      socket.once("data", () => {
-        socket.write(
-          "HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n",
-        );
+      socket.once("data", (d: Buffer) => {
+        // `/hop` is first sent on to `/x`; every other path is answered with the upgrade.
+        if (d.toString().startsWith("GET /hop "))
+          socket.end("HTTP/1.1 302 Found\r\nLocation: /x\r\nContent-Length: 0\r\n\r\n");
+        else
+          socket.write(
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n",
+          );
       });
       socket.on("error", () => undefined);
     });
@@ -70,8 +74,9 @@ describe("F13-19: an upgrade answer ends the call within its deadline", () => {
     await once(server, "listening");
     port = (server.address() as AddressInfo).port;
   });
-  afterAll(() => {
+  afterAll(async () => {
     server.close();
+    await once(server, "close");
   });
 
   const dev = () => ({
@@ -82,7 +87,7 @@ describe("F13-19: an upgrade answer ends the call within its deadline", () => {
     ca: cert,
     lookup: () => Promise.resolve([{ address: "127.0.0.1", family: 4 }]),
   });
-  const url = () => `https://${HOST}:${String(port)}/x`;
+  const url = (path = "/x") => `https://${HOST}:${String(port)}${path}`;
   /** The call's own answer, or "pending" once its deadline and a margin have passed. */
   const settle = async <T>(call: Promise<T>): Promise<T | "pending"> => {
     let timer: NodeJS.Timeout | undefined;
@@ -110,7 +115,13 @@ describe("F13-19: an upgrade answer ends the call within its deadline", () => {
   ])("%s: an error, not a hang", async (_name, call) => {
     const r = await settle(call());
     expect(r).not.toBe("pending");
-    expect(r).toMatchObject({ kind: "error" });
+    expect(r).toMatchObject({ kind: "error", error: "transport" });
+  });
+
+  it("boundedGet: an upgrade after a redirect hop is the same error", async () => {
+    const r = await settle(boundedGet(url("/hop"), dev(), "application/json"));
+    expect(r).not.toBe("pending");
+    expect(r).toMatchObject({ kind: "error", error: "transport", redirects: [{ status: 302 }] });
   });
 
   it("boundedPostWebhook: an error with the request sent, not a hang", async () => {
@@ -130,6 +141,6 @@ describe("F13-19: an upgrade answer ends the call within its deadline", () => {
       ),
     );
     expect(r).not.toBe("pending");
-    expect(r).toMatchObject({ kind: "error", requestSent: true });
+    expect(r).toMatchObject({ kind: "error", error: "connect", requestSent: true });
   });
 });
