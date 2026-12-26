@@ -4,9 +4,12 @@ import type { ReactNode } from "react";
  * Audit R3-3: characters that change how text reads without being seen. The contract refuses
  * the first three groups in a person's text (`HIDING`, packages/contracts/src/api/common.ts);
  * an agent's free text may still carry them, so the screen shows each one instead of applying
- * it. Also the zero-width and direction marks U+200B to U+200F.
+ * it. Also the zero-width and direction marks U+200B to U+200F and the Arabic letter mark
+ * U+061C, which reorder text without being seen (C7 S1), and the invisible U+2060 to U+2064 and
+ * U+FEFF, which hide inside words (C7 N1).
  */
-const HIDDEN = /[\u200b-\u200f\u202a-\u202e\u2066-\u2069\u{e0000}-\u{e007f}]/gu;
+const HIDDEN =
+  /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{e0000}-\u{e007f}]/gu;
 
 /** `true` when the text holds at least one hidden character. */
 export function hasHidden(text: string): boolean {
