@@ -145,6 +145,7 @@
     ["verify", "checking an action at the source"],
     ["receipt", "an action's receipt"],
   ]);
+  const phone = window.matchMedia("(max-width: 639px)");
   for (const button of document.querySelectorAll("button.clip-play")) {
     if (!(button instanceof HTMLButtonElement)) continue;
     const name = button.dataset.clip ?? "";
@@ -161,12 +162,17 @@
       if (caption instanceof Element) caption.toggleAttribute("hidden", !on);
     };
 
+    const close = () => {
+      if (!video) return;
+      video.pause();
+      video.remove();
+      video = null;
+      show(false);
+    };
+
     button.addEventListener("click", () => {
       if (video) {
-        video.pause();
-        video.remove();
-        video = null;
-        show(false);
+        close();
         return;
       }
       video = document.createElement("video");
@@ -184,6 +190,32 @@
       video.play().catch(() => {
         // playback refused (a data saver, say): the poster and the controls stay for a press
       });
+      // On a phone the 1280×720 frame is too small to read in the column, so the press opens the
+      // clip full screen (C12 8089492753); when full screen ends, the picture comes back.
+      if (phone.matches) {
+        const v = video;
+        v.addEventListener("webkitendfullscreen", close);
+        if (typeof v.requestFullscreen === "function") {
+          v.requestFullscreen()
+            .then(() => {
+              const back = () => {
+                if (document.fullscreenElement) return;
+                document.removeEventListener("fullscreenchange", back);
+                if (video === v) close();
+              };
+              document.addEventListener("fullscreenchange", back);
+            })
+            .catch(() => {
+              // full screen refused: the clip stays in the column, with its controls
+            });
+        } else if (typeof v.webkitEnterFullscreen === "function") {
+          try {
+            v.webkitEnterFullscreen();
+          } catch {
+            // not ready yet: the clip stays in the column, with its controls
+          }
+        }
+      }
     });
   }
 })();

@@ -4328,6 +4328,19 @@ html:not(.js) .pause-l {
 [data-clip-slot].clip-on * {
   animation-play-state: paused;
 }
+/* While a clip shows, the box takes the clip's 16:9 shape (C12 8089492753), so no band shows
+   above or below it; the change follows the visitor's own press. */
+@media (min-width: 640px) {
+  [data-clip-slot].clip-on {
+    aspect-ratio: 16 / 9;
+    block-size: auto;
+    min-block-size: 0;
+    padding: 0;
+  }
+  [data-clip-slot].clip-on > :not(.clip-video) {
+    display: none;
+  }
+}
 /* 02's shown card sets its own visibility, so with the clip on the picture is taken out instead;
    the box keeps its 16:9 size. */
 .ctl-pic.clip-on > :not(.clip-video) {
