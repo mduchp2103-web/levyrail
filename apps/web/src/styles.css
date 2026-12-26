@@ -2163,16 +2163,18 @@ table.action-queue td {
    above the content says so once. Not by colour alone: the marker's words carry the meaning. */
 .hidden-mark {
   padding: 0 2px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--warn) 14%, transparent);
-  color: var(--warn);
-  font-family: var(--mono);
+  border-radius: var(--lr-radius-xs);
+  background: var(--lr-color-warning-soft);
+  color: var(--lr-color-warning);
+  font-family: var(--lr-font-mono);
   font-size: 0.9em;
 }
+/* The note's sentence in the text colour, only its edge amber (C12 on #2565). */
 .hidden-note {
-  margin: 0 0 12px;
-  padding: 8px 12px;
-  border-left: 4px solid var(--warn);
-  border-radius: 8px;
-  color: var(--warn);
+  margin: 0 0 var(--lr-space-3);
+  padding: var(--lr-space-2) var(--lr-space-3);
+  border-inline-start: 4px solid var(--lr-color-warning);
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-warning-soft);
+  color: var(--lr-color-text);
 }
