@@ -4376,3 +4376,207 @@ html:not(.js) .pause-l {
 html:not(.js) .clip-play {
   display: none;
 }
+
+/* The header menu of every page but home (ops #5 8093012260 point A5; data/render-header.py).
+   Those pages load no script, so the menu is a <details>: its summary looks like home's menu
+   button and its panel is home's open menu. Above 1000px the five links sit in the bar and the
+   menu is hidden, as on home. */
+.menu-d {
+  display: none;
+}
+.menu-d > summary {
+  list-style: none;
+}
+.menu-d > summary::-webkit-details-marker {
+  display: none;
+}
+.menu-d[open] .menu-icon {
+  background: transparent;
+}
+.menu-d[open] .menu-icon::before {
+  top: 0;
+  transform: rotate(45deg);
+}
+.menu-d[open] .menu-icon::after {
+  top: 0;
+  transform: rotate(-45deg);
+}
+.menu-panel {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  padding: 8px 24px 20px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 24px 48px -28px rgba(17, 17, 17, 0.35); /* a sheet over the page */
+  font-size: 18px;
+}
+.menu-panel a {
+  display: block;
+  padding: 12px 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+.menu-panel a[aria-current="page"],
+.nav a[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+@media (max-width: 1000px) {
+  .menu-d {
+    display: block;
+  }
+  .menu-d > .menu-btn {
+    display: inline-flex;
+  }
+}
+
+/* /early-access, /thanks and /try-again (ops #5 8093012260 point A): the home hero's wash behind
+   the heading, the form high in the first column, and beside it (below it on a phone) what you
+   get and a small receipt from home, marked as an illustration. Cards as on home: white, the
+   large radius, the soft violet shadow. */
+.ea {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  padding: 56px 0 96px;
+}
+.ea::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -10% -10% auto;
+  height: 720px;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 48% at 18% 28%, var(--lr-wash-peach), transparent 72%),
+    radial-gradient(34% 44% at 62% 18%, var(--lr-wash-pink), transparent 72%),
+    radial-gradient(44% 56% at 86% 62%, var(--lr-wash-violet), transparent 72%);
+  mask-image: linear-gradient(to bottom, #000 60%, transparent);
+}
+.ea-grid {
+  display: grid;
+  gap: 40px;
+}
+.ea-main,
+.ea-side {
+  min-width: 0;
+}
+.ea .lead {
+  margin-top: 16px;
+}
+.ea .form {
+  gap: 18px;
+  margin-top: 28px;
+  border: 0;
+  border-radius: var(--lr-radius-xl, 16px);
+  box-shadow: var(--lr-wash-shadow);
+  outline: 1px solid transparent;
+}
+/* The agents question: optional, two lines high. */
+.ea .form textarea {
+  min-height: 78px;
+  height: 78px;
+  min-height: calc(2lh + 26px);
+  height: calc(2lh + 26px);
+}
+.ea .cf-turnstile {
+  min-height: 65px;
+  max-width: 100%;
+}
+.ea .form .btn {
+  width: 100%;
+}
+.ea-get-h {
+  font-size: 20px;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+.ea-get {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+  display: grid;
+  gap: 10px;
+}
+.ea-get li {
+  position: relative;
+  padding-left: 30px;
+  font-size: 17px;
+  color: var(--ink);
+}
+.ea-get li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.3em;
+  width: 16px;
+  height: 9px;
+  border-left: 2px solid var(--ok);
+  border-bottom: 2px solid var(--ok);
+  transform: rotate(-45deg);
+}
+.ea-pic {
+  margin: 28px 0 0;
+}
+.ea-pic .receipt {
+  border: 0;
+  border-radius: var(--lr-radius-xl, 16px);
+  box-shadow: var(--lr-wash-shadow);
+  outline: 1px solid transparent;
+}
+.ea-badge {
+  margin: 14px 0;
+}
+.ea-pic .illus {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+}
+@media (min-width: 1024px) {
+  .ea {
+    padding-top: 72px;
+  }
+  .ea-grid {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: 64px;
+    align-items: start;
+  }
+  .ea-side {
+    margin-top: 176px;
+  }
+}
+@media (max-width: 640px) {
+  .ea {
+    padding: 32px 0 64px;
+  }
+  .ea .form {
+    margin-top: 22px;
+  }
+}
+.ea-done > * {
+  max-width: 760px;
+}
+.ea-card {
+  margin-top: 28px;
+  padding: 28px;
+  background: #fff;
+  border-radius: var(--lr-radius-xl, 16px);
+  box-shadow: var(--lr-wash-shadow);
+  outline: 1px solid transparent;
+}
+.ea-card .lead {
+  margin: 0;
+  color: var(--ink);
+}
+.ea-card .actions {
+  margin-top: 22px;
+}
+@media (max-width: 640px) {
+  .ea-card {
+    padding: 22px;
+  }
+}
