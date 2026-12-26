@@ -25,13 +25,9 @@
   box-sizing: border-box;
 }
 html {
-  scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
 }
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
   * {
     transition: none !important;
   }
@@ -158,13 +154,6 @@ code {
   text-decoration: none;
   border: 1px solid var(--ink);
   cursor: pointer;
-  transition:
-    background 0.2s,
-    color 0.2s,
-    transform 0.2s;
-}
-.btn:hover {
-  transform: translateY(-1px);
 }
 .btn-p {
   background: var(--ink);
@@ -2420,25 +2409,10 @@ pre code {
   font: var(--lr-weight-semibold) var(--lr-text-sm) / 1 var(--lr-font-sans);
   cursor: pointer;
 }
-.pause-l::before {
-  content: "";
-  width: 10px;
-  height: 12px;
-  border-left: 3px solid currentColor;
-  border-right: 3px solid currentColor;
-}
 .pause-in:checked ~ .pic-controls .pause-l {
   background: var(--lr-color-text);
   border-color: var(--lr-color-text);
   color: var(--lr-color-surface);
-}
-.pause-in:checked ~ .pic-controls .pause-l::before {
-  width: 0;
-  height: 0;
-  border-left: 10px solid currentColor;
-  border-right: 0;
-  border-top: 6px solid transparent;
-  border-bottom: 6px solid transparent;
 }
 .pause-in:focus-visible ~ .pic-controls .pause-l,
 .sw-in:focus-visible ~ .pic-controls .seg,
@@ -2835,7 +2809,7 @@ pre code {
   background: var(--lr-color-text-muted);
   transform: translateX(43px);
 }
-@media (max-width: 640px) {
+@media (max-width: 639px) {
   .ctl-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2910,7 +2884,7 @@ pre code {
 .vf-end .b-ok {
   color: var(--lr-green-300);
 }
-@media (max-width: 640px) {
+@media (max-width: 639px) {
   .vf {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2985,8 +2959,8 @@ pre code {
 }
 @media (min-width: 1024px) {
   .rc-pic {
-    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-    align-items: start;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: center;
   }
 }
 @media (max-width: 640px) {
@@ -3339,5 +3313,173 @@ pre code {
 @keyframes lp-dash {
   to {
     stroke-dashoffset: -16;
+  }
+}
+
+/* Clip slots (founder, ops #5 8086146457 point 3; C12 8086192514). From 640px up, the picture box
+   of sections 01 to 04 is 16:9 and holds its CSS loop, so a clip later takes the same box with no
+   shift. Each box carries data-clip-slot="<section>". "Play the clip" (44px, a ▶ and its label) will
+   go under the box, in its .pic-controls row, once a file exists for that section; until then no
+   button is drawn. Below 640px the boxes take their content's height (02's cards stack). */
+@media (min-width: 640px) {
+  [data-clip-slot] {
+    aspect-ratio: 16 / 9;
+    align-content: center;
+  }
+  .connect-start[data-clip-slot],
+  .rc-tabs[data-clip-slot] {
+    display: grid;
+  }
+  .sec-pic .install-track {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--lr-space-3);
+  }
+  [data-clip-slot] .install-step {
+    padding: var(--lr-space-3);
+  }
+  [data-clip-slot] .install-step strong {
+    font-size: var(--lr-text-md);
+    margin: var(--lr-space-1) 0;
+  }
+  [data-clip-slot] .install-step > span:not(.install-n):not(.mock) {
+    font-size: var(--lr-text-xs);
+    line-height: 1.45;
+  }
+  [data-clip-slot] .mock {
+    margin-top: var(--lr-space-2);
+  }
+  [data-clip-slot] .install-demo figcaption {
+    margin-top: var(--lr-space-2);
+  }
+  .ctl-grid[data-clip-slot] {
+    gap: var(--lr-space-2);
+  }
+  [data-clip-slot] .ctl {
+    padding: var(--lr-space-2) var(--lr-space-3);
+  }
+  [data-clip-slot] .ctl .tag {
+    margin-bottom: 0;
+  }
+  [data-clip-slot] .ctl h3 {
+    font-size: var(--lr-text-sm);
+    line-height: var(--lr-leading-snug);
+  }
+  [data-clip-slot] .ctl p {
+    margin-top: var(--lr-space-0-5);
+    font-size: var(--lr-text-xs);
+    line-height: 1.4;
+  }
+  [data-clip-slot] .ctl-art {
+    margin-top: var(--lr-space-1);
+    min-height: 24px;
+  }
+  [data-clip-slot] .ctl .card-link {
+    padding-top: 0;
+  }
+  [data-clip-slot] .ctl .card-link a {
+    min-height: var(--lr-space-6);
+    font-size: var(--lr-text-xs);
+  }
+  [data-clip-slot] .m-row {
+    padding: var(--lr-space-1) var(--lr-space-2);
+  }
+  [data-clip-slot] .mock-btn {
+    padding: 6px 10px;
+  }
+  [data-clip-slot] .rc-card {
+    margin-top: var(--lr-space-2);
+  }
+  [data-clip-slot] .receipt .illus {
+    margin-top: var(--lr-space-2);
+    padding-top: var(--lr-space-2);
+  }
+  [data-clip-slot] .rc-link {
+    margin-top: var(--lr-space-3);
+  }
+  [data-clip-slot] .rc-line {
+    margin: var(--lr-space-2) 0 var(--lr-space-3);
+    font-size: var(--lr-text-md);
+  }
+  [data-clip-slot] .receipt {
+    padding: var(--lr-space-4) var(--lr-space-5);
+  }
+}
+
+/* The pause icon: ❚❚ while the picture runs, ▶ once it is paused. The words stay the same; the
+   checkbox's state is what a screen reader hears. The input comes before its picture (the pause
+   reaches the picture with ~), so the label is found with ~ as well. */
+.pause-l::before {
+  content: "\275A\275A";
+  content: "\275A\275A" / ""; /* decoration: the label's words carry the meaning */
+  font-size: var(--lr-text-xs);
+  letter-spacing: -0.1em;
+}
+.pause-in:checked ~ .pic-controls .pause-l::before {
+  content: "\25B6";
+  content: "\25B6" / "";
+  letter-spacing: 0;
+}
+
+/* Moving between pages (founder point 4; C12's block, word for word). Header and footer stay
+   still; the content fades out in 140ms and the new page fades in with an 8px rise. A browser
+   without support navigates as before. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+  header.top {
+    view-transition-name: lr-header;
+  }
+  footer {
+    view-transition-name: lr-footer;
+  }
+  ::view-transition-group(lr-header),
+  ::view-transition-group(lr-footer) {
+    animation: none;
+  }
+  ::view-transition-old(root) {
+    animation: lr-vt-out var(--lr-duration-fast) var(--lr-ease-exit) both;
+  }
+  ::view-transition-new(root) {
+    animation: lr-vt-in var(--lr-duration-normal) var(--lr-ease-enter) both;
+  }
+  @keyframes lr-vt-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes lr-vt-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  html {
+    scroll-behavior: smooth;
+  }
+}
+/* No sideways jump between short and long pages; an anchor's target clears the sticky header. */
+html {
+  scrollbar-gutter: stable;
+}
+[id] {
+  scroll-margin-top: calc(var(--lr-topbar-height, 56px) + var(--lr-space-4));
+}
+
+/* One hover for links, cards and buttons: colours change at one duration and easing; only a card
+   rises, by 2px, on hover and on keyboard focus. */
+a,
+.btn,
+.card {
+  transition:
+    color var(--lr-duration-fast) var(--lr-ease-standard),
+    background-color var(--lr-duration-fast) var(--lr-ease-standard),
+    border-color var(--lr-duration-fast) var(--lr-ease-standard),
+    transform var(--lr-duration-fast) var(--lr-ease-standard);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .card:hover,
+  .card:focus-visible {
+    transform: translateY(-2px);
   }
 }

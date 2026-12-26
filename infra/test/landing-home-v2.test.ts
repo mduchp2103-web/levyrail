@@ -196,3 +196,84 @@ describe("home page v2: a check's verdicts in the check page's words", () => {
     expect(html).toMatch(/<label class="seg-l" for="hv-mis">Mismatch<\/label/);
   });
 });
+
+/** The top-level blocks of the stylesheet that open with `prelude` (brace matched). */
+const blocks = (prelude: string): string[] => {
+  const out: string[] = [];
+  for (let at = css.indexOf(prelude); at >= 0; at = css.indexOf(prelude, at + 1)) {
+    let depth = 0;
+    for (let i = css.indexOf("{", at); i < css.length; i++) {
+      if (css[i] === "{") depth++;
+      if (css[i] === "}" && --depth === 0) {
+        out.push(css.slice(at, i + 1));
+        break;
+      }
+    }
+  }
+  return out;
+};
+
+describe("home page v2, phase 2: clip slots, page transitions, one hover", () => {
+  it("gives sections 01 to 04 a 16:9 picture box from 640px up, hooked for a clip later", () => {
+    const slots = [...main.matchAll(/<div\b[^>]*\bdata-clip-slot="([a-z]+)"/g)].map((m) => m[1]);
+    expect(slots).toEqual(["connect", "control", "verify", "receipt"]);
+    for (const [id, slot] of [
+      ["connect", "connect"],
+      ["how", "control"],
+      ["demo", "verify"],
+      ["receipt", "receipt"],
+    ])
+      expect(section(id ?? ""), id).toContain(`data-clip-slot="${slot ?? ""}"`);
+    expect(main).not.toMatch(/Play the clip|<video/);
+    const wide = blocks("@media (min-width: 640px)").join("\n");
+    expect(wide).toMatch(/\[data-clip-slot\] \{\s*aspect-ratio: 16 \/ 9;/);
+  });
+
+  it("fades between pages only with motion allowed, header and footer named, nothing else", () => {
+    const calm = blocks("@media (prefers-reduced-motion: no-preference)").join("\n");
+    expect(calm).toMatch(/@view-transition \{\s*navigation: auto;\s*\}/);
+    expect(calm).toMatch(/header\.top \{\s*view-transition-name: lr-header;\s*\}/);
+    expect(calm).toMatch(/\n\s*footer \{\s*view-transition-name: lr-footer;\s*\}/);
+    expect(calm).toMatch(/@keyframes lr-vt-out/);
+    expect(calm).toMatch(/@keyframes lr-vt-in/);
+    expect(calm).toMatch(/html \{\s*scroll-behavior: smooth;\s*\}/);
+    expect(css.match(/@view-transition/g)).toHaveLength(1);
+    expect([...css.matchAll(/view-transition-name:\s*([\w-]+)/g)].map((m) => m[1])).toEqual([
+      "lr-header",
+      "lr-footer",
+    ]);
+    for (const page of readdirSync(dir).filter((f) => f.endsWith(".html"))) {
+      expect(read(page), page).not.toMatch(/view-transition/);
+      expect(read(page).match(/<header class="top">/g), page).toHaveLength(1);
+    }
+    const outside = blocks("@media (prefers-reduced-motion: no-preference)").reduce(
+      (rest, block) => rest.replace(block, ""),
+      css,
+    );
+    expect(outside).not.toMatch(/scroll-behavior: smooth/);
+  });
+
+  it("keeps the scroll bar's gutter and clears the sticky header at every anchor", () => {
+    expect(css).toMatch(/\nhtml \{\s*scrollbar-gutter: stable;\s*\}/);
+    expect(css).toMatch(
+      /\n\[id\] \{\s*scroll-margin-top: calc\(var\(--lr-topbar-height, 56px\) \+ var\(--lr-space-4\)\);/,
+    );
+  });
+
+  it("swaps the pause icon from ❚❚ to ▶ with the box checked, the words unchanged", () => {
+    expect(css).toMatch(/\.pause-l::before \{[^}]*content: "\\275A\\275A"/);
+    expect(css).toMatch(
+      /\.pause-in:checked ~ \.pic-controls \.pause-l::before \{[^}]*content: "\\25B6"/,
+    );
+    expect(main.match(/>Pause the animation<\/label/g)).toHaveLength(5);
+  });
+
+  it("uses one hover: colours at the fast duration, only a card rises 2px", () => {
+    expect(css).toMatch(
+      /\na,\n\.btn,\n\.card \{\s*transition:\s*color var\(--lr-duration-fast\) var\(--lr-ease-standard\),\s*background-color var\(--lr-duration-fast\) var\(--lr-ease-standard\),\s*border-color var\(--lr-duration-fast\) var\(--lr-ease-standard\),\s*transform var\(--lr-duration-fast\) var\(--lr-ease-standard\);/,
+    );
+    expect(css).toMatch(/\.card:hover,\s*\.card:focus-visible \{\s*transform: translateY\(-2px\);/);
+    expect(css).not.toMatch(/\.btn:hover \{[^}]*transform/);
+    expect(css).not.toMatch(/\n\.btn \{[^}]*transition/);
+  });
+});

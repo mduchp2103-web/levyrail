@@ -193,7 +193,7 @@
           </div>
           <div class="sec-pic">
             <input class="pause-in" type="checkbox" id="pause-connect" />
-            <div id="start" class="connect-start lp-fig">
+            <div id="start" class="connect-start lp-fig clip-slot" data-clip-slot="connect">
               <figure class="install-demo" aria-labelledby="install-cap">
                 <ol class="install-track" role="list">
                   <li class="install-step is1">
@@ -367,7 +367,7 @@ verify = create_verify_after(
           </div>
           <div class="sec-pic">
             <input class="pause-in" type="checkbox" id="pause-control" />
-            <div class="ctl-grid lp-fig">
+            <div class="ctl-grid lp-fig clip-slot" data-clip-slot="control">
               <article class="card ctl" id="guard-policy">
                 <p class="tag">Policy</p>
                 <h3>Your rules decide</h3>
@@ -449,7 +449,7 @@ verify = create_verify_after(
           </div>
           <div class="sec-pic">
             <input class="pause-in" type="checkbox" id="pause-verify" />
-            <div class="vf lp-fig">
+            <div class="vf lp-fig clip-slot" data-clip-slot="verify">
               <div class="vf-page">
                 <p class="vf-cap">Source page</p>
                 <p class="vf-title">Launch notes</p>
@@ -493,7 +493,7 @@ verify = create_verify_after(
             </p>
           </div>
           <div class="rc-pic wash">
-            <div class="rc-tabs">
+            <div class="rc-tabs clip-slot" data-clip-slot="receipt">
               <input class="rtab-in" type="radio" name="rtab" id="rtab-ok" checked />
               <input class="rtab-in" type="radio" name="rtab" id="rtab-mis" />
               <input class="rtab-in" type="radio" name="rtab" id="rtab-unk" />
@@ -525,8 +525,6 @@ verify = create_verify_after(
                     </p>
                   </div>
                   <dl>
-                    <dt>Object</dt>
-                    <dd>Launch notes, a Notion page</dd>
                     <dt>Evidence</dt>
                     <dd>what Levyrail read, kept with the check</dd>
                   </dl>
