@@ -1,9 +1,16 @@
 // REAL POSTGRES, audit A14-2 (C14, ops #2 8086476746; C4 8086537723), at the audit SHA b7848d90:
 // `POST /v1/verifications/{id}/publication` when the verification's row is locked by another
-// transaction longer than the app waits. `set_verification_publication` takes the row `FOR UPDATE`
-// (0185); a lock that does not come in time is `55P03`, which must be the retryable
-// `503 service_unavailable` with `Retry-After`, nothing written, never a `500`. Two tenants: B's own
-// verification is published while A's row is held, and A's call goes through once it is free.
+// transaction longer than the database lets the call wait. `set_verification_publication` takes the
+// row `FOR UPDATE` (0185); a wait the database ends (`55P03` lock timeout, `57014` statement
+// timeout) must be the retryable `503 service_unavailable` with `Retry-After`, nothing written,
+// never a `500`. Two tenants: B's own verification is published while A's row is held, and A's call
+// goes through once it is free.
+//
+// What this pins and what it does not: production sets `lock_timeout` and `statement_timeout` both to
+// the request budget (`main.ts`), so PostgreSQL ends a long wait with `57014`, and the app's own time
+// budget, which starts earlier, usually answers first (its `503` has no `Retry-After`). This file
+// sets the database's timeouts well under the app's budget to reach the route's own mapping, which
+// production meets for `57014`, a deadlock (`40P01`) or a serialisation failure (`40001`).
 import { randomUUID } from "node:crypto";
 import { notionCreatePageAdapter } from "@levyrail/connectors-verified";
 import { createRegistry } from "@levyrail/actions-core";
@@ -40,7 +47,8 @@ const read = () => [
 describePg("verification publication: a busy row is 503, not 500 (A14-2, real Postgres)", () => {
   let pgx: FreshPostgres;
   let w: ReturnType<typeof verificationWorld>;
-  let app: ReturnType<typeof createApp>;
+  type Timeout = "lock_timeout" | "statement_timeout";
+  const apps = new Map<Timeout, ReturnType<typeof createApp>>();
   let kid = "";
 
   beforeAll(async () => {
@@ -52,25 +60,31 @@ describePg("verification publication: a busy row is 503, not 500 (A14-2, real Po
                   decode(repeat('55', 32), 'hex'), 'https://levyrail.test')).kid`,
     );
     kid = k?.kid ?? "";
-    // The app's transactions give up on a lock after 200 ms (the production setting is the database's).
-    const quick = (f: unknown, c?: unknown) =>
-      (
-        pgx.app as unknown as { transaction: (f: unknown, c?: unknown) => Promise<unknown> }
-      ).transaction(async (tx: { execute: (q: unknown) => Promise<unknown> }) => {
-        await tx.execute(sql`set local lock_timeout = '200ms'`);
-        return (f as (t: unknown) => Promise<unknown>)(tx);
-      }, c);
-    app = createApp({
-      db: new Proxy(pgx.app, {
-        get: (target, prop, receiver) =>
-          prop === "transaction" ? quick : (Reflect.get(target, prop, receiver) as unknown),
-      }),
-      apiKey: { pepper: PEPPER },
-      session: { sessionSecret: SECRET },
-      now: () => new Date(),
-      registry: createRegistry([notionCreatePageAdapter]),
-      verifyHashKey: new Uint8Array(32).fill(7),
-    });
+    // The app's transactions give up after 200 ms, by one setting or the other, far under the app's
+    // own time budget (see the head of this file).
+    for (const setting of ["lock_timeout", "statement_timeout"] as const) {
+      const quick = (f: unknown, c?: unknown) =>
+        (
+          pgx.app as unknown as { transaction: (f: unknown, c?: unknown) => Promise<unknown> }
+        ).transaction(async (tx: { execute: (q: unknown) => Promise<unknown> }) => {
+          await tx.execute(sql.raw(`set local ${setting} = '200ms'`));
+          return (f as (t: unknown) => Promise<unknown>)(tx);
+        }, c);
+      apps.set(
+        setting,
+        createApp({
+          db: new Proxy(pgx.app, {
+            get: (target, prop, receiver) =>
+              prop === "transaction" ? quick : (Reflect.get(target, prop, receiver) as unknown),
+          }),
+          apiKey: { pepper: PEPPER },
+          session: { sessionSecret: SECRET },
+          now: () => new Date(),
+          registry: createRegistry([notionCreatePageAdapter]),
+          verifyHashKey: new Uint8Array(32).fill(7),
+        }),
+      );
+    }
   });
   afterAll(async () => {
     await pgx.close();
@@ -96,8 +110,13 @@ describePg("verification publication: a busy row is 503, not 500 (A14-2, real Po
       csrf: csrfToken(SECRET, id),
     };
   };
-  const send = (p: { cookie: string; csrf: string }, id: string, on: boolean) =>
-    app.request(`/v1/verifications/${id}/publication`, {
+  const send = (
+    p: { cookie: string; csrf: string },
+    id: string,
+    on: boolean,
+    via: Timeout = "lock_timeout",
+  ) =>
+    (apps.get(via) as ReturnType<typeof createApp>).request(`/v1/verifications/${id}/publication`, {
       method: "POST",
       headers: { Cookie: p.cookie, "X-CSRF-Token": p.csrf, "Content-Type": "application/json" },
       body: JSON.stringify({ public: on }),
@@ -132,9 +151,14 @@ describePg("verification publication: a busy row is 503, not 500 (A14-2, real Po
     return id;
   };
 
-  it.each([true, false])(
-    "public: %s on a row another transaction holds: 503 with Retry-After 1, nothing written; B is not held; free again, it goes through",
-    async (on) => {
+  it.each([
+    ["lock_timeout", true],
+    ["lock_timeout", false],
+    ["statement_timeout", true],
+    ["statement_timeout", false],
+  ] as const)(
+    "%s, public: %s on a row another transaction holds: 503 with Retry-After 1, nothing written; B is not held; free again, it goes through",
+    async (via, on) => {
       const [a, b] = await w.pair();
       const [pa, pb] = [await admin(a), await admin(b)];
       const [va, vb] = [await publishable(a), await publishable(b)];
@@ -151,8 +175,8 @@ describePg("verification publication: a busy row is 503, not 500 (A14-2, real Po
       let other: Response | undefined;
       await pgx.admin.transaction(async (tx) => {
         await tx.execute(sql`select 1 from verifications where id = ${va}::uuid for update`);
-        held = await send(pa, va, on);
-        other = await send(pb, vb, true);
+        held = await send(pa, va, on, via);
+        other = await send(pb, vb, true, via);
       });
 
       expect(held?.status).toBe(503);
@@ -166,7 +190,7 @@ describePg("verification publication: a busy row is 503, not 500 (A14-2, real Po
       // B's own verification is another row: it is not held by A's lock.
       expect(other?.status).toBe(200);
       // Once the lock is free, the same call goes through.
-      expect((await send(pa, va, on)).status).toBe(200);
+      expect((await send(pa, va, on, via)).status).toBe(200);
       expect(await rows(va)).toBe(rowsBefore + 1);
     },
   );
