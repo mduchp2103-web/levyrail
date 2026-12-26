@@ -8,7 +8,7 @@ the daily anchoring is in [anchor-wallets.md](anchor-wallets.md).
 `README.txt`. Nobody signs, sends or edits a row by hand.
 
 **Status (26/12):** all of it is on `main`: the tables (migrations 0168 to 0184), the worker's three queues, and the routes for the packs, the
-confirmations, the client's address, the request and the client's link. None of it is in the release of 28/12.
+confirmations, the client's address, the request and the client's link. Whether it is in the release of 28/12 depends on the commit that release is cut from: it is there only if that release's last migration is 0184 or higher (the release notes name the commit and its last migration). The confirmation e-mail also needs the worker's four e-mail values; without them the worker logs `worker confirmation mail: off (no e-mail sender is configured)` and sends nothing.
 
 **The first deploy, in this order:**
 
