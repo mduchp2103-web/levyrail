@@ -2159,3 +2159,20 @@ table.action-queue td {
   letter-spacing: 0.1em;
   inline-size: calc(10ch + 2 * var(--lr-space-3));
 }
+/* R3-3: a hidden character in proposed content is shown as a marker, never applied; the note
+   above the content says so once. Not by colour alone: the marker's words carry the meaning. */
+.hidden-mark {
+  padding: 0 2px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+.hidden-note {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-left: 4px solid var(--warn);
+  border-radius: 8px;
+  color: var(--warn);
+}
