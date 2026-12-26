@@ -85,6 +85,14 @@ describe("R3-3: hidden characters on the approval screen", () => {
     expect(marks().map(([t]) => t)).toEqual(["⟨U+202E⟩", "⟨U+202C⟩"]);
   });
 
+  it("C7 S1 and N1: the Arabic letter mark, the invisible U+2060 to U+2064 and U+FEFF are marked", async () => {
+    const { api } = setup(ORG_A, { amount: "10\u061C0 USD", word: "pay\u2060me\u2064\uFEFF" });
+    render(<ActionDetail api={api} id={ACTION_A1} />);
+    await screen.findByText(NOTICE);
+    expect(proposed().textContent).not.toMatch(/[\u061c\u2060-\u2064\ufeff]/u);
+    expect(marks().map(([t]) => t)).toEqual(["⟨U+061C⟩", "⟨U+2060⟩", "⟨U+2064⟩", "⟨U+FEFF⟩"]);
+  });
+
   it("org B: clean content, no marker and no notice", async () => {
     const { api } = setup(ORG_B, { summary: "Refund 10 USD" });
     render(<ActionDetail api={api} id={ACTION_B1} />);
