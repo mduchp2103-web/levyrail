@@ -27,6 +27,7 @@ import {
 import { confirmationCodeHmac } from "../src/confirmation-email/code.js";
 import { createApp } from "../src/index.js";
 import { PEPPER } from "./actions-harness.js";
+import { awaitSafeWindow } from "./auth/window-guard.js";
 
 const SECRET = "s".repeat(40);
 const PUT = "/v1/client-org/confirmation-email";
@@ -214,6 +215,7 @@ describePg("the client's confirmation address (ADR-034 §3.2, real Postgres)", (
     expect((await row(A.org))?.attempts).toBe(1);
     const ok = await check(pa, code);
     expect(ok.status).toBe(200);
+    expect(ok.headers.get("Cache-Control")).toBe("no-store");
     expect(ConfirmationEmailV1.parse(await ok.json())).toEqual({
       email: "client.one+tag@example.test",
       status: "checked",
@@ -448,6 +450,95 @@ describePg("the client's confirmation address (ADR-034 §3.2, real Postgres)", (
     expect((await put(pa, "closed@example.test")).status).toBe(200);
   });
 
+  it("the per-session limit comes before the role on both routes: a viewer is 403 twice, then 429", async () => {
+    const { A } = await world();
+    const limited = createApp({
+      db: pgx.app,
+      apiKey: { pepper: PEPPER },
+      session: { sessionSecret: SECRET },
+      confirmationEmail: { emailSender: mail },
+      rateLimit: {
+        keyPerMinute: 2,
+        ipHashKey: "k".repeat(40),
+        socketAddress: () => "203.0.113.5",
+      },
+    });
+    for (const [path, method, body] of [
+      [PUT, "PUT", { email: "x@example.test" }],
+      [CHECK, "POST", { code: "123456" }],
+    ] as const) {
+      const viewer = await signIn(A.org, await w.agent(A, "viewer"));
+      // a minute's window is cut at the full minute: do not straddle it
+      await awaitSafeWindow();
+      const go = () =>
+        limited.request(path, {
+          method,
+          headers: {
+            Cookie: viewer.cookie,
+            "X-CSRF-Token": viewer.csrf,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
+        });
+      expect((await go()).status, path).toBe(403);
+      expect((await go()).status, path).toBe(403);
+      const third = await go();
+      expect(third.status, path).toBe(429);
+      expect((await problem(third)).code, path).toBe("rate_limited");
+    }
+    expect(await row(A.org)).toBeUndefined();
+  });
+
+  it("a lock that is not free in time is 503 with Retry-After 1 on both routes, and nothing is stored or sent", async () => {
+    const { A, pa } = await world();
+    // The app's transactions give up on a lock after 200 ms (the production setting is the database's).
+    const quick = (f: unknown, c?: unknown) =>
+      (
+        pgx.app as unknown as { transaction: (f: unknown, c?: unknown) => Promise<unknown> }
+      ).transaction(async (tx: { execute: (q: unknown) => Promise<unknown> }) => {
+        await tx.execute(sql`set local lock_timeout = '200ms'`);
+        return (f as (t: unknown) => Promise<unknown>)(tx);
+      }, c);
+    const blocked = createApp({
+      db: new Proxy(pgx.app, {
+        get: (target, prop, receiver) =>
+          prop === "transaction" ? quick : (Reflect.get(target, prop, receiver) as unknown),
+      }),
+      apiKey: { pepper: PEPPER },
+      session: { sessionSecret: SECRET },
+      confirmationEmail: { emailSender: mail },
+    });
+    const responses: Response[] = [];
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`confirmation_org:${A.org}`}, 0))`,
+      );
+      for (const [path, method, body] of [
+        [PUT, "PUT", { email: "locked@example.test" }],
+        [CHECK, "POST", { code: "123456" }],
+      ] as const)
+        responses.push(
+          await blocked.request(path, {
+            method,
+            headers: {
+              Cookie: pa.cookie,
+              "X-CSRF-Token": pa.csrf,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(body),
+          }),
+        );
+    });
+    for (const res of responses) {
+      expect(res.status).toBe(503);
+      expect(res.headers.get("Retry-After")).toBe("1");
+    }
+    expect(await row(A.org)).toBeUndefined();
+    expect(mail.sent).toEqual([]);
+    // once the lock is free the same PUT goes through
+    expect((await put(pa, "locked@example.test")).status).toBe(200);
+  });
+
   it("refuses every other credential, a missing CSRF header and a bad body, and stores nothing", async () => {
     const { A, pa } = await world();
     const addressBefore = await buckets("confirm_code_addr:%");
@@ -456,6 +547,9 @@ describePg("the client's confirmation address (ADR-034 §3.2, real Postgres)", (
     const noCsrf = await put(pa, "x@example.test", false);
     expect(noCsrf.status).toBe(403);
     expect((await problem(noCsrf)).code).toBe("csrf_failed");
+    const checkNoCsrf = await send(CHECK, "POST", pa, { code: "123456" }, false);
+    expect(checkNoCsrf.status).toBe(403);
+    expect((await problem(checkNoCsrf)).code).toBe("csrf_failed");
     const key = (
       await createApiKey(pgx.admin, A.org, ["actions:write", "receipts:read"], {
         pepper: PEPPER,
