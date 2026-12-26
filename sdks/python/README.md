@@ -197,8 +197,9 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   raises its `UnsupportedAlgorithm`, as the TypeScript SDK throws without Web Crypto Ed25519. On
   Python before 3.12, `kid` may be None for a header nested beyond about 1000 levels; the result
   is `malformed` either way. It takes no expected action id, unlike the verifiers of the other
-  kinds: a receipt validly signed for another action is `valid` too, so compare
-  `payload["action_id"]` with the id you asked for before you show it as the proof of that action.
+  kinds: a receipt validly signed for another action passes too (`valid` or `valid_key_retired`),
+  so compare `payload["action_id"]` (a lowercase UUID string) with the id you asked for before you
+  show it as the proof of that action.
 - `levyrail.verify_verification_receipt(jws, jwks, expected_verification_id=..., expected_issuer=...)`
   is the same check for the receipt of a verification (ADR-032 §3.6: schema
   `levyrail.verification_receipt.v1`, header type `levyrail-verification+jws`). It is its own entry
