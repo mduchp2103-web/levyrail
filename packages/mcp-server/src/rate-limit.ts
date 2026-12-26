@@ -15,6 +15,14 @@ export interface RateConfig {
   readonly perIpAnonymous: number;
   readonly perIp: number;
   readonly maxEntries: number;
+  /**
+   * Calls to the API with a key it has not accepted yet, per window (F13-25, #844): per client
+   * address, and in each of three global pools (key-gate.ts). Every call reaches the API from this
+   * service's one egress address, which the API counts before it reads the key, so three times
+   * `unproven` stays well below its 120 a minute.
+   */
+  readonly unprovenPerIp: number;
+  readonly unproven: number;
   /** Proxies in front of this process: the address is that element from the right of `X-Forwarded-For`. */
   readonly trustedProxyHops: number;
 }
@@ -25,6 +33,8 @@ export const DEFAULT_RATE: RateConfig = {
   perIpAnonymous: 30,
   perIp: 600,
   maxEntries: 10_000,
+  unprovenPerIp: 5,
+  unproven: 10,
   trustedProxyHops: 0,
 };
 
@@ -48,12 +58,21 @@ function whole(
 
 export function loadRateConfig(env: Readonly<Record<string, string | undefined>>): RateConfig {
   const d = DEFAULT_RATE;
+  // in production the address is only right with the measured chain (render.yaml): a missing value
+  // would count the proxy in front, one address for every client (C14 on F13-25, as the API does)
+  const hops = env.LEVYRAIL_MCP_TRUSTED_PROXY_HOPS;
+  if (env.NODE_ENV === "production" && (hops === undefined || hops === ""))
+    throw new ConfigError(
+      "LEVYRAIL_MCP_TRUSTED_PROXY_HOPS must be set in production: the number of proxies in front that add to X-Forwarded-For",
+    );
   return {
     windowMs: whole(env, "LEVYRAIL_MCP_RATE_WINDOW_SECONDS", d.windowMs / 1000) * 1000,
     perKey: whole(env, "LEVYRAIL_MCP_RATE_PER_KEY", d.perKey),
     perIpAnonymous: whole(env, "LEVYRAIL_MCP_RATE_PER_IP_ANONYMOUS", d.perIpAnonymous),
     perIp: whole(env, "LEVYRAIL_MCP_RATE_PER_IP", d.perIp),
     maxEntries: whole(env, "LEVYRAIL_MCP_RATE_MAX_ENTRIES", d.maxEntries),
+    unprovenPerIp: whole(env, "LEVYRAIL_MCP_RATE_UNPROVEN_PER_IP", d.unprovenPerIp),
+    unproven: whole(env, "LEVYRAIL_MCP_RATE_UNPROVEN", d.unproven),
     trustedProxyHops: whole(env, "LEVYRAIL_MCP_TRUSTED_PROXY_HOPS", d.trustedProxyHops, 0, 10),
   };
 }
@@ -100,7 +119,7 @@ interface Entry {
 }
 
 /** A fixed-window counter per id, at most `max` ids: the least recently used is dropped. */
-class Counters {
+export class Counters {
   private readonly entries = new Map<string, Entry>();
   constructor(
     private readonly limit: number,
