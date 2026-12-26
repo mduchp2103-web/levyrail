@@ -23,7 +23,7 @@ function api(org: string, host?: string) {
     getActionReceipt: async (id: string): Promise<ActionReceipt> => {
       const r = await fake.getActionReceipt(id);
       return host !== undefined && r.target.kind === "cms_post"
-        ? ({ ...r, target: { ...r.target, host } } as ActionReceipt)
+        ? { ...r, target: { ...r.target, host } }
         : r;
     },
   };

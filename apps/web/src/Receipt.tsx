@@ -53,9 +53,15 @@ function receiptTargetRows(
   approved: boolean,
 ): readonly (readonly [string, string])[] {
   const rows = targetRows(target, content, approved);
-  const [site, post, draft] = rows;
-  return rows.length === 3 && site?.[0] === "Site" && post !== undefined && draft !== undefined
-    ? [["Target", `site ${site[1]}, post ${post[1]}, draft version ${draft[1]}`]]
+  // A site with a public host (R10-F2) gives "Site" (the host) and "Site id": one line still.
+  const hosted = rows[1]?.[0] === "Site id";
+  const [site, post, draft] = hosted ? [rows[0], rows[2], rows[3]] : rows;
+  const name = hosted ? `${site?.[1]} (id ${rows[1]?.[1]})` : site?.[1];
+  return rows.length === (hosted ? 4 : 3) &&
+    site?.[0] === "Site" &&
+    post !== undefined &&
+    draft !== undefined
+    ? [["Target", `site ${name}, post ${post[1]}, draft version ${draft[1]}`]]
     : rows;
 }
 
