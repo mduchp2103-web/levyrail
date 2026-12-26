@@ -229,7 +229,7 @@ describe("notification settings (api-spec §4.15, F2 §5)", () => {
     await loaded();
     type("Address", " new@a.example ");
     fireEvent.click(screen.getByRole("button", { name: "Send a confirmation link" }));
-    expect((await screen.findByText(/A link was sent to new@a.example/)).textContent).toContain(
+    expect((await screen.findByText(/A link is on its way to new@a.example/)).textContent).toContain(
       "must be signed in to this workspace",
     );
     expect(checks).toEqual(["new@a.example"]);
