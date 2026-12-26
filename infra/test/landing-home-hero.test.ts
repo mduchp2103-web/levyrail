@@ -1,7 +1,7 @@
 // The home page pass (maintainer, ops #4, 23/12): a short hero (the headline, one grey line, two
-// buttons, a row of section links and one "at launch" line), a receipt complete from the first
-// paint, the same five items in the desktop nav and in a phone menu that keyboards and screen
-// readers can use. Two-tenant data: N/A (static page).
+// buttons, the launch note and one "at launch" line; no row of section links since home v2, rule 9
+// 8086496547), a receipt complete from the first paint, the same five items in the desktop nav and
+// in a phone menu that keyboards and screen readers can use. Two-tenant data: N/A (static page).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -30,22 +30,15 @@ describe("home page hero, the short version", () => {
     expect(css).toMatch(/\.sub \{[^}]*color: var\(--muted\);/);
   });
 
-  it("has the two buttons, then four section links that exist on the page", () => {
+  it("has the two buttons, then the launch note, and no row of section links", () => {
     const buttons = [...copy.matchAll(/<a class="btn[^"]*" href="([^"]+)">([^<]+)</g)];
     expect(buttons.map((m) => [m[1], m[2]])).toEqual([
       ["/early-access", "Get early access"],
       ["#connect", "Add it to your agents"],
     ]);
-    const row = /<ul class="hero-links"[\s\S]*?<\/ul>/.exec(copy)?.[0] ?? "";
-    const links = [...row.matchAll(/href="[#/]([^"]+)">([^<]+)</g)];
-    expect(links.map((m) => m[2])).toEqual([
-      "Approvals",
-      "Budget limits",
-      "Kill switch",
-      "Signed receipts",
-    ]);
-    for (const m of links.slice(0, 3)) expect(html, m[1]).toContain(`id="${m[1]}"`);
-    expect(row).toContain('<a href="/docs-receipts">Signed receipts</a>');
+    // home v2 (C12, rule 9 8086496547): the four hero-links went
+    expect(copy).not.toContain('class="hero-links"');
+    expect(text(copy)).toContain("Free during launch: 100 actions per day per account.");
   });
 
   it("names Base and the eIDAS timestamp as at launch, with no link, no Solana and no claim", () => {

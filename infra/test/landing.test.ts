@@ -316,10 +316,15 @@ describe("landing pages: what the page may and may not say", () => {
 
   it("the demo is in two parts, names EuroVN, and every receipt is labelled an illustration", () => {
     const en = read("index.html");
-    expect(text(en)).toMatch(/EuroVN/);
-    expect(text(en)).toMatch(/WordPress/);
+    // the two-part demo moved to /how-it-works (rule 9 8086496547)
+    const how = read("how-it-works.html");
+    expect(text(how)).toMatch(/EuroVN/);
+    expect(text(how)).toMatch(/WordPress/);
     expect(en.match(/class="receipt"/g)?.length).toBe(
       en.match(/Illustration · sample data/g)?.length,
+    );
+    expect(how.match(/class="receipt"/g)?.length).toBe(
+      how.match(/Illustration · sample data/g)?.length,
     );
     for (const page of pages) expect(read(page), page).not.toMatch(/lr_(live|test)_/);
   });
@@ -334,8 +339,10 @@ describe("landing pages: what the page may and may not say", () => {
     expect(t).not.toMatch(/show each client what was done/i);
     expect(t).not.toMatch(/No code needed/i);
     expect(read("index.html")).not.toMatch(/No code needed/i); // meta description and previews too
-    // Every "Works without code"-style claim on the page says when.
-    expect(t).toMatch(/Works without code Usually needs code Yes Varies Yes, at launch/);
+    // Every "Works without code"-style claim on the page says when (the table is on /compare).
+    expect(text(read("compare.html"))).toMatch(
+      /Works without code Usually needs code Yes Varies Yes, at launch/,
+    );
   });
 
   it("names no paid price and no percentage before the founder says so", () => {
@@ -718,12 +725,14 @@ describe("landing pages: what the page may and may not say", () => {
   });
 
   it("the home page has a skip link, a table caption and the light colour scheme", () => {
-    for (const page of ["index.html"]) {
+    for (const page of ["index.html", "compare.html"]) {
       const html = read(page);
       expect(html).toContain('<meta name="color-scheme" content="light" />');
       expect(html).toMatch(/<a class="skip" href="#main">/);
-      expect(html).toMatch(/<main id="main">/);
-      expect(html).toMatch(/<caption>/);
+      // compare.html's main also carries class="page"
+      expect(html).toMatch(page === "index.html" ? /<main id="main">/ : /<main id="main"[\s>]/);
     }
+    // the table is on /compare now (rule 9 8086496547)
+    expect(read("compare.html")).toMatch(/<caption>/);
   });
 });
