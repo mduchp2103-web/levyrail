@@ -266,6 +266,34 @@ describe("the gate, with an API the test answers", () => {
     expect(sent).toBeLessThanOrEqual(5 * (2 + 1) + 5 * 10); // per window: one clean call per address, the tenant, the suspect pool
   });
 
+  it("junk from fixed addresses does not spend the pool of a shared address's second new key", async () => {
+    let t = 9_000_000;
+    const gate = createKeyGate(
+      DEFAULT_RATE,
+      () => t,
+      async (_i, init) => {
+        await new Promise((r) => setTimeout(r, 1));
+        const live = !(new Headers(init?.headers).get("authorization") ?? "").includes("junk");
+        return live ? plain(200) : problemOf(401, "unauthorized");
+      },
+    );
+    const send = (key: string, address: string) =>
+      gate.fetchFor(key, address)(url, { headers: { authorization: `Bearer ${key}` } });
+    let n = 0;
+    const served: number[] = [];
+    for (let w = 0; w < 4; w++) {
+      // three fixed attacker addresses, 5 junk calls each, every window
+      for (const a of ["192.0.2.211", "192.0.2.212", "192.0.2.213"])
+        for (let i = 0; i < 5; i++) await send(junk(60_000 + n++), a);
+      // a shared egress (a hosted MCP client): two tenants with new keys this window
+      const shared = "198.51.100.250";
+      expect((await send(mockKey("agent", 40 + 2 * w), shared)).status).toBe(200); // its one clean call
+      served.push((await send(mockKey("agent", 41 + 2 * w), shared)).status);
+      t += 60_001;
+    }
+    expect(served).toEqual([200, 200, 200, 200]);
+  });
+
   it("two IPv6 addresses in one /64 share one address count", async () => {
     clock += 60_001;
     let calls = 0;
