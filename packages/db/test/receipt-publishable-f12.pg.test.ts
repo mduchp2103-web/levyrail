@@ -209,9 +209,17 @@ describePg("F12-3 and ADR-006 A1 item 6: receipt_publishable (0189, real Postgre
     ],
     ["status only", { url: "https://shop.example.com/orders/1", expect: { status: 200 } }, false],
     [
-      "on another port",
+      "on another port of the same host name",
       {
         url: "https://shop.example.com:8443/orders/1",
+        expect: { status: 200, body_contains: "x" },
+      },
+      true,
+    ],
+    [
+      "on a subdomain, with a trailing dot",
+      {
+        url: "https://www.shop.example.com./orders/1",
         expect: { status: 200, body_contains: "x" },
       },
       false,
