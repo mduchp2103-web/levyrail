@@ -118,6 +118,11 @@ const sweptVerifications = new Set([
   "POST /v1/verifications/{id}/publication",
   "GET /v1/verifications/{id}/confirmations",
 ]);
+// The request to the client (ADR-034 §3.2): apps/api/test/confirmation-requests.pg.test.ts.
+const sweptRequests = new Set([
+  "POST /v1/actions/{id}/confirmation-requests",
+  "POST /v1/verifications/{id}/confirmation-requests",
+]);
 /**
  * The public receipt (ADR-005 §2.11, api-spec §6.6): no credential, so no tenant to cross; the
  * id is the capability (a 22-character secret, looked up with no org in the session). Its real
@@ -155,10 +160,6 @@ const notServed = [
   "GET /public/anchors/{period}",
   "GET /public/anchors/{period}.tst",
   "GET /public/anchors/{period}.root",
-  // ADR-034 §3: the requests of a client's confirmation, planned by C3 in #2210; the route PR moves
-  // them to a sweep.
-  "POST /v1/actions/{id}/confirmation-requests",
-  "POST /v1/verifications/{id}/confirmation-requests",
 ] as const;
 
 const spec = JSON.parse(
@@ -183,6 +184,7 @@ describePg("tenant leak — every route with a path parameter", () => {
     expect(withParameter).toEqual(expect.arrayContaining([...sweptDelegated]));
     expect(withParameter).toEqual(expect.arrayContaining([...publicById]));
     expect(withParameter).toEqual(expect.arrayContaining([...sweptVerifications]));
+    expect(withParameter).toEqual(expect.arrayContaining([...sweptRequests]));
   });
 
   // No it.todo after 17 Dec 2026 (README): a new route with a path parameter fails here until it
@@ -196,6 +198,7 @@ describePg("tenant leak — every route with a path parameter", () => {
         !sweptDelegated.has(r) &&
         !publicById.has(r) &&
         !sweptVerifications.has(r) &&
+        !sweptRequests.has(r) &&
         !(notServed as readonly string[]).includes(r),
     );
     expect(unswept).toEqual([]);
