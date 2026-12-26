@@ -104,7 +104,7 @@ describePg(
       },
     );
 
-    it("a refused request is not counted: no or wrong CSRF token, then two good calls pass", async () => {
+    it("a refused request is not counted: no or wrong CSRF token or a stale tab, then two good calls pass", async () => {
       const [A] = await w.clients();
       const va = await w.agent(A, "viewer");
       await awaitSafeWindow();
