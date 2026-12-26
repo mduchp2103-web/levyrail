@@ -33,7 +33,7 @@ describe("prefetch through speculation rules", () => {
   it("never prefetches the early access form or the API, and stays on this origin", () => {
     const where = JSON.stringify(rules.prefetch?.[0]?.where);
     expect(where).toContain('{"href_matches":"/*"}');
-    expect(where).toContain('{"not":{"href_matches":"/early-access"}}');
+    expect(where).toContain('{"not":{"href_matches":"/early-access*"}}');
     expect(where).toContain('{"not":{"href_matches":"/api/*"}}');
     expect(where).not.toMatch(/https?:/);
   });

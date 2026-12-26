@@ -2390,6 +2390,24 @@ pre code {
   box-shadow: var(--lr-wash-shadow);
   outline: 1px solid transparent;
 }
+/* The hero panel at the size of 01–03 (C12, #2523 8087701719): nothing in it below 15px, and on a
+   wide screen the panel is as tall as its cards, so it is never half empty. */
+.hero .proof-demo :is(p, span, dt, dd, li, strong, code, .badge) {
+  font-size: max(15px, 1em);
+}
+.hero .pd-v,
+.hero .pd-line {
+  font-size: var(--lr-text-md);
+}
+.hero .pd-h {
+  font-size: var(--lr-text-xl);
+}
+@media (min-width: 1024px) {
+  .hero .proof-demo {
+    aspect-ratio: auto;
+    padding: var(--lr-space-8);
+  }
+}
 /* One accent word in an H2 may carry the warm gradient: large bold text only, never on the ink
    band. Every stop is 3.27:1 or more on the darkest wash (C12). */
 .accent {
@@ -2966,6 +2984,12 @@ pre code {
 .rc-card .rc-badges {
   flex: none;
   margin-inline-start: auto;
+}
+/* From 480px the verdict tabs hug their labels, as in 02. */
+@media (min-width: 480px) {
+  .rtab-bar {
+    inline-size: fit-content;
+  }
 }
 /* Below 480px the three verdict tabs share the width, each at least 44px tall. */
 @media (max-width: 479px) {
@@ -4180,6 +4204,30 @@ main {
 }
 .pic-controls:not(:has(.illus, .seg)) {
   margin: 0;
+}
+/* 03 (C12 nits): the two cards start at the same height and sit at the foot of the box, so the
+   caption follows them closely and the pause button has the top corner to itself; on a phone the
+   box leaves room above the cards for it, and the button gets the ink ring. */
+#demo .vf {
+  align-items: start;
+  align-content: end;
+}
+@media (max-width: 639px) {
+  #demo .vf {
+    padding-top: 56px;
+  }
+}
+#demo .pause-l {
+  box-shadow: 0 0 0 1px var(--lr-color-text);
+}
+/* A true 44px circle: the words at font size 0 still take width, so the size is fixed. */
+.pause-l {
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
 }
 /* In the hero the corner holds the agent's card, so the button sits at the foot, beside the switch. */
 .hero-demo .pause-l {
