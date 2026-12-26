@@ -11,6 +11,7 @@ import {
   ActionReceiptV1,
   ActionStatusV1,
   type CostLineV1,
+  PublicHost,
   type CostV1,
   type MoneyAmountV1,
 } from "@levyrail/contracts/api";
@@ -33,6 +34,7 @@ import {
   priceVersions,
   publishAttempts,
   readVatReceipt,
+  receiptTargetHost,
   type UndoLink,
   users,
   verificationResults,
@@ -986,12 +988,19 @@ export async function buildReceipt(
       onSigningError?.();
     }
   }
-  if (signing === null) return checked(ActionReceiptV1, receipt, "receipt");
-  // `target.host` of a CMS post is the host that was signed (ADR-018a §2.5), never recomputed from
-  // the site's address; an unsigned receipt has none (the field is optional and `planned`).
+  // `target.host` of a CMS post (ADR-018a §2.5): the host that was signed, else the one the payload
+  // builder gives now (`receipt_target_host`, 0191; R10-F2), never recomputed here from the site's
+  // address. No public host, an erased org, or a failed read: none (the field is optional).
+  let host = signing?.targetHost ?? null;
+  if (cms !== null && host === null && erasedAt === null) {
+    try {
+      const read = PublicHost.safeParse(await receiptTargetHost(tx, a.id));
+      host = read.success ? read.data : null;
+    } catch {
+      host = null;
+    }
+  }
   const withHost =
-    cms === null || signing.targetHost === null
-      ? receipt
-      : { ...receipt, target: { ...receipt.target, host: signing.targetHost } };
-  return checked(ActionReceiptV1, { ...withHost, ...signing.fields }, "receipt");
+    cms === null || host === null ? receipt : { ...receipt, target: { ...receipt.target, host } };
+  return checked(ActionReceiptV1, { ...withHost, ...(signing?.fields ?? {}) }, "receipt");
 }
