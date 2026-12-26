@@ -671,10 +671,28 @@ export function App({ client, humanCheck }: AppProps) {
       </main>
     );
   // Who is signed in, the clients and Sign out, in one place only: at the foot of the drawer on a
-  // phone, in the TopBar from 960px (spec v1: the account in the top bar).
+  // phone and from 960px alike: the foot of the menu (web-v3, shell.html).
+  // The workspace (and, for an agency, the client) this session acts for, at the head of the menu
+  // in the order of the drawer's keyboard ring the way to another client stays at the foot, before Sign out (C12's shell.html: "Nothing says which client you are looking
+  // at" was item 02 of today's screens).
+  const workspace = (
+    <div className="lr-workspace">
+      <span className="lr-workspace-mark" aria-hidden="true">
+        {initials(session.org.name)}
+      </span>
+      <span className="lr-workspace-name" title={session.org.name}>
+        {session.org.name}
+      </span>
+    </div>
+  );
+  // Who is signed in and Sign out, at the foot of the menu at every width; a long address ends in
+  // "…" inside the column, its whole text in the title (C12 8101278864).
   const account = (
     <div className="account">
-      <span>
+      <span className="lr-account-mark" aria-hidden="true">
+        {initials(session.user.email)}
+      </span>
+      <span className="lr-account-who" title={`${session.user.email} · ${session.org.name}`}>
         Signed in as {session.user.email} · {session.org.name}
       </span>
       {/* Keyed by org: after a switch the list is read again for the new session. */}
@@ -697,6 +715,7 @@ export function App({ client, humanCheck }: AppProps) {
       </button>
     </div>
   );
+  const pageName = titleOf(livePath).replace(/ · Levyrail$/, "");
   return (
     <>
       {/* WCAG 2.4.1: the first stop of the keyboard jumps past the header to the page. */}
@@ -744,7 +763,8 @@ export function App({ client, humanCheck }: AppProps) {
                 e.preventDefault();
                 go(href);
               }}
-              footer={phone ? account : undefined}
+              workspace={workspace}
+              footer={account}
             />
           </div>
           <div
@@ -759,13 +779,24 @@ export function App({ client, humanCheck }: AppProps) {
               /* On a phone the account line is in the drawer: the closed bar still names the
                  client this session acts for (spec §6.3a). */
               switcher={<span className="current-client">{session.org.name}</span>}
+              /* From 960px: where you are, the workspace and the page (shell.html). */
+              title={
+                <span className="lr-crumb">
+                  <span className="lr-crumb-org">{session.org.name}</span>
+                  <span className="lr-crumb-sep" aria-hidden="true">
+                    /
+                  </span>
+                  {/* Drawn from the attribute (v3-shell.css): the page's own h1 names it, so the
+                      trail adds no second text of it to the page. */}
+                  <span className="lr-crumb-page" data-page={pageName} aria-hidden="true" />
+                </span>
+              }
               actions={
                 <>
                   {palette.button}
                   {pause.button}
                 </>
               }
-              account={phone ? undefined : account}
             />
             {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
           </div>
@@ -1045,4 +1076,17 @@ function navSections(path: string): NavSection[] {
     ...g,
     items: g.items.map((i) => (i.current && i.href !== longest ? { ...i, current: false } : i)),
   }));
+}
+
+/** Two letters for a name's mark: "Northwind Studio" → "NS", "dev@example.test" → "DE". */
+function initials(name: string): string {
+  const words = name
+    .replace(/@.*$/, "")
+    .split(/[\s._-]+/)
+    .filter((w) => w.length > 0);
+  const two =
+    words.length >= 2
+      ? `${words[0]?.[0] ?? ""}${words[1]?.[0] ?? ""}`
+      : (words[0] ?? "").slice(0, 2);
+  return two.toUpperCase();
 }
