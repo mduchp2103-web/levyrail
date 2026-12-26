@@ -66,11 +66,14 @@ export async function recordObservation(
       })
       .returning({ id: actionObservations.id });
     if (row === undefined) throw new Error("observation not stored");
-    // F12-2 (0188, ADR-006 §7.2 item 3): an `http.request` leaves UNKNOWN by observation only
-    // after a live `unknown` report; otherwise the read is stored and a person decides.
-    const [live] =
-      a.type === "http.request"
-        ? await tx
+    if (seen.result === "present") {
+      // F12-2 (0188, ADR-006 §7.2 item 3): a `present` read makes an `http.request` SUCCEEDED only
+      // after a live `unknown` report. Otherwise the read is stored, nothing more is queued, and a
+      // person decides. A `not_seen` or `inconclusive` read keeps the backoff below either way.
+      const mayLeave =
+        a.type !== "http.request" ||
+        (
+          await tx
             .select({ id: executionReports.id })
             .from(executionReports)
             .where(
@@ -82,12 +85,11 @@ export async function recordObservation(
               ),
             )
             .limit(1)
-        : [{ id: "" }];
-    if (live === undefined) {
-      await finish(tx, job);
-      return "manual_check" as const;
-    }
-    if (seen.result === "present") {
+        ).length > 0;
+      if (!mayLeave) {
+        await finish(tx, job);
+        return "manual_check" as const;
+      }
       await transition(
         tx,
         job.orgId,

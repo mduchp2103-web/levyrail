@@ -25,5 +25,7 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION refuse_observed_after_lapse() FROM PUBLIC;
 --> statement-breakpoint
+-- BEFORE triggers fire in name order: `action_events_apply` (0013) runs first and locks the action
+-- FOR UPDATE, which serialises this check against `report_execution_result`.
 CREATE TRIGGER action_events_observed_after_lapse BEFORE INSERT ON "action_events"
   FOR EACH ROW EXECUTE FUNCTION refuse_observed_after_lapse();

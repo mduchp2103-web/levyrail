@@ -299,6 +299,27 @@ describePg("a delegated http.request is verified only on its own target (real Po
       expect(s?.exec, `${k}: execution`).toBe("UNKNOWN");
       expect(s?.v, `${k}: verification`).not.toBe("VERIFIED");
       expect(s?.level, `${k}: evidence level`).not.toBe("verified");
+      // ADR-006 §7.5 test 4: the read is stored as `present`, and nothing more is queued, so a
+      // person decides (what `manual_check_required` reads).
+      const seen = await queryRows<{ result: string }>(
+        pgx.admin,
+        sql`select result from action_observations where action_id = ${id}`,
+      );
+      expect(
+        seen.map((r) => r.result),
+        `${k}: observations`,
+      ).toEqual(["present"]);
+      const open = await queryRows<{ kind: string; status: string }>(
+        pgx.admin,
+        sql`select kind, status from jobs where action_id = ${id}
+              and kind in ('reconcile', 'verify') and status not in ('done', 'cancelled')`,
+      );
+      expect(open, `${k}: open reconcile or verify jobs`).toEqual([]);
+      const verify = await queryRows<{ id: string }>(
+        pgx.admin,
+        sql`select id from jobs where action_id = ${id} and kind = 'verify'`,
+      );
+      expect(verify, `${k}: verify jobs`).toEqual([]);
     }
   });
 });
