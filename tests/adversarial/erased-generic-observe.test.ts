@@ -61,7 +61,7 @@ describePg("LEV-010 L4a: observe an erased generic action", () => {
               verification: {
                 check: "http_check",
                 url: site.url(host, "/orders/1"),
-                expect: { status: 200 },
+                expect: { status: 200, body_contains: "shipped" },
               },
             },
             estimate: { amount_micros: "1000", currency: "USD" },
