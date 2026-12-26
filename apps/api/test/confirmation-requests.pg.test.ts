@@ -245,30 +245,36 @@ describePg("the request to the client (ADR-034 §3.2, real Postgres)", () => {
     expect((await post("action", id, pa, { body: "{}" })).status).toBe(201);
   });
 
-  it("refuses every other credential and a missing CSRF header, before anything is read", async () => {
+  it("refuses every other credential and a missing CSRF header, before anything is read, on both routes", async () => {
     const { A, pa } = await world();
-    const id = await w.action(A);
-    expect((await post("action", id, null)).status).toBe(401);
-    const noCsrf = await post("action", id, pa, { csrf: false });
-    expect(noCsrf.status).toBe(403);
-    expect((await problem(noCsrf)).code).toBe("csrf_failed");
     const agentKey = (
       await createApiKey(pgx.admin, A.org, ["actions:write", "receipts:read"], {
         pepper: PEPPER,
         agentId: A.agent,
       })
     ).key;
-    const byKey = await app.request(pathOf("action", id), {
-      method: "POST",
-      headers: { Authorization: `Bearer ${agentKey}`, "Content-Type": "application/json" },
-    });
-    expect(byKey.status).toBe(403);
-    expect((await problem(byKey)).code).toBe("wrong_principal_kind");
-    const both = await app.request(pathOf("action", id), {
-      method: "POST",
-      headers: { Cookie: pa.cookie, Authorization: `Bearer ${agentKey}`, "X-CSRF-Token": pa.csrf },
-    });
-    expect(both.status).toBe(400);
+    for (const kind of KINDS) {
+      const id = await receipt(kind, A);
+      expect((await post(kind, id, null)).status).toBe(401);
+      const noCsrf = await post(kind, id, pa, { csrf: false });
+      expect(noCsrf.status, kind).toBe(403);
+      expect((await problem(noCsrf)).code, kind).toBe("csrf_failed");
+      const byKey = await app.request(pathOf(kind, id), {
+        method: "POST",
+        headers: { Authorization: `Bearer ${agentKey}`, "Content-Type": "application/json" },
+      });
+      expect(byKey.status).toBe(403);
+      expect((await problem(byKey)).code).toBe("wrong_principal_kind");
+      const both = await app.request(pathOf(kind, id), {
+        method: "POST",
+        headers: {
+          Cookie: pa.cookie,
+          Authorization: `Bearer ${agentKey}`,
+          "X-CSRF-Token": pa.csrf,
+        },
+      });
+      expect(both.status).toBe(400);
+    }
     expect(await requests(A.org)).toEqual([]);
   });
 
