@@ -1,4 +1,5 @@
 import type { RuntimeEnv } from "@levyrail/contracts";
+import { type ClientAddressSource, clientAddressSourceOf } from "./client-address.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -55,6 +56,8 @@ export interface AuthConfig {
   readonly sessionSecret: string;
   readonly ipHashKey: string;
   readonly trustedProxyHops: number;
+  /** `LEVYRAIL_CLIENT_ADDRESS_SOURCE` (ADR-005 §13): which address the per-address limits count; the chain by default. */
+  readonly clientAddress: ClientAddressSource;
   /**
    * The login providers that are on (ADR-011 §2.7): a provider is on only when both of its
    * variables are set; `null` when none is. Google and GitHub only: Notion and Shopify are
@@ -377,6 +380,24 @@ function clientAddressDiagOf(env: Env, mode: RuntimeEnv): { readonly secret: str
 }
 
 /**
+ * `LEVYRAIL_CLIENT_ADDRESS_SOURCE` and `LEVYRAIL_WEB_FORWARD_SECRET` (ADR-005 §13 items 4 and 5): the start-up
+ * refuses a typo, a short or non-ASCII secret and a secret equal to another one; the message names the
+ * variable, never the value.
+ */
+function clientAddressOf(env: Env, others: readonly string[]): ClientAddressSource {
+  try {
+    return clientAddressSourceOf(
+      env,
+      others.filter((o) => o !== ""),
+    );
+  } catch (e) {
+    throw new AuthConfigError(
+      e instanceof Error ? e.message : "LEVYRAIL_CLIENT_ADDRESS_SOURCE is invalid",
+    );
+  }
+}
+
+/**
  * `LEVYRAIL_RESEND_API_KEY` (ADR-005 §8 item 6). It travels in an `Authorization` header, so it is
  * visible ASCII only: a pasted space, line break or quote is refused here, at start-up, instead of
  * as a failed send after the first sign-in. The message never repeats the value.
@@ -580,6 +601,18 @@ export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string):
     ]),
     clientAddressDiag: clientAddressDiagOf(env, mode),
     trustedProxyHops: int(env, "LEVYRAIL_TRUSTED_PROXY_HOPS", 0, 0, 5),
+    clientAddress: clientAddressOf(env, [
+      sessionSecret,
+      ipHashKey,
+      env.LEVYRAIL_API_KEY_PEPPER ?? "",
+      env.LEVYRAIL_CHAT_CODE_KEY ?? "",
+      env.LEVYRAIL_E2E_SECRET ?? "",
+      env.LEVYRAIL_TURNSTILE_SECRET ?? "",
+      env.LEVYRAIL_RESEND_API_KEY ?? "",
+      env.LEVYRAIL_TELEGRAM_WEBHOOK_SECRET ?? "",
+      env.LEVYRAIL_CONNECTOR_SECRET_KEY ?? "",
+      env.LEVYRAIL_PII_KEK ?? "",
+    ]),
     oauth: oauthOf(env),
     signIn: signIn(env, mode, databaseUrl),
     reservations: reservations(env, mode),

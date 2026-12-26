@@ -220,6 +220,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
           ...(deps.auth.trustedProxyHops === undefined
             ? {}
             : { trustedProxyHops: deps.auth.trustedProxyHops }),
+          ...(deps.auth.clientAddress === undefined
+            ? {}
+            : { clientAddress: deps.auth.clientAddress }),
           ...(verify.verifyIpPerHour === undefined
             ? {}
             : { verifyIpPerHour: verify.verifyIpPerHour }),
@@ -260,6 +263,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       secret: deps.e2eOutbox.secret,
       ipHashKey: deps.rateLimit.ipHashKey,
       trustedProxyHops: deps.rateLimit.trustedProxyHops ?? 0,
+      ...(deps.rateLimit.clientAddress === undefined
+        ? {}
+        : { clientAddress: deps.rateLimit.clientAddress }),
       ...(deps.rateLimit.socketAddress === undefined
         ? {}
         : { socketAddress: deps.rateLimit.socketAddress }),
@@ -270,6 +276,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       secret: deps.clientAddressDiag.secret,
       ipHashKey: deps.rateLimit.ipHashKey,
       trustedProxyHops: deps.rateLimit.trustedProxyHops ?? 0,
+      ...(deps.rateLimit.clientAddress === undefined
+        ? {}
+        : { clientAddress: deps.rateLimit.clientAddress }),
       ...(deps.rateLimit.socketAddress === undefined
         ? {}
         : { socketAddress: deps.rateLimit.socketAddress }),

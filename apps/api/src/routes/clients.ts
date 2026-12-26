@@ -24,7 +24,6 @@ import { resolveSession } from "@levyrail/db";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { Env } from "../auth.js";
-import { clientIp } from "../auth/identity.js";
 import {
   createCounter,
   nodeSocketAddress,
@@ -47,6 +46,7 @@ import { problemResponse } from "../problems.js";
 import { checkBody, readBounded } from "./actions.js";
 import { requireRole } from "../auth/member-role.js";
 import { type ActiveSession, signedInPerson } from "./person-session.js";
+import { requestClientIp } from "../auth/request-address.js";
 
 /** A client the session may choose, as the store lists it (spec A.4). */
 export interface SessionClient {
@@ -253,7 +253,12 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
     if (state instanceof Response) return state;
     const body = await readBody(c, SwitchClientRequest);
     if (body instanceof Response) return body;
-    const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
+    const ip = requestClientIp(c, {
+      source: limits.clientAddress,
+      hops,
+      socketAddress: socketAddress(c),
+      logger: limits.logger,
+    });
     if (ip === null) {
       deps.logger?.error("client switch: client address unavailable");
       return refusal("service_unavailable", { "Retry-After": "5" });
