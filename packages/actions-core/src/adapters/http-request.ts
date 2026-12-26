@@ -2,6 +2,7 @@ import type { Json } from "@levyrail/contracts";
 import {
   type Adapter,
   AdapterPayloadError,
+  type AnySnapshot,
   type ObserveResult,
   type PlannedCheck,
 } from "../adapter.js";
@@ -122,6 +123,29 @@ function verification(v: Json | undefined, path: string): Obj {
   return { check: HTTP_CHECK, url: url.href, expect };
 }
 
+/**
+ * F12-1 (ADR-006): the code for an `http_check` that does not verify its action, or null. The check
+ * must be on the host name of `payload.url` and expect content (`body_contains` or `body_sha256`).
+ * Otherwise the verifier stores `unknown` with the code and the observation is inconclusive.
+ */
+export const HTTP_CHECK_REFUSALS = ["check_off_target", "check_status_only"] as const;
+export type HttpCheckRefusal = (typeof HTTP_CHECK_REFUSALS)[number];
+export function httpCheckRefusal(snapshot: AnySnapshot): HttpCheckRefusal | null {
+  const [planned] = httpRequestAdapter.verification_plan(snapshot);
+  if (planned === undefined || snapshot.schema !== ACTION_SNAPSHOT_SCHEMA) return null;
+  const v = planned.params;
+  const target = snapshot.payload.url;
+  if (!isObj(v) || typeof v.url !== "string" || typeof target !== "string")
+    return "check_off_target";
+  const check = parseHttpsUrl(v.url);
+  const own = parseHttpsUrl(target);
+  if (check === null || own === null || check.hostname !== own.hostname) return "check_off_target";
+  const e = v.expect;
+  if (!isObj(e) || (e.body_contains === undefined && e.body_sha256 === undefined))
+    return "check_status_only";
+  return null;
+}
+
 /** The port the worker supplies to `observe_result`: the bounded read of `http_check`. */
 export const HTTP_CHECK_PORT = "http_check";
 export interface HttpCheckRead {
@@ -198,6 +222,8 @@ export const httpRequestAdapter: Adapter = {
   async observe_result(ctx): Promise<ObserveResult> {
     const [planned] = httpRequestAdapter.verification_plan(ctx.snapshot);
     if (planned === undefined) return { kind: "inconclusive", code: "no_plan" };
+    const refused = httpCheckRefusal(ctx.snapshot);
+    if (refused !== null) return { kind: "inconclusive", code: refused };
     const port = ctx.ports[HTTP_CHECK_PORT];
     if (typeof port !== "function") return { kind: "inconclusive", code: "no_port" };
     const read = (await (port as HttpCheckPort)(planned.params)) as Partial<HttpCheckRead> | null;
