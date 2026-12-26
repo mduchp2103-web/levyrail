@@ -79,17 +79,24 @@ describePg("the client's confirmation address, attacked (real Postgres)", () => 
       csrf: csrfToken(SECRET, id),
     };
   };
-  /** A client org of an agency, with two sites, and the agency's admin signed in. */
+  /** Two agencies, a client org each with two sites; the agency's admin of each, signed in (B beside A). */
   const world = async () => {
-    const [A] = await w.clients();
-    await pgx.admin.insert(cmsSites).values({
-      orgId: A.org,
-      kind: "wordpress",
-      baseUrl: `https://at-${String(++n)}-2.example`,
-      credentialRef: "WP_DEMO",
-    });
-    const a = await w.agent(A, "admin");
-    return { A, a, pa: await signIn(A.org, a), pa2: await signIn(A.org, a) };
+    const [A, B] = await w.clients();
+    for (const c of [A, B])
+      await pgx.admin.insert(cmsSites).values({
+        orgId: c.org,
+        kind: "wordpress",
+        baseUrl: `https://at-${String(++n)}-2.example`,
+        credentialRef: "WP_DEMO",
+      });
+    const [a, b] = [await w.agent(A, "admin"), await w.agent(B, "admin")];
+    return {
+      A,
+      B,
+      pa: await signIn(A.org, a),
+      pa2: await signIn(A.org, a),
+      pb: await signIn(B.org, b),
+    };
   };
   const send = (path: string, method: "PUT" | "POST", p: Person, body: unknown) =>
     app.request(path, {
@@ -112,14 +119,16 @@ describePg("the client's confirmation address, attacked (real Postgres)", () => 
 
   it("a code of the old address never checks the new one, whichever of the two PUT and check commits first", async () => {
     for (let round = 0; round < 8; round++) {
-      const { A, pa, pa2 } = await world();
+      const { A, B, pa, pa2, pb } = await world();
       const [oldAddress, newAddress] = [
         `old-${String(round)}@example.test`,
         `new-${String(round)}@example.test`,
       ];
       expect((await put(pa, oldAddress)).status).toBe(200);
-      const [oldCode] = codes();
-      if (oldCode === undefined) throw new Error("no code mailed");
+      // B, another org, holds the very address that A is about to change to.
+      expect((await put(pb, newAddress)).status).toBe(200);
+      const [oldCode, codeB] = codes();
+      if (oldCode === undefined || codeB === undefined) throw new Error("no code mailed");
       const [changed, checked] = await Promise.all([put(pa2, newAddress), check(pa, oldCode)]);
       expect(changed.status).toBe(200);
       expect([200, 409]).toContain(checked.status);
@@ -130,6 +139,19 @@ describePg("the client's confirmation address, attacked (real Postgres)", () => 
       expect(after, `round ${String(round)}`).toMatchObject({ email: newAddress, checked: false });
       if (checked.status === 409) expect(await problemCode(checked)).toBe("code_invalid");
       expect(after?.hmac).toBe(confirmationCodeHmac(SECRET, A.org, codes().at(-1) ?? ""));
+      // A's rounds never touched B: its row is as it was, A's old code does not check it (even for
+      // the same address), and its own code still does.
+      expect(await row(B.org), `B, round ${String(round)}`).toMatchObject({
+        email: newAddress,
+        checked: false,
+        hmac: confirmationCodeHmac(SECRET, B.org, codeB),
+        attempts: 0,
+      });
+      if (oldCode !== codeB) {
+        expect((await check(pb, oldCode)).status).toBe(409);
+        expect((await row(B.org))?.checked).toBe(false);
+      }
+      expect((await check(pb, codeB)).status).toBe(200);
       mail.sent.length = 0;
     }
   }, 60_000);
@@ -160,32 +182,57 @@ describePg("the client's confirmation address, attacked (real Postgres)", () => 
   });
 
   it("a checked address takes no second check: the same right code is refused like any other, and stays checked", async () => {
-    const { A, pa } = await world();
+    const { A, B, pa, pb } = await world();
     await put(pa, "once@example.test");
-    const [code] = codes();
-    if (code === undefined) throw new Error("no code mailed");
+    await put(pb, "once@example.test");
+    const [code, codeB] = codes();
+    if (code === undefined || codeB === undefined) throw new Error("no code mailed");
     expect((await check(pa, code)).status).toBe(200);
     const replay = await check(pa, code);
     expect(replay.status).toBe(409);
     expect(await problemCode(replay)).toBe("code_invalid");
     expect(await row(A.org)).toMatchObject({ checked: true, hmac: null });
+    // A's check changed nothing of B's: B's address is still unchecked, A's code does not check it,
+    // and B's own code does.
+    expect(await row(B.org)).toMatchObject({ checked: false, attempts: 0 });
+    if (code !== codeB) expect((await check(pb, code)).status).toBe(409);
+    expect((await check(pb, codeB)).status).toBe(200);
+  });
+
+  it("a stored code copied into another org's row is no code of that org, even for the right digits", async () => {
+    const { A, B, pa, pb } = await world();
+    await put(pa, "moved@example.test");
+    await put(pb, "moved@example.test");
+    const [code, codeB] = codes();
+    if (code === undefined || codeB === undefined) throw new Error("no code mailed");
+    const storedA = (await row(A.org))?.hmac;
+    await pgx.admin.execute(
+      sql`update client_confirmation_emails set code_hmac = ${storedA} where org_id = ${B.org}::uuid`,
+    );
+    const moved = await check(pb, code);
+    expect(moved.status).toBe(409);
+    expect(await problemCode(moved)).toBe("code_invalid");
+    expect(await row(B.org)).toMatchObject({ checked: false });
+    // and A's own row is as it was: its code still checks
+    expect((await check(pa, code)).status).toBe(200);
   });
 
   it("one address in two spellings is one bucket; no bucket, row or log line holds the address or the code in clear", async () => {
-    const { A, pa } = await world();
+    const { A, pa, pb } = await world();
     const spellings = [
       "Spell.Case@EXAMPLE.test",
       " spell.case@example.test",
       "SPELL.CASE@Example.TEST",
     ];
     for (const s of spellings) expect((await put(pa, s)).status).toBe(200);
+    // The per-address bucket counts across orgs (ADR-034 §3.2): B's PUT of the same address joins it.
+    expect((await put(pb, "SPELL.case@example.TEST")).status).toBe(200);
     const buckets = await queryRows<{ bucket: string; count: number }>(
       pgx.admin,
-      sql`select bucket, count from rate_limit_buckets where bucket like 'confirm_code_addr:%'
-`,
+      sql`select bucket, count from rate_limit_buckets where bucket like 'confirm_code_addr:%'`,
     );
-    // The three spellings were counted together: one bucket of this address holds a count of 3.
-    expect(buckets.some((b) => b.count === 3)).toBe(true);
+    // The three spellings of A and the one of B were counted together: one bucket holds 4.
+    expect(buckets.some((b) => b.count === 4)).toBe(true);
     const everything = JSON.stringify(
       await queryRows(
         pgx.admin,
