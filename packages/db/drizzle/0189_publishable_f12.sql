@@ -7,7 +7,7 @@
 -- canonical hrefs `prepare` stores: the host name (the port is not compared), one trailing dot
 -- off, and `expect` naming `body_contains` or `body_sha256`.
 CREATE FUNCTION http_check_eligible(p_payload jsonb) RETURNS boolean
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
   -- A host is a lower-case name or a bracketed IPv6 address, then an optional port of at most
   -- 65535, then the path, query, fragment or the end. Anything else is not eligible (fail closed).
   SELECT coalesce((
