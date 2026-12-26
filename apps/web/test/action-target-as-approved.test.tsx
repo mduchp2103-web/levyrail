@@ -105,7 +105,7 @@ describe.each(ORGS)("the action page of a Notion action (org %s)", (org, id, _i,
 describe.each(ORGS)("the action page of a WordPress action (org %s)", (org, id) => {
   it("keeps its site, post and draft rows, with no 'as approved' row", async () => {
     await actionPage(twoOrgs(), org, id);
-    expect(term("Site")).not.toBeNull();
+    expect(term("Site id")).not.toBeNull();
     expect(term("Target (as approved)")).toBeNull();
   });
 });

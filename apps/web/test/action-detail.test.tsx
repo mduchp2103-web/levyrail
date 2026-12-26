@@ -49,7 +49,7 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     const { api } = setup();
     render(<ActionDetail api={api} id={ACTION_A1} />);
     await screen.findByText("Winter opening hours");
-    expect([term("Site"), term("Post"), term("Draft version")]).toEqual([SITE_A, "42", "7"]);
+    expect([term("Site id"), term("Post"), term("Draft version")]).toEqual([SITE_A, "42", "7"]);
     expect(shownHash()).toBe(HASH_A);
     expect(screen.getByText(/Open <b>daily<\/b>/).textContent).toBe(CONTENT.content);
     expect(document.querySelector("article script, article b")).toBeNull();
