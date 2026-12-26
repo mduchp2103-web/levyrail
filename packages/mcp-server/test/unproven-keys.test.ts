@@ -73,12 +73,12 @@ const plain = (status: number) =>
   new Response("{}", { status, headers: { "content-type": "application/json" } });
 
 describe("junk keys cannot spend the API budget of every tenant", () => {
-  it("rotating junk keys from many addresses reach the API at most twice `unproven` a window", async () => {
+  it("rotating junk keys from many addresses reach the API at most three times `unproven` a window", async () => {
     const h = handler();
     const from = mock.requests.length;
     expect((await go(h, KEY_A, "198.51.100.1")).status).toBe(200); // A's key is accepted once
     for (let i = 0; i < 130; i++) await go(h, junk(i), `203.0.113.${String(i % 13)}`);
-    expect(seenJunk(from)).toBeLessThanOrEqual(16); // the clean pool and the suspect pool
+    expect(seenJunk(from)).toBeLessThanOrEqual(24); // the clean, overflow and suspect pools
     // A, already accepted, still reaches the API in the same window
     const before = seen(KEY_A, from);
     const a = await go(h, KEY_A, "198.51.100.1");
@@ -405,7 +405,7 @@ describe("hard rule 5: a call refused here was never sent", () => {
 
 describe("configuration of the share", () => {
   it("has defaults below the API's 120 a minute, and reads the variables", () => {
-    expect(2 * DEFAULT_RATE.unproven).toBeLessThan(120); // the two pools together
+    expect(3 * DEFAULT_RATE.unproven).toBeLessThan(120); // the three pools together
     expect(DEFAULT_RATE.unprovenPerIp).toBeLessThanOrEqual(DEFAULT_RATE.unproven);
     expect(
       loadRateConfig({

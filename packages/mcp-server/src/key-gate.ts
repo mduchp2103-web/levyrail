@@ -8,11 +8,10 @@
  * A key is "accepted" once the API answers one of its calls with a 2xx, or with a 4xx problem of the
  * API's own other than `unauthorized`, `rate_limited` and `not_found` (a 403 `forbidden_scope` is a
  * live key without the scope); an answer of anything else in front of the API accepts nothing. Until
- * then each of its calls to the API takes one from a per-address count and from one of two global
- * pools. The clean pool gives an address at most one call a window, and none to an address that sent
- * a refused key in the last `SUSPECT_WINDOWS` windows; every other call takes from the second pool.
- * So holding the clean pool needs a fresh address (or IPv6 /64) per call, and new tenants elsewhere
- * keep it against a caller with a few addresses. When a count is spent the call is answered here with a 429 problem and never sent.
+ * then each of its calls to the API takes one from a per-address count and from one of three global
+ * pools: clean (an address's first call of a window), overflow (its further calls), and suspect (an
+ * address that sent a refused key in the last `SUSPECT_WINDOWS` windows, or no usable address). Junk
+ * from known addresses spends only the suspect pool; holding the other two needs fresh addresses. When a count is spent the call is answered here with a 429 problem and never sent.
  * A key the API answered 401 is answered here with a 401 problem for the rest of the window, and loses
  * an earlier acceptance (a revoked key). The API still decides every call that is sent; nothing here
  * lets a call through that the API would refuse. A key is only ever seen here as its SHA-256; nothing
@@ -136,10 +135,13 @@ export function createKeyGate(
   const accepted = new Marks(config.maxEntries);
   const refused = new Marks(config.maxEntries);
   const perIp = new Counters(config.unprovenPerIp, config.windowMs, config.maxEntries);
-  // two global pools. The clean pool gives each address at most one call a window, and none to an
-  // address that sent a key the API refused in the last SUSPECT_WINDOWS windows: holding it needs a
-  // fresh address per call. Every other call of a key not accepted yet draws from the second pool.
+  // three global pools, `unproven` each. The clean pool gives each address at most one call a window,
+  // and none to an address that sent a key the API refused in the last SUSPECT_WINDOWS windows:
+  // holding it needs a fresh address per call. The overflow pool takes the further calls of addresses
+  // that are not suspect (a shared egress with several new keys). The suspect pool takes the calls of
+  // suspect addresses and of calls with no usable address, so junk from known addresses spends only it.
   const clean = new Counters(config.unproven, config.windowMs, 1);
+  const overflow = new Counters(config.unproven, config.windowMs, 1);
   const dirty = new Counters(config.unproven, config.windowMs, 1);
   const cleanTaken = new Marks(config.maxEntries);
   const suspect = new Marks(config.maxEntries);
@@ -152,9 +154,9 @@ export function createKeyGate(
         const t = now();
         if (refused.has(id, t)) return localProblem("unauthorized");
         if (!accepted.has(id, t)) {
-          const fromClean =
-            bucket === null || (!suspect.has(bucket, t) && !cleanTaken.has(bucket, t));
-          const pool = fromClean ? clean : dirty;
+          const isSuspect = bucket === null || suspect.has(bucket, t);
+          const fromClean = !isSuspect && !cleanTaken.has(bucket, t);
+          const pool = isSuspect ? dirty : fromClean ? clean : overflow;
           const counts: [Counters, string][] = [[pool, "all"]];
           if (bucket !== null) counts.push([perIp, bucket]);
           // look at both before counting in either: a refusal by one spends none of the other
@@ -163,7 +165,7 @@ export function createKeyGate(
             if (wait > 0) return localProblem("rate_limited", { "retry-after": String(wait) });
           }
           for (const [counters, cid] of counts) counters.take(cid, t);
-          if (fromClean && bucket !== null) cleanTaken.set(bucket, t + config.windowMs);
+          if (fromClean) cleanTaken.set(bucket, t + config.windowMs);
         }
         const res = await base(input, init);
         const after = now();

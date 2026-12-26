@@ -17,9 +17,9 @@ export interface RateConfig {
   readonly maxEntries: number;
   /**
    * Calls to the API with a key it has not accepted yet, per window (F13-25, #844): per client
-   * address, and in each of two global pools (addresses with no 401 in the window, and the others).
-   * Every call reaches the API from this service's one egress address, which the API counts before
-   * it reads the key, so twice `unproven` stays well below its 120 a minute.
+   * address, and in each of three global pools (key-gate.ts). Every call reaches the API from this
+   * service's one egress address, which the API counts before it reads the key, so three times
+   * `unproven` stays well below its 120 a minute.
    */
   readonly unprovenPerIp: number;
   readonly unproven: number;
