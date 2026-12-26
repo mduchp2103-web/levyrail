@@ -309,8 +309,19 @@ def compare_receipt(
 
     execution = _at(receipt, "execution")
     # A public receipt shows its execution and verification status exactly for a managed
-    # `cms.publish_post` (spec §6.6); on that type they must be there.
-    cms = _at(receipt, "type") == "cms.publish_post"
+    # `cms.publish_post` (spec §6.6); on that type they must be there. They must also be there
+    # when the page shows a `provider` or a `verification.evidence_level` (a connector receipt,
+    # ADR-037 §3), so that leaving them out cannot hide a signed `FAILED` (F4-13).
+    shown_level = (
+        _at(receipt, "verification", "evidence_level")
+        if is_public
+        else _at(receipt, "evidence_level")
+    )
+    cms = (
+        _at(receipt, "type") == "cms.publish_post"
+        or _at(receipt, "provider") is not _ABSENT
+        or shown_level is not _ABSENT
+    )
     shows_execution = not is_public or cms or execution is not _ABSENT
     signed_execution = payload["execution"]
     final = signed_execution["status"] in ("SUCCEEDED", "FAILED")
@@ -328,9 +339,11 @@ def compare_receipt(
         status = _at(receipt, "verification", "status")
         if not is_public or cms or status is not _ABSENT:
             differ("verification.status", same_text(status, v["status"]))
-        if not is_public:
-            # The one nullable signed field compared as text (ADR-018 §2): null equals null only.
-            level, shown_level = v["evidence_level"], _at(receipt, "evidence_level")
+        # The one nullable signed field compared as text (ADR-018 §2): null equals null only. A
+        # private receipt always shows it; a public one only on a connector receipt (ADR-037 §3),
+        # and where a public page shows it, it is compared.
+        level = v["evidence_level"]
+        if not is_public or shown_level is not _ABSENT:
             differ(
                 "verification.evidence_level",
                 shown_level is None if level is None else same_text(shown_level, level),
