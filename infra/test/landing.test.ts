@@ -222,7 +222,7 @@ describe("landing pages: the early access form", () => {
     (page) => {
       const html = read(page);
       expect(html).toMatch(/<input\s+id="email"\s+name="email"\s+type="email"\s+required/);
-      expect(html).toMatch(/<textarea id="use" name="use" maxlength="1000"><\/textarea>/);
+      expect(html).toMatch(/<textarea id="use" name="use" maxlength="1000" rows="2"><\/textarea>/);
       expect(html).toMatch(
         /<input\s+id="consent"\s+name="consent"\s+type="checkbox"\s+value="yes"\s+required/,
       );
