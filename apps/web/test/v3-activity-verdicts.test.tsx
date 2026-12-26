@@ -6,26 +6,25 @@ import type { AgentRate, VerifiedRates } from "../src/verified-rate.js";
 /** Activity's verdicts a day: only from the API's daily totals, in its own classes. */
 afterEach(cleanup);
 
-const agent = (over: Partial<AgentRate>): AgentRate =>
-  ({
-    agent_id: "a",
-    agent_name: "A",
-    proposed: 0,
-    sandbox: 0,
-    finished: 0,
-    verified_rate_bp: null,
-    denied_by_policy: 0,
-    rejected: 0,
-    invalidated: 0,
-    lapsed: 0,
-    pending: 0,
-    execution_failed: 0,
-    unknown: 0,
-    verification_failed: 0,
-    verified: 0,
-    not_checked: 0,
-    ...over,
-  });
+const agent = (over: Partial<AgentRate>): AgentRate => ({
+  agent_id: "a",
+  agent_name: "A",
+  proposed: 0,
+  sandbox: 0,
+  finished: 0,
+  verified_rate_bp: null,
+  denied_by_policy: 0,
+  rejected: 0,
+  invalidated: 0,
+  lapsed: 0,
+  pending: 0,
+  execution_failed: 0,
+  unknown: 0,
+  verification_failed: 0,
+  verified: 0,
+  not_checked: 0,
+  ...over,
+});
 const day = (since: string, agents: AgentRate[]): VerifiedRates => ({
   window: { since, until: since },
   agents,
