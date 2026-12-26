@@ -16,9 +16,10 @@ export interface RateConfig {
   readonly perIp: number;
   readonly maxEntries: number;
   /**
-   * Calls to the API with a key it has not accepted yet, per client address and in all, per window
-   * (F13-25, #844): every call reaches the API from this service's one egress address, which the API
-   * counts before it reads the key, so these stay well below its 120 a minute.
+   * Calls to the API with a key it has not accepted yet, per window (F13-25, #844): per client
+   * address, and in each of two global pools (addresses with no 401 in the window, and the others).
+   * Every call reaches the API from this service's one egress address, which the API counts before
+   * it reads the key, so twice `unproven` stays well below its 120 a minute.
    */
   readonly unprovenPerIp: number;
   readonly unproven: number;
@@ -33,7 +34,7 @@ export const DEFAULT_RATE: RateConfig = {
   perIp: 600,
   maxEntries: 10_000,
   unprovenPerIp: 5,
-  unproven: 20,
+  unproven: 10,
   trustedProxyHops: 0,
 };
 

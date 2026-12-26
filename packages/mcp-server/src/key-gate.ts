@@ -3,19 +3,51 @@
  * docs/integrations/mcp-server.md, "Rate limits of the HTTP entry", point 7). Every call this entry
  * forwards reaches the API from one egress address, and the API counts that address before it reads
  * the key: without this, junk keys of the right shape, one per request, spend that count for every
- * tenant. A key is "accepted" once the API answers one of its calls with anything but 401, 429 or a
- * 5xx (a 403 is a live key without the scope); until then each of its calls to the API takes one from
- * a per-address and a global count, and when either is spent the call is answered here with a 429
- * problem and never sent. A key the API answered 401 is answered here with a 401 problem for the rest
- * of the window, and loses an earlier acceptance (a revoked key). The API still decides every call
- * that is sent; nothing here lets a call through that the API would refuse. A key is only ever seen
- * here as its SHA-256; nothing here is logged or returned.
+ * tenant.
+ *
+ * A key is "accepted" once the API answers one of its calls with a 2xx, or with a 4xx problem of the
+ * API's own other than `unauthorized`, `rate_limited` and `not_found` (a 403 `forbidden_scope` is a
+ * live key without the scope); an answer of anything else in front of the API accepts nothing. Until
+ * then each of its calls to the API takes one from a per-address count and from one of two global
+ * pools: the pool of addresses with no 401 in this window, or the pool of addresses that had one. So a
+ * caller sending junk from a few addresses spends only the second pool, and new tenants elsewhere
+ * keep the first. When a count is spent the call is answered here with a 429 problem and never sent.
+ * A key the API answered 401 is answered here with a 401 problem for the rest of the window, and loses
+ * an earlier acceptance (a revoked key). The API still decides every call that is sent; nothing here
+ * lets a call through that the API would refuse. A key is only ever seen here as its SHA-256; nothing
+ * here is logged or returned.
  */
 import { createHash } from "node:crypto";
 import { Counters, addressBucket, type RateConfig } from "./rate-limit.js";
 
-/** How long an accepted key skips the share after its last accepted call. */
-export const ACCEPTED_MS = 15 * 60_000;
+/**
+ * How long an accepted key skips the share after its last accepted call. Long: losing it only puts a
+ * key back on the share, and a key the API refuses again loses it at once. It is process memory, so a
+ * restart forgets it.
+ */
+export const ACCEPTED_MS = 24 * 60 * 60_000;
+
+const PROBLEM_BASE = "https://levyrail.com/problems/";
+
+/** Codes of the API that say nothing about the key being live. */
+const NEUTRAL_CODES = new Set(["unauthorized", "rate_limited", "not_found"]);
+
+/** Whether this answer shows the key is live: a 2xx, or a 4xx problem of the API's own catalogue. */
+async function showsLiveKey(res: Response): Promise<boolean> {
+  if (res.status >= 200 && res.status < 300) return true;
+  if (res.status < 400 || res.status >= 500 || res.status === 401 || res.status === 429)
+    return false;
+  if (!/^application\/problem\+json\b/i.test(res.headers.get("content-type") ?? "")) return false;
+  try {
+    const body: unknown = await res.clone().json();
+    if (typeof body !== "object" || body === null) return false;
+    const code = (body as Record<string, unknown>).code;
+    const type = (body as Record<string, unknown>).type;
+    return typeof code === "string" && !NEUTRAL_CODES.has(code) && type === PROBLEM_BASE + code;
+  } catch {
+    return false;
+  }
+}
 
 /** Expiry times by id, at most `max` ids: the least recently set is dropped. */
 class Marks {
@@ -43,8 +75,6 @@ class Marks {
     this.entries.delete(id);
   }
 }
-
-const PROBLEM_BASE = "https://levyrail.com/problems/";
 
 /** A problem made here, of the API's catalogue (`packages/contracts/src/problem.ts`). */
 function localProblem(
@@ -85,7 +115,7 @@ export interface KeyGate {
   /** Whether the API has accepted `key` recently, for tests. */
   proven(key: string): boolean;
   /** The number of ids held per map, for the bound's test. */
-  sizes(): { proven: number; refused: number; unprovenPerIp: number; unproven: number };
+  sizes(): { proven: number; refused: number; unprovenPerIp: number; suspect: number };
 }
 
 export function createKeyGate(
@@ -96,7 +126,10 @@ export function createKeyGate(
   const accepted = new Marks(config.maxEntries);
   const refused = new Marks(config.maxEntries);
   const perIp = new Counters(config.unprovenPerIp, config.windowMs, config.maxEntries);
-  const all = new Counters(config.unproven, config.windowMs, 1);
+  // two global pools: addresses with no 401 in this window, and addresses that had one
+  const clean = new Counters(config.unproven, config.windowMs, 1);
+  const dirty = new Counters(config.unproven, config.windowMs, 1);
+  const suspect = new Marks(config.maxEntries);
   const hash = (key: string) => createHash("sha256").update(key).digest("hex");
   return {
     fetchFor(key, address) {
@@ -106,7 +139,8 @@ export function createKeyGate(
         const t = now();
         if (refused.has(id, t)) return localProblem("unauthorized");
         if (!accepted.has(id, t)) {
-          const counts: [Counters, string][] = [[all, "all"]];
+          const pool = bucket !== null && suspect.has(bucket, t) ? dirty : clean;
+          const counts: [Counters, string][] = [[pool, "all"]];
           if (bucket !== null) counts.push([perIp, bucket]);
           // look at both before counting in either: a refusal by one spends none of the other
           for (const [counters, cid] of counts) {
@@ -120,7 +154,8 @@ export function createKeyGate(
         if (res.status === 401) {
           accepted.delete(id);
           refused.set(id, after + config.windowMs);
-        } else if (res.status !== 429 && res.status < 500) accepted.set(id, after + ACCEPTED_MS);
+          if (bucket !== null) suspect.set(bucket, after + config.windowMs);
+        } else if (await showsLiveKey(res)) accepted.set(id, after + ACCEPTED_MS);
         return res;
       };
     },
@@ -129,7 +164,7 @@ export function createKeyGate(
       proven: accepted.size,
       refused: refused.size,
       unprovenPerIp: perIp.size,
-      unproven: all.size,
+      suspect: suspect.size,
     }),
   };
 }

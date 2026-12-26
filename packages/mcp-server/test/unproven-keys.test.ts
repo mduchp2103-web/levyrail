@@ -3,6 +3,8 @@
 // only a small, fixed share of that budget, per address and in all, so junk keys cannot refuse the
 // calls of tenants whose keys work. Two tenants, several addresses, a clock the test moves.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { LevyrailError, createClient } from "@levyrail/sdk";
+import { Problem } from "../../contracts/src/problem.js";
 import { MockLevyrail, mockKey } from "../../../tests/contract/mock/server.js";
 import {
   DEFAULT_RATE,
@@ -67,13 +69,16 @@ const seenJunk = (from: number) =>
     .slice(from)
     .filter((q) => q.headers.authorization?.startsWith("Bearer lr_live_junk")).length;
 
+const plain = (status: number) =>
+  new Response("{}", { status, headers: { "content-type": "application/json" } });
+
 describe("junk keys cannot spend the API budget of every tenant", () => {
-  it("rotating junk keys from many addresses reach the API at most `unproven` times a window", async () => {
+  it("rotating junk keys from many addresses reach the API at most twice `unproven` a window", async () => {
     const h = handler();
     const from = mock.requests.length;
     expect((await go(h, KEY_A, "198.51.100.1")).status).toBe(200); // A's key is accepted once
     for (let i = 0; i < 130; i++) await go(h, junk(i), `203.0.113.${String(i % 13)}`);
-    expect(seenJunk(from)).toBeLessThanOrEqual(8);
+    expect(seenJunk(from)).toBeLessThanOrEqual(16); // the clean pool and the suspect pool
     // A, already accepted, still reaches the API in the same window
     const before = seen(KEY_A, from);
     const a = await go(h, KEY_A, "198.51.100.1");
@@ -116,50 +121,78 @@ describe("junk keys cannot spend the API budget of every tenant", () => {
 });
 
 describe("the gate, with an API the test answers", () => {
-  const answer = (status: number) => () =>
-    Promise.resolve(
-      new Response("{}", { status, headers: { "content-type": "application/json" } }),
+  const problemOf = (status: number, code: string) =>
+    new Response(
+      JSON.stringify({
+        type: `https://levyrail.com/problems/${code}`,
+        title: "t",
+        status,
+        code,
+        retryable: false,
+      }),
+      { status, headers: { "content-type": "application/problem+json" } },
     );
   const url = "https://api.levyrail.test/v1/budget";
+  const open = (over: Partial<RateConfig> = {}) =>
+    rate({ unprovenPerIp: 100, unproven: 100, ...over });
 
-  it("only an answer that is not 401, 429 or 5xx proves a key; a 401 takes a proof away", async () => {
-    const statuses: number[] = [];
-    let next = 500;
+  it("only a 2xx or a live-key problem of the API accepts a key; a 401 takes the acceptance away", async () => {
+    const sent: Response[] = [];
+    let next: () => Response = () => plain(500);
     const gate = createKeyGate(
-      rate({ unprovenPerIp: 100, unproven: 100 }),
+      open(),
       () => clock,
       () => {
-        statuses.push(next);
-        return answer(next)();
+        const r = next();
+        sent.push(r);
+        return Promise.resolve(r);
       },
     );
     const f = gate.fetchFor("lr_live_k1", "203.0.113.9");
-    for (const s of [500, 429]) {
-      next = s;
+    const neutral: (() => Response)[] = [
+      () => plain(500),
+      () => problemOf(429, "rate_limited"),
+      () => problemOf(404, "not_found"), // the API's own answer before any key is read
+      () => plain(403), // a proxy or firewall in front of the API, not the API
+      () => new Response("<html>", { status: 400, headers: { "content-type": "text/html" } }),
+    ];
+    neutral.push(
+      () =>
+        new Response(
+          JSON.stringify({ type: "https://example.com/x", status: 403, code: "forbidden_scope" }),
+          { status: 403, headers: { "content-type": "application/problem+json" } },
+        ),
+    ); // the type and the code disagree: not the API's catalogue
+    for (const n of neutral) {
+      next = n;
       await f(url);
       expect(gate.proven("lr_live_k1")).toBe(false);
     }
-    next = 403; // a live key without the scope is a live key
+    next = () => problemOf(403, "forbidden_scope"); // a live key without the scope
     await f(url);
     expect(gate.proven("lr_live_k1")).toBe(true);
-    next = 401; // revoked since
+    next = () => problemOf(401, "unauthorized"); // revoked since
     await f(url);
     expect(gate.proven("lr_live_k1")).toBe(false);
-    const before = statuses.length;
+    const before = sent.length;
     const local = await f(url);
     expect(local.status).toBe(401);
-    expect(local.headers.get("content-type")).toContain("application/problem+json");
-    expect(statuses.length).toBe(before);
+    expect(Problem.safeParse(await local.json()).success).toBe(true);
+    expect(sent.length).toBe(before);
+    next = () => plain(200);
+    const g2 = gate.fetchFor("lr_live_k9", null);
+    await g2(url);
+    expect(gate.proven("lr_live_k9")).toBe(true);
   });
 
-  it("a refusal for the share is a 429 problem with Retry-After, made here and naming nothing", async () => {
+  it("a refusal for the share is a 429 problem of the API's schema with Retry-After, naming nothing", async () => {
     let calls = 0;
     const gate = createKeyGate(
       rate({ unprovenPerIp: 1, unproven: 1 }),
       () => clock,
       () => {
         calls += 1;
-        return answer(500)();
+        return Promise.resolve(plain(500));
       },
     );
     await gate.fetchFor("lr_live_k2", "203.0.113.10")(url);
@@ -167,30 +200,147 @@ describe("the gate, with an API the test answers", () => {
     expect(calls).toBe(1);
     expect(r.status).toBe(429);
     expect(Number(r.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
-    const body = (await r.json()) as Record<string, unknown>;
+    const body: unknown = await r.json();
+    expect(Problem.safeParse(body).success).toBe(true);
     expect(body).toMatchObject({ status: 429, code: "rate_limited" });
     const shown = JSON.stringify(body) + JSON.stringify([...r.headers]);
     for (const secret of ["lr_live_k2", "lr_live_k3", "203.0.113.10", "203.0.113.11"])
       expect(shown).not.toContain(secret);
   });
 
-  it("memory stays bounded under rotating keys", async () => {
+  it("addresses that sent a refused key spend their own pool: a new tenant on a clean address is served", async () => {
+    clock += 60_001;
+    let calls = 0;
+    const gate = createKeyGate(
+      rate({ unprovenPerIp: 100, unproven: 6 }),
+      () => clock,
+      (input, init) => {
+        calls += 1;
+        const auth = new Headers(init?.headers).get("authorization") ?? "";
+        return Promise.resolve(auth.includes("junk") ? problemOf(401, "unauthorized") : plain(200));
+      },
+    );
+    const call = (key: string, address: string) =>
+      gate.fetchFor(key, address)(url, { headers: { authorization: `Bearer ${key}` } });
+    // four attacker addresses: one junk call each from the clean pool, then the suspect pool
+    for (let i = 0; i < 40; i++) await call(junk(20_000 + i), `192.0.2.${String(i % 4)}`);
+    expect(calls).toBe(10); // the first call of each address from the clean pool, then 6 suspect
+    const r = await call(KEY_B, "198.51.100.77");
+    expect(r.status).toBe(200);
+    expect(calls).toBe(11);
+  });
+
+  it("two IPv6 addresses in one /64 share one address count", async () => {
+    clock += 60_001;
+    let calls = 0;
+    const gate = createKeyGate(
+      rate({ unprovenPerIp: 2, unproven: 100 }),
+      () => clock,
+      () => {
+        calls += 1;
+        return Promise.resolve(plain(500));
+      },
+    );
+    for (let i = 0; i < 6; i++)
+      await gate.fetchFor(junk(30_000 + i), `2001:db8:5:6::${String(i + 1)}`)(url);
+    expect(calls).toBe(2);
+    await gate.fetchFor(junk(30_100), "2001:db8:5:7::1")(url);
+    expect(calls).toBe(3);
+  });
+
+  it("with no address only the global pool applies", async () => {
+    clock += 60_001;
+    let calls = 0;
+    const gate = createKeyGate(
+      rate({ unprovenPerIp: 1, unproven: 3 }),
+      () => clock,
+      () => {
+        calls += 1;
+        return Promise.resolve(plain(500));
+      },
+    );
+    for (let i = 0; i < 6; i++) await gate.fetchFor(junk(31_000 + i), null)(url);
+    expect(calls).toBe(3);
+  });
+
+  it("a new key's parallel first calls beyond the address count are refused here, not sent", async () => {
+    clock += 60_001;
+    let calls = 0;
+    const gate = createKeyGate(
+      rate({ unprovenPerIp: 2, unproven: 100 }),
+      () => clock,
+      async () => {
+        calls += 1;
+        await new Promise((r) => setTimeout(r, 5));
+        return plain(200);
+      },
+    );
+    const f = gate.fetchFor("lr_live_new", "198.51.100.88");
+    const statuses = (await Promise.all(Array.from({ length: 5 }, () => f(url)))).map(
+      (r) => r.status,
+    );
+    expect(calls).toBe(2);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(3);
+    expect(gate.proven("lr_live_new")).toBe(true);
+    expect((await f(url)).status).toBe(200); // accepted now: the count no longer applies
+  });
+
+  it("memory stays bounded under rotating keys and addresses", async () => {
     const gate = createKeyGate(
       rate({ maxEntries: 5, unprovenPerIp: 1000, unproven: 1000 }),
       () => clock,
-      answer(401),
+      () => Promise.resolve(problemOf(401, "unauthorized")),
     );
     for (let i = 0; i < 50; i++) await gate.fetchFor(junk(9000 + i), `203.0.113.${String(i)}`)(url);
     const s = gate.sizes();
     expect(s.refused).toBeLessThanOrEqual(5);
     expect(s.proven).toBeLessThanOrEqual(5);
     expect(s.unprovenPerIp).toBeLessThanOrEqual(5);
+    expect(s.suspect).toBeLessThanOrEqual(5);
+  });
+});
+
+describe("hard rule 5: a call refused here was never sent", () => {
+  it("a proposal refused by the share fails at once as a refusal, outcome known, one attempt, nothing sent", async () => {
+    clock += 60_001;
+    let calls = 0;
+    const gate = createKeyGate(
+      rate({ unprovenPerIp: 1, unproven: 1 }),
+      () => clock,
+      () => {
+        calls += 1;
+        return Promise.resolve(plain(500));
+      },
+    );
+    await gate.fetchFor(junk(40_000), "203.0.113.60")(baseUrl);
+    const client = createClient({
+      apiKey: KEY_A,
+      baseUrl,
+      timeoutMs: 15_000,
+      maxRetries: 1,
+      maxWaitMs: 5_000,
+      fetch: gate.fetchFor(KEY_A, "203.0.113.61"),
+    });
+    const fromMock = mock.requests.length;
+    const error: unknown = await client.actions
+      .propose({
+        type: "http.request",
+        payload: { method: "POST", url: "https://api.example.com/v1/orders", summary: "x" },
+        estimate: { amount_micros: "1", currency: "USD" },
+        expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+      })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(LevyrailError);
+    expect((error as LevyrailError).code).toBe("rate_limited");
+    expect((error as LevyrailError).outcomeUnknown).toBe(false);
+    expect(calls).toBe(1); // only the first key's call
+    expect(mock.requests.length).toBe(fromMock);
   });
 });
 
 describe("configuration of the share", () => {
   it("has defaults below the API's 120 a minute, and reads the variables", () => {
-    expect(DEFAULT_RATE.unproven).toBeLessThan(120);
+    expect(2 * DEFAULT_RATE.unproven).toBeLessThan(120); // the two pools together
     expect(DEFAULT_RATE.unprovenPerIp).toBeLessThanOrEqual(DEFAULT_RATE.unproven);
     expect(
       loadRateConfig({

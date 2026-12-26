@@ -126,25 +126,42 @@ Rules:
    API's own per-IP bucket (C2, ADR-005: a separate or higher bucket for the MCP egress, or a per-key
    limit after authentication) is the other half of #844 and is not changed here.
 7. **Keys the API has not accepted yet** (F13-25 / R7-2, #844). Every call this entry sends reaches
-   the API from its one egress address, and the API counts that address before it reads the key. So
-   a key is **accepted** once the API answers one of its calls with anything but `401`, `429` or a
-   `5xx` (a `403` is a live key without the scope), for 15 minutes after its last such answer. Until
-   then each of its calls to the API takes one from a per-address count (default 5) and a global one
-   (default 20) per window; when either is spent the call is answered here with a `429`
-   `rate_limited` problem and is not sent. A key the API answered `401` is answered here with a `401`
-   problem for the rest of the window and loses an acceptance it had (a revoked key). Junk keys can
-   therefore spend at most 20 of the API's 120 a minute; tenants whose keys are accepted do not draw
-   on this share. The limit is honest about its cost: while junk keys hold the global share, a
-   **new** key's first call can wait up to one window. Nothing here lets through a call the API
-   would refuse: the API still decides every call that is sent.
+   the API from its one egress address, and the API counts that address before it reads the key.
+   - **Accepted:** the API answered one of the key's calls with a `2xx`, or with a `4xx` problem of its
+     own catalogue other than `unauthorized`, `rate_limited` and `not_found` (a `403`
+     `forbidden_scope` is a live key without the scope). Anything a proxy or firewall in front of the
+     API answers accepts nothing. An acceptance lasts 24 hours from the key's last accepted call, in
+     this process's memory: a restart or deploy forgets it.
+   - **Until then** each of the key's calls to the API takes one from its address's count
+     (`LEVYRAIL_MCP_RATE_UNPROVEN_PER_IP`, default 5) and one from a global pool
+     (`LEVYRAIL_MCP_RATE_UNPROVEN`, default 10) per window. There are two such pools: one for
+     addresses with no `401` in this window, one for addresses that had one. When a count is spent the
+     call is answered here with a `429` `rate_limited` problem and is not sent; that refusal is a
+     known outcome, never an unknown one, so nothing is resent (hard rule 5).
+   - **A key the API answered `401`** is answered here with a `401` problem for the rest of the window
+     and loses any acceptance it had (a revoked key).
+   - **What it bounds:** junk keys reach the API at most twice the pool size a window, 20 of its 120 a
+     minute by default (per process and per fixed window: point 6 applies). Accepted keys do not draw
+     on the pools.
+   - **What it costs, honestly:** an attacker who sends junk from a few addresses spends only the
+     second pool after each address's first refused call. To hold up new keys on other addresses it
+     must bring fresh addresses (or IPv6 /64s) each window, one per call of the clean pool; while it
+     does, a key that is not accepted (a new key, or any key after a restart) gets `429` until the
+     attack stops. A new key's parallel first calls beyond its address count are also refused here.
+     With no usable address (point 4) only the global pool applies.
+   - The API still decides every call that is sent: nothing here lets through a call the API would
+     refuse.
 8. **Configuration** is from the environment only; an empty value is the default, and a value that is not a whole number from 1 to
    1000000 (hops: 0 to 10) stops the process at start with a message that names the variable and
    never a value.
 
 Tests of point 7 (`test/unproven-keys.test.ts`, two tenants): 130 junk keys from 13 addresses reach
-the API at most the global share while an accepted tenant is still served; one address spends at most
-its own share and a new tenant elsewhere is still served; a refused key is answered locally for the
-rest of the window; a `401` takes an acceptance away; memory stays bounded.
+the API at most twice the pool while an accepted tenant is still served; one address spends at most
+its own count and a new tenant elsewhere is still served; addresses that sent a refused key spend the
+second pool, so a new tenant on a clean address is served; a refused key is answered locally for the
+rest of the window; only a `2xx` or a live-key problem of the API accepts a key, and a `401` takes the
+acceptance away; a proposal refused here fails as a known refusal with nothing sent; one IPv6 /64 is
+one address; memory stays bounded.
 
 Tests (`test/rate-limit.test.ts`, a clock the test moves, no real waiting): tenant A at its limit gets
 `429` with `Retry-After` while tenant B (another key, same address) is served, and the mock API saw no
