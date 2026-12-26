@@ -431,6 +431,23 @@ caller may do.
    lower-casing, so one address typed in composed and decomposed form is one person and one
    limit (review of #266). The length limit is **254 bytes of UTF-8**, as the database counts.
    Whitespace, control and invisible format characters anywhere refuse the address.
+   **One plain address (round 3, F13-29, 26/12/2026).** The local part may not contain
+   `< > ( ) [ ] \ , ; : "`, `=?` (an RFC 2047 encoded word), a leading, a trailing or a doubled dot, nor
+   any of these in its NFKC form (`＜`, `＠`, `﹐`); no invisible code point (default-ignorable, such as a
+   variation selector or the combining grapheme joiner) may be anywhere in the address; and the domain
+   is dot-separated labels of letters, digits and inner hyphens, each at most 63 characters, **in the
+   canonical form that IDNA gives** (`domainToUnicode(domainToASCII(d)) === d`: full-width or
+   superscript forms and the `xn--` form of a name that has a Unicode form are refused). So an
+   address that a mail provider could read as two (`a,b@x.com`), as a name with an address
+   (`x<b@x.com>`), as a quoted name or as an encoded word is refused, and one mailbox is one string
+   with one set of limits. Every other character of a real address stays: sub-addresses,
+   apostrophes, underscores, the other characters of RFC 5322 `atext` and non-ASCII letters.
+   **Effect on what exists:** a person already stored with a refused address can no longer ask for a
+   link or a code (`400 validation_failed`; OAuth answers `email_not_verified`) once their session
+   ends; such addresses are almost surely abuse, and a count of them is read before the deploy. The
+   database check is looser and is not changed; the contract's `EmailIn`, `docs/api-spec-v1.md` §6.2,
+   the OpenAPI text and the operator copy `normalizeAddress` of `packages/db/src/ops/link-person.ts`
+   keep their wider check until a contract change and C1's copy are aligned (tracked in an issue).
 4. **Request shape (§2.1).** `POST /v1/auth/magic-link` accepts only `Content-Type:
 application/json`, at most 4 KiB read with a bound (also for a chunked body), with exactly
    `email` and `turnstile_token`, and no `Authorization` header. A cross-site form cannot send
@@ -914,6 +931,16 @@ caller of the direct host choose the counted address (the case C3 pointed out fo
 (`LEVYRAIL_RL_MAGIC_IP_PER_HOUR`, `LEVYRAIL_RL_VERIFY_IP_PER_HOUR`, `LEVYRAIL_SIGNUPS_PER_IP_DAY`,
 `LEVYRAIL_RL_IP_PER_MIN`), put back after the fix. Not a production setting: it moves the shared
 bucket, it does not give anyone their own.
+
+**Interim production exception (decided 25 to 26/12/2026, in force from the 28/12 deploy).** The three
+limits above that count the shared address and the limit of `/public` (`LEVYRAIL_RL_PUBLIC_IP_PER_MIN`) are
+set on `levyrail-api` only, to `LEVYRAIL_RL_MAGIC_IP_PER_HOUR=100`, `LEVYRAIL_RL_VERIFY_IP_PER_HOUR=300`,
+`LEVYRAIL_RL_IP_PER_MIN=600` and `LEVYRAIL_RL_PUBLIC_IP_PER_MIN=300`, because the defaults would refuse real
+visitors who all arrive as one address. It raises the price of an attack and does not give anyone their own
+bucket, so it is not the fix. `LEVYRAIL_SIGNUPS_PER_IP_DAY` is deliberately not raised. It ends when
+`LEVYRAIL_CLIENT_ADDRESS_SOURCE` (item 5) is set to the source the measurement chose and the four values go
+back to their defaults; until the measurement is done and that is set, sign-ups stay closed (`existing` or
+`false`).
 
 **Decision.**
 

@@ -2159,3 +2159,34 @@ table.action-queue td {
   letter-spacing: 0.1em;
   inline-size: calc(10ch + 2 * var(--lr-space-3));
 }
+/* R3-3: a hidden character in proposed content is shown as a marker, never applied; the note
+   above the content says so once. Not by colour alone: the marker's words carry the meaning. */
+.hidden-mark {
+  padding: 0 2px;
+  border-radius: var(--lr-radius-xs);
+  background: var(--lr-color-warning-soft);
+  color: var(--lr-color-warning);
+  font-family: var(--lr-font-mono);
+  font-size: 0.9em;
+}
+/* The note's sentence in the text colour, only its edge amber (C12 on #2565). */
+.hidden-note {
+  margin: 0 0 var(--lr-space-3);
+  padding: var(--lr-space-2) var(--lr-space-3);
+  border-inline-start: 4px solid var(--lr-color-warning);
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-warning-soft);
+  color: var(--lr-color-text);
+}
+
+/* The money the approval decides on, set apart from the exact content below it (C12 on #2575). */
+dl.asked-money {
+  margin-block-end: var(--lr-space-4);
+  padding-block-end: var(--lr-space-4);
+  border-block-end: 1px solid var(--lr-color-border);
+}
+.asked-money dd {
+  font-size: var(--lr-text-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
