@@ -74,6 +74,21 @@ describe("the weekly e-mail: approval and verification states (ADR-027 §7.2 ite
     expect(text).not.toContain("did not match");
   });
 
+  it("a week whose only number is a new one cannot say it had no action", () => {
+    const none = {
+      proposed: 0,
+      approvedByPerson: 0,
+      refusedByPerson: 0,
+      refusedByPolicy: 0,
+      succeeded: 0,
+      failed: 0,
+      unknown: 0,
+      succeededByEvidence: { verified: 0, observed: 0, selfReported: 0 },
+    };
+    for (const k of ["invalidated", "expired", "verificationFailed"] as const)
+      expect(() => buildWeeklyReportEmail(input({ ...none, [k]: 1 }))).toThrow(RangeError);
+  });
+
   it("a figure above its whole, or not a count, is refused and never written", () => {
     expect(() => buildWeeklyReportEmail(input({ verificationFailed: 9 }))).toThrow(RangeError);
     expect(() => buildWeeklyReportEmail(input({ invalidated: 10, expired: 3 }))).toThrow(
