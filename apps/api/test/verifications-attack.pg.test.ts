@@ -32,7 +32,7 @@ const minutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString();
 const SHOWN = new Set([
   "verification_id", "state", "type", "provider", "account", "object_id", "since", "since_by",
   "tier", "verdict", "code", "failed", "counts", "hint", "matched_by", "duplicate_of",
-  "rechecks_of", "external", "cost", "signature", "created_at", "decided_at",
+  "rechecks_of", "external", "cost", "signature", "created_at", "decided_at", "public", "public_id",
 ]); // prettier-ignore
 
 describePg("POST and GET /v1/verifications under attack (ADR-032 §3.2, real Postgres)", () => {

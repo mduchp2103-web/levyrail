@@ -3,6 +3,9 @@ import { createApiClient, isDefiniteRefusal, type ApiClient } from "./api.js";
 import { ConnectorRead } from "./ConnectorRead.js";
 import { Confirmations } from "./Confirmations.js";
 import type { ConfirmationsApi } from "./confirmations.js";
+import { EvidencePackButton } from "./EvidencePackButton.js";
+import type { PackApi } from "./evidence-pack.js";
+import { PageHeader } from "./ui/PageHeader.js";
 import { CostTable } from "./CostTable.js";
 import {
   approverLabel,
@@ -120,6 +123,7 @@ export function ReceiptPage({
   id,
   signatureCheck,
   keysClient,
+  pack,
 }: {
   api: Pick<LevyrailApi, "getActionReceipt"> & Partial<PublicationApi> & Partial<ConfirmationsApi>;
   id: string;
@@ -134,6 +138,13 @@ export function ReceiptPage({
    * without this session's tag, which the keys file (not under /v1) never carries.
    */
   keysClient?: ApiClient | undefined;
+  /**
+   * The evidence pack download (ADR-034 §4.1), served with the dashboard (no build flag, ops #5
+   * 8081071564). It sits in the page's top actions row next to the title, as on `/v` and `/r`
+   * (C12, ops 8049865776): the pack is the receipt's own export, whether or not anyone has
+   * confirmed it. Left out (tests), the page keeps its plain title.
+   */
+  pack?: PackApi | undefined;
 }) {
   const anonymousKeys = useMemo(
     () => createApiClient((url, init) => fetch(url, { ...init, credentials: "omit" })),
@@ -212,7 +223,16 @@ export function ReceiptPage({
   const confirmations = confirmationsOf(api);
   return (
     <article>
-      <h1>Receipt</h1>
+      {pack === undefined ? (
+        <h1>Receipt</h1>
+      ) : (
+        <PageHeader
+          title="Receipt"
+          actions={
+            <EvidencePackButton pack={pack} target={{ kind: "action", id: receipt.action_id }} />
+          }
+        />
+      )}
       <p className="receipt-meta">
         {receipt.type}
         {isSandboxFlag(receipt.sandbox) && ` · ${SANDBOX}`} · action {receipt.action_id} · snapshot{" "}
