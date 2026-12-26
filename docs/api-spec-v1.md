@@ -2945,7 +2945,7 @@ JWKS (RFC 7517) of this deployment's issuer only:
 - The verifier libraries never fetch this document on their own and never follow a URL in a JWS
   (ADR-018 §6); they take a saved copy and the issuer the caller expects.
 
-### 6.6e Receipt anchoring (ADR-023; `planned`)
+### 6.6e Receipt anchoring (ADR-023, ADR-035; `anchors[]` is `planned`)
 
 Both receipts (`GET /v1/actions/{id}/receipt` and, for an eligible action,
 `GET /public/receipts/{public_id}`) gain `anchors[]`, served only beside `signatures[]` (§6.6d)
