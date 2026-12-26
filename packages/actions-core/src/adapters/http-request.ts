@@ -123,23 +123,30 @@ function verification(v: Json | undefined, path: string): Obj {
   return { check: HTTP_CHECK, url: url.href, expect };
 }
 
+/** F12-1 (ADR-006 §7.2 item 2): why a declared `http_check` cannot verify its action. */
+export const CHECK_INELIGIBLE = ["check_not_on_target", "check_status_only"] as const;
+export type CheckIneligible = (typeof CHECK_INELIGIBLE)[number];
+
+/** The host of a canonical https `href` as ADR-006 §7.2 item 1 compares it: one trailing dot off. */
+function comparedHost(href: unknown): string | null {
+  const u = parseHttpsUrl(href);
+  if (u === null) return null;
+  const name = u.hostname.endsWith(".") ? u.hostname.slice(0, -1) : u.hostname;
+  return u.port === "" ? name : `${name}:${u.port}`;
+}
+
 /**
- * F12-1 (ADR-006): the code for an `http_check` that does not verify its action, or null. The check
- * must be on the host name of `payload.url` and expect content (`body_contains` or `body_sha256`).
- * Otherwise the verifier stores `unknown` with the code and the observation is inconclusive.
+ * F12-1 (ADR-006 §7.2): null when the snapshot declares no `http_check` or an eligible one (on the
+ * host of `payload.url`, naming content); otherwise the reason. An ineligible check is planned as
+ * nothing: never read, never verified, never observed.
  */
-export const HTTP_CHECK_REFUSALS = ["check_off_target", "check_status_only"] as const;
-export type HttpCheckRefusal = (typeof HTTP_CHECK_REFUSALS)[number];
-export function httpCheckRefusal(snapshot: AnySnapshot): HttpCheckRefusal | null {
-  const [planned] = httpRequestAdapter.verification_plan(snapshot);
-  if (planned === undefined || snapshot.schema !== ACTION_SNAPSHOT_SCHEMA) return null;
-  const v = planned.params;
-  const target = snapshot.payload.url;
-  if (!isObj(v) || typeof v.url !== "string" || typeof target !== "string")
-    return "check_off_target";
-  const check = parseHttpsUrl(v.url);
-  const own = parseHttpsUrl(target);
-  if (check === null || own === null || check.hostname !== own.hostname) return "check_off_target";
+export function httpCheckIneligible(snapshot: AnySnapshot): CheckIneligible | null {
+  if (snapshot.schema !== ACTION_SNAPSHOT_SCHEMA) return null;
+  if (snapshot.payload_schema !== HTTP_REQUEST_PAYLOAD_SCHEMA) return null;
+  const v = snapshot.payload.verification;
+  if (!isObj(v) || v.check !== HTTP_CHECK) return null;
+  const own = comparedHost(snapshot.payload.url);
+  if (own === null || comparedHost(v.url) !== own) return "check_not_on_target";
   const e = v.expect;
   if (!isObj(e) || (e.body_contains === undefined && e.body_sha256 === undefined))
     return "check_status_only";
@@ -212,7 +219,8 @@ export const httpRequestAdapter: Adapter = {
     if (snapshot.schema !== ACTION_SNAPSHOT_SCHEMA) return [];
     if (snapshot.payload_schema !== HTTP_REQUEST_PAYLOAD_SCHEMA) return [];
     const v = snapshot.payload.verification;
-    return isObj(v) && v.check === HTTP_CHECK ? [{ check: HTTP_CHECK, params: v }] : [];
+    if (!isObj(v) || v.check !== HTTP_CHECK || httpCheckIneligible(snapshot) !== null) return [];
+    return [{ check: HTTP_CHECK, params: v }];
   },
   /**
    * Leaving `UNKNOWN` (ADR-007 §2.4 item 1): the same read as the verifier. `present` only on
@@ -222,8 +230,6 @@ export const httpRequestAdapter: Adapter = {
   async observe_result(ctx): Promise<ObserveResult> {
     const [planned] = httpRequestAdapter.verification_plan(ctx.snapshot);
     if (planned === undefined) return { kind: "inconclusive", code: "no_plan" };
-    const refused = httpCheckRefusal(ctx.snapshot);
-    if (refused !== null) return { kind: "inconclusive", code: refused };
     const port = ctx.ports[HTTP_CHECK_PORT];
     if (typeof port !== "function") return { kind: "inconclusive", code: "no_port" };
     const read = (await (port as HttpCheckPort)(planned.params)) as Partial<HttpCheckRead> | null;

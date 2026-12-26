@@ -206,7 +206,7 @@ describePg("verify job of a generic action: http_check (real Postgres)", () => {
   }
   const request = (k: K, path: string, expect: Json): Record<string, Json> => ({
     method: "POST",
-    url: `https://${HOST[k]}/orders`,
+    url: site.url(HOST[k], "/orders"),
     summary: "Create order 1234",
     verification: { check: "http_check", url: site.url(HOST[k], path), expect },
   });

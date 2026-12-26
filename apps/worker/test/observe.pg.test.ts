@@ -220,7 +220,7 @@ describePg("reconcile job of a generic action: observation by http_check (real P
   }
   const request = (k: K, path: string, expect: Json): Record<string, Json> => ({
     method: "POST",
-    url: `https://${HOST[k]}/orders`,
+    url: site.url(HOST[k], "/orders"),
     summary: "Create order 1234",
     verification: { check: "http_check", url: site.url(HOST[k], path), expect },
   });
