@@ -551,8 +551,11 @@ export async function readMonthlyReport(
     throw new RangeError("limit must be an integer from 1 to 1000");
   const year = Number(m[1]);
   const month = Number(m[2]);
-  const from = new Date(Date.UTC(year, month - 1, 1));
-  const to = new Date(Date.UTC(year, month, 1));
+  // F8-5: `Date.UTC` reads a year of 0 to 99 as 1900 + year, so the year is set on its own.
+  const from = new Date(0);
+  from.setUTCFullYear(year, month - 1, 1);
+  const to = new Date(0);
+  to.setUTCFullYear(year, month, 1);
   const w = await readReportWindow(tx, { from, to, limit: input.limit });
   // The budget is the current month's only, and only when the org has exactly one budget.
   let budget: BudgetReading | null = null;
