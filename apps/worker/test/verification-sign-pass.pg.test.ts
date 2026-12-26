@@ -141,4 +141,56 @@ describePg("verification signing pass (real Postgres)", () => {
     expect(states).toEqual(["claimed", "done"]);
     expect((await signatures(va)) + (await signatures(vb))).toBe(1);
   });
+
+  // F4-1 (audit round 2): a job claimed but not started goes back at once, as in the other signing
+  // passes (jws-sign-job.ts); left to its lease, each stop or slow pass counted as a lapse of it.
+  const lapses = async (vs: string[]) =>
+    (
+      await queryRows<{ n: number }>(
+        pgx.admin,
+        sql`select coalesce(sum(lapses), 0)::int as n from verification_sign_jobs
+              where verification_id = any(${`{${vs.join(",")}}`}::uuid[])`,
+      )
+    )[0]?.n;
+
+  it("a stop gives the jobs not yet started back, with no lapse (F4-1)", async () => {
+    const [a, b] = await w.pair();
+    const vs = [await decided(a), await decided(b)];
+    let asked = 0;
+    const errors: unknown[] = [];
+    const n = await runVerificationSignPass(
+      { db: pgx.worker, signing: await signer(), now: () => new Date() },
+      60,
+      10,
+      (e) => errors.push(e),
+      () => asked++ > 0,
+    );
+    expect([n, errors]).toEqual([2, []]);
+    const states = await Promise.all(vs.map(async (v) => (await jobOf(v))?.status));
+    expect(states.sort()).toEqual(["done", "queued"]);
+    expect(await lapses(vs)).toBe(0);
+  });
+
+  it("a job behind a slow one goes back with no lapse, and runs in a later pass (F4-1)", async () => {
+    const [a, b] = await w.pair();
+    const vs = [await decided(a), await decided(b)];
+    // 31 s ahead: the first job still has its lease; the second has less than half of it left.
+    const ahead = () => new Date(Date.now() + 31_000);
+    const run = async (now: () => Date) =>
+      runVerificationSignPass({ db: pgx.worker, signing: await signer(), now }, 60, 10, (e) => {
+        throw e;
+      });
+    // At least these two: a job an earlier case gave back may be due by now too.
+    expect(await run(ahead)).toBeGreaterThanOrEqual(2);
+    const all = async () =>
+      (await Promise.all(vs.map(async (v) => (await jobOf(v))?.status))).sort();
+    expect(await all()).toEqual(["done", "queued"]);
+    expect(await lapses(vs)).toBe(0);
+    // Given back with a retry of 1 s.
+    await new Promise((r) => setTimeout(r, 1_100));
+    // The later pass also takes any job an earlier case gave back; this case's own are checked.
+    expect(await run(() => new Date())).toBeGreaterThanOrEqual(1);
+    expect(await all()).toEqual(["done", "done"]);
+    for (const v of vs) expect(await signatures(v)).toBe(1);
+  });
 });

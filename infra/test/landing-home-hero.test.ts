@@ -1,7 +1,7 @@
 // The home page pass (maintainer, ops #4, 23/12): a short hero (the headline, one grey line, two
-// buttons, a row of section links and one "at launch" line), a receipt complete from the first
-// paint, the same five items in the desktop nav and in a phone menu that keyboards and screen
-// readers can use. Two-tenant data: N/A (static page).
+// buttons and the launch note; no row of section links since home v2, rule 9 8086496547; the
+// anchoring words are in 05 Proof, rule 9 8086646746), a receipt complete from the first paint, the same five items in the desktop nav and
+// in a phone menu that keyboards and screen readers can use. Two-tenant data: N/A (static page).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -30,32 +30,25 @@ describe("home page hero, the short version", () => {
     expect(css).toMatch(/\.sub \{[^}]*color: var\(--muted\);/);
   });
 
-  it("has the two buttons, then four section links that exist on the page", () => {
+  it("has the two buttons, then the launch note, and no row of section links", () => {
     const buttons = [...copy.matchAll(/<a class="btn[^"]*" href="([^"]+)">([^<]+)</g)];
     expect(buttons.map((m) => [m[1], m[2]])).toEqual([
       ["/early-access", "Get early access"],
       ["#connect", "Add it to your agents"],
     ]);
-    const row = /<ul class="hero-links"[\s\S]*?<\/ul>/.exec(copy)?.[0] ?? "";
-    const links = [...row.matchAll(/href="[#/]([^"]+)">([^<]+)</g)];
-    expect(links.map((m) => m[2])).toEqual([
-      "Approvals",
-      "Budget limits",
-      "Kill switch",
-      "Signed receipts",
-    ]);
-    for (const m of links.slice(0, 3)) expect(html, m[1]).toContain(`id="${m[1]}"`);
-    expect(row).toContain('<a href="/docs-receipts">Signed receipts</a>');
+    // home v2 (C12, rule 9 8086496547): the four hero-links went
+    expect(copy).not.toContain('class="hero-links"');
+    expect(text(copy)).toContain("Free during launch: 100 actions per day per account.");
   });
 
-  it("names Base and the eIDAS timestamp as at launch, with no link, no Solana and no claim", () => {
-    const proof = /<p class="hero-proof">[\s\S]*?<\/p>/.exec(copy)?.[0] ?? "";
-    expect(text(proof)).toBe(
-      "At launch: receipts anchored on Base. Next: an EU time stamp (eIDAS).",
+  it("05 Proof names Base and the coming EU time stamp, with no Solana and no claim", () => {
+    const proof = /<section id="proof"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    expect(text(proof)).toContain(
+      "Each day's signed receipts are sealed into one fingerprint on Base, a public blockchain.",
     );
-    expect(text(proof)).not.toContain("RFC 3161"); // the standard is named in the proof layer only
-    expect(proof).not.toContain("<a ");
+    expect(text(proof)).toContain("An EU time stamp on that fingerprint is coming soon.");
     expect(text(copy)).not.toMatch(/Solana|qualified|certified|compliant|legally binding|token/i);
+    expect(text(proof)).not.toMatch(/Solana|qualified|certified|compliant|legally binding|token/i);
   });
 
   it("shows the receipt complete from the first paint: only the stamp moves", () => {

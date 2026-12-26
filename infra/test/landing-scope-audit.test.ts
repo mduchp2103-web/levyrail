@@ -66,14 +66,13 @@ describe("C5 docs pages match the beta scope", () => {
     const t = text("index");
     expect(t).not.toMatch(/cost cap|\bcap\b/i);
     expect(t).not.toMatch(/share the receipt|read-only link/i);
-    expect(t.match(/within the budget/g)).toHaveLength(2);
     expect(t).toContain("The cost is checked against your budget before the action runs");
-    expect(t).toContain("with its cost checked against your budget first.");
-    expect(t).toContain("and the budget holds.");
-    expect(t).toContain("each one passes your rules and your budget first");
-    expect(t).toContain("policy · budget · kill switch");
-    expect(t).toContain("Stops spending at the budget");
-    expect(t).toContain("a person can open the receipt of each action in the dashboard.");
+    expect(t).toContain("new spending is refused at your limit");
+    // moved verbatim: the table to /compare, the demo to /how-it-works (rule 9 8086496547)
+    expect(text("compare")).toContain("Stops spending at the budget");
+    const how = text("how-it-works");
+    expect(how.match(/within the budget/g)).toHaveLength(1);
+    expect(how).toContain("and the budget holds.");
   });
 
   it("home and early access name no fixed daily number except the pinned note (#278 7552687341)", () => {
@@ -96,19 +95,23 @@ describe("C5 docs pages match the beta scope", () => {
     for (const slug of ["integrations", "docs-receipts"]) {
       expect(text(slug).match(readBack)).toBeNull();
     }
-    // On the home page the only read-back is the demo's, through the site's API.
-    expect(text("index").match(readBack)).toEqual(["reads the post back from the site"]);
-    expect(text("index")).toContain("Levyrail then reads the post back from the site's API");
+    // The WordPress demo moved to /how-it-works (rule 9 8086496547); the home page has no read-back.
+    expect(text("index").match(readBack)).toBeNull();
+    // On /how-it-works the only read-back is the demo's, through the site's API.
+    expect(text("how-it-works").match(readBack)).toEqual(["reads the post back from the site"]);
+    expect(text("how-it-works")).toContain("Levyrail then reads the post back from the site's API");
     // "title and text match" stays only on the receipt inside the labelled WordPress demo.
-    expect(text("index").match(/title and text match/g)).toHaveLength(1);
-    expect(text("index")).toMatch(
+    expect(text("how-it-works").match(/title and text match/g)).toHaveLength(1);
+    expect(text("how-it-works")).toMatch(
       /A demo WordPress site .*independent read of the post: title and text match/,
     );
-    expect(text("index")).toContain("In our demo, an agent publishes a post on a WordPress site.");
+    expect(text("how-it-works")).toContain(
+      "In our demo, an agent publishes a post on a WordPress site.",
+    );
     expect(text("docs-receipts")).toContain(
       "for example a public page you named, read by Levyrail after the action.",
     );
-    expect(text("index")).toContain(
+    expect(text("how-it-works")).toContain(
       "On your own site, Levyrail reads a public HTTPS page you name, such as the published post.",
     );
     expect(text("integrations")).toContain(
