@@ -64,6 +64,7 @@ import { registerConfirmationLinkRoutes } from "./routes/confirmation-link.js";
 import { registerPublicReceiptRoute } from "./routes/public-receipt.js";
 import { registerPublicVerificationRoute } from "./routes/public-verification.js";
 import { registerAnchorAddressesRoute } from "./routes/anchor-addresses.js";
+import { registerPublicAnchorsRoutes } from "./routes/public-anchors.js";
 import { registerPublicOpenApiRoute } from "./routes/openapi-public.js";
 import { registerReceiptKeysRoute } from "./routes/receipt-keys.js";
 import { registerMailchimpConnectRoute } from "./mailchimp-connect/routes.js";
@@ -362,6 +363,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerConfirmationLinkRoutes(app, deps);
   registerReceiptKeysRoute(app, deps);
   registerAnchorAddressesRoute(app, deps);
+  registerPublicAnchorsRoutes(app, deps);
   registerPublicOpenApiRoute(app);
   if (deps.branding !== undefined) registerReportBrandingRoutes(app, deps, deps.branding);
   // The audit export reads and records through its store only (ADR-027 §2.7).
