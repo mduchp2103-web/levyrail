@@ -39,8 +39,8 @@ describePg("the private pack of a receipt signed by a revoked key (real Postgres
   });
 
   it("is a 503 with Retry-After, no store, no kid or id; the other tenant's id is the 404; before the revoke it is a 200", async () => {
-    const a = await delegatedTenant(pgx, "RvA", 1_000_000n);
-    const b = await delegatedTenant(pgx, "RvB", 1_000_000n);
+    const a = await delegatedTenant(pgx, "RvA", 1_000_000n, { personOwner: true });
+    const b = await delegatedTenant(pgx, "RvB", 1_000_000n, { personOwner: true });
     const ida = await verifiedAction(pgx, app, a, KID);
     const idb = await verifiedAction(pgx, app, b, KID);
     const keyOf = async (t: { org: string; agent: string }) =>

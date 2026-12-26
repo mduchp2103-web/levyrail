@@ -91,7 +91,7 @@ describePg("a stored, signed list of an evidence pack (real Postgres)", () => {
       await tx.execute(sql`delete from evidence_pack_sign_jobs where org_id = ${org}::uuid`);
     });
   const world = async (name: string) => {
-    const t = await delegatedTenant(pgx, name, 1_000_000n);
+    const t = await delegatedTenant(pgx, name, 1_000_000n, { personOwner: true });
     const action = await verifiedAction(pgx, app, t, KID);
     const key = (
       await createApiKey(pgx.admin, t.org, ["receipts:read"], { pepper: PEPPER, agentId: t.agent })
