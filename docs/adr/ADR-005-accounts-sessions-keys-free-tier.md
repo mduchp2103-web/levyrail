@@ -971,8 +971,10 @@ bucket, it does not give anyone their own.
    picks the source: `chain` (the default, today's count, so nothing changes until it is set),
    `true-client-ip` or `cf-connecting-ip` (variant (a): that header when it is an address, the chain
    otherwise), or `forwarder` (variant (b), needing `LEVYRAIL_WEB_FORWARD_SECRET`: 32 bytes or more,
-   different from every other secret, `sync: false`). Any other value stops the start-up, so a typo is
-   not read as `chain`. The measurement of item 1 decides which value is set, and it is set only when
+   different from every other secret, `sync: false`). Unset or empty is `chain`; any other value stops
+   the start-up, so a typo is not read as `chain`. The secret, whenever it is set, is 32 or more visible
+   ASCII characters (it travels in a header) and different from every other secret, also with
+   `chain`, so one set without its source is not silent. The measurement of item 1 decides which value is set, and it is set only when
    the call with invented headers shows that a caller cannot choose its own address on any path.
    A forwarder secret that does not match is one log line with a counter and no value; a matching one
    with an address that is none is `503`, never the chain.

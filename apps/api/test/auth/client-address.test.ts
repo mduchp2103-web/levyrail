@@ -1,6 +1,7 @@
 // ADR-005 §13: the counted address, with the three sources behind one function. Two visitors (A, B)
-// behind one proxy chain: the chain alone cannot tell them apart; the header and the forwarder can, and a
-// caller cannot choose its own address through either.
+// behind one proxy chain: the chain alone cannot tell them apart; the header and the forwarder can. A caller
+// cannot choose its address through the forwarder (it needs the secret); through the header it can only on a
+// path with no edge that overwrites the header, which is the documented limit of variant (a).
 import { describe, expect, it } from "vitest";
 import {
   CHAIN_SOURCE,
@@ -56,31 +57,41 @@ describe("chain (the default): as it has always counted", () => {
   });
 });
 
-describe("header source: the edge's own header, the chain otherwise", () => {
-  const source = { kind: "header", header: "true-client-ip" } as const;
-  it("two visitors behind one chain are two addresses", () => {
-    const at = (v: string) =>
-      countedClientAddress(input({ source, headers: { "true-client-ip": v } }));
-    expect(at("198.51.100.7")).toEqual({ ok: true, ip: "198.51.100.7", mismatch: false });
-    expect(at("203.0.113.9")).toEqual({ ok: true, ip: "203.0.113.9", mismatch: false });
-  });
-  it("an absent or invalid value counts the chain; IPv6 and mapped forms are one form", () => {
-    for (const bad of [undefined, "", "not-an-ip", "1.2.3.4:80", "fe80::1%eth0"])
+describe.each(["true-client-ip", "cf-connecting-ip"] as const)(
+  "header source: %s, the chain otherwise",
+  (name) => {
+    const source = { kind: "header", header: name } as const;
+    const other = name === "true-client-ip" ? "cf-connecting-ip" : "true-client-ip";
+    it("two visitors behind one chain are two addresses", () => {
+      const at = (v: string) => countedClientAddress(input({ source, headers: { [name]: v } }));
+      expect(at("198.51.100.7")).toEqual({ ok: true, ip: "198.51.100.7", mismatch: false });
+      expect(at("203.0.113.9")).toEqual({ ok: true, ip: "203.0.113.9", mismatch: false });
+      expect(at("  198.51.100.7  ")).toMatchObject({ ip: "198.51.100.7" });
+      expect(at("2001:DB8::5")).toMatchObject({ ip: "2001:db8::5" });
+    });
+    it("an absent value counts the chain; a present value that is no address counts the chain and is flagged", () => {
+      expect(countedClientAddress(input({ source, headers: {} }))).toEqual({
+        ok: true,
+        ip: "10.0.0.9",
+        mismatch: false,
+      });
+      for (const bad of ["", "not-an-ip", "1.2.3.4:80", "fe80::1%eth0", "198.51.100.7, 10.0.0.9"])
+        expect(countedClientAddress(input({ source, headers: { [name]: bad } }))).toEqual({
+          ok: true,
+          ip: "10.0.0.9",
+          mismatch: bad !== "",
+        });
       expect(
-        countedClientAddress(
-          input({ source, headers: bad === undefined ? {} : { "true-client-ip": bad } }),
-        ),
-      ).toEqual({ ok: true, ip: "10.0.0.9", mismatch: false });
-    expect(
-      countedClientAddress(input({ source, headers: { "true-client-ip": "::ffff:198.51.100.7" } })),
-    ).toMatchObject({ ip: "198.51.100.7" });
-  });
-  it("only the named header is read", () => {
-    expect(
-      countedClientAddress(input({ source, headers: { "cf-connecting-ip": "1.2.3.4" } })),
-    ).toMatchObject({ ip: "10.0.0.9" });
-  });
-});
+        countedClientAddress(input({ source, headers: { [name]: "::ffff:198.51.100.7" } })),
+      ).toMatchObject({ ip: "198.51.100.7" });
+    });
+    it("only the named header is read", () => {
+      expect(
+        countedClientAddress(input({ source, headers: { [other]: "1.2.3.4" } })),
+      ).toMatchObject({ ip: "10.0.0.9" });
+    });
+  },
+);
 
 describe("forwarder source: the address counts only with the secret", () => {
   const source = forwarderSource(SECRET);
@@ -92,6 +103,12 @@ describe("forwarder source: the address counts only with the secret", () => {
     const at = (v: string) => countedClientAddress(input({ source, headers: headers(SECRET, v) }));
     expect(at("198.51.100.7")).toEqual({ ok: true, ip: "198.51.100.7", mismatch: false });
     expect(at("2001:db8::5")).toMatchObject({ ip: "2001:db8::5" });
+  });
+  it("the named address is trimmed, lower-cased and a mapped IPv4 address is its IPv4 form", () => {
+    const at = (v: string) => countedClientAddress(input({ source, headers: headers(SECRET, v) }));
+    expect(at("  198.51.100.7 ")).toMatchObject({ ip: "198.51.100.7" });
+    expect(at("2001:DB8::5")).toMatchObject({ ip: "2001:db8::5" });
+    expect(at("::ffff:198.51.100.7")).toMatchObject({ ip: "198.51.100.7" });
   });
   it("a wrong secret (any length) or none: both headers ignored, the chain is counted; a wrong one is flagged", () => {
     for (const wrong of ["x", `${SECRET}x`, SECRET.slice(1), "é".repeat(40)])
@@ -125,53 +142,60 @@ describe("forwarder source: the address counts only with the secret", () => {
 });
 
 describe("LEVYRAIL_CLIENT_ADDRESS_SOURCE and LEVYRAIL_WEB_FORWARD_SECRET", () => {
+  const env = (source?: string, secret?: string) => ({
+    ...(source === undefined ? {} : { LEVYRAIL_CLIENT_ADDRESS_SOURCE: source }),
+    ...(secret === undefined ? {} : { LEVYRAIL_WEB_FORWARD_SECRET: secret }),
+  });
   it("unset, empty or chain is the default; the two header names are accepted", () => {
     for (const v of [undefined, "", "chain"])
-      expect(clientAddressSourceOf({ LEVYRAIL_CLIENT_ADDRESS_SOURCE: v }, [])).toEqual(
-        CHAIN_SOURCE,
-      );
-    expect(clientAddressSourceOf({ LEVYRAIL_CLIENT_ADDRESS_SOURCE: "true-client-ip" }, [])).toEqual(
-      {
-        kind: "header",
-        header: "true-client-ip",
-      },
-    );
-    expect(
-      clientAddressSourceOf({ LEVYRAIL_CLIENT_ADDRESS_SOURCE: "cf-connecting-ip" }, []),
-    ).toEqual({
-      kind: "header",
-      header: "cf-connecting-ip",
-    });
+      expect(clientAddressSourceOf(env(v), [])).toEqual(CHAIN_SOURCE);
+    for (const h of ["true-client-ip", "cf-connecting-ip"])
+      expect(clientAddressSourceOf(env(h), [])).toEqual({ kind: "header", header: h });
   });
   it("a typo is refused, not read as chain", () => {
     for (const v of ["Chain", "forwarded", "true", "x-real-ip"])
-      expect(() => clientAddressSourceOf({ LEVYRAIL_CLIENT_ADDRESS_SOURCE: v }, [])).toThrow(
-        RangeError,
-      );
+      expect(() => clientAddressSourceOf(env(v), [])).toThrow(RangeError);
   });
-  it("forwarder needs a secret of 32 bytes, different from the others; the message names the variable only", () => {
-    const env = (secret?: string) => ({
-      LEVYRAIL_CLIENT_ADDRESS_SOURCE: "forwarder",
-      ...(secret === undefined ? {} : { LEVYRAIL_WEB_FORWARD_SECRET: secret }),
-    });
-    expect(() => clientAddressSourceOf(env(), [])).toThrow(/LEVYRAIL_WEB_FORWARD_SECRET/);
-    expect(() => clientAddressSourceOf(env("short-canary"), [])).toThrow(
+  it("forwarder needs the secret, and the message names the variable only", () => {
+    expect(() => clientAddressSourceOf(env("forwarder"), [])).toThrow(
       /LEVYRAIL_WEB_FORWARD_SECRET/,
     );
-    expect(() => clientAddressSourceOf(env(SECRET), [SECRET])).toThrow(/must differ/);
-    try {
-      clientAddressSourceOf(env("short-canary"), []);
-    } catch (e) {
-      expect(String(e)).not.toContain("canary");
-    }
-    expect(clientAddressSourceOf(env(SECRET), ["other"]).kind).toBe("forwarder");
+    expect(clientAddressSourceOf(env("forwarder", SECRET), ["other"]).kind).toBe("forwarder");
   });
-  it("the secret is not read for the other sources", () => {
-    expect(
-      clientAddressSourceOf(
-        { LEVYRAIL_CLIENT_ADDRESS_SOURCE: "chain", LEVYRAIL_WEB_FORWARD_SECRET: "x" },
-        [],
-      ),
-    ).toEqual(CHAIN_SOURCE);
+  it("a set secret is checked whatever the source: 32 visible ASCII characters, different from the others", () => {
+    for (const source of [undefined, "chain", "forwarder"]) {
+      expect(() => clientAddressSourceOf(env(source, "s".repeat(31)), [])).toThrow(
+        /32 visible ASCII/,
+      );
+      expect(() => clientAddressSourceOf(env(source, `${"s".repeat(32)}\n`), [])).toThrow(
+        /visible ASCII/,
+      );
+      expect(() => clientAddressSourceOf(env(source, ` ${"s".repeat(32)}`), [])).toThrow(
+        /visible ASCII/,
+      );
+      expect(() => clientAddressSourceOf(env(source, "é".repeat(40)), [])).toThrow(/visible ASCII/);
+      expect(() => clientAddressSourceOf(env(source, SECRET), [SECRET])).toThrow(/must differ/);
+    }
+    expect(() => clientAddressSourceOf(env("chain", "s".repeat(32)), [])).not.toThrow();
+  });
+  it("the message never holds the value", () => {
+    for (const bad of ["short-canary", "canary-with-space ".repeat(3)])
+      try {
+        clientAddressSourceOf(env("forwarder", bad), []);
+        throw new Error("did not throw");
+      } catch (e) {
+        expect(String(e)).toMatch(/LEVYRAIL_WEB_FORWARD_SECRET/);
+        expect(String(e)).not.toContain("canary");
+      }
+    try {
+      clientAddressSourceOf(env("forwarder", SECRET), [SECRET]);
+      throw new Error("did not throw");
+    } catch (e) {
+      expect(String(e)).not.toContain(SECRET);
+    }
+  });
+  it("an empty secret is unset", () => {
+    expect(clientAddressSourceOf(env("chain", ""), [])).toEqual(CHAIN_SOURCE);
+    expect(() => clientAddressSourceOf(env("forwarder", ""), [])).toThrow(/must be set/);
   });
 });

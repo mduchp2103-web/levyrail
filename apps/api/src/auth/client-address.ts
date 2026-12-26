@@ -63,7 +63,10 @@ export function countedClientAddress(input: ClientAddressInput): CountedAddress 
   if (s.kind === "header") {
     const value = input.header(s.header)?.trim();
     const ip = value === undefined ? null : canonicalIp(value);
-    return ip === null ? chain(false) : { ok: true, ip, mismatch: false };
+    // Present but no address (a doubled header, a junk value): the chain counts, and the flag says so.
+    return ip === null
+      ? chain(value !== undefined && value !== "")
+      : { ok: true, ip, mismatch: false };
   }
   const presented = input.header(FORWARDER_HEADER);
   if (presented === undefined) return chain(false);
@@ -76,28 +79,39 @@ export function countedClientAddress(input: ClientAddressInput): CountedAddress 
 }
 
 /**
- * `LEVYRAIL_CLIENT_ADDRESS_SOURCE` and `LEVYRAIL_WEB_FORWARD_SECRET`. Anything but the four names is
- * refused, so a typo is not read as `chain`. The secret is read only for `forwarder`: 32 bytes or more,
- * different from every key in `others`; the message names the variable, never the value.
+ * `LEVYRAIL_CLIENT_ADDRESS_SOURCE` and `LEVYRAIL_WEB_FORWARD_SECRET`. Unset or empty is `chain`; anything
+ * else but the four names is refused, so a typo is not read as `chain`. The secret, whenever it is set,
+ * is 32 or more visible ASCII characters and different from every key in `others`; `forwarder` needs it.
+ * The message names the variable, never the value.
  */
 export function clientAddressSourceOf(
   env: Readonly<Record<string, string | undefined>>,
   others: readonly string[],
 ): ClientAddressSource {
+  // The secret is checked whenever it is set, so a secret set without its source is not silent.
+  const secret = env.LEVYRAIL_WEB_FORWARD_SECRET;
   const name = env.LEVYRAIL_CLIENT_ADDRESS_SOURCE;
+  const isForwarder = name === "forwarder";
+  if (secret !== undefined && secret !== "") {
+    // It travels in a header: visible ASCII only, so a pasted space or line break, or a character that
+    // the edge decodes differently, is refused here instead of never matching at run time.
+    if (!/^[\x21-\x7e]{32,}$/.test(secret))
+      throw new RangeError(
+        "LEVYRAIL_WEB_FORWARD_SECRET must be at least 32 visible ASCII characters",
+      );
+    if (others.includes(secret))
+      throw new RangeError("LEVYRAIL_WEB_FORWARD_SECRET must differ from the other secrets");
+  }
   if (name === undefined || name === "" || name === "chain") return CHAIN_SOURCE;
   if (name === "true-client-ip" || name === "cf-connecting-ip")
     return { kind: "header", header: name };
-  if (name !== "forwarder")
+  if (!isForwarder)
     throw new RangeError(
       "LEVYRAIL_CLIENT_ADDRESS_SOURCE must be chain, true-client-ip, cf-connecting-ip or forwarder",
     );
-  const secret = env.LEVYRAIL_WEB_FORWARD_SECRET;
-  if (secret === undefined || Buffer.byteLength(secret, "utf8") < 32)
+  if (secret === undefined || secret === "")
     throw new RangeError(
-      "LEVYRAIL_WEB_FORWARD_SECRET must be set to at least 32 bytes with LEVYRAIL_CLIENT_ADDRESS_SOURCE=forwarder",
+      "LEVYRAIL_WEB_FORWARD_SECRET must be set with LEVYRAIL_CLIENT_ADDRESS_SOURCE=forwarder",
     );
-  if (others.includes(secret))
-    throw new RangeError("LEVYRAIL_WEB_FORWARD_SECRET must differ from the other secrets");
   return forwarderSource(secret);
 }
