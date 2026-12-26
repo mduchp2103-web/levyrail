@@ -32,7 +32,7 @@ const before = createRegistry([
   {
     ...httpRequestAdapter,
     verification_plan: (s) => {
-      const v = (s.payload as { verification?: unknown }).verification;
+      const v = (s as { payload?: { verification?: unknown } }).payload?.verification;
       return v === undefined ? [] : [{ check: "http_check", params: v as never }];
     },
   },
