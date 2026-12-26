@@ -153,11 +153,11 @@ describe("the agency's report (/reports)", () => {
 
   it("an older answer without the new fields shows no new count and no invented read-back", async () => {
     const old = report("a");
-    const { invalidated: _i, expired: _e, verification_failed: _v, ...totals } = old.totals;
-    const rows = old.rows.map(({ verification: _r, ...r }) => r);
-    render(
-      <Report api={{ getReport: () => Promise.resolve({ ...old, totals, rows }) }} now={DEC_8} />,
-    );
+    delete old.totals.invalidated;
+    delete old.totals.expired;
+    delete old.totals.verification_failed;
+    for (const r of old.rows) delete r.verification;
+    render(<Report api={{ getReport: () => Promise.resolve(old) }} now={DEC_8} />);
     await trOf("type.n1");
     expect(Object.keys(counts())).not.toContain("Invalidated by a change");
     expect(Object.keys(counts())).not.toContain("Levyrail's read did not match");
@@ -205,7 +205,10 @@ describe("the client's report (/report/client)", () => {
     const zero = report("a");
     zero.totals.verification_failed = 0;
     const { unmount } = render(
-      <ClientReport api={{ ...clientApi("a"), getReport: () => Promise.resolve(zero) }} now={DEC_8} />,
+      <ClientReport
+        api={{ ...clientApi("a"), getReport: () => Promise.resolve(zero) }}
+        now={DEC_8}
+      />,
     );
     await trOf("type.n1");
     expect(tile("Read did not match")).toBeUndefined();
