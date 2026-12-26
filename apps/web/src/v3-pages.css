@@ -38,3 +38,9 @@
   border-radius: var(--lr-radius-lg);
   background: var(--lr-color-surface);
 }
+
+@media (min-width: 641px) and (max-width: 1099px) {
+  .overview-kpis > .overview-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

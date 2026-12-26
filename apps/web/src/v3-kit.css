@@ -38,9 +38,11 @@
 }
 
 /* Table: 48px rows; quiet heads; the row's link reads as text, the row darkens on hover. */
-.lr-app .lr-table.lr-table tbody td {
-  height: 48px;
-  padding-block: var(--lr-space-2);
+@media (min-width: 641px) {
+  .lr-app .lr-table.lr-table tbody td {
+    height: 48px;
+    padding-block: var(--lr-space-2);
+  }
 }
 .lr-app .lr-table.lr-table td,
 .lr-app .lr-table.lr-table thead th {
