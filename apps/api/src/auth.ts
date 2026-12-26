@@ -69,7 +69,7 @@ function credentialCounter(deps: ApiDeps): ((bucket: string) => Promise<Counted>
 
 /**
  * The per-credential limit (`session:<id>`) for a session-only route that reads its credential
- * itself (`signedInPerson`): the same counter and answers as `requireScopeFor`. Null: counted and
+ * itself: the same counter and answers as `requireScopeFor`. The shared session gates (`signedInGate`, `signedInPerson`) call it once, after CSRF; a route behind them must not. Null: counted and
  * allowed, or no limit is wired. Otherwise `429`, or `503` when the counter cannot be written
  * (fail closed).
  */

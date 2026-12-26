@@ -21,7 +21,7 @@ import {
 } from "@levyrail/db";
 import { randomUUID } from "node:crypto";
 import type { Context, Hono } from "hono";
-import { type Env, credentialLimit } from "../auth.js";
+import type { Env } from "../auth.js";
 import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
@@ -89,9 +89,7 @@ async function request(
   state: ActiveSession,
   kind: ConfirmationReceiptKind,
 ): Promise<Response> {
-  // The per-session limit comes before the role (spec §6.3b: limits, scope, role, body).
-  const limited = await credentialLimit(deps, `session:${state.sessionId}`);
-  if (limited !== null) return limited;
+  // The per-session limit was counted by `signedInPerson`, before the role (spec §6.3b: limits, scope, role, body).
   // ADR-017 §2.2: asking the client needs `approver`, read before the body and the receipt.
   const refused = requireRole(c, state.session.role, "approver");
   if (refused !== null) return refused;
