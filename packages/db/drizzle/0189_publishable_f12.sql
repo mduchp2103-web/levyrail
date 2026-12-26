@@ -1,5 +1,6 @@
 -- Hand-written. receipt_publishable (0157), read again at every public read, gains one gate; the
--- rest of its body is unchanged and CREATE OR REPLACE keeps its owner and grants.
+-- rest of its body is unchanged and CREATE OR REPLACE keeps its owner and grants. A second gate
+-- (F13-32) applies 0188's rule to execution events written before it.
 -- ADR-006 §7.2 item 6 (amendment A1): false for an `http.request` whose approved snapshot
 -- declares an http_check that is not eligible under §7.2 item 1. Private receipts, counts and
 --    packs already issued are unchanged: they read the stored plan and the recorded verification.
@@ -42,7 +43,8 @@ DECLARE
   connector integer;
   site text;
 BEGIN
-  SELECT x.id, x.org_id, x.target_kind, x.type, split_part(x.type, '.', 1) AS provider INTO a
+  SELECT x.id, x.org_id, x.target_kind, x.type, x.execution_mode,
+         split_part(x.type, '.', 1) AS provider INTO a
     FROM public.actions x
     WHERE x.id = p_action
       AND x.execution_status = 'SUCCEEDED' AND x.verification_status = 'VERIFIED'
@@ -56,6 +58,18 @@ BEGIN
         WHERE s.action_id = a.id AND s.org_id = a.org_id
           AND s.content->'payload'->'verification'->>'check' = 'http_check'
           AND NOT public.http_check_eligible(s.content->'payload')) THEN
+    RETURN false;
+  END IF;
+  -- F13-32, ADR-006 §7.2 item 3: a delegated `http.request` made SUCCEEDED by reconcile counts only
+  -- after a live `unknown` report, the rule 0188 enforces for new events; this covers rows written
+  -- before it.
+  IF a.type = 'http.request' AND a.execution_mode = 'delegated'
+     AND (SELECT e.source FROM public.action_events e
+           WHERE e.action_id = a.id AND e.org_id = a.org_id AND e.axis = 'execution'
+           ORDER BY e.seq DESC LIMIT 1) IS NOT DISTINCT FROM 'reconcile'
+     AND NOT EXISTS (SELECT 1 FROM public.execution_reports r
+                       WHERE r.org_id = a.org_id AND r.action_id = a.id
+                         AND r.late IS FALSE AND r.outcome = 'unknown') THEN
     RETURN false;
   END IF;
   -- The host of a per-host provider, as the read used it: the store, the guild or the site of the
