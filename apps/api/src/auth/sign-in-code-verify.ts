@@ -16,7 +16,14 @@ import {
   signInErrorResponse,
   unavailable,
 } from "./magic-link-verify.js";
-import { createCounter, ipSubject, nodeSocketAddress, positiveInt, tooMany } from "./rate-limit.js";
+import {
+  createCounter,
+  ipSubject,
+  ipSubjectHash,
+  nodeSocketAddress,
+  positiveInt,
+  tooMany,
+} from "./rate-limit.js";
 import { isSignInCode, signInCodeHmac } from "./sign-in-code.js";
 import { newSessionSecret } from "./session-cookie.js";
 import { SESSION_TTL_SECONDS } from "./session.js";
@@ -112,7 +119,7 @@ export function registerSignInCodeVerify(
             codeHmac: signInCodeHmac(deps.sessionSecret, email, code),
             addressHmac: keyedHash(deps.ipHashKey, "email", email),
             sessionSecretHash: secretHash,
-            ipHmac: keyedHash(deps.ipHashKey, "ip", ip),
+            ipHmac: ipSubjectHash(deps.ipHashKey, ip),
             sessionTtlSeconds: SESSION_TTL_SECONDS,
             signupsPerIpDay: signupsOpen ? deps.signupsPerIpDay : 0,
             budgetLimitMicros: deps.freeBudgetMicros,
