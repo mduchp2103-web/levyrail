@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { isDefiniteRefusal } from "./api.js";
 import {
   partyState,
@@ -182,7 +190,8 @@ export function Confirmations({
     );
   }, [api, actionId]);
   useEffect(read, [read]);
-  useEffect(() => {
+  // In the draw that shows the new state, as in `ConfirmPage`: never <body> in between.
+  useLayoutEffect(() => {
     if (focusTo === null) return;
     (focusTo === "agency" ? heads.agency : heads.client).current?.focus();
     setFocusTo(null);
