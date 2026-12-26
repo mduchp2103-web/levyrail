@@ -391,3 +391,10 @@
     text-underline-offset: 4px;
   }
 }
+
+/* A press answers in the same frame (C12's slowness item 5): every link of the menu, the bottom bar
+   and the tabs darkens while it is held, before the click's page change. */
+.lr-nav-link.lr-nav-link:active {
+  background: var(--lr-color-surface-sunken);
+  color: var(--lr-color-text);
+}

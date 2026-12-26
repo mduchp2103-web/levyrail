@@ -104,3 +104,9 @@
     background: CanvasText;
   }
 }
+
+/* Pressed (C12's slowness item 5). */
+.lr-tabs .lr-tab:active:not(:disabled) {
+  background: var(--lr-color-surface-sunken);
+  color: var(--lr-color-text);
+}
