@@ -29,11 +29,6 @@ export function Overview({
   return (
     <div className="overview">
       <h1>Overview</h1>
-      {/* What the product does, for a first visit, rendered with the page so nothing below moves
-          (walk 5, finding 1; C12 8023883962). */}
-      <p className="lr-stat-hint overview-what">
-        Approve what your agents do, check the result at the source, and keep a signed receipt.
-      </p>
       <OverviewActions
         api={api}
         title="Waiting for approval"
