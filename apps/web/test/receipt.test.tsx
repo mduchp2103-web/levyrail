@@ -57,7 +57,8 @@ async function receiptPage(
 const term = (name: string) =>
   screen.getByText(name, { selector: "dt" }).nextElementSibling?.textContent;
 const axis = (name: string) =>
-  within(screen.getByRole("region", { name })).getAllByRole("paragraph")[0]?.textContent;
+  within(screen.getByRole("region", { name })).getAllByRole("paragraph")[0]?.querySelector("code")
+    ?.textContent;
 
 describe("private receipt (spec LEV-005 §3.1, §3.4)", () => {
   it("shows the action, its target and the four axes as separate sections", async () => {
@@ -98,7 +99,10 @@ describe("private receipt (spec LEV-005 §3.1, §3.4)", () => {
 
   it.each([
     [null, "None yet"],
-    ["observed", "Observed: Levyrail saw the outcome of its own call; no independent check"],
+    [
+      "observed",
+      "Observed: Levyrail saw a sign of the outcome (the answer to its own call, or a read of the target); not an independent check",
+    ],
     ["certified", "certified (not a level this page knows; treat as unconfirmed)"],
   ])("evidence level %j reads %j", async (level, text) => {
     await receiptPage({ evidence_level: level });
@@ -150,7 +154,18 @@ describe("private receipt (spec LEV-005 §3.1, §3.4)", () => {
       });
       expect(term("Evidence level")).toMatch(/^Claimed, but .* treat as unconfirmed$/);
       expect(term("Evidence level")).not.toMatch(/^Verified/);
-      if (execution === "SUCCEEDED") expect(axis("Verification")).toMatch(/^UNKNOWN \(/);
+      if (execution === "SUCCEEDED")
+        expect(
+          within(screen.getByRole("region", { name: "Verification" })).getByText(
+            "Outcome unknown",
+            { selector: ".lr-badge" },
+          ),
+        ).toBeTruthy();
+      if (execution === "SUCCEEDED") {
+        const region = within(screen.getByRole("region", { name: "Verification" }));
+        expect(region.getByText("UNKNOWN", { selector: "code" })).toBeTruthy();
+        expect(region.queryByText("VERIFIED", { selector: "code" })).toBeNull();
+      }
     },
   );
 

@@ -28,7 +28,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Levyrail" />
     <meta name="application-name" content="Levyrail" />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=522140e741" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -89,8 +89,27 @@
         <a class="brand" href="/" aria-label="Levyrail home"
           ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
         >
+        <nav class="nav" aria-label="Sections">
+          <a href="/#connect">Connect</a>
+          <a href="/#how">How it works</a>
+          <a href="/integrations">Integrations</a>
+          <a href="/#pricing">Pricing</a>
+          <a href="/docs">Docs</a>
+        </nav>
         <div class="top-end">
           <a class="btn btn-p btn-sm" href="/early-access">Get early access</a>
+          <details class="menu-d">
+            <summary class="menu-btn">
+              <span class="menu-icon" aria-hidden="true"></span><span class="menu-text">Menu</span>
+            </summary>
+            <nav class="menu-panel" aria-label="Menu">
+              <a href="/#connect">Connect</a>
+              <a href="/#how">How it works</a>
+              <a href="/integrations">Integrations</a>
+              <a href="/#pricing">Pricing</a>
+              <a href="/docs">Docs</a>
+            </nav>
+          </details>
         </div>
       </div>
     </header>
@@ -470,7 +489,8 @@
         <p>
           A person can stop a whole organisation, or one agent key, at once with the kill switch.
           While it is on, new proposals and tokens are refused, and tokens already issued are
-          revoked. Reports are still accepted, so the record stays complete.
+          revoked. Reports are still accepted, but an action whose token was revoked stays UNKNOWN
+          until a person resolves it.
         </p>
         <h2 id="questions">Questions</h2>
         <h3>Do I need to change my agent?</h3>
@@ -488,6 +508,64 @@
           No. Your policy decides which actions need a person. The rest run inside your rules and
           budget.
         </p>
+        <h2 id="launch-demo">The launch demo</h2>
+        <p class="lead">Approve before. Verify after. On real work.</p>
+        <p>
+          Two setups are being connected for launch to show both halves. The receipts below are
+          illustrations with sample data; real receipts, with private data hidden, replace them at
+          launch.
+        </p>
+        <div class="g2 demo">
+          <article class="card">
+            <p class="tag">Part 1 · Approve before</p>
+            <h3 class="demo-title">EuroVN's content pipeline</h3>
+            <p>
+              EuroVN runs its own content pipeline in Python. Before it publishes an article or
+              calls a paid API, it asks Levyrail: the policy decides, a person approves, and the
+              budget holds.
+            </p>
+            <div class="receipt">
+              <div class="receipt-head">
+                <span>Receipt · publish article</span>
+                <span class="badge b-self">SELF-REPORTED</span>
+              </div>
+              <dl>
+                <dt>Approved</dt>
+                <dd>by a person, before it ran</dd>
+                <dt>Cost</dt>
+                <dd>within the budget</dd>
+                <dt>Result</dt>
+                <dd>reported by the pipeline; Levyrail did not read it back</dd>
+              </dl>
+              <p class="illus">Illustration · sample data</p>
+            </div>
+          </article>
+          <article class="card">
+            <p class="tag">Part 2 · Verify after</p>
+            <h3 class="demo-title">A demo WordPress site</h3>
+            <p>
+              In our demo, an agent publishes a post on a WordPress site. Levyrail then reads the
+              post back from the site's API and stores what it read, so the receipt can say
+              verified, with the evidence. On your own site, Levyrail reads a public HTTPS page you
+              name, such as the published post.
+            </p>
+            <div class="receipt">
+              <div class="receipt-head">
+                <span>Receipt · cms_post</span>
+                <span class="badge b-ok">VERIFIED</span>
+              </div>
+              <dl>
+                <dt>Approved</dt>
+                <dd>by a person, before it ran</dd>
+                <dt>Checked</dt>
+                <dd>independent read of the post: title and text match</dd>
+                <dt>Evidence</dt>
+                <dd>stored with the receipt</dd>
+              </dl>
+              <p class="illus">Illustration · sample data</p>
+            </div>
+          </article>
+        </div>
         <h2 id="more">Read more</h2>
         <ul>
           <li><a href="/human-in-the-loop-ai-agents">Human-in-the-loop approval patterns</a></li>
@@ -506,54 +584,76 @@
 
     <footer>
       <div class="wrap">
-        <div class="about">
-          <a class="brand" href="/"
-            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
-          >
-          <p>Trust your agents. Verify their work.</p>
-          <p><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
-        </div>
-        <div>
-          <h2>Product</h2>
-          <ul>
-            <li><a href="/#how">How it works</a></li>
-            <li><a href="/#demo">Demo</a></li>
-            <li><a href="/#pricing">Pricing</a></li>
-            <li><a href="/integrations">Integrations</a></li>
-            <li><a href="/docs">Docs</a></li>
-            <li><a href="/faq">FAQ</a></li>
-            <li><a href="/early-access">Get early access</a></li>
-          </ul>
-        </div>
-        <div>
-          <h2>Company</h2>
-          <ul>
-            <li><a href="/about">About</a></li>
-            <li><a href="/contact">Contact</a></li>
-          </ul>
-        </div>
-        <div>
-          <h2>Learn</h2>
-          <ul>
-            <li><a href="/how-it-works">How Levyrail works</a></li>
-            <li><a href="/levyrail-vs-approval-tools">vs approval tools</a></li>
-            <li><a href="/approve-ai-agent-actions">Approve actions</a></li>
-            <li><a href="/verify-ai-agent-actions">Verify results</a></li>
-            <li><a href="/ai-agents-wordpress">WordPress agents</a></li>
-            <li><a href="/mcp-agent-approval">MCP approval</a></li>
-          </ul>
+        <div class="f-cols">
+          <div>
+            <h2>Product</h2>
+            <ul>
+              <li><a href="/#pricing">Pricing</a></li>
+              <li><a href="/integrations">Integrations</a></li>
+              <li><a href="/compare">Compare</a></li>
+              <li><a href="/faq">FAQ</a></li>
+              <li><a href="/early-access">Get early access</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Features</h2>
+            <ul>
+              <li><a href="/#connect">Connect agents</a></li>
+              <li><a href="/#how">Rules and approvals</a></li>
+              <li><a href="/#demo">Checks at the source</a></li>
+              <li><a href="/#receipt">Receipts</a></li>
+              <li><a href="/#proof">Proof outside us</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Developers</h2>
+            <ul>
+              <li><a href="/docs">Docs</a></li>
+              <li><a href="/docs-quickstart">Quickstart</a></li>
+              <li><a href="/docs-api">API</a></li>
+              <li><a href="/docs-mcp">MCP server</a></li>
+              <li><a href="/docs-python">Python SDK</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Learn</h2>
+            <ul>
+              <li><a href="/how-it-works">How Levyrail works</a></li>
+              <li><a href="/levyrail-vs-approval-tools">vs approval tools</a></li>
+              <li><a href="/approve-ai-agent-actions">Approve actions</a></li>
+              <li><a href="/verify-ai-agent-actions">Verify results</a></li>
+              <li><a href="/ai-agents-wordpress">WordPress agents</a></li>
+              <li><a href="/mcp-agent-approval">MCP approval</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Company</h2>
+            <ul>
+              <li><a href="/about">About</a></li>
+              <li><a href="/contact">Contact</a></li>
+              <li><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Legal</h2>
+            <ul>
+              <li><a href="/privacy">Privacy</a></li>
+              <li><a href="/terms">Terms</a></li>
+              <li><a href="/security">Security</a></li>
+            </ul>
+          </div>
         </div>
         <div class="f-base">
-          <ul class="f-legal">
-            <li><a href="/privacy">Privacy</a></li>
-            <li><a href="/terms">Terms</a></li>
-            <li><a href="/security">Security</a></li>
-            <li><a href="/status">Status</a></li>
-          </ul>
+          <p class="f-mark">
+            <a class="brand" href="/"
+              ><img src="/logo.svg" alt="" width="20" height="20" />Levyrail</a
+            ><span>© 2026 Levyrail</span>
+          </p>
+          <p class="f-tag">Trust your agents. Verify their work.</p>
+          <p class="f-status"><a href="/status">Status</a></p>
           <p class="fine">
             Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
           </p>
-          <p class="fine">© 2026 Levyrail</p>
         </div>
       </div>
     </footer>

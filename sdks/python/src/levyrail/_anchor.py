@@ -17,7 +17,13 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Literal
 
+from levyrail._confirmation import _MAX_CONFIRMATION_JWS
+
 AnchorProofResult = Literal["included", "not_included", "label_mismatch", "malformed"]
+
+#: The kinds of JWS an anchor entry can be for (ADR-023 §4.1, amended 25/12/2026): each has its own
+#: entry schema and labels, and an entry is never read with another kind's keys.
+AnchorKind = Literal["receipt", "verification", "confirmation"]
 
 
 @dataclass(frozen=True)
@@ -56,24 +62,33 @@ _SOLANA_TX = re.compile(r"[1-9A-HJ-NP-Za-km-z]{64,88}")
 _TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
 _JWS = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 _MAX_JWS = 22029
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+#: The header `typ` of each kind of JWS (ADR-018 §6, ADR-032, ADR-034 §3.3): the leaf is the same
+#: for all of them, so this is what tells an entry's own JWS from another kind's.
+_TYPS: dict[str, str] = {
+    "receipt": "levyrail-receipt+jws",
+    "verification": "levyrail-verification+jws",
+    "confirmation": "levyrail-confirmation+jws",
+}
+_SCHEMAS: dict[str, str] = {
+    "receipt": "levyrail.receipt_anchor.v1",
+    "verification": "levyrail.verification_anchor.v1",
+    "confirmation": "levyrail.confirmation_anchor.v1",
+}
 _MIN_TREE = 16
 _MAX_TREE = 2**20
 _MAX_SAFE_INTEGER = 2**53 - 1
-_ENTRY_KEYS = frozenset(
-    (
-        "schema",
-        "receipt_version",
-        "kid",
-        "period",
-        "tree_size",
-        "leaf_index",
-        "salt",
-        "path",
-        "root",
-        "chains",
-    )
-)
+_BODY_KEYS = ("period", "tree_size", "leaf_index", "salt", "path", "root", "chains")
+_ENTRY_KEYS: dict[str, frozenset[str]] = {
+    "receipt": frozenset(("schema", "receipt_version", "kid", *_BODY_KEYS)),
+    "verification": frozenset(("schema", "kid", *_BODY_KEYS)),
+    "confirmation": frozenset(("schema", "confirmation_id", "kid", *_BODY_KEYS)),
+}
 _CHAIN_KEYS = frozenset(("chain", "tx", "status", "block", "block_time"))
+#: The day's RFC 3161 timestamp on an entry (ADR-035 §3.4): optional, outside the signature and
+#: outside the leaf, so it never changes whether a proof is `included`.
+_TIMESTAMP_KEYS = frozenset(("status", "gen_time", "tsa", "token_sha256"))
+_TSA = re.compile(r"[\x20-\x7e]{1,256}")
 
 
 def leaf_hash(data: bytes) -> bytes:
@@ -200,6 +215,28 @@ def _is_chain_entry(x: Any) -> bool:
     )
 
 
+def _is_timestamp(x: Any) -> bool:
+    """`AnchorTimestamp` of the contract: `gen_time`, `tsa` and `token_sha256` are set exactly when
+    `status` is `stamped`; `tsa` is printable ASCII, 1 to 256 characters. A `gen_time` in the year
+    0000 is refused here, as in the TypeScript verifier, though the contract's schema takes it."""
+    if not isinstance(x, dict) or set(x) != _TIMESTAMP_KEYS:
+        return False
+    status, gen_time, tsa, token = x["status"], x["gen_time"], x["tsa"], x["token_sha256"]
+    if not isinstance(status, str) or status not in ("pending", "stamped", "failed"):
+        return False
+    if status != "stamped":
+        return gen_time is None and tsa is None and token is None
+    return (
+        isinstance(gen_time, str)
+        and _TIME.fullmatch(gen_time) is not None
+        and _is_time(gen_time)
+        and isinstance(tsa, str)
+        and _TSA.fullmatch(tsa) is not None
+        and isinstance(token, str)
+        and _HEX32.fullmatch(token) is not None
+    )
+
+
 def _is_time(t: str) -> bool:
     """A time that exists (year 0001 or later), in the form `YYYY-MM-DDTHH:MM:SS.mmmZ`."""
     try:
@@ -211,7 +248,8 @@ def _is_time(t: str) -> bool:
 
 @dataclass(frozen=True)
 class _Entry:
-    receipt_version: int
+    receipt_version: int | None
+    confirmation_id: str | None
     kid: str
     period: str
     tree_size: int
@@ -221,13 +259,20 @@ class _Entry:
     root: str
 
 
-def _parse_entry(a: Any) -> _Entry | None:
-    """ADR-023 §4.2 step 1: the entry is exactly `levyrail.receipt_anchor.v1`, or None."""
-    if not isinstance(a, dict) or set(a) != _ENTRY_KEYS:
+def _parse_entry(a: Any, kind: str = "receipt") -> _Entry | None:
+    """ADR-023 §4.2 step 1: the entry is exactly the schema of the JWS's kind, or None."""
+    if kind not in _SCHEMAS or not isinstance(a, dict):
         return None
-    if a["schema"] != "levyrail.receipt_anchor.v1" or not isinstance(a["schema"], str):
+    keys = set(a)
+    if keys not in (_ENTRY_KEYS[kind], _ENTRY_KEYS[kind] | {"timestamp"}):
         return None
-    version, size, index = _int(a["receipt_version"]), _int(a["tree_size"]), _int(a["leaf_index"])
+    if "timestamp" in a and not _is_timestamp(a["timestamp"]):
+        return None
+    if a["schema"] != _SCHEMAS[kind] or not isinstance(a["schema"], str):
+        return None
+    version = _int(a["receipt_version"]) if kind == "receipt" else None
+    size, index = _int(a["tree_size"]), _int(a["leaf_index"])
+    cid = a["confirmation_id"] if kind == "confirmation" else None
     kid, period, salt, path, root, chains = (
         a["kid"],
         a["period"],
@@ -236,7 +281,9 @@ def _parse_entry(a: Any) -> _Entry | None:
         a["root"],
         a["chains"],
     )
-    if version is None or version < 1:
+    if kind == "receipt" and (version is None or version < 1):
+        return None
+    if kind == "confirmation" and (not isinstance(cid, str) or _UUID.fullmatch(cid) is None):
         return None
     if not isinstance(kid, str) or _KID.fullmatch(kid) is None:
         return None
@@ -264,7 +311,7 @@ def _parse_entry(a: Any) -> _Entry | None:
     tests = sum(1 for n in names if n in ANCHOR_TEST_CHAINS)
     if tests not in (0, len(names)):
         return None
-    return _Entry(version, kid, period, size, index, salt, path, root)
+    return _Entry(version, cid, kid, period, size, index, salt, path, root)
 
 
 def _json_part(s: str) -> Any:
@@ -282,19 +329,33 @@ def _no_constant(name: str) -> Any:
     raise ValueError(f"{name} is not JSON")
 
 
-def verify_anchor_proof(jws: Any, anchor: Any) -> AnchorProofVerdict:
-    """Checks one anchor entry against a receipt's JWS (ADR-023 §4.2), off-line, in this order:
+def verify_anchor_proof(
+    jws: Any, anchor: Any, *, kind: AnchorKind = "receipt"
+) -> AnchorProofVerdict:
+    """Checks one anchor entry against a JWS (ADR-023 §4.2), off-line, in this order:
     the entry's schema; `0 <= leaf_index < tree_size`; the path's RFC 9162 length for that index
     and size; the root recomputed from the leaf `salt ‖ jws` and the path (`not_included` when it
-    differs); the JWS's `kid` and `receipt_version` against the entry's labels (`label_mismatch`).
-    The JWS is taken as the API serves it, its ASCII bytes. The signature is not checked here.
-    Untrusted input never raises."""
+    differs); the JWS's labels against the entry's (`label_mismatch`): `kid` and `receipt_version`
+    for a receipt, `kid` alone for a verification, `confirmation_id` and `kid` for a confirmation.
+    `kind` names the JWS, and so the entry schema it must have (amended 25/12/2026): an entry of
+    another schema, or with another kind's keys, is `malformed`. The JWS is taken as the API serves
+    it, its ASCII bytes. The signature is not checked here. Untrusted input never raises."""
     malformed = AnchorProofVerdict("malformed")
-    if not isinstance(jws, str) or len(jws) > _MAX_JWS or _JWS.fullmatch(jws) is None:
+    longest = (
+        _MAX_JWS if kind == "receipt" else _MAX_CONFIRMATION_JWS
+    )  # 22029, 22036 for the others
+    if not isinstance(jws, str) or len(jws) > longest or _JWS.fullmatch(jws) is None:
         return malformed
-    a = _parse_entry(anchor)
+    a = _parse_entry(anchor, kind)
     if a is None or not 0 <= a.leaf_index < a.tree_size:
         return malformed
+    h, p, _ = jws.split(".")
+    header, payload = _json_part(h), _json_part(p)
+    typ = header.get("typ") if isinstance(header, dict) else None
+    if (kind == "receipt" and typ in (_TYPS["verification"], _TYPS["confirmation"])) or (
+        kind != "receipt" and typ != _TYPS[kind]
+    ):
+        return malformed  # the JWS is of another kind than the entry's schema (ADR-023 §4.2)
     leaf = leaf_hash(bytes.fromhex(a.salt) + jws.encode("ascii"))
     root = root_from_inclusion_path(
         leaf, a.leaf_index, a.tree_size, [bytes.fromhex(p) for p in a.path]
@@ -303,12 +364,13 @@ def verify_anchor_proof(jws: Any, anchor: Any) -> AnchorProofVerdict:
         return malformed
     if root.hex() != a.root:
         return AnchorProofVerdict("not_included")
-    h, p, _ = jws.split(".")
-    header, payload = _json_part(h), _json_part(p)
     if not isinstance(header, dict) or not isinstance(payload, dict):
         return malformed
     kid = header.get("kid")
-    version = _int(payload.get("receipt_version"))
-    if not isinstance(kid, str) or kid != a.kid or version != a.receipt_version:
+    if not isinstance(kid, str) or kid != a.kid:
+        return AnchorProofVerdict("label_mismatch")
+    if kind == "receipt" and _int(payload.get("receipt_version")) != a.receipt_version:
+        return AnchorProofVerdict("label_mismatch")
+    if kind == "confirmation" and payload.get("confirmation_id") != a.confirmation_id:
         return AnchorProofVerdict("label_mismatch")
     return AnchorProofVerdict("included", a.root, a.period, a.tree_size)

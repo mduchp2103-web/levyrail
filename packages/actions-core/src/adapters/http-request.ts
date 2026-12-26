@@ -2,6 +2,7 @@ import type { Json } from "@levyrail/contracts";
 import {
   type Adapter,
   AdapterPayloadError,
+  type AnySnapshot,
   type ObserveResult,
   type PlannedCheck,
 } from "../adapter.js";
@@ -122,6 +123,45 @@ function verification(v: Json | undefined, path: string): Obj {
   return { check: HTTP_CHECK, url: url.href, expect };
 }
 
+/** F12-1 (ADR-006 §7.2 item 2): why a declared `http_check` cannot verify its action. */
+export const CHECK_INELIGIBLE = ["check_not_on_target", "check_status_only"] as const;
+export type CheckIneligible = (typeof CHECK_INELIGIBLE)[number];
+
+/**
+ * The host name of a stored canonical https `href` as ADR-006 §7.2 item 1 compares it: one trailing
+ * dot off, the port not compared. Read from the href as stored, with no length limit, so that the
+ * database's own reading of the stored payload (planned for public eligibility, F12-3) can match it.
+ */
+function comparedHost(href: unknown): string | null {
+  if (typeof href !== "string" || !href.startsWith("https://")) return null;
+  let u: URL;
+  try {
+    u = new URL(href);
+  } catch {
+    return null;
+  }
+  if (u.hostname === "") return null;
+  return u.hostname.endsWith(".") ? u.hostname.slice(0, -1) : u.hostname;
+}
+
+/**
+ * F12-1 (ADR-006 §7.2): null when the snapshot declares no `http_check` or an eligible one (on the
+ * host of `payload.url`, naming content); otherwise the reason. An ineligible check is planned as
+ * nothing: never read, never verified, never observed.
+ */
+export function httpCheckIneligible(snapshot: AnySnapshot): CheckIneligible | null {
+  if (snapshot.schema !== ACTION_SNAPSHOT_SCHEMA) return null;
+  if (snapshot.payload_schema !== HTTP_REQUEST_PAYLOAD_SCHEMA) return null;
+  const v = snapshot.payload.verification;
+  if (!isObj(v) || v.check !== HTTP_CHECK) return null;
+  const own = comparedHost(snapshot.payload.url);
+  if (own === null || comparedHost(v.url) !== own) return "check_not_on_target";
+  const e = v.expect;
+  if (!isObj(e) || (e.body_contains === undefined && e.body_sha256 === undefined))
+    return "check_status_only";
+  return null;
+}
+
 /** The port the worker supplies to `observe_result`: the bounded read of `http_check`. */
 export const HTTP_CHECK_PORT = "http_check";
 export interface HttpCheckRead {
@@ -188,7 +228,8 @@ export const httpRequestAdapter: Adapter = {
     if (snapshot.schema !== ACTION_SNAPSHOT_SCHEMA) return [];
     if (snapshot.payload_schema !== HTTP_REQUEST_PAYLOAD_SCHEMA) return [];
     const v = snapshot.payload.verification;
-    return isObj(v) && v.check === HTTP_CHECK ? [{ check: HTTP_CHECK, params: v }] : [];
+    if (!isObj(v) || v.check !== HTTP_CHECK || httpCheckIneligible(snapshot) !== null) return [];
+    return [{ check: HTTP_CHECK, params: v }];
   },
   /**
    * Leaving `UNKNOWN` (ADR-007 §2.4 item 1): the same read as the verifier. `present` only on

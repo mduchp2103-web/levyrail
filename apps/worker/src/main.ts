@@ -15,6 +15,8 @@ import {
 import * as schema from "@levyrail/db";
 import { type RuntimeEnv, RuntimeEnvError } from "@levyrail/contracts";
 import { RATES } from "@levyrail/vat-info";
+import { packBuilder } from "./evidence-pack-builder.js";
+import { runEvidencePackSignPass } from "./evidence-pack-sign-job.js";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
 import { SigningGate, readSigningConfig } from "./receipt-signing.js";
 import {
@@ -29,10 +31,14 @@ import { editPassLogged, telegramEditor } from "./chat-edit.js";
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
 import { anchorSetup } from "./anchor-config.js";
 import { ANCHOR_PASS_EVERY_MS, anchorPassDeps, runAnchorPass } from "./anchor-pass.js";
+import { sendConfirmationMails } from "./confirmation-mail.js";
+import { type TsaSetup, tsaSetup } from "./anchor-tsa.js";
 import { resendMailSender } from "./resend-mail.js";
 import {
   type AnchorLoopSettings,
   type ChatSendSettings,
+  type ConfirmationMailSettings,
+  type EvidencePackSettings,
   type KillSwitchEventsSettings,
   type VerifyLoopSettings,
   type WeeklyQueueSettings,
@@ -207,6 +213,10 @@ export async function main(
         housekeeping: {},
         anomaly: {},
         chat: chatSendSettings(config),
+        // ...and so are the e-mails of a client's confirmation link (ADR-034 §3.2).
+        ...optional("confirmationMail", confirmationMailSettings(config)),
+        // ...and the evidence packs are built and signed by it (ADR-034 §4.2).
+        ...optional("evidencePacks", evidencePackSettings(config, env)),
         // ...and so are the outbound webhooks (ADR-028 §2.5), once the process has the key that
         // opens the endpoints' signing secrets.
         ...optional("webhooks", webhookSendSettings(config, env)),
@@ -215,7 +225,7 @@ export async function main(
         killSwitchEvents: killSwitchEventsSettings(),
         // ...and the weekly report is queued (ADR-027 §2.3) only when its e-mail can be sent.
         ...optional("weekly", weeklyQueueSettings(config)),
-        ...anchorLoopSettings(env),
+        ...anchorLoopSettings(env, undefined, anchorTimestampSetup(env)),
         // ...and the verify-only reads (ADR-032 §3.4): always on, because a job exists only once
         // the API stored a verification; each read uses the org's own pinned account.
         verify: verifyLoopSettings(db, publicCheck, connector, config.leaseSeconds),
@@ -248,6 +258,22 @@ export function verifyLoopSettings(
 }
 
 /**
+ * The timestamp authority (ADR-035 §3.2), from the environment only. Its note goes to the log once
+ * at start (`anchor_tsa_off …` or `anchor_tsa_on`, never the URL or the credential); null when off,
+ * and the build then enqueues no timestamp job.
+ */
+export function anchorTimestampSetup(
+  env: Record<string, string | undefined>,
+  log: (line: string) => void = (l) => {
+    console.error(l);
+  },
+): TsaSetup | null {
+  const { tsa, notes } = tsaSetup(env);
+  for (const note of notes) log(note);
+  return tsa;
+}
+
+/**
  * Anchoring (ADR-023), from the environment only. Its notes go to the log at start (never a key,
  * an address or a URL); with no chain configured the loop runs no anchor pass. The transport gets
  * no `ca`: production keeps the system's trust store (C4 on #1571).
@@ -257,10 +283,11 @@ export function anchorLoopSettings(
   log: (line: string) => void = (l) => {
     console.error(l);
   },
+  tsa: TsaSetup | null = null,
 ): { anchor?: AnchorLoopSettings } {
   const setup = anchorSetup(env);
   for (const note of setup.notes) log(note);
-  const deps = anchorPassDeps(setup, log);
+  const deps = anchorPassDeps(setup, log, undefined, tsa);
   if (deps === null) return {};
   return {
     anchor: {
@@ -311,6 +338,58 @@ export function chatSendSettings(
         await editPassLogged({ db, telegram: editor });
       }
     },
+  };
+}
+
+/**
+ * The sender of the confirmation e-mails (ADR-034 §3.2). Without an e-mail sender nothing is claimed
+ * (said once): a due e-mail waits, and its request expires if none is ever set.
+ */
+export function confirmationMailSettings(
+  config: Partial<Pick<WorkerConfig, "emailSender">>,
+  fetchFn?: typeof fetch,
+): ConfirmationMailSettings | undefined {
+  const m = config.emailSender ?? null;
+  if (m === null) {
+    console.error("worker confirmation mail: off (no e-mail sender is configured)");
+    return undefined;
+  }
+  const email = resendMailSender({
+    apiKey: m.apiKey,
+    from: m.from,
+    ...(fetchFn === undefined ? {} : { fetch: fetchFn }),
+  });
+  return {
+    run: (db, stopped) => sendConfirmationMails({ db, email, appOrigin: m.appOrigin, stopped }),
+  };
+}
+
+/** A pack is one receipt's: a few in one pass, each with time for a slow read and a long file table. */
+const EVIDENCE_PACK_BATCH = 5;
+const EVIDENCE_PACK_LEASE_SECONDS = 120;
+
+/**
+ * The evidence packs (ADR-034 §4.2). Without this deployment's issuer or its dashboard address no pack
+ * can name its keys or its public page: nothing is claimed (said once), the jobs wait, and a download is
+ * served unsigned. The currency is the API's setting, with its default: both write the same `receipt.json`.
+ */
+export function evidencePackSettings(
+  config: Partial<Pick<WorkerConfig, "appOrigin">>,
+  env: Record<string, string | undefined>,
+): EvidencePackSettings | undefined {
+  const issuer = env.LEVYRAIL_RECEIPT_ISSUER ?? "";
+  const appOrigin = config.appOrigin ?? "";
+  if (issuer === "" || !isAppOrigin(appOrigin)) {
+    console.error("worker evidence packs: off (LEVYRAIL_RECEIPT_ISSUER or a valid LEVYRAIL_APP_ORIGIN is not set)"); // prettier-ignore
+    return undefined;
+  }
+  const currency = env.LEVYRAIL_COST_CURRENCY ?? "USD";
+  if (!/^[A-Z]{3}$/.test(currency))
+    throw new ConfigError("LEVYRAIL_COST_CURRENCY must be a three-letter code");
+  const builder = packBuilder({ issuer, currency, appOrigin });
+  return {
+    run: (deps, onError, stopped) =>
+      runEvidencePackSignPass(deps, builder, EVIDENCE_PACK_LEASE_SECONDS, EVIDENCE_PACK_BATCH, onError, stopped), // prettier-ignore
   };
 }
 

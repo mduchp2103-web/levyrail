@@ -173,16 +173,23 @@ export function Connectors({
     const ask = api.countPublicLinks;
     if (asking === null || ask === undefined) return;
     update((s) => ({ ...s, links: { id: asking, count: "loading" }, withdraw: false }));
+    // An answer that lands after the question closed or the page went sets nothing.
+    let live = true;
     ask(asking).then(
       (n) => {
+        if (!live) return;
         update((s) => (s.links?.id === asking ? { ...s, links: { id: asking, count: n } } : s));
       },
       () => {
+        if (!live) return;
         update((s) =>
           s.links?.id === asking ? { ...s, links: { id: asking, count: "failed" } } : s,
         );
       },
     );
+    return () => {
+      live = false;
+    };
   }, [asking, api]);
 
   async function start(begin: () => Promise<string>, sentence: (err: unknown) => string) {

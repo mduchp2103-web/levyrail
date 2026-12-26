@@ -1,6 +1,12 @@
 # ADR-027 — The weekly report e-mail and the audit export
 
 - Status: **Accepted** on 18/12/2026, as written (levyrail-ops #4, 7835787166). Wave 2, weekly report and audit export.
+- Amendment of 25/12/2026, approved by the maintainer (levyrail-ops #5, comment 8062655440): §2.8 and §2.2 add the invisible
+  characters `U+200B`, `U+2060` and `U+FEFF` to what the CSV cells and the e-mail's name clean
+  (review finding T19). Name validation (spec §4.12a) is not changed. The code change updates
+  spec §4.12b's list of replaced characters in the same PR.
+- Amendment A2 (§7, the report's approval and verification states; findings F8-1 and F8-2):
+  **Accepted** (maintainer approval of 26/12/2026, levyrail-ops #5 8093545582).
 - Date: 2026-12-16
 - Ticket: wave 2 · hard rules 1, 2, 3, 5, 7, 8, 10 and 16
 - Follows:
@@ -68,8 +74,11 @@ The test matrix (`docs/lev-001/test-matrix.md`, wave 2) rates both High:
 Only counts and money, a link and the client's name. It holds no row, no payload text, no agent
 name, no host or URL, no person's name or address, and no settle note.
 
-- **The client.** One body line with the org's `name`, written as the report page writes it (spec
-  §4.12a), with control, bidirectional and tag characters removed and at most 80 characters. It
+- **The client.** One body line with the same `name` the report page shows (spec §4.12a), with
+  control, bidirectional and tag characters and §2.8's invisible characters (`U+200B`, `U+2060`,
+  `U+FEFF`) each replaced by a space (runs of spaces collapse and the ends are trimmed, so two words
+  never join; unlike a CSV cell, which shows `U+FFFD`), and at most 80 characters. On main,
+  `U+FEFF` already becomes a space (a JavaScript `\s`); `U+200B` and `U+2060` are the change. It
   is in the body only, never in the subject or in a header. The name is the one piece of tenant
   text in the message.
 - **The period.** The UTC week from Monday 00:00 to the next Monday 00:00; an action belongs to the
@@ -258,7 +267,19 @@ they do. A window that is not a whole week or a whole month is only for the test
   - the bidirectional controls and marks `U+061C`, `U+200E`, `U+200F`, `U+202A`–`U+202E` and
     `U+2066`–`U+2069`;
   - the line and paragraph separators `U+2028` and `U+2029`;
-  - the tag characters `U+E0000`–`U+E007F` (spec §4.12a already refuses them in a name).
+  - the tag characters `U+E0000`–`U+E007F` (spec §4.12a already refuses them in a name);
+  - the invisible characters `U+200B` (zero width space), `U+2060` (word joiner) and `U+FEFF`
+    (zero width no-break space) inside a cell. They show nothing, so they could hide text, and they
+    only affect line breaking, which a cell does not need. It is a trade-off: text that puts
+    `U+200B` between words (Thai, Khmer, Lao, Myanmar) shows `U+FFFD` there. `U+200C` and `U+200D`
+    (zero width non-joiner and joiner) stay, because emoji sequences and some scripts (Persian and
+    other Arabic-script languages, the Indic scripts) need them to read right. Other invisible
+    characters (for example `U+00AD`, `U+2061`–`U+2064`, `U+180E`, the fillers, variation selectors)
+    are left out on purpose:
+    they are not part of this decision.
+
+  The one byte order mark that starts the file is written by the writer after this step and is not
+  a cell character; a `U+FEFF` inside any cell, the first header cell included, is replaced.
 
   A cell therefore never shows other text than it holds, and a row is always one line. This step
   comes **first**.
@@ -307,8 +328,8 @@ A test names the case it covers. Every database, worker or route test uses two o
   e-mails, each with its own client's counts; the agency org's own destinations receive nothing
   about its clients.
 - **AC-W10, the name.** The body has one line "Workspace: <name>" with the org's name; a name holding
-  control, bidirectional or tag characters, or 200 characters, is cleaned and cut to 80 as §2.2
-  says; the subject and the headers never hold it.
+  control, bidirectional, tag or §2.8's invisible characters, or 200 characters, is cleaned and
+  cut to 80 as §2.2 says (`a<U+200B>b` reads `a b`); the subject and the headers never hold it.
 
 ### 3.2 Delivery (C1, worker)
 
@@ -369,9 +390,10 @@ A test names the case it covers. Every database, worker or route test uses two o
   leading `U+0020`, `U+00A0` or `U+3000` (the quote goes first), and a field that starts with a tab
   gets it. A field that starts with a carriage return or a line feed starts with `U+FFFD` and is
   not quoted twice.
-- **AC-F2.** Every character of §2.8's replacement list becomes `U+FFFD`, `U+061C`, `U+200E`,
-  `U+200F`, `U+2028`, `U+2029` and the tag range included; a line feed inside a field never
-  produces a second line.
+- **AC-F2.** Every character of §2.8's replacement list becomes `U+FFFD`; that includes `U+061C`,
+  `U+200E`, `U+200F`, `U+2028`, `U+2029`, `U+200B`, `U+2060`, `U+FEFF` and the tag range. A line
+  feed inside a field never produces a second line. `U+200C` and `U+200D` stay as they are, and the
+  file still starts with exactly one `U+FEFF`.
 - **AC-F6.** `null` is an empty field, booleans are `true` and `false`, and `cost_currency` is empty
   exactly when the amount is.
 - **AC-F3.** Quotes and commas stay inside one field; a round trip through an RFC 4180 parser gives
@@ -449,3 +471,100 @@ A test names the case it covers. Every database, worker or route test uses two o
   limit, the ADR-017 §2.2 row, the e-mail provider call of §2.5, with AC-W1, W2, W7, AC-W10, AC-X1 to X8, AC-X11, AC-F1 to F6 and
   AC-D10 (with C1).
 - **C8:** the screens of §3.5.
+
+## 7. Amendment A2 (accepted 26/12/2026): the report's approval and verification states
+
+- Status: **Accepted**. The maintainer approved both points: the report says plainly when
+  Levyrail's own check did not match, and when an approval lost its validity, and counts each apart
+  (levyrail-ops #5 8093545582). Beyond the two points, this text decides three details: an `ALLOW`
+  action that ends `INVALIDATED` or `EXPIRED` is `null`; a request withdrawn before any decision is
+  `null`; one approved and then withdrawn stays `approved`. Raised by the Fable audit, round 2, area 18
+  (findings F8-1 and F8-2, levyrail-ops #2 8093284053).
+- Changes: `GET /v1/report` (spec §4.12): one row field gains two values, one row field and three
+  totals are new. The export (§2.7) and the e-mail (§2.2) carry them. This is a change of the
+  report's meaning, so it comes here first (hard rule 8). No receipt, no signature and no public
+  page changes.
+
+### 7.1 Why
+
+- **F8-1.** A success that Levyrail's own independent read contradicted (execution `SUCCEEDED`,
+  verification `FAILED`) reads in the report exactly like an unchecked success:
+  - the row says `outcome SUCCEEDED` with the evidence level of where the outcome came from;
+  - the totals count it as succeeded;
+  - neither the CSV nor the e-mail says the read failed.
+- **F8-2.** The row's `approval` reads only the person's decision:
+  - an approval that was later `INVALIDATED` (hard rule 4) reads `approved`, with no outcome, and is
+    counted in `approved_by_person`;
+  - a `REQUIRE_APPROVAL` action that expired with no decision reads `null`, which the spec defines
+    as "no person was needed".
+
+### 7.2 Decision
+
+1. **`approval`** is `approved`, `refused`, `waiting`, `invalidated`, `expired` or `null`. The
+   authorization's end state is read first, then the decision.
+   - `invalidated`: a person was needed or decided, and the authorization ended `INVALIDATED`
+     (hard rule 4), whether or not a person had approved.
+   - `expired`: a person was needed or decided, and the authorization ended `EXPIRED`, decided or
+     not. This covers an approval offer that expired before dispatch.
+   - `null`: no person was needed, so an `ALLOW` action that ends `INVALIDATED` or `EXPIRED`
+     (an authorization that expired before dispatch) is `null`. A
+     request withdrawn (`CANCELLED`) before any decision is also `null`. A request approved and then
+     withdrawn stays `approved`.
+   - The words of every surface (the page, the CSV, the e-mail) say the action did not run on this
+     approval; they do not say whether a person answered. `invalidated` also covers a request still
+     waiting, and `expired` an approved offer that ran out before dispatch.
+2. **`verification`** is new on every row: `VERIFIED`, `FAILED`, `UNKNOWN` or `NOT_CHECKED`. It is
+   the action's verification state at the report's snapshot, in the receipt's words. It is never
+   null, since every action has one.
+   - A success whose read failed is `outcome SUCCEEDED` with `verification FAILED`, never merged into
+     one word.
+   - `evidence_level` keeps its meaning: where the outcome came from.
+3. **Totals:**
+   - `approved_by_person` counts only rows whose `approval` is `approved`;
+   - new `invalidated` and `expired` count those rows;
+   - new `verification_failed` counts the month's actions whose verification is `FAILED`. It is a
+     part of `succeeded`, not next to it: only a `SUCCEEDED` action has a verification state other than
+     `NOT_CHECKED` (`actions_verification_needs_execution`, migration 0028).
+   - The other totals are unchanged.
+4. **Export (§2.7).** The CSV adds one column, `verification`, after `evidence_level`. `approval`
+   cells may hold the two new values. The safe-cell rules of §2.8 apply unchanged.
+5. **E-mail (§2.2).** The e-mail has figures, not rows. The three new totals are added when they are
+   not zero. `verification_failed` is a line right under "Ended SUCCEEDED": "of these, Levyrail's
+   read did not match".
+6. **One count, three outputs.** The counting function stays shared: the page, the CSV and the
+   e-mail read the same values (AC-W4).
+
+### 7.3 Compatibility and order
+
+- `MonthlyReport` is strict, and the API checks its own answer with it
+  (`apps/api/src/routes/report.ts`). So in C3's contract PR the new row field and the three totals
+  are **optional** (absent, never `null` in their place), as `public_id` still is. They become required in
+  the PR that fills them (C1's count with C2's route).
+
+- `/v1/report` and its export are session routes for the dashboard. They are not in the v1 freeze,
+  and no SDK reads them.
+- A client that rejects an unknown `approval` value must update, so the dashboard ships with the
+  route (C8, C5).
+- Older months are counted again at each read, so no stored row is rewritten (rule 3).
+
+### 7.4 Acceptance tests (red before, green after)
+
+Real PostgreSQL, two orgs, two sites.
+
+1. A dispatched success whose independent read failed: `outcome SUCCEEDED`,
+   `verification FAILED`, and counted in `verification_failed`. The CSV row and the e-mail say so.
+2. An approval later invalidated: `approval invalidated`, counted in `invalidated`, not in
+   `approved_by_person`.
+3. A `REQUIRE_APPROVAL` action expired undecided, and one approved whose offer expired before
+   dispatch: both `approval expired`, counted in `expired`, not in `approved_by_person`.
+4. An `ALLOW` action: `approval null`, also when it ends `INVALIDATED` or `EXPIRED`. A request withdrawn before
+   any decision: `null`.
+5. The other org's actions change none of the figures.
+
+### 7.5 Owners and gates
+
+- **C3** (gate C14): this text, spec §4.12 and §4.12b (`planned` lines), the contract (`ReportRow`, `ReportTotals`).
+- **C1** (gate C14): the counting function and its tests (the red test of F8-1 and F8-2 is in the
+  finding).
+- **C2** (gate C14): the CSV column and the e-mail lines.
+- **C8 and C5:** the report page.

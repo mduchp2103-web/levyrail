@@ -11,11 +11,12 @@
         },
         "execution_mode": {
           "type": "string",
-          "enum": ["managed", "delegated"]
+          "enum": ["managed", "delegated"],
+          "description": "Leave it out: the default, delegated, means that you do the work yourself. managed is refused to customer keys."
         },
         "payload": {
           "type": "object",
-          "description": "The action's payload, as the type defines.",
+          "description": "The action's payload, as its type defines. For http.request, you make the request yourself and Levyrail never sends it. An http.request payload has these required fields: `method` (GET, HEAD, POST, PUT, PATCH, DELETE), `url` (https with no query string, fragment, user name or password) and `summary` (1 to 500 characters, not blank, shown to the person who approves). It may also have `body_sha256` (64 lower-case hex, the SHA-256 of the body you will send) and `verification`, an object of `check` (\"http_check\"), `url` (the public https address Levyrail reads, without signing in, to check the result: a DNS name, and the same rules as for the first address) and `expect`, an object of `status` (200 to 299) and, if wanted, `body_contains` (1 to 256 characters) and `body_sha256`. An http.request payload takes no other field: never put a header, a body or a key in it. Without `verification` its result stays self-reported. The result can be verified only by a check whose `url` has exactly the host name of the action's `url` (www.example.com is not example.com) and whose `expect` has `body_contains` (text that is there only after the action) or `body_sha256` (of the page Levyrail reads, not of the body you send); any other check is accepted but never run.",
           "additionalProperties": true
         },
         "estimate": {

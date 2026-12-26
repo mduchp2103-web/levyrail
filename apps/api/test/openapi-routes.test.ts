@@ -44,7 +44,7 @@ const wiredApp = () =>
       emailSender: new FakeEmailSender(),
       ipHashKey: "k".repeat(32),
       appOrigin: "https://app.example.com",
-      verify: { signupsPerIpDay: 5, freeBudgetMicros: 5_000_000n },
+      verify: { signupsPerIpDay: 5, freeBudgetMicros: 5_000_000n, signInCode: true },
     },
     chat: { codeKey: new Uint8Array(32) },
     emailChecks: { emailSender: new FakeEmailSender(), appOrigin: "https://app.example.com" },

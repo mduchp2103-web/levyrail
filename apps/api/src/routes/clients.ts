@@ -24,8 +24,6 @@ import { resolveSession } from "@levyrail/db";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { Env } from "../auth.js";
-import { credentialLimit } from "../auth.js";
-import { clientIp, keyedHash } from "../auth/identity.js";
 import {
   createCounter,
   nodeSocketAddress,
@@ -33,6 +31,7 @@ import {
   rateLimitHeaders,
   refusal,
   tooMany,
+  ipSubjectHash,
 } from "../auth/rate-limit.js";
 import {
   accountLocked,
@@ -45,7 +44,9 @@ import { csrfToken, newSessionSecret } from "../auth/session-cookie.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { checkBody, readBounded } from "./actions.js";
+import { requireRole } from "../auth/member-role.js";
 import { type ActiveSession, signedInPerson } from "./person-session.js";
+import { requestClientIp } from "../auth/request-address.js";
 
 /** A client the session may choose, as the store lists it (spec A.4). */
 export interface SessionClient {
@@ -190,8 +191,6 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
   app.get("/v1/clients", async (c) => {
     const state = await signedInPerson(c, deps, { csrf: true });
     if (state instanceof Response) return state;
-    const limited = await credentialLimit(deps, `session:${state.sessionId}`);
-    if (limited !== null) return limited;
     if (Object.keys(c.req.queries()).length > 0)
       return problemResponse(c, "validation_failed", { detail: "unknown query parameter" });
     const list = await store.list(credentialOf(state));
@@ -205,8 +204,11 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
   app.post("/v1/clients", async (c) => {
     const state = await signedInPerson(c, deps, { csrf: true });
     if (state instanceof Response) return state;
-    const limited = await credentialLimit(deps, `session:${state.sessionId}`);
-    if (limited !== null) return limited;
+    // ADR-017 §2.2: adding a client org is the `owner`'s; after the per-session limit and before
+    // the body (spec §6.3b: limits, scope, role, body). A viewer of one client must not open another
+    // org under the account (C4-F1).
+    const refused = requireRole(c, state.session.role, "owner");
+    if (refused !== null) return refused;
     const body = await readBody(c, CreateClientRequest);
     if (body instanceof Response) return body;
     const idem = parseIdempotencyKey(c.req.header("Idempotency-Key"));
@@ -249,11 +251,14 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
   app.post("/v1/session/client", async (c) => {
     const state = await signedInPerson(c, deps, { csrf: true });
     if (state instanceof Response) return state;
-    const limited = await credentialLimit(deps, `session:${state.sessionId}`);
-    if (limited !== null) return limited;
     const body = await readBody(c, SwitchClientRequest);
     if (body instanceof Response) return body;
-    const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
+    const ip = requestClientIp(c, {
+      source: limits.clientAddress,
+      hops,
+      socketAddress: socketAddress(c),
+      logger: limits.logger,
+    });
     if (ip === null) {
       deps.logger?.error("client switch: client address unavailable");
       return refusal("service_unavailable", { "Retry-After": "5" });
@@ -266,7 +271,7 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
       ...credentialOf(state),
       clientOrgId: body.client_id,
       newSecretHash,
-      ipHmac: keyedHash(limits.ipHashKey, "ip", ip),
+      ipHmac: ipSubjectHash(limits.ipHashKey, ip),
     });
     if (r.kind === "not_found") return problemResponse(c, "not_found", {}, NO_STORE);
     if (r.kind === "invalid_session") return unauthorized({ kind: "invalid" });

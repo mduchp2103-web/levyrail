@@ -1,6 +1,11 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, isDefiniteRefusal, type ApiClient } from "./api.js";
 import { ConnectorRead } from "./ConnectorRead.js";
+import { Confirmations } from "./Confirmations.js";
+import type { ConfirmationsApi } from "./confirmations.js";
+import { EvidencePackButton } from "./EvidencePackButton.js";
+import type { PackApi } from "./evidence-pack.js";
+import { PageHeader } from "./ui/PageHeader.js";
 import { CostTable } from "./CostTable.js";
 import {
   approverLabel,
@@ -23,8 +28,8 @@ import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { anchorsOf } from "./anchor-lines.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
-import { VerificationBadge } from "./StateBadge.js";
-import { receiptSteps } from "./receipt-steps.js";
+import { StateCode, VerificationBadge } from "./StateBadge.js";
+import { asksNoCheck, receiptSteps } from "./receipt-steps.js";
 import { AbsoluteTime } from "./ui/Time.js";
 import { Timeline } from "./ui/Timeline.js";
 import { APPROVALS_PATH } from "./routes.js";
@@ -88,6 +93,27 @@ function DelegatedParts({ execution }: { execution: object }) {
   );
 }
 
+/** The newest version among the receipt's signatures: the one this page shows signed. */
+function newestSignedVersion(signatures: unknown): number | null {
+  if (!Array.isArray(signatures)) return null;
+  const versions = signatures.flatMap((s: unknown) => {
+    const v =
+      typeof s === "object" && s !== null
+        ? (s as { receipt_version?: unknown }).receipt_version
+        : undefined;
+    return typeof v === "number" && Number.isInteger(v) ? [v] : [];
+  });
+  return versions.length === 0 ? null : Math.max(...versions);
+}
+
+/** The confirmations client, when the page was given all four of its calls. */
+function confirmationsOf(api: Partial<ConfirmationsApi>): ConfirmationsApi | undefined {
+  const { listConfirmations, confirmAsAgency, withdrawConfirmation, requestConfirmationLink } = api;
+  return listConfirmations && confirmAsAgency && withdrawConfirmation && requestConfirmationLink
+    ? { listConfirmations, confirmAsAgency, withdrawConfirmation, requestConfirmationLink }
+    : undefined;
+}
+
 /**
  * Private receipt (spec LEV-005 §3.1): authorization, execution, verification and cost are four
  * separate sections and none is derived from another. The four cost values are four columns.
@@ -97,8 +123,9 @@ export function ReceiptPage({
   id,
   signatureCheck,
   keysClient,
+  pack,
 }: {
-  api: Pick<LevyrailApi, "getActionReceipt"> & Partial<PublicationApi>;
+  api: Pick<LevyrailApi, "getActionReceipt"> & Partial<PublicationApi> & Partial<ConfirmationsApi>;
   id: string;
   /**
    * The verifier of ADR-018 §6 and the issuer it must accept, as on the public receipt. Without
@@ -111,6 +138,13 @@ export function ReceiptPage({
    * without this session's tag, which the keys file (not under /v1) never carries.
    */
   keysClient?: ApiClient | undefined;
+  /**
+   * The evidence pack download (ADR-034 §4.1), served with the dashboard (no build flag, ops #5
+   * 8081071564). It sits in the page's top actions row next to the title, as on `/v` and `/r`
+   * (C12, ops 8049865776): the pack is the receipt's own export, whether or not anyone has
+   * confirmed it. Left out (tests), the page keeps its plain title.
+   */
+  pack?: PackApi | undefined;
 }) {
   const anonymousKeys = useMemo(
     () => createApiClient((url, init) => fetch(url, { ...init, credentials: "omit" })),
@@ -118,6 +152,14 @@ export function ReceiptPage({
   );
   const [state, setState] = useState<State>({ kind: "loading" });
   const latest = useRef(0);
+  // An answer that lands after the page has gone is dropped: setting state then reaches for a
+  // window that may be gone (as ApiKeys, C11 run 51778758381).
+  useEffect(
+    () => () => {
+      latest.current++;
+    },
+    [],
+  );
   const load = useCallback(() => {
     const mine = ++latest.current;
     setState({ kind: "loading" });
@@ -178,9 +220,19 @@ export function ReceiptPage({
   const signature = unsignedVerdict(receipt.signatures, receipt.unsigned_reason);
   // A sandbox receipt cannot be made public (ADR-014 §2.6): its note says so, no button.
   const setPublication = isSandboxFlag(receipt.sandbox) ? undefined : api.setPublication;
+  const confirmations = confirmationsOf(api);
   return (
     <article>
-      <h1>Receipt</h1>
+      {pack === undefined ? (
+        <h1>Receipt</h1>
+      ) : (
+        <PageHeader
+          title="Receipt"
+          actions={
+            <EvidencePackButton pack={pack} target={{ kind: "action", id: receipt.action_id }} />
+          }
+        />
+      )}
       <p className="receipt-meta">
         {receipt.type}
         {isSandboxFlag(receipt.sandbox) && ` · ${SANDBOX}`} · action {receipt.action_id} · snapshot{" "}
@@ -242,9 +294,10 @@ export function ReceiptPage({
           </section>
           <section aria-label="Authorization" className="lr-card receipt-card">
             <h2>Authorization</h2>
-            {/* The API's word as given; the tone never carries the meaning alone. */}
+            {/* The state in words, then the API's code; the tone never carries the meaning alone. */}
             <p>
-              <StatusBadge status={authorization.status} label={authorization.status} />
+              <StatusBadge status={authorization.status} />
+              <StateCode code={authorization.status} />
             </p>
             {authorization.approval !== null && (
               <p>
@@ -259,7 +312,8 @@ export function ReceiptPage({
           <section aria-label="Execution" className="lr-card receipt-card">
             <h2>Execution</h2>
             <p>
-              <StatusBadge status={execution.status} label={execution.status} />
+              <StatusBadge status={execution.status} />
+              <StateCode code={execution.status} />
             </p>
             {execution.closed_at !== null && (
               <p>
@@ -310,8 +364,16 @@ export function ReceiptPage({
           <section aria-label="Verification" className="lr-card receipt-card">
             <h2>Verification</h2>
             <p>
-              <VerificationBadge status={verification.status} label={verificationShown} />
+              <VerificationBadge
+                status={verification.status}
+                label={verificationShown}
+                words
+                code
+              />
             </p>
+            {verification.status === "NOT_CHECKED" && asksNoCheck(receipt.snapshot) && (
+              <p>This action did not ask for a check.</p>
+            )}
             {verification.results.length > 0 && (
               <ul>
                 {verification.results.map((r) => (
@@ -335,6 +397,19 @@ export function ReceiptPage({
               </ul>
             )}
           </section>
+          {/* ADR-034 §3: after Verification, before Events (C12's visuals). Only a verified, signed
+              receipt can be confirmed; a sandbox one is never signed. */}
+          {confirmations !== undefined &&
+            !isSandboxFlag(receipt.sandbox) &&
+            verificationShown === "VERIFIED" &&
+            Array.isArray(receipt.signatures) &&
+            receipt.signatures.length > 0 && (
+              <Confirmations
+                api={confirmations}
+                actionId={receipt.action_id}
+                currentVersion={newestSignedVersion(receipt.signatures)}
+              />
+            )}
         </div>
         {/* The side panel of redesign spec v1, only when it has something to hold: the public
             link. Cost and Events run the full width under it: the four cost values stay one

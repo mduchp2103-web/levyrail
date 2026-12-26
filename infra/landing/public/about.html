@@ -24,7 +24,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Levyrail" />
     <meta name="application-name" content="Levyrail" />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=522140e741" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -71,8 +71,27 @@
         <a class="brand" href="/" aria-label="Levyrail home"
           ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
         >
+        <nav class="nav" aria-label="Sections">
+          <a href="/#connect">Connect</a>
+          <a href="/#how">How it works</a>
+          <a href="/integrations">Integrations</a>
+          <a href="/#pricing">Pricing</a>
+          <a href="/docs">Docs</a>
+        </nav>
         <div class="top-end">
           <a class="btn btn-p btn-sm" href="/early-access">Get early access</a>
+          <details class="menu-d">
+            <summary class="menu-btn">
+              <span class="menu-icon" aria-hidden="true"></span><span class="menu-text">Menu</span>
+            </summary>
+            <nav class="menu-panel" aria-label="Menu">
+              <a href="/#connect">Connect</a>
+              <a href="/#how">How it works</a>
+              <a href="/integrations">Integrations</a>
+              <a href="/#pricing">Pricing</a>
+              <a href="/docs">Docs</a>
+            </nav>
+          </details>
         </div>
       </div>
     </header>
@@ -81,8 +100,8 @@
       <div class="wrap">
         <h1>About Levyrail</h1>
         <p class="lead">
-          Levyrail lets you approve what your AI agents do before they act, and gives you verified
-          proof of what they actually did after.
+          Levyrail lets you approve what your AI agents do before they act, and gives you a receipt
+          of what they did after, verified where Levyrail can read the result back.
         </p>
         <h2 id="who">Who built Levyrail?</h2>
         <p>Levyrail was founded by Duc Do (Đỗ Minh Đức), based in Warsaw, Poland.</p>
@@ -99,9 +118,9 @@
         <h2 id="how-built">How was it built?</h2>
         <p>
           Levyrail is built by a solo founder running a team of AI coding agents under the same
-          rules Levyrail enforces: every change is proposed, reviewed by a separate reviewer before
-          it merges, tested by an independent tester, and the whole system is audited before
-          release. Every design decision is recorded as an architecture decision record.
+          rules Levyrail enforces: every change is proposed, tested, and reviewed by a separate
+          reviewer before it merges, and samples are audited after. Design decisions are recorded in
+          writing.
         </p>
         <h2 id="how-levyrail-is-built">How Levyrail is built</h2>
         <p>
@@ -153,9 +172,9 @@
         <p>
           The hard parts are the ones users never see: making approvals hard to get around for every
           action that goes through Levyrail, keeping each customer's data isolated at the database
-          level, handling payments and spending limits safely, and verifying results instead of
-          trusting them. Levyrail has hundreds of tests that try to break these protections,
-          including tests written by an independent tester.
+          level, keeping payments within spending limits, and verifying results instead of trusting
+          them. Levyrail has hundreds of tests that try to break these protections, including tests
+          written by an independent tester.
         </p>
         <div class="actions">
           <a class="btn btn-p" href="/early-access">Get early access</a>
@@ -166,54 +185,76 @@
 
     <footer>
       <div class="wrap">
-        <div class="about">
-          <a class="brand" href="/"
-            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
-          >
-          <p>Trust your agents. Verify their work.</p>
-          <p><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
-        </div>
-        <div>
-          <h2>Product</h2>
-          <ul>
-            <li><a href="/#how">How it works</a></li>
-            <li><a href="/#demo">Demo</a></li>
-            <li><a href="/#pricing">Pricing</a></li>
-            <li><a href="/integrations">Integrations</a></li>
-            <li><a href="/docs">Docs</a></li>
-            <li><a href="/faq">FAQ</a></li>
-            <li><a href="/early-access">Get early access</a></li>
-          </ul>
-        </div>
-        <div>
-          <h2>Company</h2>
-          <ul>
-            <li><a href="/about">About</a></li>
-            <li><a href="/contact">Contact</a></li>
-          </ul>
-        </div>
-        <div>
-          <h2>Learn</h2>
-          <ul>
-            <li><a href="/how-it-works">How Levyrail works</a></li>
-            <li><a href="/levyrail-vs-approval-tools">vs approval tools</a></li>
-            <li><a href="/approve-ai-agent-actions">Approve actions</a></li>
-            <li><a href="/verify-ai-agent-actions">Verify results</a></li>
-            <li><a href="/ai-agents-wordpress">WordPress agents</a></li>
-            <li><a href="/mcp-agent-approval">MCP approval</a></li>
-          </ul>
+        <div class="f-cols">
+          <div>
+            <h2>Product</h2>
+            <ul>
+              <li><a href="/#pricing">Pricing</a></li>
+              <li><a href="/integrations">Integrations</a></li>
+              <li><a href="/compare">Compare</a></li>
+              <li><a href="/faq">FAQ</a></li>
+              <li><a href="/early-access">Get early access</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Features</h2>
+            <ul>
+              <li><a href="/#connect">Connect agents</a></li>
+              <li><a href="/#how">Rules and approvals</a></li>
+              <li><a href="/#demo">Checks at the source</a></li>
+              <li><a href="/#receipt">Receipts</a></li>
+              <li><a href="/#proof">Proof outside us</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Developers</h2>
+            <ul>
+              <li><a href="/docs">Docs</a></li>
+              <li><a href="/docs-quickstart">Quickstart</a></li>
+              <li><a href="/docs-api">API</a></li>
+              <li><a href="/docs-mcp">MCP server</a></li>
+              <li><a href="/docs-python">Python SDK</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Learn</h2>
+            <ul>
+              <li><a href="/how-it-works">How Levyrail works</a></li>
+              <li><a href="/levyrail-vs-approval-tools">vs approval tools</a></li>
+              <li><a href="/approve-ai-agent-actions">Approve actions</a></li>
+              <li><a href="/verify-ai-agent-actions">Verify results</a></li>
+              <li><a href="/ai-agents-wordpress">WordPress agents</a></li>
+              <li><a href="/mcp-agent-approval">MCP approval</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Company</h2>
+            <ul>
+              <li><a href="/about">About</a></li>
+              <li><a href="/contact">Contact</a></li>
+              <li><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Legal</h2>
+            <ul>
+              <li><a href="/privacy">Privacy</a></li>
+              <li><a href="/terms">Terms</a></li>
+              <li><a href="/security">Security</a></li>
+            </ul>
+          </div>
         </div>
         <div class="f-base">
-          <ul class="f-legal">
-            <li><a href="/privacy">Privacy</a></li>
-            <li><a href="/terms">Terms</a></li>
-            <li><a href="/security">Security</a></li>
-            <li><a href="/status">Status</a></li>
-          </ul>
+          <p class="f-mark">
+            <a class="brand" href="/"
+              ><img src="/logo.svg" alt="" width="20" height="20" />Levyrail</a
+            ><span>© 2026 Levyrail</span>
+          </p>
+          <p class="f-tag">Trust your agents. Verify their work.</p>
+          <p class="f-status"><a href="/status">Status</a></p>
           <p class="fine">
             Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
           </p>
-          <p class="fine">© 2026 Levyrail</p>
         </div>
       </div>
     </footer>

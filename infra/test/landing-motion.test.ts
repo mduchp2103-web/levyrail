@@ -1,6 +1,7 @@
-// The two motion illustrations on the home page (C6, #278 7600484287 item 4, 7601952030 item 2):
-// the path of one action (propose → approve → verify → receipt) and the three steps to connect an
-// agent (copy the install prompt → the agent adds Levyrail → a person approves its first action).
+// The motion illustrations on the home page (C6, #278 7600484287 item 4, 7601952030 item 2; home
+// v2, rule 9 8086496547): the four Control cards (policy → approval → limit → pause) and the three
+// steps to connect an agent (copy the install prompt → the agent adds Levyrail → a person approves
+// its first action).
 // CSS only, no script; motion only under prefers-reduced-motion: no-preference, so the resting
 // state (every card lit) is what reduced motion shows. Every word matches the product: the install
 // flow is apps/web/src/Install.tsx, and no time ("in X minutes") is claimed until it is measured.
@@ -21,15 +22,17 @@ const figure = (cls: string) =>
   new RegExp(`<figure class="${cls}"[\\s\\S]*?</figure>`).exec(html)?.[0] ?? "";
 
 describe("home page motion illustrations", () => {
-  it("shows one action from proposal to receipt, labelled as an illustration", () => {
-    const f = text(figure("flow-demo"));
-    const at = ["Propose", "Approve", "Verify", "Receipt"].map((k) => f.indexOf(k));
+  it("shows the four Control cards in order, labelled as an illustration", () => {
+    const how = /<section id="how"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    const f = text(how.slice(how.indexOf('class="ctl-grid')));
+    expect(how).toContain('class="ctl-grid');
+    const at = ["Policy", "Approval", "Limit", "Pause"].map((k) => f.indexOf(k));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(f).toContain("Illustration with sample data");
   });
 
-  it("shows the three install steps, at launch, with no time claim and no approving agent", () => {
+  it("shows the three install steps, with no time claim and no approving agent", () => {
     const f = text(figure("install-demo"));
     for (const s of [
       "Copy the install prompt",
@@ -38,8 +41,11 @@ describe("home page motion illustrations", () => {
       "The agent never approves for you.",
     ])
       expect(f).toContain(s);
+    const connect = text(/<section id="connect"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "");
+    expect(connect).toContain(
+      "Copy one prompt, let your agent add Levyrail, and approve its first action.",
+    );
     const section = text(/<div id="start"[\s\S]*?<\/figure>/.exec(html)?.[0] ?? "");
-    expect(section).toContain("At launch, you connect the agent you already use");
     expect(section).not.toMatch(/\bminutes?\b|\bseconds?\b/i);
   });
 

@@ -6,6 +6,12 @@ import { Icon, type IconName } from "./ui/Icon.js";
 import { PageHeader } from "./ui/PageHeader.js";
 import { Time } from "./ui/Time.js";
 import type { Verdict, Verification, VerificationApi } from "./verification.js";
+import { EvidencePackButton } from "./EvidencePackButton.js";
+import type { PackApi } from "./evidence-pack.js";
+import type { VerificationSignatureApi } from "./verification-check.js";
+import { VerificationSignatureLine } from "./VerificationSignatureLine.js";
+import type { VerificationPublicationApi } from "./verification-publication.js";
+import { VerificationPublicLink } from "./VerificationPublicLink.js";
 import "./verification-page.css";
 
 /** Each verdict in words (ADR-032 §3.3). Only `VERIFIED` is a pass; nothing else reads as one. */
@@ -110,11 +116,20 @@ export function VerificationPage({
   id,
   now = Date.now(),
   signWaits = SIGN_WAITS,
+  pack,
+  signatureCheck,
+  publication,
 }: {
   api: VerificationApi;
+  /** The evidence pack download (ADR-034 §4.1, planned): only when its build flag is on. */
+  pack?: PackApi | undefined;
+  /** The browser's check of the signature; none (no issuer in this build): no line. */
+  signatureCheck?: VerificationSignatureApi | undefined;
   id: string;
   now?: number;
   signWaits?: readonly number[];
+  /** The publication routes (App.tsx gives them); absent, as in a test, no public link is offered. */
+  publication?: VerificationPublicationApi | undefined;
 }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const asked = useRef(0);
@@ -184,6 +199,13 @@ export function VerificationPage({
             ? [state.value.type, state.value.object_id].filter((x) => x !== null).join(" · ")
             : undefined
         }
+        actions={
+          // The receipt's own export, in the top actions row on every receipt page (C12 S2),
+          // offered once there is a verdict to prove.
+          pack !== undefined && state.kind === "ready" && state.value.verdict !== null ? (
+            <EvidencePackButton pack={pack} target={{ kind: "verification", id }} />
+          ) : undefined
+        }
       />
       <div ref={body} tabIndex={-1} className="verification-body">
         {state.kind === "loading" && <Loading>Loading the verification…</Loading>}
@@ -194,7 +216,15 @@ export function VerificationPage({
           <LoadFailed onRetry={again}>Could not load the verification.</LoadFailed>
         )}
         {state.kind === "ready" && (
-          <Shown v={state.value} now={now} onAgain={again} signing={wait !== undefined} />
+          <Shown
+            v={state.value}
+            now={now}
+            onAgain={again}
+            signing={wait !== undefined}
+            check={signatureCheck}
+            id={id}
+            publication={publication}
+          />
         )}
       </div>
     </>
@@ -206,15 +236,30 @@ function Shown({
   now,
   onAgain,
   signing,
+  check,
+  id,
+  publication,
 }: {
   v: Verification;
   now: number;
   onAgain: () => void;
   /** The page is still reading again by itself for the signature. */
   signing: boolean;
+  check: VerificationSignatureApi | undefined;
+  /** The id the owner asked for (`/v/<id>`): the JWS must be this record's (C13). */
+  id: string;
+  publication: VerificationPublicationApi | undefined;
 }) {
   const verdict = v.verdict === null ? null : VERDICT[v.verdict];
+  // Only a finished check that passed and is signed can be made public; nothing else offers it.
+  const publishable =
+    v.state === "done" &&
+    v.verdict === "VERIFIED" &&
+    v.signature !== null &&
+    v.signature !== "pending";
   const counts = Object.entries(v.counts);
+  // The browser's check of the signature, once finished: a warning changes the key's words.
+  const [signatureWarning, setSignatureWarning] = useState(false);
   return (
     <>
       {verdict === null ? (
@@ -309,10 +354,24 @@ function Shown({
                   )
                 ) : (
                   <>
-                    Signed, key <code>{v.signature.kid}</code>
+                    {/* F16-20: never "Signed" beside its own failed check. */}
+                    {signatureWarning ? "Signature recorded" : "Signed"}, key{" "}
+                    <code>{v.signature.kid}</code>
                   </>
                 )}
               </span>
+              {v.signature !== "pending" && check !== undefined && (
+                <>
+                  {" "}
+                  <VerificationSignatureLine
+                    check={check}
+                    jws={v.signature.jws}
+                    id={id}
+                    shown={v}
+                    onWarning={setSignatureWarning}
+                  />
+                </>
+              )}
               {v.signature === "pending" && !signing && (
                 <>
                   {" "}
@@ -346,6 +405,13 @@ function Shown({
         )}
       </dl>
       <p className="verification-who">Checked by Levyrail. Not run or approved by Levyrail.</p>
+      {publication !== undefined && publishable && (
+        <VerificationPublicLink
+          key={v.verification_id}
+          api={publication}
+          verificationId={v.verification_id}
+        />
+      )}
     </>
   );
 }

@@ -83,21 +83,21 @@ describe("receipt page of an erased action", () => {
     show(fakeWith(verifiedWith(undefined)));
     await screen.findByRole("region", { name: "Execution" });
     const verification = region("Verification");
-    expect(verification.getByText("UNKNOWN", { selector: ".lr-badge" }).classList).toContain(
-      "lr-badge--warning",
-    );
+    expect(
+      verification.getByText("Outcome unknown", { selector: ".lr-badge" }).classList,
+    ).toContain("lr-badge--warning");
     verification.getByText(/does not carry passing evidence/, { selector: ".lr-state-reason" });
     expect(document.body.textContent).not.toMatch(/erased/i);
     expect(document.body.textContent).not.toMatch(/\bnull\b/);
     verification.getByText("No evidence is stored for this check.");
-    expect(document.body.textContent).not.toMatch(/Verified: Levyrail read the result itself/);
+    expect(document.body.textContent).not.toMatch(/Verified: Levyrail read the target itself/);
   });
 
   it("an erased_at of null reads like an absent one (an action that was not erased)", async () => {
     show(fakeWith(verifiedWith(null)));
     await screen.findByRole("region", { name: "Execution" });
     expect(document.body.textContent).not.toMatch(/was erased/);
-    region("Verification").getByText(/UNKNOWN/);
+    region("Verification").getByText("Outcome unknown");
   });
 });
 
@@ -126,7 +126,7 @@ describe("what counts as erased (one rule, erasedAtOf)", () => {
     await screen.findByRole("region", { name: "Execution" });
     expect(document.body.textContent).not.toMatch(/was erased/);
     expect(document.body.textContent).not.toMatch(/no longer recomputable/);
-    region("Verification").getByText(/UNKNOWN/);
+    region("Verification").getByText("Outcome unknown");
     region("Verification").getByText("No evidence is stored for this check.");
   });
 
@@ -138,8 +138,8 @@ describe("what counts as erased (one rule, erasedAtOf)", () => {
       }),
     );
     await screen.findByRole("region", { name: "Execution" });
-    region("Verification").getByText(/UNKNOWN/);
-    expect(document.body.textContent).not.toMatch(/Verified: Levyrail read the result itself/);
+    region("Verification").getByText("Outcome unknown");
+    expect(document.body.textContent).not.toMatch(/Verified: Levyrail read the target itself/);
     expect(document.body.textContent).not.toMatch(/was erased/);
   });
 });
@@ -162,6 +162,6 @@ describe("action detail of an erased action", () => {
     cleanup();
     render(<ActionDetail api={detail(verifiedWith(undefined))} id={ACTION_A1} />);
     await screen.findByText("Verification");
-    expect(document.body.textContent).not.toMatch(/Verified: Levyrail read the result itself/);
+    expect(document.body.textContent).not.toMatch(/Verified: Levyrail read the target itself/);
   });
 });

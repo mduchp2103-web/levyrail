@@ -62,6 +62,8 @@ const get =
 const swept: Record<string, Call> = {
   "GET /v1/actions/{id}": get((id) => `/v1/actions/${id}`),
   "GET /v1/actions/{id}/receipt": get((id) => `/v1/actions/${id}/receipt`),
+  "GET /v1/actions/{id}/evidence-pack": get((id) => `/v1/actions/${id}/evidence-pack`),
+  "GET /v1/actions/{id}/confirmations": get((id) => `/v1/actions/${id}/confirmations`),
   "POST /v1/actions/{id}/cancel": (f, bearer, id) => Promise.resolve(f.cancel(bearer, id)),
   "POST /v1/approvals/{action_id}/decision": (f, bearer, id, hash) =>
     Promise.resolve(f.decide(bearer, id, hash)),
@@ -72,6 +74,9 @@ const swept: Record<string, Call> = {
 /** Session-only routes (a key is refused), swept in their own block below. */
 const sweptBySession = new Set([
   "POST /v1/actions/{id}/publication",
+  // ADR-034 §3: apps/api/test/confirmation-routes.pg.test.ts.
+  "POST /v1/actions/{id}/confirmations",
+  "POST /v1/verifications/{id}/confirmations",
   "POST /v1/api-keys/{id}/revoke",
   "DELETE /v1/connectors/accounts/{id}",
   "GET /v1/connectors/accounts/{id}/public-links",
@@ -98,17 +103,41 @@ const sweptDelegated = new Set([
  * does not fit. Its real sweep is apps/api/test/verifications-create.pg.test.ts, case "a read is
  * the credential's own": another tenant's agent key and owner key, another agent of the same org,
  * an unknown id and a non-uuid all give the generic `not_found` 404, while the owner's own reads
- * answer 200 (C4 OK verify-served).
+ * answer 200 (C4 OK verify-served). `POST /v1/verifications/{id}/publication`:
+ * apps/api/test/verification-publication-route.pg.test.ts, case "another org's verification is the
+ * same 404 as an unknown or malformed one, and nothing is written" (B's admin session, for both
+ * `true` and `false`, gets the 404 of an unknown and a malformed id byte for byte; no row and no
+ * event for A; each org's own admin gets its 200), and case "is session only" (an agent key of
+ * either org is refused before any lookup) (C4 OK 8067466163).
  */
-const sweptVerifications = new Set(["GET /v1/verifications/{id}"]);
+// The pack of a verification (ADR-034 §4.1): apps/api/test/evidence-pack-verification.pg.test.ts.
+// Its confirmations (ADR-034 §3): apps/api/test/confirmation-routes.pg.test.ts.
+const sweptVerifications = new Set([
+  "GET /v1/verifications/{id}",
+  "GET /v1/verifications/{id}/evidence-pack",
+  "POST /v1/verifications/{id}/publication",
+  "GET /v1/verifications/{id}/confirmations",
+]);
+// The request to the client (ADR-034 §3.2): apps/api/test/confirmation-requests.pg.test.ts.
+const sweptRequests = new Set([
+  "POST /v1/actions/{id}/confirmation-requests",
+  "POST /v1/verifications/{id}/confirmation-requests",
+]);
 /**
  * The public receipt (ADR-005 §2.11, api-spec §6.6): no credential, so no tenant to cross; the
  * id is the capability (a 22-character secret, looked up with no org in the session). Its real
  * sweep is apps/api/test/public-receipt-route.pg.test.ts: a withdrawn or replaced id, an id that
  * was never published, a malformed id (an action id among them) and a sandbox or ineligible
  * action's id all give the answer of an unknown id, byte for byte, and B's id shows only B's action.
+ * The public verification (ADR-032 §3.6a) has the same sweep in
+ * apps/api/test/public-verification-route.pg.test.ts.
  */
-const publicById = new Set(["GET /public/receipts/{public_id}"]);
+// The public evidence pack (ADR-034 §4.1): apps/api/test/evidence-pack-routes.pg.test.ts.
+const publicById = new Set([
+  "GET /public/receipts/{public_id}",
+  "GET /public/receipts/{public_id}/evidence-pack",
+  "GET /public/verifications/{public_id}",
+]);
 /**
  * Planned routes the API does not serve yet: no answer, so nothing to leak. The block below fails
  * as soon as one is served; it then moves to a sweep table (tests/critical is C4's: ask C4).
@@ -155,6 +184,7 @@ describePg("tenant leak — every route with a path parameter", () => {
     expect(withParameter).toEqual(expect.arrayContaining([...sweptDelegated]));
     expect(withParameter).toEqual(expect.arrayContaining([...publicById]));
     expect(withParameter).toEqual(expect.arrayContaining([...sweptVerifications]));
+    expect(withParameter).toEqual(expect.arrayContaining([...sweptRequests]));
   });
 
   // No it.todo after 17 Dec 2026 (README): a new route with a path parameter fails here until it
@@ -168,6 +198,7 @@ describePg("tenant leak — every route with a path parameter", () => {
         !sweptDelegated.has(r) &&
         !publicById.has(r) &&
         !sweptVerifications.has(r) &&
+        !sweptRequests.has(r) &&
         !(notServed as readonly string[]).includes(r),
     );
     expect(unswept).toEqual([]);
@@ -821,7 +852,14 @@ describePg("tenant leak — planned routes are not served yet", () => {
         const served = await ask(target, bearer);
         // Served now: add it to a sweep table above (tests/critical is C4's area).
         expect(served.status, route).toBe(404);
-        expect(await served.json(), route).toEqual({ ...nowhere, instance: target });
+        // Under /public/receipts/ the id is the capability, so the 404 does not echo the path.
+        const hidden = path.startsWith("/public/receipts/");
+        if (hidden) expect(served.headers.get("cache-control"), route).toBe("no-store");
+        expect(await served.json(), route).toEqual(
+          hidden
+            ? Object.fromEntries(Object.entries(nowhere).filter(([k]) => k !== "instance"))
+            : { ...nowhere, instance: target },
+        );
       }
     },
   );

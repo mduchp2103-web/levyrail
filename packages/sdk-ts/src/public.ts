@@ -16,13 +16,31 @@ export type PublicReceiptOptions = Omit<SenderOptions, "apiKey" | "newIdempotenc
 /** 128 random bits in base64url, as the API mints them (packages/contracts `PublicId`). */
 const PUBLIC_ID = /^[A-Za-z0-9_-]{21}[AQgw]$/;
 
+const senderFor = (publicId: string, options: PublicReceiptOptions) => {
+  if (typeof publicId !== "string" || !PUBLIC_ID.test(publicId))
+    throw new TypeError("a public_id is 22 characters of base64url");
+  return createSender({ ...options, apiKey: NO_CREDENTIAL });
+};
+
 /** `GET /public/receipts/{public_id}`, retried as every read is (spec §1.8). */
 export async function getPublicReceipt(
   publicId: string,
   options: PublicReceiptOptions = {},
 ): Promise<PublicReceiptV1> {
-  if (typeof publicId !== "string" || !PUBLIC_ID.test(publicId))
-    throw new TypeError("a public_id is 22 characters of base64url");
-  const { send } = createSender({ ...options, apiKey: NO_CREDENTIAL });
+  const { send } = senderFor(publicId, options);
   return send<PublicReceiptV1>({ method: "GET", path: `/public/receipts/${publicId}` });
+}
+
+/**
+ * The public receipt's evidence pack (spec §6.6i, ADR-034 §4): the ZIP's bytes, at most
+ * 25 MiB, with its public files only. No credential, as `getPublicReceipt`. Nothing in it is
+ * checked here.
+ */
+export async function getPublicEvidencePack(
+  publicId: string,
+  options: PublicReceiptOptions = {},
+): Promise<Uint8Array> {
+  const { send } = senderFor(publicId, options);
+  const path = `/public/receipts/${publicId}/evidence-pack`;
+  return send<Uint8Array>({ method: "GET", path, file: "application/zip" });
 }

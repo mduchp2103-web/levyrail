@@ -135,6 +135,14 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   // of an older one (a late first page or a late next page) is dropped, never shown under the
   // new view (C9 S1 on #1745).
   const generation = useRef(0);
+  // An answer that lands after the page has gone is dropped: setting state then reaches for a
+  // window that may be gone (as ApiKeys, C11 run 51778758381).
+  useEffect(
+    () => () => {
+      generation.current++;
+    },
+    [],
+  );
   const read = useCallback(() => {
     const g = ++generation.current;
     setRows("loading");

@@ -28,6 +28,22 @@
     same; each kind has its own verifier entry point (`verifyVerificationReceipt` /
     `verify_verification_receipt`), and each refuses the other kind's JWS as `malformed` at the
     header. The shared vectors are `tests/contract/fixtures/verification-receipts/`.
+  - by ADR-034 §4.2 (24/12/2026) and §3.3 (25/12/2026): two more schemas under the same keys, issuer and §2
+    rules (ASCII, at most 16 KiB, no tenant, no name or address, no free text, no signing time):
+    - `levyrail.confirmation.v1`, header `typ` `levyrail-confirmation+jws`: a person's
+      confirmation of a receipt, recorded and signed by Levyrail. Its one integer is
+      `receipt_version`. The longest JWS is 22036 characters. A verifier reports a lone
+      confirmation as `status_not_checked` beside its result, so it is never read as "still
+      confirmed";
+    - `levyrail.evidence_pack.v1`, header `typ` `levyrail-pack+jws`: the signature over an
+      evidence pack's file list (its hash and count), with no integer. The longest JWS is 22025 characters. Its three results beyond §6
+      (`unsigned`, `manifest_mismatch`, `file_mismatch`) are ADR-034 §4.2's.
+
+    Each kind has its own verifier entry point (`verifyConfirmation` / `verify_confirmation`,
+    `verifyEvidencePack` / `verify_evidence_pack`), and each refuses another kind's JWS as
+    `malformed` at the header. The shared vectors are `tests/contract/fixtures/confirmations/` and
+    `tests/contract/fixtures/evidence-packs/`. Their steps and results are §6's, plus those ADR-034 names. Their builders are
+    ADR-018a §2.5's.
 - Owner of the code that follows: the spec, the contract, the canonicalizer, the payload schema, the
   shared test vectors and both verifier libraries are C3's; the database, `receipt_sign_input` and
   the worker's signer are C1's (ADR-018a §5); the JWKS route, `render.yaml`, the ops script and the
@@ -223,6 +239,13 @@ amended #1404). Reads only
   - the public receipt: the fields above that it shows (for a `cms_post`: `execution.status` and
     `closed_at`, `verification.status`), and each shown passing check, which must be in the payload;
     the payload may hold more checks, since §6.6 shows passing public checks only.
+    Amended, F4-13 (Fable audit round 2, row 2), 26/12/2026: a public receipt that shows `provider`
+    or `verification.evidence_level` (a connector receipt, ADR-037 §3) must also show
+    `verification.status`; its `execution` is compared when shown. A shown `evidence_level` is always
+    compared. A public receipt must show at least one check: an absent or empty `checks` is a
+    mismatch. This only refuses more: nothing that was `valid` against an honest page changes. A page
+    that shows no status claims none. A renderer shows "verified" only for a status and a level that
+    the page shows and the verdict covered.
 - **The receipt-level verdict** `verifyReceiptSignatures(receipt, jwks, options)`:
   1. `signatures: []` gives `unsigned`, never `invalid` (with the receipt's `unsigned_reason`);
   2. each entry is verified; an entry whose `receipt_version` or `kid` label differs from the JWS's

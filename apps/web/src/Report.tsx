@@ -86,6 +86,29 @@ const EVIDENCE_TONES: Readonly<Record<NonNullable<ReportRow["evidence_level"]>, 
   self_reported: "neutral",
 };
 
+/** The approval's words (ADR-027 §7.2 item 1); A2's two end states say the action did not run. */
+const APPROVAL_WORDS: Readonly<Record<NonNullable<ReportRow["approval"]>, string>> = {
+  approved: "approved",
+  refused: "refused",
+  waiting: "waiting",
+  invalidated: "invalidated: changed, so it did not run",
+  expired: "expired: not run in time",
+};
+
+/**
+ * What Levyrail's own read of the target found (ADR-027 §7.2 item 2), beside the outcome, never
+ * merged into it. A read that did not match is the danger tone; an older answer without the field
+ * says so rather than guess.
+ */
+const READ_BACK: Readonly<
+  Record<NonNullable<ReportRow["verification"]>, { words: string; tone: Tone }>
+> = {
+  VERIFIED: { words: "matched", tone: "success" },
+  FAILED: { words: "did not match", tone: "danger" },
+  UNKNOWN: { words: "unclear: a person reviews it", tone: "warning" },
+  NOT_CHECKED: { words: "not checked", tone: "neutral" },
+};
+
 /** What the policy decided, in words, not its codes (C12 on #1714), in the past tense of the
     template review's words (C9 on #1731); an unknown code shows as is. */
 const POLICY_WORDS: Readonly<Record<string, string>> = {
@@ -132,7 +155,11 @@ const ROW_COLUMNS: readonly Column<ReportRow>[] = [
       <span className="report-policy">{POLICY_WORDS[r.policy_decision] ?? r.policy_decision}</span>
     ),
   },
-  { key: "approval", header: "Approval", cell: (r) => r.approval ?? "not needed" },
+  {
+    key: "approval",
+    header: "Approval",
+    cell: (r) => (r.approval === null ? "not needed" : APPROVAL_WORDS[r.approval]),
+  },
   {
     key: "outcome",
     header: "Outcome",
@@ -152,6 +179,15 @@ const ROW_COLUMNS: readonly Column<ReportRow>[] = [
       ) : (
         <Badge tone={EVIDENCE_TONES[r.evidence_level]}>{r.evidence_level.replace("_", "-")}</Badge>
       ),
+  },
+  {
+    key: "read-back",
+    header: "Read-back",
+    cell: (r) => {
+      if (r.verification === undefined) return "not given";
+      const { words, tone } = READ_BACK[r.verification];
+      return <Badge tone={tone}>{words}</Badge>;
+    },
   },
   {
     key: "cost",
@@ -181,7 +217,10 @@ export function rowCost(cost: ReportRow["cost"]): string {
 }
 
 export const COUNTS: readonly (readonly [
-  keyof Omit<MonthlyReport["totals"], "succeeded_by_evidence">,
+  keyof Omit<
+    MonthlyReport["totals"],
+    "succeeded_by_evidence" | "invalidated" | "expired" | "verification_failed"
+  >,
   string,
 ])[] = [
   ["proposed", "Proposed"],
@@ -192,6 +231,16 @@ export const COUNTS: readonly (readonly [
   ["failed", "Failed"],
   ["unknown", "Outcome unknown"],
   ["in_progress", "In progress"],
+];
+
+/** ADR-027 §7.2 item 3: shown only when the server gives them, never as an invented 0. */
+export const STATE_COUNTS: readonly (readonly [
+  "invalidated" | "expired" | "verification_failed",
+  string,
+])[] = [
+  ["invalidated", "Invalidated by a change"],
+  ["expired", "Expired before it ran"],
+  ["verification_failed", "Levyrail's read did not match"],
 ];
 
 /**
@@ -257,6 +306,14 @@ export function Report({
   const [settled, setSettled] = useState(false);
   if (!settled && state.kind !== "loading") setSettled(true);
   const latest = useRef(0);
+  // An answer that lands after the page has gone is dropped: setting state then reaches for a
+  // window that may be gone (as ApiKeys, C11 run 51778758381).
+  useEffect(
+    () => () => {
+      latest.current++;
+    },
+    [],
+  );
 
   const read = useCallback(
     (m: string) => {
@@ -379,6 +436,15 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
               <dd>{totals[key]}</dd>
             </div>
           ))}
+          {STATE_COUNTS.map(([key, label]) => {
+            const n = totals[key];
+            return n === undefined ? null : (
+              <div key={key}>
+                <dt>{label}</dt>
+                <dd>{n}</dd>
+              </div>
+            );
+          })}
         </dl>
         <p className="report-prose">
           Succeeded, by evidence: {totals.succeeded_by_evidence.verified} verified by an independent
@@ -389,6 +455,10 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
           Evidence: <em>verified</em> means Levyrail checked the outcome with an independent read
           and stored the evidence; <em>observed</em> means Levyrail saw it through a read-only
           check; <em>self-reported</em> means the customer said so and Levyrail did not check.
+        </p>
+        <p className="report-prose">
+          Read-back: what Levyrail found when it read the target itself. Outcome is what the run
+          reported; when the two differ, both are shown.
         </p>
       </Card>
 

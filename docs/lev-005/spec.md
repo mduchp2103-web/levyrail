@@ -105,7 +105,7 @@ or of both runtime roles)`;
 | `LEVYRAIL_MODEL_ID`                                                                 | worker           | no     | `claude-haiku-5-5` (pinned price version)                                |
 | `LEVYRAIL_GEN_MAX_INPUT_TOKENS`                                                     | worker           | no     | 90000 (spec LEV-004 §2)                                                  |
 | `LEVYRAIL_GEN_MAX_OUTPUT_TOKENS`                                                    | worker           | no     | 4000                                                                     |
-| `LEVYRAIL_COST_CURRENCY`                                                            | api              | no     | `USD`                                                                    |
+| `LEVYRAIL_COST_CURRENCY`                                                            | api, worker      | no     | `USD`                                                                    |
 | `LEVYRAIL_CMS_TIMEOUT_MS`                                                           | worker           | no     | default                                                                  |
 | `LEVYRAIL_WORKER_POLL_MS`, `LEVYRAIL_WORKER_BATCH`, `LEVYRAIL_WORKER_LEASE_SECONDS` | worker           | no     | defaults                                                                 |
 | `PORT`                                                                              | api              | no     | set by Render                                                            |

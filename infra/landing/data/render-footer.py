@@ -1,21 +1,35 @@
-# Prints the footer every page shares (ops #4, maintainer 24/12 11:29). On a desktop: the brand, then
-# Product, Company and Learn in one row. Below 1000px: Product and Company side by side, Learn under
-# them over the full width, one short title per line. Then, above a thin rule,
-# Privacy, Terms, Security and Status in one row, the disclaimer in small type and the year line.
-# Every page holds the printed block (no script at run time); infra/test/landing-footer-block.test.ts
-# checks that each page's <footer> is exactly this block. Run with --write to update the pages.
+# Prints the footer every page shares (founder, ops #5 8086146457; layout by C12, 8086192514).
+# Six short columns, each with one heading: Product, Features, Developers, Learn, Company, Legal.
+# Then one thin line and a bottom row: the small logo and the year on the left, Status on the
+# right, and the disclaimer in small type. Every link goes to a page in infra/landing/public.
+# No footer link may sit in a page's "Read more" list, so Features links the home page's own
+# sections; Learn keeps the six entry pages of the guides, in order. No social links until
+# those profiles exist. Every page holds the printed block (no script at run time);
+# infra/test/landing-footer-block.test.ts checks that each page's <footer> is exactly this
+# block. Run with --write to update the pages.
 import pathlib, re, sys
 
 PRODUCT = [
-    ("/#how", "How it works"),
-    ("/#demo", "Demo"),
     ("/#pricing", "Pricing"),
     ("/integrations", "Integrations"),
-    ("/docs", "Docs"),
+    ("/compare", "Compare"),
     ("/faq", "FAQ"),
     ("/early-access", "Get early access"),
 ]
-COMPANY = [("/about", "About"), ("/contact", "Contact")]
+FEATURES = [
+    ("/#connect", "Connect agents"),
+    ("/#how", "Rules and approvals"),
+    ("/#demo", "Checks at the source"),
+    ("/#receipt", "Receipts"),
+    ("/#proof", "Proof outside us"),
+]
+DEVELOPERS = [
+    ("/docs", "Docs"),
+    ("/docs-quickstart", "Quickstart"),
+    ("/docs-api", "API"),
+    ("/docs-mcp", "MCP server"),
+    ("/docs-python", "Python SDK"),
+]
 LEARN = [
     ("/how-it-works", "How Levyrail works"),
     ("/levyrail-vs-approval-tools", "vs approval tools"),
@@ -24,7 +38,12 @@ LEARN = [
     ("/ai-agents-wordpress", "WordPress agents"),
     ("/mcp-agent-approval", "MCP approval"),
 ]
-LEGAL = [("/privacy", "Privacy"), ("/terms", "Terms"), ("/security", "Security"), ("/status", "Status")]
+COMPANY = [
+    ("/about", "About"),
+    ("/contact", "Contact"),
+    ("mailto:dev@levyrail.com", "dev@levyrail.com"),
+]
+LEGAL = [("/privacy", "Privacy"), ("/terms", "Terms"), ("/security", "Security")]
 
 
 def links(items, ind):
@@ -33,34 +52,35 @@ def links(items, ind):
 
 
 def col(title, items):
-    return f"""        <div>
-          <h2>{title}</h2>
-          <ul>
-{links(items, 12)}
-          </ul>
-        </div>"""
+    return f"""          <div>
+            <h2>{title}</h2>
+            <ul>
+{links(items, 14)}
+            </ul>
+          </div>"""
 
 
 BLOCK = f"""    <footer>
       <div class="wrap">
-        <div class="about">
-          <a class="brand" href="/"
-            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
-          >
-          <p>Trust your agents. Verify their work.</p>
-          <p><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
-        </div>
+        <div class="f-cols">
 {col("Product", PRODUCT)}
-{col("Company", COMPANY)}
+{col("Features", FEATURES)}
+{col("Developers", DEVELOPERS)}
 {col("Learn", LEARN)}
+{col("Company", COMPANY)}
+{col("Legal", LEGAL)}
+        </div>
         <div class="f-base">
-          <ul class="f-legal">
-{links(LEGAL, 12)}
-          </ul>
+          <p class="f-mark">
+            <a class="brand" href="/"
+              ><img src="/logo.svg" alt="" width="20" height="20" />Levyrail</a
+            ><span>© 2026 Levyrail</span>
+          </p>
+          <p class="f-tag">Trust your agents. Verify their work.</p>
+          <p class="f-status"><a href="/status">Status</a></p>
           <p class="fine">
             Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
           </p>
-          <p class="fine">© 2026 Levyrail</p>
         </div>
       </div>
     </footer>"""

@@ -7,6 +7,14 @@ import { createApiClient } from "./api.js";
 import { PlanReservationPage } from "./PlanReservation.js";
 import { PublicMetricsPage } from "./PublicMetrics.js";
 import { PublicReceiptFrame, PublicReceiptPage } from "./PublicReceipt.js";
+import {
+  PUBLIC_VERIFICATION_TITLE,
+  PublicVerificationFrame,
+  PublicVerificationPage,
+  verificationCheck,
+} from "./PublicVerification.js";
+import { CONFIRM_PATH } from "./confirm-link.js";
+import { ConfirmRoute } from "./ConfirmPage.js";
 import { receiptSignatureCheck } from "./receipt-check.js";
 import { usePath } from "./router.js";
 import { turnstileCheck } from "./turnstile.js";
@@ -36,6 +44,7 @@ export const PUBLIC_TITLE = "Public receipt · Levyrail";
 const NUMBERS_TITLE = "Levyrail in numbers · Levyrail";
 const RESERVE_TITLE = "Reserve a place · Levyrail";
 const ANCHORS_TITLE = "Public roots · Levyrail";
+export const CONFIRM_TITLE = "Confirm a receipt · Levyrail";
 
 /** `notice` is shown above every screen: the development fake passes "FAKE DATA…" through it. */
 export function Root({
@@ -73,20 +82,30 @@ function Screens({
     () => client ?? createApiClient((url, init) => fetch(url, { ...init, credentials: "omit" })),
     [client],
   );
+  // One check per mount: a fresh object would restart the page's read on every render (C7 S1).
+  const vCheck = useMemo(() => verificationCheck(), []);
   const isPublic = path === "/r" || path.startsWith("/r/");
+  // The public page of a verification (ADR-032 §3.6a): its route ships with the dashboard, no flag.
+  const isVerification = path === "/rv" || path.startsWith("/rv/");
   const numbers = path === "/numbers" && publicPages.publicMetrics;
   const reserve = path === "/reserve" && publicPages.planReservations;
   const anchors = path === "/anchors" && publicPages.publicAnchors === true;
+  // The client's link page (ADR-034 §3.2): its routes ship with the dashboard, so no flag.
+  const confirm = path === CONFIRM_PATH;
   // The tab of every public page names the page (WCAG 2.4.2); the signed-in app sets its own.
   const title = isPublic
     ? PUBLIC_TITLE
-    : numbers
-      ? NUMBERS_TITLE
-      : reserve
-        ? RESERVE_TITLE
-        : anchors
-          ? ANCHORS_TITLE
-          : null;
+    : isVerification
+      ? PUBLIC_VERIFICATION_TITLE
+      : numbers
+        ? NUMBERS_TITLE
+        : reserve
+          ? RESERVE_TITLE
+          : anchors
+            ? ANCHORS_TITLE
+            : confirm
+              ? CONFIRM_TITLE
+              : null;
   useEffect(() => {
     if (title !== null) document.title = title;
   }, [title]);
@@ -111,6 +130,28 @@ function Screens({
       </PublicReceiptFrame>
     );
   }
+  if (isVerification) {
+    // As /r/: exactly one segment is a public id; anything else is the same 404.
+    const encoded = /^\/rv\/([^/]+)$/.exec(path)?.[1];
+    try {
+      if (encoded !== undefined)
+        return (
+          <PublicVerificationPage
+            client={anonymous}
+            publicId={decodeURIComponent(encoded)}
+            check={vCheck}
+          />
+        );
+    } catch {
+      // A malformed escape is not an id.
+    }
+    return (
+      <PublicVerificationFrame>
+        <p role="alert">There is no public verification at this address.</p>
+      </PublicVerificationFrame>
+    );
+  }
+  if (confirm) return <ConfirmRoute client={anonymous} />;
   if (numbers) return <PublicMetricsPage client={anonymous} />;
   if (anchors) return <AnchorsPage client={anonymous} />;
   if (reserve)

@@ -34,7 +34,9 @@ export type ActionsPage = Reply<"listActions">;
 
 export function createClient(options: ClientOptions) {
   const { send } = createSender(options);
-  /** A route: `creates` marks the three that take an `Idempotency-Key`. */
+  const pack = (path: string, id: string) =>
+    send<Uint8Array>({ method: "GET", path, id, file: "application/zip" });
+  /** A route: `creates` marks those that take an `Idempotency-Key`. */
   const get = <T>(path: string, query?: object, id?: string) =>
     send<T>({
       method: "GET",
@@ -88,11 +90,31 @@ export function createClient(options: ClientOptions) {
       },
       receipt: (actionId: string) =>
         get<Reply<"getActionReceipt">>("/v1/actions/{id}/receipt", undefined, actionId),
+      /**
+       * Which side confirmed the receipt (spec §6.6j, ADR-034 §3): every confirmation and
+       * withdrawal, oldest first, and the state of each confirmation. A confirmation is a person's
+       * statement that Levyrail recorded; it adds no verification. `active` means not withdrawn: it
+       * is of the row's `receipt_version`, which may not be the receipt's current one (the README
+       * says how to compare). A withdrawn
+       * one still has a valid signature. No API key can make one.
+       */
+      confirmations: (actionId: string) =>
+        get<Reply<"listActionConfirmations">>(
+          "/v1/actions/{id}/confirmations",
+          undefined,
+          actionId,
+        ),
+
+      /**
+       * The receipt's evidence pack (spec §6.6i, ADR-034 §4): the ZIP's bytes, at most
+       * 25 MiB, as the API sent them. Nothing in it is checked here.
+       */
+      evidencePack: (actionId: string) => pack("/v1/actions/{id}/evidence-pack", actionId),
       /** No key (cancel is idempotent by its action): so no automatic resend. */
       cancel: (actionId: string, body?: Body<"cancelAction">) =>
         post<Reply<"cancelAction">>("/v1/actions/{id}/cancel", body, actionId),
       /**
-       * Propose the undo of an action (spec §4.1b, ADR-020; `planned`): a new action that reverses
+       * Propose the undo of an action (spec §4.1b, ADR-020): a new action that reverses
        * it, through approval and verification like any other. An agent key, for its own actions; a
        * person's key for managed ones. `summary` is shown to the approver. Takes a key, like propose.
        */
@@ -133,7 +155,7 @@ export function createClient(options: ClientOptions) {
         post<Reply<"publishPolicy">>("/v1/policy/versions", body),
       /**
        * Publish only if the org is still at `if_version` (`null`: no policy yet); a person only
-       * (spec §4.5b, `planned`). A `409 policy_version_conflict` wrote nothing: read the policy and
+       * (spec §4.5b). A `409 policy_version_conflict` wrote nothing: read the policy and
        * decide again. Never sent again by itself.
        */
       put: (body: Body<"putPolicy">) => put<Reply<"putPolicy">>("/v1/policy", body),
@@ -170,6 +192,17 @@ export function createClient(options: ClientOptions) {
       ),
     getVerification: (verificationId: string) =>
       get<Reply<"getVerification">>("/v1/verifications/{id}", undefined, verificationId),
+    /** A verification's confirmations, as `actions.confirmations`. */
+    getVerificationConfirmations: (verificationId: string) =>
+      get<Reply<"listVerificationConfirmations">>(
+        "/v1/verifications/{id}/confirmations",
+        undefined,
+        verificationId,
+      ),
+
+    /** A verification's evidence pack, as `actions.evidencePack`. */
+    getVerificationEvidencePack: (verificationId: string) =>
+      pack("/v1/verifications/{id}/evidence-pack", verificationId),
     /** The same two calls as one port, for the verify-after core (ADR-033 §2.1). */
     verifications: {
       create: (body: Body<"createVerification">, options: CallOptions = {}) =>

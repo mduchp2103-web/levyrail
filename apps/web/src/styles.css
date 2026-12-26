@@ -203,6 +203,13 @@ header .account {
   align-items: center;
   gap: 8px;
 }
+/* The Clients toggle: its icon and word on one line, as the kit's buttons lay them (C12). */
+.client-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lr-space-2);
+}
 /* In the drawer's foot the Clients toggle is as wide as Sign out under it, not a pill at the
    end of the row (C12 nit on #1711). */
 .lr-sidebar-foot .client-picker > :first-child {
@@ -587,6 +594,11 @@ table.lr-scroll-cue {
 .lr-stat-review > a.go {
   margin-block: -12px;
   color: inherit;
+}
+/* The same take-back for a link in a card's hint (Spent: "Set one in Budgets"), so the hint keeps
+   one line's height beside the other cards (C12 on #2350). */
+.lr-stat-hint > a.go {
+  margin-block: -12px;
 }
 dl {
   display: grid;
@@ -2029,4 +2041,152 @@ code.lr-secret {
 /* Approvals: a decided row has no offer left to end; its dash reads as empty (walk 20, C12). */
 .lr-offer-none {
   color: var(--lr-color-text-muted);
+}
+
+/* Confirmations card of the receipt (ADR-034 §3, C12's visuals): one row per party, the state on
+   the left and its action on the right; the row stacks and the button is full width at 640px. */
+.lr-confirm-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.lr-confirm-row {
+  display: flex;
+  gap: var(--lr-space-4);
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: var(--lr-space-3) 0;
+}
+.lr-confirm-row + .lr-confirm-row {
+  border-top: 1px solid var(--lr-color-border);
+}
+.lr-confirm-row h3 {
+  margin: 0;
+  font-size: inherit;
+}
+.lr-confirm-row p {
+  margin: var(--lr-space-1) 0 0;
+}
+/* The history is a list for screen readers, not bullets: one muted line each, flush left. */
+.lr-confirm-history {
+  list-style: none;
+  margin: var(--lr-space-1) 0 0;
+  padding: 0;
+}
+.lr-confirm-line,
+.lr-confirm-history {
+  color: var(--lr-color-text-muted);
+  max-width: 70ch;
+}
+.lr-confirm-action {
+  flex: none;
+}
+@media (max-width: 640px) {
+  .lr-confirm-row {
+    flex-direction: column;
+  }
+  .lr-confirm-action,
+  .lr-confirm-action .lr-btn {
+    width: 100%;
+  }
+  /* A ghost button has no edge: at full width it reads as loose centred text. "Withdraw" keeps its
+     own width at the start of the row, the quieter of the two actions (C12 on #2220). */
+  .lr-confirm-action .lr-btn--ghost {
+    width: auto;
+  }
+}
+
+/* Proposed content on the action page: a person reads all of it before deciding (hard rule 4),
+   so it wraps and is never cut off at the card's edge; text in the body font (C12 on #2215). */
+.content-field {
+  overflow-x: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.content-field--text {
+  font-family: var(--lr-font-sans);
+  font-size: var(--lr-text-md);
+}
+
+/* Approvals: text, links and pills sit on one line across the row, not text at the top and the
+   pills lower down (C12, gallery round 2). Only this table: the other "cards" tables keep top. */
+table.action-queue td {
+  vertical-align: middle;
+}
+
+/* The action's raw type, under the title in words (C9 8054380053). */
+.action-type-raw {
+  margin: calc(-1 * var(--lr-space-2)) 0 var(--lr-space-3);
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-sm);
+  color: var(--lr-color-text-muted);
+}
+
+/* A list row's raw type, on its own line under the link in words (C12 8064769961). */
+.row-type-raw {
+  display: block;
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-xs);
+  color: var(--lr-color-text-muted);
+}
+
+/* The action page's two cards: the receipt page's gap between cards (C12 8054523014). */
+.action-card {
+  margin-block-end: var(--lr-space-6);
+}
+/* The card's rows start one row gap under its title: no default dl margin on top of the body's
+   padding (C12 8061725085 nit 4). A content value starts on its key's line: no default pre margin
+   (nit 3). */
+.action-card dl {
+  margin-block: 0;
+}
+.action-card dd > .content-field {
+  margin-block: 0;
+}
+
+/* The API's code after a receipt state's pill in words (C12 8067116765). */
+.receipt-state-code {
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-xs);
+  color: var(--lr-color-text-muted);
+}
+
+/* The e-mail's six-digit code reads as a code, in a box its size: six digits, or a pasted
+   "123 456", at every width (C12 on #2408). */
+.sign-in-code {
+  font-family: var(--lr-font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.1em;
+  inline-size: calc(10ch + 2 * var(--lr-space-3));
+}
+/* R3-3: a hidden character in proposed content is shown as a marker, never applied; the note
+   above the content says so once. Not by colour alone: the marker's words carry the meaning. */
+.hidden-mark {
+  padding: 0 2px;
+  border-radius: var(--lr-radius-xs);
+  background: var(--lr-color-warning-soft);
+  color: var(--lr-color-warning);
+  font-family: var(--lr-font-mono);
+  font-size: 0.9em;
+}
+/* The note's sentence in the text colour, only its edge amber (C12 on #2565). */
+.hidden-note {
+  margin: 0 0 var(--lr-space-3);
+  padding: var(--lr-space-2) var(--lr-space-3);
+  border-inline-start: 4px solid var(--lr-color-warning);
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-warning-soft);
+  color: var(--lr-color-text);
+}
+
+/* The money the approval decides on, set apart from the exact content below it (C12 on #2575). */
+dl.asked-money {
+  margin-block-end: var(--lr-space-4);
+  padding-block-end: var(--lr-space-4);
+  border-block-end: 1px solid var(--lr-color-border);
+}
+.asked-money dd {
+  font-size: var(--lr-text-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }

@@ -13,6 +13,10 @@
 - Amended by: **ADR-005a** (the sign-in functions run as the database role `levyrail_auth`, on
   their own pool) and by **§7** below (30/11/2026: what the first implementation slices fixed).
   Where §2 and §7 differ, §7 is right.
+- Amended by **ADR-005b** (25/12/2026): §2.1 (the e-mail also carries a six-digit code and a second
+  route verifies it) and §2.5 (five tries per code, ten wrong codes a day per address, and the
+  per-IP bucket shared with the link's route). The text of those sections is
+  unchanged: read ADR-005b §2.1 to §2.3 with them.
 - Public shapes (paths, fields, problem codes) are proposals for C3 (LEV-014,
   `docs/api-spec-v1.md`); C3 may rename before the 7–8 Dec freeze, the rules below may not
   change without amending this ADR.
@@ -98,8 +102,8 @@ verify transaction. It creates, and commits all together or nothing:
 - In the beta a person has exactly one `users` row (one client org). Several orgs per person,
   invitations and memberships are after the beta (LEV-006 later); nothing in the schema
   prevents them.
-- Sign-up throttle: at most `LEVYRAIL_SIGNUPS_PER_IP_DAY` (default 5) new accounts per IP HMAC
-  per UTC day, counted inside `provision_account`; over it → `429 rate_limited` and the token is
+- Sign-up throttle: at most `LEVYRAIL_SIGNUPS_PER_IP_DAY` (default 5) new accounts per client
+  (the keyed hash of the §7 subject, §13 item 4) per UTC day, counted inside `provision_account`; over it → `429 rate_limited` and the token is
   **not** consumed (the transaction rolls back).
 
 ### 2.3 Session
@@ -261,8 +265,8 @@ https://challenges.cloudflare.com/turnstile/v0/siteverify` with `LEVYRAIL_TURNST
 
 ### 2.10 Daily action quota (Free)
 
-- A Free org may create at most `LEVYRAIL_FREE_DAILY_ACTIONS` actions per UTC day (default 100;
-  B6 sets it lower for the first week). The unit is **an action created** (a row in `actions`):
+- A Free org may create at most `LEVYRAIL_FREE_DAILY_ACTIONS` actions per UTC day (default 100,
+  which is also the launch value of 25/12; B6 had planned a lower first week and it was not kept). The unit is **an action created** (a row in `actions`):
   an idempotent replay or a refused body costs nothing; an action decided `DENY` (ADR-008) is
   created, so it counts.
 - Enforced **in the propose transaction, as its first write**, by `take_action_quota(org_id,
@@ -427,6 +431,23 @@ caller may do.
    lower-casing, so one address typed in composed and decomposed form is one person and one
    limit (review of #266). The length limit is **254 bytes of UTF-8**, as the database counts.
    Whitespace, control and invisible format characters anywhere refuse the address.
+   **One plain address (round 3, F13-29, 26/12/2026).** The local part may not contain
+   `< > ( ) [ ] \ , ; : "`, `=?` (an RFC 2047 encoded word), a leading, a trailing or a doubled dot, nor
+   any of these in its NFKC form (`＜`, `＠`, `﹐`); no invisible code point (default-ignorable, such as a
+   variation selector or the combining grapheme joiner) may be anywhere in the address; and the domain
+   is dot-separated labels of letters, digits and inner hyphens, each at most 63 characters, **in the
+   canonical form that IDNA gives** (`domainToUnicode(domainToASCII(d)) === d`: full-width or
+   superscript forms and the `xn--` form of a name that has a Unicode form are refused). So an
+   address that a mail provider could read as two (`a,b@x.com`), as a name with an address
+   (`x<b@x.com>`), as a quoted name or as an encoded word is refused, and one mailbox is one string
+   with one set of limits. Every other character of a real address stays: sub-addresses,
+   apostrophes, underscores, the other characters of RFC 5322 `atext` and non-ASCII letters.
+   **Effect on what exists:** a person already stored with a refused address can no longer ask for a
+   link or a code (`400 validation_failed`; OAuth answers `email_not_verified`) once their session
+   ends; such addresses are almost surely abuse, and a count of them is read before the deploy. The
+   database check is looser and is not changed; the contract's `EmailIn`, `docs/api-spec-v1.md` §6.2,
+   the OpenAPI text and the operator copy `normalizeAddress` of `packages/db/src/ops/link-person.ts`
+   keep their wider check until a contract change and C1's copy are aligned (tracked in an issue).
 4. **Request shape (§2.1).** `POST /v1/auth/magic-link` accepts only `Content-Type:
 application/json`, at most 4 KiB read with a bound (also for a chunked body), with exactly
    `email` and `turnstile_token`, and no `Authorization` header. A cross-site form cannot send
@@ -911,6 +932,16 @@ caller of the direct host choose the counted address (the case C3 pointed out fo
 `LEVYRAIL_RL_IP_PER_MIN`), put back after the fix. Not a production setting: it moves the shared
 bucket, it does not give anyone their own.
 
+**Interim production exception (decided 25 to 26/12/2026, in force from the 28/12 deploy).** The three
+limits above that count the shared address and the limit of `/public` (`LEVYRAIL_RL_PUBLIC_IP_PER_MIN`) are
+set on `levyrail-api` only, to `LEVYRAIL_RL_MAGIC_IP_PER_HOUR=100`, `LEVYRAIL_RL_VERIFY_IP_PER_HOUR=300`,
+`LEVYRAIL_RL_IP_PER_MIN=600` and `LEVYRAIL_RL_PUBLIC_IP_PER_MIN=300`, because the defaults would refuse real
+visitors who all arrive as one address. It raises the price of an attack and does not give anyone their own
+bucket, so it is not the fix. `LEVYRAIL_SIGNUPS_PER_IP_DAY` is deliberately not raised. It ends when
+`LEVYRAIL_CLIENT_ADDRESS_SOURCE` (item 5) is set to the source the measurement chose and the four values go
+back to their defaults; until the measurement is done and that is set, sign-ups stay closed (`existing` or
+`false`).
+
 **Decision.**
 
 1. **A measurement before the fix, behind the secret of §8 item 1.** One diagnostic route,
@@ -961,6 +992,26 @@ bucket, it does not give anyone their own.
 3. **What does not change.** The bucket names, limits and order of §2.5; the per-address rule of
    `create_magic_link` (3 links an hour, 10 a day, 3 live: it is per e-mail address and
    not changed here); the per-key limits; Turnstile still receives the address the API counted.
+
+4. **One subject, everywhere (F14-3, 26/12/2026).** §7 says one client is one IPv4 address or one
+   IPv6 /64. The rate-limit buckets already counted that subject (`ipSubject`); the daily sign-up
+   limit (`signup:<ip_hmac>`, migration 0167) counted the full address, so six addresses of one /64
+   made six accounts. Every `ip_hmac` the API passes to the database (sign-in by link, code, GitHub
+   and Google, the client's session) is now the keyed hash of that subject, so the limit and the
+   stored value are one value, and a person who moves inside a /64 is one client. Sessions stored
+   before this change keep their old value; no stored row is rewritten.
+5. **One function, chosen by one setting (26/12/2026).** Both variants of item 2 are one function,
+   `countedClientAddress` (`apps/api/src/auth/client-address.ts`), and `LEVYRAIL_CLIENT_ADDRESS_SOURCE`
+   picks the source: `chain` (the default, today's count, so nothing changes until it is set),
+   `true-client-ip` or `cf-connecting-ip` (variant (a): that header when it is an address, the chain
+   otherwise), or `forwarder` (variant (b), needing `LEVYRAIL_WEB_FORWARD_SECRET`: 32 bytes or more,
+   different from every other secret, `sync: false`). Unset or empty is `chain`; any other value stops
+   the start-up, so a typo is not read as `chain`. The secret, whenever it is set, is 32 or more visible
+   ASCII characters (it travels in a header) and different from every other secret, also with
+   `chain`, so one set without its source is not silent. The measurement of item 1 decides which value is set, and it is set only when
+   the call with invented headers shows that a caller cannot choose its own address on any path.
+   A forwarder secret that does not match is one log line with a counter and no value; a matching one
+   with an address that is none is `503`, never the chain.
 
 **Acceptance (C2, two tenants/visitors).** The probe answers `404` with the flag off; with it on, its
 output holds no address and no header value (a canary address sent in each header never appears).
