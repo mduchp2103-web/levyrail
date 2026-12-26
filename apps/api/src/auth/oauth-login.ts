@@ -31,9 +31,10 @@ import {
 } from "@levyrail/oauth-core";
 import type { Context, Hono } from "hono";
 import { readBounded } from "../routes/actions.js";
-import { clientIp, keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
+import { keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
 import type { AuthDeps } from "./magic-link.js";
-import { createCounter, ipSubject, positiveInt, tooMany } from "./rate-limit.js";
+import { createCounter, ipSubject, ipSubjectHash, positiveInt, tooMany } from "./rate-limit.js";
+import { requestClientIp } from "./request-address.js";
 
 /** One provider's app: the client id (not secret) and its secret (`LEVYRAIL_OAUTH_<P>_…`, §2.7). */
 export interface OAuthClient {
@@ -172,7 +173,12 @@ export function registerOAuthLoginStart(
     if (humanToken === null || keys.length !== 1)
       return problemJson("validation_failed", "expected turnstile_token only");
 
-    const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
+    const ip = requestClientIp(c, {
+      source: auth.clientAddress,
+      hops,
+      socketAddress: socketAddress(c),
+      logger: auth.logger,
+    });
     if (ip === null) {
       auth.logger?.error("oauth start: client address unavailable");
       return problemJson("service_unavailable", "try again later");
@@ -194,7 +200,7 @@ export function registerOAuthLoginStart(
       await oauthBeginLogin(auth.authDb, {
         provider,
         stateHash,
-        ipHmac: keyedHash(auth.ipHashKey, "ip", ip),
+        ipHmac: ipSubjectHash(auth.ipHashKey, ip),
         ttlSeconds: FLOW_TTL_SECONDS,
       });
     } catch {
@@ -288,7 +294,12 @@ export function registerOAuthLoginCallback(
     if (error !== undefined)
       return failed(error === "access_denied" ? "oauth_denied" : "oauth_failed");
     if (code === undefined) return failed("oauth_failed");
-    const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
+    const ip = requestClientIp(c, {
+      source: auth.clientAddress,
+      hops,
+      socketAddress: socketAddress(c),
+      logger: auth.logger,
+    });
     if (ip === null) {
       auth.logger?.error("oauth callback: client address unavailable");
       return failed("provider_unavailable");
@@ -337,7 +348,7 @@ export function registerOAuthLoginCallback(
         email,
         tokenHash: hash,
         bindingHash: sha256Hex(binding),
-        ipHmac: keyedHash(auth.ipHashKey, "ip", ip),
+        ipHmac: ipSubjectHash(auth.ipHashKey, ip),
         tokenTtlSeconds: TOKEN_TTL_SECONDS,
       });
     } catch {

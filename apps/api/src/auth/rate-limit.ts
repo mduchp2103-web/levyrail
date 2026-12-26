@@ -1,7 +1,9 @@
 import { PROBLEM_CONTENT_TYPE, problem } from "@levyrail/contracts";
 import { type Db, type RateLimitHit, rateLimitHit } from "@levyrail/db";
 import type { Context, MiddlewareHandler } from "hono";
-import { clientIp, keyedHash } from "./identity.js";
+import { keyedHash } from "./identity.js";
+import { requestClientIp } from "./request-address.js";
+import type { ClientAddressSource } from "./client-address.js";
 
 /** Per-IP limits (ADR-005 §2.5). Absent from `ApiDeps` → no limiting (unit tests of routes). */
 export interface RateLimitDeps {
@@ -9,6 +11,8 @@ export interface RateLimitDeps {
   readonly ipHashKey: string;
   /** `LEVYRAIL_TRUSTED_PROXY_HOPS` (default 0: the socket address). */
   readonly trustedProxyHops?: number;
+  /** `LEVYRAIL_CLIENT_ADDRESS_SOURCE` (ADR-005 §13): which address the per-address limits count; default the chain. */
+  readonly clientAddress?: ClientAddressSource;
   /** `LEVYRAIL_RL_IP_PER_MIN` (default 120): every `/v1` request. */
   readonly ipPerMinute?: number;
   /** `LEVYRAIL_RL_PUBLIC_IP_PER_MIN` (default 60): every `/public` request, its own counter. */
@@ -43,6 +47,15 @@ export function ipSubject(canonicalIp: string): string {
     () => "0",
   );
   return `${[...left, ...zeros, ...right].slice(0, 4).join(":")}::/64`;
+}
+
+/**
+ * The keyed hash of a client's subject (ADR-005 §7: one client is one IPv4 address or one IPv6 /64):
+ * the one value that a sign-up limit counts and that a session or a sign-in record stores, so a person
+ * who moves inside a /64 is one client everywhere, not one per address.
+ */
+export function ipSubjectHash(key: string, canonicalIp: string): string {
+  return keyedHash(key, "ip", ipSubject(canonicalIp));
 }
 
 const MINUTE = 60;
@@ -219,7 +232,12 @@ export function ipRateLimit(
   const unavailable = () => refusal("service_unavailable", { "Retry-After": "5" });
 
   return async (c, next) => {
-    const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
+    const ip = requestClientIp(c, {
+      source: deps.clientAddress,
+      hops,
+      socketAddress: socketAddress(c),
+      logger: deps.logger,
+    });
     if (ip === null) {
       deps.logger?.error("rate limit: client address unavailable");
       return unavailable();

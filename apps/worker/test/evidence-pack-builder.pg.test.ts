@@ -147,7 +147,7 @@ describePg("the evidence pack of an action receipt (real Postgres)", () => {
       const row = (label: string) => rows[rows.indexOf(label) + 1];
       expect(row("Target (as approved)")).toBe("api.example.com");
       expect(row("URL")).toBe("https://api.example.com/v1/orders");
-      expect(row("Evidence level")).toBe("Verified: Levyrail read the result itself and stored the evidence"); // prettier-ignore
+      expect(between(all, "Evidence level", "Approved").join(" ")).toBe("Verified: Levyrail read the target itself, found what was declared, and stored the evidence"); // prettier-ignore
       for (const l of ["Approved", "Executed", "Verified"]) expect(row(l)).toMatch(/^\d+ \w{3} \d{4}, \d\d:\d\d UTC$/); // prettier-ignore
       // rule 7: the hold of 0.0010 USD is not a cost, and nothing reads 0
       expect(row("Cost")).toBe("Pending");
