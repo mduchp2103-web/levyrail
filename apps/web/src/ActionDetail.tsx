@@ -426,7 +426,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       <PlainCard title="Proposed content">
         {/* R10-F1: the money asked for, in money, above the exact content. */}
         {asked.length > 0 && (
-          <dl data-testid="asked-money">
+          <dl className="asked-money" data-testid="asked-money">
             {asked.map(([label, text]) => (
               <Fragment key={label}>
                 <dt>{label}</dt>
