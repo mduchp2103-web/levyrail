@@ -4085,8 +4085,10 @@ html:not(.js) .pause-in,
 html:not(.js) .pause-l {
   display: none;
 }
+/* Nothing moves with reduced motion: no button (this comes after .pause-l above, so it wins). */
 @media (prefers-reduced-motion: reduce) {
-  .pause-in {
+  .pause-in,
+  .pause-l {
     display: none;
   }
 }

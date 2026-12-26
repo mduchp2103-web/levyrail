@@ -430,6 +430,10 @@ describe("home page v2, the larger pictures (ops #5 8087060104 points 2 to 4; C1
     expect(css).toMatch(
       /@media \(prefers-reduced-motion: reduce\) \{\s*\.pause-l \{\s*display: none;/,
     );
+    // hidden with reduced motion, by a rule after the button's own, so it wins
+    expect(pictures.slice(pictures.indexOf("\n.pause-l {"))).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.pause-in,\s*\.pause-l \{\s*display: none;/,
+    );
   });
 
   it("loops only in view: every loop waits for html.js and .in-view, which menu.js sets", () => {
