@@ -3,8 +3,7 @@
 For the maintainer. Do it **once per environment**, before the first x402 payment check runs there. Without two usable sources
 the check ends `unknown` with reason `no_sources` and never `VERIFIED` (ADR-019 §2.6), so doing nothing is safe, only blind.
 
-**Status of the code:** the loader and the check are not in the code yet (ADR-019 §6, ADR-019a §7). Until they ship, the worker
-ignores these variables, so §3 steps 1, 2, 4 and 5 can be done now, while the log check of §3 step 3, the checks of §4, §5 and §7 apply only after
+**Status of the code:** the chain readers and `loadChainSources` are on `main` (the worker's anchoring uses them), but the x402 payment check is not wired into the API and the worker yet (ADR-019 §6, ADR-019a §7). Until it ships, the x402 check ignores these variables, so §3 steps 1, 2, 4 and 5 can be done now, while the log check of §3 step 3, the checks of §4, §5 and §7 apply only after
 the release that ships them.
 
 **Plan of 15/12 (coordinator):** reading the chain is read-only, so the **staging worker also reads
@@ -70,7 +69,7 @@ late or expired, two operators disagreeing, finality). Production is unchanged a
 **Order matters:** nothing here works until the code that reads mainnet is on `main` and the staging worker runs a commit that
 has it. Do steps 1–7 first (they only prepare), then step 8 and the checks once the commit with the chain code is announced.
 
-> **Not read by any code yet (audit A4-4, 26/12):** the on-chain check is not on `main`, so `LEVYRAIL_X402_MAINNET` changes nothing today, `on` included. Everything below describes what it does once the chain code ships; do not turn it on before the coordinator says that code is on staging.
+> **Not read by any code yet (audit A4-4, 26/12):** the chain readers are on `main` as a library, but the API and the worker do not plan or run the x402 check yet, so `LEVYRAIL_X402_MAINNET` changes nothing today, `on` included. Everything below describes what it does once that code ships; do not turn it on before the coordinator says the API and worker code that reads it is on staging.
 >
 > **The mainnet switch (ADR-019a §3a.7):** `LEVYRAIL_X402_MAINNET`, `off` or `on`, default `off`, the same value on `levyrail-api` and
 > `levyrail-worker`. `render.yaml` declares it as `off` on both. While it is `off`, a Base mainnet payment works as today (the agent

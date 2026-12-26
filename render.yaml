@@ -108,10 +108,12 @@ services:
       - key: LEVYRAIL_COST_CURRENCY
         value: USD
       # The mainnet switch for the on-chain x402 check (ADR-019a §3a.7): off (default) or on. NO CODE READS IT YET
-      # (audit A4-4): the chain check is not on main, so on or off changes nothing today. Once it ships it is read
-      # by the API (proposals on a mainnet network) and the worker (the check itself). The SAME value on levyrail-worker.
+      # (audit A4-4): the chain readers are on main as a library, but the API and the worker do not plan or run the
+      # x402 check yet, so on or off changes nothing today. Once that code ships it is read by the API (proposals on
+      # a mainnet network) and the worker (the check itself). The SAME value on levyrail-worker.
       # Turn it on by hand in the dashboard, Save only, then deploy a specific commit: staging from the day
-      # the chain code is on main (docs/runbook/x402-chain-sources.md §4), production in its own window.
+      # the API and worker code that reads this switch is on staging (docs/runbook/x402-chain-sources.md §4),
+      # production in its own window.
       - key: LEVYRAIL_X402_MAINNET
         value: "off"
       # The plan reservation route (ADR-022 §4, §6 item 3): off (default) answers 503. It is turned on by hand in
