@@ -167,6 +167,10 @@ means retired. A key is absent (`unknown_kid`) unless it is the only one with th
 `kty` `OKP`, `crv` `Ed25519`, `alg` `EdDSA` and a canonical 32-byte `x` that is not of small order. A signature says Levyrail recorded the receipt as signed; it is not
 `VERIFIED` and makes no compliance, tax or legal claim.
 
+`verifyReceipt` takes no expected action id, unlike the verifiers of the other kinds: a receipt validly signed
+for another action passes too (`valid` or `valid_key_retired`). Compare `payload.action_id` (a lowercase UUID
+string) with the id you asked for before you show it as the proof of that action.
+
 `await verifyReceiptSignatures(receipt, jwks, { expectedIssuer })` gives the verdict of a whole receipt
 (ADR-018 §6) from its `signatures[]`: each entry is verified, the newest version decides, and its payload
 is compared with the receipt you show. `result` is `unsigned`, one of the results above,
