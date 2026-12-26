@@ -19,8 +19,9 @@ import { runConfirmationSignPass } from "./confirmation-sign-job.js";
 import { runVerificationSignPass } from "./verification-sign-job.js";
 
 /**
- * F14-26: an org one of whose jobs ran longer than this is left alone until that job's lease
- * ends, so a site that never answers costs every other org at most one slow read per lease.
+ * F14-26: an org one of whose jobs ran longer than this and moved nothing (a draft read that
+ * failed) is left alone until that job's lease ends, so a site that never answers costs every
+ * other org at most one slow read per lease.
  */
 export const SLOW_ORG_MS = 5_000;
 
@@ -654,8 +655,12 @@ export async function runLoop(
       // F14-26: an org whose job just took long is left alone for the rest of this lease.
       const started = deps.now().getTime();
       if ((slowUntil.get(job.orgId) ?? Number.NEGATIVE_INFINITY) > started) continue;
+      // Only a job that moved nothing counts: a dispatch whose draft read failed (its claim left
+      // in place), or one that stopped part-way. A slow write that ended UNKNOWN has moved on, and
+      // its reconcile must not wait a lease.
+      let stalled = true;
       try {
-        await runJob(deps, job);
+        stalled = (await runJob(deps, job)) === "read_failed";
         jobs++;
       } catch (e) {
         // The job stopped part-way (its transaction lost the connection, say). It is NOT run
@@ -667,7 +672,7 @@ export async function runLoop(
         // its first transaction, before any attempt.
         report("job", e, job.kind);
       }
-      if (deps.now().getTime() - started > SLOW_ORG_MS)
+      if (stalled && deps.now().getTime() - started > SLOW_ORG_MS)
         slowUntil.set(job.orgId, claimedAt.getTime() + settings.leaseSeconds * 1000);
     }
     // ADR-032 §3.6, ADR-034 §3.3: the signing queues, only while the signing gate is on.
