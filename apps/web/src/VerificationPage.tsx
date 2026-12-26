@@ -128,7 +128,7 @@ export function VerificationPage({
   id: string;
   now?: number;
   signWaits?: readonly number[];
-  /** Given only under `VITE_PUBLIC_VERIFICATIONS` (App.tsx); absent, no public link is offered. */
+  /** The publication routes (App.tsx gives them); absent, as in a test, no public link is offered. */
   publication?: VerificationPublicationApi | undefined;
 }) {
   const [state, setState] = useState<State>({ kind: "loading" });
