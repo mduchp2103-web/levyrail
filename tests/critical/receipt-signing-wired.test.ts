@@ -36,7 +36,7 @@ import {
 import { type FreshPostgres, describePg, freshPostgres } from "../../packages/db/test/pg.js";
 import { verifyReceiptSignatures } from "../../packages/sdk-ts/src/index.js";
 
-const CHECK_URL = "https://shop.example.com/orders/1234";
+const CHECK_URL = "https://api.example.com/orders/1234";
 type Side = "A" | "B";
 const SIDES = ["A", "B"] as const;
 type Key = { kid: string; raw: Buffer; b64: string; iss: string };
@@ -148,8 +148,8 @@ describePg("signed receipts â€” the worker's job, wired, two tenants (ADR-018a Â
             http_status: 200,
             body_bytes: 10,
             body_sha256: hex(`body:${actionId}:${at.toISOString()}`),
-            expected: { status: 200 },
-            checks: { status: true, body_contains: null, body_sha256: null },
+            expected: { status: 200, body_contains: true, body_sha256: false },
+            checks: { status: true, body_contains: true, body_sha256: null },
             error: null,
           },
           checkedAt: at,
@@ -194,7 +194,11 @@ describePg("signed receipts â€” the worker's job, wired, two tenants (ADR-018a Â
           method: "POST",
           url: "https://api.example.com/v1/orders",
           summary: `Create order of ${t.org}`,
-          verification: { check: "http_check", url: CHECK_URL, expect: { status: 200 } },
+          verification: {
+            check: "http_check",
+            url: CHECK_URL,
+            expect: { status: 200, body_contains: "1234" },
+          },
         },
         estimate: { amount_micros: "1000", currency: "USD" },
         expires_at: new Date(Date.now() + 3_600_000).toISOString(),
