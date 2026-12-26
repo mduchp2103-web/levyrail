@@ -18,15 +18,25 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { canonicalIp, clientIp } from "./identity.js";
 
-export type ClientAddressSource =
-  | { readonly kind: "chain" }
-  | { readonly kind: "header"; readonly header: "true-client-ip" | "cf-connecting-ip" }
-  | { readonly kind: "forwarder"; readonly secretDigest: Buffer };
+/**
+ * `mcpSecretDigest` (#844, ADR-005 §13 item 6): present when `LEVYRAIL_MCP_FORWARD_SECRET` is set. Whatever the
+ * source, a request that carries the MCP's secret is counted at the address the MCP names.
+ */
+interface WithMcp {
+  readonly mcpSecretDigest?: Buffer;
+}
+export type ClientAddressSource = WithMcp &
+  (
+    | { readonly kind: "chain" }
+    | { readonly kind: "header"; readonly header: "true-client-ip" | "cf-connecting-ip" }
+    | { readonly kind: "forwarder"; readonly secretDigest: Buffer }
+  );
 
 export const CHAIN_SOURCE: ClientAddressSource = { kind: "chain" };
 
 export const FORWARDER_HEADER = "x-levyrail-forwarder";
 export const FORWARDED_ADDRESS_HEADER = "x-levyrail-client-address";
+export const MCP_SECRET_HEADER = "x-levyrail-mcp-secret";
 
 export interface ClientAddressInput {
   readonly source: ClientAddressSource;
@@ -52,7 +62,29 @@ export function forwarderSource(secret: string): ClientAddressSource {
   return { kind: "forwarder", secretDigest: digest(secret) };
 }
 
+/** The same source, and requests that carry the MCP's secret are counted at the address the MCP names. */
+export function withMcpSecret(source: ClientAddressSource, secret: string): ClientAddressSource {
+  return { ...source, mcpSecretDigest: digest(secret) };
+}
+
 export function countedClientAddress(input: ClientAddressInput): CountedAddress {
+  const mcp = input.source.mcpSecretDigest;
+  const presented = mcp === undefined ? undefined : input.header(MCP_SECRET_HEADER);
+  if (mcp === undefined || presented === undefined) return countedBySource(input);
+  if (!timingSafeEqual(digest(presented), mcp)) {
+    // A wrong secret changes nothing: the source rule counts, and the flag says a front header was refused.
+    const r = countedBySource(input);
+    return r.ok ? { ...r, mismatch: true } : r;
+  }
+  // The MCP vouches for the address it names; one that is none is a refusal, never the chain.
+  const named = input.header(FORWARDED_ADDRESS_HEADER)?.trim();
+  const ip = named === undefined ? null : canonicalIp(named);
+  return ip === null
+    ? { ok: false, reason: "forwarded_address_invalid" }
+    : { ok: true, ip, mismatch: false };
+}
+
+function countedBySource(input: ClientAddressInput): CountedAddress {
   const chain = (mismatch: boolean): CountedAddress => ({
     ok: true,
     ip: clientIp(input.forwardedFor, input.socketAddress, input.hops),
@@ -88,6 +120,23 @@ export function clientAddressSourceOf(
   env: Readonly<Record<string, string | undefined>>,
   others: readonly string[],
 ): ClientAddressSource {
+  const source = webSourceOf(env, others);
+  const mcp = env.LEVYRAIL_MCP_FORWARD_SECRET;
+  if (mcp === undefined || mcp === "") return source;
+  // Same rules as the web's secret: it travels in a header, and it is a secret of its own.
+  if (!/^[\x21-\x7e]{32,}$/.test(mcp))
+    throw new RangeError(
+      "LEVYRAIL_MCP_FORWARD_SECRET must be at least 32 visible ASCII characters",
+    );
+  if (others.includes(mcp) || mcp === env.LEVYRAIL_WEB_FORWARD_SECRET)
+    throw new RangeError("LEVYRAIL_MCP_FORWARD_SECRET must differ from the other secrets");
+  return withMcpSecret(source, mcp);
+}
+
+function webSourceOf(
+  env: Readonly<Record<string, string | undefined>>,
+  others: readonly string[],
+): ClientAddressSource {
   // The secret is checked whenever it is set, so a secret set without its source is not silent.
   const secret = env.LEVYRAIL_WEB_FORWARD_SECRET;
   const name = env.LEVYRAIL_CLIENT_ADDRESS_SOURCE;
@@ -99,7 +148,7 @@ export function clientAddressSourceOf(
       throw new RangeError(
         "LEVYRAIL_WEB_FORWARD_SECRET must be at least 32 visible ASCII characters",
       );
-    if (others.includes(secret))
+    if (others.includes(secret) || secret === env.LEVYRAIL_MCP_FORWARD_SECRET)
       throw new RangeError("LEVYRAIL_WEB_FORWARD_SECRET must differ from the other secrets");
   }
   if (name === undefined || name === "" || name === "chain") return CHAIN_SOURCE;

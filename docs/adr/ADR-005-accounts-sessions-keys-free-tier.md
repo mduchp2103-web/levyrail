@@ -1011,14 +1011,34 @@ back to their defaults; until the measurement is done and that is set, sign-ups 
    `chain`, so one set without its source is not silent. The measurement of item 1 decides which value is set, and it is set only when
    the call with invented headers shows that a caller cannot choose its own address on any path.
    A forwarder secret that does not match is one log line with a counter and no value; a matching one
-   with an address that is none is `503`, never the chain.
+   with an address that is none is `503`, never the chain. **A header source is read on every path,
+   including a direct call to the API's own host, and start-up cannot check that** (round 3, R7): it is
+   chosen only when the call with invented headers shows that the header was not changed **and** the API's
+   host is reachable only through the edge that overwrites it; otherwise it stays `chain` or becomes
+   `forwarder`.
+6. **The MCP service names the address it counted (round 3, F13-25 / R7-2, #844; 26/12/2026).** Every
+   request that `levyrail-mcp` makes for a user reaches the API from the MCP's own egress, so one
+   per-address bucket would be shared by every MCP user of every tenant. The MCP therefore sends
+   `X-Levyrail-Mcp-Secret` and `X-Levyrail-Client-Address` (the address it counted, from its own
+   forwarded-for rule, at most 30 refused keys a minute per address on its side). The API counts that
+   address **only when the secret equals `LEVYRAIL_MCP_FORWARD_SECRET`** (SHA-256 digests with
+   `timingSafeEqual`, as in item 5), whatever `LEVYRAIL_CLIENT_ADDRESS_SOURCE` says; with no secret, or a
+   wrong one, both headers are ignored (a wrong one is the same one log line with a counter and no value)
+   and the source rule applies, so no direct caller can choose its bucket. A matching secret with an
+   address that is none is `503`, never the chain. The secret is a secret of its own: 32 or more visible
+   ASCII characters, different from every other secret **and from `LEVYRAIL_WEB_FORWARD_SECRET`**, set on
+   `levyrail-api` and `levyrail-mcp` only, `sync: false`; unset, nothing changes (the bucket stays shared,
+   and the MCP is not announced before the value is set). It does not make many users behind one hosted
+   client's address independent of each other: that is the MCP's own limit, which does not count a key
+   the API has accepted. **Not chosen:** a per-key limit after a valid key instead of the per-address one,
+   because the key lookup would run before the count that protects it.
 
 **Acceptance (C2, two tenants/visitors).** The probe answers `404` with the flag off; with it on, its
 output holds no address and no header value (a canary address sent in each header never appears).
 After the fix: visitors A and B behind two addresses through the web are counted apart (A at its
 limit gets `429`, B is served), through the web and on the direct host; a caller-sent
 `True-Client-IP`/`X-Levyrail-Client-Address` changes nothing; the same two visitors on the direct
-host are counted as today.
+host are counted as today. **Through the MCP (item 6):** users A and B behind one egress are counted apart (A at its limit gets `429`, B is served); the same headers with no or a wrong secret buy no new bucket.
 
 **Rejected as the whole answer.** Raising the limits for everyone: one visitor could still exhaust
 the shared bucket for all, only later.
