@@ -3080,7 +3080,7 @@ lists every anchor address this deployment has used:
   `matches_receipt`, `mismatch` or `absent` (ADR-035 §3.4); they never check the token's signature.
   Public text says "dated by <authority>" and uses no other wording for it (ADR-035 §6.2).
 
-**The public roots (ADR-035 §6.1; C2's routes).** No credential;
+**The public roots (ADR-035 §6.1; C2's routes, served).** No credential;
 `Cache-Control: public, max-age=300` on every `200`, and `no-store` on every `404` of these routes (a day
 with no batch or no stamp yet gets one later); rate-limited (`429 rate_limited`). The routes are mounted
 only when `LEVYRAIL_PUBLIC_ANCHORS` is `on` (default `off`: they do not exist and the API's generic `404`
