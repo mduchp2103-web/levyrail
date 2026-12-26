@@ -78,6 +78,8 @@ export interface WorkerDeps {
   readonly registry?: AdapterRegistry;
   /** Called after T1 committed and right before the writer (tests observe the attempt here). */
   readonly beforeWrite?: (job: ClaimedJob) => Promise<void>;
+  /** The wait of an undo between its recorded attempt and its write (F14-28); replaced in tests. */
+  readonly settle?: (ms: number) => Promise<void>;
   /**
    * Settings of the public-page check (LEV-003c). A worker without them does not claim `verify`
    * jobs, which then wait for one that has them; the entry point always sets them.
@@ -104,8 +106,19 @@ export interface WorkerDeps {
   readonly signing?: SigningDeps;
 }
 
-/** Default time budget of one job: two adapter deadlines (10 s each) plus 5 s for the database. */
-export const DEFAULT_JOB_BUDGET_MS = 25_000;
+/**
+ * F14-28: an undo waits this long between its recorded attempt and its write. The read-back
+ * (`verify/undo-readback.ts`) needs the post's `modified_gmt`, whole seconds on the site's clock,
+ * to be later than the attempt's start; written in the same second, an undo that worked showed
+ * as unknown, and as failed when our clock ran slightly ahead. ADR-020 §3.2 is unchanged.
+ */
+export const UNDO_SETTLE_MS = 2_000;
+
+/**
+ * Default time budget of one job: two adapter deadlines (10 s each), 5 s for the database, and an
+ * undo's settle wait.
+ */
+export const DEFAULT_JOB_BUDGET_MS = 25_000 + UNDO_SETTLE_MS;
 
 /**
  * True when the job may start: at least the job budget is left on the lease the batch was
@@ -286,7 +299,7 @@ async function claimIsLive(deps: WorkerDeps, job: ClaimedJob): Promise<boolean> 
 }
 
 const NO_READ: CmsReader = {
-  readPost: () => Promise.reject(new Error("erased content: the draft is not read")),
+  readPost: () => Promise.reject(new Error("the draft is not read here")),
 };
 
 /** D1 read → T1 attempt (committed) → claim re-check → D3 one write → T2 outcome. */
@@ -310,7 +323,18 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
   try {
     draft = await cms.reader.readPost(t.site, t.postId);
   } catch {
-    // Nothing was sent. The claim lapses and claim_jobs hands the same dispatch out again.
+    // Nothing was sent. The claim lapses and claim_jobs hands the same dispatch out again. F14-26:
+    // the dispatch check still runs, without a read, so an offer that has expired (or erased
+    // content) ends there instead of coming back every lease; it stops before it would read, and
+    // otherwise the reader given here refuses and nothing is written.
+    try {
+      const stopped = await withOrg(deps.db, job.orgId, (tx) =>
+        beginDispatch(tx, NO_READ, job, deps.now()),
+      );
+      if (stopped.outcome !== "dispatch") return stopped.outcome;
+    } catch {
+      // Not expired (the reader refused), or the claim is gone: as before, nothing recorded.
+    }
     return "read_failed";
   }
   let decision;
@@ -329,6 +353,8 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
     throw e;
   }
   if (decision.outcome !== "dispatch") return decision.outcome;
+  if (t.type === "cms.unpublish_post")
+    await (deps.settle ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(UNDO_SETTLE_MS);
   if (deps.beforeWrite !== undefined) await deps.beforeWrite(job);
   // Last check before the write, in its own short transaction: if the lease was reclaimed
   // since T1 (claim_jobs has turned the action UNKNOWN), this worker must not write
