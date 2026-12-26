@@ -128,8 +128,8 @@ export const CHECK_INELIGIBLE = ["check_not_on_target", "check_status_only"] as 
 export type CheckIneligible = (typeof CHECK_INELIGIBLE)[number];
 
 /**
- * The host of a stored canonical https `href` as ADR-006 §7.2 item 1 compares it: one trailing dot
- * off, a non-default port kept. Read from the href as stored, with no length limit, so that
+ * The host name of a stored canonical https `href` as ADR-006 §7.2 item 1 compares it: one trailing
+ * dot off, the port not compared. Read from the href as stored, with no length limit, so that
  * `http_check_eligible` (migration 0189) reads the same host.
  */
 function comparedHost(href: unknown): string | null {
@@ -141,8 +141,7 @@ function comparedHost(href: unknown): string | null {
     return null;
   }
   if (u.hostname === "") return null;
-  const name = u.hostname.endsWith(".") ? u.hostname.slice(0, -1) : u.hostname;
-  return u.port === "" ? name : `${name}:${u.port}`;
+  return u.hostname.endsWith(".") ? u.hostname.slice(0, -1) : u.hostname;
 }
 
 /**
