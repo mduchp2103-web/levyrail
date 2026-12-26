@@ -230,6 +230,42 @@ describe("the gate, with an API the test answers", () => {
     expect(calls).toBe(11);
   });
 
+  it("two fixed addresses with parallel junk at each window start do not hold new tenants out", async () => {
+    let t = 7_000_000;
+    let sent = 0;
+    const gate = createKeyGate(
+      DEFAULT_RATE,
+      () => t,
+      async (_i, init) => {
+        sent += 1;
+        await new Promise((r) => setTimeout(r, 2));
+        t += 20; // the answer takes 20 ms
+        const live = !(new Headers(init?.headers).get("authorization") ?? "").includes("junk");
+        return live ? plain(200) : problemOf(401, "unauthorized");
+      },
+    );
+    let n = 0;
+    const served: number[] = [];
+    for (let w = 0; w < 5; w++) {
+      // 5 parallel junk calls from each of the same two addresses, at the start of each window
+      await Promise.all(
+        ["192.0.2.201", "192.0.2.202"].flatMap((a) =>
+          Array.from({ length: 5 }, () => gate.fetchFor(junk(50_000 + n++), a)(url)),
+        ),
+      );
+      t += 30_000;
+      // each window a tenant whose key is not accepted yet, on a clean address
+      const tenant = mockKey("agent", 20 + w);
+      const r = await gate.fetchFor(tenant, `198.51.100.${String(150 + w)}`)(url, {
+        headers: { authorization: `Bearer ${tenant}` },
+      });
+      served.push(r.status);
+      t += 30_000 + 500;
+    }
+    expect(served).toEqual([200, 200, 200, 200, 200]);
+    expect(sent).toBeLessThanOrEqual(5 * (2 + 1) + 5 * 10); // per window: one clean call per address, the tenant, the suspect pool
+  });
+
   it("two IPv6 addresses in one /64 share one address count", async () => {
     clock += 60_001;
     let calls = 0;
@@ -297,6 +333,7 @@ describe("the gate, with an API the test answers", () => {
     expect(s.proven).toBeLessThanOrEqual(5);
     expect(s.unprovenPerIp).toBeLessThanOrEqual(5);
     expect(s.suspect).toBeLessThanOrEqual(5);
+    expect(s.cleanTaken).toBeLessThanOrEqual(5);
   });
 });
 
