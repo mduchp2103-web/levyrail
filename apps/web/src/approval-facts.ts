@@ -33,7 +33,8 @@ export function offerEnds(
   if (Number.isNaN(end.getTime())) return null;
   const time = `${pad(end.getUTCHours())}:${pad(end.getUTCMinutes())} UTC`;
   const sameDay = end.toISOString().slice(0, 10) === now.toISOString().slice(0, 10);
-  const at = sameDay ? time : `${end.getUTCDate()} ${MONTHS[end.getUTCMonth()]} ${time}`;
+  const year = end.getUTCFullYear() === now.getUTCFullYear() ? "" : ` ${end.getUTCFullYear()}`;
+  const at = sameDay ? time : `${end.getUTCDate()} ${MONTHS[end.getUTCMonth()]}${year} ${time}`;
   const minutes = Math.floor((end.getTime() - now.getTime()) / 60_000);
   const left =
     minutes <= 0

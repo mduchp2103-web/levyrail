@@ -20,14 +20,14 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-12-23T23:42:00Z"));
 });
 
-const refund = (amount: string) => ({
+const refund = (amount: string, host: string) => ({
   schema: "levyrail.action.v1",
   action_type: "stripe.refund",
   execution_mode: "delegated",
   agent_id: "00000000-0000-4000-8000-0000000000e1",
   payload_schema: "stripe.refund.v1",
   payload: { payment_intent: "pi_123", amount: { amount_micros: amount, currency: "EUR" } },
-  target: { host: "api.stripe.com" },
+  target: { host },
   estimate: { state: "known", amount_micros: "10000", currency: "EUR", basis: "customer_estimate" },
   expires_at: "2026-12-24T00:00:00Z",
 });
@@ -36,7 +36,7 @@ function setup(org: string, amount: string, host: string) {
   const orgs = twoOrgs();
   const a = orgs[org === ORG_A ? 0 : 1]?.actions[0];
   if (a === undefined) throw new Error("no action");
-  Object.assign(a, { content: refund(amount), target: { host } });
+  Object.assign(a, { content: refund(amount, host), target: { host } });
   a.status = {
     ...a.status,
     type: "stripe.refund",
@@ -60,7 +60,7 @@ describe("v3 approval page: the facts first, the bar names the version", () => {
     expect(fact("Amount")).toBe("2,500.00 EUR");
     expect(fact("Estimate")).toBe("0.01 EUR");
     expect(fact("Goes to")).toBe("api.stripe.com");
-    expect(fact("Approve by")).toBe("00:00 UTC · 18 min left");
+    expect(fact("Approve by")).toBe("24 Dec 00:00 UTC · 18 min left");
     // Before the exact content in reading order.
     const content = screen.getByRole("heading", { name: "Proposed content" });
     expect(

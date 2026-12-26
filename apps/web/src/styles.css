@@ -2189,13 +2189,57 @@ table.action-queue td {
 }
 
 /* The money the approval decides on, set apart from the exact content below it (C12 on #2575). */
-dl.asked-money {
-  margin-block-end: var(--lr-space-4);
-  padding-block-end: var(--lr-space-4);
-  border-block-end: 1px solid var(--lr-color-border);
+/* Web v3: the facts a person decides on, in one row of cells (C12's approval.html item 2). */
+dl.approval-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0;
+  margin-block: 0 var(--lr-space-4);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-md);
 }
-.asked-money dd {
-  font-size: var(--lr-text-lg);
+/* Each cell is a block: the global `dl > div` is `display: contents`. */
+dl.approval-facts > div.approval-fact {
+  display: block;
+  padding: var(--lr-space-3);
+  border-inline-end: 1px solid var(--lr-color-border);
+}
+.approval-fact:last-child {
+  border-inline-end: 0;
+}
+.approval-fact dt {
+  font-size: var(--lr-text-sm);
+  color: var(--lr-color-text-muted);
+}
+.approval-fact dd {
+  margin: 0;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.why-waits {
+  margin-block-end: var(--lr-space-4);
+}
+.why-waits ul {
+  margin-block: var(--lr-space-2) 0;
+}
+/* The decision bar never scrolls away (item 4); its buttons keep their place while it checks. */
+.decision-bar {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2) var(--lr-space-4);
+  margin-block-start: var(--lr-space-4);
+  padding: var(--lr-space-3) var(--lr-space-4);
+  background: var(--lr-color-surface);
+  border-block-start: 1px solid var(--lr-color-border);
+}
+.decision-bar > p {
+  margin: 0;
+}
+.decision-version {
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-sm);
 }

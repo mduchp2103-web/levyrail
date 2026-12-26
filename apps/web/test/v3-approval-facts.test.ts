@@ -41,6 +41,10 @@ describe("offerEnds: an absolute UTC time that does not go stale", () => {
     });
   });
 
+  it("another year: the year too, so a far end never reads as this year's", () => {
+    expect(offerEnds("2027-01-01T00:00:00Z", now)?.at).toBe("1 Jan 2027 00:00 UTC");
+  });
+
   it("an offer that has ended says so", () => {
     expect(offerEnds("2026-12-26T13:00:00Z", now)).toEqual({
       at: "13:00 UTC",

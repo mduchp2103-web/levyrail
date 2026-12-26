@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { askedMoney } from "./asked-money.js";
+import { offerEnds, whyItWaits } from "./approval-facts.js";
 import { useReadCache } from "./read-cache.js";
 import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import { isDefiniteRefusal } from "./api.js";
@@ -351,6 +352,18 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   const { status, receipt } = state;
   const { snapshot, target, authorization } = receipt;
   const asked = askedMoney(snapshot.content);
+  const pendingOffer = authorization.status === "PENDING";
+  const ends = pendingOffer ? offerEnds(authorization.expires_at, new Date()) : null;
+  const goesTo =
+    targetKnown(target) && target.kind === "generic" && typeof target.host === "string"
+      ? target.host
+      : null;
+  const facts: (readonly [string, string])[] = [
+    ...asked,
+    ...(goesTo === null ? [] : [["Goes to", goesTo] as const]),
+    ...(ends === null ? [] : [["Approve by", `${ends.at} · ${ends.left}`] as const]),
+  ];
+  const why = pendingOffer ? whyItWaits(receipt.policy) : [];
   // Two answers, one action: if they disagree it changed between the reads.
   const consistent =
     sameTarget(status, target) &&
@@ -409,6 +422,37 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         </p>
       )}
       {waitingLine !== null && <p>{waitingLine}</p>}
+      {/* Web v3: the facts a person decides on, first (R10-F1's money; C12's approval.html item 2). */}
+      {facts.length > 0 && (
+        <dl className="approval-facts" data-testid="approval-facts">
+          {facts.map(([label, text]) => (
+            <div key={label} className="approval-fact">
+              <dt>{label}</dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {why.length > 0 && (
+        <div className="why-waits">
+          <h2 className="lr-card-title">Why it waits</h2>
+          <ul aria-label="Why it waits">
+            {why.map((r, i) => (
+              <li key={i}>
+                {r.rule === undefined ? (
+                  r.text
+                ) : (
+                  <>
+                    {r.text}
+                    <code>{r.rule}</code>
+                    {r.after}
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {/* Two cards, as on the receipt page (C12 8054523014); the decision stays outside them. */}
       <PlainCard title="Action">
         <dl>
@@ -481,17 +525,6 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         </dl>
       </PlainCard>
       <PlainCard title="Proposed content">
-        {/* R10-F1: the money asked for, in money, above the exact content. */}
-        {asked.length > 0 && (
-          <dl className="asked-money" data-testid="asked-money">
-            {asked.map(([label, text]) => (
-              <Fragment key={label}>
-                <dt>{label}</dt>
-                <dd>{text}</dd>
-              </Fragment>
-            ))}
-          </dl>
-        )}
         <Content value={snapshot.content} />
       </PlainCard>
       <p>
@@ -521,114 +554,6 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           The target of this action cannot be shown by this page, so no decision is offered.
         </p>
       )}
-      {reviewable && targetKnown(target) && (
-        // What the two buttons do, right above them (walk 6, W6-6; C12 8025648459). Who runs the
-        // action after Approve depends on its mode; an unknown mode names no one.
-        <p className="lr-stat-hint approve-what">
-          {approveMode === "managed"
-            ? "Approve lets Levyrail run this version."
-            : approveMode === "delegated"
-              ? "Approve lets your agent run this version."
-              : "Approve lets this version run."}{" "}
-          Reject stops it: it will not run.
-        </p>
-      )}
-      {(reviewable || cancellable) && checking && (
-        // The bar's version slot while the fresh reads are out (C12 8102220763): the buttons keep
-        // their size and place, disabled, so nothing shifts when they come alive.
-        <p role="status" className="lr-stat-hint decision-check">
-          {state.checkFailed === true ? (
-            <>Could not check for changes, so no decision can be made on this copy. </>
-          ) : slow ? (
-            <>Still checking for changes… </>
-          ) : (
-            <>Checking for changes…</>
-          )}
-          {(state.checkFailed === true || slow) && (
-            <button
-              type="button"
-              onClick={() => {
-                setNotice(null);
-                load();
-              }}
-            >
-              Retry
-            </button>
-          )}
-        </p>
-      )}
-      {reviewable && targetKnown(target) && (
-        <p>
-          <button
-            type="button"
-            className={buttonClass("primary")}
-            disabled={checking || confirmingCancel || confirmingReject}
-            onClick={() => void decide("approve", snapshot.hash)}
-          >
-            <span className="lr-btn-icon" aria-hidden="true">
-              <Icon name="check" />
-            </span>
-            Approve this version
-          </button>
-          <button
-            type="button"
-            ref={rejectButton}
-            className={buttonClass("secondary")}
-            disabled={checking || confirmingCancel || confirmingReject}
-            onClick={() => {
-              setConfirmingReject(true);
-            }}
-          >
-            <span className="lr-btn-icon" aria-hidden="true">
-              <Icon name="x" />
-            </span>
-            Reject
-          </button>
-        </p>
-      )}
-      {reviewable && targetKnown(target) && confirmingReject && (
-        // Away from the first button, so the second click of a double click cannot confirm.
-        <p
-          role="alertdialog"
-          aria-label="Confirm reject"
-          aria-describedby="reject-question"
-          // Escape is "Keep reviewing", as in any alert dialog (C12 on #2132).
-          onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
-            e.preventDefault();
-            backToReject.current = true;
-            setConfirmingReject(false);
-          }}
-        >
-          <span id="reject-question">
-            Reject this version? The action will not run. This cannot be undone.
-          </span>{" "}
-          <button
-            type="button"
-            data-variant="danger"
-            className={buttonClass("danger")}
-            onClick={() => {
-              setConfirmingReject(false);
-              void decide("reject", snapshot.hash);
-            }}
-          >
-            <span className="lr-btn-icon" aria-hidden="true">
-              <Icon name="x" />
-            </span>
-            Confirm: reject
-          </button>{" "}
-          <button
-            type="button"
-            autoFocus // the safe default takes the focus the disabled button had
-            onClick={() => {
-              backToReject.current = true;
-              setConfirmingReject(false);
-            }}
-          >
-            Keep reviewing
-          </button>
-        </p>
-      )}
       {settleable && (
         <ResolveUnknown
           draft={draft}
@@ -636,66 +561,190 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           onConfirm={(resolution, note) => void resolve(resolution, note)}
         />
       )}
-      {cancellable && !confirmingCancel && !confirmingReject && (
-        <p>
-          <button
-            type="button"
-            ref={cancelButton}
-            className={buttonClass("ghost")}
-            disabled={checking}
-            onClick={() => {
-              setConfirmingCancel(true);
-            }}
-          >
-            <span className="lr-btn-icon" aria-hidden="true">
-              <Icon name="ban" />
-            </span>
-            Cancel this action
-          </button>
-        </p>
-      )}
-      {cancellable && confirmingCancel && (
-        // Away from the first button, so the second click of a double click cannot confirm.
-        <p
-          role="alertdialog"
-          aria-label="Confirm cancel"
-          aria-describedby="cancel-question"
-          // Escape is "Keep the action", as in any alert dialog (C12 on #2132).
-          onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
-            e.preventDefault();
-            backToCancel.current = true;
-            setConfirmingCancel(false);
-          }}
-        >
-          <span id="cancel-question">
-            Cancel this action? It will not run. This cannot be undone.
-          </span>{" "}
-          <button
-            type="button"
-            data-variant="danger"
-            className={buttonClass("danger")}
-            onClick={() => void cancel()}
-          >
-            <span className="lr-btn-icon" aria-hidden="true">
-              <Icon name="ban" />
-            </span>
-            Confirm: cancel
-          </button>{" "}
-          <button
-            type="button"
-            autoFocus // the safe default takes the focus the removed button had
-            onClick={() => {
-              backToCancel.current = true;
-              setConfirmingCancel(false);
-            }}
-          >
-            Keep the action
-          </button>
-        </p>
+      {(reviewable || cancellable) && (
+        // Web v3: one bar holds every decision and names the version Approve binds to (C12's
+        // approval.html item 4); styles.css keeps it on screen.
+        <div role="group" aria-label="Decision" className="decision-bar">
+          {reviewable && targetKnown(target) && (
+            <p className="decision-version" data-testid="bar-version">
+              Approves version {shortHash(snapshot.hash)}
+            </p>
+          )}
+          {reviewable && targetKnown(target) && (
+            // What the two buttons do, right above them (walk 6, W6-6; C12 8025648459). Who runs the
+            // action after Approve depends on its mode; an unknown mode names no one.
+            <p className="lr-stat-hint approve-what">
+              {approveMode === "managed"
+                ? "Approve lets Levyrail run this version."
+                : approveMode === "delegated"
+                  ? "Approve lets your agent run this version."
+                  : "Approve lets this version run."}{" "}
+              Reject stops it: it will not run.
+            </p>
+          )}
+          {(reviewable || cancellable) && checking && (
+            // The bar's version slot while the fresh reads are out (C12 8102220763): the buttons keep
+            // their size and place, disabled, so nothing shifts when they come alive.
+            <p role="status" className="lr-stat-hint decision-check">
+              {state.checkFailed === true ? (
+                <>Could not check for changes, so no decision can be made on this copy. </>
+              ) : slow ? (
+                <>Still checking for changes… </>
+              ) : (
+                <>Checking for changes…</>
+              )}
+              {(state.checkFailed === true || slow) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotice(null);
+                    load();
+                  }}
+                >
+                  Retry
+                </button>
+              )}
+            </p>
+          )}
+          {reviewable && targetKnown(target) && (
+            <p>
+              <button
+                type="button"
+                className={buttonClass("primary")}
+                disabled={checking || confirmingCancel || confirmingReject}
+                onClick={() => void decide("approve", snapshot.hash)}
+              >
+                <span className="lr-btn-icon" aria-hidden="true">
+                  <Icon name="check" />
+                </span>
+                Approve this version
+              </button>
+              <button
+                type="button"
+                ref={rejectButton}
+                className={buttonClass("secondary")}
+                disabled={checking || confirmingCancel || confirmingReject}
+                onClick={() => {
+                  setConfirmingReject(true);
+                }}
+              >
+                <span className="lr-btn-icon" aria-hidden="true">
+                  <Icon name="x" />
+                </span>
+                Reject
+              </button>
+            </p>
+          )}
+          {reviewable && targetKnown(target) && confirmingReject && (
+            // Away from the first button, so the second click of a double click cannot confirm.
+            <p
+              role="alertdialog"
+              aria-label="Confirm reject"
+              aria-describedby="reject-question"
+              // Escape is "Keep reviewing", as in any alert dialog (C12 on #2132).
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.preventDefault();
+                backToReject.current = true;
+                setConfirmingReject(false);
+              }}
+            >
+              <span id="reject-question">
+                Reject this version? The action will not run. This cannot be undone.
+              </span>{" "}
+              <button
+                type="button"
+                data-variant="danger"
+                className={buttonClass("danger")}
+                onClick={() => {
+                  setConfirmingReject(false);
+                  void decide("reject", snapshot.hash);
+                }}
+              >
+                <span className="lr-btn-icon" aria-hidden="true">
+                  <Icon name="x" />
+                </span>
+                Confirm: reject
+              </button>{" "}
+              <button
+                type="button"
+                autoFocus // the safe default takes the focus the disabled button had
+                onClick={() => {
+                  backToReject.current = true;
+                  setConfirmingReject(false);
+                }}
+              >
+                Keep reviewing
+              </button>
+            </p>
+          )}
+          {cancellable && !confirmingCancel && !confirmingReject && (
+            <p>
+              <button
+                type="button"
+                ref={cancelButton}
+                className={buttonClass("ghost")}
+                disabled={checking}
+                onClick={() => {
+                  setConfirmingCancel(true);
+                }}
+              >
+                <span className="lr-btn-icon" aria-hidden="true">
+                  <Icon name="ban" />
+                </span>
+                Cancel this action
+              </button>
+            </p>
+          )}
+          {cancellable && confirmingCancel && (
+            // Away from the first button, so the second click of a double click cannot confirm.
+            <p
+              role="alertdialog"
+              aria-label="Confirm cancel"
+              aria-describedby="cancel-question"
+              // Escape is "Keep the action", as in any alert dialog (C12 on #2132).
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.preventDefault();
+                backToCancel.current = true;
+                setConfirmingCancel(false);
+              }}
+            >
+              <span id="cancel-question">
+                Cancel this action? It will not run. This cannot be undone.
+              </span>{" "}
+              <button
+                type="button"
+                data-variant="danger"
+                className={buttonClass("danger")}
+                onClick={() => void cancel()}
+              >
+                <span className="lr-btn-icon" aria-hidden="true">
+                  <Icon name="ban" />
+                </span>
+                Confirm: cancel
+              </button>{" "}
+              <button
+                type="button"
+                autoFocus // the safe default takes the focus the removed button had
+                onClick={() => {
+                  backToCancel.current = true;
+                  setConfirmingCancel(false);
+                }}
+              >
+                Keep the action
+              </button>
+            </p>
+          )}
+        </div>
       )}
     </article>
   );
+}
+
+/** "9f2c…e41a": the version as the bar names it; the full hash is in the action's facts. */
+function shortHash(hash: string): string {
+  return hash.length > 12 ? `${hash.slice(0, 4)}…${hash.slice(-4)}` : hash;
 }
 
 /**
