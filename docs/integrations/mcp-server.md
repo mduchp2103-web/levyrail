@@ -79,11 +79,12 @@ is calling** before it spends an API call, and a burst of one tenant, or of key-
 not refuse another tenant. Three buckets, all in the process's memory (a fixed window of
 `LEVYRAIL_MCP_RATE_WINDOW_SECONDS`, default 60):
 
-| Bucket                               | Counts                                                                                                              | Default                                              | Applies to                             |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------- |
-| **per key**                          | requests with `Bearer lr_…` of the accepted shape, keyed by the SHA-256 of the key (the key itself is never stored) | 120 per window (`LEVYRAIL_MCP_RATE_PER_KEY`)         | the tenant's own calls                 |
-| **per address, no or malformed key** | requests with no `Authorization`, or not `Bearer lr_…`                                                              | 30 per window (`LEVYRAIL_MCP_RATE_PER_IP_ANONYMOUS`) | what is `401` anyway                   |
-| **per address, every call**          | all requests from that address                                                                                      | 600 per window (`LEVYRAIL_MCP_RATE_PER_IP`)          | rotating junk keys, one client's flood |
+| Bucket                               | Counts                                                                                                              | Default                                                                                                  | Applies to                                                      |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| **per key**                          | requests with `Bearer lr_…` of the accepted shape, keyed by the SHA-256 of the key (the key itself is never stored) | 120 per window (`LEVYRAIL_MCP_RATE_PER_KEY`)                                                             | the tenant's own calls                                          |
+| **per address, no or malformed key** | requests with no `Authorization`, or not `Bearer lr_…`                                                              | 30 per window (`LEVYRAIL_MCP_RATE_PER_IP_ANONYMOUS`)                                                     | what is `401` anyway                                            |
+| **per address, every call**          | all requests from that address                                                                                      | 600 per window (`LEVYRAIL_MCP_RATE_PER_IP`)                                                              | rotating junk keys, one client's flood                          |
+| **keys not accepted yet** (F13-25)   | calls **to the API** with a key the API has not accepted in the last 15 minutes, per address and in all             | 5 per address (`LEVYRAIL_MCP_RATE_UNPROVEN_PER_IP`), 20 in all (`LEVYRAIL_MCP_RATE_UNPROVEN`) per window | junk keys spending the API's per-address budget of every tenant |
 
 Rules:
 
@@ -121,12 +122,29 @@ Rules:
    rotating junk keys therefore costs bounded memory, and is stopped by the per-address cap.
 6. **Honest limits.** The buckets are per process: with N instances a caller gets up to N times the
    allowance. A fixed window lets a caller send up to twice its limit across the edge of two windows.
-   A clock that steps back never holds a caller longer than one window. A key the API would refuse still costs one API call until the per-address cap. The
+   A clock that steps back never holds a caller longer than one window. The
    API's own per-IP bucket (C2, ADR-005: a separate or higher bucket for the MCP egress, or a per-key
    limit after authentication) is the other half of #844 and is not changed here.
-7. **Configuration** is from the environment only; an empty value is the default, and a value that is not a whole number from 1 to
+7. **Keys the API has not accepted yet** (F13-25 / R7-2, #844). Every call this entry sends reaches
+   the API from its one egress address, and the API counts that address before it reads the key. So
+   a key is **accepted** once the API answers one of its calls with anything but `401`, `429` or a
+   `5xx` (a `403` is a live key without the scope), for 15 minutes after its last such answer. Until
+   then each of its calls to the API takes one from a per-address count (default 5) and a global one
+   (default 20) per window; when either is spent the call is answered here with a `429`
+   `rate_limited` problem and is not sent. A key the API answered `401` is answered here with a `401`
+   problem for the rest of the window and loses an acceptance it had (a revoked key). Junk keys can
+   therefore spend at most 20 of the API's 120 a minute; tenants whose keys are accepted do not draw
+   on this share. The limit is honest about its cost: while junk keys hold the global share, a
+   **new** key's first call can wait up to one window. Nothing here lets through a call the API
+   would refuse: the API still decides every call that is sent.
+8. **Configuration** is from the environment only; an empty value is the default, and a value that is not a whole number from 1 to
    1000000 (hops: 0 to 10) stops the process at start with a message that names the variable and
    never a value.
+
+Tests of point 7 (`test/unproven-keys.test.ts`, two tenants): 130 junk keys from 13 addresses reach
+the API at most the global share while an accepted tenant is still served; one address spends at most
+its own share and a new tenant elsewhere is still served; a refused key is answered locally for the
+rest of the window; a `401` takes an acceptance away; memory stays bounded.
 
 Tests (`test/rate-limit.test.ts`, a clock the test moves, no real waiting): tenant A at its limit gets
 `429` with `Retry-After` while tenant B (another key, same address) is served, and the mock API saw no

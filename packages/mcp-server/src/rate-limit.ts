@@ -15,6 +15,13 @@ export interface RateConfig {
   readonly perIpAnonymous: number;
   readonly perIp: number;
   readonly maxEntries: number;
+  /**
+   * Calls to the API with a key it has not accepted yet, per client address and in all, per window
+   * (F13-25, #844): every call reaches the API from this service's one egress address, which the API
+   * counts before it reads the key, so these stay well below its 120 a minute.
+   */
+  readonly unprovenPerIp: number;
+  readonly unproven: number;
   /** Proxies in front of this process: the address is that element from the right of `X-Forwarded-For`. */
   readonly trustedProxyHops: number;
 }
@@ -25,6 +32,8 @@ export const DEFAULT_RATE: RateConfig = {
   perIpAnonymous: 30,
   perIp: 600,
   maxEntries: 10_000,
+  unprovenPerIp: 5,
+  unproven: 20,
   trustedProxyHops: 0,
 };
 
@@ -54,6 +63,8 @@ export function loadRateConfig(env: Readonly<Record<string, string | undefined>>
     perIpAnonymous: whole(env, "LEVYRAIL_MCP_RATE_PER_IP_ANONYMOUS", d.perIpAnonymous),
     perIp: whole(env, "LEVYRAIL_MCP_RATE_PER_IP", d.perIp),
     maxEntries: whole(env, "LEVYRAIL_MCP_RATE_MAX_ENTRIES", d.maxEntries),
+    unprovenPerIp: whole(env, "LEVYRAIL_MCP_RATE_UNPROVEN_PER_IP", d.unprovenPerIp),
+    unproven: whole(env, "LEVYRAIL_MCP_RATE_UNPROVEN", d.unproven),
     trustedProxyHops: whole(env, "LEVYRAIL_MCP_TRUSTED_PROXY_HOPS", d.trustedProxyHops, 0, 10),
   };
 }
@@ -100,7 +111,7 @@ interface Entry {
 }
 
 /** A fixed-window counter per id, at most `max` ids: the least recently used is dropped. */
-class Counters {
+export class Counters {
   private readonly entries = new Map<string, Entry>();
   constructor(
     private readonly limit: number,

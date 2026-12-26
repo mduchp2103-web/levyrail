@@ -27,3 +27,5 @@ export {
   loadRateConfig,
 } from "./rate-limit.js";
 export type { RateConfig, RateLimiter } from "./rate-limit.js";
+export { ACCEPTED_MS, createKeyGate } from "./key-gate.js";
+export type { KeyGate } from "./key-gate.js";
