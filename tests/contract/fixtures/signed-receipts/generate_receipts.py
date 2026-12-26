@@ -436,6 +436,11 @@ CONNECTOR = payload(1, type="notion.update_page", target=DROP)
 case("a connector public receipt shown as signed", connector_public(CONNECTOR), "valid", 1)
 case("a connector public receipt showing no check", connector_public(CONNECTOR, checks=[]),
      "payload_mismatch", 1, "valid", ["verification.checks"])
+_NO_CHECKS = connector_public(CONNECTOR)
+_NO_CHECKS = _NO_CHECKS | {"verification": {k: v for k, v in _NO_CHECKS["verification"].items()
+                                             if k != "checks"}}
+case("a connector public receipt with no checks list", _NO_CHECKS, "payload_mismatch", 1, "valid",
+     ["verification.checks"])
 _NO_EXECUTION = {k: v for k, v in connector_public(CONNECTOR).items() if k != "execution"}
 case("a connector public receipt shown as signed, before its execution is shown", _NO_EXECUTION,
      "valid", 1)

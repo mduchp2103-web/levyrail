@@ -146,9 +146,8 @@ const privateChecksMatch = (receipt: unknown, checks: readonly SignedCheck[]): b
 /** Each passing check the public receipt shows must be in the payload; the payload may hold more. */
 const publicChecksMatch = (receipt: unknown, checks: readonly SignedCheck[]): boolean => {
   const shown = at(receipt, "verification", "checks");
-  if (shown === undefined) return true;
-  // A public receipt shows at least one passing check (spec §6.6): an empty list claims a check
-  // without naming one (F4-13).
+  // A public receipt shows at least one passing check (spec §6.6): a page with no list, or an empty
+  // one, names no check the signature covers (F4-13).
   if (!Array.isArray(shown) || shown.length === 0) return false;
   const want = new Set(signedKeys(checks));
   return shown.every((c) => {
