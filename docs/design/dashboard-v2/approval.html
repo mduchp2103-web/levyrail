@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Dashboard v2 · The approval page</title>
+<link rel="stylesheet" href="../../../apps/web/src/design/tokens.css" />
+<link rel="stylesheet" href="base.css" />
+<style>
+  .ask { padding: 20px 24px; }
+  .ask .lead { font-size: var(--lr-text-sm); color: var(--lr-color-text-subtle); }
+  .ask .what { font-size: 28px; font-weight: 600; letter-spacing: var(--lr-tracking-tight); margin: 2px 0 14px; }
+  .ask .what .amt { font-variant-numeric: tabular-nums; }
+  .facts { display: grid; grid-template-columns: 1fr 1.25fr 1.1fr 0.9fr; gap: 0; border: 1px solid var(--lr-color-border); border-radius: var(--lr-radius-md); }
+  .facts div { padding: 10px 14px; border-left: 1px solid var(--lr-color-border); }
+  .facts div:first-child { border-left: 0; }
+  .facts dt { font-size: var(--lr-text-xs); color: var(--lr-color-text-subtle); }
+  .facts dd { margin: 2px 0 0; font-weight: 600; font-size: var(--lr-text-sm); overflow-wrap: anywhere; }
+  .facts dd code { font-family: var(--lr-font-mono); font-weight: 500; font-size: 13px; }
+  .facts dd small { display: block; font-weight: 400; color: var(--lr-color-text-subtle); font-size: var(--lr-text-xs); }
+  .exact { padding: 0; }
+  .exact summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 14px 20px; font-weight: 600; }
+  .exact pre { margin: 0; padding: 14px 20px 18px; border-top: 1px solid var(--lr-color-border); font: 13px/1.6 var(--lr-font-mono); color: var(--lr-color-text-muted); white-space: pre-wrap; }
+  .exact pre b { color: var(--lr-color-text); font-weight: 600; }
+  .bar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 14px 32px; background: var(--lr-color-surface); border-top: 1px solid var(--lr-color-border); box-shadow: 0 -8px 24px rgb(17 17 17 / 0.06); }
+  .bar .ver { font-size: var(--lr-text-sm); color: var(--lr-color-text-muted); }
+  .bar .ver code { font-family: var(--lr-font-mono); font-size: var(--lr-text-xs); }
+  .bar .sp { flex: 1; }
+  .side-card { padding: 16px 18px; }
+  .side-card h3 { margin: 0 0 10px; font-size: var(--lr-text-md); }
+  .policy { font-size: var(--lr-text-sm); }
+  .policy li { margin-top: 6px; }
+  .changed { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: var(--lr-radius-md); background: var(--lr-color-warning-soft); border: 1px solid var(--lr-color-warning-border); font-size: var(--lr-text-sm); }
+  .changed b { display: block; }
+  .confirm { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: var(--lr-radius-md); background: var(--lr-color-accent-soft); border: 1px solid var(--lr-color-accent-border); font-size: var(--lr-text-sm); }
+  .states { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; max-width: 1280px; }
+  .state { background: var(--lr-color-surface); border-radius: var(--lr-radius-lg); padding: 16px; }
+  .state h3 { margin: 0 0 10px; font-size: var(--lr-text-md); }
+  .pfacts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin-top: 12px; font-size: var(--lr-text-sm); }
+  .pfacts dt { font-size: var(--lr-text-xs); color: var(--lr-color-text-subtle); }
+  .pfacts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header>
+    <p class="cap">Dashboard v2 proposal · pictures only · sample data</p>
+    <h1>The approval page</h1>
+    <p>The page says in one sentence what is asked, then the four facts you decide on, then the exact content behind a fold. The decision bar stays at the bottom of the screen with the version it approves. Approve asks once in place; Reject asks for nothing more than it does today.</p>
+  </header>
+
+  <section class="notes">
+    <h2>What changes from today</h2>
+    <ol>
+      <li><b>One sentence first:</b> "Refund 2,500.00 EUR to a customer", not the type code and a list of ids. The type code stays, smaller, under it.</li>
+      <li><b>Four facts:</b> amount, where it goes (the host first, the id under it, R10-F2), who asks (the agent's name), and when the offer ends (an absolute UTC time that does not go stale, R10-F8).</li>
+      <li><b>Exact content</b> is one fold away and opens by default when it holds a hidden character marker (R3-3). The money lines are emphasised in it.</li>
+      <li><b>The decision bar never scrolls away.</b> It names the version (snapshot hash, short) that Approve binds to.</li>
+      <li><b>Approve takes two presses in the same place.</b> The button becomes "Confirm: refund 2,500.00 EUR" for 5 seconds, so a mis-tap does not run a refund (R10-F4). Reject keeps its confirm.</li>
+      <li><b>Changed while open:</b> if the snapshot, target or draft moves, the bar turns into the notice and Approve is gone. There is never a stale Approve (hard rule 4).</li>
+    </ol>
+  </section>
+
+  <div>
+    <p class="cap">Desktop · 1280</p>
+    <div class="frame desk">
+      <div class="shell">
+        <aside class="side">
+          <div class="brand"><span class="mark"></span>Levyrail</div>
+          <div class="ws"><span class="avatar">NS</span><div><b>Northwind Studio</b><small>Client: Harbor Coffee</small></div><span class="chev">⌄</span></div>
+          <a class="nav"><span class="ic"></span>Overview</a>
+          <a class="nav on"><span class="ic"></span>Approvals<span class="count">3</span></a>
+          <a class="nav"><span class="ic"></span>Receipts</a>
+          <div class="navh">Agents</div>
+          <a class="nav"><span class="ic"></span>Policies</a>
+          <a class="nav"><span class="ic"></span>Connections</a>
+          <div class="navh">Spend</div>
+          <a class="nav"><span class="ic"></span>Budgets</a>
+          <a class="nav"><span class="ic"></span>Reports</a>
+          <div class="grow"></div>
+          <a class="nav"><span class="ic"></span>Settings</a>
+          <div class="me"><span class="avatar">MK</span>maya@northwind.example</div>
+        </aside>
+        <div style="display:flex;flex-direction:column;min-height:860px">
+          <div class="top">
+            <span class="crumbs">Harbor Coffee / Approvals / <b>Refund 2,500.00 EUR</b></span>
+            <span class="search">Search actions, receipts, keys<span class="kbd">⌘K</span></span>
+            <span class="state-pill"><span class="dot"></span>Agents running</span>
+          </div>
+          <div class="main" style="flex:1">
+            <div class="grid g-main">
+              <div class="grid" style="gap:16px">
+                <section class="card ask">
+                  <div class="lead"><span class="badge warn">Waiting for you</span>&nbsp; <span class="mono">stripe.refund</span></div>
+                  <div class="what">Refund <span class="amt">2,500.00 EUR</span> to a customer</div>
+                  <dl class="facts">
+                    <div><dt>Amount</dt><dd class="amt">2,500.00 EUR<small>estimate of our cost: 0.01 EUR</small></dd></div>
+                    <div><dt>Goes to</dt><dd><code>api.stripe.com</code><small>payment pi_3QF…8x2</small></dd></div>
+                    <div><dt>Asked by</dt><dd>Support agent<small>key lr_live_…7c1 · policy “Refunds”</small></dd></div>
+                    <div><dt>Offer ends</dt><dd>14:20 UTC<small>in 18 min</small></dd></div>
+                  </dl>
+                </section>
+                <details class="card exact" open>
+                  <summary>Exact content <span class="subtle" style="font-weight:400;font-size:14px">what the agent will send, as signed into the snapshot</span></summary>
+<pre>{
+  "payment_intent": "pi_3QF7Lk2eZvKYlo2C08x2",
+  <b>"amount": { "amount_micros": "2500000000", "currency": "EUR" }</b>,
+  "reason": "requested_by_customer",
+  "metadata": { "ticket": "HC-4471" }
+}</pre>
+                </details>
+              </div>
+              <div class="grid" style="gap:16px;align-content:start">
+                <section class="card side-card"><h3>Why it waits</h3>
+                  <ul class="policy" style="margin:0;padding-left:18px"><li>Policy “Refunds”, rule 2: a refund above 100.00 EUR needs a person.</li><li>Agent's limit left today: 7,500.00 EUR.</li></ul></section>
+                <section class="card side-card"><h3>After you approve</h3>
+                  <p style="margin:0;font-size:14px" class="muted">Levyrail runs this version once, then reads the refund back from Stripe and stores what it read. The receipt says Verified only when that read matches.</p></section>
+                <section class="card side-card"><h3>This agent, 7 days</h3>
+                  <p style="margin:0;font-size:14px" class="muted">12 refunds · 12 verified · 0 unknown</p></section>
+              </div>
+            </div>
+          </div>
+          <div class="bar">
+            <span class="ver">Approves version <code>sha256 9f2c…e41a</code> · draft 1</span>
+            <span class="sp"></span>
+            <a class="btn quiet">Cancel this action</a>
+            <a class="btn">Reject</a>
+            <a class="btn primary big">Approve this version</a>
+          </div>
+        </div>
+      </div>
+      <span class="pin" style="left:244px;top:790px">1</span>
+      <div class="note" style="left:264px;top:700px;max-width:300px"><b>Always on screen</b>The bar names the version Approve binds to.</div>
+      <span class="pin" style="left:278px;top:180px">2</span>
+      <div class="note" style="left:600px;top:620px;max-width:300px"><b>The four facts</b>Money as money, host before id, the agent's name, an absolute end time.</div>
+    </div>
+  </div>
+
+  <div>
+    <p class="cap">The decision bar in its three other states</p>
+    <div class="states">
+      <div class="state"><h3>1 · After the first press on Approve</h3>
+        <div class="confirm"><span>Approve <b>refund 2,500.00 EUR</b>?</span><span style="flex:1"></span><a class="btn quiet">Back</a><a class="btn primary">Confirm</a></div>
+        <p class="subtle" style="font-size:13px;margin:10px 0 0">In place of the buttons, for 5 seconds, then back. Enter or a second tap confirms; Escape goes back. Same in Telegram and Slack (R10-F4).</p></div>
+      <div class="state"><h3>2 · Approved, running</h3>
+        <div class="confirm" style="background:var(--lr-color-success-soft);border-color:var(--lr-color-success-border)"><span class="dot"></span><span><b>Approved.</b> Running once; the read-back follows.</span><span style="flex:1"></span><a class="btn quiet">Cancel while queued</a></div>
+        <p class="subtle" style="font-size:13px;margin:10px 0 0">The answer shows within one frame of the press. The page does not reload; the steps fill in as they happen.</p></div>
+      <div class="state"><h3>3 · Changed while this page was open</h3>
+        <div class="changed"><span class="dot warn" style="margin-top:6px"></span><div><b>The content changed after you opened this page.</b>Your approval would not apply to it. <u>Show the new version</u></div></div>
+        <p class="subtle" style="font-size:13px;margin:10px 0 0">Approve is removed, not greyed out. The same appears for a client switched in another tab, and for an offer that ended.</p></div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div>
+      <p class="cap">Phone · 390</p>
+      <div class="frame phone">
+        <div class="ptop"><span class="icbtn" style="border:0">‹</span><span class="ttl">Approval</span><span class="sp"></span><span class="badge warn">18 min left</span><span class="icbtn" style="border:0">⋯</span></div>
+        <div class="pmain" style="padding-bottom:150px">
+          <span class="mono subtle">stripe.refund</span>
+          <h1 style="font-size:26px;margin-top:4px">Refund 2,500.00 EUR to a customer</h1>
+          <dl class="pfacts">
+            <div><dt>Amount</dt><dd>2,500.00 EUR</dd></div>
+            <div><dt>Goes to</dt><dd><code class="mono" style="font-size:13px">api.stripe.com</code></dd></div>
+            <div><dt>Asked by</dt><dd>Support agent</dd></div>
+            <div><dt>Offer ends</dt><dd>14:20 UTC</dd></div>
+          </dl>
+          <section class="card" style="margin-top:14px;padding:12px 14px;font-size:14px"><b>Why it waits</b><div class="muted">Refunds above 100.00 EUR need a person.</div></section>
+          <details class="card exact" style="margin-top:12px"><summary>Exact content <span style="margin-left:auto" class="subtle">›</span></summary></details>
+        </div>
+        <div class="dock">
+          <div class="subtle" style="font-size:12px;margin-bottom:8px">Approves version <span class="mono">9f2c…e41a</span></div>
+          <div style="display:grid;grid-template-columns:1fr 2fr;gap:10px"><a class="btn big">Reject</a><a class="btn primary big">Approve</a></div>
+        </div>
+      </div>
+    </div>
+    <section class="notes" style="max-width:520px">
+      <h2>Phone</h2>
+      <ul>
+        <li>The sentence is the title. The four facts sit in a 2 × 2 grid above the fold on a 390 × 844 screen.</li>
+        <li>The dock holds Reject and Approve, 48 px high with 10 px between them; today they are 6 px apart on one row (R10-F4). Approve is the wider one, on the thumb side, and still asks once in place.</li>
+        <li>Cancel this action moves into the ⋯ menu of the top bar: it is rare, and it should not sit next to Approve.</li>
+        <li>"18 min left" stays in the top bar; the absolute time is in the facts.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+</body>
+</html>
