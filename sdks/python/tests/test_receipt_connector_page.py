@@ -1,8 +1,9 @@
 """compare_receipt on a public connector page (finding F4-13): a page that shows `provider` or a
-`verification.evidence_level` must show the statuses too, and a shown level must be the signed
-one, so that a genuinely signed FAILED or `observed` action cannot be shown as verified
-(ADR-018 §6, hard rule 6; ADR-037 §3). The TypeScript twin is packages/sdk-ts/src/receipt/
-compare.ts. The inputs are built here, not read from the shared vectors."""
+`verification.evidence_level` must show its `verification.status`, a shown level must be the
+signed one, and every public page must show a check, so that a genuinely signed FAILED or
+`observed` action cannot be shown as verified (ADR-018 §6, hard rule 6; ADR-037 §3). The
+TypeScript twin is packages/sdk-ts/src/receipt/compare.ts. The inputs are built here, not read
+from the shared vectors."""
 
 from __future__ import annotations
 
@@ -179,3 +180,21 @@ def test_a_public_page_that_shows_no_check_is_a_mismatch_on_the_checks() -> None
     )
     page["verification"]["checks"] = PASS
     assert compare_receipt(SUCCEEDED, page) == Comparison("match")
+
+
+def test_a_public_page_that_shows_no_checks_at_all_is_a_mismatch_on_the_checks() -> None:
+    # the server always shows `verification.checks`, at least one (spec 6.6)
+    verification: dict[str, Any] = {"status": "VERIFIED", "evidence_level": "verified"}
+    page = _page(
+        SUCCEEDED,
+        provider="notion",
+        execution={"status": "SUCCEEDED", "closed_at": CLOSED},
+        verification=verification,
+    )
+    assert compare_receipt(SUCCEEDED, page) == Comparison(
+        "payload_mismatch", ("verification.checks",)
+    )
+    bare = {k: v for k, v in page.items() if k != "verification"}
+    assert compare_receipt(SUCCEEDED, bare) == Comparison(
+        "payload_mismatch", ("verification.status", "verification.checks")
+    )

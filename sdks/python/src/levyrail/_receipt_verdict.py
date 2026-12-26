@@ -259,11 +259,11 @@ def _private_checks_match(receipt: Any, checks: list[dict[str, Any]]) -> bool:
 
 def _public_checks_match(receipt: Any, checks: list[dict[str, Any]]) -> bool:
     """Each passing check the public receipt shows must be in the payload; it may hold more. A
-    public receipt shows at least one passing check (spec §6.6): an empty list claims a check
-    without naming one (F4-13)."""
+    public receipt shows at least one passing check (spec §6.6): an absent or empty list claims a
+    check without naming one (F4-13)."""
     shown = _at(receipt, "verification", "checks")
-    if shown is _ABSENT:
-        return True
+    # the server always shows them (`verification.checks`, at least one, spec §6.6): a page that
+    # drops them claims a check without naming one
     if not isinstance(shown, list) or not shown:
         return False
     want = set(_signed_keys(checks))
