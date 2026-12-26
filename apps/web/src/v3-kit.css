@@ -1,0 +1,86 @@
+/* web-v3: the kit's existing parts (ui/Card, Table, StatCard, PageHeader, EmptyState) in the look
+   of C12's parts sheet (bff850a1c), so no page keeps the old look while it moves onto src/v3.
+   Loaded last. Tokens only. */
+
+/* Page titles: 28px / 600; no page carries its own size. */
+.lr-app main h1,
+.lr-app main .lr-page-header h1 {
+  font-size: 28px;
+  font-weight: var(--lr-weight-semibold);
+  line-height: var(--lr-leading-tight);
+  letter-spacing: var(--lr-tracking-tight);
+}
+
+/* Card: one radius, 1px border, no shadow; a 52px head with a line under it. */
+.lr-app .lr-card,
+.lr-app .lr-stat {
+  box-shadow: none;
+}
+.lr-app .lr-card-head {
+  align-items: center;
+  min-height: 52px;
+  padding: var(--lr-space-2) var(--lr-space-4);
+  border-bottom: 1px solid var(--lr-color-border);
+}
+.lr-app .lr-card-title {
+  font-size: var(--lr-text-md);
+  font-weight: var(--lr-weight-semibold);
+}
+.lr-app .lr-card-body {
+  padding: var(--lr-space-4);
+}
+.lr-app .lr-card--flush > .lr-card-body {
+  padding: 0;
+}
+.lr-app .lr-card-actions a {
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+
+/* Table: 48px rows; quiet heads; the row's link reads as text, the row darkens on hover. */
+.lr-app .lr-table.lr-table tbody td {
+  height: 48px;
+  padding-block: var(--lr-space-2);
+}
+.lr-app .lr-table.lr-table td,
+.lr-app .lr-table.lr-table thead th {
+  padding-inline: var(--lr-space-4);
+}
+.lr-app .lr-table.lr-table thead th {
+  height: 36px;
+  padding-block: 0;
+  background: transparent;
+  color: var(--lr-color-text-subtle);
+  font-weight: var(--lr-weight-medium);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.lr-app .lr-table a[data-row-link],
+.lr-app .lr-table a.go[data-row-link] {
+  color: var(--lr-color-text);
+  font-weight: var(--lr-weight-medium);
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .lr-app .lr-table a[data-row-link]:hover {
+    text-decoration: underline;
+  }
+}
+.lr-app .lr-table .row-type-raw {
+  color: var(--lr-color-text-subtle);
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-xs);
+}
+
+/* Stat cards: denser, the figure first. */
+.lr-app .lr-stat {
+  padding: var(--lr-space-4);
+}
+.lr-app .lr-stat-label.lr-stat-label {
+  color: var(--lr-color-text-muted);
+}
+
+/* Empty: words and the one step, no picture. */
+.lr-app .lr-empty-art {
+  display: none;
+}

@@ -1,0 +1,29 @@
+/* web-v3: page layouts in direction A (C12's overview-a.html and parts sheet). Loaded last. */
+
+/* Overview: the h1 and its line close together; what waits first; the figures in one row. */
+.lr-app .overview {
+  gap: var(--lr-space-5);
+}
+.lr-app .overview > h1 {
+  margin: 0;
+}
+.lr-app .overview > .overview-what {
+  margin-top: calc(-1 * var(--lr-space-4));
+  color: var(--lr-color-text-subtle);
+}
+.overview-kpis {
+  display: grid;
+  gap: var(--lr-space-4);
+}
+@media (min-width: 1100px) {
+  .overview-kpis {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .overview-kpis > .overview-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.lr-app .overview-kpis > .receipt-counter {
+  margin: 0;
+}

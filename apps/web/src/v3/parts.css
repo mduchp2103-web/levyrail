@@ -186,18 +186,19 @@
 .v3-row:last-child {
   border-bottom: 0;
 }
-.v3-row-main {
+.v3-row-main,
+.v3-row > [data-v3-row] {
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
-.v3-row-link {
+.v3-row > [data-v3-row] {
   color: inherit;
   text-decoration: none;
 }
-.v3-row:has(.v3-row-link:active) {
+.v3-row:has([data-v3-row]:active) {
   background: var(--lr-color-surface-sunken);
 }
 .v3-row-title {
@@ -248,7 +249,7 @@
   color: var(--lr-color-text-subtle);
   font-weight: var(--lr-weight-regular);
 }
-.v3-card-link {
+.v3-card-head [data-v3-card-link] {
   color: var(--lr-color-text-muted);
   font-size: var(--lr-text-sm);
 }

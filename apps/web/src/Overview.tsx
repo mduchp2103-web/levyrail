@@ -34,27 +34,30 @@ export function Overview({
       <p className="lr-stat-hint overview-what">
         Approve what your agents do, check the result at the source, and keep a signed receipt.
       </p>
-      <OverviewStats api={api} now={now} />
-      {/* The same api object, so the counter reads once, not on every render. */}
-      {hasUsage(api) && <ReceiptCounter api={api} now={now} />}
-      <div className="overview-lists">
-        <OverviewActions
-          api={api}
-          title="Waiting for approval"
-          query={{ authorization_status: "PENDING" }}
-          limit={5}
-          allHref={APPROVALS_PATH}
-          empty="Nothing is waiting for a decision."
-        />
-        <OverviewActions
-          api={api}
-          title="Recent actions"
-          query={{}}
-          limit={5}
-          allHref={activityOn() ? ACTIVITY_PATH : APPROVALS_PATH}
-          empty="No actions yet."
-        />
+      <OverviewActions
+        api={api}
+        title="Waiting for approval"
+        query={{ authorization_status: "PENDING" }}
+        limit={5}
+        allHref={APPROVALS_PATH}
+        empty="Nothing is waiting for a decision."
+      />
+      {/* Direction A (C12 overview-a.html, web-v3): what waits for a person first, then the
+          figures. */}
+      <div className="overview-kpis">
+        <OverviewStats api={api} now={now} />
+        {/* The same api object, so the counter reads once, not on every render. */}
+        {hasUsage(api) && <ReceiptCounter api={api} now={now} />}
       </div>
+      {/* The latest, after the figures (overview-a.html). */}
+      <OverviewActions
+        api={api}
+        title="Recent actions"
+        query={{}}
+        limit={5}
+        allHref={activityOn() ? ACTIVITY_PATH : APPROVALS_PATH}
+        empty="No actions yet."
+      />
       {/* Last, as spec v1 lists it: it appears only once its read answers, so nothing below it
           can move when it does (C12, Lighthouse CLS on #1718). */}
       <OverviewSetup api={api} {...(who !== undefined ? { who } : {})} />

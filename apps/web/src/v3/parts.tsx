@@ -93,7 +93,7 @@ export function ListRow({
       {href === undefined ? (
         <div className="v3-row-main">{body}</div>
       ) : (
-        <Link to={href} className="v3-row-main v3-row-link">
+        <Link to={href} className="go" data-v3-row>
           {body}
         </Link>
       )}
@@ -183,6 +183,7 @@ export function DataTable<Row>({
       <table
         className={`v3-table${busy ? " v3-busy" : ""}`}
         aria-busy={loading || busy}
+        aria-label={caption}
         tabIndex={0}
       >
         <caption className="lr-visually-hidden">{caption}</caption>
@@ -250,7 +251,7 @@ function TableRow<Row>({
       {columns.map((c, i) => (
         <td key={c.key} data-align={c.align ?? "start"} title={c.full?.(row)}>
           {i === 0 && href !== undefined ? (
-            <Link to={href} data-row-link aria-label={name}>
+            <Link to={href} className="go" data-row-link aria-label={name}>
               {c.cell(row)}
             </Link>
           ) : (
@@ -287,7 +288,7 @@ export function Panel({
           {count !== undefined && <span className="v3-card-count"> ({count})</span>}
         </H>
         {link !== undefined && (
-          <Link to={link.to} className="v3-card-link">
+          <Link to={link.to} className="go" data-v3-card-link>
             {link.label}
           </Link>
         )}

@@ -140,7 +140,7 @@ export function LineChart({
       last={days[days.length - 1]}
       empty={empty}
       table={
-        <table>
+        <table tabIndex={0} aria-label={title}>
           <caption>{title}</caption>
           <thead>
             <tr>
@@ -224,7 +224,7 @@ export function VerdictBars({
           </ul>
         }
         table={
-          <table>
+          <table tabIndex={0} aria-label={title}>
             <caption>{title}</caption>
             <thead>
               <tr>
@@ -345,7 +345,7 @@ export function SpendChart({
       last={days[days.length - 1]}
       empty={known.length === 0}
       table={
-        <table>
+        <table tabIndex={0} aria-label={title}>
           <caption>{title}</caption>
           <thead>
             <tr>

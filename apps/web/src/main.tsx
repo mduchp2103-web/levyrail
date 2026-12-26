@@ -6,6 +6,8 @@ import "./design/tokens.css";
 import "./ui/ui.css";
 import "./styles.css";
 import "./v3-shell.css";
+import "./v3-kit.css";
+import "./v3-pages.css";
 
 /**
  * In development only, VITE_LEVYRAIL_FAKE_API=1 answers every request from sample data in
