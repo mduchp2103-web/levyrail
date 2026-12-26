@@ -21,7 +21,9 @@ describe("home page: the proof layer", () => {
   it("is its own section, 05 Proof, with the cards in it", () => {
     expect(section).not.toBe("");
     expect(proof).not.toBe("");
-    expect(text(section)).toContain("Proof your client can check without trusting us.");
+    expect(text(section)).toContain(
+      "Proof your client can check: that Levyrail recorded it, and that the record has not changed since.",
+    );
   });
 
   it("has the two cards in order; Base is At launch, the EU time stamp Coming soon", () => {

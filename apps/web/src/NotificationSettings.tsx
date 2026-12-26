@@ -230,7 +230,7 @@ export function NotificationSettings({
       const { expires_at } = await api.createEmailCheck(address);
       setEmailNote({
         alert: false,
-        text: `A link was sent to ${address}. It works until ${expires_at}. Whoever opens it must be signed in to this workspace and press "Confirm this address". Then press "Add as destination" and save.`,
+        text: `A link is on its way to ${address}. If it does not arrive, send another. It works until ${expires_at}. Whoever opens it must be signed in to this workspace and press "Confirm this address". Then press "Add as destination" and save.`,
       });
     } catch (err) {
       const status = err instanceof ApiProblem ? err.problem.status : 0;
