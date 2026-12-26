@@ -23217,6 +23217,21 @@
                   }
                 },
                 "required": ["verified", "observed", "self_reported"]
+              },
+              "invalidated": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "expired": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "verification_failed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
               }
             },
             "required": [
@@ -23415,7 +23430,7 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "enum": ["approved", "refused", "waiting"]
+                      "enum": ["approved", "refused", "waiting", "invalidated", "expired"]
                     },
                     {
                       "type": "null"
@@ -23443,6 +23458,10 @@
                       "type": "null"
                     }
                   ]
+                },
+                "verification": {
+                  "type": "string",
+                  "enum": ["VERIFIED", "FAILED", "UNKNOWN", "NOT_CHECKED"]
                 },
                 "settled_by_customer": {
                   "type": "boolean"

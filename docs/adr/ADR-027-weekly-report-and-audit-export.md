@@ -6,7 +6,7 @@
   (review finding T19). Name validation (spec §4.12a) is not changed. The code change updates
   spec §4.12b's list of replaced characters in the same PR.
 - Amendment A2 (§7, the report's approval and verification states; findings F8-1 and F8-2):
-  **Proposed**, needs maintainer approval.
+  **Accepted** (maintainer approval of 26/12/2026, levyrail-ops #5 8093545582).
 - Date: 2026-12-16
 - Ticket: wave 2 · hard rules 1, 2, 3, 5, 7, 8, 10 and 16
 - Follows:
@@ -472,9 +472,11 @@ A test names the case it covers. Every database, worker or route test uses two o
   AC-D10 (with C1).
 - **C8:** the screens of §3.5.
 
-## 7. Amendment A2 (proposed 26/12/2026): the report's approval and verification states
+## 7. Amendment A2 (accepted 26/12/2026): the report's approval and verification states
 
-- Status: **Proposed**, needs maintainer approval. Raised by the Fable audit, round 2, area 18
+- Status: **Accepted**. The maintainer approved both points: the report says plainly when
+  Levyrail's own check did not match, and when an approval lost its validity, and counts each apart
+  (levyrail-ops #5 8093545582). Raised by the Fable audit, round 2, area 18
   (findings F8-1 and F8-2, levyrail-ops #2 8093284053).
 - Changes: `GET /v1/report` (spec §4.12): one row field gains two values, one row field and three
   totals are new. The export (§2.7) and the e-mail (§2.2) carry them. This is a change of the
@@ -496,11 +498,15 @@ A test names the case it covers. Every database, worker or route test uses two o
 
 ### 7.2 Decision
 
-1. **`approval`** is `approved`, `refused`, `waiting`, `invalidated`, `expired` or `null`.
-   - It is read from the authorization's end state first, then from the decision.
-   - `invalidated`: the authorization ended `INVALIDATED`, whether or not a person had approved.
-   - `expired`: the action needed a person and its authorization ended `EXPIRED` with no decision.
-   - `null` keeps one meaning only: no person was needed.
+1. **`approval`** is `approved`, `refused`, `waiting`, `invalidated`, `expired` or `null`. The
+   authorization's end state is read first, then the decision.
+   - `invalidated`: a person was needed or decided, and the authorization ended `INVALIDATED`
+     (hard rule 4), whether or not a person had approved.
+   - `expired`: a person was needed or decided, and the authorization ended `EXPIRED`, decided or
+     not. This covers an approval offer that expired before dispatch.
+   - `null`: no person was needed, so an `ALLOW` action that ends `INVALIDATED` is `null`. A
+     request withdrawn (`CANCELLED`) before any decision is also `null`. A request approved and then
+     withdrawn stays `approved`.
 2. **`verification`** is new on every row: `VERIFIED`, `FAILED`, `UNKNOWN` or `NOT_CHECKED`. It is
    the action's verification state at the report's snapshot, in the receipt's words. It is never
    null, since every action has one.
@@ -510,17 +516,24 @@ A test names the case it covers. Every database, worker or route test uses two o
 3. **Totals:**
    - `approved_by_person` counts only rows whose `approval` is `approved`;
    - new `invalidated` and `expired` count those rows;
-   - new `verification_failed` counts the month's actions whose verification is `FAILED`, whatever
-     their outcome.
+   - new `verification_failed` counts the month's actions whose verification is `FAILED`. It is a
+     part of `succeeded`, not next to it: only a `SUCCEEDED` action has a verification state
+     (`actions_verification_needs_execution`, migration 0028).
    - The other totals are unchanged.
 4. **Export (§2.7).** The CSV adds one column, `verification`, after `evidence_level`. `approval`
    cells may hold the two new values. The safe-cell rules of §2.8 apply unchanged.
-5. **E-mail (§2.2).** The week's figures add the three new totals when they are not zero. A row that
-   succeeded with a failed read says "succeeded, but Levyrail's read did not match".
+5. **E-mail (§2.2).** The e-mail has figures, not rows. The three new totals are added when they are
+   not zero. `verification_failed` is a line right under "Ended SUCCEEDED": "of these, Levyrail's
+   read did not match".
 6. **One count, three outputs.** The counting function stays shared: the page, the CSV and the
    e-mail read the same values (AC-W4).
 
-### 7.3 Compatibility
+### 7.3 Compatibility and order
+
+- `MonthlyReport` is strict, and the API checks its own answer with it
+  (`apps/api/src/routes/report.ts`). So in C3's contract PR the new row field and the three totals
+  are **optional** (absent, never `null` in their place), as `public_id` was. They become required in
+  the PR that fills them (C1's count with C2's route).
 
 - `/v1/report` and its export are session routes for the dashboard. They are not in the v1 freeze,
   and no SDK reads them.
@@ -536,8 +549,10 @@ Real PostgreSQL, two orgs, two sites.
    `verification FAILED`, and counted in `verification_failed`. The CSV row and the e-mail say so.
 2. An approval later invalidated: `approval invalidated`, counted in `invalidated`, not in
    `approved_by_person`.
-3. A `REQUIRE_APPROVAL` action expired undecided: `approval expired`, counted in `expired`.
-4. An `ALLOW` action: `approval null`.
+3. A `REQUIRE_APPROVAL` action expired undecided, and one approved whose offer expired before
+   dispatch: both `approval expired`, counted in `expired`, not in `approved_by_person`.
+4. An `ALLOW` action: `approval null`, also when it ends `INVALIDATED`. A request withdrawn before
+   any decision: `null`.
 5. The other org's actions change none of the figures.
 
 ### 7.5 Owners and gates

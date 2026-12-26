@@ -1372,6 +1372,9 @@ month that is not `YYYY-MM` is `400 validation_failed`.
 - `totals`: plain integers: `proposed`, `approved_by_person`, `refused_by_person`, `refused_by_policy`,
   `succeeded`, `failed`, `unknown` (the ledger's end states, never merged), `in_progress`, and
   `succeeded_by_evidence` (`verified`, `observed`, `self_reported`).
+  `planned` (ADR-027 §7, A2, accepted 26/12/2026): `invalidated` and `expired` (the rows whose
+  `approval` says so) and `verification_failed` (the successes whose own independent read did not
+  match: a part of `succeeded`, not next to it). Optional in the contract until the count fills them.
 - `cost`: one element per currency, `metered_micros`, `self_reported_micros`, `measured_micros`,
   `reconciled_micros` (integer strings) and `pending_actions` (a count). **The cost belongs to the
   month of the action, not of the entry**, so the total matches the rows and the receipts. A figure
@@ -1391,8 +1394,12 @@ month that is not `YYYY-MM` is `400 validation_failed`.
 - `budget`: for the current month exactly the body of `GET /v1/budget` (§4.4); `null` for a past one.
 - `rows` and `more`: newest first, at most 500. A row has `action_id`, `created_at`, `type`, `target`
   (a host or a site name, no path or query, or `null`), `agent_name`, `policy_decision`, `approval`
-  (`approved`, `refused`, `waiting` or `null` when no person was needed), `outcome` (`SUCCEEDED`,
-  `FAILED`, `UNKNOWN` or `null`), `evidence_level` (or `null`), `settled_by_customer` and `cost`:
+  (`approved`, `refused`, `waiting`, or, `planned` by ADR-027 §7.2 item 1, `invalidated` or `expired`
+  when a person was needed or decided and the authorization ended so; `null` when no person was
+  needed or a request was withdrawn before any decision), `outcome` (`SUCCEEDED`,
+  `FAILED`, `UNKNOWN` or `null`), `evidence_level` (or `null`), `verification` (`planned`, ADR-027
+  §7.2 item 2: `VERIFIED`, `FAILED`, `UNKNOWN` or `NOT_CHECKED`, the action's verification state; a
+  success whose read failed is `SUCCEEDED` with `FAILED`), `settled_by_customer` and `cost`:
   `{ "state": "pending" | "metered" | "reconciled" | "not_applicable", "amount": { "amount_micros",
 "currency", "self_reported_micros" } | null }`, where `amount` is `null` exactly when the state is
   `pending` or `not_applicable`, and `self_reported_micros` is the self-reported part of
