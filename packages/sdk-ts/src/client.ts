@@ -106,7 +106,7 @@ export function createClient(options: ClientOptions) {
         ),
 
       /**
-       * The receipt's evidence pack (spec §6.6i, ADR-034 §4; `planned`): the ZIP's bytes, at most
+       * The receipt's evidence pack (spec §6.6i, ADR-034 §4): the ZIP's bytes, at most
        * 25 MiB, as the API sent them. Nothing in it is checked here.
        */
       evidencePack: (actionId: string) => pack("/v1/actions/{id}/evidence-pack", actionId),
@@ -200,7 +200,7 @@ export function createClient(options: ClientOptions) {
         verificationId,
       ),
 
-    /** A verification's evidence pack, as `actions.evidencePack` (`planned`). */
+    /** A verification's evidence pack, as `actions.evidencePack`. */
     getVerificationEvidencePack: (verificationId: string) =>
       pack("/v1/verifications/{id}/evidence-pack", verificationId),
     /** The same two calls as one port, for the verify-after core (ADR-033 §2.1). */

@@ -71,7 +71,7 @@ def get_public_evidence_pack(
     now: Callable[[], float] | None = None,
     sleep: Callable[[float], None] | None = None,
 ) -> bytes:
-    """``GET /public/receipts/{public_id}/evidence-pack`` (spec 6.6i, ADR-034 section 4; planned):
+    """``GET /public/receipts/{public_id}/evidence-pack`` (spec 6.6i, ADR-034 section 4):
     the ZIP's bytes, at most 25 MiB, with its public files only. No credential, and the options and
     the id as ``get_public_receipt``. Nothing in it is checked here."""
     sender = _sender(public_id, base_url, timeout_ms, max_retries, max_wait_ms, now, sleep)
