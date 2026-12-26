@@ -36,6 +36,30 @@ export function navigate(path: string, { replace = false }: { replace?: boolean 
   for (const listener of listeners) listener();
 }
 
+/**
+ * Called when a link is pointed at, focused or pressed, before its click (C12's slowness item 3):
+ * App fetches the page's code and starts its reads, so the page is often ready when the click
+ * lands. One at a time; `null` clears it.
+ */
+let prefetcher: ((path: string) => void) | null = null;
+export function setPrefetcher(fn: ((path: string) => void) | null): void {
+  prefetcher = fn;
+}
+export function prefetch(path: string): void {
+  prefetcher?.(path);
+}
+/** The props that start a link's prefetch: pointer over, keyboard focus and the press itself. */
+export function prefetchProps(path: string): {
+  onPointerEnter: () => void;
+  onPointerDown: () => void;
+  onFocus: () => void;
+} {
+  const run = () => {
+    prefetch(path);
+  };
+  return { onPointerEnter: run, onPointerDown: run, onFocus: run };
+}
+
 /** An in-app move that asks the page's leave check first, as a Link's click does. */
 export function go(path: string): void {
   if (leaveCheck !== null && !leaveCheck()) return;
@@ -61,6 +85,11 @@ export function goBackTo(path: string): void {
 
 export function usePath(): string {
   return useSyncExternalStore(subscribe, () => window.location.pathname);
+}
+
+/** The address's query ("?status=unknown"), for a filter that lives in the URL. */
+export function useSearch(): string {
+  return useSyncExternalStore(subscribe, () => window.location.search);
 }
 
 /** `current={false}` for a link that is not navigation (the app's name), so only one link is marked. */
@@ -94,6 +123,7 @@ export function Link({
     <a
       href={to}
       onClick={onClick}
+      {...prefetchProps(to)}
       {...(className !== undefined ? { className } : {})}
       {...(rowLink ? { "data-row-link": "" } : {})}
       {...(here ? { "aria-current": "page" as const } : {})}

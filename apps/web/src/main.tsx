@@ -5,6 +5,7 @@ import { Root } from "./Root.js";
 import "./design/tokens.css";
 import "./ui/ui.css";
 import "./styles.css";
+import "./v3-shell.css";
 
 /**
  * In development only, VITE_LEVYRAIL_FAKE_API=1 answers every request from sample data in

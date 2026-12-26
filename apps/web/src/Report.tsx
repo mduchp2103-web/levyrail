@@ -1,3 +1,4 @@
+import { CLIENT_REPORT_PATH, REPORT_PATH } from "./report-path.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { absoluteUtc } from "./ui/Time.js";
 import { PageHeader } from "./ui/PageHeader.js";
@@ -18,10 +19,6 @@ import { StatCard } from "./ui/StatCard.js";
 import { type Column, Table } from "./ui/Table.js";
 import "./report.css";
 import { BUDGETS_PATH } from "./routes.js";
-
-export const REPORT_PATH = "/reports";
-/** The client version of the report (ClientReport.tsx); kept here so the two files do not import each other. */
-export const CLIENT_REPORT_PATH = "/report/client";
 
 type State =
   | { readonly kind: "loading" | "failed" | "bad-month" }
@@ -600,3 +597,5 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
     </>
   );
 }
+
+export { CLIENT_REPORT_PATH, REPORT_PATH };
