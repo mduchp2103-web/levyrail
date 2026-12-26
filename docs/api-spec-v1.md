@@ -292,8 +292,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/verifications/{id}/confirmations`          | any     | `receipts:read`                                     | `implemented` | C2 · ADR-034 §3.2 (§6.6j)                 |
 | `POST /v1/verifications/{id}/confirmations`         | session | approver, and a row in the account org              | `implemented` | C2 · ADR-034 §3 (§6.6j, dashboard)        |
 | `POST /v1/verifications/{id}/confirmation-requests` | session | approver, and a row in the account org              | `implemented` | C2 · ADR-034 §3 (§6.6j, dashboard)        |
-| `PUT /v1/client-org/confirmation-email`             | session | admin, and a row in the account org                 | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)        |
-| `POST /v1/client-org/confirmation-email/check`      | session | admin, and a row in the account org                 | `planned`     | C2 · ADR-034 §3 (§6.6j, dashboard)        |
+| `PUT /v1/client-org/confirmation-email`             | session | admin, and a row in the account org                 | `implemented` | C2 · ADR-034 §3 (§6.6j, dashboard)        |
+| `POST /v1/client-org/confirmation-email/check`      | session | admin, and a row in the account org                 | `implemented` | C2 · ADR-034 §3 (§6.6j, dashboard)        |
 | `POST /v1/actions/{id}/cancel`                      | any     | see §3.3                                            | `implemented` | C1 · lev-002 §2.5                         |
 | `POST /v1/actions/{id}/undo`                        | any     | see §4.1b                                           | `implemented` | C3 · ADR-020 §3.5 (§4.1b)                 |
 | `POST /v1/verifications`                            | any     | `actions:write` (agent), `approvals:decide` (human) | `implemented` | C2 route, C3 spec · ADR-032 (§4.20)       |
@@ -2239,8 +2239,10 @@ of a `MISMATCH`, or `object_older_than_token` on that `UNVERIFIABLE`, else null)
 `search`; null while reading), `duplicate_of` (an earlier `VERIFIED` of the same object within 30 days that the caller
 may read, else null), `rechecks_of`, `external`, `cost` (`{ "state": "known", "amount_micros":
 "0" }`, a declared zero, hard rule 7), `signature` (null while reading, `"pending"` once done
-until the signer runs, then `{ kid, jws }`), `created_at` and `decided_at`. The verdict is written
-once and never changed.
+until the signer runs, then `{ kid, jws }`), `created_at` and `decided_at`. `planned`, with
+the publication route: `GET` alone adds `public` and `public_id` (§6.6k), both or neither,
+`public_id` set exactly when `public` is `true`; the answers of `POST`, its `200` replay included,
+have neither. The verdict is written once and never changed.
 
 **How the verdict is found** (`verdictOf` in the contract, one source for the API and the worker):
 the reads are taken in plan order and the first that is not a pass decides, by the table below; a
@@ -3325,9 +3327,19 @@ created_at, expires_at }`: no address, no token, no link. The route sends no mai
   limit of 20 per org per hour is `429 rate_limited` with `Retry-After: 3600` (the window, since the
   database says only "refused"; it can be late, never early). The per-session limit answers
   `429 rate_limited` too, with its own `Retry-After`. A malformed id and another org's receipt are the generic `404`.
-- **The address** (`admin` only): `PUT /v1/client-org/confirmation-email` stores it unchecked and
-  e-mails a 6-digit code; `POST …/confirmation-email/check` checks it (30 minutes, 5 attempts). A
-  wrong, an expired and an exhausted code give the same `409 code_invalid`.
+- **The address** (`admin` only, `implemented`): `PUT /v1/client-org/confirmation-email` stores it
+  unchecked and e-mails a 6-digit code; `POST …/confirmation-email/check` checks it (30 minutes, 5
+  attempts). A wrong, an expired and an exhausted code give the same `409 code_invalid`. Both answer
+  `200` with `{ email, status }`: the `PUT` `unchecked` (or `checked` when it was the checked
+  address already: nothing is sent and nothing changes), the `check` `checked`. The address is
+  stored as typed after the sign-in's normalisation (NFC, trimmed, lower case) and must be printable
+  ASCII, 3 to 254 characters, with none of `< > ( ) [ ] \ , ; : "` (no display-name or list syntax), else `400 validation_failed`. The code is e-mailed once, after the
+  commit, to the address only, naming no agency, org or person; a mail that fails is not sent again,
+  and the same `PUT` sends a new code. The person (`not_agency_member`, `insufficient_role`) is
+  decided before the body and before any limit counts. The limits are 5 code e-mails per client org
+  and 3 per address an hour across all orgs (`429 rate_limited` with `Retry-After`); each `PUT` with a
+  valid address counts, one that ends `unchanged` too. The code's stored form is the HMAC-SHA-256
+  of the org and the code under an HKDF key of the session secret with its own label (ADR-034 §3.2).
 - **The link page** sends the token in a `POST` body only. `POST /public/confirmations/view` returns
   its own allowlist: the type, the verdict, each check's `check`, `result` and `checked_at`, the
   signature status and the agency's display name. Never the payload, cost, policy, any id or the
@@ -3376,7 +3388,9 @@ created_at, expires_at }`: no address, no token, no link. The route sends no mai
 
 - These follow ADR-034 §3.2 as amended by the signing amendment, which is under review.
 
-### 6.6k Publishing a verification (ADR-032 §3.6a; `planned`)
+### 6.6k Publishing a verification (ADR-032 §3.6a)
+
+Each route's status is its row in §2.
 
 `POST /v1/verifications/{id}/publication` — session only, CSRF, minimum role `admin` (ADR-017
 §2.2); an agent key is `403 wrong_principal_kind` and a person's key `403 session_required`. Body `VerificationPublicationRequest`,
@@ -3393,7 +3407,8 @@ an unknown one and a malformed id are the generic `404`.
 Otherwise `"public": true` is `409 not_publishable`, a signature still `"pending"` included. A later
 re-check does not end a page. Each publication or withdrawal records `verify_only.published` or
 `verify_only.unpublished` in the ledger; neither is sent as a webhook. `planned`:
-`GET /v1/verifications/{id}` (§4.20) gains `public` and `public_id`, `true` and the id only while
+`GET /v1/verifications/{id}` (§4.20) gains `public` and `public_id` (optional in
+`VerificationV1`, which `POST` shares and never sends them in), `true` and the id only while
 the public read answers that id, else `false` and `null` (agent keys read them too); and a connector revoke's
 count and `withdraw_public_links` (§6.6a) include verification pages on that account.
 

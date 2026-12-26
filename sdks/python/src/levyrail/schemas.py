@@ -309,6 +309,8 @@ class _VerificationV1Required(TypedDict):
 
 class _VerificationV1Optional(TypedDict, total=False):
     hint: Literal["send an earlier since"]
+    public: bool
+    public_id: str | None
 
 class VerificationV1(_VerificationV1Required, _VerificationV1Optional):
     pass
