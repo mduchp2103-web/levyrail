@@ -8,10 +8,6 @@ export type ReceiptSigningKeyStatus = "active" | "retired" | "revoked";
 /**
  * One public key of the JWKS (ADR-018 §5, ADR-018a §2.3). Only public data: the table holds no
  * private key at all. A key is listed whatever its `activatedAt`, which may be in the future.
- *
- * Not here yet: `untrustedFrom`. The contract's `ReceiptKey` requires `untrusted_from` on every
- * revoked key (ADR-023 §4.3, §6); the column comes with its own migration, which adds it to this
- * row. Until then the route cannot serve a revoked key that meets the contract.
  */
 export interface ReceiptSigningKeyRow {
   readonly kid: string;
@@ -24,6 +20,8 @@ export interface ReceiptSigningKeyRow {
   readonly activatedAt: Date;
   readonly retiredAt: Date | null;
   readonly revokedAt: Date | null;
+  /** Set exactly on a revoked key: the earliest time its private key may have been in other hands (ADR-023 §4.3). */
+  readonly untrustedFrom: Date | null;
 }
 
 /**
@@ -47,6 +45,7 @@ export async function listReceiptSigningKeys(
       activatedAt: receiptSigningKeys.activatedAt,
       retiredAt: receiptSigningKeys.retiredAt,
       revokedAt: receiptSigningKeys.revokedAt,
+      untrustedFrom: receiptSigningKeys.untrustedFrom,
     })
     .from(receiptSigningKeys)
     .where(eq(receiptSigningKeys.issuer, issuer))

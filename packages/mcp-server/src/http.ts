@@ -18,6 +18,7 @@ import {
   verifyOffered,
   type VerifyMode,
 } from "./config.js";
+import { createKeyGate } from "./key-gate.js";
 import { DEFAULT_RATE, clientAddress, createRateLimiter, type RateConfig } from "./rate-limit.js";
 import { confirmationsOffered, createServer, verificationsOffered } from "./server.js";
 
@@ -174,6 +175,8 @@ export function createHttpHandler(
 ): (req: Request, connection?: ConnectionInfo) => Promise<Response> {
   const rate = options.rate ?? DEFAULT_RATE;
   const limiter = createRateLimiter(rate, options.now);
+  // keys the API has not accepted yet spend only a fixed share of its budget (F13-25, #844)
+  const gate = createKeyGate(rate, options.now);
   const serveConfirmations = remembered(
     () => confirmationsOffered(config.baseUrl),
     options.now ?? Date.now,
@@ -194,14 +197,12 @@ export function createHttpHandler(
 
     const apiKey = bearer(req);
     // before anything is read or forwarded: one tenant's burst must not refuse another's calls
-    const wait = limiter.check({
-      key: apiKey,
-      address: clientAddress(
-        req.headers.get("x-forwarded-for"),
-        connection.remoteAddress,
-        rate.trustedProxyHops,
-      ),
-    });
+    const address = clientAddress(
+      req.headers.get("x-forwarded-for"),
+      connection.remoteAddress,
+      rate.trustedProxyHops,
+    );
+    const wait = limiter.check({ key: apiKey, address });
     if (wait > 0) return json(429, { error: "rate_limited" }, { "retry-after": String(wait) });
     if (apiKey === null)
       return json(401, { error: "missing_key" }, { "www-authenticate": 'Bearer realm="levyrail"' });
@@ -221,7 +222,12 @@ export function createHttpHandler(
 
     try {
       // built per request, from this request's key, and dropped below: nothing of a key is kept
-      const client = createClient({ apiKey, baseUrl: config.baseUrl, ...CALL_LIMITS });
+      const client = createClient({
+        apiKey,
+        baseUrl: config.baseUrl,
+        ...CALL_LIMITS,
+        fetch: gate.fetchFor(apiKey, address),
+      });
       // verify is offered only once the API serves verifications (ADR-032; rule 10), unless
       // LEVYRAIL_MCP_VERIFY says on or off
       const [verify, confirmations] = await Promise.all([
