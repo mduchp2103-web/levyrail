@@ -652,15 +652,19 @@ export async function runLoop(
       // Not enough lease left for this job: leave it untouched; it is handed out again when the
       // lease ends (no attempt was made).
       if (!enoughLeaseLeft(deps, claimedAt, settings.leaseSeconds)) continue;
-      // F14-26: an org whose job just took long is left alone for the rest of this lease.
+      // F14-26: an org whose dispatch just took long and wrote nothing (its site hangs) has its
+      // other dispatches left alone for the rest of this lease. Every other kind of its jobs
+      // (reconcile, verify, expiry, signing) still runs: they do not read the site's draft.
       const started = deps.now().getTime();
-      if ((slowUntil.get(job.orgId) ?? Number.NEGATIVE_INFINITY) > started) continue;
-      // Only a job that moved nothing counts: a dispatch whose draft read failed (its claim left
-      // in place), or one that stopped part-way. A slow write that ended UNKNOWN has moved on, and
-      // its reconcile must not wait a lease.
-      let stalled = true;
+      const dispatch = job.kind === "dispatch";
+      if (dispatch && (slowUntil.get(job.orgId) ?? Number.NEGATIVE_INFINITY) > started) continue;
+      // Only a dispatch that wrote nothing counts: its draft read failed (its claim left in
+      // place, or the offer stopped as expired after it), it stopped, or it threw part-way. A
+      // slow write that ended published, failed or UNKNOWN has moved on, and is not a hang.
+      let wroteNothing = true;
       try {
-        stalled = (await runJob(deps, job)) === "read_failed";
+        const r = await runJob(deps, job);
+        wroteNothing = !["published", "failed", "unknown", "paused"].includes(r);
         jobs++;
       } catch (e) {
         // The job stopped part-way (its transaction lost the connection, say). It is NOT run
@@ -672,7 +676,7 @@ export async function runLoop(
         // its first transaction, before any attempt.
         report("job", e, job.kind);
       }
-      if (stalled && deps.now().getTime() - started > SLOW_ORG_MS)
+      if (dispatch && wroteNothing && deps.now().getTime() - started > SLOW_ORG_MS)
         slowUntil.set(job.orgId, claimedAt.getTime() + settings.leaseSeconds * 1000);
     }
     // ADR-032 §3.6, ADR-034 §3.3: the signing queues, only while the signing gate is on.
