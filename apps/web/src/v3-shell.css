@@ -1,0 +1,312 @@
+/* web-v3: the shell in direction A (C12, docs/design/dashboard-v2/shell.html and overview-a.html).
+   Loaded after styles.css: it changes the look of the frame only. The markup, names and
+   behaviour stay App.tsx's, Sidebar's and TopBar's. Calm and dense: the page's grey, one white
+   column, thin lines, no decoration that carries nothing. */
+
+/* 01 of today's screens: the column is white the whole height of the page, not only of the
+   window. The column itself sticks; the strip under it is painted by the frame. */
+@media (min-width: 1100px) {
+  .lr-app.lr-app--banner {
+    background: linear-gradient(
+      to right,
+      var(--lr-color-surface) calc(var(--lr-sidebar-width) - 1px),
+      var(--lr-color-border) calc(var(--lr-sidebar-width) - 1px) var(--lr-sidebar-width),
+      var(--lr-color-bg) var(--lr-sidebar-width)
+    );
+  }
+}
+@media (min-width: 960px) and (max-width: 1099px) {
+  .lr-app.lr-app--banner {
+    background: linear-gradient(
+      to right,
+      var(--lr-color-surface) calc(var(--lr-sidebar-rail) - 1px),
+      var(--lr-color-border) calc(var(--lr-sidebar-rail) - 1px) var(--lr-sidebar-rail),
+      var(--lr-color-bg) var(--lr-sidebar-rail)
+    );
+  }
+}
+
+/* The workspace card at the head of the menu: its mark, its name, and the way to another client. */
+.lr-workspace {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--lr-space-1) var(--lr-space-3);
+  padding: var(--lr-space-2) var(--lr-space-3);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-surface);
+}
+.lr-workspace-mark,
+.lr-account-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--lr-radius-sm);
+  background: var(--lr-color-accent-soft);
+  color: var(--lr-color-accent);
+  font-size: var(--lr-text-xs);
+  font-weight: var(--lr-weight-semibold);
+  letter-spacing: 0.02em;
+}
+.lr-workspace-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--lr-text-sm);
+  font-weight: var(--lr-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The Clients toggle sits at the foot, beside Sign out; its list opens upward, over the page. */
+.lr-app-banner .account .client-picker {
+  position: relative;
+}
+@media (min-width: 641px) {
+  header .account .client-sheet {
+    top: auto;
+    bottom: 100%;
+    left: 0;
+    right: auto;
+    margin: 0 0 var(--lr-space-2);
+  }
+}
+/* On the icon rail (960–1099px) the card keeps only its mark. */
+@media (min-width: 960px) and (max-width: 1099px) {
+  .lr-app-side .lr-workspace {
+    grid-template-columns: auto;
+    justify-items: center;
+    padding: var(--lr-space-2) 0;
+    border: 0;
+  }
+  .lr-app-side .lr-workspace-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* Who is signed in, at the foot of the menu: a mark, the address on one line ("…" when long), and
+   Sign out. */
+.lr-app-banner .account.account {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--lr-space-2) var(--lr-space-3);
+}
+.lr-account-mark {
+  border-radius: var(--lr-radius-full);
+  width: 28px;
+  height: 28px;
+}
+.lr-app-banner .account > .lr-account-who {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-xs);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 960px) and (max-width: 1099px) {
+  .lr-app-side .account.account {
+    grid-template-columns: auto;
+    justify-items: center;
+  }
+  .lr-app-side .account > .lr-account-who {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* The top bar: where you are on the left, search as a field and the agents' state on the right. */
+.lr-app .lr-topbar {
+  background: var(--lr-color-bg);
+}
+.lr-crumb {
+  display: flex;
+  align-items: baseline;
+  gap: var(--lr-space-2);
+  min-width: 0;
+  font-weight: var(--lr-weight-regular);
+}
+.lr-crumb-org,
+.lr-crumb-sep {
+  color: var(--lr-color-text-muted);
+}
+.lr-crumb-org {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lr-crumb-page {
+  flex: none;
+  font-weight: var(--lr-weight-semibold);
+}
+.lr-crumb-page::after {
+  content: attr(data-page);
+}
+/* Below 960px the bar names the client (.current-client), so the trail is left out there. */
+@media (max-width: 959px) {
+  .lr-topbar-title.lr-topbar-title {
+    display: none;
+  }
+}
+
+/* Search as a field from 960px; on a phone its icon. */
+.lr-topbar-search-label,
+.lr-topbar-search-keys {
+  display: none;
+}
+@media (min-width: 960px) {
+  .lr-btn.lr-topbar-search {
+    justify-content: flex-start;
+    width: clamp(220px, 24vw, 320px);
+    padding: 0 var(--lr-space-2) 0 var(--lr-space-3);
+    border: 1px solid var(--lr-color-border);
+    border-radius: var(--lr-radius-md);
+    background: var(--lr-color-surface);
+    color: var(--lr-color-text-subtle);
+    font-weight: var(--lr-weight-regular);
+  }
+  .lr-topbar-search-label {
+    display: inline;
+    flex: 1;
+    text-align: start;
+  }
+  .lr-topbar-search-keys {
+    display: inline-block;
+    padding: 1px var(--lr-space-1);
+    border: 1px solid var(--lr-color-border);
+    border-radius: var(--lr-radius-sm);
+    font: inherit;
+    font-size: var(--lr-text-xs);
+  }
+}
+
+/* The agents' state as a word with a dot, then the act ("Pause all agents"): one pill, calm while
+   running, red while paused. The act asks once before anything is sent (PauseAll's dialog). */
+.lr-app .lr-btn.lr-topbar-kill {
+  gap: var(--lr-space-2);
+  border-color: var(--lr-color-border);
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-surface);
+  color: var(--lr-color-danger);
+  font-weight: var(--lr-weight-medium);
+}
+.lr-app .lr-btn.lr-topbar-kill > .lr-btn-icon,
+.lr-app .lr-btn.lr-topbar-kill > svg {
+  display: none;
+}
+.lr-topbar-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  padding-right: var(--lr-space-2);
+  border-right: 1px solid var(--lr-color-border);
+  color: var(--lr-color-text);
+}
+.lr-topbar-state-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lr-color-success);
+}
+.lr-btn.lr-topbar-kill[data-on] {
+  border-color: var(--lr-color-danger-border);
+  background: var(--lr-color-danger-soft);
+}
+.lr-btn.lr-topbar-kill[data-on] .lr-topbar-state {
+  color: var(--lr-color-danger);
+  border-color: var(--lr-color-danger-border);
+}
+.lr-btn.lr-topbar-kill[data-on] .lr-topbar-state-dot {
+  background: var(--lr-color-danger);
+}
+/* On a phone the pill keeps the state only; the act stays its name. */
+@media (max-width: 640px) {
+  .lr-app .lr-btn.lr-topbar-kill {
+    width: auto;
+    padding: 0 var(--lr-space-3);
+  }
+  .lr-topbar-state {
+    padding-right: 0;
+    border-right: 0;
+  }
+}
+@media (forced-colors: active) {
+  .lr-topbar-state-dot {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+
+/* Denser on a desktop pointer: rows of 36px, so every section fits a laptop's height; touch keeps
+   44px targets. */
+@media (min-width: 960px) and (pointer: fine) {
+  .lr-app-side .lr-nav-link.lr-nav-link {
+    min-height: 36px;
+  }
+  .lr-app-side .lr-nav-group + .lr-nav-group {
+    margin-top: var(--lr-space-1);
+  }
+}
+/* The Clients toggle and Sign out are quiet text buttons inside their rows, not pills. */
+.lr-app-banner .account .client-toggle.client-toggle,
+.lr-app-banner .account > .sign-out.sign-out {
+  min-height: 32px;
+  padding: 0 var(--lr-space-2);
+  border: 0;
+  border-radius: var(--lr-radius-sm);
+  background: transparent;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+  font-weight: var(--lr-weight-medium);
+}
+
+@media (hover: hover) {
+  .lr-app-banner .account .client-toggle.client-toggle:hover,
+  .lr-app-banner .account > .sign-out.sign-out:hover {
+    background: var(--lr-color-surface-sunken);
+    color: var(--lr-color-text);
+  }
+}
+@media (pointer: coarse) {
+  .lr-app-banner .account .client-toggle.client-toggle,
+  .lr-app-banner .account > .sign-out.sign-out {
+    min-height: var(--lr-tap-target);
+  }
+}
+/* Two rows: the mark and who; then Clients and Sign out side by side. */
+.lr-app-banner .account.account {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.lr-app-banner .account > .lr-account-who {
+  grid-column: 2 / -1;
+}
+.lr-app-banner .account > .client-picker {
+  grid-column: 1 / 3;
+}
+.lr-app-banner .account > .sign-out {
+  grid-column: 3;
+}
+
+/* The slow-page mark (busy.tsx) sits under the top bar, never over it, the banner above it or the
+   phone's bottom bar (C12 8102504615, 5). */
+.busy-mark {
+  top: calc(var(--lr-above-app, 0px) + var(--lr-topbar-height) + var(--lr-space-2));
+}
+@media (max-width: 768px) {
+  .busy-mark {
+    top: auto;
+    bottom: calc(64px + var(--lr-space-3) + env(safe-area-inset-bottom));
+  }
+}

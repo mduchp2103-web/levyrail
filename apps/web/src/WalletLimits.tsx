@@ -1,3 +1,4 @@
+import { WALLETS_PATH } from "./wallets-path.js";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { networkName } from "./network-name.js";
 import { ApiProblem } from "./api.js";
@@ -14,8 +15,6 @@ import {
 } from "./wallets.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
-
-export const WALLETS_PATH = "/wallets";
 
 /** `409 version_conflict` (ADR-009a §2.2, §5.7), in plain words: nothing of this save was written. */
 export const CONFLICT = "These limits were changed elsewhere and your save was not applied.";
@@ -332,3 +331,5 @@ function WalletTable({ list }: { list: WalletLimitList }) {
     </>
   );
 }
+
+export { WALLETS_PATH };

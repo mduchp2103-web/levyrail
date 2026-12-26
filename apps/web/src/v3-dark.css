@@ -1,0 +1,15 @@
+/* web-v3: dark. The legacy palette of styles.css follows the tokens, so every page switches with
+   them; the tokens' dark values are on .lr-dark (tokens.css), which theme.ts puts on <html>. */
+:root.lr-dark {
+  --bg: var(--lr-color-bg);
+  --ink: var(--lr-color-text);
+  --muted: var(--lr-color-text-muted);
+  --line: var(--lr-color-border);
+  --card: var(--lr-color-surface);
+  --accent: var(--lr-color-accent);
+  --ok: var(--lr-color-success);
+  --warn: var(--lr-color-warning);
+  --info: var(--lr-color-info);
+  --danger: var(--lr-color-danger);
+  color-scheme: dark;
+}

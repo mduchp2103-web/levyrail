@@ -94,6 +94,29 @@ export function Loading({ children = "Loading…" }: { children?: ReactNode }) {
   );
 }
 
+/**
+ * A first visit to a page whose code or first reads are not in yet (web-v3, C12 nit 4): the
+ * page's frame at its final size (a title, a line, two blocks), so nothing moves when it lands.
+ * The words stay for a screen reader, in the same status line as `Loading`.
+ */
+export function PageSkeleton({ children = "Loading the page…" }: { children?: ReactNode }) {
+  const ref = useShown(loadingShown);
+  useReading();
+  return (
+    <div className="page-skeleton">
+      <p role="status" ref={ref} className="lr-visually-hidden">
+        {children}
+      </p>
+      <div aria-hidden="true">
+        <span className="lr-skeleton lr-skeleton--title page-skeleton-title" />
+        <span className="lr-skeleton lr-skeleton--text page-skeleton-line" />
+        <span className="lr-skeleton lr-skeleton--block page-skeleton-block" />
+        <span className="lr-skeleton lr-skeleton--block page-skeleton-block" />
+      </div>
+    </div>
+  );
+}
+
 /** `onRetry` reads again; without it the page has another way to recover (a form, a link). */
 export function LoadFailed({ children, onRetry }: { children: ReactNode; onRetry?: () => void }) {
   const ref = useShown(failedShown);

@@ -4,6 +4,11 @@ import { resultOf } from "./OverviewActions.js";
 import { ACTIVITY_PATH } from "./activity-path.js";
 import { noAccessState, LoadFailed, NoAccess } from "./PageState.js";
 import type { ActionListQuery, PlannedApi } from "./planned.js";
+import { ActivityVerdicts } from "./ActivityVerdicts.js";
+import type { VerifiedRateApi } from "./verified-rate.js";
+
+const hasRates = <T extends Partial<VerifiedRateApi>>(api: T): api is T & VerifiedRateApi =>
+  api.verifiedRates !== undefined;
 import { Link } from "./router.js";
 import { StatusBadge } from "./ui/Badge.js";
 import { Button } from "./ui/Button.js";
@@ -109,7 +114,13 @@ type Rows =
  * gives them: none is shown rather than a guess.
  */
 
-export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
+export function Activity({
+  api,
+  now = () => new Date(),
+}: {
+  api: Pick<PlannedApi, "listActions"> & Partial<VerifiedRateApi>;
+  now?: () => Date;
+}) {
   const [start] = useState(placeOf);
   const [view, setView] = useState(start.view);
   const [type, setType] = useState(start.type);
@@ -248,6 +259,7 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   return (
     <div className="activity">
       <h1>Activity</h1>
+      {hasRates(api) && <ActivityVerdicts api={api} now={now} />}
       <form className="activity-filters" onSubmit={filter} aria-label="Filter actions">
         <label>
           Action type

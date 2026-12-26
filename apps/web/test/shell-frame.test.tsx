@@ -77,7 +77,7 @@ describe("the frame's layout rules", () => {
     async (org) => {
       for (const [phone, place] of [
         [true, ".lr-sidebar"],
-        [false, ".lr-topbar-actions"],
+        [false, ".lr-sidebar"],
       ] as const) {
         vi.stubGlobal("matchMedia", (query: string) => ({
           matches: query === PHONE && phone,
