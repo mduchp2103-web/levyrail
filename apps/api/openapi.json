@@ -3356,7 +3356,7 @@
       "put": {
         "operationId": "putConfirmationEmail",
         "summary": "Set the client org's confirmation address; stored unchecked until its e-mailed 6-digit code is checked (session, admin; spec §6.6j; ADR-034 §3.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -3396,7 +3396,7 @@
         },
         "responses": {
           "200": {
-            "description": "The address, unchecked",
+            "description": "The address in its normal form: `unchecked` (a new 6-digit code is e-mailed once, after the commit), or `checked` when it was the checked address already (nothing is sent, nothing changes)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3484,7 +3484,7 @@
             }
           },
           "429": {
-            "description": "rate_limited",
+            "description": "rate_limited (5 code e-mails per client org and 3 per address an hour, counted after the role and the membership; a PUT that ends unchanged counts; Retry-After)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3558,7 +3558,7 @@
       "post": {
         "operationId": "checkConfirmationEmail",
         "summary": "Check the address with its code: valid 30 minutes, 5 attempts (session, admin; spec §6.6j; ADR-034 §3.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
