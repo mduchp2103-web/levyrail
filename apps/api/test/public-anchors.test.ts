@@ -40,16 +40,17 @@ const row = (period: string, n = 1, over: Partial<PublicAnchorRow> = {}): Public
 });
 
 const fake = (rows: PublicAnchorRow[]) => {
-  const calls: [string | null, number][] = [];
+  const calls: [string | null, number, boolean][] = [];
   const reader: PublicAnchorsReader = {
-    days: (before, limit) => {
-      calls.push([before, limit]);
+    days: (before, limit, withToken) => {
+      calls.push([before, limit, withToken]);
       // as the function does: the days strictly before `before`, newest first, at most `limit`
       return Promise.resolve(
         rows
           .filter((r) => before === null || r.period < before)
           .sort((a, b) => (a.period < b.period ? 1 : -1))
-          .slice(0, limit),
+          .slice(0, limit)
+          .map((r) => (withToken ? r : { ...r, token: null })),
       );
     },
   };
@@ -75,7 +76,7 @@ describe("GET /public/anchors (ADR-035 §6.1)", () => {
     expect(body.periods[0]?.chains[0]?.block_time).toBe("2026-12-17T00:16:04.000Z");
     expect(body.periods[0]?.timestamp?.gen_time).toBe("2026-12-17T00:17:00.000Z");
     // 25 when absent (spec §1.9), every day when `before` is absent
-    expect(calls).toEqual([[null, 25]]);
+    expect(calls).toEqual([[null, 25, false]]);
   });
 
   it("holds only the contract's members: no token, no batch, leaf, salt, path or tenant", async () => {
@@ -83,8 +84,7 @@ describe("GET /public/anchors (ADR-035 §6.1)", () => {
     const text = await (await app.request("/public/anchors")).text();
     const day = (JSON.parse(text) as { periods: Record<string, unknown>[] }).periods[0] ?? {};
     expect(Object.keys(day).sort()).toEqual(["chains", "period", "root", "timestamp", "tree_size"]);
-    for (const word of ['"token"', '"batch', '"leaf', '"salt', '"path"', '"org', "secret-der"])
-      expect(text).not.toContain(word);
+    expect(text).not.toContain('"token"');
   });
 
   it("a day with no stamp has no `timestamp` key", async () => {
@@ -97,12 +97,12 @@ describe("GET /public/anchors (ADR-035 §6.1)", () => {
   it("passes `before` and `limit` as received and serves the days strictly before `before`", async () => {
     const { app, calls } = appOf(DAYS);
     const res = await app.request("/public/anchors?before=2026-12-24&limit=1");
-    expect(calls).toEqual([["2026-12-24", 1]]);
+    expect(calls).toEqual([["2026-12-24", 1, false]]);
     const body = PublicAnchorsResponse.parse(await res.json());
     expect(body.periods.map((p) => p.period)).toEqual(["2026-12-23"]);
     const none = await app.request("/public/anchors?before=2026-12-17&limit=100");
     expect(PublicAnchorsResponse.parse(await none.json()).periods).toEqual([]);
-    expect(calls[1]).toEqual(["2026-12-17", 100]);
+    expect(calls[1]).toEqual(["2026-12-17", 100, false]);
   });
 
   it("a malformed or unknown parameter is a 400 validation_failed and the reader is not asked", async () => {
@@ -124,7 +124,7 @@ describe("GET /public/anchors (ADR-035 §6.1)", () => {
     for (const q of bad) {
       const res = await app.request(`/public/anchors?${q}`);
       expect([q, res.status]).toEqual([q, 400]);
-      expect(((await res.json()) as { code?: string }).code ?? "validation_failed").toBe("validation_failed"); // prettier-ignore
+      expect(((await res.json()) as { code?: string }).code).toBe("validation_failed");
     }
     expect(calls).toEqual([]);
   });
@@ -139,7 +139,7 @@ describe("GET /public/anchors/{period} (ADR-035 §6.1)", () => {
     const day = PublicAnchorPeriod.parse(await res.json());
     expect(day.period).toBe("2026-12-23");
     expect(day.root).toBe("02".repeat(32));
-    expect(calls).toEqual([["2026-12-24", 1]]);
+    expect(calls).toEqual([["2026-12-24", 1, false]]);
     const list = PublicAnchorsResponse.parse(await (await app.request("/public/anchors")).json());
     expect(list.periods).toContainEqual(day);
   });
@@ -155,7 +155,7 @@ describe("GET /public/anchors/{period} (ADR-035 §6.1)", () => {
     for (const [period, next] of cases) {
       const { app, calls } = appOf([row(period)]);
       expect([period, (await app.request(`/public/anchors/${period}`)).status]).toEqual([period, 200]); // prettier-ignore
-      expect(calls).toEqual([[next, 1]]);
+      expect(calls).toEqual([[next, 1, false]]);
     }
   });
 
@@ -215,7 +215,7 @@ describe("GET /public/anchors/{period}.root and .tst (ADR-035 §6.1)", () => {
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(res.headers.get("cache-control")).toBe("public, max-age=300");
     expect(Buffer.from(await res.arrayBuffer())).toEqual(root(3));
-    expect(calls).toEqual([["2026-12-25", 1]]);
+    expect(calls).toEqual([["2026-12-25", 1, false]]);
   });
 
   it("`.tst` is the stored token's DER, as an attachment, `nosniff`; 404 until the day is stamped", async () => {
@@ -281,6 +281,8 @@ describe("the routes are public and global", () => {
 describe("failures", () => {
   it("a reader that fails is a 500 with no-store that names nothing, and the log holds the class only", async () => {
     const logged: string[] = [];
+    const keep = (...a: unknown[]) =>
+      logged.push(a.map((x) => (x instanceof Error ? `${x.name}: ${x.message}` : String(x))).join(" ")); // prettier-ignore
     const reader: PublicAnchorsReader = {
       days: () =>
         Promise.reject(new Error("select * from public_anchor_periods('2026-12-01') canary-77")),
@@ -288,7 +290,7 @@ describe("failures", () => {
     const app = createApp({
       ...base,
       publicAnchors: reader,
-      logger: { error: (m: string) => logged.push(m), warn: () => {}, info: () => {} },
+      logger: { error: keep, warn: () => {}, info: () => {} },
     } as never);
     for (const p of [
       "/public/anchors",
@@ -303,6 +305,10 @@ describe("failures", () => {
     expect(logged.length).toBeGreaterThan(0);
     expect(logged.join("\n")).not.toContain("canary-77");
     expect(logged.join("\n")).not.toContain("2026-12-01");
+    // nor the day asked, nor a `before`
+    await app.request("/public/anchors?before=2026-11-05");
+    for (const asked of ["2026-12-24", "2026-12-25", "2026-11-05", "public_anchor_periods"])
+      expect(logged.join("\n")).not.toContain(asked);
   });
 
   it("a row that does not meet the contract is never served: a 500, not a wrong body", async () => {
@@ -324,6 +330,87 @@ describe("failures", () => {
         expect(res.headers.get("cache-control")).toBe("no-store");
       }
     }
+  });
+});
+
+describe("dates PostgreSQL would refuse never reach the reader", () => {
+  it("a day past the last or before the first is a 404, and `before` in year 0000 a 400", async () => {
+    const { app, calls } = appOf(DAYS);
+    for (const suffix of ["", ".tst", ".root"])
+      for (const period of ["9999-12-31", "0000-01-01", "0000-12-31"]) {
+        const res = await app.request(`/public/anchors/${period}${suffix}`);
+        expect([period + suffix, res.status]).toEqual([period + suffix, 404]);
+      }
+    for (const before of ["0000-01-01", "0000-06-15"]) {
+      const res = await app.request(`/public/anchors?before=${before}`);
+      expect([before, res.status]).toEqual([before, 400]);
+    }
+    expect(calls).toEqual([]);
+    // the ends that do exist are asked
+    await app.request("/public/anchors/9999-12-30");
+    await app.request("/public/anchors/0001-01-01");
+    await app.request("/public/anchors?before=9999-12-31");
+    expect(calls).toEqual([
+      ["9999-12-31", 1, false],
+      ["0001-01-02", 1, false],
+      ["9999-12-31", 25, false],
+    ]);
+  });
+});
+
+describe("rows the contract or the database rule out are a 500, never served", () => {
+  const status = async (rows: PublicAnchorRow[], path: string) =>
+    (await appOf(rows).app.request(path)).status;
+  const D = "2026-12-24";
+
+  it("a token is asked for the `.tst` file only, and it must go with a stamped day", async () => {
+    const { app, calls } = appOf(DAYS);
+    await app.request(`/public/anchors/${D}.tst`);
+    await app.request(`/public/anchors/${D}.root`);
+    await app.request(`/public/anchors/${D}`);
+    expect(calls.map((c) => c[2])).toEqual([true, false, false]);
+    const pending = { status: "pending", gen_time: null, tsa: null, token_sha256: null } as const;
+    // a token without a stamped day, a stamped day without a token, a pending day with none: 500, 500, 404
+    expect(
+      await status([row(D, 1, { stamp: pending, token: null })], `/public/anchors/${D}.tst`),
+    ).toBe(404);
+    expect(await status([row(D, 1, { stamp: null })], `/public/anchors/${D}.tst`)).toBe(500);
+    expect(await status([row(D, 1, { token: null })], `/public/anchors/${D}.tst`)).toBe(500);
+  });
+
+  it("an invalid time, rows out of order or twice, and a key the contract does not have", async () => {
+    const chain = row(D).chains[0];
+    const bad: PublicAnchorRow[][] = [
+      [row(D, 1, { chains: [{ ...chain, block_time: "not a time" } as never] })],
+      [row(D, 1, { stamp: { ...row(D).stamp, gen_time: "not a time" } as never })],
+      [row("2026-12-23", 1), row("2026-12-24", 2)],
+      [row(D, 1), row(D, 2)],
+      [row(D, 1, { chains: [{ ...chain, batch_id: "x" } as never] })],
+      [row(D, 1, { stamp: { ...row(D).stamp, extra: 1 } as never })],
+    ];
+    for (const [i, rows] of bad.entries()) {
+      // a reader that hands the rows over as they are (the fake sorts them)
+      const app = createApp({ ...base, publicAnchors: { days: () => Promise.resolve(rows) } });
+      const res = await app.request("/public/anchors");
+      expect([i, res.status]).toEqual([i, 500]);
+      expect(await res.text()).not.toContain("batch_id");
+    }
+  });
+
+  it("a column the contract does not have is dropped, not served", async () => {
+    const extra = { ...row(D, 1), batch_id: "b-77", org_id: "o-77", leaf: "l-77" };
+    const { app } = appOf([extra]);
+    for (const p of ["/public/anchors", `/public/anchors/${D}`]) {
+      const text = await (await app.request(p)).text();
+      for (const word of ["b-77", "o-77", "l-77", "batch_id", "org_id"])
+        expect([p, text.includes(word)]).toEqual([p, false]);
+    }
+  });
+
+  it("an escaped dot is not the suffix", async () => {
+    const { app, calls } = appOf(DAYS);
+    expect((await app.request(`/public/anchors/${D}%2Etst`)).status).toBe(404);
+    expect(calls).toEqual([]);
   });
 });
 

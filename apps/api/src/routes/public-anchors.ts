@@ -49,7 +49,16 @@ export interface PublicAnchorRow {
  * A day no chain has a record of is never listed.
  */
 export interface PublicAnchorsReader {
-  days(before: string | null, limit: number): Promise<readonly PublicAnchorRow[]>;
+  /**
+   * `withToken` is false for the list and the day's JSON and `.root`: the token (up to 16 KiB a
+   * day) is read only for a `.tst` file, so the reader may leave it null otherwise.
+   * `before` is always a date PostgreSQL knows (year 0001 to 9999).
+   */
+  days(
+    before: string | null,
+    limit: number,
+    withToken: boolean,
+  ): Promise<readonly PublicAnchorRow[]>;
 }
 
 const PUBLIC_CACHE = { "Cache-Control": "public, max-age=300" } as const;
@@ -64,11 +73,17 @@ const refused = (): Response => {
   return r;
 };
 
-/** `YYYY-MM-DD` that is a day of the calendar, else null. Returns the next day. */
+const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+/** A day of the calendar that PostgreSQL's `date` takes: year 0001 to 9999. */
+const knownDate = (d: string): boolean => {
+  const t = Date.parse(`${d}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d && !d.startsWith("0000");
+};
+/** The day after `period`, or null when `period` is no known day or the next one is out of range. */
 function nextDay(period: string): string | null {
-  const t = Date.parse(`${period}T00:00:00Z`);
-  if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== period) return null;
-  return new Date(t + 86_400_000).toISOString().slice(0, 10);
+  if (!knownDate(period)) return null;
+  const next = new Date(Date.parse(`${period}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  return DATE.test(next) ? next : null;
 }
 
 /** RFC 3339 UTC with milliseconds, as every time of a receipt (ADR-018 §2). */
@@ -103,12 +118,13 @@ export function registerPublicAnchorsRoutes(app: Hono<Env>, deps: ApiDeps): void
     if (new Set(keys).size !== keys.length)
       return problemResponse(c, "validation_failed", { detail: "a query parameter is repeated" });
     const query = PublicAnchorsQuery.safeParse(Object.fromEntries(params));
-    if (!query.success)
+    // The contract takes year 0000; PostgreSQL's `date` does not, and no day is that old.
+    if (!query.success || (query.data.before !== undefined && !knownDate(query.data.before)))
       return problemResponse(c, "validation_failed", { detail: "invalid query parameter" });
     const limit = query.data.limit === undefined ? DEFAULT_LIMIT : Number(query.data.limit);
     let rows: readonly PublicAnchorRow[];
     try {
-      rows = await reader.days(query.data.before ?? null, limit);
+      rows = await reader.days(query.data.before ?? null, limit, false);
     } catch (e) {
       return failed("the read failed", e);
     }
@@ -132,7 +148,7 @@ export function registerPublicAnchorsRoutes(app: Hono<Env>, deps: ApiDeps): void
     try {
       // One day is (period + 1 day, 1), served only when the row is the day asked: a gap never
       // serves the day before it.
-      row = (await reader.days(next, 1)).find((r) => r.period === period);
+      row = (await reader.days(next, 1, m[2] === ".tst")).find((r) => r.period === period);
     } catch (e) {
       return failed("the read failed", e);
     }
@@ -152,7 +168,12 @@ export function registerPublicAnchorsRoutes(app: Hono<Env>, deps: ApiDeps): void
       const day = PublicAnchorPeriod.safeParse(shape(row));
       if (!day.success) return failed("a row does not meet the contract", new Error("contract"));
       if (m[2] === ".root") return file(row.root, "root");
-      if (m[2] === ".tst") return row.token === null ? refused() : file(row.token, "tst");
+      if (m[2] === ".tst") {
+        // A token exactly when the day is stamped (ADR-035 §3.4): else a defect to see.
+        if ((row.token !== null) !== (row.stamp?.status === "stamped"))
+          return failed("a row does not meet the contract", new Error("contract"));
+        return row.token === null ? refused() : file(row.token, "tst");
+      }
       return c.json(day.data, 200, PUBLIC_CACHE);
     } catch (e) {
       return failed("a row could not be shaped", e);
