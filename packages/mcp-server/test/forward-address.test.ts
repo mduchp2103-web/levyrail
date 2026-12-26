@@ -73,9 +73,11 @@ describe("the MCP names the address it counted, under the secret", () => {
   it("reads the address by the hops rule, never from a left entry the caller wrote", async () => {
     const h = handler({ forwardSecret: SECRET }, { trustedProxyHops: 1 });
     const from = mock.requests.length;
-    await h(call(KEY_A, { "x-forwarded-for": "6.6.6.6, 198.51.100.31" }), {
+    const r = await h(call(KEY_A, { "x-forwarded-for": "6.6.6.6, 198.51.100.31" }), {
       remoteAddress: "10.0.0.1",
     });
+    expect(r.status).toBe(200);
+    expect(sentWith(KEY_A, from).length).toBeGreaterThan(0);
     for (const q of sentWith(KEY_A, from))
       expect(q.headers["x-levyrail-client-address"]).toBe("198.51.100.31");
   });
@@ -117,10 +119,31 @@ describe("the MCP names the address it counted, under the secret", () => {
       call(KEY_A, { "x-levyrail-mcp-secret": "guess", "x-levyrail-client-address": "1.2.3.4" }),
       { remoteAddress: "203.0.113.23" },
     );
+    expect(sentWith(KEY_A, from).length).toBeGreaterThan(0);
     for (const q of sentWith(KEY_A, from)) {
       expect(q.headers["x-levyrail-mcp-secret"]).toBe(SECRET);
       expect(q.headers["x-levyrail-client-address"]).toBe("203.0.113.23");
     }
+  });
+
+  it("a call not made for one user (the shared openapi.json probe) carries neither header", async () => {
+    const h = handler({ forwardSecret: SECRET });
+    const from = mock.requests.length;
+    const list = new Request("http://levyrail.test/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${KEY_B}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    expect((await h(list, { remoteAddress: "203.0.113.25" })).status).toBe(200);
+    const keyless = mock.requests.slice(from).filter((q) => q.headers.authorization === undefined);
+    expect(keyless.length).toBeGreaterThan(0); // the probe was made
+    for (const q of keyless) {
+      expect(q.headers["x-levyrail-mcp-secret"]).toBeUndefined();
+      expect(q.headers["x-levyrail-client-address"]).toBeUndefined();
+    }
+    // the user's own calls (the verifications probe goes through that user's client) carry both
+    for (const q of sentWith(KEY_B, from))
+      expect(q.headers["x-levyrail-client-address"]).toBe("203.0.113.25");
   });
 
   it("the secret is never in an answer to the caller", async () => {
@@ -146,6 +169,7 @@ describe("LEVYRAIL_MCP_FORWARD_SECRET", () => {
 
   it.each([
     ["short", "only-31-characters-long-0123456"],
+    ["a control character", "tab\there-0123456789abcdef0123456789abcdef"],
     ["a space", "has a space in it 0123456789abcdefghij"],
     ["not ASCII", "café-0123456789abcdef0123456789abcdef"],
   ])("refuses a value with %s, naming the variable and never the value", (_why, value) => {

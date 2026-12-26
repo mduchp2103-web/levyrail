@@ -99,8 +99,12 @@ export interface HttpConfig {
   readonly forwardSecret?: string;
 }
 
-/** 32 or more visible ASCII characters (ADR-005 §13 item 6). */
-const FORWARD_SECRET_SHAPE = /^[\x21-\x7E]{32,512}$/;
+/**
+ * 32 or more visible ASCII characters, the API's rule with no cap of its own (ADR-005 §13 item 6).
+ * The header names are the API's `MCP_SECRET_HEADER` and `FORWARDED_ADDRESS_HEADER`: a rename on
+ * one side puts every MCP user back in the egress bucket, so change both together.
+ */
+const FORWARD_SECRET_SHAPE = /^[\x21-\x7E]{32,}$/;
 
 /** The environment only. No key is read: this entry holds none. */
 export function loadHttpConfig(env: Readonly<Record<string, string | undefined>>): HttpConfig {
