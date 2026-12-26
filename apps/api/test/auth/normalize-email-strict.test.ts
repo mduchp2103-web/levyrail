@@ -19,7 +19,7 @@ describe("normalizeEmail: one plain address, nothing a provider can read as two"
       "a\\b@example.com",
       "a@[203.0.113.7]",
       "a[b]@example.com",
-      "a@example.com,b@example.org",
+      "a@example.com,b.org",
       "<a@example.com>",
     ])
       expect([bad, normalizeEmail(bad)]).toEqual([bad, null]);
@@ -31,7 +31,7 @@ describe("normalizeEmail: one plain address, nothing a provider can read as two"
       "a@.com",
       "a@b.com.",
       "a@b_c.com",
-      "a@b c.com",
+      "a@b%c.com",
       "a@b!.com",
       "a@b/c.com",
       "a@b.com?x",
@@ -52,7 +52,8 @@ describe("normalizeEmail: one plain address, nothing a provider can read as two"
       ["josé@exämple.com", "josé@exämple.com"],
       ["jose\u0301@example.com", "jos\u00e9@example.com"],
       ["a@localhost", "a@localhost"],
-      ["a@xn--bcher-kva.example", "a@xn--bcher-kva.example"],
+      ["a@bücher.example", "a@bücher.example"],
+      ["a@a-b.example", "a@a-b.example"],
     ] as const)
       expect([raw, normalizeEmail(raw)]).toEqual([raw, want]);
   });
@@ -60,5 +61,36 @@ describe("normalizeEmail: one plain address, nothing a provider can read as two"
   it("an address with a refused character is refused whatever its case, padding or NFC form", () => {
     expect(normalizeEmail("  X<VICTIM2@Example.com>  ")).toBeNull();
     expect(normalizeEmail("A,B@EXAMPLE.COM")).toBeNull();
+  });
+
+  it("one mailbox is one string: an invisible mark, a compatibility form or the punycode form of a domain is refused", () => {
+    const bad = [
+      "a@exa\uFE0Fmple.com", // variation selector: IDNA ignores it, so it would be a new bucket for example.com
+      "a@exa\u034Fmple.com", // combining grapheme joiner
+      "v\uFE0F@example.com",
+      "a\u3164b@example.com", // Hangul filler
+      "a@\uFF45xample.com", // full-width e
+      "a@\u00B2x.com", // superscript two
+      "a@xn--bcher-kva.example", // the Unicode form bücher.example is the canonical one
+      "a@\u0301x.com", // a label that starts with a combining mark
+      `a@${"x".repeat(64)}.com`, // a label over 63 characters
+      "a@b-.com",
+      "a\uFF1Cb@example.com", // full-width <
+      "a\uFF20b@example.com", // full-width @
+      "a\uFE50b@example.com", // small comma
+    ];
+    for (const raw of bad) expect([raw, normalizeEmail(raw)]).toEqual([raw, null]);
+  });
+
+  it("an RFC 2047 encoded word and a dot that is not inside a name are refused in the local part", () => {
+    for (const bad of [
+      "=?utf-8?q?a=2cb?=@example.com",
+      "x=?us-ascii?q?y?=@example.com",
+      ".a@example.com",
+      "a.@example.com",
+      "a..b@example.com",
+    ])
+      expect([bad, normalizeEmail(bad)]).toEqual([bad, null]);
+    expect(normalizeEmail("a=b?c@example.com")).toBe("a=b?c@example.com"); // `=` and `?` alone stay
   });
 });

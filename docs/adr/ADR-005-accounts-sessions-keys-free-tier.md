@@ -432,13 +432,22 @@ caller may do.
    limit (review of #266). The length limit is **254 bytes of UTF-8**, as the database counts.
    Whitespace, control and invisible format characters anywhere refuse the address.
    **One plain address (round 3, F13-29, 26/12/2026).** The local part may not contain
-   `< > ( ) [ ] \ , ; : "`, and the domain is dot-separated labels of letters, digits and inner
-   hyphens, so an address that a mail provider could read as two (`a,b@x.com`), as a name with an
-   address (`x<b@x.com>`) or as a quoted name is refused, and what is stored and mailed is one
-   address with one set of limits. Every other character of a real address stays: sub-addresses,
+   `< > ( ) [ ] \ , ; : "`, `=?` (an RFC 2047 encoded word), a leading, a trailing or a doubled dot, nor
+   any of these in its NFKC form (`＜`, `＠`, `﹐`); no invisible code point (default-ignorable, such as a
+   variation selector or the combining grapheme joiner) may be anywhere in the address; and the domain
+   is dot-separated labels of letters, digits and inner hyphens, each at most 63 characters, **in the
+   canonical form that IDNA gives** (`domainToUnicode(domainToASCII(d)) === d`: full-width or
+   superscript forms and the `xn--` form of a name that has a Unicode form are refused). So an
+   address that a mail provider could read as two (`a,b@x.com`), as a name with an address
+   (`x<b@x.com>`), as a quoted name or as an encoded word is refused, and one mailbox is one string
+   with one set of limits. Every other character of a real address stays: sub-addresses,
    apostrophes, underscores, the other characters of RFC 5322 `atext` and non-ASCII letters.
-   The database check is looser and is not changed; the contract's `EmailIn` (packages/contracts)
-   keeps its own wider check and is aligned in a later contract change.
+   **Effect on what exists:** a person already stored with a refused address can no longer ask for a
+   link or a code (`400 validation_failed`; OAuth answers `email_not_verified`) once their session
+   ends; such addresses are almost surely abuse, and a count of them is read before the deploy. The
+   database check is looser and is not changed; the contract's `EmailIn`, `docs/api-spec-v1.md` §6.2,
+   the OpenAPI text and the operator copy `normalizeAddress` of `packages/db/src/ops/link-person.ts`
+   keep their wider check until a contract change and C1's copy are aligned (tracked in an issue).
 4. **Request shape (§2.1).** `POST /v1/auth/magic-link` accepts only `Content-Type:
 application/json`, at most 4 KiB read with a bound (also for a chunked body), with exactly
    `email` and `turnstile_token`, and no `Authorization` header. A cross-site form cannot send
