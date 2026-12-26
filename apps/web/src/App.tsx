@@ -8,8 +8,8 @@ import {
   useMemo,
   useRef,
   useState,
+  useTransition,
 } from "react";
-import { ActionQueue } from "./ActionQueue.js";
 import { palettePages, useCommandPalette } from "./CommandPalette.js";
 import { BottomBar } from "./BottomBar.js";
 import { usePauseAll } from "./PauseAll.js";
@@ -57,24 +57,19 @@ import { mcpEndpoint } from "./install-prompt.js";
 import { useMobileMenu, usePhone } from "./mobile-menu.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
-import { ActionDetail } from "./ActionDetail.js";
-import { ReceiptPage } from "./Receipt.js";
 import { receiptSignatureCheck } from "./receipt-check.js";
-import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
-import { REPORT_PATH, Report } from "./Report.js";
+import { CLIENT_REPORT_PATH, REPORT_PATH } from "./report-path.js";
 import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
-import { VerificationPage } from "./VerificationPage.js";
 import { createVerificationApi, verificationIdOf, type VerificationApi } from "./verification.js";
 import {
   createVerificationPublicationApi,
   type VerificationPublicationApi,
 } from "./verification-publication.js";
-import { Overview } from "./Overview.js";
 import { OVERVIEW_PATH } from "./overview.js";
 import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
 import { createReportApi, type ReportApi } from "./report.js";
 import { type BrandingApi, createBrandingApi } from "./branding.js";
-import { WALLETS_PATH, WalletLimits } from "./WalletLimits.js";
+import { WALLETS_PATH } from "./wallets-path.js";
 import { createWalletsApi, type WalletsApi } from "./wallets.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { createOnboardingApi, type OnboardingApi } from "./onboarding.js";
@@ -92,7 +87,13 @@ import { createConfirmationsApi } from "./confirmations.js";
 import { createPublicationApi, type PublicationApi } from "./publication.js";
 import { SIGNED_OUT_TITLE, titleOf } from "./page-title.js";
 import { endSplashWhenPainted } from "./splash.js";
-import { go, Link, navigate, usePath } from "./router.js";
+import { go, Link, navigate, setPrefetcher, usePath } from "./router.js";
+import { ReadCache, ReadCacheProvider } from "./read-cache.js";
+import { readsFor } from "./page-reads.js";
+// An action's page and its receipt stay in the main file: an approval leads there, from a link
+// in a message, and must not wait for a second file.
+import { ActionDetail } from "./ActionDetail.js";
+import { ReceiptPage } from "./Receipt.js";
 import { type NavItem, type NavSection, Sidebar } from "./ui/Sidebar.js";
 import { Icon, type IconName } from "./ui/Icon.js";
 import { TopBar } from "./ui/TopBar.js";
@@ -147,7 +148,22 @@ const WebhookEndpoints = lazyPage(() =>
   import("./WebhookEndpoints.js").then((m) => m.WebhookEndpoints),
 );
 const VerifiedRate = lazyPage(() => import("./VerifiedRate.js").then((m) => m.VerifiedRate));
+// The first screens too (C12's slowness item 7): the shell is drawn from the main file, and each
+// page's code is fetched when a link to it is pointed at, or when the browser is idle.
+const Overview = lazyPage(() => import("./Overview.js").then((m) => m.Overview));
+const ActionQueue = lazyPage(() => import("./ActionQueue.js").then((m) => m.ActionQueue));
+const Report = lazyPage(() => import("./Report.js").then((m) => m.Report));
+const ClientReport = lazyPage(() => import("./ClientReport.js").then((m) => m.ClientReport));
+const WalletLimits = lazyPage(() => import("./WalletLimits.js").then((m) => m.WalletLimits));
+const VerificationPage = lazyPage(() =>
+  import("./VerificationPage.js").then((m) => m.VerificationPage),
+);
 const LAZY_PAGES = [
+  Overview,
+  ActionQueue,
+  Report,
+  WalletLimits,
+  VerificationPage,
   ApiKeys,
   Install,
   Onboarding,
@@ -160,6 +176,24 @@ const LAZY_PAGES = [
   WebhookEndpoints,
   VerifiedRate,
 ];
+/** The code of the page at each fixed path, fetched ahead by the prefetcher. */
+const PAGE_CODE: Partial<Record<string, { preload: () => Promise<unknown> }>> = {
+  [OVERVIEW_PATH]: Overview,
+  [APPROVALS_PATH]: ActionQueue,
+  [ACTIVITY_PATH]: Activity,
+  [API_KEYS_PATH]: ApiKeys,
+  [BUDGETS_PATH]: Budget,
+  [GENERAL_PATH]: UsageAndSwitch,
+  [POLICIES_PATH]: PolicyScreen,
+  [CONNECTORS_PATH]: Connectors,
+  [MEMBERS_PATH]: Members,
+  [WEBHOOKS_PATH]: WebhookEndpoints,
+  [VERIFIED_RATE_PAGE]: VerifiedRate,
+  [REPORT_PATH]: Report,
+  [WALLETS_PATH]: WalletLimits,
+  ["/install"]: Install,
+  ["/start"]: Onboarding,
+};
 
 /** Only this page carries the contract package (its catalog and `describePolicy`). */
 const PolicyTemplatesPage = lazy(() => import("./PolicyTemplatesPage.js"));
@@ -203,9 +237,20 @@ export function App({ client, humanCheck }: AppProps) {
   const [oauthErrorPassed, setOauthErrorPassed] = useState(false);
   // An old path (IA v2, routes.ts) shows its new page at once and the address follows as a
   // replace, before paint, so Back never returns to the old one.
-  const shownPath = usePath();
-  const moved = redirectFor(shownPath, window.location.search, window.location.hash);
-  const path = moved === null ? shownPath : (moved.split(/[?#]/)[0] ?? shownPath);
+  const addressPath = usePath();
+  const moved = redirectFor(addressPath, window.location.search, window.location.hash);
+  // The address and the menu follow a press at once (`livePath`); the page follows in a transition
+  // (`path`), so the page shown stays drawn until the next one is ready: its code, and its first
+  // reads for at most HOLD_MS (read-cache.tsx). No blank frame between two pages (C12 item 2).
+  const livePath = moved === null ? addressPath : (moved.split(/[?#]/)[0] ?? addressPath);
+  const [path, setPath] = useState(livePath);
+  const [, startPageChange] = useTransition();
+  useLayoutEffect(() => {
+    if (livePath !== path)
+      startPageChange(() => {
+        setPath(livePath);
+      });
+  }, [livePath, path]);
   useLayoutEffect(() => {
     if (moved === null) return;
     // Read again: a page may have taken its query or fragment out of the address since render
@@ -325,7 +370,7 @@ export function App({ client, humanCheck }: AppProps) {
   // Ctrl+K: go to any page of the sidebar by name (IA v2, CommandPalette.tsx).
   const palette = useCommandPalette(
     palettePages([
-      ...navSections(path),
+      ...navSections(livePath),
       // The sidebar's pinned link, last.
       {
         id: "pinned",
@@ -504,7 +549,7 @@ export function App({ client, humanCheck }: AppProps) {
     announce();
   }
 
-  const menu = useMobileMenu(path);
+  const menu = useMobileMenu(livePath);
   const phone = usePhone();
   // The open state sits on the sections the ☰ controls (aria-controls), set before paint; the
   // drawer's CSS reads it there. C12's Sidebar renders that nav, so it is set on the element.
@@ -524,6 +569,24 @@ export function App({ client, humanCheck }: AppProps) {
         : null,
     [path, screens, state],
   );
+
+  // The session's read cache (read-cache.tsx): a new one for each signed-in user and org, so
+  // nothing read under one tenant is drawn under another.
+  const sessionKey =
+    state.kind === "signed-in" ? `${state.session.org.id}:${state.session.user.id}` : null;
+  const cache = useMemo(() => (sessionKey === null ? null : new ReadCache()), [sessionKey]);
+  // A link pointed at, focused or pressed fetches its page's code and starts its reads.
+  useEffect(() => {
+    if (cache === null) return undefined;
+    setPrefetcher((to) => {
+      const target = to.split(/[?#]/)[0] ?? to;
+      PAGE_CODE[target]?.preload().catch(() => undefined);
+      for (const [key, read] of readsFor(target, screens)) void cache.load(key, read);
+    });
+    return () => {
+      setPrefetcher(null);
+    };
+  }, [cache, screens]);
 
   // Every page outside the signed-in screens still has one landmark and one heading (axe).
   if (state.kind === "loading")
@@ -602,7 +665,9 @@ export function App({ client, humanCheck }: AppProps) {
   if (path === CLIENT_REPORT_PATH)
     return (
       <main key={`${session.org.id}:${session.user.id}`} id="main" tabIndex={-1} ref={main}>
-        <ClientReport api={screens} />
+        <Suspense fallback={<Loading>Loading the page…</Loading>}>
+          <ClientReport api={screens} />
+        </Suspense>
       </main>
     );
   // Who is signed in, the clients and Sign out, in one place only: at the foot of the drawer on a
@@ -668,11 +733,11 @@ export function App({ client, humanCheck }: AppProps) {
                   <span className="lr-brand-name">Levyrail</span>
                 </Link>
               }
-              sections={navSections(path)}
+              sections={navSections(livePath)}
               pinned={{
                 href: GENERAL_PATH,
                 label: "General",
-                current: path === GENERAL_PATH,
+                current: livePath === GENERAL_PATH,
                 icon: <Icon name="power" />,
               }}
               onNavigate={(href, e) => {
@@ -720,26 +785,29 @@ export function App({ client, humanCheck }: AppProps) {
         >
           {pause.banner}
           {pause.dialog}
-          {/* Keyed by path: a page that did not load leaves nothing behind for the next one. */}
-          {isSettingsPath(path) ? (
-            // The hub's list of sections stays drawn while a section's page loads.
-            <SettingsFrame>
-              <PageBoundary key={path}>
-                <Suspense fallback={<Loading>Loading the page…</Loading>}>{page}</Suspense>
-              </PageBoundary>
-            </SettingsFrame>
-          ) : (
-            <PageBoundary key={path}>
-              <Suspense fallback={<Loading>Loading the page…</Loading>}>{page}</Suspense>
-            </PageBoundary>
-          )}
+          {/* One Suspense for every page, outside the keyed boundary: a page change is a
+              transition, so while the next page's code or first reads are on their way the page
+              shown stays drawn (no "Loading" frame). Keyed by path: a page that did not load
+              leaves nothing behind for the next one. */}
+          <ReadCacheProvider cache={cache ?? new ReadCache()}>
+            <Suspense fallback={<Loading>Loading the page…</Loading>}>
+              {isSettingsPath(path) ? (
+                // The hub's list of sections stays drawn while a section's page loads.
+                <SettingsFrame>
+                  <PageBoundary key={path}>{page}</PageBoundary>
+                </SettingsFrame>
+              ) : (
+                <PageBoundary key={path}>{page}</PageBoundary>
+              )}
+            </Suspense>
+          </ReadCacheProvider>
         </main>
         {/* Outside main: main is hidden while the first kill switch read is out (PAUSE_HOLD_MS). */}
         {palette.dialog}
         {/* A phone's bar at the foot (styles.css shows it up to 768px). Not drawn where the window
             cannot be measured (a test's DOM), so its links never double the sidebar's there. */}
         {phone && typeof window.matchMedia === "function" && (
-          <BottomBar path={path} menuOpen={menu.open} onMenu={menu.toggle} />
+          <BottomBar path={livePath} menuOpen={menu.open} onMenu={menu.toggle} />
         )}
       </div>
     </>
