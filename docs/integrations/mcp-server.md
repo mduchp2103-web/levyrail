@@ -134,21 +134,23 @@ Rules:
      this process's memory: a restart or deploy forgets it.
    - **Until then** each of the key's calls to the API takes one from its address's count
      (`LEVYRAIL_MCP_RATE_UNPROVEN_PER_IP`, default 5) and one from a global pool
-     (`LEVYRAIL_MCP_RATE_UNPROVEN`, default 10) per window. There are two such pools: one for
-     addresses with no `401` in this window, one for addresses that had one. When a count is spent the
-     call is answered here with a `429` `rate_limited` problem and is not sent; that refusal is a
-     known outcome, never an unknown one, so nothing is resent (hard rule 5).
+     (`LEVYRAIL_MCP_RATE_UNPROVEN`, default 10) per window. There are two such pools. The **clean**
+     pool gives each address (an IPv6 /64) at most one call a window, and none to an address that
+     sent a key the API refused in the last 10 windows (renewed on each refusal); every other call
+     takes from the **second** pool. When a count is spent the call is answered here with a `429`
+     `rate_limited` problem and is not sent; that refusal is a known outcome, never an unknown one,
+     so nothing is resent (hard rule 5).
    - **A key the API answered `401`** is answered here with a `401` problem for the rest of the window
      and loses any acceptance it had (a revoked key).
    - **What it bounds:** junk keys reach the API at most twice the pool size a window, 20 of its 120 a
      minute by default (per process and per fixed window: point 6 applies). Accepted keys do not draw
      on the pools.
-   - **What it costs, honestly:** an attacker who sends junk from a few addresses spends only the
-     second pool after each address's first refused call. To hold up new keys on other addresses it
-     must bring fresh addresses (or IPv6 /64s) each window, one per call of the clean pool; while it
-     does, a key that is not accepted (a new key, or any key after a restart) gets `429` until the
-     attack stops. A new key's parallel first calls beyond its address count are also refused here.
-     With no usable address (point 4) only the global pool applies.
+   - **What it costs, honestly:** to hold the clean pool, an attacker must bring a fresh address (or
+     IPv6 /64) for each of its calls, every window, since an address that sent junk stays out of it
+     for 10 windows. While it does, a key that is not accepted (a new key, or any key after a restart)
+     gets `429` until the attack stops. A new key's second and later calls before its first accepted
+     answer draw from the second pool, and its parallel first calls beyond its address count are
+     refused here. With no usable address (point 4) only the clean pool's global count applies.
    - The API still decides every call that is sent: nothing here lets through a call the API would
      refuse.
 8. **Configuration** is from the environment only; an empty value is the default, and a value that is not a whole number from 1 to
@@ -158,7 +160,8 @@ Rules:
 Tests of point 7 (`test/unproven-keys.test.ts`, two tenants): 130 junk keys from 13 addresses reach
 the API at most twice the pool while an accepted tenant is still served; one address spends at most
 its own count and a new tenant elsewhere is still served; addresses that sent a refused key spend the
-second pool, so a new tenant on a clean address is served; a refused key is answered locally for the
+second pool, so a new tenant on a clean address is served, also when two fixed addresses send parallel
+junk at the start of every window; a refused key is answered locally for the
 rest of the window; only a `2xx` or a live-key problem of the API accepts a key, and a `401` takes the
 acceptance away; a proposal refused here fails as a known refusal with nothing sent; one IPv6 /64 is
 one address; memory stays bounded.

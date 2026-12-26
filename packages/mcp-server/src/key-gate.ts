@@ -9,9 +9,10 @@
  * API's own other than `unauthorized`, `rate_limited` and `not_found` (a 403 `forbidden_scope` is a
  * live key without the scope); an answer of anything else in front of the API accepts nothing. Until
  * then each of its calls to the API takes one from a per-address count and from one of two global
- * pools: the pool of addresses with no 401 in this window, or the pool of addresses that had one. So a
- * caller sending junk from a few addresses spends only the second pool, and new tenants elsewhere
- * keep the first. When a count is spent the call is answered here with a 429 problem and never sent.
+ * pools. The clean pool gives an address at most one call a window, and none to an address that sent
+ * a refused key in the last `SUSPECT_WINDOWS` windows; every other call takes from the second pool.
+ * So holding the clean pool needs a fresh address (or IPv6 /64) per call, and new tenants elsewhere
+ * keep it against a caller with a few addresses. When a count is spent the call is answered here with a 429 problem and never sent.
  * A key the API answered 401 is answered here with a 401 problem for the rest of the window, and loses
  * an earlier acceptance (a revoked key). The API still decides every call that is sent; nothing here
  * lets a call through that the API would refuse. A key is only ever seen here as its SHA-256; nothing
@@ -28,6 +29,9 @@ import { Counters, addressBucket, type RateConfig } from "./rate-limit.js";
 export const ACCEPTED_MS = 24 * 60 * 60_000;
 
 const PROBLEM_BASE = "https://levyrail.com/problems/";
+
+/** How many windows an address that sent a refused key stays out of the clean pool (renewed on each). */
+export const SUSPECT_WINDOWS = 10;
 
 /** Codes of the API that say nothing about the key being live. */
 const NEUTRAL_CODES = new Set(["unauthorized", "rate_limited", "not_found"]);
@@ -115,7 +119,13 @@ export interface KeyGate {
   /** Whether the API has accepted `key` recently, for tests. */
   proven(key: string): boolean;
   /** The number of ids held per map, for the bound's test. */
-  sizes(): { proven: number; refused: number; unprovenPerIp: number; suspect: number };
+  sizes(): {
+    proven: number;
+    refused: number;
+    unprovenPerIp: number;
+    suspect: number;
+    cleanTaken: number;
+  };
 }
 
 export function createKeyGate(
@@ -126,9 +136,12 @@ export function createKeyGate(
   const accepted = new Marks(config.maxEntries);
   const refused = new Marks(config.maxEntries);
   const perIp = new Counters(config.unprovenPerIp, config.windowMs, config.maxEntries);
-  // two global pools: addresses with no 401 in this window, and addresses that had one
+  // two global pools. The clean pool gives each address at most one call a window, and none to an
+  // address that sent a key the API refused in the last SUSPECT_WINDOWS windows: holding it needs a
+  // fresh address per call. Every other call of a key not accepted yet draws from the second pool.
   const clean = new Counters(config.unproven, config.windowMs, 1);
   const dirty = new Counters(config.unproven, config.windowMs, 1);
+  const cleanTaken = new Marks(config.maxEntries);
   const suspect = new Marks(config.maxEntries);
   const hash = (key: string) => createHash("sha256").update(key).digest("hex");
   return {
@@ -139,7 +152,9 @@ export function createKeyGate(
         const t = now();
         if (refused.has(id, t)) return localProblem("unauthorized");
         if (!accepted.has(id, t)) {
-          const pool = bucket !== null && suspect.has(bucket, t) ? dirty : clean;
+          const fromClean =
+            bucket === null || (!suspect.has(bucket, t) && !cleanTaken.has(bucket, t));
+          const pool = fromClean ? clean : dirty;
           const counts: [Counters, string][] = [[pool, "all"]];
           if (bucket !== null) counts.push([perIp, bucket]);
           // look at both before counting in either: a refusal by one spends none of the other
@@ -148,13 +163,14 @@ export function createKeyGate(
             if (wait > 0) return localProblem("rate_limited", { "retry-after": String(wait) });
           }
           for (const [counters, cid] of counts) counters.take(cid, t);
+          if (fromClean && bucket !== null) cleanTaken.set(bucket, t + config.windowMs);
         }
         const res = await base(input, init);
         const after = now();
         if (res.status === 401) {
           accepted.delete(id);
           refused.set(id, after + config.windowMs);
-          if (bucket !== null) suspect.set(bucket, after + config.windowMs);
+          if (bucket !== null) suspect.set(bucket, after + SUSPECT_WINDOWS * config.windowMs);
         } else if (await showsLiveKey(res)) accepted.set(id, after + ACCEPTED_MS);
         return res;
       };
@@ -165,6 +181,7 @@ export function createKeyGate(
       refused: refused.size,
       unprovenPerIp: perIp.size,
       suspect: suspect.size,
+      cleanTaken: cleanTaken.size,
     }),
   };
 }
