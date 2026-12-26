@@ -556,6 +556,9 @@ td.us {
 .price {
   max-width: 640px;
 }
+#pricing .price {
+  margin-inline: auto;
+}
 .price .big {
   font-size: clamp(34px, 4vw, 44px);
   font-weight: 700;
@@ -1080,7 +1083,7 @@ pre code {
 .install-step {
   position: relative;
   background: var(--card);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--lr-color-border);
   border-radius: 14px;
   padding: 18px;
 }
@@ -1119,6 +1122,11 @@ pre code {
   border-radius: 999px;
   border: 1px solid var(--ok);
   color: var(--ok);
+}
+/* "Copied" is not a verdict, so it takes the neutral chip; green is kept for verdicts. */
+.is1 .mock-chip {
+  border-color: var(--lr-color-border-strong);
+  color: var(--lr-color-text-muted);
 }
 .mock-dots {
   display: inline-flex;
@@ -3044,6 +3052,52 @@ pre code {
 /* The last call stands on its own. */
 .last-call .cta-end {
   margin-top: 0;
+}
+.last-call .lead {
+  text-align: center;
+  margin-inline: auto;
+  max-width: 60ch;
+}
+#pricing .price .big {
+  font-size: var(--lr-text-xl);
+}
+/* The strip keeps its own title for screen readers; on the home page the section label says it. */
+#works-with .strip-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The check card's head wraps on a phone, so the verdict never runs past the card. */
+.rc-card .receipt-head {
+  flex-wrap: wrap;
+  gap: var(--lr-space-2);
+}
+.rc-card .receipt-head > span:first-child {
+  min-width: 0;
+}
+.rc-card .rc-badges {
+  flex: none;
+}
+/* Below 480px the three verdict tabs share the width, each at least 44px tall. */
+@media (max-width: 479px) {
+  .rtab-bar {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    width: 100%;
+    border-radius: var(--lr-radius-lg);
+  }
+  .rtab-bar .seg-l {
+    justify-content: center;
+    text-align: center;
+    min-height: var(--lr-tap-target);
+    padding: 4px var(--lr-space-2);
+    line-height: 1.2;
+    border-radius: calc(var(--lr-radius-lg) - 4px);
+  }
 }
 .last-call .eyebrow {
   color: var(--lr-color-accent);
