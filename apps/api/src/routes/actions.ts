@@ -40,6 +40,8 @@ import { and, eq } from "drizzle-orm";
 import type { z } from "zod";
 import type { Context, Hono } from "hono";
 import { type Env, requireScope, requireScopeFor } from "../auth.js";
+import { credentialRole } from "../auth/credential-role.js";
+import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { isGenericProposal, proposeDelegated } from "./delegated.js";
@@ -363,6 +365,12 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
     ),
     async (c) => {
       const key = c.get("auth");
+      // ADR-017 §2.2 (A14-3): a person's cancel needs `approver`, read before the body (spec §6.3b).
+      // An agent holds no person role: its key cancels only its own actions.
+      if (key.userId !== undefined) {
+        const refused = requireRole(c, await credentialRole(deps, key), "approver");
+        if (refused !== null) return refused;
+      }
       const id = c.req.param("id");
       const body = await parseBody(c, CancelActionRequest, {});
       if (body instanceof Response) return body;
@@ -395,6 +403,9 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
     async (c) => {
       const key = c.get("auth");
       if (key.userId === undefined) return fail(c, "wrong_principal_kind", "needs a human key");
+      // ADR-017 §2.2 (A14-3): needs `approver`, read before the body (spec §6.3b).
+      const refused = requireRole(c, await credentialRole(deps, key), "approver");
+      if (refused !== null) return refused;
       const id = c.req.param("action_id");
       const body = await parseBody(c, DecisionRequest);
       if (body instanceof Response) return body;
