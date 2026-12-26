@@ -8,18 +8,23 @@
 -- off, and `expect` naming `body_contains` or `body_sha256`.
 CREATE FUNCTION http_check_eligible(p_payload jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT coalesce(
-    regexp_replace(regexp_replace(substring(p_payload->>'url' FROM '^https://([^/?#]+)'),
-                                  ':[0-9]+$', ''), '[.]$', '')
-      = regexp_replace(regexp_replace(substring(p_payload->'verification'->>'url'
-                                                FROM '^https://([^/?#]+)'), ':[0-9]+$', ''),
-                       '[.]$', '')
-    AND jsonb_typeof(p_payload->'verification'->'expect') = 'object'
-    AND (p_payload->'verification'->'expect' ? 'body_contains'
-         OR p_payload->'verification'->'expect' ? 'body_sha256'),
+  -- A host is a lower-case name or a bracketed IPv6 address, then an optional port of at most
+  -- 65535, then the path, query, fragment or the end. Anything else is not eligible (fail closed).
+  SELECT coalesce((
+    SELECT regexp_replace(o[1], '[.]$', '') = regexp_replace(c[1], '[.]$', '')
+           AND (o[2] IS NULL OR o[2]::integer <= 65535)
+           AND (c[2] IS NULL OR c[2]::integer <= 65535)
+           AND jsonb_typeof(p_payload->'verification'->'expect') = 'object'
+           AND (p_payload->'verification'->'expect' ? 'body_contains'
+                OR p_payload->'verification'->'expect' ? 'body_sha256')
+      FROM (SELECT regexp_match(p_payload->>'url', h) AS o,
+                   regexp_match(p_payload->'verification'->>'url', h) AS c
+              FROM (SELECT '^https://([a-z0-9.-]+|\[[0-9a-f:.]+\])(?::([0-9]{1,5}))?(?:[/?#]|$)'
+                           AS h) r) m),
     false)
 $$;
 --> statement-breakpoint
+-- Internal: called only from receipt_publishable (SECURITY DEFINER) below.
 REVOKE ALL ON FUNCTION http_check_eligible(jsonb) FROM PUBLIC;
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION receipt_publishable(p_action uuid) RETURNS boolean
