@@ -1,5 +1,6 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import type { IncomingMessage } from "node:http";
+import type { LookupFunction } from "node:net";
 import { request } from "node:https";
 import { classifyAddress, isMetadataAddress } from "./address.js";
 
@@ -89,13 +90,13 @@ export function classifyHop(
  * it races address families, and then expects a list. It answers on a later turn (F13-1), so that
  * a connection error is always an `error` of the request, which the caller handles.
  */
-export function pinnedLookup(address: string, family: number): never {
+export function pinnedLookup(address: string, family: number): LookupFunction {
   return ((_h: string, o: { all?: boolean }, cb: (...args: unknown[]) => void) => {
     setImmediate(() => {
       if (o.all === true) cb(null, [{ address, family }]);
       else cb(null, address, family);
     });
-  }) as never;
+  }) as LookupFunction;
 }
 
 /** What every outcome of a bounded read carries; never an address, never a body. */
