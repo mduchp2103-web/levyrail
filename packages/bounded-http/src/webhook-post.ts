@@ -2,7 +2,7 @@ import { lookup as dnsLookup } from "node:dns/promises";
 import type { IncomingMessage } from "node:http";
 import { request } from "node:https";
 import { isIP } from "node:net";
-import { classifyHop } from "./bounded.js";
+import { classifyHop, pinnedLookup } from "./bounded.js";
 
 /**
  * The bounded sender of outbound webhooks (ADR-028 §2.5a). It is `bounded()`'s checks for a
@@ -158,11 +158,7 @@ export async function boundedPostWebhook(
             "webhook-signature": headers.signature,
           },
           ...(opts.ca !== undefined ? { ca: opts.ca } : {}),
-          // Pinned to the checked address. Node asks with { all: true } when it races families.
-          lookup: ((_h: string, o: { all?: boolean }, cb: (...args: unknown[]) => void) => {
-            if (o.all === true) cb(null, [{ address: first.address, family: first.family }]);
-            else cb(null, first.address, first.family);
-          }) as never,
+          lookup: pinnedLookup(first.address, first.family),
         },
         resolve,
       );

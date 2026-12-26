@@ -1,5 +1,6 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import type { IncomingMessage } from "node:http";
+import type { LookupFunction } from "node:net";
 import { request } from "node:https";
 import { classifyAddress, isMetadataAddress } from "./address.js";
 
@@ -84,6 +85,20 @@ export function classifyHop(
   return dev ? "dev_allowed" : "public";
 }
 
+/**
+ * The `lookup` of a request pinned to an address already checked. Node asks with { all: true } when
+ * it races address families, and then expects a list. It answers on a later turn (F13-1), so that
+ * a connection error is always an `error` of the request, which the caller handles.
+ */
+export function pinnedLookup(address: string, family: number): LookupFunction {
+  return ((_h: string, o: { all?: boolean }, cb: (...args: unknown[]) => void) => {
+    setImmediate(() => {
+      if (o.all === true) cb(null, [{ address, family }]);
+      else cb(null, address, family);
+    });
+  }) as LookupFunction;
+}
+
 /** What every outcome of a bounded read carries; never an address, never a body. */
 interface Trace {
   /** The link as asked, cleaned; null when it is not a URL. */
@@ -110,8 +125,8 @@ export type BoundedRead = Trace &
         readonly body?: Buffer | null;
       }
     /**
-     * A final 2xx response whose whole body was read within the cap. From `boundedPostForm` and
-     * `boundedPostJson`, a final response of any status.
+     * A final 2xx response whose whole body was read within the cap and before the deadline. From
+     * `boundedPostForm` and `boundedPostJson`, a final response of any status.
      */
     | {
         readonly kind: "response";
@@ -295,12 +310,7 @@ async function bounded(
                   }),
             },
             ...(opts.ca !== undefined ? { ca: opts.ca } : {}),
-            // Pinned to the checked address. Node asks with { all: true } when it races
-            // address families, and then expects a list.
-            lookup: ((_h: string, o: { all?: boolean }, cb: (...args: unknown[]) => void) => {
-              if (o.all === true) cb(null, [{ address: first.address, family: first.family }]);
-              else cb(null, first.address, first.family);
-            }) as never,
+            lookup: pinnedLookup(first.address, first.family),
           },
           resolve,
         );
@@ -335,6 +345,8 @@ async function bounded(
             // A body cut off or stalled to the deadline: the status is known, the body is not.
             bytes = Number.POSITIVE_INFINITY;
           }
+          // A body with no length that the deadline cut ends as if whole (see below): not returned.
+          if (signal.aborted) bytes = Number.POSITIVE_INFINITY;
           body = { body: bytes > limit ? null : Buffer.concat(chunks) };
         }
         res.destroy();
@@ -358,6 +370,9 @@ async function bounded(
         }
         chunks.push(chunk);
       }
+      // A body with no length ends when the connection closes, and the deadline's abort closes it:
+      // Node then reports a normal end. A body read up to the deadline is never a whole body.
+      signal.throwIfAborted();
       return {
         ...trace(),
         kind: "response",
