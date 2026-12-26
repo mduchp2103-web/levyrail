@@ -277,3 +277,180 @@ describe("home page v2, phase 2: clip slots, page transitions, one hover", () =>
     expect(css).not.toMatch(/\n\.btn \{[^}]*transition/);
   });
 });
+
+describe("home page v2, the larger pictures (ops #5 8087060104 points 2 to 4; C12 8087097871; C9 8087185399)", () => {
+  const start = css.indexOf("/* Pictures: start.");
+  const end = css.indexOf("/* Pictures: end. */");
+  const pictures = start >= 0 && end > start ? css.slice(start, end) : "";
+  const tokens = readFileSync(resolve(dir, "tokens.css"), "utf8");
+  const px = (value: string): number => {
+    const v = /var\((--[\w-]+)\)/.exec(value);
+    if (v) return px(new RegExp(`${v[1]}:\\s*([^;]+);`).exec(tokens)?.[1] ?? "0");
+    return Number(/^(\d+(?:\.\d+)?)px$/.exec(value.trim())?.[1] ?? Number.NaN);
+  };
+  const js = read("menu.js");
+
+  it("declares no text size inside a picture under 15px, or under 14px below 640px", () => {
+    expect(pictures).not.toBe("");
+    const narrow = blocks("@media (max-width: 639px)").filter((b) => pictures.includes(b));
+    expect(narrow.length).toBeGreaterThan(0);
+    let wide = pictures;
+    for (const b of narrow) wide = wide.replace(b, "");
+    const sizes = (s: string) =>
+      [...s.matchAll(/\bfont(?:-size)?:\s*([^;]+);/g)].map((m) => {
+        const v = m[1] ?? "";
+        const size = /(?:^|\s)((?:\d+(?:\.\d+)?px|var\(--[\w-]+\)))\s*(?:\/|$)/.exec(v)?.[1];
+        return [v, size ?? v] as const;
+      });
+    const all = [...sizes(wide), ...narrow.flatMap((b) => sizes(b))];
+    expect(all.length).toBeGreaterThan(20);
+    for (const [decl, size] of sizes(wide))
+      if (size !== "0") expect(px(size), decl).toBeGreaterThanOrEqual(15);
+    for (const [decl, size] of narrow.flatMap((b) => sizes(b)))
+      expect(px(size), decl).toBeGreaterThanOrEqual(14);
+    // the old small sizes of 01 to 03 are gone from outside the block
+    const outside = css.replace(pictures, "");
+    for (const m of outside.matchAll(/\n([^{}\n@][^{}]*)\{([^}]*)\}/g))
+      if (
+        /\.(ctl|m-|vf|ch-|install-step)/.test(m[1] ?? "") &&
+        /\[data-clip-slot\]/.test(m[1] ?? "")
+      )
+        expect(m[2], m[1]).not.toMatch(/font/);
+    expect(outside).not.toMatch(/\n\.(ctl|vf-lines|vf-cap|m-row|m-meta) \{/);
+  });
+
+  it("lets the pictures reach past their column, and main clips the sideways overflow", () => {
+    expect(pictures).toMatch(/\nmain \{\s*overflow-x: clip;\s*\}/);
+    expect(css).not.toMatch(/\nmain \{[^}]*overflow-x: hidden/);
+    expect(pictures).toMatch(/#connect \.sec-pic,\s*#how \.sec-pic,\s*#demo \.sec-pic \{/);
+  });
+
+  it("draws 01 as the chat, the steps beside it, the code tabs below at full width", () => {
+    const connect = section("connect");
+    const log = /<ol class="ch-log"[\s\S]*?<\/ol>/.exec(connect)?.[0] ?? "";
+    const t = text(log);
+    const at = [
+      "Install prompt, pasted",
+      "Levyrail added",
+      "test action",
+      "Approved by you",
+      "First receipt",
+    ].map((w) => t.indexOf(w));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    const pic = /<div class="sec-pic">[\s\S]*?<div class="pic-controls">/.exec(connect)?.[0] ?? "";
+    expect(pic).not.toContain("ctabs");
+    expect(connect).toMatch(/<\/div>\s*<div class="card connect-card ctabs"/);
+    expect(pictures).toMatch(/\.split > \.ctabs \{\s*grid-column: 1 \/ -1;/);
+  });
+
+  it("shows 02 as four tabs, radios with 44px labels, whose panels share one grid cell", () => {
+    const how = section("how");
+    const radios = [
+      ...how.matchAll(/<input class="ctl-in" type="radio" name="ctl" id="([\w-]+)"/g),
+    ];
+    expect(radios.map((m) => m[1])).toEqual(["ctl-rules", "ctl-approve", "ctl-limit", "ctl-pause"]);
+    expect(how).toMatch(/id="ctl-rules" checked/);
+    const labels = [...how.matchAll(/<label class="seg-l" for="(ctl-[\w-]+)">([^<]+)</g)];
+    expect(labels.map((m) => [m[1], m[2]])).toEqual([
+      ["ctl-rules", "Rules"],
+      ["ctl-approve", "Approve"],
+      ["ctl-limit", "Limit"],
+      ["ctl-pause", "Pause"],
+    ]);
+    expect(pictures).toMatch(/\.ctl-bar \.seg-l \{[^}]*min-height: var\(--lr-tap-target\);/);
+    expect(pictures).toMatch(/\.ctl-grid > \.ctl \{[^}]*grid-area: 1 \/ 1;/);
+    ["rules", "approve", "limit", "pause"].forEach((k, i) => {
+      expect(pictures).toContain(`#ctl-${k}:checked ~ .ctl-grid > .ctl-p${String(i + 1)}`);
+    });
+    expect(pictures).toContain(".ctl-in:focus-visible ~ .ctl-bar");
+    const panels = [...how.matchAll(/<article class="card ctl ctl-p(\d)" id="([\w-]+)">/g)];
+    expect(panels.map((m) => m[2])).toEqual([
+      "guard-policy",
+      "guard-approve",
+      "guard-budget",
+      "guard-kill",
+    ]);
+    const t = text(how);
+    for (const s of [
+      "Your rules decide",
+      "A person approves this version",
+      "The budget is a limit",
+      "One switch pauses new actions",
+      "For one agent key or all of them. A call already started is not stopped.",
+    ])
+      expect(t, s).toContain(s);
+    for (const href of [
+      "/how-it-works",
+      "/approve-ai-agent-actions",
+      "/ai-agent-spending-limits",
+      "/ai-agent-kill-switch",
+    ])
+      expect(how, href).toContain(`href="${href}"`);
+  });
+
+  it("gives 03 the source page, a light that goes to it and back, the checks, then a large verdict", () => {
+    const demo = section("demo");
+    const order = ['class="vf-page"', 'class="vf-light lp-a"', 'class="vf-read"', 'class="vf-end'];
+    const at = order.map((o) => demo.indexOf(o));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    const start = css.indexOf("@keyframes lp-vlight {");
+    const light = css.slice(start, css.indexOf("\n}", start));
+    for (const prop of light.matchAll(/^\s+([a-z-]+):/gm))
+      expect(["opacity", "transform"]).toContain(prop[1]);
+    expect(pictures).toMatch(/\.vf-end \.b-ok \{[^}]*font-size: var\(--lr-text-2xl\);/);
+  });
+
+  it("makes each pause a 44px round button in the picture's corner, its words kept as its name", () => {
+    for (const id of [
+      "pause-hero",
+      "pause-connect",
+      "pause-control",
+      "pause-verify",
+      "pause-proof",
+    ])
+      expect(main, id).toContain(`<label class="pause-l" for="${id}">Pause the animation</label>`);
+    const rule = /\n\.pause-l \{([^}]*)\}/.exec(pictures)?.[1] ?? "";
+    for (const d of [
+      "position: absolute;",
+      "top: var(--lr-space-3);",
+      "right: var(--lr-space-3);",
+      "width: var(--lr-tap-target);",
+      "height: var(--lr-tap-target);",
+      "border-radius: 50%;",
+      "background: rgb(255 255 255 / 0.9);",
+      "box-shadow: 0 0 0 1px rgb(17 17 17 / 0.1);",
+      "font-size: 0;",
+    ])
+      expect(rule, d).toContain(d);
+    expect(pictures).toMatch(/\n\.pause-l::before \{\s*font-size: 16px;/);
+    // the focus ring and the reduced-motion rule stay
+    expect(css).toContain(".pause-in:focus-visible ~ .pic-controls .pause-l");
+    expect(css).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.pause-l \{\s*display: none;/,
+    );
+    // hidden with reduced motion, by a rule after the button's own, so it wins
+    expect(pictures.slice(pictures.indexOf("\n.pause-l {"))).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.pause-in,\s*\.pause-l \{\s*display: none;/,
+    );
+  });
+
+  it("loops only in view: every loop waits for html.js and .in-view, which menu.js sets", () => {
+    const loops = [...css.matchAll(/\n\s*([^{}\n]+?)\s*\{\s*animation: [\w-]+ [^;]*infinite/g)]
+      .map((m) => m[1] ?? "")
+      .filter((sel) => !/strip/.test(sel));
+    expect(loops.length).toBeGreaterThanOrEqual(15);
+    for (const sel of loops) expect(sel).toMatch(/^html\.js \.lp-fig\.in-view \S/);
+    expect(pictures).toMatch(
+      /html:not\(\.js\) \.pause-in,\s*html:not\(\.js\) \.pause-l \{\s*display: none;/,
+    );
+    expect(js).toContain('document.documentElement.classList.add("js")');
+    expect(js).toMatch(/new IntersectionObserver\(/);
+    expect(js).toContain('fig.classList.add("in-view")');
+    expect(js).toContain('fig.classList.remove("in-view")');
+    expect(js).toContain('window.matchMedia("(prefers-reduced-motion: reduce)")');
+    // the hero's pause is still remembered for the visit
+    expect(js).toContain('"levyrail-hero-paused"');
+  });
+});

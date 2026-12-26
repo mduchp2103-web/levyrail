@@ -2757,15 +2757,6 @@ pre code {
   padding: 0;
   border: 0;
 }
-.sec-pic .install-track {
-  grid-template-columns: minmax(0, 1fr);
-}
-.sec-pic .mock-btn {
-  white-space: nowrap;
-}
-.sec-pic .ctabs {
-  margin-top: var(--lr-space-6);
-}
 .pill {
   display: inline-block;
   margin-left: var(--lr-space-2);
@@ -2788,214 +2779,6 @@ pre code {
 }
 #ctab-n8n:checked ~ .ctab-panels .ctab-p-n8n {
   display: block;
-}
-@media (min-width: 1280px) {
-  .sec-pic .install-track {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-/* 02 Control: four small cards, one micro-loop each. */
-.ctl-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--lr-space-4);
-}
-.ctl {
-  display: flex;
-  flex-direction: column;
-  padding: var(--lr-space-5);
-}
-.ctl .tag {
-  margin-bottom: var(--lr-space-2);
-}
-.ctl h3 {
-  font-size: var(--lr-text-lg);
-}
-.ctl p {
-  font-size: var(--lr-text-sm);
-}
-.ctl .card-link {
-  margin-top: auto;
-  padding-top: var(--lr-space-3);
-}
-.ctl .card-link a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--lr-tap-target);
-}
-.ctl-art {
-  margin: var(--lr-space-4) 0 0;
-  min-height: 44px;
-}
-.m-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--lr-space-2);
-  width: 100%;
-  padding: var(--lr-space-2) var(--lr-space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--lr-radius-md);
-  font: var(--lr-text-xs) / 1.2 var(--lr-font-mono);
-}
-.m-st {
-  display: grid;
-}
-.m-st > span {
-  grid-area: 1 / 1;
-  padding: var(--lr-space-1) var(--lr-space-2);
-  border-radius: var(--lr-radius-full);
-  text-align: center;
-}
-.m-wait {
-  background: var(--lr-color-neutral-soft);
-  color: var(--lr-color-text-muted);
-  opacity: 0;
-}
-.m-allow {
-  border: 1px solid var(--lr-color-text);
-  color: var(--lr-color-text);
-}
-.m-meter {
-  display: block;
-  width: 100%;
-  height: 10px;
-  border-radius: var(--lr-radius-full);
-  background: var(--lr-color-neutral-soft);
-  overflow: hidden;
-}
-.m-fill {
-  display: block;
-  height: 100%;
-  background: var(--lr-color-text);
-  transform-origin: left center;
-}
-.ctl-art:has(.m-meter) {
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--lr-space-1);
-}
-.m-meta {
-  display: flex;
-  justify-content: space-between;
-  font: var(--lr-text-xs) / 1.2 var(--lr-font-mono);
-  color: var(--lr-color-text-muted);
-}
-.m-switch {
-  position: relative;
-  display: inline-block;
-  width: 44px;
-  height: 24px;
-  border-radius: var(--lr-radius-full);
-  background: var(--lr-color-text);
-}
-.m-knob {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--lr-color-surface);
-  transform: translateX(20px);
-}
-.m-run {
-  position: relative;
-  display: inline-block;
-  width: 96px;
-  height: 2px;
-  background: var(--line);
-}
-.m-dot {
-  position: absolute;
-  top: -4px;
-  left: 0;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--lr-color-text-muted);
-  transform: translateX(43px);
-}
-@media (max-width: 639px) {
-  .ctl-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* 03 Verify, on the ink band: the source page and Levyrail's read of it, side by side. */
-.vf {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--lr-space-4);
-}
-.vf-page,
-.vf-read {
-  min-width: 0;
-  padding: var(--lr-space-5);
-  border-radius: var(--lr-radius-lg);
-}
-.vf-page {
-  background: var(--lr-color-surface);
-  color: var(--lr-color-text);
-}
-.dark .vf-page p {
-  color: var(--lr-color-text);
-}
-.vf-read {
-  border: 1px solid var(--dark-line);
-  background: var(--dark-card);
-}
-.vf-cap {
-  margin: 0 0 var(--lr-space-3);
-  font: var(--lr-weight-semibold) var(--lr-text-xs) / 1.2 var(--lr-font-mono);
-  letter-spacing: var(--lr-tracking-caps);
-  text-transform: uppercase;
-}
-.dark .vf-page .vf-cap {
-  color: var(--lr-color-text-muted);
-}
-.vf-title {
-  margin: 0 0 var(--lr-space-3);
-  font-size: var(--lr-text-xl);
-  font-weight: var(--lr-weight-bold);
-}
-.vf-props {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--lr-space-2) var(--lr-space-4);
-  margin: 0;
-  font-size: var(--lr-text-sm);
-}
-.vf-props dt {
-  color: var(--lr-color-text-muted);
-}
-.vf-props dd {
-  margin: 0;
-}
-.vf-lines {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--lr-space-2);
-  font: var(--lr-text-sm) / 1.4 var(--lr-font-mono);
-  color: var(--dark-ink);
-}
-.vf-lines li::before {
-  content: "\2713\00a0";
-  color: var(--lr-green-300);
-}
-.vf-end {
-  margin: var(--lr-space-4) 0 0;
-}
-.vf-end .b-ok {
-  color: var(--lr-green-300);
-}
-@media (max-width: 639px) {
-  .vf {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* 04 Receipt: full width; one check receipt with three tabs (not autoplayed), then the legend of
@@ -3205,54 +2988,28 @@ pre code {
   color: var(--lr-color-accent);
 }
 
-/* The loops. Each picture's own checkbox pauses it; hover, focus and a tap pause it too. */
+/* The loops. A picture loops only while it is on screen with motion allowed: menu.js sets html.js
+   and adds .in-view to each .lp-fig while it is in view (ops #5 8087060104 point 4; C9 8087185399).
+   With no script, off screen, or with reduced motion, nothing loops and each picture shows its
+   last meaningful frame. Each picture's own checkbox pauses it; hover, focus and a tap pause it
+   too. The loops of 01, 02 and 03 sit in their own blocks below. */
 @media (prefers-reduced-motion: no-preference) {
-  .pd-s1 {
+  html.js .lp-fig.in-view .pd-s1 {
     animation: pd-h1 7s var(--lr-ease-standard) infinite both;
   }
-  .pd-s2 {
+  html.js .lp-fig.in-view .pd-s2 {
     animation: pd-h2 7s var(--lr-ease-standard) infinite both;
   }
-  .pd-scan {
+  html.js .lp-fig.in-view .pd-scan {
     animation: pd-scan 7s linear infinite both;
   }
-  .pd-s3 {
+  html.js .lp-fig.in-view .pd-s3 {
     animation: pd-h3 7s var(--lr-ease-enter) infinite both;
   }
-  .pd-s4 {
+  html.js .lp-fig.in-view .pd-s4 {
     animation: pd-h4 7s var(--lr-ease-enter) infinite both;
   }
-  .m-wait {
-    animation: lp-wait 6s var(--lr-ease-standard) infinite both;
-  }
-  .m-allow {
-    animation: lp-allow 6s var(--lr-ease-standard) infinite both;
-  }
-  .m-press {
-    animation: lp-press 6s var(--lr-ease-standard) infinite both;
-  }
-  .m-fill {
-    animation: lp-fill 6s var(--lr-ease-standard) infinite both;
-  }
-  .m-knob {
-    animation: lp-knob 6s var(--lr-ease-standard) infinite both;
-  }
-  .m-dot {
-    animation: lp-dot 6s linear infinite both;
-  }
-  .vf-l1 {
-    animation: lp-vf1 8s var(--lr-ease-enter) infinite both;
-  }
-  .vf-l2 {
-    animation: lp-vf2 8s var(--lr-ease-enter) infinite both;
-  }
-  .vf-l3 {
-    animation: lp-vf3 8s var(--lr-ease-enter) infinite both;
-  }
-  .vf-end {
-    animation: lp-vf4 8s var(--lr-ease-enter) infinite both;
-  }
-  .pf-dash {
+  html.js .lp-fig.in-view .pf-dash {
     animation: lp-dash 1.6s linear infinite both;
   }
   .lp-fig:is(:hover, :focus, :focus-within, :active) .lp-a {
@@ -3343,128 +3100,6 @@ pre code {
     opacity: 0;
   }
 }
-/* 02 Control */
-@keyframes lp-wait {
-  0%,
-  40% {
-    opacity: 1;
-  }
-  46%,
-  100% {
-    opacity: 0;
-  }
-}
-@keyframes lp-allow {
-  0%,
-  40% {
-    opacity: 0;
-  }
-  46%,
-  100% {
-    opacity: 1;
-  }
-}
-@keyframes lp-press {
-  0%,
-  38%,
-  52%,
-  100% {
-    transform: none;
-  }
-  44% {
-    transform: scale(0.94);
-  }
-}
-@keyframes lp-fill {
-  0%,
-  10% {
-    transform: scaleX(0);
-  }
-  60%,
-  100% {
-    transform: scaleX(1);
-  }
-}
-@keyframes lp-knob {
-  0%,
-  40% {
-    transform: none;
-  }
-  48%,
-  100% {
-    transform: translateX(20px);
-  }
-}
-@keyframes lp-dot {
-  0% {
-    transform: translateX(0);
-  }
-  22% {
-    transform: translateX(86px);
-  }
-  22.01% {
-    transform: translateX(0);
-  }
-  44%,
-  100% {
-    transform: translateX(43px);
-  }
-}
-/* 03 Verify */
-@keyframes lp-vf1 {
-  0%,
-  10% {
-    opacity: 0;
-  }
-  18%,
-  94% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-@keyframes lp-vf2 {
-  0%,
-  26% {
-    opacity: 0;
-  }
-  34%,
-  94% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-@keyframes lp-vf3 {
-  0%,
-  42% {
-    opacity: 0;
-  }
-  50%,
-  94% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-@keyframes lp-vf4 {
-  0%,
-  60% {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-  68%,
-  94% {
-    opacity: 1;
-    transform: none;
-  }
-  100% {
-    opacity: 0;
-  }
-}
 /* 05 Proof */
 @keyframes lp-dash {
   to {
@@ -3485,62 +3120,6 @@ pre code {
   .connect-start[data-clip-slot],
   .rc-tabs[data-clip-slot] {
     display: grid;
-  }
-  .sec-pic .install-track {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--lr-space-3);
-  }
-  [data-clip-slot] .install-step {
-    padding: var(--lr-space-3);
-  }
-  [data-clip-slot] .install-step strong {
-    font-size: var(--lr-text-md);
-    margin: var(--lr-space-1) 0;
-  }
-  [data-clip-slot] .install-step > span:not(.install-n):not(.mock) {
-    font-size: var(--lr-text-xs);
-    line-height: 1.45;
-  }
-  [data-clip-slot] .mock {
-    margin-top: var(--lr-space-2);
-  }
-  [data-clip-slot] .install-demo figcaption {
-    margin-top: var(--lr-space-2);
-  }
-  .ctl-grid[data-clip-slot] {
-    gap: var(--lr-space-2);
-  }
-  [data-clip-slot] .ctl {
-    padding: var(--lr-space-2) var(--lr-space-3);
-  }
-  [data-clip-slot] .ctl .tag {
-    margin-bottom: 0;
-  }
-  [data-clip-slot] .ctl h3 {
-    font-size: var(--lr-text-sm);
-    line-height: var(--lr-leading-snug);
-  }
-  [data-clip-slot] .ctl p {
-    margin-top: var(--lr-space-0-5);
-    font-size: var(--lr-text-xs);
-    line-height: 1.4;
-  }
-  [data-clip-slot] .ctl-art {
-    margin-top: var(--lr-space-1);
-    min-height: 24px;
-  }
-  [data-clip-slot] .ctl .card-link {
-    padding-top: 0;
-  }
-  [data-clip-slot] .ctl .card-link a {
-    min-height: var(--lr-space-6);
-    font-size: var(--lr-text-xs);
-  }
-  [data-clip-slot] .m-row {
-    padding: var(--lr-space-1) var(--lr-space-2);
-  }
-  [data-clip-slot] .mock-btn {
-    padding: 6px 10px;
   }
   [data-clip-slot] .rc-card {
     margin-top: var(--lr-space-2);
@@ -3639,3 +3218,978 @@ a,
     transform: translateY(-2px);
   }
 }
+
+/* Pictures: start. The larger pictures of 01, 02 and 03 and the round pause button (ops #5
+   8087060104 points 2 and 3; C12 8087097871). One idea per picture; no text inside a picture is
+   under 15px from 640px up, and none under 14px below. From 1024px up the picture may reach past
+   the 7/12 column towards the right edge of the page; main clips sideways overflow (clip, not
+   hidden, so the sticky header still sticks). */
+main {
+  overflow-x: clip;
+}
+@media (min-width: 1024px) {
+  #connect .sec-pic,
+  #how .sec-pic,
+  #demo .sec-pic {
+    margin-right: min(0px, calc((1160px - 100vw) / 2));
+  }
+}
+
+/* Picture 01 Connect: the chat, as in the product video. The prompt is pasted, the agent adds
+   Levyrail and proposes the test action, a person approves it, the first receipt arrives. The
+   steps on the left follow along. The code tabs sit under the picture, full width. */
+.split > .ctabs {
+  grid-column: 1 / -1;
+}
+.sec-pic .connect-start {
+  padding: var(--lr-space-5);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-xl);
+  background: var(--lr-color-surface-sunken);
+}
+.install-demo {
+  display: grid;
+  gap: var(--lr-space-4);
+  margin: 0;
+}
+.ch-steps,
+.ch-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ch-steps {
+  display: grid;
+  gap: var(--lr-space-1);
+  padding-right: 56px; /* the pause button's corner */
+}
+.ch-step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-3);
+  padding: var(--lr-space-1) var(--lr-space-2);
+  font-size: 15px;
+  line-height: 1.3;
+}
+.ch-step strong {
+  position: relative;
+  font-weight: var(--lr-weight-semibold);
+}
+.ch-n {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--lr-color-text);
+  color: var(--lr-color-surface);
+  font: var(--lr-weight-semibold) 15px / 1 var(--lr-font-mono);
+}
+.ch-mark {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-surface);
+  box-shadow: 0 0 0 1px var(--lr-color-border);
+  opacity: 0;
+}
+.ch-log {
+  display: grid;
+  gap: var(--lr-space-3);
+  align-content: start;
+}
+.ch-msg {
+  display: grid;
+  justify-items: start;
+  gap: var(--lr-space-1);
+  font-size: 16px;
+  line-height: 1.4;
+}
+.ch-you {
+  justify-items: end;
+  text-align: right;
+}
+.ch-who {
+  font: var(--lr-weight-semibold) 15px / 1.2 var(--lr-font-sans);
+  color: var(--lr-color-text-muted);
+}
+.ch-paste,
+.ch-text,
+.ch-receipt {
+  max-width: 34ch;
+  padding: var(--lr-space-2) var(--lr-space-4);
+  border-radius: var(--lr-radius-lg);
+  background: var(--lr-color-surface);
+  box-shadow: 0 0 0 1px var(--lr-color-border);
+  text-align: left;
+}
+.ch-paste {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  background: var(--lr-color-text);
+  box-shadow: none;
+  color: var(--lr-color-surface);
+}
+.ch-doc {
+  flex: none;
+  width: 14px;
+  height: 18px;
+  border: 2px solid currentColor;
+  border-radius: 3px;
+}
+.ch-tick::before {
+  content: "\2713\00a0";
+  content: "\2713\00a0" / "";
+  font-weight: var(--lr-weight-bold);
+}
+.ch-tick {
+  font-weight: var(--lr-weight-semibold);
+}
+.ch-approve {
+  display: grid;
+  justify-items: end;
+}
+.ch-btn,
+.ch-done {
+  grid-area: 1 / 1;
+  padding: var(--lr-space-2) var(--lr-space-4);
+  border-radius: var(--lr-radius-md);
+  font: var(--lr-weight-semibold) 16px / 1.3 var(--lr-font-sans);
+  white-space: nowrap;
+}
+.ch-btn {
+  background: var(--lr-color-accent);
+  color: var(--lr-color-surface);
+  opacity: 0; /* seen only while the loop runs; the last frame shows the approval */
+}
+.ch-done {
+  border: 1px solid var(--lr-color-text);
+  background: var(--lr-color-surface);
+  color: var(--lr-color-text);
+}
+.ch-receipt {
+  display: grid;
+  gap: var(--lr-space-1);
+  border-left: 4px solid var(--lr-color-text);
+}
+.ch-rk {
+  font: var(--lr-weight-semibold) 15px / 1.2 var(--lr-font-mono);
+  letter-spacing: var(--lr-tracking-caps);
+  text-transform: uppercase;
+  color: var(--lr-color-text-muted);
+}
+.install-demo figcaption {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--lr-color-text-muted);
+}
+@media (min-width: 640px) {
+  .sec-pic .connect-start {
+    padding: var(--lr-space-6);
+  }
+  .install-demo {
+    grid-template-columns: minmax(0, 13.5rem) minmax(0, 1fr);
+    column-gap: var(--lr-space-6);
+    align-items: start;
+  }
+  .ch-steps {
+    gap: var(--lr-space-2);
+    padding-right: 0;
+  }
+  .ch-step {
+    padding: var(--lr-space-2) var(--lr-space-3);
+  }
+  .ch-log {
+    padding-right: 56px;
+  }
+  .install-demo figcaption {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 639px) {
+  .ch-step,
+  .ch-who,
+  .ch-rk,
+  .install-demo figcaption {
+    font-size: 14px;
+  }
+  .ch-msg,
+  .ch-btn,
+  .ch-done {
+    font-size: 15px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.js .lp-fig.in-view .ch-st1 .ch-mark {
+    animation: lp-cs1 12s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-st2 .ch-mark {
+    animation: lp-cs2 12s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-st3 .ch-mark {
+    animation: lp-cs3 12s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-m1 {
+    animation: lp-c1 12s var(--lr-ease-enter) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-m2 {
+    animation: lp-c2 12s var(--lr-ease-enter) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-m3 {
+    animation: lp-c3 12s var(--lr-ease-enter) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-m4 {
+    animation: lp-c4 12s var(--lr-ease-enter) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-btn {
+    animation: lp-cbtn 12s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-done {
+    animation: lp-cdone 12s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-m5 {
+    animation: lp-c5 12s var(--lr-ease-enter) infinite both;
+  }
+}
+/* 12s: the paste at 0s, "Levyrail added" at 1.7s, the test action at 3.4s, the approval card at
+   5.3s, pressed at 6.7s, the receipt at 8.6s; all of it holds, then fades out together. */
+@keyframes lp-cs1 {
+  0%,
+  13% {
+    opacity: 1;
+  }
+  15%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-cs2 {
+  0%,
+  13% {
+    opacity: 0;
+  }
+  15%,
+  42% {
+    opacity: 1;
+  }
+  44%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-cs3 {
+  0%,
+  42% {
+    opacity: 0;
+  }
+  44%,
+  94% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-c1 {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  4%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-c2 {
+  0%,
+  14% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  18%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-c3 {
+  0%,
+  28% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  32%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-c4 {
+  0%,
+  44% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  48%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-cbtn {
+  0%,
+  54% {
+    opacity: 1;
+    transform: none;
+  }
+  56% {
+    opacity: 1;
+    transform: scale(0.94);
+  }
+  58% {
+    opacity: 1;
+    transform: none;
+  }
+  61%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-cdone {
+  0%,
+  59% {
+    opacity: 0;
+  }
+  62%,
+  94% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-c5 {
+  0%,
+  72% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  76%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Picture 02 Control: one large picture at a time, four tabs (Rules, Approve, Limit, Pause) as
+   radios with labels, as 04's tabs. The four panels share one grid cell, so the height never
+   changes. With a script the tabs move on by themselves while the picture is in view; paused, or
+   with reduced motion, they stay on the tab chosen. */
+.ctl-in {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.ctl-pic {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--lr-space-4);
+}
+.ctl-bar {
+  justify-self: start;
+  padding: 3px;
+}
+.ctl-bar .seg-l {
+  min-height: var(--lr-tap-target);
+  padding: 0 var(--lr-space-4);
+  font-size: 15px;
+}
+#ctl-rules:checked ~ .ctl-bar [for="ctl-rules"],
+#ctl-approve:checked ~ .ctl-bar [for="ctl-approve"],
+#ctl-limit:checked ~ .ctl-bar [for="ctl-limit"],
+#ctl-pause:checked ~ .ctl-bar [for="ctl-pause"] {
+  background: var(--lr-color-text);
+  color: var(--lr-color-surface);
+}
+.ctl-in:focus-visible ~ .ctl-bar {
+  outline: 3px solid var(--lr-color-focus);
+  outline-offset: 3px;
+}
+.ctl-grid {
+  display: grid;
+}
+.ctl-grid > .ctl {
+  grid-area: 1 / 1;
+  display: grid;
+  gap: var(--lr-space-6);
+  align-content: center;
+  padding: var(--lr-space-6);
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity var(--lr-duration-normal) var(--lr-ease-standard),
+    visibility 0s linear var(--lr-duration-normal);
+}
+#ctl-rules:checked ~ .ctl-grid > .ctl-p1,
+#ctl-approve:checked ~ .ctl-grid > .ctl-p2,
+#ctl-limit:checked ~ .ctl-grid > .ctl-p3,
+#ctl-pause:checked ~ .ctl-grid > .ctl-p4 {
+  visibility: visible;
+  opacity: 1;
+  transition-delay: 0s;
+}
+.ctl .tag {
+  margin: 0 0 var(--lr-space-2);
+  font-size: 15px;
+}
+.ctl h3 {
+  margin: 0;
+  font-size: var(--lr-text-2xl);
+  line-height: var(--lr-leading-tight);
+}
+.ctl p {
+  font-size: 17px;
+}
+.ctl .card-link {
+  margin-top: var(--lr-space-3);
+}
+.ctl .card-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--lr-tap-target);
+  font-size: 16px;
+  font-weight: var(--lr-weight-semibold);
+}
+.ctl-art {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lr-space-4);
+  min-height: 120px;
+  margin: 0;
+  padding: var(--lr-space-6);
+  border-radius: var(--lr-radius-lg);
+  background: var(--lr-color-surface-sunken);
+}
+.m-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--lr-space-3);
+  width: 100%;
+  padding: var(--lr-space-3) var(--lr-space-4);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-surface);
+  font: 16px / 1.2 var(--lr-font-mono);
+}
+.m-st {
+  display: grid;
+}
+.m-st > span {
+  grid-area: 1 / 1;
+  padding: var(--lr-space-1) var(--lr-space-3);
+  border-radius: var(--lr-radius-full);
+  text-align: center;
+  font-size: 15px;
+}
+.m-wait {
+  background: var(--lr-color-neutral-soft);
+  color: var(--lr-color-text-muted);
+  opacity: 0;
+}
+.m-allow {
+  border: 1px solid var(--lr-color-text);
+  color: var(--lr-color-text);
+}
+.ctl-art .mock-btn {
+  padding: var(--lr-space-3) var(--lr-space-5);
+  font-size: 17px;
+  white-space: nowrap;
+}
+.ctl-art:has(.m-meter) {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: var(--lr-space-2);
+}
+.m-meter {
+  display: block;
+  width: 100%;
+  height: 16px;
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-neutral-soft);
+  overflow: hidden;
+}
+.m-fill {
+  display: block;
+  height: 100%;
+  background: var(--lr-color-text);
+  transform-origin: left center;
+}
+.m-meta {
+  display: flex;
+  justify-content: space-between;
+  font: 15px / 1.2 var(--lr-font-mono);
+  color: var(--lr-color-text-muted);
+}
+.m-switch {
+  position: relative;
+  display: inline-block;
+  width: 72px;
+  height: 40px;
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-text);
+}
+.m-knob {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--lr-color-surface);
+  transform: translateX(32px);
+}
+.m-run {
+  position: relative;
+  display: inline-block;
+  width: 160px;
+  height: 2px;
+  background: var(--lr-color-border-strong);
+}
+.m-dot {
+  position: absolute;
+  top: -7px;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--lr-color-text-muted);
+  transform: translateX(72px);
+}
+@media (min-width: 640px) {
+  .ctl-grid > .ctl {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    padding: var(--lr-space-8);
+  }
+  .ctl-art {
+    min-height: 180px;
+  }
+}
+@media (max-width: 639px) {
+  .ctl-bar {
+    margin-right: 56px; /* the pause button's corner */
+  }
+  .ctl-bar .seg-l {
+    padding: 0 var(--lr-space-2);
+    font-size: 14px;
+  }
+  .ctl-grid > .ctl {
+    padding: var(--lr-space-5);
+  }
+  .ctl .tag,
+  .m-st > span,
+  .m-meta {
+    font-size: 14px;
+  }
+  .ctl p,
+  .m-row {
+    font-size: 15px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.js .lp-fig.in-view .m-wait {
+    animation: lp-wait 6s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .m-allow {
+    animation: lp-allow 6s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .m-press {
+    animation: lp-press 6s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .m-fill {
+    animation: lp-fill 6s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .m-knob {
+    animation: lp-knob 6s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .m-dot {
+    animation: lp-dot 6s linear infinite both;
+  }
+}
+@keyframes lp-wait {
+  0%,
+  40% {
+    opacity: 1;
+  }
+  46%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-allow {
+  0%,
+  40% {
+    opacity: 0;
+  }
+  46%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes lp-press {
+  0%,
+  38%,
+  52%,
+  100% {
+    transform: none;
+  }
+  44% {
+    transform: scale(0.94);
+  }
+}
+@keyframes lp-fill {
+  0%,
+  10% {
+    transform: scaleX(0);
+  }
+  60%,
+  100% {
+    transform: scaleX(1);
+  }
+}
+/* The switch turns off (knob left) and the moving dot stops halfway: new actions are paused. */
+@keyframes lp-knob {
+  0%,
+  40% {
+    transform: none;
+  }
+  48%,
+  100% {
+    transform: translateX(32px);
+  }
+}
+@keyframes lp-dot {
+  0% {
+    transform: translateX(0);
+  }
+  22% {
+    transform: translateX(144px);
+  }
+  22.01% {
+    transform: translateX(0);
+  }
+  44%,
+  100% {
+    transform: translateX(72px);
+  }
+}
+
+/* Picture 03 Verify, on the ink band: the source page on the left; a light goes to it and comes
+   back; the checks tick one by one; then the verdict, large. Only transform and opacity move. */
+.vf {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--lr-space-8);
+  align-items: center;
+  --vf-far: translateX(-100%);
+}
+.vf-page,
+.vf-read {
+  position: relative;
+  min-width: 0;
+  padding: var(--lr-space-6);
+  border-radius: var(--lr-radius-lg);
+}
+.vf-page {
+  background: var(--lr-color-surface);
+  color: var(--lr-color-text);
+}
+.dark .vf-page p {
+  color: var(--lr-color-text);
+}
+.vf-read {
+  border: 1px solid var(--dark-line);
+  background: var(--dark-card);
+}
+.vf-cap {
+  margin: 0 0 var(--lr-space-3);
+  font: var(--lr-weight-semibold) 15px / 1.2 var(--lr-font-mono);
+  letter-spacing: var(--lr-tracking-caps);
+  text-transform: uppercase;
+}
+.dark .vf-page .vf-cap {
+  color: var(--lr-color-text-muted);
+}
+.dark .vf-read .vf-cap {
+  color: var(--dark-muted);
+}
+.vf-title {
+  margin: 0 0 var(--lr-space-4);
+  font-size: var(--lr-text-2xl);
+  font-weight: var(--lr-weight-bold);
+  line-height: var(--lr-leading-tight);
+}
+.vf-props {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--lr-space-2) var(--lr-space-4);
+  margin: 0;
+  font-size: 17px;
+}
+.vf-props dt {
+  color: var(--lr-color-text-muted);
+}
+.vf-props dd {
+  margin: 0;
+}
+.vf-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--lr-space-3);
+  font: 16px / 1.4 var(--lr-font-mono);
+  color: var(--dark-ink);
+}
+.vf-lines li::before {
+  content: "\2713\00a0";
+  content: "\2713\00a0" / "";
+  color: var(--lr-green-300);
+}
+.vf-end {
+  display: grid;
+  justify-items: start;
+  gap: var(--lr-space-2);
+  margin: var(--lr-space-6) 0 0;
+}
+.vf-end .b-ok {
+  padding: var(--lr-space-3) var(--lr-space-5);
+  border-width: 2px;
+  font-size: var(--lr-text-2xl);
+  color: var(--lr-green-300);
+}
+.vf-say {
+  font-size: 17px;
+  color: var(--dark-ink);
+}
+/* The light: a soft glow that starts on Levyrail's side, travels to the source page and back. */
+.vf-light {
+  position: absolute;
+  top: 10%;
+  bottom: 10%;
+  right: 0;
+  width: 50%;
+  z-index: 1;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(255 138 76 / 0.55), rgb(255 138 76 / 0));
+  opacity: 0;
+  pointer-events: none;
+}
+@media (max-width: 639px) {
+  .vf {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--lr-space-6);
+    --vf-far: translateY(-100%);
+  }
+  .vf-light {
+    top: auto;
+    bottom: 0;
+    left: 10%;
+    right: 10%;
+    width: auto;
+    height: 50%;
+  }
+  .vf-page,
+  .vf-read {
+    padding: var(--lr-space-5);
+  }
+  .vf-cap {
+    font-size: 14px;
+  }
+  .vf-lines {
+    font-size: 15px;
+  }
+  .vf-props,
+  .vf-say {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.js .lp-fig.in-view .vf-light {
+    animation: lp-vlight 9s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .vf-l1 {
+    animation: lp-vf1 9s var(--lr-ease-enter) infinite both;
+  }
+  html.js .lp-fig.in-view .vf-l2 {
+    animation: lp-vf2 9s var(--lr-ease-enter) infinite both;
+  }
+  html.js .lp-fig.in-view .vf-l3 {
+    animation: lp-vf3 9s var(--lr-ease-enter) infinite both;
+  }
+  html.js .lp-fig.in-view .vf-end {
+    animation: lp-vf4 9s var(--lr-ease-enter) infinite both;
+  }
+}
+/* 9s: the light leaves at 0.3s, rests on the page from 1.4s to 2.6s, is back at 3.6s; the checks
+   tick at 3.8s, 4.5s and 5.2s; the verdict lands at 6.1s; everything fades out together. */
+@keyframes lp-vlight {
+  0% {
+    opacity: 0;
+    transform: none;
+  }
+  4% {
+    opacity: 1;
+    transform: none;
+  }
+  16%,
+  29% {
+    opacity: 1;
+    transform: var(--vf-far);
+  }
+  40% {
+    opacity: 1;
+    transform: none;
+  }
+  45%,
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+@keyframes lp-vf1 {
+  0%,
+  41% {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  44%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-vf2 {
+  0%,
+  49% {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  52%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-vf3 {
+  0%,
+  57% {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  60%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-vf4 {
+  0%,
+  67% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  71%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Pause button: a 44px round button in the top-right corner of each picture, --lr-space-3 in
+   from its edges. White at 0.9, a 1px ink ring at 10%, the ❚❚ / ▶ icon at 16px. Its words stay in
+   the label as its accessible name and are not drawn. Without the script nothing moves, so the
+   button and its checkbox are not shown; with reduced motion neither (the block above). */
+.pause-l {
+  position: absolute;
+  top: var(--lr-space-3);
+  right: var(--lr-space-3);
+  z-index: 2;
+  display: inline-grid;
+  place-items: center;
+  width: var(--lr-tap-target);
+  height: var(--lr-tap-target);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.9);
+  box-shadow: 0 0 0 1px rgb(17 17 17 / 0.1);
+  color: var(--lr-color-text);
+  font-size: 0;
+  line-height: 0;
+  overflow: hidden;
+}
+.pause-l::before {
+  font-size: 16px;
+  line-height: 1;
+}
+.pause-in:checked ~ .pic-controls .pause-l {
+  background: rgb(255 255 255 / 0.9);
+  color: var(--lr-color-text);
+}
+.pic-controls:not(:has(.illus, .seg)) {
+  margin: 0;
+}
+html:not(.js) .pause-in,
+html:not(.js) .pause-l {
+  display: none;
+}
+/* Nothing moves with reduced motion: no button (this comes after .pause-l above, so it wins). */
+@media (prefers-reduced-motion: reduce) {
+  .pause-in,
+  .pause-l {
+    display: none;
+  }
+}
+/* Pictures: end. */
