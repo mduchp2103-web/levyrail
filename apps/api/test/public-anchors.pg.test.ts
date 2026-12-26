@@ -197,6 +197,17 @@ describePg("GET /public/anchors* (real Postgres)", () => {
     expect((await get("/public/anchors")).status).toBe(200);
   });
 
+  it("the reader gives the token only when asked for it, and the stored bytes then", async () => {
+    const token = randomBytes(200);
+    const d = await day(token);
+    const reader = dbPublicAnchors(pgx.app);
+    const [without] = await reader.days(null, 25, false);
+    const [withIt] = await reader.days(null, 25, true);
+    expect(without?.period).toBe(d.period);
+    expect(without?.token).toBeNull();
+    expect(Buffer.from(withIt?.token ?? []).equals(token)).toBe(true);
+  });
+
   it("`.tst` is 404 until the day is stamped, and the day's JSON and `.root` are served meanwhile", async () => {
     const d = await day();
     expect((await get(`/public/anchors/${d.period}.tst`)).status).toBe(404);

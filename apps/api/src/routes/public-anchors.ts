@@ -180,7 +180,8 @@ export function registerPublicAnchorsRoutes(app: Hono<Env>, deps: ApiDeps): void
     }
   };
   // The three documented paths, as the OpenAPI document names them, then every other path below
-  // `/public/anchors/`, of any method: the same generic 404 (the handler's own refusal).
+  // `/public/anchors/`, and any other method on these paths: a 404 (`no-store`), never a 405 and never
+  // a call to the reader.
   app.get("/public/anchors/:period", day);
   app.get("/public/anchors/:period.tst", day);
   app.get("/public/anchors/:period.root", day);

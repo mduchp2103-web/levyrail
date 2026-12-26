@@ -3081,9 +3081,10 @@ lists every anchor address this deployment has used:
   Public text says "dated by <authority>" and uses no other wording for it (ADR-035 §6.2).
 
 **The public roots (ADR-035 §6.1; C2's routes).** No credential;
-`Cache-Control: public, max-age=300` on every `200`, and `no-store` on every `404` (a day with no batch
-or no stamp yet gets one later); rate-limited (`429 rate_limited`). The routes are mounted only when
-`LEVYRAIL_PUBLIC_ANCHORS` is `on` (default `off`: `404`, even when the database holds days). Nothing in
+`Cache-Control: public, max-age=300` on every `200`, and `no-store` on every `404` of these routes (a day
+with no batch or no stamp yet gets one later); rate-limited (`429 rate_limited`). The routes are mounted
+only when `LEVYRAIL_PUBLIC_ANCHORS` is `on` (default `off`: they do not exist and the API's generic `404`
+answers, even when the database holds days). Nothing in
 them is tenant data: only what is already public on chain or in a receipt (no leaf, salt or path).
 
 - `GET /public/anchors?before=<YYYY-MM-DD>&limit=<1..100>` answers `{ "periods": [...] }`
