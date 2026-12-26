@@ -299,7 +299,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/verifications`                            | any     | `actions:write` (agent), `approvals:decide` (human) | `implemented` | C2 route, C3 spec · ADR-032 (§4.20)       |
 | `GET /v1/verifications/{id}`                        | any     | see §4.20                                           | `implemented` | C2 route, C3 spec · ADR-032 (§4.20)       |
 | `GET /v1/verifications/{id}/evidence-pack`          | any     | `receipts:read`                                     | `implemented` | C2 route, C3 spec · ADR-034 §4 (§6.6i)    |
-| `POST /v1/verifications/{id}/publication`           | session | –                                                   | `planned`     | C8 route, C3 spec · ADR-032 §3.6a (§6.6k) |
+| `POST /v1/verifications/{id}/publication`           | session | –                                                   | `implemented` | C8 route, C3 spec · ADR-032 §3.6a (§6.6k) |
 | `POST /v1/approvals/{action_id}/decision`           | human   | `approvals:decide`                                  | `implemented` | C1 · lev-002 §2.6                         |
 | `POST /v1/workflows`                                | agent   | `workflows:write`                                   | `internal`    | C1 · lev-002 §2.1 (managed demo)          |
 | `POST /v1/actions` (managed `cms.publish_post`)     | agent   | `actions:write`                                     | `internal`    | C1 · lev-002 §2.2 (managed demo)          |
@@ -374,7 +374,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/actions/{id}/publication`                 | session | –                                                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)                 |
 | `GET /public/receipts/{public_id}`                  | none    | –                                                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)                 |
 | `GET /public/receipts/{public_id}/evidence-pack`    | none    | –                                                   | `implemented` | C2 · ADR-034 §4.1 (§6.6i)                 |
-| `GET /public/verifications/{public_id}`             | none    | –                                                   | `planned`     | C8 route, C3 spec · ADR-032 §3.6a (§6.6k) |
+| `GET /public/verifications/{public_id}`             | none    | –                                                   | `implemented` | C8 route, C3 spec · ADR-032 §3.6a (§6.6k) |
 | `POST /public/confirmations/view`                   | none    | –                                                   | `implemented` | C15 · ADR-034 §3.2 (§6.6j, dashboard)     |
 | `POST /public/confirmations/confirm`                | none    | –                                                   | `implemented` | C15 · ADR-034 §3.2 (§6.6j, dashboard)     |
 | `GET /public/metrics`                               | none    | –                                                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)        |

@@ -91,7 +91,7 @@ export function createClient(options: ClientOptions) {
       receipt: (actionId: string) =>
         get<Reply<"getActionReceipt">>("/v1/actions/{id}/receipt", undefined, actionId),
       /**
-       * Which side confirmed the receipt (spec §6.6j, ADR-034 §3; `planned`): every confirmation and
+       * Which side confirmed the receipt (spec §6.6j, ADR-034 §3): every confirmation and
        * withdrawal, oldest first, and the state of each confirmation. A confirmation is a person's
        * statement that Levyrail recorded; it adds no verification. `active` means not withdrawn: it
        * is of the row's `receipt_version`, which may not be the receipt's current one (the README
@@ -106,7 +106,7 @@ export function createClient(options: ClientOptions) {
         ),
 
       /**
-       * The receipt's evidence pack (spec §6.6i, ADR-034 §4; `planned`): the ZIP's bytes, at most
+       * The receipt's evidence pack (spec §6.6i, ADR-034 §4): the ZIP's bytes, at most
        * 25 MiB, as the API sent them. Nothing in it is checked here.
        */
       evidencePack: (actionId: string) => pack("/v1/actions/{id}/evidence-pack", actionId),
@@ -192,7 +192,7 @@ export function createClient(options: ClientOptions) {
       ),
     getVerification: (verificationId: string) =>
       get<Reply<"getVerification">>("/v1/verifications/{id}", undefined, verificationId),
-    /** A verification's confirmations, as `actions.confirmations` (`planned`). */
+    /** A verification's confirmations, as `actions.confirmations`. */
     getVerificationConfirmations: (verificationId: string) =>
       get<Reply<"listVerificationConfirmations">>(
         "/v1/verifications/{id}/confirmations",
@@ -200,7 +200,7 @@ export function createClient(options: ClientOptions) {
         verificationId,
       ),
 
-    /** A verification's evidence pack, as `actions.evidencePack` (`planned`). */
+    /** A verification's evidence pack, as `actions.evidencePack`. */
     getVerificationEvidencePack: (verificationId: string) =>
       pack("/v1/verifications/{id}/evidence-pack", verificationId),
     /** The same two calls as one port, for the verify-after core (ADR-033 §2.1). */

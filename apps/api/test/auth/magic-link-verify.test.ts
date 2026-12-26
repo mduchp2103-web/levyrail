@@ -12,6 +12,7 @@ import { freshPglite } from "../../../../packages/db/test/pglite.js";
 import { keyedHash, newToken, normalizeEmail, tokenHash } from "../../src/auth/identity.js";
 import { registerMagicLinkVerify } from "../../src/auth/magic-link-verify.js";
 import { registerSessionRoutes } from "../../src/auth/session.js";
+import { awaitSafeWindow } from "./window-guard.js";
 
 const SECRET = "s".repeat(40);
 const KEY = "k".repeat(32);
@@ -219,6 +220,7 @@ describe("POST /v1/auth/magic-link/verify", () => {
 
   it("the per-IP sign-up limit answers 429 with Retry-After and keeps the token (§5.2)", async () => {
     const limited = build({ signupsPerIpDay: 1 });
+    await awaitSafeWindow();
     expect((await verify(limited, { token: await issue("one@example.com") })).status).toBe(200);
     const second = await issue("two@example.com");
     const refused = await verify(limited, { token: second });
@@ -261,6 +263,7 @@ describe("POST /v1/auth/magic-link/verify", () => {
   it("the per-IP hourly limit (§2.5) answers 429 with its own RateLimit headers before any auth work", async () => {
     const a = build({ verifyIpPerHour: 2 });
     const live = await issue("ann@example.com");
+    await awaitSafeWindow();
     expect((await verify(a, { token: newToken() })).status).toBe(400);
     expect((await verify(a, { token: newToken() })).status).toBe(400);
     const refused = await verify(a, { token: live });

@@ -69,7 +69,7 @@ with `state: reading` (Sync does too when the source takes longer than its wait)
 with **Get Verification**. A sandbox key cannot verify: the API answers `422 sandbox_not_verifiable`. See
 [docs/integrations/templates.md](https://github.com/mduchp2103-web/levyrail/blob/main/docs/integrations/templates.md).
 
-**Get Confirmations** (_planned: the API answers `404` until it serves the routes, spec §6.6j_) lists
+**Get Confirmations** (_an API release from before these routes answers `404`, spec §6.6j_) lists
 which side, the agency or the client, confirmed a receipt; pick **Receipt Of** an action or a
 verification. A confirmation is a person's statement that they have seen the receipt. It verifies
 nothing: branch on the receipt's own verdict. Each entry of `state` has the `confirmation_id` of a
@@ -80,7 +80,7 @@ the address the agency registered for the client", and no more. When a withdrawa
 `address_changed_since_confirmation: true`, add "The address was changed after the confirmation."
 No operation confirms or withdraws.
 
-**Get Evidence Pack** (_planned: the API answers `404` until it serves the routes, spec §6.6i_) gives
+**Get Evidence Pack** (_an API release from before these routes answers `404`, spec §6.6i_) gives
 the ZIP of a receipt's proofs; pick **Receipt Of** an action or a verification. The file is the
 item's binary field `data`, at most 25 MiB, and the JSON holds `receipt_of`, `id`, `file_name` and `bytes` (the size). Pass it on as it
 is, for example to a node that writes a file: a pack that is unzipped and zipped again is another

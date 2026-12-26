@@ -32,7 +32,7 @@ export async function getPublicReceipt(
 }
 
 /**
- * The public receipt's evidence pack (spec §6.6i, ADR-034 §4; `planned`): the ZIP's bytes, at most
+ * The public receipt's evidence pack (spec §6.6i, ADR-034 §4): the ZIP's bytes, at most
  * 25 MiB, with its public files only. No credential, as `getPublicReceipt`. Nothing in it is
  * checked here.
  */
