@@ -43,7 +43,10 @@ describe("what propose_action says of a check that can verify", () => {
   });
 
   it("asks for named content, by either field", () => {
-    expect(text).toContain("and whose `expect` has `body_contains` or `body_sha256`");
+    expect(text).toContain(
+      "and whose `expect` has `body_contains` (text that is there only after the action) or " +
+        "`body_sha256` (of the page Levyrail reads, not of the body you send)",
+    );
     const own = "https://example.com/orders/1";
     expect(judged(own, { body_contains: "Order 1" })).toEqual(RUNS);
     expect(judged(own, { body_sha256: sha })).toEqual(RUNS);
