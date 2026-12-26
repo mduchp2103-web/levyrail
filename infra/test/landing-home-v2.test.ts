@@ -5,7 +5,7 @@
 // three verdicts use the words of the check page (apps/web/src/VerificationPage.tsx). The
 // comparison table moved to /compare and the two-part launch demo to /how-it-works.
 // Two-tenant data: N/A (static text).
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -224,7 +224,8 @@ describe("home page v2, phase 2: clip slots, page transitions, one hover", () =>
       ["receipt", "receipt"],
     ])
       expect(section(id ?? ""), id).toContain(`data-clip-slot="${slot ?? ""}"`);
-    expect(main).not.toMatch(/Play the clip|<video/);
+    // the clip is built by menu.js on a press; the page itself holds no video element
+    expect(main).not.toMatch(/<video/);
     const wide = blocks("@media (min-width: 640px)").join("\n");
     expect(wide).toMatch(/\[data-clip-slot\] \{\s*aspect-ratio: 16 \/ 9;/);
   });
@@ -452,5 +453,79 @@ describe("home page v2, the larger pictures (ops #5 8087060104 points 2 to 4; C1
     expect(js).toContain('window.matchMedia("(prefers-reduced-motion: reduce)")');
     // the hero's pause is still remembered for the visit
     expect(js).toContain('"levyrail-hero-paused"');
+  });
+});
+
+describe("home page v2, the clips (ops #5 8086146457 point 3; C12 8086192514)", () => {
+  const js = read("menu.js");
+  const names = ["connect", "control", "verify", "receipt"];
+
+  it("draws one 44px Play the clip button under each slot box, with a ▶ and its words", () => {
+    const buttons = [
+      ...main.matchAll(
+        /<button type="button" class="clip-play" data-clip="([a-z]+)"[^>]*>([\s\S]*?)<\/button>/g,
+      ),
+    ];
+    expect(buttons.map((m) => m[1])).toEqual(names);
+    for (const m of buttons) expect(text(m[2] ?? ""), m[1]).toBe("Play the clip");
+    for (const [id, name] of [
+      ["connect", "connect"],
+      ["how", "control"],
+      ["demo", "verify"],
+      ["receipt", "receipt"],
+    ]) {
+      const s = section(id ?? "");
+      const slot = s.indexOf(`data-clip-slot="${name ?? ""}"`);
+      const button = s.indexOf(`data-clip="${name ?? ""}"`);
+      expect(slot, id).toBeGreaterThan(0);
+      expect(button, id).toBeGreaterThan(slot);
+      // under the box: in the picture's controls row, with a caption for the clip
+      const row = /<div class="pic-controls">([\s\S]*?)<\/div>/.exec(s.slice(slot))?.[1] ?? "";
+      expect(row, id).toContain(`data-clip="${name ?? ""}"`);
+      expect(text(row), id).toMatch(/Illustration (·|with) sample data/);
+    }
+    const rule = /\n\.clip-play \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toContain("min-height: var(--lr-tap-target);");
+    expect(css).toMatch(/\.clip-play::before \{\s*content: "\\25B6";/);
+  });
+
+  it("ships each clip and its poster: mp4 under 700 KB, jpg under 80 KB", () => {
+    for (const name of names) {
+      const mp4 = statSync(resolve(dir, `clip-${name}.mp4`)).size;
+      const jpg = statSync(resolve(dir, `clip-${name}.jpg`)).size;
+      expect(mp4, name).toBeGreaterThan(10_000);
+      expect(mp4, name).toBeLessThan(700 * 1024);
+      expect(jpg, name).toBeGreaterThan(1_000);
+      expect(jpg, name).toBeLessThan(80 * 1024);
+    }
+  });
+
+  it("builds the video in menu.js with DOM methods, preload none, muted, and never plays it unasked", () => {
+    expect(js).toContain('document.createElement("video")');
+    expect(js).toMatch(/\.preload = "none"/);
+    expect(js).toMatch(/\.controls = true/);
+    expect(js).toMatch(/\.playsInline = true/);
+    expect(js).toMatch(/\.muted = true/);
+    expect(js).toContain("`/clip-${name}.mp4`");
+    expect(js).toContain("`/clip-${name}.jpg`");
+    expect(js).toMatch(/setAttribute\("aria-label", `Clip: /);
+    expect(js).toMatch(/\.play\(\)\s*\.catch\(/);
+    expect(js).toContain('"Show the picture"');
+    expect(js).not.toMatch(/innerHTML|insertAdjacentHTML|outerHTML/);
+    for (const [file, body] of [
+      ["menu.js", js],
+      ["index.html", html],
+    ])
+      expect(body, file).not.toMatch(/autoplay/i);
+  });
+
+  it("hides the button without JavaScript, and covers the box while the clip shows", () => {
+    expect(css).toMatch(/html:not\(\.js\) \.clip-play \{\s*display: none;/);
+    expect(css).toMatch(/\[data-clip-slot\] \{\s*position: relative;/);
+    const video = /\n\.clip-video \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    for (const d of ["width: 100%;", "height: 100%;", "object-fit: contain;"])
+      expect(video, d).toContain(d);
+    // the loop under the clip stands still
+    expect(css).toMatch(/\[data-clip-slot\]\.clip-on \* \{\s*animation-play-state: paused;/);
   });
 });

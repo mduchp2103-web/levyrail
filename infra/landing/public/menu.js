@@ -1,4 +1,4 @@
-/* global document, window, Element, Node, HTMLInputElement, IntersectionObserver */
+/* global document, window, Element, Node, HTMLInputElement, HTMLButtonElement, IntersectionObserver */
 // The phone menu of the home page header. Without this script the button stays hidden and the
 // footer carries every link. Open: the five section links show under the header, focus moves to
 // the first one and stays inside the menu (the button and the links). Escape, the button, a link
@@ -132,4 +132,58 @@
     const next = tabs[(at + 1) % tabs.length];
     if (next instanceof HTMLInputElement) next.checked = true;
   }, 6000);
+})();
+
+// "Play the clip" under the pictures of 01 to 04 (C12 8086192514). Without this script the button
+// is hidden and the picture stays. A press lays a <video> over the picture's box and starts it,
+// muted (the clips have no sound); it never starts by itself and loads nothing before the press.
+// The button then reads "Show the picture", and a second press takes the video away again.
+(() => {
+  const clips = new Map([
+    ["connect", "connecting an agent"],
+    ["control", "the rules an agent works under"],
+    ["verify", "checking an action at the source"],
+    ["receipt", "an action's receipt"],
+  ]);
+  for (const button of document.querySelectorAll("button.clip-play")) {
+    if (!(button instanceof HTMLButtonElement)) continue;
+    const name = button.dataset.clip ?? "";
+    const about = clips.get(name);
+    const slot = document.querySelector(`[data-clip-slot="${name}"]`);
+    if (!about || !slot) continue;
+    const caption = button.parentElement?.querySelector(".clip-cap");
+    let video = null;
+
+    const show = (on) => {
+      slot.classList.toggle("clip-on", on);
+      button.classList.toggle("is-on", on);
+      button.textContent = on ? "Show the picture" : "Play the clip";
+      if (caption instanceof Element) caption.toggleAttribute("hidden", !on);
+    };
+
+    button.addEventListener("click", () => {
+      if (video) {
+        video.pause();
+        video.remove();
+        video = null;
+        show(false);
+        return;
+      }
+      video = document.createElement("video");
+      video.className = "clip-video";
+      video.controls = true;
+      video.playsInline = true;
+      video.muted = true;
+      video.defaultMuted = true;
+      video.preload = "none";
+      video.poster = `/clip-${name}.jpg`;
+      video.src = `/clip-${name}.mp4`;
+      video.setAttribute("aria-label", `Clip: ${about}`);
+      slot.append(video);
+      show(true);
+      video.play().catch(() => {
+        // playback refused (a data saver, say): the poster and the controls stay for a press
+      });
+    });
+  }
 })();

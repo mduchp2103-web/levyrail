@@ -3133,9 +3133,8 @@ pre code {
 
 /* Clip slots (founder, ops #5 8086146457 point 3; C12 8086192514). From 640px up, the picture box
    of sections 01 to 04 is 16:9 and holds its CSS loop, so a clip later takes the same box with no
-   shift. Each box carries data-clip-slot="<section>". "Play the clip" (44px, a ▶ and its label) will
-   go under the box, in its .pic-controls row, once a file exists for that section; until then no
-   button is drawn. Below 640px the boxes take their content's height (02's cards stack). */
+   shift. Each box carries data-clip-slot="<section>". "Play the clip" (44px, a ▶ and its label) goes
+   under the box, in its .pic-controls row (the clip rules come after "Pictures: end"). Below 640px the boxes take their content's height (02's cards stack). */
 @media (min-width: 640px) {
   [data-clip-slot] {
     aspect-ratio: 16 / 9;
@@ -4247,3 +4246,88 @@ html:not(.js) .pause-l {
   }
 }
 /* Pictures: end. */
+
+/* Clips (C12 8086192514): "Play the clip" under each slot box of 01 to 04. menu.js builds the
+   <video> on the press and lays it over the box (.clip-on); the button then reads "Show the
+   picture" and puts the loop back. Without the script the button is not shown. From 640px up the
+   video covers the 16:9 box exactly, so nothing moves; below 640px the box takes the clip's 16:9
+   height, right after the visitor's own press. The loop and its pause stand still meanwhile. */
+[data-clip-slot] {
+  position: relative;
+}
+.clip-play {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  min-height: var(--lr-tap-target);
+  padding: 0 var(--lr-space-4);
+  border: 1px solid var(--lr-color-border-strong);
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-surface);
+  color: var(--lr-color-text);
+  font: var(--lr-weight-semibold) var(--lr-text-sm) / 1 var(--lr-font-sans);
+  cursor: pointer;
+}
+.clip-play::before {
+  content: "\25B6";
+  content: "\25B6" / ""; /* decoration: the button's words carry the meaning */
+}
+.clip-play.is-on::before {
+  content: "\25A0";
+  content: "\25A0" / "";
+}
+.clip-play:hover {
+  border-color: var(--lr-color-text);
+}
+.clip-play:focus-visible {
+  outline: 3px solid var(--lr-color-focus);
+  outline-offset: 3px;
+}
+.dark .clip-play:focus-visible {
+  outline-color: var(--dark-accent);
+}
+.clip-cap[hidden] {
+  display: none;
+}
+.rc-main {
+  min-width: 0;
+}
+.clip-video {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: inherit;
+  background: var(--lr-color-surface-sunken);
+}
+[data-clip-slot].clip-on > :not(.clip-video) {
+  visibility: hidden;
+}
+[data-clip-slot].clip-on * {
+  animation-play-state: paused;
+}
+.sec-pic:has(.clip-on) .pause-in,
+.sec-pic:has(.clip-on) .pause-l {
+  display: none;
+}
+@media (max-width: 639px) {
+  [data-clip-slot].clip-on,
+  #demo [data-clip-slot].clip-on {
+    display: block;
+    padding: 0;
+  }
+  [data-clip-slot].clip-on > :not(.clip-video) {
+    display: none;
+  }
+  [data-clip-slot].clip-on .clip-video {
+    position: static;
+    height: auto;
+    aspect-ratio: 16 / 9;
+  }
+}
+html:not(.js) .clip-play {
+  display: none;
+}
