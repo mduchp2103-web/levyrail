@@ -2089,6 +2089,11 @@ code.lr-secret {
   .lr-confirm-action .lr-btn {
     width: 100%;
   }
+  /* A ghost button has no edge: at full width it reads as loose centred text. "Withdraw" keeps its
+     own width at the start of the row, the quieter of the two actions (C12 on #2220). */
+  .lr-confirm-action .lr-btn--ghost {
+    width: auto;
+  }
 }
 
 /* Proposed content on the action page: a person reads all of it before deciding (hard rule 4),
