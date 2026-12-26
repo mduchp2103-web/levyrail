@@ -116,6 +116,11 @@ describePg(
       });
       expect(noToken.status).toBe(403);
       expect((await send("POST", "/v1/api-keys", "{}", p, { "X-CSRF-Token": "x".repeat(43) })).status).toBe(403); // prettier-ignore
+      // a tab whose session is not the cookie's: `409 session_changed` (the header is read on writes only)
+      const stale = await send("POST", "/v1/api-keys", "{}", p, {
+        "Levyrail-Expected-Session": randomUUID(),
+      });
+      expect(stale.status, "stale tab").toBe(409);
       expect((await send("GET", "/v1/api-keys", undefined, p)).status).not.toBe(429);
       expect((await send("GET", "/v1/api-keys", undefined, p)).status).not.toBe(429);
       expect((await send("GET", "/v1/api-keys", undefined, p)).status).toBe(429);
