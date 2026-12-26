@@ -75,7 +75,7 @@ describe("/integrations: every mark on one tile (C12, ops #5 8093137025)", () =>
     }
   });
 
-  it("the tile is 40px in the sunken cream with no border; logos 24px, n8n 32px wide, ours 22px", () => {
+  it("the tile is 40px in the sunken cream with no border; logos 24px, n8n 32px wide, ours 26px", () => {
     const tile = /\n\.ints-tile \{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(tile).toMatch(/inline-size: 40px;/);
     expect(tile).toMatch(/block-size: 40px;/);
@@ -83,7 +83,7 @@ describe("/integrations: every mark on one tile (C12, ops #5 8093137025)", () =>
     expect(tile).toMatch(/background: var\(--lr-color-surface-sunken, #eeece6\);/);
     expect(tile).not.toMatch(/border:|box-shadow/);
     expect(css).toMatch(/\n\.ints-tile img \{[^}]*inline-size: 24px;[^}]*block-size: 24px;/);
-    expect(css).toMatch(/\n\.ints-tile img\[src\^="\/icon-"\] \{[^}]*inline-size: 22px;/);
+    expect(css).toMatch(/\n\.ints-tile img\[src\^="\/icon-"\] \{[^}]*inline-size: 26px;/);
     expect(css).toMatch(/\n\.ints-tile img\[src="\/n8n\.svg"\] \{[^}]*inline-size: 32px;/);
     expect(css).toMatch(/\n\.ints-head:has\(\.ints-tile\) \{[^}]*column-gap: 12px;/);
   });
@@ -105,7 +105,7 @@ describe("/integrations: no guide label without a guide", () => {
     for (const n of ["Make", "Zapier"]) {
       expect(by(n)?.label, n).toBe("Coming soon");
       expect(clean(card(n)), n).toContain(
-        "A step-by-step guide for its HTTP module, still being written.",
+        "A step-by-step guide for its HTTP module, on this site at launch.",
       );
       expect(card(n), n).not.toContain('class="ints-guide"');
     }

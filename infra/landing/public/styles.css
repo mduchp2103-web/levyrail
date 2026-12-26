@@ -2301,8 +2301,8 @@ pre code {
   border-radius: 10px;
 }
 /* Every mark sits on one tile: 40px, the page's sunken cream, no border (C12, ops #5 8093137025).
-   An owner's logo is fitted into 24px, unaltered (n8n, wide, is 32px wide); our drawings are 22px,
-   so both weigh the same. */
+   An owner's logo is fitted into 24px, unaltered (n8n, wide, is 32px wide); our drawings are 26px,
+   since their shape fills only about 4 to 20 of a 24 grid, so both weigh the same (C12 8093465433). */
 .ints-tile {
   display: inline-grid;
   place-items: center;
@@ -2317,8 +2317,8 @@ pre code {
   block-size: 24px;
 }
 .ints-tile img[src^="/icon-"] {
-  inline-size: 22px;
-  block-size: 22px;
+  inline-size: 26px;
+  block-size: 26px;
 }
 .ints-tile img[src="/n8n.svg"] {
   inline-size: 32px;
