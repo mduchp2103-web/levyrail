@@ -3,7 +3,7 @@ export type { FieldError } from "./errors.js";
 export { decideRetry, parseRetryAfter } from "./retry.js";
 export type { Failure, RetryAfter, RetryDecision, RetryInput } from "./retry.js";
 export { createClient } from "./client.js";
-export { getPublicReceipt } from "./public.js";
+export { getPublicEvidencePack, getPublicReceipt } from "./public.js";
 export type { PublicReceiptOptions, PublicReceiptV1 } from "./public.js";
 export { LEVYRAIL_BUILDER_CODE } from "./builder-code.js";
 export type {
@@ -47,6 +47,39 @@ export type {
   VerificationVerdict,
   VerifyVerificationOptions,
 } from "./receipt/verification.js";
+export {
+  CONFIRMATION_V1,
+  verifyConfirmation,
+  checkConfirmationPayload,
+} from "./receipt/confirmation.js";
+export type {
+  ConfirmationPayload,
+  ConfirmationVerdict,
+  VerifyConfirmationOptions,
+} from "./receipt/confirmation.js";
+export {
+  EVIDENCE_PACK_MANIFEST_V1,
+  EVIDENCE_PACK_V1,
+  checkEvidencePackPayload,
+} from "./pack/manifest.js";
+export type {
+  EvidencePackAudience,
+  EvidencePackKind,
+  EvidencePackPayload,
+} from "./pack/manifest.js";
+export { verifyEvidencePack } from "./pack/verify.js";
+export type {
+  EvidencePackResult,
+  EvidencePackVerdict,
+  VerifyEvidencePackOptions,
+} from "./pack/verify.js";
+export { verifyEvidencePackProofs } from "./pack/proofs.js";
+export type {
+  EvidencePackProofs,
+  PackAnchorCheck,
+  PackAnchorResult,
+  PackConfirmationCheck,
+} from "./pack/proofs.js";
 export { compareReceipt, instantMs } from "./receipt/compare.js";
 export type { CompareOptions, ComparedField, Comparison } from "./receipt/compare.js";
 export { verifyReceiptSignatures } from "./receipt/verdict.js";
@@ -67,7 +100,7 @@ export {
   treeHash,
 } from "./anchor/merkle.js";
 export { ANCHOR_CHAINS, ANCHOR_TEST_CHAINS, verifyAnchorProof } from "./anchor/proof.js";
-export type { AnchorProofResult, AnchorProofVerdict } from "./anchor/proof.js";
+export type { AnchorKind, AnchorProofResult, AnchorProofVerdict } from "./anchor/proof.js";
 export { parseAnchorEntry } from "./anchor/proof.js";
 export type { AnchorEntry } from "./anchor/proof.js";
 export { verifyReceiptAnchors } from "./anchor/receipt-anchors.js";

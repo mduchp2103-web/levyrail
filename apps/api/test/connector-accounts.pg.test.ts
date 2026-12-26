@@ -41,6 +41,7 @@ import {
 } from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
 import { PEPPER, call } from "./actions-harness.js";
+import { awaitSafeWindow } from "./auth/window-guard.js";
 
 const SECRET = "s".repeat(40);
 const KEY: ConnectorKey = { id: "k1", key: randomBytes(32) };
@@ -394,6 +395,7 @@ describePg("connector account routes (F1 §5b, real Postgres)", () => {
   it("ten POSTs per org per hour, refused ones included; the eleventh is 429 with no request", async () => {
     const { a, pa, pb } = await pair();
     answer = { status: 401, body: null };
+    await awaitSafeWindow();
     for (let i = 0; i < 9; i++)
       expect((await send(pa, "POST", PATH, STRIPE)).status, String(i)).toBe(422);
     // A body of the wrong shape counts too: the limit is on the route, not on the provider call.

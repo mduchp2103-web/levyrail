@@ -13,7 +13,12 @@ import {
   recordReceiptSignature,
   withOrg,
 } from "@levyrail/db";
-import { canonicalBytes, canonicalize, verifyReceipt } from "@levyrail/sdk";
+import {
+  canonicalBytes,
+  canonicalize,
+  type verifyVerificationReceipt,
+  verifyReceipt,
+} from "@levyrail/sdk";
 import { and, eq } from "drizzle-orm";
 import type { SigningGate, SigningKey } from "./receipt-signing.js";
 
@@ -31,6 +36,8 @@ export interface SigningDeps {
   readonly afterRecord?: () => Promise<void>;
   /** The SDK's verifier; tests replace it (a payload a later SDK refuses, C4 S1 on #1463). */
   readonly verify?: typeof verifyReceipt;
+  /** The SDK's verifier of verifications (verification-sign-job.ts); tests replace it. */
+  readonly verifyVerification?: typeof verifyVerificationReceipt;
   readonly log: (line: string) => void;
 }
 
@@ -121,6 +128,12 @@ export async function runReceiptSign(
   } catch (err) {
     if (err instanceof ReceiptSignRefused && err.refusal === "receipt_org_erased")
       return end("ended_org_erased");
+    // The claim is gone before anything was signed (another run of this job ended it, or its lease
+    // passed): nothing is stored by this run; the job is left, as at the record (#2358).
+    if (claimGone(err)) {
+      signing.log(`receipt_claim_gone action=${job.actionId} step=input`);
+      return "unknown_left";
+    }
     throw err;
   }
   if (read === "nothing_to_sign") return end("nothing_to_sign");

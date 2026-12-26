@@ -150,6 +150,11 @@ export const PROBLEMS = {
     title: "The sign-in link is invalid, expired or already used",
     retryable: false,
   },
+  invalid_code: {
+    status: 400,
+    title: "The sign-in code is not valid",
+    retryable: false,
+  },
   ambiguous_credentials: {
     status: 400,
     title: "Send either a session cookie or an API key, not both",
@@ -312,6 +317,50 @@ export const PROBLEMS = {
   export_too_large: {
     status: 422,
     title: "The month has too many actions for one export file",
+    retryable: false,
+  },
+  // ADR-034 §4.1 (spec §6.6i): an evidence pack over 25 MiB, or over a limit of its list. It is never
+  // built in part. Not retryable: the same receipt fails the same way.
+  pack_too_large: {
+    status: 413,
+    title: "The evidence pack is larger than the limit",
+    retryable: false,
+  },
+  // ADR-034 §3 (spec §6.6j): confirmations by agency and client.
+  not_agency_member: {
+    status: 403,
+    title: "Only a member of the agency's own account may do this",
+    retryable: false,
+  },
+  not_confirmable: {
+    status: 409,
+    title: "Only a verified, signed receipt can be confirmed",
+    retryable: false,
+  },
+  already_confirmed: {
+    status: 409,
+    title: "The agency has already confirmed this receipt",
+    retryable: false,
+  },
+  not_withdrawable: {
+    status: 409,
+    title: "There is no active agency confirmation with this id",
+    retryable: false,
+  },
+  confirmation_email_unchecked: {
+    status: 409,
+    title: "The client's confirmation address is not checked yet",
+    retryable: false,
+  },
+  confirmation_request_open: {
+    status: 409,
+    title: "A confirmation request for this receipt is still open",
+    retryable: false,
+  },
+  // the code of the client's confirmation address; the sign-in code's is `invalid_code`
+  code_invalid: {
+    status: 409,
+    title: "The code for the confirmation address is not valid",
     retryable: false,
   },
   // ADR-028 §2.6 (spec §4.19): outbound webhook endpoints. Nothing is written by any of them, and

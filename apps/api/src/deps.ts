@@ -7,6 +7,7 @@ import type { RateLimitDeps } from "./auth/rate-limit.js";
 import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
 import type { AuthDeps } from "./auth/magic-link.js";
 import type { ErrorCounter } from "./error-counter.js";
+import type { SignInCodeCounter } from "./signin-code-counter.js";
 import type { ChatRouteDeps } from "./routes/chat.js";
 import type { PlanReservationDeps } from "./routes/plan-reservations.js";
 import type { BrandingStore } from "./routes/report-branding.js";
@@ -21,6 +22,7 @@ import type { ConnectOAuthDeps } from "./routes/connect-oauth.js";
 import type { WoocommerceConnectStore } from "./woocommerce-connect/flow.js";
 import type { MailchimpNetwork } from "./mailchimp-connect/checks.js";
 import type { SlackInstallDeps, SlackSeal } from "./routes/slack-install.js";
+import type { ConfirmationEmailRouteDeps } from "./routes/confirmation-email.js";
 import type { EmailCheckRouteDeps } from "./routes/email-checks.js";
 
 export interface ApiDeps {
@@ -77,6 +79,8 @@ export interface ApiDeps {
   readonly timeoutMs?: number;
   /** The count of server errors shown on `/ready` (issue #302). Default: one per app; tests give a clock. */
   readonly errorCounter?: ErrorCounter;
+  /** The count of refused sign-in codes shown on `/ready` (ADR-005b §8, #2235). Default: one per app; tests give a clock. */
+  readonly signInCodeCounter?: SignInCodeCounter;
   /** The most a kill switch setter waits for its locks, ms (LEVYRAIL_KILL_SWITCH_WAIT_MS, read at start-up by `loadApiConfig`, default 20 000; the route holds it at that setter's request budget − 2 s (`killSwitchBudgetMs`, 20 s at the defaults) and at 0.5 s or more; docs/lev-012/spec.md §5.1). When it is set, `POST /v1/kill-switch` gets its own request budget: `killSwitchBudgetMs`. */
   readonly killSwitchWaitMs?: number;
   readonly logger?: { error(message: string, error?: unknown): void };
@@ -172,6 +176,11 @@ export interface ApiDeps {
    * link (the same as the sign-in link's). Absent → the e-mail check routes are not registered.
    */
   readonly emailChecks?: EmailCheckRouteDeps;
+  /**
+   * The client org's confirmation address (ADR-034 §3.2): the sender of the code mail and its limits.
+   * Absent → the routes exist and the `PUT` answers `503` and stores nothing (no code could be sent).
+   */
+  readonly confirmationEmail?: ConfirmationEmailRouteDeps;
   /**
    * The report branding of the org (F3 §3, api-spec §4.12a). Absent → the two routes are not
    * registered.

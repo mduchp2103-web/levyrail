@@ -203,6 +203,13 @@ header .account {
   align-items: center;
   gap: 8px;
 }
+/* The Clients toggle: its icon and word on one line, as the kit's buttons lay them (C12). */
+.client-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lr-space-2);
+}
 /* In the drawer's foot the Clients toggle is as wide as Sign out under it, not a pill at the
    end of the row (C12 nit on #1711). */
 .lr-sidebar-foot .client-picker > :first-child {
@@ -587,6 +594,11 @@ table.lr-scroll-cue {
 .lr-stat-review > a.go {
   margin-block: -12px;
   color: inherit;
+}
+/* The same take-back for a link in a card's hint (Spent: "Set one in Budgets"), so the hint keeps
+   one line's height beside the other cards (C12 on #2350). */
+.lr-stat-hint > a.go {
+  margin-block: -12px;
 }
 dl {
   display: grid;
@@ -2077,4 +2089,68 @@ code.lr-secret {
   .lr-confirm-action .lr-btn {
     width: 100%;
   }
+}
+
+/* Proposed content on the action page: a person reads all of it before deciding (hard rule 4),
+   so it wraps and is never cut off at the card's edge; text in the body font (C12 on #2215). */
+.content-field {
+  overflow-x: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.content-field--text {
+  font-family: var(--lr-font-sans);
+  font-size: var(--lr-text-md);
+}
+
+/* Approvals: text, links and pills sit on one line across the row, not text at the top and the
+   pills lower down (C12, gallery round 2). Only this table: the other "cards" tables keep top. */
+table.action-queue td {
+  vertical-align: middle;
+}
+
+/* The action's raw type, under the title in words (C9 8054380053). */
+.action-type-raw {
+  margin: calc(-1 * var(--lr-space-2)) 0 var(--lr-space-3);
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-sm);
+  color: var(--lr-color-text-muted);
+}
+
+/* A list row's raw type, on its own line under the link in words (C12 8064769961). */
+.row-type-raw {
+  display: block;
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-xs);
+  color: var(--lr-color-text-muted);
+}
+
+/* The action page's two cards: the receipt page's gap between cards (C12 8054523014). */
+.action-card {
+  margin-block-end: var(--lr-space-6);
+}
+/* The card's rows start one row gap under its title: no default dl margin on top of the body's
+   padding (C12 8061725085 nit 4). A content value starts on its key's line: no default pre margin
+   (nit 3). */
+.action-card dl {
+  margin-block: 0;
+}
+.action-card dd > .content-field {
+  margin-block: 0;
+}
+
+/* The API's code after a receipt state's pill in words (C12 8067116765). */
+.receipt-state-code {
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-xs);
+  color: var(--lr-color-text-muted);
+}
+
+/* The e-mail's six-digit code reads as a code, in a box its size: six digits, or a pasted
+   "123 456", at every width (C12 on #2408). */
+.sign-in-code {
+  font-family: var(--lr-font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.1em;
+  inline-size: calc(10ch + 2 * var(--lr-space-3));
 }
