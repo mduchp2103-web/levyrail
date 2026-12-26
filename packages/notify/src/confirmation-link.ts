@@ -25,7 +25,8 @@ const TOKEN = /^[A-Za-z0-9_-]{22}$/;
 const LINK_LIKE =
   /:\/\/|@|www\.|[^\s.][.\u3002]\p{L}[\p{L}\p{M}]|(?:\p{N}{1,3}\.){3}\p{N}|(?:\p{N}[^\p{L}\p{N}]*){7}/iu;
 const UNSEEN = /\p{Default_Ignorable_Code_Point}|\u2800/gu;
-const senderName = (name: string): string => {
+/** The agency's name for its client: in the e-mail below, and on the page behind its link. */
+export const confirmationAgencyName = (name: string): string => {
   const clean = cleanOrgName(name);
   return LINK_LIKE.test(clean.replace(UNSEEN, "").normalize("NFKC"))
     ? "An agency that uses Levyrail"
@@ -43,7 +44,7 @@ export function buildConfirmationLinkEmail(i: ConfirmationLinkInput): {
   // No value in the error: one of them is a secret.
   if (!ORIGIN.test(i.appOrigin)) throw new RangeError("appOrigin is an https origin");
   if (!TOKEN.test(i.token)) throw new RangeError("token is 22 characters of base64url");
-  const agency = senderName(i.agencyName);
+  const agency = confirmationAgencyName(i.agencyName);
   const until = `${i.expiresAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;
   const [subject, ask, act] = i.withdraws
     ? [
