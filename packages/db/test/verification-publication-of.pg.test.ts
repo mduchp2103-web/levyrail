@@ -178,7 +178,7 @@ describePg("verification_publication_of (0186, real Postgres)", () => {
     expect(await of(b.org, idB)).toEqual([{ is_public: true, public_id: pb }]);
   });
 
-  it("an agency reads its client's state as it reads the verification (app_org_visible); the client never reads the agency's", async () => {
+  it("an agency gets no row for its client's verification, though RLS shows it, and the client none for the agency's: only the session's own org", async () => {
     const [client, agency] = await w.pair();
     await pgx.admin.execute(
       sql`update organizations set parent_org_id = ${agency.org}::uuid where id = ${client.org}::uuid`,
@@ -187,6 +187,7 @@ describePg("verification_publication_of (0186, real Postgres)", () => {
     const own = await eligible(agency);
     const pid = mint();
     await set(client, id, true, pid);
+    await set(agency, own, true);
     const visible = await withOrg(app, agency.org, (tx) =>
       queryRows<{ n: number }>(
         tx,
@@ -194,22 +195,58 @@ describePg("verification_publication_of (0186, real Postgres)", () => {
       ),
     );
     expect(visible[0]?.n).toBe(1);
-    expect(await of(agency.org, id)).toEqual([{ is_public: true, public_id: pid }]);
+    expect(await of(agency.org, id)).toEqual([]);
     expect(await of(client.org, own)).toEqual([]);
+    expect(await of(client.org, id)).toEqual([{ is_public: true, public_id: pid }]);
+  });
+
+  it("signed again under a current key after a revocation: the same public id reads true again, as the public read answers it (§3.6a)", async () => {
+    const [a, b] = await w.pair();
+    const old = await addKey("https://old-of.test");
+    const id = await eligible(a, old);
+    const idB = await eligible(b);
+    const pid = mint();
+    await set(a, id, true, pid);
+    await set(b, idB, true);
+    await queryRows(pgx.admin, sql`select revoke_receipt_signing_key(${old.kid}, 'compromised')`);
+    expect(await of(a.org, id)).toEqual(NOT_PUBLIC);
+    // a later signature under the current key, as a re-sign stores it (ADR-018a §2.5, §2.7); put in as
+    // the owner, as 0185's test does
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`insert into verification_signatures (id, org_id, verification_id, kid, payload, payload_sha256, signature, signed_at)
+            select gen_random_uuid(), org_id, verification_id, ${live.kid}, payload, payload_sha256, signature,
+                   signed_at + interval '1 second'
+              from verification_signatures where verification_id = ${id}::uuid and kid = ${old.kid}`,
+      );
+    });
+    expect(await served(pid)).toBe(true);
+    expect(await of(a.org, id)).toEqual([{ is_public: true, public_id: pid }]);
+    expect((await of(b.org, idB))[0]?.is_public).toBe(true);
   });
 
   it("granted to levyrail_app only; levyrail_auth, levyrail_ops and public may not call it", async () => {
     const rows = await queryRows<{ r: string; ok: boolean }>(
       pgx.admin,
       sql`select r, has_function_privilege(r, 'verification_publication_of(uuid)', 'execute') as ok
-            from unnest(array['levyrail_app', 'levyrail_auth', 'levyrail_ops', 'public']) r`,
+            from unnest(array['levyrail_app', 'levyrail_worker', 'levyrail_auth', 'levyrail_ops', 'public']) r`,
     );
     expect(rows).toEqual([
       { r: "levyrail_app", ok: true },
+      // by its membership in levyrail_app (0107), as for public_verification; with no org in the
+      // session the function answers no row
+      { r: "levyrail_worker", ok: true },
       { r: "levyrail_auth", ok: false },
       { r: "levyrail_ops", ok: false },
       { r: "public", ok: false },
     ]);
+    const [a] = await w.pair();
+    const id = await eligible(a);
+    await set(a, id, true);
+    expect(
+      await queryRows(pgx.worker, sql`select * from verification_publication_of(${id}::uuid)`),
+    ).toEqual([]);
   });
 
   it("the TypeScript wrapper: verificationPublicationOf", async () => {

@@ -170,9 +170,10 @@ export interface VerificationPublicationOf {
 }
 
 /**
- * The publication state of a verification the session may read (the verifications policy, an
- * agency's client included), for `GET /v1/verifications/{id}`; null for an unknown id or one the
- * session may not read. A withdrawn, no longer eligible or erased org's verification is
+ * The publication state of a verification of exactly the session's org, for
+ * `GET /v1/verifications/{id}`; null for an unknown id or another org's (an agency's client
+ * included). It does not check the credential's agent: call it only for a verification that
+ * `verificationOf` returned. A withdrawn, no longer eligible or erased org's verification is
  * `{ public: false, publicId: null }`, as the public read gives no row for it. Call it inside withOrg.
  */
 export async function verificationPublicationOf(
