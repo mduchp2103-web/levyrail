@@ -19,7 +19,7 @@ const ok = {
 };
 const check = {
   check: "http_check",
-  url: "https://shop.example.com/orders/1234",
+  url: "https://api.example.com/orders/1234",
   expect: { status: 200, body_contains: "Order 1234", body_sha256: SHA },
 };
 const prepare = (payload: unknown) => adapter.prepare(canonicalPayload(payload));
