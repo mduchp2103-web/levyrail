@@ -252,12 +252,6 @@ export function ReceiptPage({
           {verdict.sentence !== null && <> {verdict.sentence}</>}
         </p>
       )}
-      <p className="receipt-meta">
-        {receipt.type}
-        {isSandboxFlag(receipt.sandbox) && ` · ${SANDBOX}`} · action {receipt.action_id} · snapshot{" "}
-        {receipt.snapshot.hash}
-        {erasedAt !== null && " (kept as a record, no longer recomputable)"}
-      </p>
       {isSandboxFlag(receipt.sandbox) && <SandboxNote />}
       {erasedAt !== null && (
         <p role="note">
@@ -283,24 +277,6 @@ export function ReceiptPage({
           </Fragment>
         ))}
       </dl>
-
-      {signature !== null && <SignatureNote verdict={signature} />}
-      {/* The receipt as the API answered it (kept unchanged in state): the verifier checks it. A
-          sandbox action is never signed (ADR-018 §7, spec §6.6d), and `sandbox` is not in the
-          signed payload, so signatures on one do not check out whatever the verifier says. */}
-      {signatureCheck !== undefined &&
-        Array.isArray(receipt.signatures) &&
-        receipt.signatures.length > 0 &&
-        (isSandboxFlag(receipt.sandbox) ? (
-          <SignatureNote verdict={{ kind: "does_not_check_out" }} />
-        ) : (
-          <ReceiptSignature
-            client={keysClient ?? anonymousKeys}
-            receipt={receipt}
-            check={signatureCheck}
-            anchors={anchorsOf(receipt)}
-          />
-        ))}
 
       <div
         className={`receipt-layout${setPublication === undefined ? "" : " receipt-layout--side"}`}
@@ -461,6 +437,33 @@ export function ReceiptPage({
           )}
         </section>
       </div>
+      {/* Web v3: the ids, hashes and signature in one card at the end (C12's receipt.html item 5). */}
+      <section aria-label="Ids and signature" className="lr-card receipt-card receipt-ids">
+        <h2>Ids and signature</h2>
+        <p className="receipt-meta">
+          {receipt.type}
+          {isSandboxFlag(receipt.sandbox) && ` · ${SANDBOX}`} · action {receipt.action_id} ·
+          snapshot {receipt.snapshot.hash}
+          {erasedAt !== null && " (kept as a record, no longer recomputable)"}
+        </p>
+        {signature !== null && <SignatureNote verdict={signature} />}
+        {/* The receipt as the API answered it (kept unchanged in state): the verifier checks it. A
+            sandbox action is never signed (ADR-018 §7, spec §6.6d), and `sandbox` is not in the
+            signed payload, so signatures on one do not check out whatever the verifier says. */}
+        {signatureCheck !== undefined &&
+          Array.isArray(receipt.signatures) &&
+          receipt.signatures.length > 0 &&
+          (isSandboxFlag(receipt.sandbox) ? (
+            <SignatureNote verdict={{ kind: "does_not_check_out" }} />
+          ) : (
+            <ReceiptSignature
+              client={keysClient ?? anonymousKeys}
+              receipt={receipt}
+              check={signatureCheck}
+              anchors={anchorsOf(receipt)}
+            />
+          ))}
+      </section>
       <p>
         <Link className="go" back to={`/actions/${encodeURIComponent(receipt.action_id)}`}>
           Back to the action
