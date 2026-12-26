@@ -1,0 +1,159 @@
+// REAL POSTGRES, C-1 step 3 (audit round 3, the chain; migration 0192): receipt_publishable, read
+// at every public read, is false while the operator's lock stands on the action's org, so the public
+// lookup finds nothing; on unlock the same public_id answers again. Two tenants: B, not locked, is
+// served throughout.
+import { randomBytes } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import {
+  type Db,
+  actionEvents,
+  actionObservations,
+  actionSnapshots,
+  actions,
+  claimJobs,
+  jobs,
+  setReceiptPublication,
+  verificationResults,
+  withOrg,
+} from "../src/index.js";
+import { T0 } from "./action-fixtures.js";
+import {
+  type DelegatedTenant,
+  delegatedTenant,
+  reportDelegated,
+  startDelegated,
+} from "./delegated-fixtures.js";
+import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
+
+const mint = () => randomBytes(16).toString("base64url");
+
+describePg("C-1 step 3: a locked org has no public receipt (0192, real Postgres)", () => {
+  let pgx: FreshPostgres;
+  let app: Db;
+  let n = 0;
+
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    app = pgx.app;
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+
+  const pair = async (): Promise<[DelegatedTenant, DelegatedTenant]> => {
+    const k = String(++n);
+    return [
+      await delegatedTenant(pgx, `LkA${k}`, 1_000_000n),
+      await delegatedTenant(pgx, `LkB${k}`, 1_000_000n),
+    ];
+  };
+  const delegated = async (t: DelegatedTenant) => {
+    const s = await startDelegated(app, t, t.keys[0], { plan: ["http_check"] });
+    await reportDelegated(app, s, "succeeded");
+    return s.action;
+  };
+  /** One passing public http_check and its VERIFIED event, as `recordVerification` writes them. */
+  const verified = (t: DelegatedTenant, actionId: string) =>
+    withOrg(pgx.admin, t.org, async (tx) => {
+      const [job] = await tx
+        .insert(jobs)
+        .values({ orgId: t.org, kind: "verify", actionId, runAfter: T0 })
+        .returning();
+      const stored = await tx
+        .insert(verificationResults)
+        .values({
+          orgId: t.org,
+          actionId,
+          jobId: job?.id ?? "",
+          check: "http_check",
+          result: "pass",
+          addressClass: "public",
+          evidence: {},
+          checkedAt: T0,
+        })
+        .returning();
+      const [a] = await tx.select().from(actions).where(eq(actions.id, actionId));
+      await tx.insert(actionEvents).values({
+        orgId: t.org,
+        actionId,
+        axis: "verification",
+        fromStatus: a?.verificationStatus ?? "",
+        toStatus: "VERIFIED",
+        actorKind: "system",
+        source: "verifier",
+        data: { results: stored.map((r) => r.id) },
+        occurredAt: T0,
+      });
+      await tx.execute(sql`select finish_job(${job?.id ?? ""}::uuid, 'cancelled', null)`);
+    });
+  const publishable = async (actionId: string) =>
+    (
+      await queryRows<{ p: boolean }>(
+        pgx.admin,
+        sql`select receipt_publishable(${actionId}::uuid) as p`,
+      )
+    )[0]?.p;
+  /** The public lookup, with no org in the session, as levyrail_app (as the public route calls it). */
+  const lookup = (publicId: string) =>
+    queryRows<{ action_id: string }>(app, sql`select * from public_receipt_action(${publicId})`);
+  /** The approved snapshot of an `http.request` whose check is `check`. */
+  const snapshot = async (
+    t: DelegatedTenant,
+    actionId: string,
+    check: Record<string, unknown> | null,
+    target = "https://shop.example.com/v1/orders",
+  ) => {
+    const [a] = await pgx.admin.select().from(actions).where(eq(actions.id, actionId));
+    await pgx.admin.insert(actionSnapshots).values({
+      orgId: t.org,
+      actionId,
+      schemaVersion: "levyrail.action.v1",
+      content: {
+        schema: "levyrail.action.v1",
+        payload: {
+          method: "POST",
+          url: target,
+          summary: "Create order",
+          ...(check === null ? {} : { verification: { check: "http_check", ...check } }),
+        },
+      },
+      hash: a?.snapshotHash ?? "",
+    });
+  };
+
+  const lock = (org: string) =>
+    queryRows(pgx.admin, sql`select * from lock_account(${org}::uuid, 'ops', 'audit C-1')`);
+  const unlock = (org: string) =>
+    queryRows(pgx.admin, sql`select * from unlock_account(${org}::uuid, 'ops', 'cleared')`);
+  const eligible = {
+    url: "https://shop.example.com/orders/1",
+    expect: { status: 200, body_contains: "x" },
+  };
+
+  it("lock: the page of the locked org is gone, the other org's stays; unlock restores it", async () => {
+    const [a, b] = await pair();
+    const pub: Record<"A" | "B", string> = { A: mint(), B: mint() };
+    for (const [k, t] of [
+      ["A", a],
+      ["B", b],
+    ] as const) {
+      const id = await delegated(t);
+      await snapshot(t, id, eligible);
+      await verified(t, id);
+      expect(await publishable(id)).toBe(true);
+      await withOrg(app, t.org, (tx) =>
+        tx.execute(
+          sql`select * from set_receipt_publication(${id}::uuid, ${t.user}::uuid, true, ${pub[k]})`,
+        ),
+      );
+      expect(await lookup(pub[k])).toHaveLength(1);
+    }
+    await lock(a.org);
+    expect(await lookup(pub.A)).toEqual([]);
+    expect(await lookup(pub.B)).toHaveLength(1);
+    await unlock(a.org);
+    expect(await lookup(pub.A)).toHaveLength(1);
+    expect(await lookup(pub.B)).toHaveLength(1);
+  });
+});
