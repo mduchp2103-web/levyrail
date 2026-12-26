@@ -251,6 +251,8 @@
               </figure>
             </div>
             <div class="pic-controls">
+              <button type="button" class="clip-play" data-clip="connect">Play the clip</button>
+              <span class="illus clip-cap" hidden>Illustration with sample data</span>
               <label class="pause-l" for="pause-connect">Pause the animation</label>
             </div>
           </div>
@@ -453,6 +455,7 @@ verify = create_verify_after(
               </div>
             </div>
             <div class="pic-controls">
+              <button type="button" class="clip-play" data-clip="control">Play the clip</button>
               <span class="illus">Illustration with sample data</span>
               <label class="pause-l" for="pause-control">Pause the animation</label>
             </div>
@@ -505,6 +508,7 @@ verify = create_verify_after(
               </div>
             </div>
             <div class="pic-controls">
+              <button type="button" class="clip-play" data-clip="verify">Play the clip</button>
               <span class="illus">Illustration with sample data</span>
               <label class="pause-l" for="pause-verify">Pause the animation</label>
             </div>
@@ -525,46 +529,52 @@ verify = create_verify_after(
             </p>
           </div>
           <div class="rc-pic">
-            <div class="rc-tabs clip-slot" data-clip-slot="receipt">
-              <input class="rtab-in" type="radio" name="rtab" id="rtab-ok" checked />
-              <input class="rtab-in" type="radio" name="rtab" id="rtab-mis" />
-              <input class="rtab-in" type="radio" name="rtab" id="rtab-unk" />
-              <div class="seg rtab-bar" role="group" aria-label="A check's verdict">
-                <label class="seg-l" for="rtab-ok">Verified</label
-                ><label class="seg-l" for="rtab-mis">Mismatch</label
-                ><label class="seg-l" for="rtab-unk">Cannot be verified</label>
-              </div>
-              <div class="rc-card">
-                <div class="receipt">
-                  <div class="receipt-head">
-                    <span>Check · notion.update_page</span>
-                    <span class="rc-badges"
-                      ><span class="badge b-ok rc-ok">VERIFIED</span
-                      ><span class="badge b-mis rc-mis">MISMATCH</span
-                      ><span class="badge b-unk rc-unk">CANNOT BE VERIFIED</span></span
-                    >
-                  </div>
-                  <div class="rc-lines">
-                    <p class="rc-line rc-ok">
-                      The object is there as expected, read at the source, and made or changed at or
-                      after the start time.
-                    </p>
-                    <p class="rc-line rc-mis">
-                      The object is there but differs from what was claimed.
-                    </p>
-                    <p class="rc-line rc-unk">
-                      Levyrail cannot say whether this happened. This is not a pass.
-                    </p>
-                  </div>
-                  <dl>
-                    <dt>Evidence</dt>
-                    <dd>what Levyrail read, kept with the check</dd>
-                  </dl>
-                  <p class="rc-link">
-                    <span>Client link</span><span class="mock-btn">Make a public link</span>
-                  </p>
-                  <p class="illus">Illustration · sample data</p>
+            <div class="rc-main">
+              <div class="rc-tabs clip-slot" data-clip-slot="receipt">
+                <input class="rtab-in" type="radio" name="rtab" id="rtab-ok" checked />
+                <input class="rtab-in" type="radio" name="rtab" id="rtab-mis" />
+                <input class="rtab-in" type="radio" name="rtab" id="rtab-unk" />
+                <div class="seg rtab-bar" role="group" aria-label="A check's verdict">
+                  <label class="seg-l" for="rtab-ok">Verified</label
+                  ><label class="seg-l" for="rtab-mis">Mismatch</label
+                  ><label class="seg-l" for="rtab-unk">Cannot be verified</label>
                 </div>
+                <div class="rc-card">
+                  <div class="receipt">
+                    <div class="receipt-head">
+                      <span>Check · notion.update_page</span>
+                      <span class="rc-badges"
+                        ><span class="badge b-ok rc-ok">VERIFIED</span
+                        ><span class="badge b-mis rc-mis">MISMATCH</span
+                        ><span class="badge b-unk rc-unk">CANNOT BE VERIFIED</span></span
+                      >
+                    </div>
+                    <div class="rc-lines">
+                      <p class="rc-line rc-ok">
+                        The object is there as expected, read at the source, and made or changed at
+                        or after the start time.
+                      </p>
+                      <p class="rc-line rc-mis">
+                        The object is there but differs from what was claimed.
+                      </p>
+                      <p class="rc-line rc-unk">
+                        Levyrail cannot say whether this happened. This is not a pass.
+                      </p>
+                    </div>
+                    <dl>
+                      <dt>Evidence</dt>
+                      <dd>what Levyrail read, kept with the check</dd>
+                    </dl>
+                    <p class="rc-link">
+                      <span>Client link</span><span class="mock-btn">Make a public link</span>
+                    </p>
+                    <p class="illus">Illustration · sample data</p>
+                  </div>
+                </div>
+              </div>
+              <div class="pic-controls">
+                <button type="button" class="clip-play" data-clip="receipt">Play the clip</button>
+                <span class="illus clip-cap" hidden>Illustration with sample data</span>
               </div>
             </div>
             <div class="legend-box">
