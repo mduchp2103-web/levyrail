@@ -98,7 +98,7 @@ export function describeTarget(target: ReceiptTarget): readonly (readonly [strin
   // R10-F2: the site's public host first when the receipt carries one, its id beside it.
   return [
     ...(target.host === undefined
-      ? ([["Site", target.site_id]] as const)
+      ? ([["Site id", target.site_id]] as const)
       : ([
           ["Site", target.host],
           ["Site id", target.site_id],

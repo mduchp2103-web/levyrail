@@ -53,14 +53,19 @@ function receiptTargetRows(
   approved: boolean,
 ): readonly (readonly [string, string])[] {
   const rows = targetRows(target, content, approved);
-  // A site with a public host (R10-F2) gives "Site" (the host) and "Site id": one line still.
-  const hosted = rows[1]?.[0] === "Site id";
-  const [site, post, draft] = hosted ? [rows[0], rows[2], rows[3]] : rows;
-  const name = hosted ? `${site?.[1]} (id ${rows[1]?.[1]})` : site?.[1];
-  return rows.length === (hosted ? 4 : 3) &&
-    site?.[0] === "Site" &&
-    post !== undefined &&
-    draft !== undefined
+  // R10-F2: a site with a public host gives "Site" (the host) and "Site id"; without one, "Site
+  // id" alone, so a UUID is never shown as the site's name. One line either way.
+  const hosted = rows[0]?.[0] === "Site" && rows[1]?.[0] === "Site id";
+  const [post, draft] = hosted ? [rows[2], rows[3]] : [rows[1], rows[2]];
+  const name = hosted
+    ? `${rows[0]?.[1]} (id ${rows[1]?.[1]})`
+    : rows[0]?.[0] === "Site id"
+      ? `id ${rows[0][1]}`
+      : undefined;
+  return name !== undefined &&
+    rows.length === (hosted ? 4 : 3) &&
+    post?.[0] === "Post" &&
+    draft?.[0] === "Draft version"
     ? [["Target", `site ${name}, post ${post[1]}, draft version ${draft[1]}`]]
     : rows;
 }
