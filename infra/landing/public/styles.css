@@ -4224,10 +4224,11 @@ main {
   align-items: start;
   align-content: end;
 }
-/* 04 below 1200px, where the legend stacks under the card: the box takes its content's height,
-   so the card has no empty band above and below it (coordinator 26/12). */
+/* 02 and 04 below 1200px: the box takes its content's height, so 02's cards never spill over
+   the row under the picture and 04's card has no empty band above and below it. */
 @media (min-width: 640px) and (max-width: 1199px) {
-  .rc-tabs[data-clip-slot] {
+  .rc-tabs[data-clip-slot],
+  .ctl-pic[data-clip-slot] {
     aspect-ratio: auto;
   }
 }
@@ -4327,6 +4328,11 @@ html:not(.js) .pause-l {
 [data-clip-slot].clip-on * {
   animation-play-state: paused;
 }
+/* 02's shown card sets its own visibility, so with the clip on the picture is taken out instead;
+   the box keeps its 16:9 size. */
+.ctl-pic.clip-on > :not(.clip-video) {
+  display: none;
+}
 .sec-pic:has(.clip-on) .pause-in,
 .sec-pic:has(.clip-on) .pause-l {
   display: none;
@@ -4343,6 +4349,14 @@ html:not(.js) .pause-l {
   [data-clip-slot].clip-on .clip-video {
     position: static;
     height: auto;
+    aspect-ratio: 16 / 9;
+  }
+}
+/* 02 and 04 from 640 to 1199px take their content's height; with the clip on, the clip's 16:9,
+   a change that follows the visitor's own press. */
+@media (min-width: 640px) and (max-width: 1199px) {
+  .rc-tabs[data-clip-slot].clip-on,
+  .ctl-pic[data-clip-slot].clip-on {
     aspect-ratio: 16 / 9;
   }
 }
