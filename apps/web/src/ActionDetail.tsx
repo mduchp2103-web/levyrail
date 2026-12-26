@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { askedMoney } from "./asked-money.js";
+import { offerEnds, whyItWaits } from "./approval-facts.js";
 import { useReadCache } from "./read-cache.js";
 import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import { isDefiniteRefusal } from "./api.js";
@@ -351,6 +352,44 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   const { status, receipt } = state;
   const { snapshot, target, authorization } = receipt;
   const asked = askedMoney(snapshot.content);
+  const pendingOffer = authorization.status === "PENDING";
+  const ends = pendingOffer ? offerEnds(authorization.expires_at, new Date()) : null;
+  const goesTo =
+    targetKnown(target) && target.kind === "generic" && typeof target.host === "string"
+      ? target.host
+      : null;
+  const facts: (readonly [string, string])[] = [
+    ...asked,
+    ...(goesTo === null ? [] : [["Goes to", goesTo] as const]),
+    ...(ends === null
+      ? []
+      : [["Approve by", ends.left === null ? ends.at : `${ends.at} · ${ends.left}`] as const]),
+  ];
+  const why = pendingOffer ? whyItWaits(receipt.policy) : [];
+  // The bar's version slot while the fresh reads are out (C12 8102220763): the buttons keep
+  // their size and place, disabled, so nothing shifts when they come alive.
+  const checkLine = (
+    <p role="status" className="lr-stat-hint decision-check">
+      {state.checkFailed === true ? (
+        <>Could not check for changes, so no decision can be made on this copy. </>
+      ) : slow ? (
+        <>Still checking for changes… </>
+      ) : (
+        <>Checking for changes…</>
+      )}
+      {(state.checkFailed === true || slow) && (
+        <button
+          type="button"
+          onClick={() => {
+            setNotice(null);
+            load();
+          }}
+        >
+          Retry
+        </button>
+      )}
+    </p>
+  );
   // Two answers, one action: if they disagree it changed between the reads.
   const consistent =
     sameTarget(status, target) &&
@@ -361,6 +400,8 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   // A decision is offered only on what the page can show in full: the content and the target.
   const reviewable =
     consistent && status.status.authorization === "PENDING" && snapshot.content !== null;
+  // Only a decision on what the page shows in full gets the bar.
+  const decidable = reviewable && targetKnown(target);
   // Cancel is offered while nothing has been dispatched (api-spec §3.3), on two agreeing answers.
   const cancellable =
     api.cancelAction !== undefined &&
@@ -409,6 +450,37 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         </p>
       )}
       {waitingLine !== null && <p>{waitingLine}</p>}
+      {/* Web v3: the facts a person decides on, first (R10-F1's money; C12's approval.html item 2). */}
+      {facts.length > 0 && (
+        <dl className="approval-facts" data-testid="approval-facts">
+          {facts.map(([label, text]) => (
+            <div key={label} className="approval-fact">
+              <dt>{label}</dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {why.length > 0 && (
+        <div className="why-waits">
+          <h2 className="lr-card-title">Why it waits</h2>
+          <ul aria-label="Why it waits">
+            {why.map((r, i) => (
+              <li key={i}>
+                {r.rule === undefined ? (
+                  r.text
+                ) : (
+                  <>
+                    {r.text}
+                    <code>{r.rule}</code>
+                    {r.after}
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {/* Two cards, as on the receipt page (C12 8054523014); the decision stays outside them. */}
       <PlainCard title="Action">
         <dl>
@@ -481,17 +553,6 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         </dl>
       </PlainCard>
       <PlainCard title="Proposed content">
-        {/* R10-F1: the money asked for, in money, above the exact content. */}
-        {asked.length > 0 && (
-          <dl className="asked-money" data-testid="asked-money">
-            {asked.map(([label, text]) => (
-              <Fragment key={label}>
-                <dt>{label}</dt>
-                <dd>{text}</dd>
-              </Fragment>
-            ))}
-          </dl>
-        )}
         <Content value={snapshot.content} />
       </PlainCard>
       <p>
@@ -516,13 +577,8 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       {consistent && status.status.authorization === "PENDING" && snapshot.content === null && (
         <p role="alert">This action has no content to review, so no decision is offered.</p>
       )}
-      {reviewable && !targetKnown(target) && (
-        <p role="alert">
-          The target of this action cannot be shown by this page, so no decision is offered.
-        </p>
-      )}
       {reviewable && targetKnown(target) && (
-        // What the two buttons do, right above them (walk 6, W6-6; C12 8025648459). Who runs the
+        // What the two buttons do, once, under the facts (C12 8103041273) (walk 6, W6-6; C12 8025648459). Who runs the
         // action after Approve depends on its mode; an unknown mode names no one.
         <p className="lr-stat-hint approve-what">
           {approveMode === "managed"
@@ -533,100 +589,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           Reject stops it: it will not run.
         </p>
       )}
-      {(reviewable || cancellable) && checking && (
-        // The bar's version slot while the fresh reads are out (C12 8102220763): the buttons keep
-        // their size and place, disabled, so nothing shifts when they come alive.
-        <p role="status" className="lr-stat-hint decision-check">
-          {state.checkFailed === true ? (
-            <>Could not check for changes, so no decision can be made on this copy. </>
-          ) : slow ? (
-            <>Still checking for changes… </>
-          ) : (
-            <>Checking for changes…</>
-          )}
-          {(state.checkFailed === true || slow) && (
-            <button
-              type="button"
-              onClick={() => {
-                setNotice(null);
-                load();
-              }}
-            >
-              Retry
-            </button>
-          )}
-        </p>
-      )}
-      {reviewable && targetKnown(target) && (
-        <p>
-          <button
-            type="button"
-            className={buttonClass("primary")}
-            disabled={checking || confirmingCancel || confirmingReject}
-            onClick={() => void decide("approve", snapshot.hash)}
-          >
-            <span className="lr-btn-icon" aria-hidden="true">
-              <Icon name="check" />
-            </span>
-            Approve this version
-          </button>
-          <button
-            type="button"
-            ref={rejectButton}
-            className={buttonClass("secondary")}
-            disabled={checking || confirmingCancel || confirmingReject}
-            onClick={() => {
-              setConfirmingReject(true);
-            }}
-          >
-            <span className="lr-btn-icon" aria-hidden="true">
-              <Icon name="x" />
-            </span>
-            Reject
-          </button>
-        </p>
-      )}
-      {reviewable && targetKnown(target) && confirmingReject && (
-        // Away from the first button, so the second click of a double click cannot confirm.
-        <p
-          role="alertdialog"
-          aria-label="Confirm reject"
-          aria-describedby="reject-question"
-          // Escape is "Keep reviewing", as in any alert dialog (C12 on #2132).
-          onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
-            e.preventDefault();
-            backToReject.current = true;
-            setConfirmingReject(false);
-          }}
-        >
-          <span id="reject-question">
-            Reject this version? The action will not run. This cannot be undone.
-          </span>{" "}
-          <button
-            type="button"
-            data-variant="danger"
-            className={buttonClass("danger")}
-            onClick={() => {
-              setConfirmingReject(false);
-              void decide("reject", snapshot.hash);
-            }}
-          >
-            <span className="lr-btn-icon" aria-hidden="true">
-              <Icon name="x" />
-            </span>
-            Confirm: reject
-          </button>{" "}
-          <button
-            type="button"
-            autoFocus // the safe default takes the focus the disabled button had
-            onClick={() => {
-              backToReject.current = true;
-              setConfirmingReject(false);
-            }}
-          >
-            Keep reviewing
-          </button>
+      {reviewable && !targetKnown(target) && (
+        <p role="alert">
+          The target of this action cannot be shown by this page, so no decision is offered.
         </p>
       )}
       {settleable && (
@@ -636,6 +601,88 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           onConfirm={(resolution, note) => void resolve(resolution, note)}
         />
       )}
+      {decidable && (
+        // Web v3: one bar holds the decision and names the version Approve binds to (C12's
+        // approval.html item 4); styles.css keeps it on screen.
+        <div role="group" aria-label="Decision" className="decision-bar">
+          <p className="decision-version" data-testid="bar-version">
+            Approves version {shortHash(snapshot.hash)}
+          </p>
+          {checking && checkLine}
+          <p className="decision-buttons">
+            <button
+              type="button"
+              className={buttonClass("primary")}
+              disabled={checking || confirmingCancel || confirmingReject}
+              onClick={() => void decide("approve", snapshot.hash)}
+            >
+              <span className="lr-btn-icon" aria-hidden="true">
+                <Icon name="check" />
+              </span>
+              Approve this version
+            </button>
+            <button
+              type="button"
+              ref={rejectButton}
+              className={buttonClass("secondary")}
+              disabled={checking || confirmingCancel || confirmingReject}
+              onClick={() => {
+                setConfirmingReject(true);
+              }}
+            >
+              <span className="lr-btn-icon" aria-hidden="true">
+                <Icon name="x" />
+              </span>
+              Reject
+            </button>
+          </p>
+          {confirmingReject && (
+            // Away from the first button, so the second click of a double click cannot confirm.
+            <p
+              role="alertdialog"
+              aria-label="Confirm reject"
+              aria-describedby="reject-question"
+              // Escape is "Keep reviewing", as in any alert dialog (C12 on #2132).
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.preventDefault();
+                backToReject.current = true;
+                setConfirmingReject(false);
+              }}
+            >
+              <span id="reject-question">
+                Reject this version? The action will not run. This cannot be undone.
+              </span>{" "}
+              <button
+                type="button"
+                data-variant="danger"
+                className={buttonClass("danger")}
+                onClick={() => {
+                  setConfirmingReject(false);
+                  void decide("reject", snapshot.hash);
+                }}
+              >
+                <span className="lr-btn-icon" aria-hidden="true">
+                  <Icon name="x" />
+                </span>
+                Confirm: reject
+              </button>{" "}
+              <button
+                type="button"
+                autoFocus // the safe default takes the focus the disabled button had
+                onClick={() => {
+                  backToReject.current = true;
+                  setConfirmingReject(false);
+                }}
+              >
+                Keep reviewing
+              </button>
+            </p>
+          )}
+        </div>
+      )}
+      {!decidable && cancellable && checking && checkLine}
+      {/* Cancel is rare: at the foot of the page, never beside Approve (C12 8103041273). */}
       {cancellable && !confirmingCancel && !confirmingReject && (
         <p>
           <button
@@ -696,6 +743,11 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       )}
     </article>
   );
+}
+
+/** "9f2c…e41a": the version as the bar names it; the full hash is in the action's facts. */
+function shortHash(hash: string): string {
+  return hash.length > 12 ? `${hash.slice(0, 4)}…${hash.slice(-4)}` : hash;
 }
 
 /**

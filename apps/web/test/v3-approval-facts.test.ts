@@ -34,11 +34,25 @@ describe("offerEnds: an absolute UTC time that does not go stale", () => {
     });
   });
 
-  it("another day: the date too, and hours left", () => {
-    expect(offerEnds("2026-12-28T09:05:00Z", now)).toEqual({
-      at: "28 Dec 09:05 UTC",
-      left: "43 h left",
+  it("another day: the date too; hours under a day, then whole days up to 30 (C12 8103041273)", () => {
+    expect(offerEnds("2026-12-27T09:05:00Z", now)).toEqual({
+      at: "27 Dec 09:05 UTC",
+      left: "19 h left",
     });
+    expect(offerEnds("2026-12-28T09:05:00Z", now)?.left).toBe("in 1 day");
+    expect(offerEnds("2026-12-29T15:00:00Z", now)?.left).toBe("in 3 days");
+    expect(offerEnds("2027-01-25T14:02:00Z", now)?.left).toBe("in 30 days");
+  });
+
+  it("more than 30 days away: only the absolute time, no relative part", () => {
+    expect(offerEnds("2099-01-01T00:00:00Z", now)).toEqual({
+      at: "1 Jan 2099 00:00 UTC",
+      left: null,
+    });
+  });
+
+  it("another year: the year too, so a far end never reads as this year's", () => {
+    expect(offerEnds("2027-01-01T00:00:00Z", now)?.at).toBe("1 Jan 2027 00:00 UTC");
   });
 
   it("an offer that has ended says so", () => {

@@ -4,6 +4,7 @@
  * `formatMicros` (hard rule 1: bigint, no rounding). A value that is not a micro-unit amount is
  * left out, never guessed; an estimate that does not apply says so, never 0 (hard rule 7).
  */
+import { groupThousands } from "./approval-facts.js";
 import { formatMicros } from "./money.js";
 
 const obj = (v: unknown): Record<string, unknown> | null =>
@@ -17,7 +18,7 @@ function money(v: unknown): string | null {
   if (typeof micros !== "string" || typeof currency !== "string" || !CURRENCY.test(currency))
     return null;
   const shown = formatMicros(micros);
-  return shown === null ? null : `${shown} ${currency}`;
+  return shown === null ? null : `${groupThousands(shown)} ${currency}`;
 }
 
 /** The rows to show, in order; none for content that is not a generic action snapshot. */
