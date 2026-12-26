@@ -734,6 +734,9 @@ const operation = (d: Def): Json => {
   };
 };
 
+/** A session write that needs `admin` (ADR-017 §2.2), the role read before the body (spec §6.3b). */
+const ADMIN_WRITE_403 =
+  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked";
 const ACTION_ID = pathParam("id");
 const CONFIRM_403 =
   "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the receipt's client org; required_role names it), not_agency_member (no row in the account org; no required_role) or account_locked";
@@ -758,9 +761,6 @@ const CLIENT_ROUTE_429 =
 // ADR-028 §2.6 (spec §4.19): every webhook route is a session's; an agent key and a person's key
 // are refused as on the other session routes (the same words as MEMBERS_403 below), and every write
 // asks for the CSRF token, as does the endpoint list.
-/** A session write that needs `admin` (ADR-017 §2.2), the role read before the body (spec §6.3b). */
-const ADMIN_WRITE_403 =
-  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked";
 const WEBHOOKS_403 =
   "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked";
 const WEBHOOKS_WRITE_403 = `${WEBHOOKS_403}, or insufficient_role (ADR-017 §2.2: below admin; required_role names it)`;
@@ -982,6 +982,8 @@ const DEFS: readonly Def[] = [
         "not_confirmable (not VERIFIED and signed, and the client has no active confirmation to withdraw), confirmation_email_unchecked or confirmation_request_open",
       "429":
         "rate_limited (20 requests per org per hour: Retry-After 3600, late but never early; or the per-session limit, with its own Retry-After)",
+      "503":
+        "service_unavailable (the database was busy: a lock or statement timeout, a serialisation failure or a deadlock; nothing was written; `Retry-After: 1`)",
     },
   },
   {
@@ -1041,6 +1043,8 @@ const DEFS: readonly Def[] = [
         "not_confirmable (not VERIFIED and signed, and the client has no active confirmation to withdraw), confirmation_email_unchecked or confirmation_request_open",
       "429":
         "rate_limited (20 requests per org per hour: Retry-After 3600, late but never early; or the per-session limit, with its own Retry-After)",
+      "503":
+        "service_unavailable (the database was busy: a lock or statement timeout, a serialisation failure or a deadlock; nothing was written; `Retry-After: 1`)",
     },
   },
   {
@@ -1064,6 +1068,8 @@ const DEFS: readonly Def[] = [
     errors: {
       "429":
         "rate_limited (5 code e-mails per client org and 3 per address an hour, counted after the role and the membership; a PUT that ends unchanged counts; Retry-After)",
+      "503":
+        "service_unavailable: no sender is configured (`Retry-After: 60`), the rate limiter cannot be read (`Retry-After: 5`), or the database was busy, a lock or statement timeout, a serialisation failure or a deadlock (`Retry-After: 1`); nothing was written or sent",
     },
   },
   {
@@ -1081,6 +1087,8 @@ const DEFS: readonly Def[] = [
     errors: {
       "409":
         "code_invalid (the same body for a wrong, an expired and an exhausted code; a new PUT sends a new code)",
+      "503":
+        "service_unavailable (the database was busy: a lock or statement timeout, a serialisation failure or a deadlock; nothing was written; `Retry-After: 1`)",
     },
   },
   {
