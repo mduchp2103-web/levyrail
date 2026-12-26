@@ -5,14 +5,16 @@
 --    declares an http_check that is not eligible under §7.2 item 1. Private receipts, counts and
 --    packs already issued are unchanged: they read the stored plan and the recorded verification.
 -- http_check_eligible mirrors `httpCheckIneligible` (packages/actions-core, http-request.ts) on the
--- canonical hrefs `prepare` stores: the host (port kept when not the default), one trailing dot
--- off the name, and `expect` naming `body_contains` or `body_sha256`.
+-- canonical hrefs `prepare` stores: the host name (the port is not compared), one trailing dot
+-- off, and `expect` naming `body_contains` or `body_sha256`.
 CREATE FUNCTION http_check_eligible(p_payload jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT coalesce(
-    regexp_replace(substring(p_payload->>'url' FROM '^https://([^/?#]+)'), '[.](:[0-9]+)?$', '\1')
-      = regexp_replace(substring(p_payload->'verification'->>'url' FROM '^https://([^/?#]+)'),
-                       '[.](:[0-9]+)?$', '\1')
+    regexp_replace(regexp_replace(substring(p_payload->>'url' FROM '^https://([^/?#]+)'),
+                                  ':[0-9]+$', ''), '[.]$', '')
+      = regexp_replace(regexp_replace(substring(p_payload->'verification'->>'url'
+                                                FROM '^https://([^/?#]+)'), ':[0-9]+$', ''),
+                       '[.]$', '')
     AND jsonb_typeof(p_payload->'verification'->'expect') = 'object'
     AND (p_payload->'verification'->'expect' ? 'body_contains'
          OR p_payload->'verification'->'expect' ? 'body_sha256'),
