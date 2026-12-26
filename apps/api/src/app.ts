@@ -1,6 +1,6 @@
 import { type Context, Hono } from "hono";
 import { connectorKeyFromEnv } from "@levyrail/db";
-import type { Env } from "./auth.js";
+import { type Env, credentialLimit } from "./auth.js";
 import { ipRateLimit } from "./auth/rate-limit.js";
 import { registerE2eOutboxRoute } from "./auth/e2e-outbox.js";
 import {
@@ -382,6 +382,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       sessionSecret: deps.session.sessionSecret,
       ...(deps.apiKey === undefined ? {} : { apiKey: deps.apiKey }),
       ...(deps.maxLiveKeys === undefined ? {} : { maxLiveKeys: deps.maxLiveKeys }),
+      credentialLimit: (bucket) => credentialLimit(deps, bucket),
     });
 
   app.notFound((c) => problemResponse(c, "not_found"));

@@ -3352,7 +3352,9 @@ created_at, expires_at }`: no address, no token, no link. The route sends no mai
   and the same `PUT` sends a new code. The person (`not_agency_member`, `insufficient_role`) is
   decided before the body and before any limit counts. The limits are 5 code e-mails per client org
   and 3 per address an hour across all orgs (`429 rate_limited` with `Retry-After`); each `PUT` with a
-  valid address counts, one that ends `unchanged` too. The code's stored form is the HMAC-SHA-256
+  valid address counts, one that ends `unchanged` too. The per-address limit counts the whole
+  normalised address: addresses that differ by a `+tag` are separate buckets (the per-org limit
+  still holds). The code's stored form is the HMAC-SHA-256
   of the org and the code under an HKDF key of the session secret with its own label (ADR-034 §3.2).
 - **The link page** sends the token in a `POST` body only. `POST /public/confirmations/view` returns
   its own allowlist: the type, the verdict, each check's `check`, `result` and `checked_at`, the

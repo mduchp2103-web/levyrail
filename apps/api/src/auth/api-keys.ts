@@ -34,6 +34,11 @@ export interface ApiKeyRouteDeps extends SessionDeps {
   readonly apiKey?: ApiKeyOptions;
   /** `LEVYRAIL_FREE_MAX_KEYS` (default 10): unrevoked keys per org. */
   readonly maxLiveKeys?: number;
+  /**
+   * The per-session limit (`credentialLimit` of `../auth.ts`, bound to the app's deps): `null`
+   * counted and allowed, else the `429` or the fail-closed `503`. Absent: no limit is wired.
+   */
+  readonly credentialLimit?: (bucket: string) => Promise<Response | null>;
 }
 
 /** Scopes are fixed by the kind of key, never chosen by the caller (ADR-005 §2.9). */
@@ -184,7 +189,9 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
     // Before the CSRF token (ADR-005 §9 item 4): the tab's session is not the cookie's.
     const changed = expectedSessionMismatch(deps, c, state.sessionId);
     if (changed !== null) return changed;
-    return csrfOk(deps, c, state.sessionId) ? state : csrfFailed();
+    if (!csrfOk(deps, c, state.sessionId)) return csrfFailed();
+    // Then the per-session limit, once, before the body (ADR-005 §2.5; spec §6.3b), like the shared gates.
+    return (await deps.credentialLimit?.(`session:${state.sessionId}`)) ?? state;
   };
 
   app.get("/v1/api-keys", async (c) => {

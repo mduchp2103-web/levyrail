@@ -104,6 +104,9 @@ describePg(
         ...((await unknown.json()) as Record<string, unknown>),
         instance: undefined,
       };
+      // Only `sessionOwn` proves the org guard of `verificationOf`: RLS shows an agency its own client's row.
+      // The `key*` cases are also refused there by the agent filter (another agent's row), and `sessionOther`
+      // also by RLS (another agency's client).
       const calls = {
         keyOwn: await app.request(path(va), {
           headers: { Authorization: `Bearer ${await agencyKey(A)}` },
