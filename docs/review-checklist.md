@@ -127,6 +127,10 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] For a PR that implements an ADR, is that ADR's status on `main` **Accepted** (open the file;
       matching its text is not enough)? A Proposed ADR holds the merge (escape of 18/12/2026, #1691).
 - [ ] Does the OpenAPI document match the routes?
+- [ ] Does every new or changed session route have a test that the session's limit refuses the
+      call past it (`429`), and, where it takes a lock, that a lock timeout answers
+      `503 service_unavailable`, as CSRF is tested? A limit or busy answer left to each route is
+      missed on the next route (escape 2026-12-26-2480, audit A4-1 and A14-2).
 - [ ] Does every SQL or PL/pgSQL guard that refuses on a condition that can be NULL use
       `IS NOT TRUE` (or a `coalesce(…, false)`), never `NOT f(…)`? A definer function that checks the
       tenant also has a test called with no session org, which is refused (escape of 23/12/2026, `app_org_visible`)?
