@@ -70,6 +70,8 @@ late or expired, two operators disagreeing, finality). Production is unchanged a
 **Order matters:** nothing here works until the code that reads mainnet is on `main` and the staging worker runs a commit that
 has it. Do steps 1–7 first (they only prepare), then step 8 and the checks once the commit with the chain code is announced.
 
+> **Not read by any code yet (audit A4-4, 26/12):** the on-chain check is not on `main`, so `LEVYRAIL_X402_MAINNET` changes nothing today, `on` included. Everything below describes what it does once the chain code ships; do not turn it on before the coordinator says that code is on staging.
+>
 > **The mainnet switch (ADR-019a §3a.7):** `LEVYRAIL_X402_MAINNET`, `off` or `on`, default `off`, the same value on `levyrail-api` and
 > `levyrail-worker`. `render.yaml` declares it as `off` on both. While it is `off`, a Base mainnet payment works as today (the agent
 > reports it, it is never checked on chain), a Solana mainnet proposal is refused (`422`), and no mainnet read is made; the RPC variables
