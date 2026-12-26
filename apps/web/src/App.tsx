@@ -67,7 +67,6 @@ import { VerificationPage } from "./VerificationPage.js";
 import { createVerificationApi, verificationIdOf, type VerificationApi } from "./verification.js";
 import {
   createVerificationPublicationApi,
-  verificationPublicationOn,
   type VerificationPublicationApi,
 } from "./verification-publication.js";
 import { Overview } from "./Overview.js";
@@ -841,7 +840,7 @@ function route(
         id={verification}
         pack={api}
         signatureCheck={api.verificationSignature}
-        publication={verificationPublicationOn() ? api : undefined}
+        publication={api}
       />
     );
   if (path === NOTIFICATIONS_PATH)
