@@ -4,7 +4,7 @@ import type { Context, Hono } from "hono";
 import { readBounded } from "../routes/actions.js";
 import { type EmailSender, signInMessage } from "./email-sender.js";
 import type { HumanCheck } from "./human-check.js";
-import { clientIp, keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
+import { keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
 import { newSignInCode, signInCodeHmac, signInMessageWithCode } from "./sign-in-code.js";
 import { emailFailureReason } from "./resend-sender.js";
 import {
@@ -16,6 +16,8 @@ import {
   tooMany,
 } from "./rate-limit.js";
 import { sqlState } from "../sql-state.js";
+import { requestClientIp } from "./request-address.js";
+import type { ClientAddressSource } from "./client-address.js";
 
 /**
  * What the verify route needs on top of `AuthDeps` (ADR-005 §2.1–§2.3, §2.5). Absent → the
@@ -62,6 +64,8 @@ export interface AuthDeps {
   readonly appOrigin: string;
   /** `LEVYRAIL_TRUSTED_PROXY_HOPS` (default 0: the socket address). */
   readonly trustedProxyHops?: number;
+  /** `LEVYRAIL_CLIENT_ADDRESS_SOURCE` (ADR-005 §13): which address the per-address limits count; default the chain. */
+  readonly clientAddress?: ClientAddressSource;
   /** Token lifetime, seconds (default 900). */
   readonly magicLinkTtlSeconds?: number;
   /** Live tokens per address (default 3). */
@@ -161,7 +165,12 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
     )
       return problemJson("validation_failed", "expected email and turnstile_token");
 
-    const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
+    const ip = requestClientIp(c, {
+      source: deps.clientAddress,
+      hops,
+      socketAddress: socketAddress(c),
+      logger: deps.logger,
+    });
     if (ip === null) {
       // The proxy chain is not what was configured: refuse rather than trust a spoofable value.
       deps.logger?.error("magic link: client address unavailable");

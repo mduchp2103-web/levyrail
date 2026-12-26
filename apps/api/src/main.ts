@@ -522,6 +522,7 @@ async function startApi(
     rateLimit: {
       ipHashKey: auth.ipHashKey,
       trustedProxyHops: auth.trustedProxyHops,
+      clientAddress: auth.clientAddress,
       ipPerMinute: auth.limits.ipPerMinute,
       publicIpPerMinute: auth.limits.publicIpPerMinute,
       keyPerMinute: auth.limits.keyPerMinute,
@@ -616,6 +617,7 @@ async function startApi(
       appOrigin: auth.reservations?.appOrigin ?? null,
       ipHashKey: auth.ipHashKey,
       trustedProxyHops: auth.trustedProxyHops,
+      clientAddress: auth.clientAddress,
       logger,
     },
     auth:
@@ -635,6 +637,7 @@ async function startApi(
             ipHashKey: auth.ipHashKey,
             appOrigin: signIn.appOrigin,
             trustedProxyHops: auth.trustedProxyHops,
+            clientAddress: auth.clientAddress,
             magicLinkIpPerHour: auth.limits.magicLinkIpPerHour,
             verify: {
               signupsPerIpDay: signIn.signupsPerIpDay,
