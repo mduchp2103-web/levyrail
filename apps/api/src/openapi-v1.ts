@@ -2350,7 +2350,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/public/verifications/{public_id}",
     id: "getPublicVerification",
-    status: "planned",
+    status: "implemented",
     summary:
       "The public page of a published verification; the same 404 for anything else (spec §6.6k; ADR-032 §3.6a)",
     credential: "none",

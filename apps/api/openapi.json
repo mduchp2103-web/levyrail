@@ -18871,7 +18871,7 @@
       "get": {
         "operationId": "getPublicVerification",
         "summary": "The public page of a published verification; the same 404 for anything else (spec §6.6k; ADR-032 §3.6a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "security": [],
         "parameters": [

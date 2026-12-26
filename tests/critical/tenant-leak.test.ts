@@ -118,11 +118,14 @@ const sweptVerifications = new Set([
  * sweep is apps/api/test/public-receipt-route.pg.test.ts: a withdrawn or replaced id, an id that
  * was never published, a malformed id (an action id among them) and a sandbox or ineligible
  * action's id all give the answer of an unknown id, byte for byte, and B's id shows only B's action.
+ * The public verification (ADR-032 §3.6a) has the same sweep in
+ * apps/api/test/public-verification-route.pg.test.ts.
  */
 // The public evidence pack (ADR-034 §4.1): apps/api/test/evidence-pack-routes.pg.test.ts.
 const publicById = new Set([
   "GET /public/receipts/{public_id}",
   "GET /public/receipts/{public_id}/evidence-pack",
+  "GET /public/verifications/{public_id}",
 ]);
 /**
  * Planned routes the API does not serve yet: no answer, so nothing to leak. The block below fails
@@ -150,10 +153,9 @@ const notServed = [
   // them to a sweep.
   "POST /v1/actions/{id}/confirmation-requests",
   "POST /v1/verifications/{id}/confirmation-requests",
-  // ADR-032 §3.6a: publishing a verification, planned by C3 in #2357; the route PRs move them to
-  // a sweep (the public one to `publicById`).
+  // ADR-032 §3.6a: publishing a verification, planned by C3 in #2357; the route PR moves it to
+  // a sweep.
   "POST /v1/verifications/{id}/publication",
-  "GET /public/verifications/{public_id}",
 ] as const;
 
 const spec = JSON.parse(
