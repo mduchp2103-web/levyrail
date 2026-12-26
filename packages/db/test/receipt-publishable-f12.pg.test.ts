@@ -1,6 +1,7 @@
 // REAL POSTGRES, F12-3 and ADR-006 §7.2 item 6 (migration 0189): receipt_publishable, read again
 // at every public read, is false for an action a VERIFIED undo has reversed, and for an
 // `http.request` whose snapshot declares an http_check that is not eligible. Two tenants each.
+import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -23,6 +24,8 @@ import {
   startDelegated,
 } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
+
+const mint = () => randomBytes(16).toString("base64url");
 
 describePg("F12-3 and ADR-006 A1 item 6: receipt_publishable (0189, real Postgres)", () => {
   let pgx: FreshPostgres;
@@ -155,8 +158,16 @@ describePg("F12-3 and ADR-006 A1 item 6: receipt_publishable (0189, real Postgre
         sql`select receipt_publishable(${actionId}::uuid) as p`,
       )
     )[0]?.p;
+  /** The public lookup, with no org in the session, as levyrail_app (as the public route calls it). */
+  const lookup = (publicId: string) =>
+    queryRows<{ action_id: string }>(app, sql`select * from public_receipt_action(${publicId})`);
   /** The approved snapshot of an `http.request` whose check is `check`. */
-  const snapshot = async (t: DelegatedTenant, actionId: string, check: Record<string, unknown>) => {
+  const snapshot = async (
+    t: DelegatedTenant,
+    actionId: string,
+    check: Record<string, unknown> | null,
+    target = "https://shop.example.com/v1/orders",
+  ) => {
     const [a] = await pgx.admin.select().from(actions).where(eq(actions.id, actionId));
     await pgx.admin.insert(actionSnapshots).values({
       orgId: t.org,
@@ -166,9 +177,9 @@ describePg("F12-3 and ADR-006 A1 item 6: receipt_publishable (0189, real Postgre
         schema: "levyrail.action.v1",
         payload: {
           method: "POST",
-          url: "https://shop.example.com/v1/orders",
+          url: target,
           summary: "Create order",
-          verification: { check: "http_check", ...check },
+          ...(check === null ? {} : { verification: { check: "http_check", ...check } }),
         },
       },
       hash: a?.snapshotHash ?? "",
@@ -230,4 +241,70 @@ describePg("F12-3 and ADR-006 A1 item 6: receipt_publishable (0189, real Postgre
       }
     },
   );
+
+  it.each([
+    [
+      "the same non-default port",
+      "https://shop.example.com:8443/o/1",
+      { status: 200, body_contains: "x" },
+      "https://shop.example.com:8443/v1/orders",
+      true,
+    ],
+    ["no expect", "https://shop.example.com/o/1", {}, undefined, false],
+    ["no url", null, { status: 200, body_contains: "x" }, undefined, false],
+  ] as const)(
+    "a VERIFIED http.request whose check has %s: publishable %s",
+    async (_what, url, exp, target, ok) => {
+      const [a, b] = await pair();
+      for (const t of [a, b]) {
+        const id = await delegated(t);
+        await snapshot(
+          t,
+          id,
+          { url, ...(Object.keys(exp).length === 0 ? {} : { expect: exp }) },
+          target,
+        );
+        await verified(t, id);
+        expect(await publishable(id)).toBe(ok);
+      }
+    },
+  );
+
+  it("a VERIFIED http.request that declares no check stays publishable", async () => {
+    const [a, b] = await pair();
+    for (const t of [a, b]) {
+      const id = await delegated(t);
+      await snapshot(t, id, null);
+      await verified(t, id);
+      expect(await publishable(id)).toBe(true);
+    }
+  });
+
+  it("as levyrail_app, the public read drops a published receipt whose check is ineligible; the other org's stays", async () => {
+    const [a, b] = await pair();
+    const id = { A: await delegated(a), B: await delegated(b) };
+    const pub = { A: mint(), B: mint() };
+    for (const [t, k] of [
+      [a, "A"],
+      [b, "B"],
+    ] as const) {
+      await verified(t, id[k]);
+      await withOrg(app, t.org, (tx) =>
+        tx.execute(
+          sql`select * from set_receipt_publication(${id[k]}::uuid, ${t.user}::uuid, true, ${pub[k]})`,
+        ),
+      );
+    }
+    expect(await lookup(pub.A)).toHaveLength(1);
+    await snapshot(a, id.A, {
+      url: "https://status.example.org/ok",
+      expect: { status: 200, body_contains: "x" },
+    });
+    await snapshot(b, id.B, {
+      url: "https://shop.example.com/o/1",
+      expect: { status: 200, body_contains: "x" },
+    });
+    expect(await lookup(pub.A)).toEqual([]);
+    expect(await lookup(pub.B)).toHaveLength(1);
+  });
 });

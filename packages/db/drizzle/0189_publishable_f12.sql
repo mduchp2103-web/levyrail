@@ -46,7 +46,7 @@ BEGIN
   -- 0189, F12-3: an action that a VERIFIED undo of its org has reversed is not published as done.
   IF EXISTS (SELECT 1 FROM public.actions u
                WHERE u.undoes_action_id = a.id AND u.org_id = a.org_id
-                 AND u.verification_status = 'VERIFIED') THEN
+                 AND u.execution_status = 'SUCCEEDED' AND u.verification_status = 'VERIFIED') THEN
     RETURN false;
   END IF;
   -- 0189, ADR-006 §7.2 item 6: an `http.request` whose approved snapshot declares an http_check
