@@ -34,10 +34,9 @@ describe("the declared check is shown to the approver", () => {
     expect(m.buttons).toBe(true);
     expect(field(m, "Check URL")).toBe("https://api.example.com/v1/things/7");
     expect(field(m, "Check expects")).toBe(
-      'status 200; body contains "order 7 shipped"; body sha256 cdcdcdcd…',
+      `status 200; body contains "order 7 shipped"; body sha256 ${SHA}`,
     );
     expect(field(m, "Check result")).toBeUndefined();
-    expect(JSON.stringify(m)).not.toContain(SHA);
   });
 
   it("a status alone is shown, and said to verify nothing", () => {
@@ -62,6 +61,36 @@ describe("the declared check is shown to the approver", () => {
         "This check cannot verify the action: it does not read the action's own host.",
       );
     }
+  });
+
+  it("a check with a body hash and no text is eligible: nothing to say against it", () => {
+    const m = msg(check({}, { body_contains: undefined, body_sha256: SHA }));
+    expect(m.buttons).toBe(true);
+    expect(field(m, "Check expects")).toBe(`status 200; body sha256 ${SHA}`);
+    expect(field(m, "Check result")).toBeUndefined();
+  });
+
+  it("the longest message that still has buttons fits Slack's 3000 and Telegram's 4096 characters", () => {
+    const pad = (n: number) => "a".repeat(n);
+    // action URL + check URL + body text = 2400: the limit; one more and there are no buttons
+    const actionUrl = `https://api.example.com/${pad(2040 - 24)}`;
+    const checkUrl = `https://api.example.com/${pad(2400 - actionUrl.length - 256 - 24)}`;
+    const longest = (extra: number) =>
+      msg({
+        url: actionUrl,
+        ...check(
+          { url: checkUrl + pad(extra) },
+          { body_contains: "b".repeat(256), body_sha256: SHA },
+        ),
+      });
+    const ok = longest(0);
+    expect(ok.buttons).toBe(true);
+    const slack = renderSlack(ok) as { blocks: { text?: { text: string } }[] };
+    const section = slack.blocks.map((b) => b.text?.text ?? "").join("\n");
+    expect(section.length).toBeGreaterThan(2400);
+    expect(section.length).toBeLessThan(3000);
+    expect(JSON.stringify(renderTelegram(ok)).length).toBeLessThan(4096);
+    expect(longest(1).buttons).toBe(false);
   });
 
   it("any status of 200 to 299 is shown as it is", () => {
@@ -93,6 +122,10 @@ describe("the declared check is shown to the approver", () => {
       check({ url: "http://api.example.com/v1/x" }),
       check({}, { body_sha256: "zz" }),
       check({}, { status: 404 }),
+      check({}, { status: 199 }),
+      check({}, { status: 300 }),
+      { verification: null },
+      { verification: [] },
       { verification: "https://api.example.com/x" },
       { verification: { check: "http_check", url: "https://api.example.com/x" } },
       {

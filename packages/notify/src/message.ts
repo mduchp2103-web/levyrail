@@ -80,8 +80,8 @@ function amountField(payload: Readonly<Record<string, unknown>>): MessageField |
   return shown === null ? null : { label: "Amount", value: shown, code: true };
 }
 
-/** `null` means: not every decisive field can be shown in full, so no buttons. */
 const HEX64 = /^[0-9a-f]{64}$/;
+const CHECK_SHOWN_MAX = 2400;
 
 /**
  * The `http_check` an agent declared for an `http.request` (ADR-006 A1 §7.2 item 4). `[]` when none
@@ -114,6 +114,12 @@ function checkFields(v: unknown, actionUrl: string): MessageField[] | null {
     return null;
   const sha = x["body_sha256"];
   if (sha !== undefined && (typeof sha !== "string" || !HEX64.test(sha))) return null;
+  // one chat message holds at most 3000 characters in Slack and 4096 in Telegram: a check that would
+  // not fit next to the action's own URL is not shown, so there are no buttons (never a message the
+  // provider refuses, and never a part of the check cut off)
+  const shownLength =
+    actionUrl.length + url.length + (typeof contains === "string" ? contains.length : 0);
+  if (shownLength > CHECK_SHOWN_MAX) return null;
   let sameHost: boolean;
   try {
     sameHost = new URL(url).host === new URL(actionUrl).host;
@@ -127,7 +133,7 @@ function checkFields(v: unknown, actionUrl: string): MessageField[] | null {
   const expects = [
     `status ${status}`,
     ...(typeof contains === "string" ? [`body contains "${contains}"`] : []),
-    ...(typeof sha === "string" ? [`body sha256 ${sha.slice(0, 8)}…`] : []),
+    ...(typeof sha === "string" ? [`body sha256 ${sha}`] : []),
   ];
   return [
     { label: "Check URL", value: url, code: true },
@@ -144,6 +150,7 @@ function checkFields(v: unknown, actionUrl: string): MessageField[] | null {
   ];
 }
 
+/** `null` means: not every decisive field can be shown in full, so no buttons. */
 function decisiveFields(
   type: string,
   payload: Readonly<Record<string, unknown>>,
@@ -165,8 +172,7 @@ function decisiveFields(
     if (url === null || !SHOWABLE_URL.test(url) || UNSHOWABLE_IN_URL.test(url) || /[?#]/.test(url))
       return null;
     const bound = p["body_sha256"];
-    if (bound !== undefined && (typeof bound !== "string" || !/^[0-9a-f]{64}$/.test(bound)))
-      return null;
+    if (bound !== undefined && (typeof bound !== "string" || !HEX64.test(bound))) return null;
     // ADR-006 A1 §7.2 item 4: the declared check is shown, whole, or there are no buttons
     const checked = checkFields(p["verification"], url);
     if (checked === null) return null;
