@@ -33,8 +33,8 @@ const tag = (key: string, ip: string | null): string | null =>
  *
  * It answers `socket` (the peer address of the connection: the proxy's, or the caller's),
  * `forwarded_for_count`, one keyed tag per `X-Forwarded-For` entry in order, and `counted_tag`
- * (the tag of the address the limits count with the configured hops, or null when the chain is
- * shorter than the hops). The `X-Forwarded-For` entries themselves are never returned.
+ * (the tag of the address the limits count with the configured source and hops, or null when the chain is
+ * shorter than the hops or the trusted front named an address that is none). The `X-Forwarded-For` entries themselves are never returned.
  */
 export function registerE2eClientAddressRoute(app: Hono<Env>, deps: E2eClientAddressDeps): void {
   app.get("/internal/e2e/client-address", (c) => answer(c, deps, false));

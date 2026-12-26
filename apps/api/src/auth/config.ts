@@ -380,6 +380,20 @@ function clientAddressDiagOf(env: Env, mode: RuntimeEnv): { readonly secret: str
 }
 
 /**
+ * Every value of the environment that is a secret by its name, for the check that the forward secret differs
+ * from all of them. By name, not by a hand-kept list, so a secret added later is covered (ADR-005 §13 item 5).
+ */
+export function otherSecretsOf(env: Env): string[] {
+  const secretName = /^LEVYRAIL_\w*(SECRET|SECRETS|KEY|KEYS|KEK|TOKEN|TOKENS|PEPPER|PASSWORD)$/;
+  return Object.entries(env)
+    .filter(
+      ([k, v]) =>
+        k !== "LEVYRAIL_WEB_FORWARD_SECRET" && secretName.test(k) && v !== undefined && v !== "",
+    )
+    .map(([, v]) => v as string);
+}
+
+/**
  * `LEVYRAIL_CLIENT_ADDRESS_SOURCE` and `LEVYRAIL_WEB_FORWARD_SECRET` (ADR-005 §13 items 4 and 5): the start-up
  * refuses a typo, a short or non-ASCII secret and a secret equal to another one; the message names the
  * variable, never the value.
@@ -601,18 +615,7 @@ export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string):
     ]),
     clientAddressDiag: clientAddressDiagOf(env, mode),
     trustedProxyHops: int(env, "LEVYRAIL_TRUSTED_PROXY_HOPS", 0, 0, 5),
-    clientAddress: clientAddressOf(env, [
-      sessionSecret,
-      ipHashKey,
-      env.LEVYRAIL_API_KEY_PEPPER ?? "",
-      env.LEVYRAIL_CHAT_CODE_KEY ?? "",
-      env.LEVYRAIL_E2E_SECRET ?? "",
-      env.LEVYRAIL_TURNSTILE_SECRET ?? "",
-      env.LEVYRAIL_RESEND_API_KEY ?? "",
-      env.LEVYRAIL_TELEGRAM_WEBHOOK_SECRET ?? "",
-      env.LEVYRAIL_CONNECTOR_SECRET_KEY ?? "",
-      env.LEVYRAIL_PII_KEK ?? "",
-    ]),
+    clientAddress: clientAddressOf(env, otherSecretsOf(env)),
     oauth: oauthOf(env),
     signIn: signIn(env, mode, databaseUrl),
     reservations: reservations(env, mode),

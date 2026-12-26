@@ -38,6 +38,24 @@ describe("client address source at start-up", () => {
     ).toBe("forwarder");
   });
 
+  it("the forward secret must differ from every secret of the environment, by name (also one added later)", () => {
+    const names = [
+      "LEVYRAIL_SLACK_SIGNING_SECRET",
+      "LEVYRAIL_OAUTH_GITHUB_CLIENT_SECRET",
+      "LEVYRAIL_TOKEN_KEYS",
+      "LEVYRAIL_VERIFY_HASH_KEY",
+      "LEVYRAIL_PII_KEK",
+      "LEVYRAIL_TELEGRAM_BOT_TOKEN",
+      "LEVYRAIL_RUNTIME_ROLE_PASSWORD",
+      "LEVYRAIL_NEXT_YEAR_SECRET",
+    ];
+    for (const name of names)
+      expect(() => load({ [name]: FORWARD, LEVYRAIL_WEB_FORWARD_SECRET: FORWARD }), name).toThrow(
+        /must differ/,
+      );
+    expect(() => load({ LEVYRAIL_WEB_FORWARD_SECRET: FORWARD })).not.toThrow();
+  });
+
   it("stops the start-up on a typo, a missing, short or reused secret, as an AuthConfigError", () => {
     const cases: [Record<string, string>, RegExp][] = [
       [{ LEVYRAIL_CLIENT_ADDRESS_SOURCE: "Chain" }, /LEVYRAIL_CLIENT_ADDRESS_SOURCE/],

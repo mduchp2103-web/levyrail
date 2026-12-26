@@ -1,13 +1,14 @@
 // The counted client address of one request, for every per-address limit (ADR-005 §2.5, §13). It reads the
 // request through `countedClientAddress`; `null` means "refuse with 503", as every caller already does for a
 // proxy chain that is not the configured one. A forwarder secret that does not match, and a header the edge
-// sent that is no address, are logged as one fixed line at most once a minute: the request is counted at the
+// sent that is no address, are logged as one fixed line at most once a minute, with the count of the lines left out: the request is counted at the
 // chain address as if the headers were absent, and the log never holds a header value or the secret.
 import type { Context } from "hono";
 import { type ClientAddressSource, CHAIN_SOURCE, countedClientAddress } from "./client-address.js";
 
 const MISMATCH_LOG_EVERY_MS = 60_000;
 let lastMismatchLog = 0;
+let suppressed = 0;
 
 export interface AddressLogger {
   readonly error: (message: string) => void;
@@ -39,8 +40,12 @@ export function requestClientIp(
     const at = (options.now ?? Date.now)();
     if (at - lastMismatchLog >= MISMATCH_LOG_EVERY_MS) {
       lastMismatchLog = at;
-      options.logger?.error("client address: a front header was sent that is not accepted");
-    }
+      const skipped = suppressed;
+      suppressed = 0;
+      options.logger?.error(
+        `client address: a front header was sent that is not accepted (${skipped} more since the last line)`,
+      );
+    } else suppressed += 1;
   }
   return r.ip;
 }
@@ -48,4 +53,5 @@ export function requestClientIp(
 /** For tests: forget the throttle. */
 export function resetAddressLogThrottle(): void {
   lastMismatchLog = 0;
+  suppressed = 0;
 }
