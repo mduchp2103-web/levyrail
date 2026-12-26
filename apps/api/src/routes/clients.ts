@@ -24,7 +24,6 @@ import { resolveSession } from "@levyrail/db";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { Env } from "../auth.js";
-import { credentialLimit } from "../auth.js";
 import { clientIp, keyedHash } from "../auth/identity.js";
 import {
   createCounter,
@@ -191,8 +190,6 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
   app.get("/v1/clients", async (c) => {
     const state = await signedInPerson(c, deps, { csrf: true });
     if (state instanceof Response) return state;
-    const limited = await credentialLimit(deps, `session:${state.sessionId}`);
-    if (limited !== null) return limited;
     if (Object.keys(c.req.queries()).length > 0)
       return problemResponse(c, "validation_failed", { detail: "unknown query parameter" });
     const list = await store.list(credentialOf(state));
@@ -206,8 +203,6 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
   app.post("/v1/clients", async (c) => {
     const state = await signedInPerson(c, deps, { csrf: true });
     if (state instanceof Response) return state;
-    const limited = await credentialLimit(deps, `session:${state.sessionId}`);
-    if (limited !== null) return limited;
     // ADR-017 §2.2: adding a client org is the `owner`'s; after the per-session limit and before
     // the body (spec §6.3b: limits, scope, role, body). A viewer of one client must not open another
     // org under the account (C4-F1).
@@ -255,8 +250,6 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
   app.post("/v1/session/client", async (c) => {
     const state = await signedInPerson(c, deps, { csrf: true });
     if (state instanceof Response) return state;
-    const limited = await credentialLimit(deps, `session:${state.sessionId}`);
-    if (limited !== null) return limited;
     const body = await readBody(c, SwitchClientRequest);
     if (body instanceof Response) return body;
     const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
