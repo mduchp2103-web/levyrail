@@ -74,6 +74,11 @@ describe("the weekly e-mail: approval and verification states (ADR-027 §7.2 ite
     expect(text).not.toContain("did not match");
   });
 
+  it("the limits are legitimate: every success read wrongly, every proposal not held", () => {
+    expect(() => buildWeeklyReportEmail(input({ verificationFailed: 8 }))).not.toThrow();
+    expect(() => buildWeeklyReportEmail(input({ invalidated: 7, expired: 5 }))).not.toThrow();
+  });
+
   it("a week whose only number is a new one cannot say it had no action", () => {
     const none = {
       proposed: 0,

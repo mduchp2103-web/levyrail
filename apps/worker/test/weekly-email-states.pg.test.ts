@@ -1,4 +1,4 @@
-// REAL POSTGRES, F8-1 and F8-2 (ADR-027 A2 §7.2 item 5): the weekly e-mail as the worker builds it
+// REAL POSTGRES (as the worker's own role), F8-1 and F8-2 (ADR-027 A2 §7.2 item 5): the weekly e-mail as the worker builds it
 // says when Levyrail's own read did not match and counts the approvals that did not hold, from the
 // database function's own totals (not a stand-in). Two orgs: each mail holds its own org's figures.
 import { sql } from "drizzle-orm";
@@ -60,14 +60,15 @@ describePg("the weekly e-mail: approval and verification states (real Postgres)"
     // Org B has only a matched read: none of the new lines.
     await made(b, { auth: "AUTHORIZED", verification: "VERIFIED" });
 
-    const mailA = await buildWeeklyMail(pgx.app, a.org, ORIGIN, A_WEEK_ON);
-    const mailB = await buildWeeklyMail(pgx.app, b.org, ORIGIN, A_WEEK_ON);
+    const mailA = await buildWeeklyMail(pgx.worker, a.org, ORIGIN, A_WEEK_ON);
+    const mailB = await buildWeeklyMail(pgx.worker, b.org, ORIGIN, A_WEEK_ON);
     const la = (mailA?.text ?? "").split("\n");
     const at = la.findIndex((x) => x.startsWith("  Ended SUCCEEDED: 3"));
     expect(at).toBeGreaterThan(-1);
     // F8-1: a part of the successes, on the line right under them.
     expect(la[at + 1]).toBe("    Of these, Levyrail's read did not match: 2");
     // F8-2: counted apart, and not in "Approved by a person".
+    expect(la).toContain("  Approved by a person: 3");
     expect(la).toContain("  Invalidated by a change: 1");
     expect(la).toContain("  Expired before it ran: 1");
     const text = mailB?.text ?? "";
