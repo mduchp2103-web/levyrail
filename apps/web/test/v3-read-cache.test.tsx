@@ -127,4 +127,55 @@ describe("useRead", () => {
     });
     expect(screen.getByText("loading")).toBeTruthy();
   });
+
+  describe("maxAge 0: a page that decides on what it shows (C8 8102150761)", () => {
+    function Decide({ read }: { read: () => Promise<string> }) {
+      const r = useRead("approval", read, { hold: false, maxAge: 0 });
+      if (r.kind !== "ready") return <p>{r.kind}</p>;
+      const state = r.refreshFailed ? "refresh failed" : r.fresh ? "fresh" : "checking";
+      return <p>{`${r.value}: ${state}`}</p>;
+    }
+    const showDecide = (cache: ReadCache, read: () => Promise<string>) =>
+      render(
+        <ReadCacheProvider cache={cache}>
+          <Decide read={read} />
+        </ReadCacheProvider>,
+      );
+
+    it("a kept copy is drawn as checking until the fresh read lands", async () => {
+      const cache = new ReadCache();
+      await cache.load("approval", () => Promise.resolve("hash 1"));
+      const next = deferred<string>();
+      showDecide(cache, () => next.promise);
+      expect(screen.getByText("hash 1: checking")).toBeTruthy();
+      await act(async () => {
+        next.resolve("hash 2");
+        await next.promise;
+      });
+      expect(screen.getByText("hash 2: fresh")).toBeTruthy();
+    });
+
+    it("a failed refresh is never fresh", async () => {
+      const cache = new ReadCache();
+      await cache.load("approval", () => Promise.resolve("hash 1"));
+      const next = deferred<string>();
+      showDecide(cache, () => next.promise);
+      await act(async () => {
+        next.reject(new TypeError("network"));
+        await next.promise.catch(() => undefined);
+      });
+      expect(screen.getByText("hash 1: refresh failed")).toBeTruthy();
+    });
+
+    it("a first read is fresh once it lands", async () => {
+      const cache = new ReadCache();
+      const first = deferred<string>();
+      showDecide(cache, () => first.promise);
+      await act(async () => {
+        first.resolve("hash 1");
+        await first.promise;
+      });
+      expect(screen.getByText("hash 1: fresh")).toBeTruthy();
+    });
+  });
 });

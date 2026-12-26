@@ -24,10 +24,15 @@ type Entry =
       readonly value: unknown;
       readonly at: number;
       readonly refreshing: boolean;
+      /** Which answer this is, counted across the cache: a later answer has a larger n. */
+      readonly n: number;
+      /** The last refresh failed: the value is older than its time says. */
+      readonly refreshError?: unknown;
     }
   | { readonly kind: "failed"; readonly error: unknown; readonly at: number };
 
 export class ReadCache {
+  private answers = 0;
   private readonly entries = new Map<string, Entry>();
   private readonly listeners = new Map<string, Set<() => void>>();
   /** When the first visit of each key stops holding the page before it and shows its skeleton. */
@@ -56,7 +61,13 @@ export class ReadCache {
     const promise = read().then(
       (value) => {
         if (generation === this.generation)
-          this.set(key, { kind: "ready", value, at: this.now(), refreshing: false });
+          this.set(key, {
+            kind: "ready",
+            value,
+            at: this.now(),
+            refreshing: false,
+            n: ++this.answers,
+          });
         return value;
       },
       (error: unknown) => {
@@ -64,7 +75,8 @@ export class ReadCache {
         // A refresh that fails keeps the kept value: the page still shows what it showed.
         const kept = this.entries.get(key);
         // Its time is now, so it is not asked again on every render until FRESH_MS has passed.
-        if (kept?.kind === "ready") this.set(key, { ...kept, at: this.now(), refreshing: false });
+        if (kept?.kind === "ready")
+          this.set(key, { ...kept, at: this.now(), refreshing: false, refreshError: error });
         else this.set(key, { kind: "failed", error, at: this.now() });
         return undefined;
       },
@@ -75,6 +87,11 @@ export class ReadCache {
       entry?.kind === "ready" ? { ...entry, refreshing: true } : { kind: "pending", promise },
     );
     return promise;
+  }
+
+  /** How many answers the cache has had so far. */
+  answered(): number {
+    return this.answers;
   }
 
   /** Forget every kept value whose key starts with one of these (after a write). */
@@ -147,6 +164,13 @@ export type Read<T> =
       readonly value: T;
       /** A newer answer is on its way; the value shown is the kept one. */
       readonly refreshing: boolean;
+      /**
+       * The value came from the server after this page was drawn (it was not only kept from an
+       * earlier visit). A page that decides on it (an approval) waits for this.
+       */
+      readonly fresh: boolean;
+      /** The last refresh failed; the value shown is the kept one. */
+      readonly refreshFailed: boolean;
       readonly reload: () => void;
     };
 
@@ -182,6 +206,13 @@ export function useRead<T>(
   useEffect(() => cache.subscribe(key, bump), [cache, key]);
   // With maxAge 0 the refresh is asked once per mount, not on every render.
   const asked = useRef<string | null>(null);
+  // The answers counted before this mount (and key): one with a larger n came after it.
+  const mountedAt = useRef<number>(-1);
+  const mountedKey = useRef<string | null>(null);
+  if (mountedKey.current !== key) {
+    mountedKey.current = key;
+    mountedAt.current = cache.answered();
+  }
   let entry = cache.peek(key);
   // Start (or refresh) during render: a kept value is drawn in this very frame, and a first read
   // leaves as early as it can. `load` neither throws nor starts a second read for the same key.
@@ -215,6 +246,8 @@ export function useRead<T>(
       kind: "ready",
       value: entry.value as T,
       refreshing: entry.refreshing,
+      fresh: !entry.refreshing && entry.n > mountedAt.current && entry.refreshError === undefined,
+      refreshFailed: entry.refreshError !== undefined,
       reload: () => {
         void cache.load(key, () => readNow.current(), true);
       },
