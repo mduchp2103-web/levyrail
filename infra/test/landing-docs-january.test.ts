@@ -134,6 +134,11 @@ describe("/docs-evidence-pack: the pack as the API serves it", () => {
       "An admin of the workspace can make a check's receipt public with POST /v1/verifications/{id}/publication",
     );
     expect(v).not.toContain("A public page for a verify-only receipt");
+    expect(v).toContain(
+      "Like an action's receipt, a check's receipt takes its place in the daily fingerprint",
+    );
+    expect(v).not.toContain("comes later");
+    expect(src("apps/worker/src/anchor-tree.ts")).toContain("receipt and verification signatures");
     expect(src("apps/api/src/routes/verification-publication.ts")).toContain(
       'requireRole(c, state.session.role, "admin")',
     );

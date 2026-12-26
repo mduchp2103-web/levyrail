@@ -213,8 +213,9 @@
             admin of the workspace can make a check's receipt public with
             <code>POST /v1/verifications/{id}/publication</code> and <code>{"public": true}</code>,
             and private again with <code>false</code>; anyone with its link then reads it at
-            <code>GET /public/verifications/{public_id}</code>. Its place in the daily fingerprint
-            comes later; this page will say when.
+            <code>GET /public/verifications/{public_id}</code>. Like an action's receipt, a check's
+            receipt takes its place in the daily fingerprint, and its evidence pack holds that day's
+            files.
           </p>
           <p>
             Levyrail checks what the source shows. It cannot tell who made the change, and a
