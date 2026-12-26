@@ -25,7 +25,7 @@ const agent = (over: Partial<AgentRate>): AgentRate =>
     verified: 0,
     not_checked: 0,
     ...over,
-  }) as AgentRate;
+  });
 const day = (since: string, agents: AgentRate[]): VerifiedRates => ({
   window: { since, until: since },
   agents,
