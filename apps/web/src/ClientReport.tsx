@@ -59,6 +59,10 @@ function decision(r: MonthlyReport["rows"][number]): string {
   if (r.approval === "approved") return "Approved by a person";
   if (r.approval === "refused") return "Refused by a person";
   if (r.approval === "waiting") return "Waiting for a person";
+  // ADR-027 §7.2 item 1: an approval that lost its validity, or ran out of time, did not run.
+  if (r.approval === "invalidated")
+    return "Approval no longer valid: the action changed, so it did not run";
+  if (r.approval === "expired") return "Ran out of time: it did not run";
   if (r.policy_decision === "ALLOW") return "Allowed by policy";
   if (r.policy_decision === "DENY") return "Refused by policy";
   return "Needed a person; no answer recorded";
@@ -139,6 +143,10 @@ const ACTION_COLUMNS: readonly Column<Row>[] = [
         {r.outcome === null ? "not ended" : <StatusBadge status={r.outcome} />}
         {r.settled_by_customer && (
           <span className="client-sub"> (settled by the customer, self-reported)</span>
+        )}
+        {/* ADR-027 §7.2 item 2: a success whose own independent read failed says so beside it. */}
+        {r.outcome === "SUCCEEDED" && r.verification === "FAILED" && (
+          <span className="client-sub"> but the independent read did not match</span>
         )}
       </>
     ),
@@ -432,6 +440,14 @@ function ClientBody({
           </p>
           <p className="client-tile-note">{verifiedShare(evidence.verified, totals.succeeded)}</p>
         </div>
+        {/* ADR-027 §7.2 item 3: the server's count, shown only when there is one; never a 0. */}
+        {totals.verification_failed !== undefined && totals.verification_failed > 0 && (
+          <div className="client-tile">
+            <p className="client-tile-label">Read did not match</p>
+            <p className="client-tile-value">{totals.verification_failed}</p>
+            <p className="client-tile-note">successes whose independent read did not match</p>
+          </div>
+        )}
         <div className="client-tile">
           <p className="client-tile-label">Measured</p>
           {cost.length === 0 ? (
