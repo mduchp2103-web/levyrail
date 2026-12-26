@@ -122,7 +122,7 @@ function checkFields(v: unknown, actionUrl: string): MessageField[] | null {
   if (shownLength > CHECK_SHOWN_MAX) return null;
   let sameHost: boolean;
   try {
-    sameHost = new URL(url).host === new URL(actionUrl).host;
+    sameHost = new URL(url).hostname === new URL(actionUrl).hostname;
   } catch {
     return null;
   }
@@ -142,7 +142,7 @@ function checkFields(v: unknown, actionUrl: string): MessageField[] | null {
       ? []
       : [
           {
-            label: "Check result",
+            label: "About this check",
             value: `This check cannot verify the action: ${reasons.join("; ")}.`,
             code: false,
           },

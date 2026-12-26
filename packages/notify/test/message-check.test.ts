@@ -36,14 +36,14 @@ describe("the declared check is shown to the approver", () => {
     expect(field(m, "Check expects")).toBe(
       `status 200; body contains "order 7 shipped"; body sha256 ${SHA}`,
     );
-    expect(field(m, "Check result")).toBeUndefined();
+    expect(field(m, "About this check")).toBeUndefined();
   });
 
   it("a status alone is shown, and said to verify nothing", () => {
     const m = msg(check({}, { body_contains: undefined }));
     expect(m.buttons).toBe(true);
     expect(field(m, "Check expects")).toBe("status 200");
-    expect(field(m, "Check result")).toBe(
+    expect(field(m, "About this check")).toBe(
       "This check cannot verify the action: it compares no content.",
     );
   });
@@ -52,12 +52,11 @@ describe("the declared check is shown to the approver", () => {
     for (const url of [
       "https://static.example.net/index.html",
       "https://www.api.example.com/v1/things/7",
-      "https://api.example.com:8443/v1/things/7",
     ]) {
       const m = msg(check({ url }));
       expect(m.buttons).toBe(true);
       expect(field(m, "Check URL")).toBe(url);
-      expect(field(m, "Check result")).toBe(
+      expect(field(m, "About this check")).toBe(
         "This check cannot verify the action: it does not read the action's own host.",
       );
     }
@@ -67,7 +66,7 @@ describe("the declared check is shown to the approver", () => {
     const m = msg(check({}, { body_contains: undefined, body_sha256: SHA }));
     expect(m.buttons).toBe(true);
     expect(field(m, "Check expects")).toBe(`status 200; body sha256 ${SHA}`);
-    expect(field(m, "Check result")).toBeUndefined();
+    expect(field(m, "About this check")).toBeUndefined();
   });
 
   it("the longest message that still has buttons fits Slack's 3000 and Telegram's 4096 characters", () => {
@@ -99,14 +98,15 @@ describe("the declared check is shown to the approver", () => {
     );
   });
 
-  it("the host is compared as a host: case and a default port do not make a second host", () => {
-    const m = msg(check({ url: "https://API.example.com:443/other" }));
-    expect(field(m, "Check result")).toBeUndefined();
+  it("the host name is compared (ADR-006 A1 §7.2 item 1): case and any port do not make a second host", () => {
+    for (const url of ["https://API.example.com:443/other", "https://api.example.com:8443/other"]) {
+      expect(field(msg(check({ url })), "About this check")).toBeUndefined();
+    }
   });
 
   it("both reasons are said when both hold", () => {
     const m = msg(check({ url: "https://other.example.net/x" }, { body_contains: undefined }));
-    expect(field(m, "Check result")).toBe(
+    expect(field(m, "About this check")).toBe(
       "This check cannot verify the action: it does not read the action's own host; it compares no content.",
     );
   });
