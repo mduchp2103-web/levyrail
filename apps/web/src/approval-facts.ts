@@ -1,0 +1,65 @@
+/**
+ * Web v3, the approval page's facts (C12's approval.html): money with thousands grouping, the end
+ * of the offer as an absolute UTC time, and why the action waits, from the receipt's own `policy`
+ * block. Only what the API serves; nothing is invented (8101270450).
+ */
+
+const DECIMAL = /^(-?)([0-9]+)(\.[0-9]+)?$/;
+
+/**
+ * "2500.00" → "2,500.00": a display step after `formatMicros`, on the string only, so nothing is
+ * rounded and no amount passes through `number` (hard rule 1). Anything else is returned as it is.
+ */
+export function groupThousands(decimal: string): string {
+  const m = DECIMAL.exec(decimal);
+  if (m === null) return decimal;
+  const [, sign = "", whole = "", fraction = ""] = m;
+  return `${sign}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${fraction}`;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * When the offer ends: the absolute UTC time (with the date when it is not today's), and the time
+ * left as words. Null when there is no end or it cannot be read.
+ */
+export function offerEnds(
+  expiresAt: string | null | undefined,
+  now: Date,
+): { at: string; left: string } | null {
+  if (expiresAt === null || expiresAt === undefined) return null;
+  const end = new Date(expiresAt);
+  if (Number.isNaN(end.getTime())) return null;
+  const time = `${pad(end.getUTCHours())}:${pad(end.getUTCMinutes())} UTC`;
+  const sameDay = end.toISOString().slice(0, 10) === now.toISOString().slice(0, 10);
+  const at = sameDay ? time : `${end.getUTCDate()} ${MONTHS[end.getUTCMonth()]} ${time}`;
+  const minutes = Math.floor((end.getTime() - now.getTime()) / 60_000);
+  const left =
+    minutes <= 0
+      ? "ended"
+      : minutes < 120
+        ? `${minutes} min left`
+        : `${Math.floor(minutes / 60)} h left`;
+  return { at, left };
+}
+
+/** The receipt's policy block, as far as these words read it. */
+export interface PolicyDecision {
+  version: number | null;
+  decision: string;
+  matched_rules: readonly string[];
+  document_hash: string | null;
+  reason?: string;
+}
+
+/** Why the action waits for a person, in the receipt's own terms; nothing for any other decision. */
+export function whyItWaits(policy: PolicyDecision | undefined): readonly string[] {
+  if (policy === undefined || policy.decision !== "REQUIRE_APPROVAL") return [];
+  if (policy.reason === "no_policy" || policy.version === null)
+    return ["No policy is set, so every action waits for a person."];
+  const v = `Policy version ${policy.version}`;
+  if (policy.matched_rules.length === 0)
+    return [`${v}: no rule allowed it, so it waits for a person by default.`];
+  return policy.matched_rules.map((rule) => `${v}: rule ${rule} asks for a person.`);
+}
