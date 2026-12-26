@@ -390,6 +390,53 @@ SITE_B = payload(1, action_id=OTHER_ACTION, target__host="shop-b.example.com")
 case("a second action and site on the public receipt",
      public(SITE_B, signatures=[entry(ACTIVE, SITE_B)]), "valid", 1)
 
+# F4-13 (round 2, row 2): a public receipt that shows `provider` or `evidence_level` (a connector
+# receipt, ADR-037 §3) must show both statuses, its evidence_level is compared, and it shows at
+# least one check: a page cannot claim more than was signed by leaving the statuses out
+CONNECTOR_FAILED = payload(1, type="notion.update_page", target=DROP, execution__status="FAILED",
+                           verification__status="FAILED",
+                           verification__evidence_level="self_reported", verification__checks=[])
+case("a connector public receipt showing verified over a payload signed FAILED, statuses left out",
+     {
+         "schema": "levyrail.public_receipt.v1",
+         "action_id": ACTION,
+         "type": "notion.update_page",
+         "provider": "notion",
+         "snapshot": {"hash": CONNECTOR_FAILED["snapshot"]["hash"]},
+         "verification": {"evidence_level": "verified", "checks": []},
+         "signatures": [entry(ACTIVE, CONNECTOR_FAILED)],
+         "unsigned_reason": None,
+     },
+     "payload_mismatch", 1, "valid",
+     ["execution.status", "execution.closed_at", "verification.status",
+      "verification.evidence_level", "verification.checks"])
+CONNECTOR_OBSERVED = payload(1, type="notion.update_page", target=DROP,
+                             verification__evidence_level="observed")
+
+
+def connector_public(p, level="verified", checks=None):
+    return {
+        "schema": "levyrail.public_receipt.v1",
+        "action_id": ACTION,
+        "type": "notion.update_page",
+        "provider": "notion",
+        "snapshot": {"hash": p["snapshot"]["hash"]},
+        "execution": {"status": p["execution"]["status"], "closed_at": p["execution"]["closed_at"]},
+        "verification": {"status": p["verification"]["status"], "evidence_level": level,
+                         "checks": [CHECK] if checks is None else checks},
+        "signatures": [entry(ACTIVE, p)],
+        "unsigned_reason": None,
+    }
+
+
+case("a connector public receipt showing verified over a payload signed observed",
+     connector_public(CONNECTOR_OBSERVED), "payload_mismatch", 1, "valid",
+     ["verification.evidence_level"])
+CONNECTOR = payload(1, type="notion.update_page", target=DROP)
+case("a connector public receipt shown as signed", connector_public(CONNECTOR), "valid", 1)
+case("a connector public receipt showing no check", connector_public(CONNECTOR, checks=[]),
+     "payload_mismatch", 1, "valid", ["verification.checks"])
+
 doc = {
     "_about": "The receipt-level verdict (ADR-018 §6, amended by #1388): each case gives a receipt "
     "as shown (only the fields the verdict reads, with signatures[] and unsigned_reason), the JWKS to "
