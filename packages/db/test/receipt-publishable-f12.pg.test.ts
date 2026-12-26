@@ -266,45 +266,48 @@ describePg("ADR-006 A1 item 6: receipt_publishable (0189, real Postgres)", () =>
    * could have been written before 0188, with that trigger off for this one transaction.
    */
   const reconciled = async (s: { org: string; action: string }, old: boolean) => {
-    const job = (await claimJobs(app, new Date(Date.now() + 3_600_000), 600, 100, ["reconcile"]))
-      .find((j) => j.actionId === s.action);
+    const job = (
+      await claimJobs(app, new Date(Date.now() + 3_600_000), 600, 100, ["reconcile"])
+    ).find((j) => j.actionId === s.action);
     if (job === undefined) throw new Error("no reconcile job to claim");
-    await pgx.admin.transaction(async (tx) => {
-      if (old)
-        await tx.execute(
-          sql`alter table action_events disable trigger action_events_observed_after_lapse`,
-        );
-      const [o] = await tx
-        .insert(actionObservations)
-        .values({
+    await pgx.admin
+      .transaction(async (tx) => {
+        if (old)
+          await tx.execute(
+            sql`alter table action_events disable trigger action_events_observed_after_lapse`,
+          );
+        const [o] = await tx
+          .insert(actionObservations)
+          .values({
+            orgId: s.org,
+            actionId: s.action,
+            jobId: job.jobId,
+            check: "http_check",
+            result: "present",
+            addressClass: "public",
+            evidence: {},
+            checkedAt: T0,
+          })
+          .returning({ id: actionObservations.id });
+        await tx.insert(actionEvents).values({
           orgId: s.org,
           actionId: s.action,
-          jobId: job.jobId,
-          check: "http_check",
-          result: "present",
-          addressClass: "public",
-          evidence: {},
-          checkedAt: T0,
-        })
-        .returning({ id: actionObservations.id });
-      await tx.insert(actionEvents).values({
-        orgId: s.org,
-        actionId: s.action,
-        axis: "execution",
-        fromStatus: "UNKNOWN",
-        toStatus: "SUCCEEDED",
-        actorKind: "system",
-        source: "reconcile",
-        data: { observation_id: o?.id },
-        occurredAt: T0,
+          axis: "execution",
+          fromStatus: "UNKNOWN",
+          toStatus: "SUCCEEDED",
+          actorKind: "system",
+          source: "reconcile",
+          data: { observation_id: o?.id },
+          occurredAt: T0,
+        });
+      })
+      .finally(async () => {
+        // On again once the transaction ends (its deferred triggers keep the table in use until then).
+        if (old)
+          await pgx.admin.execute(
+            sql`alter table action_events enable trigger action_events_observed_after_lapse`,
+          );
       });
-    }).finally(async () => {
-      // On again once the transaction ends (its deferred triggers keep the table in use until then).
-      if (old)
-        await pgx.admin.execute(
-          sql`alter table action_events enable trigger action_events_observed_after_lapse`,
-        );
-    });
   };
 
   it("F13-32: a receipt made SUCCEEDED by reconcile after a revoked token, before 0188, is not publishable, nor after a late report; after a live unknown report it is", async () => {
