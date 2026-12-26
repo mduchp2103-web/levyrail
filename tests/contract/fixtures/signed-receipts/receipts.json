@@ -4134,6 +4134,170 @@
         "receipt_version": 1,
         "earlier_revoked": false
       }
+    },
+    {
+      "name": "a connector public receipt showing verified over a payload signed FAILED, statuses left out",
+      "receipt": {
+        "schema": "levyrail.public_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "notion.update_page",
+        "provider": "notion",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "verification": {
+          "evidence_level": "verified",
+          "checks": []
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-1a61e8bc",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiRkFJTEVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0eXBlIjoibm90aW9uLnVwZGF0ZV9wYWdlIiwidmVyaWZpY2F0aW9uIjp7ImNoZWNrcyI6W10sImV2aWRlbmNlX2xldmVsIjoic2VsZl9yZXBvcnRlZCIsInN0YXR1cyI6IkZBSUxFRCJ9fQ.frdAg8Wq2ylABpAQC4ro5sUjYoORdWG1kmixYp-qc2-m1Z5MWhKOyGKXcDkedF3WWVgzsKCD7qHRPzrdCn2VBQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "payload_mismatch",
+        "receipt_version": 1,
+        "signed_result": "valid",
+        "fields": [
+          "execution.status",
+          "execution.closed_at",
+          "verification.status",
+          "verification.evidence_level",
+          "verification.checks"
+        ]
+      }
+    },
+    {
+      "name": "a connector public receipt showing verified over a payload signed observed",
+      "receipt": {
+        "schema": "levyrail.public_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "notion.update_page",
+        "provider": "notion",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-1a61e8bc",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0eXBlIjoibm90aW9uLnVwZGF0ZV9wYWdlIiwidmVyaWZpY2F0aW9uIjp7ImNoZWNrcyI6W3siY2hlY2siOiJwb3N0X3N0YXR1cyIsImNoZWNrZWRfYXQiOiIyMDI2LTEyLTE2VDE0OjAwOjA1LjEyMFoiLCJyZXN1bHQiOiJwYXNzIn1dLCJldmlkZW5jZV9sZXZlbCI6Im9ic2VydmVkIiwic3RhdHVzIjoiVkVSSUZJRUQifX0.eA_AGUOSOiQDPpy0UnsaOL6jYy-SX1qiFK3x_yr-O2D-xJqQJLfsNBH2ckDDE59Bu8MP-cBm7kx33bVLKpQTAw",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "payload_mismatch",
+        "receipt_version": 1,
+        "signed_result": "valid",
+        "fields": ["verification.evidence_level"]
+      }
+    },
+    {
+      "name": "a connector public receipt shown as signed",
+      "receipt": {
+        "schema": "levyrail.public_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "notion.update_page",
+        "provider": "notion",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-1a61e8bc",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0eXBlIjoibm90aW9uLnVwZGF0ZV9wYWdlIiwidmVyaWZpY2F0aW9uIjp7ImNoZWNrcyI6W3siY2hlY2siOiJwb3N0X3N0YXR1cyIsImNoZWNrZWRfYXQiOiIyMDI2LTEyLTE2VDE0OjAwOjA1LjEyMFoiLCJyZXN1bHQiOiJwYXNzIn1dLCJldmlkZW5jZV9sZXZlbCI6InZlcmlmaWVkIiwic3RhdHVzIjoiVkVSSUZJRUQifX0.useYEpOqVdOy0RbyXjUcHz98-1kN2GmWalPutLZfDOd5V2Bx3P2-iZMLcIUZnCAV57A3Ony7qmyt_IuTBVHKBg",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "valid",
+        "receipt_version": 1,
+        "earlier_revoked": false
+      }
+    },
+    {
+      "name": "a connector public receipt showing no check",
+      "receipt": {
+        "schema": "levyrail.public_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "notion.update_page",
+        "provider": "notion",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": []
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-1a61e8bc",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0eXBlIjoibm90aW9uLnVwZGF0ZV9wYWdlIiwidmVyaWZpY2F0aW9uIjp7ImNoZWNrcyI6W3siY2hlY2siOiJwb3N0X3N0YXR1cyIsImNoZWNrZWRfYXQiOiIyMDI2LTEyLTE2VDE0OjAwOjA1LjEyMFoiLCJyZXN1bHQiOiJwYXNzIn1dLCJldmlkZW5jZV9sZXZlbCI6InZlcmlmaWVkIiwic3RhdHVzIjoiVkVSSUZJRUQifX0.useYEpOqVdOy0RbyXjUcHz98-1kN2GmWalPutLZfDOd5V2Bx3P2-iZMLcIUZnCAV57A3Ony7qmyt_IuTBVHKBg",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "payload_mismatch",
+        "receipt_version": 1,
+        "signed_result": "valid",
+        "fields": ["verification.checks"]
+      }
     }
   ]
 }
