@@ -2269,6 +2269,35 @@ pre code {
   margin: -8px;
   border-radius: 6px;
 }
+/* Our own drawings sit on a small tile in the page's colours, the same 32px as the owners' marks
+   look, so beside them they read as marks and not as gaps. */
+.ints-tile {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.ints-tile img {
+  inline-size: 20px;
+  block-size: 20px;
+}
+/* An owner's wordmark (Zapier) stands in place of the mark and the name, about 20px high and
+   unaltered; the name stays for screen readers. */
+.ints-word img {
+  inline-size: auto;
+  block-size: 20px;
+}
+.ints-word h3 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .ints-tag {
   margin: 0;
   padding: 4px 7px;
