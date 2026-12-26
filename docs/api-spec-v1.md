@@ -2489,9 +2489,9 @@ routes need a role that depends on the request, so they check it later:
 The two callbacks that finish a connect or an install (`GET /v1/connectors/oauth/{provider}/callback`,
 `GET /v1/chat/slack/install/callback`) check the role when they complete and answer
 `303 …?error=insufficient_role` (§6.6b, §4.15), not a problem body. An agent key holds no role and
-is unchanged: it never approves (ADR-001 §10). Today's operations do not answer `insufficient_role`
-yet, so their OpenAPI `403` text does not name it: it is added to each gated operation with C2's
-route PR, which turns this section `implemented`.
+is unchanged: it never approves (ADR-001 §10). The check is served on every route the table gates.
+The OpenAPI `403` text of some gated operations does not name `insufficient_role` yet; the problem
+body always does, with `required_role`.
 
 **Adding a client** (`POST /v1/clients`, §6.3a) needs an `owner` **who is the account's holder**
 (ADR-017 §2.5). An owner who is not the holder (every owner, while the account has no holder) is
@@ -2599,6 +2599,8 @@ The answer is the state that stands, so a second call changes nothing:
 | `"public": true`  | a sandbox action          | `409 sandbox_receipt_not_public`; nothing is written (§4.16; ADR-014 §2.6)                                       |
 | `"public": false` | public                    | `200`, `public_id: null`; the link stops working at once                                                         |
 | `"public": false` | not public (or never was) | `200`, `public_id: null`; nothing is written                                                                     |
+
+A database that stays busy (a lock or statement timeout, a serialisation failure or a deadlock) is the retryable `503 service_unavailable` with `Retry-After: 1`, and nothing was written.
 
 Eligible (ADR-005 §2.11, read again at every public read): execution `SUCCEEDED`, verification
 `VERIFIED` with `evidence_level` `verified`, not a sandbox action, the org's content not erased;
@@ -3315,7 +3317,7 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   never an edit. A second agency confirmation while one is active is `409 already_confirmed`; a
   `withdraws` that names no active agency confirmation is `409 not_withdrawable`. A role below
   `approver` is `403 insufficient_role`, and a person with no row in the account org is
-  `403 not_agency_member` (no `required_role`), both before the receipt is read.
+  `403 not_agency_member` (no `required_role`), both before the receipt is read. A database that stays busy (a lock or statement timeout, a serialisation failure or a deadlock) is the retryable `503 service_unavailable` with `Retry-After: 1`, and nothing was written.
 - **As the client:** an agency person asks with `POST …/confirmation-requests` and `{}` or no body.
   The client is the receipt's own org and is never named in a request. Levyrail e-mails the client
   org's checked address a single-use link, valid 7 days, with a 128-bit token in the URL fragment.
@@ -3405,7 +3407,7 @@ an unknown one and a malformed id are the generic `404`.
 **Eligible** (read again at every public read): `done`, verdict `VERIFIED`, not a re-check
 (`rechecks_of` is `null`), signed by a key that is not revoked (with every key revoked the page is the `404`, and the same
 `public_id` answers again once the verification is signed again), and the org's content not erased.
-Otherwise `"public": true` is `409 not_publishable`, a signature still `"pending"` included. A later
+Otherwise `"public": true` is `409 not_publishable`, a signature still `"pending"` included. A database that stays busy (a lock or statement timeout, a serialisation failure or a deadlock) is the retryable `503 service_unavailable` with `Retry-After: 1`, and nothing was written. A later
 re-check does not end a page. Each publication or withdrawal records `verify_only.published` or
 `verify_only.unpublished` in the ledger; neither is sent as a webhook. `planned`:
 `GET /v1/verifications/{id}` (§4.20) gains `public` and `public_id` (optional in

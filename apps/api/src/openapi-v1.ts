@@ -758,6 +758,9 @@ const CLIENT_ROUTE_429 =
 // ADR-028 §2.6 (spec §4.19): every webhook route is a session's; an agent key and a person's key
 // are refused as on the other session routes (the same words as MEMBERS_403 below), and every write
 // asks for the CSRF token, as does the endpoint list.
+/** A session write that needs `admin` (ADR-017 §2.2), the role read before the body (spec §6.3b). */
+const ADMIN_WRITE_403 =
+  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked";
 const WEBHOOKS_403 =
   "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked";
 const WEBHOOKS_WRITE_403 = `${WEBHOOKS_403}, or insufficient_role (ADR-017 §2.2: below admin; required_role names it)`;
@@ -956,6 +959,8 @@ const DEFS: readonly Def[] = [
       "404": "not_found (generic body: another org's receipt, or no such id)",
       "409":
         "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active) or not_withdrawable (withdraws names no active agency confirmation of this receipt)",
+      "503":
+        "service_unavailable (the database was busy: a lock or statement timeout, a serialisation failure or a deadlock; nothing was written; `Retry-After: 1`)",
     },
   },
   {
@@ -1013,6 +1018,8 @@ const DEFS: readonly Def[] = [
       "404": "not_found (generic body: another org's receipt, or no such id)",
       "409":
         "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active) or not_withdrawable (withdraws names no active agency confirmation of this receipt)",
+      "503":
+        "service_unavailable (the database was busy: a lock or statement timeout, a serialisation failure or a deadlock; nothing was written; `Retry-After: 1`)",
     },
   },
   {
@@ -1557,10 +1564,11 @@ const DEFS: readonly Def[] = [
     id: "setReportBranding",
     status: "implemented",
     summary:
-      "Replace the org's report branding, the whole object; recorded as an event (session, a person of the org; spec §4.12a)",
+      "Replace the org's report branding, the whole object; recorded as an event (session, admin or above; spec §4.12a)",
     credential: "session",
     audience: "dashboard",
     request: "PutReportBrandingRequest",
+    forbiddenCodes: ADMIN_WRITE_403,
     ok: [["200", "The stored branding", "ReportBranding"]],
   },
   {
@@ -2275,6 +2283,7 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     params: [ACTION_ID],
     request: "PublicationRequest",
+    forbiddenCodes: ADMIN_WRITE_403,
     ok: [["200", "Recorded", "PublicationResponse"]],
     errors: {
       "409":
@@ -2350,12 +2359,13 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     params: [pathParam("id", undefined, "The verification_id.")],
     request: "VerificationPublicationRequest",
-    forbiddenCodes:
-      "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
+    forbiddenCodes: ADMIN_WRITE_403,
     ok: [["200", "Recorded", "VerificationPublicationResponse"]],
     errors: {
       "409":
         "not_publishable (not done, not VERIFIED, a re-check, not yet signed, its key revoked, or the org's content erased)",
+      "503":
+        "service_unavailable (the database was busy: a lock or statement timeout, a serialisation failure or a deadlock; nothing was written; `Retry-After: 1`)",
     },
   },
   {

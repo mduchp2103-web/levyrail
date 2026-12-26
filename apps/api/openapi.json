@@ -2347,6 +2347,36 @@
               }
             }
           },
+          "503": {
+            "description": "service_unavailable (the database was busy: a lock or statement timeout, a serialisation failure or a deadlock; nothing was written; `Retry-After: 1`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
           "default": {
             "description": "Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do",
             "content": {
@@ -3054,6 +3084,36 @@
                 }
               },
               "RateLimit-Reset": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable (the database was busy: a lock or statement timeout, a serialisation failure or a deadlock; nothing was written; `Retry-After: 1`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -9488,7 +9548,7 @@
       },
       "put": {
         "operationId": "setReportBranding",
-        "summary": "Replace the org's report branding, the whole object; recorded as an event (session, a person of the org; spec §4.12a)",
+        "summary": "Replace the org's report branding, the whole object; recorded as an event (session, admin or above; spec §4.12a)",
         "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
@@ -9595,7 +9655,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, session_required or account_locked",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -18183,7 +18243,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, session_required or account_locked",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -18825,6 +18885,36 @@
                 }
               },
               "RateLimit-Reset": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable (the database was busy: a lock or statement timeout, a serialisation failure or a deadlock; nothing was written; `Retry-After: 1`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
