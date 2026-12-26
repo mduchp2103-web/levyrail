@@ -368,6 +368,9 @@ async function bounded(
         }
         chunks.push(chunk);
       }
+      // A body with no length ends when the connection closes, and the deadline's abort closes it:
+      // Node then reports a normal end. A body read up to the deadline is never a whole body.
+      signal.throwIfAborted();
       return {
         ...trace(),
         kind: "response",
