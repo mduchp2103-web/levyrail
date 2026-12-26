@@ -42,7 +42,10 @@ describe("offerEnds: an absolute UTC time that does not go stale", () => {
   });
 
   it("an offer that has ended says so", () => {
-    expect(offerEnds("2026-12-26T13:00:00Z", now)).toEqual({ at: "13:00 UTC", left: "ended" });
+    expect(offerEnds("2026-12-26T13:00:00Z", now)).toEqual({
+      at: "13:00 UTC",
+      left: "Time is up: this version can no longer be approved.",
+    });
   });
 
   it("no end, or an unreadable one: nothing is invented", () => {
@@ -51,7 +54,7 @@ describe("offerEnds: an absolute UTC time that does not go stale", () => {
   });
 });
 
-describe("whyItWaits: only what the receipt's policy block says", () => {
+describe("whyItWaits: only what the receipt's policy block says; a rule id apart, for code style (C9)", () => {
   it("no policy set", () => {
     expect(
       whyItWaits({
@@ -61,7 +64,7 @@ describe("whyItWaits: only what the receipt's policy block says", () => {
         document_hash: null,
         reason: "no_policy",
       }),
-    ).toEqual(["No policy is set, so every action waits for a person."]);
+    ).toEqual([{ text: "No policy is set, so every action waits for a person." }]);
   });
 
   it("the rules that asked for a person, by name", () => {
@@ -73,8 +76,8 @@ describe("whyItWaits: only what the receipt's policy block says", () => {
         document_hash: "a".repeat(64),
       }),
     ).toEqual([
-      "Policy version 3: rule refund-over-100 asks for a person.",
-      "Policy version 3: rule new-agent asks for a person.",
+      { text: "Policy version 3: rule ", rule: "refund-over-100", after: " asks for a person." },
+      { text: "Policy version 3: rule ", rule: "new-agent", after: " asks for a person." },
     ]);
   });
 
@@ -86,7 +89,9 @@ describe("whyItWaits: only what the receipt's policy block says", () => {
         matched_rules: [],
         document_hash: "b".repeat(64),
       }),
-    ).toEqual(["Policy version 2: no rule allowed it, so it waits for a person by default."]);
+    ).toEqual([
+      { text: "Policy version 2: no rule allowed it, so it waits for a person by default." },
+    ]);
   });
 
   it("a decision that is not a wait gives no reason to wait", () => {
