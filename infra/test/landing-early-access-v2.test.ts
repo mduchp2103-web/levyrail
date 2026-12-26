@@ -69,7 +69,7 @@ describe("/early-access, the home page's look", () => {
     for (const v of ["--lr-wash-peach", "--lr-wash-pink", "--lr-wash-violet"])
       expect(wash).toContain(`var(${v})`);
     expect(css).toMatch(/\.ea \.form \{[^}]*box-shadow: var\(--lr-wash-shadow\);/);
-    expect(page).toContain('<link rel="stylesheet" href="/tokens.css" />');
+    expect(page).toMatch(/<link rel="stylesheet" href="\/tokens\.css\?v=[0-9a-f]{10}" \/>/);
   });
 
   it("says what you get in three lines the home page already says, and marks the receipt as an illustration", () => {
