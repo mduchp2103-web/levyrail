@@ -9,6 +9,7 @@ import { type AnchorLeafWorld, anchorLeafWorld } from "./anchor-leaf-fixtures.js
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
 const BASE = "eip155:8453";
+const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const evidence = { block: 46_000_000, block_time: "2026-12-17T00:16:04Z", read_at: "2026-12-17T00:20:00Z" }; // prettier-ignore
 type Day = { period: string; tree_size: number; root: Buffer; chains: unknown; stamp: unknown; token: Buffer | null }; // prettier-ignore
 
@@ -39,24 +40,40 @@ describePg("public_anchor_periods (real Postgres)", () => {
     queryRows<Day>(pgx.app, sql`select * from public_anchor_periods(${before}::date, ${limit}::integer)`); // prettier-ignore
   const periodOf = async (batch: string) =>
     (await x.q<{ p: string }>("select period::text as p from receipt_anchor_batches where id = $1", [batch])).rows[0]?.p ?? ""; // prettier-ignore
-  /** A chain's event of `batch`; `anchored` names an attempt with a tx id, which is returned. */
-  const event = async (batch: string, state: "pending" | "anchored") => {
+  /** A chain's event of `batch`; `anchored` and `unknown` name an attempt, whose tx id is returned. */
+  const event = async (batch: string, state: "pending" | "anchored" | "unknown", chain = BASE) => {
     seq++;
     const [attempt, tx] = [randomUUID(), `0x${randomBytes(32).toString("hex")}`];
     await x.raw(async (c) => {
-      if (state === "anchored")
+      if (state !== "pending")
         await c.query(
           `insert into receipt_anchor_attempts (id, batch_id, chain, attempt, from_address, raw_tx, tx_id, nonce, made_by)
            values ($1, $2, $3, $4::integer, $5, '\\x01', $6, $4::integer, 'worker')`,
-          [attempt, batch, BASE, seq, `0x${"a".repeat(40)}`, tx],
+          [attempt, batch, chain, seq, `0x${"a".repeat(40)}`, tx],
         );
       await c.query(
         `insert into receipt_anchor_events (id, batch_id, chain, seq, state, attempt_id, evidence, made_by)
          values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, 'worker')`,
-        [batch, BASE, seq, state, state === "anchored" ? attempt : null, state === "anchored" ? evidence : null], // prettier-ignore
+        [batch, chain, seq, state, state === "pending" ? null : attempt, state === "anchored" ? evidence : null], // prettier-ignore
       );
     });
     return tx;
+  };
+  /** A row shaped as the route shapes it, as anchorEntries does (entries.ts), then parsed by the contract. */
+  const shaped = (d: Day) => {
+    const stamp = d.stamp as { gen_time: string | null } | null;
+    const period = {
+      period: d.period,
+      tree_size: d.tree_size,
+      root: d.root.toString("hex"),
+      // RFC 3339 UTC with milliseconds
+      chains: (d.chains as { block_time: string | null }[]).map((c) => ({ ...c, block_time: c.block_time === null ? null : new Date(c.block_time).toISOString() })), // prettier-ignore
+      // no stamp is no `timestamp` key (ADR-035 §6.2)
+      ...(stamp === null ? {} : { timestamp: { ...stamp, gen_time: stamp.gen_time === null ? null : new Date(stamp.gen_time).toISOString() } }), // prettier-ignore
+    };
+    const parsed = PublicAnchorPeriod.parse(period);
+    expect(parsed).toEqual(period);
+    return parsed;
   };
   /** Both tenants' receipts in `batch`, at leaves 1 and 2. */
   const both = async (batch: string) => {
@@ -90,21 +107,16 @@ describePg("public_anchor_periods (real Postgres)", () => {
     expect(older?.chains).toEqual([{ chain: BASE, status: "anchored", tx, block: "46000000", block_time: "2026-12-17T00:16:04Z" }]); // prettier-ignore
     expect(older?.token?.equals(token)).toBe(true);
     expect(newer?.stamp).toBeNull();
-    // the route's shape parses: no stamp is no `timestamp` key (ADR-035 §6.2)
+    // each row is its batch's own root and size, and parses as the contract's period
+    const batchRow = await x.q<{ p: string; root: Buffer; n: number }>("select period::text as p, root, tree_size as n from receipt_anchor_batches"); // prettier-ignore
     for (const d of got) {
-      const stamp = d.stamp as { gen_time: string } | null;
-      const period = {
-        period: d.period,
-        tree_size: d.tree_size,
-        root: d.root.toString("hex"),
-        // as anchorEntries does (entries.ts): RFC 3339 UTC with milliseconds
-        chains: (d.chains as { block_time: string | null }[]).map((c) => ({ ...c, block_time: c.block_time === null ? null : new Date(c.block_time).toISOString() })), // prettier-ignore
-        ...(stamp === null ? {} : { timestamp: { ...stamp, gen_time: new Date(stamp.gen_time).toISOString() } }), // prettier-ignore
-      };
-      expect(PublicAnchorPeriod.parse(period)).toEqual(period);
+      const b = batchRow.rows.find((r) => r.p === d.period);
+      expect([d.root.toString("hex"), d.tree_size]).toEqual([b?.root.toString("hex"), b?.n]);
     }
+    const all = got.map(shaped);
     // nothing of either tenant: no org, site, action, leaf, salt, path or batch id in the answer
-    const text = JSON.stringify(got, (_k, v: unknown) => (Buffer.isBuffer(v) ? v.toString("hex") : v)); // prettier-ignore
+    // (bytes as hex: JSON.stringify would call Buffer's toJSON before any replacer)
+    const text = JSON.stringify([all, got.map((d) => d.token?.toString("hex") ?? null)]);
     const secret = await x.q<{ v: string }>(
       `select org_id::text as v from receipt_anchor_leaves union all select action_id::text from receipt_anchor_leaves
        union all select encode(salt, 'hex') from receipt_anchor_leaves union all select encode(path, 'hex') from receipt_anchor_leaves
@@ -119,6 +131,22 @@ describePg("public_anchor_periods (real Postgres)", () => {
       x.ten.B.site,
     ])
       expect(text).not.toContain(s);
+  });
+
+  it("gives every state of ADR-035 §6.2 in the contract's shape: two chains, unknown, timestamp pending and failed", async () => {
+    const [pend, fail] = [await x.ownerBatch(), await x.ownerBatch()];
+    for (const b of [pend, fail]) {
+      await both(b);
+      await event(b, "unknown");
+      await event(b, "pending", SOLANA);
+    }
+    for (const [b, state] of [[pend, "pending"], [fail, "failed"]] as const)
+      await x.raw((c) => c.query("insert into receipt_anchor_timestamp_events (id, batch_id, seq, state, attempt, made_by) values (gen_random_uuid(), $1, 1, $2, 1, 'worker')", [b, state])); // prettier-ignore
+    const got = (await days(null, 25)).map(shaped);
+    expect(got.map((d) => [d.period, d.chains.map((c) => [c.chain, c.status, c.tx]), d.timestamp?.status])).toEqual([
+      [await periodOf(fail), [[BASE, "unknown", null], [SOLANA, "pending", null]], "failed"],
+      [await periodOf(pend), [[BASE, "unknown", null], [SOLANA, "pending", null]], "pending"],
+    ]); // prettier-ignore
   });
 
   it("before is strict, limit counts listed days only, and a limit off 1 to 100 is refused", async () => {

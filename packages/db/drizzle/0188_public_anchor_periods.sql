@@ -5,6 +5,9 @@
 -- The answer holds only what a chain or a receipt already shows: no batch id, leaf, salt, path or
 -- tenant data. SECURITY DEFINER because the anchor tables have no app grant (ADR-023 §6);
 -- levyrail_worker inherits it through levyrail_app (0107), which is harmless: its output is public.
+-- For the routes: one day is (period + 1 day, 1), served only when the row's period equals the
+-- one asked (else 404, so a gap never serves the day before). `token` is for the `.tst` file; the
+-- list route does not select it (up to 16 KiB a day).
 CREATE FUNCTION public_anchor_periods(p_before date, p_limit integer)
 RETURNS TABLE (period text, tree_size integer, root bytea, chains jsonb, stamp jsonb, token bytea)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
