@@ -2239,6 +2239,28 @@ dl.approval-facts > div.approval-fact {
 .decision-bar > p {
   margin: 0;
 }
+/* A phone's bar: the version line, then Reject and Approve, 48 px high at 1 : 2 (C12 8103041273). */
+@media (max-width: 640px) {
+  .decision-bar {
+    gap: var(--lr-space-2);
+  }
+  .decision-buttons {
+    display: flex;
+    flex-direction: row-reverse;
+    gap: 10px;
+    inline-size: 100%;
+  }
+  .decision-buttons > button {
+    min-block-size: 48px;
+    justify-content: center;
+  }
+  .decision-buttons > button:first-child {
+    flex: 2;
+  }
+  .decision-buttons > button:last-child {
+    flex: 1;
+  }
+}
 .decision-version {
   font-family: var(--lr-font-mono);
   font-size: var(--lr-text-sm);

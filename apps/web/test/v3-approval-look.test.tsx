@@ -91,7 +91,12 @@ describe("v3 approval page: the facts first, the bar names the version", () => {
     );
     expect(within(bar).getByRole("button", { name: "Approve this version" })).toBeTruthy();
     expect(within(bar).getByRole("button", { name: "Reject" })).toBeTruthy();
-    expect(within(bar).getByRole("button", { name: "Cancel this action" })).toBeTruthy();
+    // Cancel is rare: outside the bar, never beside Approve; the hint sits under the facts, once
+    // (C12 8103041273).
+    expect(within(bar).queryByRole("button", { name: "Cancel this action" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Cancel this action" })).toBeTruthy();
+    expect(within(bar).queryByText(/^Approve lets/)).toBeNull();
+    expect(screen.getAllByText(/^Approve lets/)).toHaveLength(1);
     // The full hash stays in the facts of the action, as before.
     expect(screen.getByTestId("snapshot-hash").textContent).toBe(HASH_A);
     expect(document.body.textContent).not.toContain(HASH_B);
