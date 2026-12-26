@@ -180,8 +180,8 @@ export function PublicReceiptPage({
 }: {
   client: ApiClient;
   publicId: string;
-  /** The public evidence pack (ADR-034 §4.1, planned): by default only when its flag is on. */
-  pack?: PackApi | undefined;
+  /** The public evidence pack (ADR-034 §4.1); a test may give its own. */
+  pack?: PackApi;
   /**
    * The verifier of ADR-018 §6 (`verifyReceiptSignatures`, C3's PR 2c) and the issuer it must
    * accept. Without it, present signatures show no line: this page never says "signed" on its own.
@@ -274,20 +274,15 @@ export function PublicReceiptPage({
   const limit = connectorLimit(receipt, signatureCheck !== undefined && passedFor === receipt);
   return (
     <main>
-      {/* The pack button beside the title, as on /v and the owner's receipt (C12 8050227041);
-          with the pack off, the title stands alone. */}
-      {pack === undefined ? (
-        <h1>Levyrail receipt</h1>
-      ) : (
-        <div className="lr-page-header-row">
-          <div className="lr-page-header-text">
-            <h1>Levyrail receipt</h1>
-          </div>
-          <div className="lr-page-header-actions">
-            <EvidencePackButton pack={pack} target={{ kind: "public", publicId }} />
-          </div>
+      {/* The pack button beside the title, as on /v and the owner's receipt (C12 8050227041). */}
+      <div className="lr-page-header-row">
+        <div className="lr-page-header-text">
+          <h1>Levyrail receipt</h1>
         </div>
-      )}
+        <div className="lr-page-header-actions">
+          <EvidencePackButton pack={pack} target={{ kind: "public", publicId }} />
+        </div>
+      </div>
       {/* C5 walk 15, W15-5 and W15-6; words: C9 8037728945. */}
       <p className="public-receipt-lead">
         A record of one action an AI agent took: who allowed it, what happened, and how it was
