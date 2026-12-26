@@ -327,7 +327,8 @@ export async function readReportWindow(
              (count(*) FILTER (WHERE person AND authorization_status = 'INVALIDATED'))::int AS invalidated,
              (count(*) FILTER (WHERE person AND authorization_status = 'EXPIRED'))::int AS expired,
              (count(*) FILTER (WHERE execution_status = 'SUCCEEDED' AND verification_status = 'FAILED'))::int AS verification_failed,
-             (SELECT count(*)::int FROM approvals p JOIN a ON a.id = p.action_id WHERE p.decision = 'reject') AS refused,
+             (SELECT count(*)::int FROM approvals p JOIN a ON a.id = p.action_id WHERE p.decision = 'reject'
+                 AND a.authorization_status NOT IN ('INVALIDATED', 'EXPIRED')) AS refused,
              (count(*) FILTER (WHERE policy_decision = 'DENY'))::int AS denied,
              (count(*) FILTER (WHERE execution_status = 'SUCCEEDED'))::int AS succeeded,
              (count(*) FILTER (WHERE execution_status = 'FAILED'))::int AS failed,
@@ -551,6 +552,9 @@ export async function readMonthlyReport(
     throw new RangeError("limit must be an integer from 1 to 1000");
   const year = Number(m[1]);
   const month = Number(m[2]);
+  // The database knows no year 0, and the end of 9999-12 has a year of five digits.
+  if (year === 0 || (year === 9999 && month === 12))
+    throw new RangeError("month must be from 0001-01 to 9999-11");
   // F8-5: `Date.UTC` reads a year of 0 to 99 as 1900 + year, so the year is set on its own.
   const from = new Date(0);
   from.setUTCFullYear(year, month - 1, 1);
