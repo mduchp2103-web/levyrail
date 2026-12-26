@@ -134,6 +134,12 @@ services:
       # commit). The route also needs LEVYRAIL_CONNECTOR_SECRET_KEY: without it a connect answers 503.
       - key: LEVYRAIL_MAILCHIMP_CONNECT
         value: "off"
+      # The public roots (ADR-035 §6.1; spec §6.6e): `GET /public/anchors*`, no credential. "off" (default) answers
+      # 404 even when the database holds days. On by hand (Save only, then deploy a specific commit) when the
+      # first good anchor on Base mainnet is recorded; staging may turn it on to read test-network days. The page
+      # has its own switch in the web build (VITE_PUBLIC_ANCHORS).
+      - key: LEVYRAIL_PUBLIC_ANCHORS
+        value: "off"
       # The key that opens the vault (ADR-028 §2.5): 32 random bytes in base64, a SECRET, typed by hand. The API
       # uses it to seal the signing secret of a webhook endpoint when a person creates one; the worker uses
       # it to open that secret when it sends. The SAME value on levyrail-api and levyrail-worker, on no other

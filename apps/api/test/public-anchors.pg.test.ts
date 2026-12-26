@@ -163,6 +163,40 @@ describePg("GET /public/anchors* (real Postgres)", () => {
     expect(Buffer.from(await tst.arrayBuffer()).equals(token)).toBe(true);
   });
 
+  it("none of either tenant's org, site, action or leaf values is in any of the four answers", async () => {
+    const d = await day(randomBytes(120));
+    const secret = await x.q<{ v: string }>(
+      `select org_id::text as v from receipt_anchor_leaves union all select action_id::text from receipt_anchor_leaves
+       union all select encode(salt, 'hex') from receipt_anchor_leaves union all select encode(path, 'hex') from receipt_anchor_leaves
+       union all select encode(leaf_hash, 'hex') from receipt_anchor_leaves union all select id::text from receipt_anchor_batches`,
+    ); // prettier-ignore
+    const values = [
+      ...secret.rows.map((r) => r.v),
+      x.ten.A.org,
+      x.ten.B.org,
+      x.ten.A.site,
+      x.ten.B.site,
+    ];
+    for (const p of ["", `/${d.period}`, `/${d.period}.root`, `/${d.period}.tst`]) {
+      const res = await get(`/public/anchors${p}`);
+      expect([p, res.status]).toEqual([p, 200]);
+      const bytes = Buffer.from(await res.arrayBuffer());
+      for (const v of values) {
+        expect([p, bytes.toString("latin1").includes(v)]).toEqual([p, false]);
+        if (/^[0-9a-f]+$/.test(v))
+          expect([p, bytes.includes(Buffer.from(v, "hex"))]).toEqual([p, false]);
+      }
+    }
+  });
+
+  it("the switch off: no reader, so every route is 404 although the database holds days", async () => {
+    const d = await day(randomBytes(64));
+    const off = createApp({ db: pgx.app, apiKey: { pepper: PEPPER } });
+    for (const p of ["", `/${d.period}`, `/${d.period}.root`, `/${d.period}.tst`])
+      expect([p, (await off.request(`/public/anchors${p}`)).status]).toEqual([p, 404]);
+    expect((await get("/public/anchors")).status).toBe(200);
+  });
+
   it("`.tst` is 404 until the day is stamped, and the day's JSON and `.root` are served meanwhile", async () => {
     const d = await day();
     expect((await get(`/public/anchors/${d.period}.tst`)).status).toBe(404);

@@ -33,6 +33,7 @@ import { dbConnectFlowStore } from "./db-connect-flow-store.js";
 import { dbPublicAnchors } from "./db-public-anchors.js";
 import { dbWoocommerceConnectStore } from "./db-woocommerce-connect-store.js";
 import { mailchimpConnectEnabled } from "./mailchimp-connect-config.js";
+import { publicAnchorsEnabled } from "./public-anchors-config.js";
 import { woocommerceConnectEnabled } from "./woocommerce-connect/config.js";
 import { dbReportExportStore } from "./db-report-export-store.js";
 import { dbSlackInstallStore } from "./db-slack-install-store.js";
@@ -394,6 +395,8 @@ async function startApi(
   const woocommerceConnect = woocommerceConnectEnabled(env);
   // The Mailchimp connect (spec §6.6g): off until a real key is connected on a test account (runbook).
   const mailchimpConnect = mailchimpConnectEnabled(env);
+  // The public roots (ADR-035 §6.1): off until the first good anchor on Base mainnet; checked here too.
+  const publicAnchors = publicAnchorsEnabled(env);
   // The Slack app (api-spec §4.15), by the same rule: half a pair stops the start-up here.
   const slackClient = slackClientFromEnv(env);
   // The pair set but the install routes absent (no sign-in, or in app.ts no connector key): one
@@ -499,8 +502,8 @@ async function startApi(
     tokenTtlSeconds: config.tokenTtlSeconds,
     ...(config.receiptIssuer === null ? {} : { receiptIssuer: config.receiptIssuer }),
     ...(anchorAddresses === undefined ? {} : { anchorAddresses }),
-    // The public roots (ADR-035 §6.1): global and public, read through one definer function.
-    publicAnchors: dbPublicAnchors(db),
+    // The public roots (ADR-035 §6.1): global and public, read through one definer function; off, no route.
+    ...(publicAnchors ? { publicAnchors: dbPublicAnchors(db) } : {}),
     logger,
     ...(verifyHashKey === undefined ? {} : { verifyHashKey }),
     rateLimit: {

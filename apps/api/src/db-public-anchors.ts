@@ -7,14 +7,15 @@ import { sql } from "drizzle-orm";
 import type { Db } from "@levyrail/db";
 import type { PublicAnchorRow, PublicAnchorsReader } from "./routes/public-anchors.js";
 
+/** The one query: the token column is read for a `.tst` file only (exported for its test). */
+export const publicAnchorsQuery = (before: string | null, limit: number, withToken: boolean) =>
+  sql`select period, tree_size, root, chains, stamp, ${withToken ? sql`token` : sql`null::bytea as token`}
+        from public_anchor_periods(${before}::date, ${limit}::integer)`;
+
 export function dbPublicAnchors(db: Db): PublicAnchorsReader {
   return {
     days: async (before, limit, withToken) => {
-      const token = withToken ? sql`token` : sql`null::bytea as token`;
-      const result: unknown = await db.execute(
-        sql`select period, tree_size, root, chains, stamp, ${token}
-              from public_anchor_periods(${before}::date, ${limit}::integer)`,
-      );
+      const result: unknown = await db.execute(publicAnchorsQuery(before, limit, withToken));
       return (
         Array.isArray(result) ? result : (result as { rows: unknown[] }).rows
       ) as PublicAnchorRow[];
