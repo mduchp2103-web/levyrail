@@ -239,6 +239,13 @@ amended #1404). Reads only
   - the public receipt: the fields above that it shows (for a `cms_post`: `execution.status` and
     `closed_at`, `verification.status`), and each shown passing check, which must be in the payload;
     the payload may hold more checks, since §6.6 shows passing public checks only.
+    Amended, F4-13 (Fable audit round 2, row 2), 26/12/2026: a public receipt that shows `provider`
+    or `verification.evidence_level` (a connector receipt, ADR-037 §3) must also show
+    `verification.status`; its `execution` is compared when shown. A shown `evidence_level` is always
+    compared. A public receipt must show at least one check: an absent or empty `checks` is a
+    mismatch. This only refuses more: nothing that was `valid` against an honest page changes. A page
+    that shows no status claims none. A renderer shows "verified" only for a status and a level that
+    the page shows and the verdict covered.
 - **The receipt-level verdict** `verifyReceiptSignatures(receipt, jwks, options)`:
   1. `signatures: []` gives `unsigned`, never `invalid` (with the receipt's `unsigned_reason`);
   2. each entry is verified; an entry whose `receipt_version` or `kid` label differs from the JWS's

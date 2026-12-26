@@ -25,13 +25,9 @@
   box-sizing: border-box;
 }
 html {
-  scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
 }
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
   * {
     transition: none !important;
   }
@@ -61,8 +57,7 @@ a:hover {
   border-radius: 4px;
 }
 /* Rust on near-black is about 2:1; the ring on a dark ground is the light accent (3:1 or more). */
-.dark :focus-visible,
-footer :focus-visible {
+.dark :focus-visible {
   outline-color: var(--dark-accent);
 }
 .wrap {
@@ -159,13 +154,6 @@ code {
   text-decoration: none;
   border: 1px solid var(--ink);
   cursor: pointer;
-  transition:
-    background 0.2s,
-    color 0.2s,
-    transform 0.2s;
-}
-.btn:hover {
-  transform: translateY(-1px);
 }
 .btn-p {
   background: var(--ink);
@@ -568,6 +556,9 @@ td.us {
 .price {
   max-width: 640px;
 }
+#pricing .price {
+  margin-inline: auto;
+}
 .price .big {
   font-size: clamp(34px, 4vw, 44px);
   font-weight: 700;
@@ -614,73 +605,99 @@ td.us {
   margin-right: auto;
 }
 
-/* Footer (one block on every page, printed by infra/landing/data/render-footer.py). Headings in
-   white, links in the muted light grey (about 9:1 on the dark ground), no underline at rest; white
-   and underlined on hover and focus. On a desktop the brand, Product, Company and Learn share one
-   row; below 1000px Product and Company sit side by side and Learn (the fourth child) spans the
-   width. Then Privacy, Terms, Security and Status in one row above the small print. */
+/* Footer (one block on every page, printed by infra/landing/data/render-footer.py; layout by C12,
+   ops #5 8086192514). A light band under a thin line: six short columns with one heading each,
+   six across from 1024px, three from 640px, two on a phone. Links are muted at rest and ink on
+   hover and focus; 15px x 1.6 line height + 2 x 10px padding keeps each target at 44px.
+   Then one thin line and the bottom row: the small logo and the year, Status, the small print. */
 footer {
-  background: var(--dark);
-  color: var(--dark-muted);
-  padding: 56px 0 32px;
-  font-size: 15px;
+  background: var(--lr-color-surface);
+  color: var(--lr-color-text-muted);
+  border-top: 1px solid var(--lr-color-border);
+  padding: var(--lr-space-16, 64px) 0 var(--lr-space-8);
+  font-size: var(--lr-text-sm);
 }
-footer .wrap {
+footer .f-cols {
   display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr 1fr;
-  column-gap: 32px;
-  row-gap: 24px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--lr-space-8);
+  row-gap: var(--lr-space-8);
 }
-footer .brand {
-  color: var(--dark-ink);
-}
-footer .brand img {
-  background: #fff;
-  border-radius: 50%;
+footer h2 {
+  font: 600 var(--lr-text-sm) / 1.4 var(--sans);
+  color: var(--lr-color-text);
+  margin: 0 0 var(--lr-space-3);
 }
 footer ul {
   list-style: none;
   padding: 0;
   margin: 0;
-  display: grid;
-  gap: 0;
 }
-/* 44px tap targets: 15px x 1.6 line + 2 x 10px. */
 footer a {
-  color: var(--dark-muted);
+  color: var(--lr-color-text-muted);
   text-decoration: none;
   display: inline-block;
+  font-size: 15px;
+  line-height: 1.6;
   padding: 10px 0;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 footer a:hover,
 footer a:focus-visible {
-  color: var(--dark-ink);
+  color: var(--lr-color-text);
   text-decoration: underline;
+}
+footer .brand {
+  color: var(--lr-color-text);
+  font-weight: 600;
 }
 footer .brand:hover,
 footer .brand:focus-visible {
   text-decoration: none;
 }
-footer h2 {
-  font: 600 15px/1.2 var(--sans);
-  color: var(--dark-ink);
-  margin: 10px 0 4px;
-}
 footer .f-base {
-  grid-column: 1 / -1;
-  border-top: 1px solid var(--dark-line);
-  margin-top: 8px;
-  padding-top: 8px;
-}
-footer .f-legal {
   display: flex;
   flex-wrap: wrap;
-  column-gap: 24px;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--lr-space-6);
+  margin-top: var(--lr-space-12);
+  padding-top: var(--lr-space-6);
+  border-top: 1px solid var(--lr-color-border);
+}
+footer .f-base p {
+  margin: 0;
+}
+footer .f-tag {
+  font-size: var(--lr-text-xs);
+  margin-right: auto;
+}
+footer .f-mark {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-3);
+  font-size: var(--lr-text-xs);
+}
+footer .f-mark .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--lr-text-sm);
 }
 footer .fine {
-  font-size: 13px;
-  margin: 4px 0 0;
+  flex-basis: 100%;
+  font-size: var(--lr-text-xs);
+  margin-top: var(--lr-space-3);
+}
+@media (min-width: 640px) {
+  footer .f-cols {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1024px) {
+  footer .f-cols {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
 
 /* Text pages and the form */
@@ -787,19 +804,6 @@ footer .fine {
   }
   .steps {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  footer .wrap {
-    grid-template-columns: 1fr 1fr;
-  }
-  footer .about {
-    grid-column: 1 / -1;
-  }
-  footer .wrap > div:nth-child(4) {
-    grid-column: 1 / -1;
-  }
-  footer .wrap > div:nth-child(4) ul {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 32px;
   }
 }
 @media (max-width: 640px) {
@@ -1079,7 +1083,7 @@ pre code {
 .install-step {
   position: relative;
   background: var(--card);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--lr-color-border);
   border-radius: 14px;
   padding: 18px;
 }
@@ -1100,6 +1104,7 @@ pre code {
 .mock {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 14px;
   min-height: 30px;
@@ -1117,6 +1122,11 @@ pre code {
   border-radius: 999px;
   border: 1px solid var(--ok);
   color: var(--ok);
+}
+/* "Copied" is not a verdict, so it takes the neutral chip; green is kept for verdicts. */
+.is1 .mock-chip {
+  border-color: var(--lr-color-border-strong);
+  color: var(--lr-color-text-muted);
 }
 .mock-dots {
   display: inline-flex;
@@ -1466,16 +1476,6 @@ pre code {
   from {
     opacity: 0;
     transform: translateY(8px);
-  }
-}
-
-/* The footer's first column on a phone: slogan and address close under the logo. */
-@media (max-width: 640px) {
-  footer .about p {
-    margin: 8px 0 0;
-  }
-  footer .about p + p {
-    margin-top: 0;
   }
 }
 
@@ -2182,6 +2182,37 @@ pre code {
     width: 2px;
     height: 14px;
   }
+  /* The two boxes take the width of the wider one. VERIFIED has no border, so its line starts
+     1px further in to sit under the line above it. */
+  .nf-track {
+    display: inline-flex;
+    align-items: stretch;
+  }
+  .nf-end {
+    align-self: flex-start;
+  }
+  .nf-node + .nf-end::before {
+    left: 25px;
+  }
+}
+
+/* A pill after a heading wraps as a whole, flush left, when the line is short. On a phone the
+   status tag of each tab stands on its own line above its sentence. */
+.ctabs h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2);
+}
+.ctabs h3 .pill {
+  margin-left: 0;
+}
+@media (max-width: 639px) {
+  .ctab-status .tag {
+    display: block;
+    inline-size: fit-content;
+    margin: 0 0 var(--lr-space-1);
+  }
 }
 
 /* The MCP, SDK and API snippets wrap inside their card instead of scrolling: no line is cut at
@@ -2294,155 +2325,2085 @@ pre code {
   margin-top: 0;
 }
 
-/* The proof demo in #connect: two runs of one check, 12 seconds in all. First the agent's
-   "Done" is found at the source (VERIFIED, receipt signed); then it is not (MISMATCH, and where).
-   Without motion, or before it starts, both runs stand one under the other, complete. With motion
-   they share one grid cell, so the box holds the size of the larger from the first paint; only
-   opacity and transform change. One run fades out completely before the other fades in, so two
-   texts never overlap, and each run holds its full four steps still for over 2 seconds. It pauses
-   on hover, focus or a tap. */
+/* Home page v2 (C6, outline of 26/12, C12's direction). Every section: a numbered label, a title,
+   at most two sentences, one link and one picture. At 1024px and up the text takes 5/12 and the
+   picture 7/12, the picture on the right; the hero and 04 Receipt span the width. Cream and white
+   alternate; 03 Verify is the one ink band. Rust marks actions and section numbers only; a verdict
+   badge is only ever a verdict. CSS only: the switches, tabs and pause controls are radio and
+   checkbox inputs read with :checked. Motion only under prefers-reduced-motion: no-preference; the
+   resting state of every picture is its last meaningful frame, which is what reduced motion shows.
+   Only transform, opacity and stroke-dashoffset move, so nothing shifts the layout. */
+
+/* The wash (option B): one class, behind the hero panel and section 04. Delete these declarations
+   for option A (no wash). */
+.wash {
+  --lr-violet-100: #e4ddf7; /* a primitive for the wash only; tokens.css stays a copy of the app's */
+  background: linear-gradient(135deg, var(--lr-rust-100), var(--lr-violet-100));
+}
+
+/* The wash, wider (founder through the coordinator, ops #5 8087060104 point 1; C12 8087097871).
+   The colours of the video: soft peach, pink and violet light. Behind the whole hero, fading into
+   cream at its foot; lighter behind the picture side of 01, 04 and 05, and behind the last call.
+   02 stays white and 03 stays the ink band. The wash stands still: nothing repaints. Text on it is
+   ink (14:1 or more) or --muted, which is darker than --lr-neutral-700. */
+:root {
+  --lr-wash-peach: rgb(255 181 154 / 0.55);
+  --lr-wash-pink: rgb(247 168 208 / 0.42);
+  --lr-wash-violet: rgb(201 184 255 / 0.5);
+  --lr-wash-shadow: 0 12px 32px -12px rgb(122 69 240 / 0.25);
+  --lr-accent-grad: linear-gradient(90deg, #d9481a, #c2185b, #7a45f0);
+}
+.hero,
+#connect,
+#receipt,
+#proof,
+#last-call {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+}
+.hero::before,
+#connect::before,
+#receipt::before,
+#proof::before,
+#last-call::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+.hero::before {
+  inset: -10%;
+  background:
+    radial-gradient(38% 48% at 18% 28%, var(--lr-wash-peach), transparent 72%),
+    radial-gradient(34% 44% at 62% 18%, var(--lr-wash-pink), transparent 72%),
+    radial-gradient(44% 56% at 86% 62%, var(--lr-wash-violet), transparent 72%);
+}
+.hero::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 0;
+  height: 160px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--lr-color-bg));
+}
+#connect::before,
+#receipt::before,
+#proof::before {
+  inset: 0 0 0 38%;
+  background:
+    radial-gradient(55% 60% at 72% 40%, rgb(201 184 255 / 0.45), transparent 72%),
+    radial-gradient(45% 50% at 35% 70%, rgb(255 181 154 / 0.4), transparent 72%);
+}
+#last-call::before {
+  inset: 0;
+  background:
+    radial-gradient(40% 70% at 30% 60%, rgb(255 181 154 / 0.3), transparent 72%),
+    radial-gradient(40% 70% at 70% 40%, rgb(201 184 255 / 0.32), transparent 72%);
+}
+@media (max-width: 1023px) {
+  #connect::before,
+  #receipt::before,
+  #proof::before {
+    inset: 30% 0 0;
+  }
+}
+/* Cards on the wash: white, large radius, a soft violet shadow, no grey hairline; a transparent
+   outline keeps an edge in forced-colours mode. */
+.hero .proof-demo,
+#receipt .receipt,
+#receipt .legend,
+#proof .pf-card {
+  background: var(--lr-color-surface);
+  border: 0;
+  border-radius: var(--lr-radius-xl);
+  box-shadow: var(--lr-wash-shadow);
+  outline: 1px solid transparent;
+}
+/* The hero panel at the size of 01–03 (C12, #2523 8087701719): nothing in it below 15px, and on a
+   wide screen the panel is as tall as its cards, so it is never half empty. */
+.hero .proof-demo :is(p, span, dt, dd, li, strong, code, .badge) {
+  font-size: max(15px, 1em);
+}
+.hero .pd-v,
+.hero .pd-line {
+  font-size: var(--lr-text-md);
+}
+.hero .pd-h {
+  font-size: var(--lr-text-xl);
+}
+@media (min-width: 1024px) {
+  .hero .proof-demo {
+    aspect-ratio: auto;
+    padding: var(--lr-space-8);
+  }
+}
+/* One accent word in an H2 may carry the warm gradient: large bold text only, never on the ink
+   band. Every stop is 3.27:1 or more on the darkest wash (C12). */
+.accent {
+  color: #c2185b;
+}
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  .accent {
+    background: var(--lr-accent-grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+@media (forced-colors: active) {
+  .accent {
+    background: none;
+    color: CanvasText;
+  }
+}
+
+/* Section layout */
+.sec-text .eyebrow {
+  font: var(--lr-weight-semibold) var(--lr-text-xs) / 1.2 var(--lr-font-mono);
+  letter-spacing: var(--lr-tracking-caps);
+  text-transform: uppercase;
+  color: var(--lr-color-accent);
+  margin: 0 0 var(--lr-space-3);
+}
+.dark .sec-text .eyebrow {
+  color: var(--dark-accent);
+}
+.sec-text h2 {
+  font-size: var(--lr-text-2xl);
+  line-height: var(--lr-leading-tight);
+  text-wrap: balance;
+}
+.sec-text .lead {
+  max-width: 60ch;
+  margin: var(--lr-space-4) 0 0;
+  font-size: var(--lr-text-lg);
+  color: var(--lr-color-text-muted);
+}
+.dark .sec-text .lead {
+  color: var(--dark-muted);
+}
+.sec-text .actions {
+  margin-top: var(--lr-space-6);
+}
+.sec-link {
+  margin: var(--lr-space-6) 0 0;
+}
+.sec-link a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lr-space-1);
+  min-height: var(--lr-tap-target);
+  font-weight: var(--lr-weight-semibold);
+}
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--lr-space-8);
+}
+.sec-pic {
+  position: relative;
+  min-width: 0;
+}
+@media (min-width: 1024px) {
+  .sec-text h2 {
+    font-size: var(--lr-text-4xl);
+  }
+  .split {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: var(--lr-space-12);
+    align-items: start;
+  }
+}
+@media (max-width: 640px) {
+  .sec {
+    padding: var(--lr-space-16) 0;
+  }
+}
+/* The one ink band. */
+.band-ink {
+  background: var(--lr-ink);
+}
+
+/* Inputs behind the switches, tabs and pause controls: hidden, still focusable; their labels are
+   what you see and press. */
+.sw-in,
+.pause-in,
+.rtab-in {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.pic-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lr-space-3);
+  margin-top: var(--lr-space-3);
+}
+.pic-controls .illus {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.dark .illus {
+  color: var(--dark-muted);
+}
+.pause-l {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  min-height: var(--lr-tap-target);
+  margin-left: auto;
+  padding: 0 var(--lr-space-4);
+  border: 1px solid var(--lr-color-border-strong);
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-surface);
+  color: var(--lr-color-text);
+  font: var(--lr-weight-semibold) var(--lr-text-sm) / 1 var(--lr-font-sans);
+  cursor: pointer;
+}
+.pause-in:checked ~ .pic-controls .pause-l {
+  background: var(--lr-color-text);
+  border-color: var(--lr-color-text);
+  color: var(--lr-color-surface);
+}
+.pause-in:focus-visible ~ .pic-controls .pause-l,
+.sw-in:focus-visible ~ .pic-controls .seg,
+.rtab-in:focus-visible ~ .seg {
+  outline: 3px solid var(--lr-color-focus);
+  outline-offset: 3px;
+}
+.dark .pause-in:focus-visible ~ .pic-controls .pause-l {
+  outline-color: var(--dark-accent);
+}
+/* A segmented switch: 44px, one label per choice. */
+.seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--lr-color-border-strong);
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-surface);
+  padding: 3px;
+  gap: 2px;
+}
+.seg-l {
+  display: inline-flex;
+  align-items: center;
+  min-height: calc(var(--lr-tap-target) - 8px);
+  padding: 0 var(--lr-space-4);
+  border-radius: var(--lr-radius-full);
+  font: var(--lr-weight-semibold) var(--lr-text-sm) / 1 var(--lr-font-sans);
+  cursor: pointer;
+}
+#hv-ok:checked ~ .pic-controls [for="hv-ok"],
+#hv-mis:checked ~ .pic-controls [for="hv-mis"],
+#rtab-ok:checked ~ .seg [for="rtab-ok"],
+#rtab-mis:checked ~ .seg [for="rtab-mis"],
+#rtab-unk:checked ~ .seg [for="rtab-unk"] {
+  background: var(--lr-color-text);
+  color: var(--lr-color-surface);
+}
+/* Nothing moves when less motion is asked for, so there is nothing to pause. */
+@media (prefers-reduced-motion: reduce) {
+  .pause-l {
+    display: none;
+  }
+}
+
+/* Hero: the text, then the panel. */
+.hero .wrap {
+  display: grid;
+  gap: var(--lr-space-10);
+}
+@media (min-width: 1024px) {
+  /* Wide screens: the text on the left (5/12), the panel on the right (7/12), as every section. */
+  .hero .wrap {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    align-items: center;
+  }
+  .hero-demo {
+    max-width: none;
+  }
+  .hero h1 {
+    font-size: var(--lr-text-5xl);
+  }
+  .hero .sub {
+    font-size: var(--lr-text-xl, 20px);
+  }
+}
+.hero-text {
+  max-width: 820px;
+}
+.hero-text .note {
+  margin-top: var(--lr-space-4);
+}
+.hero-demo {
+  position: relative;
+  min-width: 0;
+  max-width: 720px;
+}
+.hero-demo .illus {
+  margin-top: var(--lr-space-2);
+  padding: 0;
+  border: 0;
+}
 .proof-demo {
-  margin: 0 0 32px;
-  padding: 18px;
+  display: grid;
+  align-content: center;
+  aspect-ratio: 4 / 3;
+  margin: 0;
+  padding: var(--lr-space-6);
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--card);
+  border-radius: var(--lr-radius-xl);
 }
 .proof-demo:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
 }
-.pd-rounds {
+.pd-stage {
   display: grid;
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  grid-template-areas:
+    "chat frame"
+    "verdict receipt";
+  gap: var(--lr-space-4);
+  align-items: start;
 }
-.pd-round {
+.pd-step {
+  min-width: 0;
+  margin: 0;
+}
+.pd-s1 {
+  grid-area: chat;
+  display: flex;
+  flex-direction: column;
+  gap: var(--lr-space-1);
+  padding: var(--lr-space-3) var(--lr-space-4);
+  border-radius: var(--lr-radius-lg) var(--lr-radius-lg) var(--lr-radius-lg) var(--lr-radius-xs);
+  background: var(--lr-color-surface);
+  border: 1px solid var(--line);
+}
+.pd-s2 {
+  grid-area: frame;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--lr-color-border-strong);
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-surface);
+  padding-bottom: var(--lr-space-3);
+}
+.pd-s3 {
+  grid-area: verdict;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--lr-space-2);
+}
+.pd-s4 {
+  grid-area: receipt;
+}
+.pd-s4 .receipt {
+  padding: var(--lr-space-4);
+  font-size: var(--lr-text-sm);
+}
+.pd-s4 .receipt dl {
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin-top: var(--lr-space-2);
+}
+.pd-k {
+  font: var(--lr-weight-semibold) var(--lr-text-xs) / 1 var(--lr-font-mono);
+  color: var(--lr-color-text-muted);
+}
+.pd-v {
+  font-size: var(--lr-text-md);
+  overflow-wrap: anywhere;
+}
+.pd-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  margin: 0;
+  padding: var(--lr-space-2) var(--lr-space-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--lr-color-surface-sunken);
+  font: var(--lr-text-xs) / 1.2 var(--lr-font-mono);
+  color: var(--lr-color-text-muted);
+}
+.pd-url {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pd-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.pd-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lr-color-border-strong);
+}
+.pd-line {
+  margin: var(--lr-space-2) var(--lr-space-3) 0;
+  font-size: var(--lr-text-sm);
+}
+.pd-h {
+  font-size: var(--lr-text-lg);
+  font-weight: var(--lr-weight-bold);
+}
+.pd-line s {
+  text-decoration-thickness: 2px;
+}
+/* The read line: a full-height layer whose top edge is the line; it moves down the page. Seen only
+   while the animation runs. */
+.pd-scan {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+.pd-scan::before {
+  content: "";
+  display: block;
+  height: 2px;
+  background: var(--lr-color-text);
+}
+/* The Verified | Mismatch switch. */
+.proof-demo .v-mis {
+  display: none;
+}
+#hv-mis:checked ~ .proof-demo .v-ok {
+  display: none;
+}
+#hv-mis:checked ~ .proof-demo .v-mis {
+  display: inline;
+}
+#hv-mis:checked ~ .proof-demo .badge.v-mis {
+  display: inline-block;
+}
+@media (max-width: 640px) {
+  .proof-demo {
+    aspect-ratio: 4 / 5;
+    padding: var(--lr-space-4);
+  }
+  .pd-stage {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "chat" "frame" "verdict" "receipt";
+    gap: var(--lr-space-3);
+  }
+}
+
+/* 01 Connect */
+.sec-pic .install-demo {
+  margin: 0;
+}
+.sec-pic .connect-start {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pill {
+  display: inline-block;
+  margin-left: var(--lr-space-2);
+  padding: var(--lr-space-1) var(--lr-space-2);
+  border: 1px solid var(--lr-color-border-strong);
+  border-radius: var(--lr-radius-full);
+  font: var(--lr-weight-semibold) var(--lr-text-xs) / 1.2 var(--lr-font-mono);
+  color: var(--lr-color-text);
+  vertical-align: middle;
+}
+.ctab-panel > .ctab-status {
+  margin: var(--lr-space-3) 0 0;
+  font-size: var(--lr-text-sm);
+}
+.ctab-status .tag {
+  margin: 0 var(--lr-space-2) 0 0;
+}
+.pf-card .proof-when .tag + .tag {
+  margin-left: var(--lr-space-2);
+}
+#ctab-n8n:checked ~ .ctab-panels .ctab-p-n8n {
+  display: block;
+}
+
+/* 04 Receipt: full width; one check receipt with three tabs (not autoplayed), then the legend of
+   an action receipt's words. */
+.rc-pic {
+  display: grid;
+  gap: var(--lr-space-6);
+  margin-top: var(--lr-space-10);
+  padding: var(--lr-space-8);
+  border-radius: var(--lr-radius-xl);
+}
+.rc-tabs {
+  min-width: 0;
+}
+.rc-card {
+  margin-top: var(--lr-space-4);
+}
+.rc-badges,
+.rc-lines {
+  display: grid;
+}
+.rc-badges > .badge,
+.rc-lines > .rc-line {
+  grid-area: 1 / 1;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--lr-duration-fast) var(--lr-ease-standard),
+    visibility 0s linear var(--lr-duration-fast);
+}
+.rc-badges > .badge {
+  justify-self: end;
+}
+.rc-line {
+  margin: var(--lr-space-3) 0 var(--lr-space-4);
+  font-size: var(--lr-text-lg);
+}
+#rtab-ok:checked ~ .rc-card .rc-ok,
+#rtab-mis:checked ~ .rc-card .rc-mis,
+#rtab-unk:checked ~ .rc-card .rc-unk {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.rc-card .receipt dl {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+.rc-link {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--lr-space-2);
+  margin: var(--lr-space-4) 0 0;
+  padding: var(--lr-space-2) var(--lr-space-2) var(--lr-space-2) var(--lr-space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--lr-radius-md);
+  font-size: var(--lr-text-sm);
+}
+.legend-h {
+  margin: 0 0 var(--lr-space-3);
+  font: var(--lr-weight-semibold) var(--lr-text-xs) / 1.2 var(--lr-font-mono);
+  letter-spacing: var(--lr-tracking-caps);
+  text-transform: uppercase;
+  color: var(--lr-color-text-muted);
+}
+.legend-box .legend {
+  padding: var(--lr-space-5);
+}
+@media (min-width: 1200px) {
+  .rc-pic {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: center;
+  }
+}
+@media (max-width: 640px) {
+  .rc-pic {
+    padding: var(--lr-space-4);
+    margin-left: calc(-1 * var(--lr-space-2));
+    margin-right: calc(-1 * var(--lr-space-2));
+  }
+}
+
+/* 05 Proof: the day's fingerprint flows into two cards; the dashed line is the only motion. */
+.pf-hash {
+  justify-self: center;
+  margin: 0 auto;
+  width: max-content;
+  max-width: 100%;
+  padding: var(--lr-space-2) var(--lr-space-4);
+  border: 1px solid var(--lr-color-border-strong);
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-surface);
+  font: var(--lr-text-sm) / 1.2 var(--lr-font-mono);
+  overflow-wrap: anywhere;
+}
+.pf-k {
+  color: var(--lr-color-text-muted);
+}
+.pf-lines {
+  display: block;
+  width: 100%;
+  height: 40px;
+}
+.pf-dash {
+  fill: none;
+  stroke: var(--lr-color-text-muted);
+  stroke-width: 2px;
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+}
+.pf-cards {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--lr-space-4);
 }
-.pd-step {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+.pf-card {
+  background: var(--lr-color-surface);
+  border-color: var(--lr-color-border-strong);
 }
-.pd-k {
-  font: 600 12px/1 var(--mono);
-  color: var(--accent);
+.pf-card + .pf-card::before {
+  content: none;
 }
-.pd-v {
-  font-size: 15px;
-  overflow-wrap: anywhere;
+.pf-card .flow-k {
+  color: var(--lr-color-text);
+  font-size: var(--lr-text-md);
 }
-.b-mis {
-  color: var(--accent);
+.pf-card .flow-v {
+  color: var(--lr-color-text-muted);
 }
-.pd-r2 .pd-s4 {
-  border-color: var(--accent);
+.pf-card .proof-when .tag {
+  color: var(--lr-color-text-muted);
 }
-.proof-demo figcaption {
-  margin-top: 12px;
-}
-@media (max-width: 760px) {
-  .pd-round {
+@media (max-width: 640px) {
+  .pf-cards {
     grid-template-columns: minmax(0, 1fr);
   }
+  .pf-lines {
+    display: none;
+  }
+  .pf-hash {
+    margin-bottom: var(--lr-space-4);
+  }
 }
+
+/* 06 Works with: the generated strip, as it is. */
+.sec-pic .strips {
+  margin-top: 0;
+}
+
+/* The last call stands on its own. */
+.last-call .cta-end {
+  margin-top: 0;
+}
+.last-call .lead {
+  text-align: center;
+  margin-inline: auto;
+  max-width: 60ch;
+}
+#pricing .price .big {
+  font-size: var(--lr-text-xl);
+}
+/* The strip keeps its own title for screen readers; on the home page the section label says it. */
+#works-with .strip-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The check card's head wraps on a phone, so the verdict never runs past the card. */
+.rc-card .receipt-head {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--lr-space-2);
+}
+.rc-card .receipt-head > span:first-child {
+  min-width: 0;
+}
+.rc-card .rc-badges {
+  flex: none;
+  margin-inline-start: auto;
+}
+/* From 480px the verdict tabs hug their labels, as in 02. */
+@media (min-width: 480px) {
+  .rtab-bar {
+    inline-size: fit-content;
+  }
+}
+/* Below 480px the three verdict tabs share the width, each at least 44px tall. */
+@media (max-width: 479px) {
+  .rtab-bar {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    width: 100%;
+    border-radius: var(--lr-radius-lg);
+  }
+  .rtab-bar .seg-l {
+    justify-content: center;
+    text-align: center;
+    min-height: var(--lr-tap-target);
+    padding: 4px var(--lr-space-2);
+    line-height: 1.2;
+    border-radius: calc(var(--lr-radius-lg) - 4px);
+  }
+}
+.last-call .eyebrow {
+  color: var(--lr-color-accent);
+}
+
+/* The loops. A picture loops only while it is on screen with motion allowed: menu.js sets html.js
+   and adds .in-view to each .lp-fig while it is in view (ops #5 8087060104 point 4; C9 8087185399).
+   With no script, off screen, or with reduced motion, nothing loops and each picture shows its
+   last meaningful frame. Each picture's own checkbox pauses it; hover, focus and a tap pause it
+   too. The loops of 01, 02 and 03 sit in their own blocks below. */
 @media (prefers-reduced-motion: no-preference) {
-  .pd-round {
-    grid-area: 1 / 1;
+  html.js .lp-fig.in-view .pd-s1 {
+    animation: pd-h1 7s var(--lr-ease-standard) infinite both;
   }
-  .pd-r1 {
-    animation: pd-r1 12s linear infinite both;
+  html.js .lp-fig.in-view .pd-s2 {
+    animation: pd-h2 7s var(--lr-ease-standard) infinite both;
   }
-  .pd-r2 {
-    animation: pd-r2 12s linear infinite both;
+  html.js .lp-fig.in-view .pd-scan {
+    animation: pd-scan 7s linear infinite both;
   }
-  .pd-s2 {
-    animation: pd-s2 6s ease-out infinite both;
+  html.js .lp-fig.in-view .pd-s3 {
+    animation: pd-h3 7s var(--lr-ease-enter) infinite both;
   }
-  .pd-s3 {
-    animation: pd-s3 6s ease-out infinite both;
+  html.js .lp-fig.in-view .pd-s4 {
+    animation: pd-h4 7s var(--lr-ease-enter) infinite both;
   }
-  .pd-s4 {
-    animation: pd-s4 6s ease-out infinite both;
+  html.js .lp-fig.in-view .pf-dash {
+    animation: lp-dash 1.6s linear infinite both;
   }
-  .proof-demo:is(:hover, :focus, :focus-within, :active) :is(.pd-round, .pd-step) {
+  .lp-fig:is(:hover, :focus, :focus-within, :active) .lp-a {
     animation-play-state: paused;
   }
 }
-@keyframes pd-r1 {
+.pause-in:checked ~ .lp-fig * {
+  animation-play-state: paused;
+}
+
+/* The hero: 0–1.5s the agent's line, 1.5–3.5s the page and the read line, 3.5–5s the verdict,
+   5–7s the receipt rises 12px into place. Everything fades out together just before the loop. */
+@keyframes pd-h1 {
   0% {
     opacity: 0;
+    transform: translateY(8px);
   }
-  3%,
-  45% {
+  5%,
+  94% {
     opacity: 1;
+    transform: none;
   }
-  48%,
   100% {
     opacity: 0;
   }
 }
-@keyframes pd-r2 {
+@keyframes pd-h2 {
+  0%,
+  21% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  26%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes pd-scan {
+  0%,
+  24% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+  27% {
+    opacity: 1;
+  }
+  48% {
+    opacity: 1;
+    transform: translateY(96%);
+  }
+  50%,
+  100% {
+    opacity: 0;
+    transform: translateY(96%);
+  }
+}
+@keyframes pd-h3 {
   0%,
   50% {
     opacity: 0;
+    transform: scale(0.96);
   }
-  53%,
-  92% {
+  55%,
+  94% {
     opacity: 1;
+    transform: none;
   }
-  95%,
   100% {
     opacity: 0;
   }
 }
-@keyframes pd-s2 {
+@keyframes pd-h4 {
+  0%,
+  71% {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  78%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+/* 05 Proof */
+@keyframes lp-dash {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+
+/* Clip slots (founder, ops #5 8086146457 point 3; C12 8086192514). From 640px up, the picture box
+   of sections 01 to 04 is 16:9 and holds its CSS loop, so a clip later takes the same box with no
+   shift. Each box carries data-clip-slot="<section>". "Play the clip" (44px, a ▶ and its label) goes
+   under the box, in its .pic-controls row (the clip rules come after "Pictures: end"). Below 640px the boxes take their content's height (02's cards stack). */
+@media (min-width: 640px) {
+  [data-clip-slot] {
+    aspect-ratio: 16 / 9;
+    align-content: center;
+  }
+  .connect-start[data-clip-slot],
+  .rc-tabs[data-clip-slot] {
+    display: grid;
+  }
+  [data-clip-slot] .rc-card {
+    margin-top: var(--lr-space-2);
+  }
+  [data-clip-slot] .receipt .illus {
+    margin-top: var(--lr-space-2);
+    padding-top: var(--lr-space-2);
+  }
+  [data-clip-slot] .rc-link {
+    margin-top: var(--lr-space-3);
+  }
+  [data-clip-slot] .rc-line {
+    margin: var(--lr-space-2) 0 var(--lr-space-3);
+    font-size: var(--lr-text-md);
+  }
+  [data-clip-slot] .receipt {
+    padding: var(--lr-space-4) var(--lr-space-5);
+  }
+}
+
+/* The pause icon: ❚❚ while the picture runs, ▶ once it is paused. The words stay the same; the
+   checkbox's state is what a screen reader hears. The input comes before its picture (the pause
+   reaches the picture with ~), so the label is found with ~ as well. */
+/* The pause sign is two bars drawn with borders, so it sits in the middle of the round button
+   whatever the font, and forced-colours mode still draws it. Checked, it becomes a ▶. */
+.pause-l::before {
+  content: "";
+  content: "" / ""; /* decoration: the label's words carry the meaning */
+  box-sizing: content-box;
+  inline-size: 4px;
+  block-size: 16px;
+  border-inline: 4px solid currentColor;
+}
+.pause-in:checked ~ .pic-controls .pause-l::before {
+  content: "\25B6";
+  content: "\25B6" / "";
+  inline-size: auto;
+  block-size: auto;
+  border: 0;
+  padding-inline-start: 2px;
+}
+
+/* Moving between pages (founder point 4; C12's block, word for word). Header and footer stay
+   still; the content fades out in 140ms and the new page fades in with an 8px rise. A browser
+   without support navigates as before. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+  header.top {
+    view-transition-name: lr-header;
+  }
+  footer {
+    view-transition-name: lr-footer;
+  }
+  ::view-transition-group(lr-header),
+  ::view-transition-group(lr-footer) {
+    animation: none;
+  }
+  ::view-transition-old(root) {
+    animation: lr-vt-out var(--lr-duration-fast) var(--lr-ease-exit) both;
+  }
+  ::view-transition-new(root) {
+    animation: lr-vt-in var(--lr-duration-normal) var(--lr-ease-enter) both;
+  }
+  @keyframes lr-vt-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes lr-vt-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  html {
+    scroll-behavior: smooth;
+  }
+}
+/* No sideways jump between short and long pages; an anchor's target clears the sticky header. */
+html {
+  scrollbar-gutter: stable;
+}
+[id] {
+  scroll-margin-top: calc(var(--lr-topbar-height, 56px) + var(--lr-space-4));
+}
+
+/* One hover for links, cards and buttons: colours change at one duration and easing; only a card
+   rises, by 2px, on hover and on keyboard focus. */
+a,
+.btn,
+.card {
+  transition:
+    color var(--lr-duration-fast) var(--lr-ease-standard),
+    background-color var(--lr-duration-fast) var(--lr-ease-standard),
+    border-color var(--lr-duration-fast) var(--lr-ease-standard),
+    transform var(--lr-duration-fast) var(--lr-ease-standard);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .card:hover,
+  .card:focus-visible {
+    transform: translateY(-2px);
+  }
+}
+
+/* Pictures: start. The larger pictures of 01, 02 and 03 and the round pause button (ops #5
+   8087060104 points 2 and 3; C12 8087097871). One idea per picture; no text inside a picture is
+   under 15px from 640px up, and none under 14px below. From 1024px up the picture may reach past
+   the 7/12 column towards the right edge of the page; main clips sideways overflow (clip, not
+   hidden, so the sticky header still sticks). */
+main {
+  overflow-x: clip;
+}
+@media (min-width: 1024px) {
+  #connect .sec-pic,
+  #how .sec-pic,
+  #demo .sec-pic {
+    margin-right: min(0px, calc((1160px - 100vw) / 2));
+  }
+}
+
+/* Picture 01 Connect: the chat, as in the product video. The prompt is pasted, the agent adds
+   Levyrail and proposes the test action, a person approves it, the first receipt arrives. The
+   steps on the left follow along. The code tabs sit under the picture, full width. */
+.split > .ctabs {
+  grid-column: 1 / -1;
+}
+.sec-pic .connect-start {
+  padding: var(--lr-space-5);
+  border: 0;
+  border-radius: var(--lr-radius-xl);
+  background: var(--lr-color-surface);
+  box-shadow: var(--lr-wash-shadow);
+  outline: 1px solid transparent; /* forced colours keep an edge */
+}
+.install-demo {
+  display: grid;
+  gap: var(--lr-space-4);
+  margin: 0;
+}
+.ch-steps,
+.ch-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ch-steps {
+  display: grid;
+  gap: var(--lr-space-1);
+  padding-right: 56px; /* the pause button's corner */
+}
+.ch-step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-3);
+  padding: var(--lr-space-1) var(--lr-space-2);
+  font-size: 15px;
+  line-height: 1.3;
+}
+.ch-step strong {
+  position: relative;
+  font-weight: var(--lr-weight-semibold);
+}
+.ch-n {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--lr-color-text);
+  color: var(--lr-color-surface);
+  font: var(--lr-weight-semibold) 15px / 1 var(--lr-font-mono);
+}
+.ch-mark {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-surface-sunken);
+  box-shadow: 0 0 0 1px var(--lr-color-border);
+  opacity: 0;
+}
+.ch-log {
+  display: grid;
+  gap: var(--lr-space-3);
+  align-content: start;
+}
+.ch-msg {
+  display: grid;
+  justify-items: start;
+  gap: var(--lr-space-1);
+  font-size: 16px;
+  line-height: 1.4;
+}
+.ch-you {
+  justify-items: end;
+  text-align: right;
+}
+.ch-who {
+  font: var(--lr-weight-semibold) 15px / 1.2 var(--lr-font-sans);
+  color: var(--lr-color-text-muted);
+}
+.ch-paste,
+.ch-text,
+.ch-receipt {
+  max-width: 34ch;
+  padding: var(--lr-space-2) var(--lr-space-4);
+  border-radius: var(--lr-radius-lg);
+  background: var(--lr-color-surface);
+  box-shadow: 0 0 0 1px var(--lr-color-border);
+  text-align: left;
+}
+.ch-paste {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  background: var(--lr-color-text);
+  box-shadow: none;
+  color: var(--lr-color-surface);
+}
+.ch-doc {
+  flex: none;
+  width: 14px;
+  height: 18px;
+  border: 2px solid currentColor;
+  border-radius: 3px;
+}
+.ch-tick::before {
+  content: "\2713\00a0";
+  content: "\2713\00a0" / "";
+  font-weight: var(--lr-weight-bold);
+}
+.ch-tick {
+  font-weight: var(--lr-weight-semibold);
+}
+.ch-approve {
+  display: grid;
+  justify-items: end;
+}
+.ch-btn,
+.ch-done {
+  grid-area: 1 / 1;
+  padding: var(--lr-space-2) var(--lr-space-4);
+  border-radius: var(--lr-radius-md);
+  font: var(--lr-weight-semibold) 16px / 1.3 var(--lr-font-sans);
+  white-space: nowrap;
+}
+.ch-btn {
+  background: var(--lr-color-accent);
+  color: var(--lr-color-surface);
+  opacity: 0; /* seen only while the loop runs; the last frame shows the approval */
+}
+.ch-done {
+  border: 1px solid var(--lr-color-text);
+  background: var(--lr-color-surface);
+  color: var(--lr-color-text);
+}
+.ch-receipt {
+  display: grid;
+  gap: var(--lr-space-1);
+  border-left: 4px solid var(--lr-color-text);
+}
+.ch-rk {
+  font: var(--lr-weight-semibold) 15px / 1.2 var(--lr-font-mono);
+  letter-spacing: var(--lr-tracking-caps);
+  text-transform: uppercase;
+  color: var(--lr-color-text-muted);
+}
+.install-demo figcaption {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--lr-color-text-muted);
+}
+@media (min-width: 640px) {
+  .sec-pic .connect-start {
+    padding: var(--lr-space-6);
+  }
+  .install-demo {
+    grid-template-columns: minmax(0, 13.5rem) minmax(0, 1fr);
+    column-gap: var(--lr-space-6);
+    align-items: start;
+  }
+  .ch-steps {
+    gap: var(--lr-space-2);
+    padding-right: 0;
+  }
+  .ch-step {
+    padding: var(--lr-space-2) var(--lr-space-3);
+  }
+  .ch-log {
+    padding-right: 56px;
+  }
+  .install-demo figcaption {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 639px) {
+  .ch-step,
+  .ch-who,
+  .ch-rk,
+  .install-demo figcaption {
+    font-size: 14px;
+  }
+  .ch-msg,
+  .ch-btn,
+  .ch-done {
+    font-size: 15px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.js .lp-fig.in-view .ch-st1 .ch-mark {
+    animation: lp-cs1 12s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-st2 .ch-mark {
+    animation: lp-cs2 12s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-st3 .ch-mark {
+    animation: lp-cs3 12s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-m1 {
+    animation: lp-c1 12s var(--lr-ease-enter) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-m2 {
+    animation: lp-c2 12s var(--lr-ease-enter) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-m3 {
+    animation: lp-c3 12s var(--lr-ease-enter) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-m4 {
+    animation: lp-c4 12s var(--lr-ease-enter) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-btn {
+    animation: lp-cbtn 12s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-done {
+    animation: lp-cdone 12s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .ch-m5 {
+    animation: lp-c5 12s var(--lr-ease-enter) infinite both;
+  }
+}
+/* 12s: the paste at 0s, "Levyrail added" at 0.7s, the test action at 1.4s (so the chat fills
+   quickly, coordinator 26/12), the approval card at
+   5.3s, pressed at 6.7s, the receipt at 8.6s; all of it holds, then fades out together. */
+@keyframes lp-cs1 {
+  0%,
+  5% {
+    opacity: 1;
+  }
+  7%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-cs2 {
+  0%,
+  5% {
+    opacity: 0;
+  }
+  7%,
+  42% {
+    opacity: 1;
+  }
+  44%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-cs3 {
+  0%,
+  42% {
+    opacity: 0;
+  }
+  44%,
+  94% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-c1 {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  4%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-c2 {
+  0%,
+  6% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  10%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-c3 {
   0%,
   12% {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
-  18%,
-  100% {
+  16%,
+  94% {
     opacity: 1;
     transform: none;
   }
-}
-@keyframes pd-s3 {
-  0%,
-  30% {
+  100% {
     opacity: 0;
-    transform: translateY(6px);
-  }
-  36%,
-  100% {
-    opacity: 1;
-    transform: none;
   }
 }
-@keyframes pd-s4 {
+@keyframes lp-c4 {
   0%,
-  48% {
+  44% {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
-  54%,
-  100% {
+  48%,
+  94% {
     opacity: 1;
     transform: none;
   }
+  100% {
+    opacity: 0;
+  }
 }
-/* The line under the proof cards (verify-only receipts): close under the cards, before the link. */
-.proof-small.proof-after {
-  margin: -24px 0 40px;
+@keyframes lp-cbtn {
+  0%,
+  54% {
+    opacity: 1;
+    transform: none;
+  }
+  56% {
+    opacity: 1;
+    transform: scale(0.94);
+  }
+  58% {
+    opacity: 1;
+    transform: none;
+  }
+  61%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-cdone {
+  0%,
+  59% {
+    opacity: 0;
+  }
+  62%,
+  94% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-c5 {
+  0%,
+  72% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  76%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Picture 02 Control: one large picture at a time, four tabs (Rules, Approve, Limit, Pause) as
+   radios with labels, as 04's tabs. The four panels share one grid cell, so the height never
+   changes. With a script the tabs move on by themselves while the picture is in view; paused, or
+   with reduced motion, they stay on the tab chosen. */
+.ctl-in {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.ctl-pic {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--lr-space-4);
+}
+.ctl-bar {
+  justify-self: start;
+  padding: 3px;
+}
+.ctl-bar .seg-l {
+  min-height: var(--lr-tap-target);
+  padding: 0 var(--lr-space-4);
+  font-size: 15px;
+}
+#ctl-rules:checked ~ .ctl-bar [for="ctl-rules"],
+#ctl-approve:checked ~ .ctl-bar [for="ctl-approve"],
+#ctl-limit:checked ~ .ctl-bar [for="ctl-limit"],
+#ctl-pause:checked ~ .ctl-bar [for="ctl-pause"] {
+  background: var(--lr-color-text);
+  color: var(--lr-color-surface);
+}
+.ctl-in:focus-visible ~ .ctl-bar {
+  outline: 3px solid var(--lr-color-focus);
+  outline-offset: 3px;
+}
+.ctl-grid {
+  display: grid;
+}
+.ctl-grid > .ctl {
+  grid-area: 1 / 1;
+  display: grid;
+  gap: var(--lr-space-6);
+  align-content: center;
+  padding: var(--lr-space-6);
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity var(--lr-duration-normal) var(--lr-ease-standard),
+    visibility 0s linear var(--lr-duration-normal);
+}
+#ctl-rules:checked ~ .ctl-grid > .ctl-p1,
+#ctl-approve:checked ~ .ctl-grid > .ctl-p2,
+#ctl-limit:checked ~ .ctl-grid > .ctl-p3,
+#ctl-pause:checked ~ .ctl-grid > .ctl-p4 {
+  visibility: visible;
+  opacity: 1;
+  transition-delay: 0s;
+}
+.ctl .tag {
+  margin: 0 0 var(--lr-space-2);
+  font-size: 15px;
+}
+.ctl h3 {
+  margin: 0;
+  font-size: var(--lr-text-2xl);
+  line-height: var(--lr-leading-tight);
+}
+.ctl p {
+  font-size: 17px;
+}
+.ctl .card-link {
+  margin-top: var(--lr-space-3);
+}
+.ctl .card-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--lr-tap-target);
+  font-size: 16px;
+  font-weight: var(--lr-weight-semibold);
+}
+.ctl-art {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lr-space-4);
+  min-height: 120px;
+  margin: 0;
+  padding: var(--lr-space-6);
+  border-radius: var(--lr-radius-lg);
+  background: var(--lr-color-surface-sunken);
+}
+.m-row {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--lr-space-3);
+  width: 100%;
+  padding: var(--lr-space-3) var(--lr-space-4);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-surface);
+  font: 16px / 1.2 var(--lr-font-mono);
+}
+.m-st {
+  display: grid;
+}
+.m-st > span {
+  grid-area: 1 / 1;
+  padding: var(--lr-space-1) var(--lr-space-3);
+  border-radius: var(--lr-radius-full);
+  text-align: center;
+  font-size: 15px;
+}
+.m-wait {
+  background: var(--lr-color-neutral-soft);
+  color: var(--lr-color-text-muted);
+  opacity: 0;
+}
+.m-allow {
+  border: 1px solid var(--lr-color-text);
+  color: var(--lr-color-text);
+}
+.ctl-art .mock-btn {
+  padding: var(--lr-space-3) var(--lr-space-5);
+  font-size: 17px;
+  white-space: nowrap;
+}
+.ctl-art:has(.m-meter) {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: var(--lr-space-2);
+}
+.m-meter {
+  display: block;
+  width: 100%;
+  height: 16px;
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-neutral-soft);
+  overflow: hidden;
+}
+.m-fill {
+  display: block;
+  height: 100%;
+  background: var(--lr-color-text);
+  transform-origin: left center;
+}
+.m-meta {
+  display: flex;
+  justify-content: space-between;
+  font: 15px / 1.2 var(--lr-font-mono);
+  color: var(--lr-color-text-muted);
+}
+.m-switch {
+  position: relative;
+  display: inline-block;
+  width: 72px;
+  height: 40px;
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-text);
+}
+.m-knob {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--lr-color-surface);
+  transform: translateX(32px);
+}
+.m-run {
+  position: relative;
+  display: inline-block;
+  width: 160px;
+  height: 2px;
+  background: var(--lr-color-border-strong);
+}
+.m-dot {
+  position: absolute;
+  top: -7px;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--lr-color-text-muted);
+  transform: translateX(72px);
+}
+@media (min-width: 640px) {
+  .ctl-grid > .ctl {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    padding: var(--lr-space-8);
+  }
+  .ctl-art {
+    min-height: 180px;
+  }
+}
+@media (max-width: 639px) {
+  .ctl-bar {
+    margin-right: 56px; /* the pause button's corner */
+  }
+  .ctl-bar .seg-l {
+    padding: 0 var(--lr-space-2);
+    font-size: 14px;
+  }
+  .ctl-grid > .ctl {
+    padding: var(--lr-space-5);
+  }
+  .ctl .tag,
+  .m-st > span,
+  .m-meta {
+    font-size: 14px;
+  }
+  .ctl p,
+  .m-row {
+    font-size: 15px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.js .lp-fig.in-view .m-wait {
+    animation: lp-wait 6s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .m-allow {
+    animation: lp-allow 6s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .m-press {
+    animation: lp-press 6s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .m-fill {
+    animation: lp-fill 6s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .m-knob {
+    animation: lp-knob 6s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .m-dot {
+    animation: lp-dot 6s linear infinite both;
+  }
+}
+@keyframes lp-wait {
+  0%,
+  40% {
+    opacity: 1;
+  }
+  46%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-allow {
+  0%,
+  40% {
+    opacity: 0;
+  }
+  46%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes lp-press {
+  0%,
+  38%,
+  52%,
+  100% {
+    transform: none;
+  }
+  44% {
+    transform: scale(0.94);
+  }
+}
+@keyframes lp-fill {
+  0%,
+  10% {
+    transform: scaleX(0);
+  }
+  60%,
+  100% {
+    transform: scaleX(1);
+  }
+}
+/* The switch turns off (knob left) and the moving dot stops halfway: new actions are paused. */
+@keyframes lp-knob {
+  0%,
+  40% {
+    transform: none;
+  }
+  48%,
+  100% {
+    transform: translateX(32px);
+  }
+}
+@keyframes lp-dot {
+  0% {
+    transform: translateX(0);
+  }
+  22% {
+    transform: translateX(144px);
+  }
+  22.01% {
+    transform: translateX(0);
+  }
+  44%,
+  100% {
+    transform: translateX(72px);
+  }
+}
+
+/* Picture 03 Verify, on the ink band: the source page on the left; a light goes to it and comes
+   back; the checks tick one by one; then the verdict, large. Only transform and opacity move. */
+.vf {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--lr-space-8);
+  align-items: center;
+  --vf-far: translateX(-100%);
+}
+.vf-page,
+.vf-read {
+  position: relative;
+  min-width: 0;
+  padding: var(--lr-space-6);
+  border-radius: var(--lr-radius-lg);
+}
+.vf-page {
+  background: var(--lr-color-surface);
+  color: var(--lr-color-text);
+}
+.dark .vf-page p {
+  color: var(--lr-color-text);
+}
+.vf-read {
+  border: 1px solid var(--dark-line);
+  background: var(--dark-card);
+}
+.vf-cap {
+  margin: 0 0 var(--lr-space-3);
+  font: var(--lr-weight-semibold) 15px / 1.2 var(--lr-font-mono);
+  letter-spacing: var(--lr-tracking-caps);
+  text-transform: uppercase;
+}
+.dark .vf-page .vf-cap {
+  color: var(--lr-color-text-muted);
+}
+.dark .vf-read .vf-cap {
+  color: var(--dark-muted);
+}
+.vf-title {
+  margin: 0 0 var(--lr-space-4);
+  font-size: var(--lr-text-2xl);
+  font-weight: var(--lr-weight-bold);
+  line-height: var(--lr-leading-tight);
+}
+.vf-props {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--lr-space-2) var(--lr-space-4);
+  margin: 0;
+  font-size: 17px;
+}
+.vf-props dt {
+  color: var(--lr-color-text-muted);
+}
+.vf-props dd {
+  margin: 0;
+}
+.vf-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--lr-space-3);
+  font: 16px / 1.4 var(--lr-font-mono);
+  color: var(--dark-ink);
+}
+.vf-lines li::before {
+  content: "\2713\00a0";
+  content: "\2713\00a0" / "";
+  color: var(--lr-green-300);
+}
+.vf-end {
+  display: grid;
+  justify-items: start;
+  gap: var(--lr-space-2);
+  margin: var(--lr-space-6) 0 0;
+}
+.vf-end .b-ok {
+  padding: var(--lr-space-3) var(--lr-space-5);
+  border-width: 2px;
+  font-size: var(--lr-text-2xl);
+  color: var(--lr-green-300);
+}
+.vf-say {
+  font-size: 17px;
+  color: var(--dark-ink);
+}
+/* The light: a soft glow that starts on Levyrail's side, travels to the source page and back. */
+.vf-light {
+  position: absolute;
+  top: 10%;
+  bottom: 10%;
+  right: 0;
+  width: 50%;
+  z-index: 1;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(255 138 76 / 0.55), rgb(255 138 76 / 0));
+  opacity: 0;
+  pointer-events: none;
+}
+@media (max-width: 639px) {
+  .vf {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--lr-space-6);
+    --vf-far: translateY(-100%);
+  }
+  .vf-light {
+    top: auto;
+    bottom: 0;
+    left: 10%;
+    right: 10%;
+    width: auto;
+    height: 50%;
+  }
+  .vf-page,
+  .vf-read {
+    padding: var(--lr-space-5);
+  }
+  .vf-cap {
+    font-size: 14px;
+  }
+  .vf-lines {
+    font-size: 15px;
+  }
+  .vf-props,
+  .vf-say {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.js .lp-fig.in-view .vf-light {
+    animation: lp-vlight 9s var(--lr-ease-standard) infinite both;
+  }
+  html.js .lp-fig.in-view .vf-l1 {
+    animation: lp-vf1 9s var(--lr-ease-enter) infinite both;
+  }
+  html.js .lp-fig.in-view .vf-l2 {
+    animation: lp-vf2 9s var(--lr-ease-enter) infinite both;
+  }
+  html.js .lp-fig.in-view .vf-l3 {
+    animation: lp-vf3 9s var(--lr-ease-enter) infinite both;
+  }
+  html.js .lp-fig.in-view .vf-end {
+    animation: lp-vf4 9s var(--lr-ease-enter) infinite both;
+  }
+}
+/* 9s: the light leaves at 0.3s, rests on the page from 1.4s to 2.6s, is back at 3.6s; the checks
+   tick at 3.8s, 4.5s and 5.2s; the verdict lands at 6.1s; everything fades out together. */
+@keyframes lp-vlight {
+  0% {
+    opacity: 0;
+    transform: none;
+  }
+  4% {
+    opacity: 1;
+    transform: none;
+  }
+  16%,
+  29% {
+    opacity: 1;
+    transform: var(--vf-far);
+  }
+  40% {
+    opacity: 1;
+    transform: none;
+  }
+  45%,
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+@keyframes lp-vf1 {
+  0%,
+  41% {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  44%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-vf2 {
+  0%,
+  49% {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  52%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-vf3 {
+  0%,
+  57% {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  60%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lp-vf4 {
+  0%,
+  67% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  71%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Pause button: a 44px round button in the top-right corner of each picture, --lr-space-3 in
+   from its edges. White at 0.9, a 1px ink ring at 10%, the ❚❚ / ▶ icon at 16px. Its words stay in
+   the label as its accessible name and are not drawn. Without the script nothing moves, so the
+   button and its checkbox are not shown; with reduced motion neither (the block above). */
+.pause-l {
+  position: absolute;
+  top: var(--lr-space-3);
+  right: var(--lr-space-3);
+  z-index: 2;
+  display: inline-grid;
+  place-items: center;
+  width: var(--lr-tap-target);
+  height: var(--lr-tap-target);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.9);
+  box-shadow: 0 0 0 1px rgb(17 17 17 / 0.1);
+  color: var(--lr-color-text);
+  font-size: 0;
+  line-height: 0;
+  overflow: hidden;
+}
+.pause-l::before {
+  font-size: 16px;
+  line-height: 1;
+}
+.pause-in:checked ~ .pic-controls .pause-l {
+  background: rgb(255 255 255 / 0.9);
+  color: var(--lr-color-text);
+}
+.pic-controls:not(:has(.illus, .seg)) {
+  margin: 0;
+}
+/* 03 (C12 nits): the two cards start at the same height and sit at the foot of the box, so the
+   caption follows them closely and the pause button has the top corner to itself; on a phone the
+   box leaves room above the cards for it, and the button gets the ink ring. */
+#demo .vf {
+  align-items: start;
+  align-content: end;
+}
+/* 02 and 04 below 1200px: the box takes its content's height, so 02's cards never spill over
+   the row under the picture and 04's card has no empty band above and below it. */
+@media (min-width: 640px) and (max-width: 1199px) {
+  .rc-tabs[data-clip-slot],
+  .ctl-pic[data-clip-slot] {
+    aspect-ratio: auto;
+  }
+}
+/* 03: the button sits in the row under the picture, so it never covers "What Levyrail read". */
+#demo .pause-l {
+  position: static;
+}
+/* A true 44px circle: the words at font size 0 still take width, so the size is fixed. */
+.pause-l {
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  display: flex;
+  gap: 0; /* the words at font size 0 take no room, so the sign is in the exact middle */
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+/* In the hero the corner holds the agent's card, so the button sits at the foot, beside the switch. */
+.hero-demo .pause-l {
+  top: auto;
+  bottom: 0;
+  right: 0;
+}
+html:not(.js) .pause-in,
+html:not(.js) .pause-l {
+  display: none;
+}
+/* Nothing moves with reduced motion: no button (this comes after .pause-l above, so it wins). */
+@media (prefers-reduced-motion: reduce) {
+  .pause-in,
+  .pause-l {
+    display: none;
+  }
+}
+/* Pictures: end. */
+
+/* Clips (C12 8086192514): "Play the clip" under each slot box of 01 to 04. menu.js builds the
+   <video> on the press and lays it over the box (.clip-on); the button then reads "Show the
+   picture" and puts the loop back. Without the script the button is not shown. From 640px up the
+   video covers the 16:9 box exactly, so nothing moves; below 640px the box takes the clip's 16:9
+   height, right after the visitor's own press. The loop and its pause stand still meanwhile. */
+[data-clip-slot] {
+  position: relative;
+}
+.clip-play {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  min-height: var(--lr-tap-target);
+  padding: 0 var(--lr-space-4);
+  border: 1px solid var(--lr-color-border-strong);
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-surface);
+  color: var(--lr-color-text);
+  font: var(--lr-weight-semibold) var(--lr-text-sm) / 1 var(--lr-font-sans);
+  cursor: pointer;
+}
+.clip-play::before {
+  content: "\25B6";
+  content: "\25B6" / ""; /* decoration: the button's words carry the meaning */
+}
+.clip-play.is-on::before {
+  content: "\25A0";
+  content: "\25A0" / "";
+}
+.clip-play:hover {
+  border-color: var(--lr-color-text);
+}
+.clip-play:focus-visible {
+  outline: 3px solid var(--lr-color-focus);
+  outline-offset: 3px;
+}
+.dark .clip-play:focus-visible {
+  outline-color: var(--dark-accent);
+}
+.clip-cap[hidden] {
+  display: none;
+}
+.rc-main {
+  min-width: 0;
+}
+.clip-video {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: inherit;
+  background: var(--lr-color-surface-sunken);
+}
+[data-clip-slot].clip-on > :not(.clip-video) {
+  visibility: hidden;
+}
+[data-clip-slot].clip-on * {
+  animation-play-state: paused;
+}
+/* While a clip shows, the box takes the clip's 16:9 shape (C12 8089492753), so no band shows
+   above or below it; the change follows the visitor's own press. */
+@media (min-width: 640px) {
+  [data-clip-slot].clip-on {
+    aspect-ratio: 16 / 9;
+    block-size: auto;
+    min-block-size: 0;
+    padding: 0;
+  }
+  [data-clip-slot].clip-on > :not(.clip-video) {
+    display: none;
+  }
+}
+/* 02's shown card sets its own visibility, so with the clip on the picture is taken out instead;
+   the box keeps its 16:9 size. */
+.ctl-pic.clip-on > :not(.clip-video) {
+  display: none;
+}
+.sec-pic:has(.clip-on) .pause-in,
+.sec-pic:has(.clip-on) .pause-l {
+  display: none;
+}
+@media (max-width: 639px) {
+  [data-clip-slot].clip-on,
+  #demo [data-clip-slot].clip-on {
+    display: block;
+    padding: 0;
+  }
+  [data-clip-slot].clip-on > :not(.clip-video) {
+    display: none;
+  }
+  [data-clip-slot].clip-on .clip-video {
+    position: static;
+    height: auto;
+    aspect-ratio: 16 / 9;
+  }
+}
+/* 02 and 04 from 640 to 1199px take their content's height; with the clip on, the clip's 16:9,
+   a change that follows the visitor's own press. */
+@media (min-width: 640px) and (max-width: 1199px) {
+  .rc-tabs[data-clip-slot].clip-on,
+  .ctl-pic[data-clip-slot].clip-on {
+    aspect-ratio: 16 / 9;
+  }
+}
+html:not(.js) .clip-play {
+  display: none;
 }

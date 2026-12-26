@@ -220,7 +220,7 @@ describePg("reconcile job of a generic action: observation by http_check (real P
   }
   const request = (k: K, path: string, expect: Json): Record<string, Json> => ({
     method: "POST",
-    url: `https://api.${HOST[k]}/orders`,
+    url: site.url(HOST[k], "/orders"),
     summary: "Create order 1234",
     verification: { check: "http_check", url: site.url(HOST[k], path), expect },
   });
@@ -305,12 +305,24 @@ describePg("reconcile job of a generic action: observation by http_check (real P
       // The expected status and the whole body, without the expected text: proves nothing.
       ["A", "/orders/1", { status: 200, body_contains: "cancelled" }, "not_seen", null],
       // A 2xx status other than the expected one.
-      ["B", "/created", { status: 200 }, "not_seen", null],
-      ["A", "/missing", { status: 200 }, "inconclusive", "http_error"],
+      ["B", "/created", { status: 200, body_contains: "made" }, "not_seen", null],
+      ["A", "/missing", { status: 200, body_contains: "shipped" }, "inconclusive", "http_error"],
       ["B", "/big", { status: 200, body_contains: "x" }, "inconclusive", "too_large"],
       // A redirect to another tenant's host, and to a private one: refused, never followed.
-      ["A", "/to-other-host", { status: 200 }, "inconclusive", "blocked_host"],
-      ["B", "/to-private", { status: 200 }, "inconclusive", "blocked_host"],
+      [
+        "A",
+        "/to-other-host",
+        { status: 200, body_contains: "shipped" },
+        "inconclusive",
+        "blocked_host",
+      ],
+      [
+        "B",
+        "/to-private",
+        { status: 200, body_contains: "shipped" },
+        "inconclusive",
+        "blocked_host",
+      ],
     ];
     for (const [k, path, expected, result, error] of cases) {
       site.seen.length = 0;
@@ -345,7 +357,7 @@ describePg("reconcile job of a generic action: observation by http_check (real P
     const check = {
       check: "http_check",
       url: site.url(HOST.A, "/orders/1"),
-      expect: { status: 200 },
+      expect: { status: 200, body_contains: "shipped" },
     };
     const cases: [string, string, Record<string, Json>, string[]][] = [
       // The stored plan names a check the approved snapshot does not declare.
@@ -359,7 +371,7 @@ describePg("reconcile job of a generic action: observation by http_check (real P
       [
         "http.request with another stored plan",
         "http.request",
-        request("A", "/orders/1", { status: 200 }),
+        request("A", "/orders/1", { status: 200, body_contains: "shipped" }),
         ["public_url"],
       ],
       // A `verification` object inside a custom payload is data, not a plan.
@@ -377,7 +389,11 @@ describePg("reconcile job of a generic action: observation by http_check (real P
     const none = await proposed("A", "custom.ship_order", { anything: 1 });
     await expect(unknown("A", none)).rejects.toThrow("no reconcile job");
     // A worker without the settings of the bounded read leaves the job for one that has them.
-    const id = await proposed("B", "http.request", request("B", "/orders/1", { status: 200 }));
+    const id = await proposed(
+      "B",
+      "http.request",
+      request("B", "/orders/1", { status: 200, body_contains: "shipped" }),
+    );
     const job = await unknown("B", id);
     expect(await runReconcile(deps({ read: false }), job)).toBe("skipped");
     expect(await rows(id)).toEqual([]);
@@ -437,8 +453,16 @@ describePg("reconcile job of a generic action: observation by http_check (real P
   });
 
   it("a job of tenant A never observes tenant B's action", async () => {
-    const a = await proposed("A", "http.request", request("A", "/orders/1", { status: 200 }));
-    const b = await proposed("B", "http.request", request("B", "/orders/1", { status: 200 }));
+    const a = await proposed(
+      "A",
+      "http.request",
+      request("A", "/orders/1", { status: 200, body_contains: "shipped" }),
+    );
+    const b = await proposed(
+      "B",
+      "http.request",
+      request("B", "/orders/1", { status: 200, body_contains: "shipped" }),
+    );
     const jobA = await unknown("A", a);
     const jobB = await unknown("B", b);
     // A's claim pointed at B's action: no row of B is visible under A's org.
