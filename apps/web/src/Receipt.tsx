@@ -1,3 +1,5 @@
+import { receiptOutcome } from "./receipt-outcome.js";
+import { Status, VERDICT } from "./v3/parts.js";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, isDefiniteRefusal, type ApiClient } from "./api.js";
 import { ConnectorRead } from "./ConnectorRead.js";
@@ -217,6 +219,14 @@ export function ReceiptPage({
     level,
     verifiedHolds(execution.status, verification.status, results, erasedAt),
   );
+  const verdict = receiptOutcome({
+    authorization: authorization.status,
+    execution: execution.status,
+    verification: verification.status,
+    results,
+    level,
+    erasedAt,
+  });
   const signature = unsignedVerdict(receipt.signatures, receipt.unsigned_reason);
   // A sandbox receipt cannot be made public (ADR-014 §2.6): its note says so, no button.
   const setPublication = isSandboxFlag(receipt.sandbox) ? undefined : api.setPublication;
@@ -232,6 +242,15 @@ export function ReceiptPage({
             <EvidencePackButton pack={pack} target={{ kind: "action", id: receipt.action_id }} />
           }
         />
+      )}
+      {verdict !== null && (
+        // Web v3: the verdict first, with the sentence of its evidence (C12's receipt.html item 1).
+        <p className="receipt-verdict" data-testid="receipt-verdict">
+          <Status tone={VERDICT[verdict.key]?.tone ?? "neutral"}>
+            {VERDICT[verdict.key]?.word ?? verdict.key}
+          </Status>
+          {verdict.sentence !== null && <> {verdict.sentence}</>}
+        </p>
       )}
       <p className="receipt-meta">
         {receipt.type}

@@ -2199,3 +2199,13 @@ dl.asked-money {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
+/* Web v3: the receipt's verdict, first, with the sentence of its evidence (C12 receipt.html 1). */
+.receipt-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--lr-space-2);
+  margin-block: var(--lr-space-2) var(--lr-space-3);
+  font-size: var(--lr-text-lg);
+}
