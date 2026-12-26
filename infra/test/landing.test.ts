@@ -131,9 +131,9 @@ describe("landing pages: structure", () => {
           continue;
         }
         expect(url, `${page}: ${url} leaves the site`).toMatch(
-          /^\/(?!\/)[a-z0-9/._-]*(#[a-z-]+)?$/,
+          /^\/(?!\/)[a-z0-9/._-]*(\?v=[0-9a-f]{10})?(#[a-z-]+)?$/,
         );
-        const [path = "", anchor] = url.split("#");
+        const [path = "", anchor] = url.replace(/\?v=[0-9a-f]{10}/, "").split("#");
         const file = target(path);
         expect(file, `${page}: ${url} has no file`).toBeDefined();
         if (anchor !== undefined && file !== undefined)
@@ -222,12 +222,14 @@ describe("landing pages: the early access form", () => {
     (page) => {
       const html = read(page);
       expect(html).toMatch(/<input\s+id="email"\s+name="email"\s+type="email"\s+required/);
-      expect(html).toMatch(/<textarea id="use" name="use" maxlength="1000"><\/textarea>/);
+      expect(html).toMatch(/<textarea id="use" name="use" maxlength="1000" rows="2"><\/textarea>/);
       expect(html).toMatch(
         /<input\s+id="consent"\s+name="consent"\s+type="checkbox"\s+value="yes"\s+required/,
       );
       // The site key is filled in by functions/_middleware.ts from the Pages environment.
-      expect(html).toContain(`<div class="cf-turnstile" data-sitekey="" data-language="en"></div>`);
+      expect(html).toContain(
+        `<div class="cf-turnstile" data-sitekey="" data-language="en" data-theme="light" data-size="flexible"></div>`,
+      );
       expect(html).toContain('href="/privacy#early-access"');
     },
   );
@@ -659,7 +661,9 @@ describe("landing pages: what the page may and may not say", () => {
     for (const d of docs) {
       const html = read(`${d}.html`);
       expect(text(html), d).toContain("PRE-LAUNCH");
-      for (const other of docs) expect(part(html, "nav"), d).toContain(`href="/${other}"`);
+      const nav = /<nav class="docs-nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+      expect(nav, d).not.toBe("");
+      for (const other of docs) expect(nav, d).toContain(`href="/${other}"`);
     }
     expect(text(read("docs-python.html"))).toMatch(/Not on PyPI yet/);
   });
