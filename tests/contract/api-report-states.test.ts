@@ -3,7 +3,7 @@
 // EXPIRED, each row may carry its verification state, and three totals count them. The new keys
 // are optional until the count fills them (§7.3): absent, never `null` in their place.
 import { describe, expect, it } from "vitest";
-import { ReportRow, ReportTotals } from "../../packages/contracts/src/api/index.js";
+import { ReportQuery, ReportRow, ReportTotals } from "../../packages/contracts/src/api/index.js";
 
 const row = {
   action_id: "01900000-0000-7000-8000-000000000000",
@@ -80,5 +80,19 @@ describe("GET /v1/report: approval and verification states (ADR-027 §7)", () =>
     expect(Object.keys(t?.properties ?? {})).toEqual(
       expect.arrayContaining(["invalidated", "expired", "verification_failed"]),
     );
+  });
+});
+
+describe("GET /v1/report and its export: a month the database can read (C14, 8094193291)", () => {
+  const ok = (month: string): boolean => ReportQuery.safeParse({ month }).success;
+  it("refuses the year 0000 and 9999-12, which are a 500 in the database", () => {
+    expect(ok("0000-01")).toBe(false);
+    expect(ok("0000-12")).toBe(false);
+    expect(ok("9999-12")).toBe(false);
+  });
+  it("keeps every other month, at both ends", () => {
+    for (const m of ["0001-01", "0050-01", "2026-12", "9999-11", "9998-12"])
+      expect(ok(m)).toBe(true);
+    for (const m of ["2026-13", "2026-00", "26-12", "2026-1"]) expect(ok(m)).toBe(false);
   });
 });

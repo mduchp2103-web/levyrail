@@ -14,8 +14,11 @@ import { AddressOut, Network } from "./x402.js";
  * row (it may hold personal data).
  */
 
-/** `YYYY-MM`, a calendar month in UTC. */
-const Month = z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/);
+/**
+ * `YYYY-MM`, a calendar month in UTC that the database can read: not the year 0000 (PostgreSQL has
+ * none) and not `9999-12` (its end is in a year of five digits).
+ */
+const Month = z.string().regex(/^(?!0000-)(?!9999-12$)[0-9]{4}-(0[1-9]|1[0-2])$/);
 
 export const ReportQuery = z.object({ month: Month }).strict();
 export type ReportQuery = z.infer<typeof ReportQuery>;

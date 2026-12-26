@@ -250,10 +250,27 @@ export function createPool(
     lock_timeout: config.requestTimeoutMs,
     idle_in_transaction_session_timeout: idleInTransactionMs(config),
   });
-  pool.on("error", (e: unknown) => {
+  const report = (e: unknown) => {
     log(`database pool error: ${e instanceof Error ? e.name : "error"}`);
-  });
+  };
+  pool.on("error", report);
+  keepClientErrorListener(pool, report);
   return pool;
+}
+
+/**
+ * pg-pool takes its own `error` listener off a client that is checked out (every `withOrg` and
+ * transaction holds one), and `pg` emits `error` on that client when the server ends the
+ * connection: a restart, a failover, `pg_terminate_backend`, the idle-in-transaction limit. With no
+ * listener left Node ends the whole process and every request in flight with it (F13-20; the
+ * worker has had this since #237). The query's own rejection is what the request sees; the
+ * listener only keeps the event from being thrown. A client that fails while idle is reported by
+ * both listeners, two lines for one event.
+ */
+function keepClientErrorListener(pool: pg.Pool, report: (e: unknown) => void): void {
+  pool.on("connect", (client) => {
+    client.on("error", report);
+  });
 }
 
 /**
@@ -284,9 +301,11 @@ export function createAuthPool(
     // Development only: one URL, the role is taken per connection before any query runs.
     ...(auth.authDatabaseUrl === null ? { options: "-c role=levyrail_auth" } : {}),
   });
-  pool.on("error", (e: unknown) => {
+  const report = (e: unknown) => {
     log(`auth database pool error: ${e instanceof Error ? e.name : "error"}`);
-  });
+  };
+  pool.on("error", report);
+  keepClientErrorListener(pool, report);
   return pool;
 }
 

@@ -476,7 +476,9 @@ A test names the case it covers. Every database, worker or route test uses two o
 
 - Status: **Accepted**. The maintainer approved both points: the report says plainly when
   Levyrail's own check did not match, and when an approval lost its validity, and counts each apart
-  (levyrail-ops #5 8093545582). Raised by the Fable audit, round 2, area 18
+  (levyrail-ops #5 8093545582). Beyond the two points, this text decides three details: an `ALLOW`
+  action that ends `INVALIDATED` or `EXPIRED` is `null`; a request withdrawn before any decision is
+  `null`; one approved and then withdrawn stays `approved`. Raised by the Fable audit, round 2, area 18
   (findings F8-1 and F8-2, levyrail-ops #2 8093284053).
 - Changes: `GET /v1/report` (spec §4.12): one row field gains two values, one row field and three
   totals are new. The export (§2.7) and the e-mail (§2.2) carry them. This is a change of the
@@ -508,6 +510,9 @@ A test names the case it covers. Every database, worker or route test uses two o
      (an authorization that expired before dispatch) is `null`. A
      request withdrawn (`CANCELLED`) before any decision is also `null`. A request approved and then
      withdrawn stays `approved`.
+   - The words of every surface (the page, the CSV, the e-mail) say the action did not run on this
+     approval; they do not say whether a person answered. `invalidated` also covers a request still
+     waiting, and `expired` an approved offer that ran out before dispatch.
 2. **`verification`** is new on every row: `VERIFIED`, `FAILED`, `UNKNOWN` or `NOT_CHECKED`. It is
    the action's verification state at the report's snapshot, in the receipt's words. It is never
    null, since every action has one.
