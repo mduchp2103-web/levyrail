@@ -1331,6 +1331,13 @@
       "when": 1798286168892,
       "tag": "0189_publishable_f12",
       "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "7",
+      "when": 1798314051541,
+      "tag": "0192_publishable_lock",
+      "breakpoints": true
     }
   ]
 }
