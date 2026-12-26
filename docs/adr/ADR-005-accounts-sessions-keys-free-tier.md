@@ -966,6 +966,17 @@ bucket, it does not give anyone their own.
    `create_magic_link` (3 links an hour, 10 a day, 3 live: it is per e-mail address and
    not changed here); the per-key limits; Turnstile still receives the address the API counted.
 
+4. **One function, chosen by one setting (26/12/2026).** Both variants of item 2 are one function,
+   `countedClientAddress` (`apps/api/src/auth/client-address.ts`), and `LEVYRAIL_CLIENT_ADDRESS_SOURCE`
+   picks the source: `chain` (the default, today's count, so nothing changes until it is set),
+   `true-client-ip` or `cf-connecting-ip` (variant (a): that header when it is an address, the chain
+   otherwise), or `forwarder` (variant (b), needing `LEVYRAIL_WEB_FORWARD_SECRET`: 32 bytes or more,
+   different from every other secret, `sync: false`). Any other value stops the start-up, so a typo is
+   not read as `chain`. The measurement of item 1 decides which value is set, and it is set only when
+   the call with invented headers shows that a caller cannot choose its own address on any path.
+   A forwarder secret that does not match is one log line with a counter and no value; a matching one
+   with an address that is none is `503`, never the chain.
+
 **Acceptance (C2, two tenants/visitors).** The probe answers `404` with the flag off; with it on, its
 output holds no address and no header value (a canary address sent in each header never appears).
 After the fix: visitors A and B behind two addresses through the web are counted apart (A at its
