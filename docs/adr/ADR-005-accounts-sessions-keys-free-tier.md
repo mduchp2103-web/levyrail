@@ -102,8 +102,8 @@ verify transaction. It creates, and commits all together or nothing:
 - In the beta a person has exactly one `users` row (one client org). Several orgs per person,
   invitations and memberships are after the beta (LEV-006 later); nothing in the schema
   prevents them.
-- Sign-up throttle: at most `LEVYRAIL_SIGNUPS_PER_IP_DAY` (default 5) new accounts per IP HMAC
-  per UTC day, counted inside `provision_account`; over it → `429 rate_limited` and the token is
+- Sign-up throttle: at most `LEVYRAIL_SIGNUPS_PER_IP_DAY` (default 5) new accounts per client
+  (the keyed hash of the §7 subject, §13 item 4) per UTC day, counted inside `provision_account`; over it → `429 rate_limited` and the token is
   **not** consumed (the transaction rolls back).
 
 ### 2.3 Session

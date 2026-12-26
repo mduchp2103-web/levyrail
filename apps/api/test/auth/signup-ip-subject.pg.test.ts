@@ -78,7 +78,7 @@ describePg("the sign-up limit counts the /64 (F14-3, real Postgres)", () => {
     return (r as { rows: { ip_hmac: string }[] }).rows.map((x) => x.ip_hmac);
   };
 
-  it("six addresses of one /64 are one client: the second sign-up is 429; another /64 is not", async () => {
+  it("addresses of one /64 are one client: the second sign-up is 429 and the session stores the subject; another /64 is not", async () => {
     await awaitSafeWindow();
     const first = "2001:db8:aaaa:1::1";
     expect((await verify(first, await issue())).status).toBe(200);
@@ -96,9 +96,7 @@ describePg("the sign-up limit counts the /64 (F14-3, real Postgres)", () => {
     expect((await verify("203.0.113.50", await issue())).status).toBe(200);
     expect((await verify("203.0.113.50", await issue())).status).toBe(429);
     expect((await verify("203.0.113.51", await issue())).status).toBe(200);
-  });
-
-  it("the session stores the hash of the subject, one value for the whole /64", async () => {
+    // The session stores the hash of the subject: one value for the whole /64.
     expect(await stored()).toEqual(
       expect.arrayContaining([
         ipSubjectHash(KEY, "2001:db8:aaaa:1::1"),
