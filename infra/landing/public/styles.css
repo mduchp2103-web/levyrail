@@ -4661,3 +4661,28 @@ html:not(.js) .clip-play {
     padding: 22px;
   }
 }
+
+/* 05 Proof: the longer heading (R11-1) stays at about 3 lines on a wide screen, with the accent on
+   its own line (C12 8098473441); below 640px the pill clears the round pause button. */
+#proof h2 .wide-only {
+  display: none;
+}
+@media (min-width: 1060px) {
+  #proof h2 .wide-only {
+    display: inline;
+  }
+  #proof .sec-text {
+    max-inline-size: 34rem;
+  }
+  #proof h2 {
+    font-size: 2rem;
+  }
+}
+@media (max-width: 639px) {
+  #proof .pf-hash {
+    justify-self: start;
+    margin-inline: 0 52px;
+    max-width: calc(100% - 52px);
+    font-size: var(--lr-text-xs);
+  }
+}
