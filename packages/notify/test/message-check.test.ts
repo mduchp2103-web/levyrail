@@ -92,6 +92,54 @@ describe("the declared check is shown to the approver", () => {
     expect(longest(1).buttons).toBe(false);
   });
 
+  it("one trailing dot does not make a second host (A1 §7.2 item 1), two do", () => {
+    const m = msg({
+      url: "https://shop.example.com./o",
+      ...check({ url: "https://shop.example.com/o/1" }),
+    });
+    expect(m.buttons).toBe(true);
+    expect(field(m, "About this check")).toBeUndefined();
+    const n = msg({
+      url: "https://shop.example.com/o",
+      ...check({ url: "https://shop.example.com./o/1" }),
+    });
+    expect(field(n, "About this check")).toBeUndefined();
+    const two = msg({
+      url: "https://shop.example.com../o",
+      ...check({ url: "https://shop.example.com/o/1" }),
+    });
+    expect(field(two, "About this check")).toContain("own host");
+  });
+
+  it("an & counts as the 5 characters the renderers write, so Slack never gets a section over 3000", () => {
+    const amp = (n: number) => "&".repeat(n);
+    const sections = (m: ReturnType<typeof msg>) =>
+      (renderSlack(m) as { blocks: { text?: { text: string } }[] }).blocks.map(
+        (b) => b.text?.text ?? "",
+      );
+    // 1900-character action URL, short check URL, 256 ampersands in the text: 7 * 4 more than raw
+    const m = msg({
+      url: `https://api.example.com/${"a".repeat(1900)}`,
+      ...check({ url: "https://api.example.com/c" }, { body_contains: amp(256) }),
+    });
+    expect(m.buttons).toBe(false);
+    // the same lengths without ampersands keep their buttons
+    const plain = msg({
+      url: `https://api.example.com/${"a".repeat(1900)}`,
+      ...check({ url: "https://api.example.com/c" }, { body_contains: "b".repeat(256) }),
+    });
+    expect(plain.buttons).toBe(true);
+    expect(Math.max(...sections(plain).map((t) => t.length))).toBeLessThan(3000);
+    // with ampersands in both URLs, whatever keeps its buttons stays under 3000
+    for (const n of [0, 100, 200, 300, 400]) {
+      const x = msg({
+        url: `https://api.example.com/${"a".repeat(1500)}${amp(n)}`,
+        ...check({ url: `https://api.example.com/${amp(n)}` }, { body_contains: amp(256) }),
+      });
+      if (x.buttons) expect(Math.max(...sections(x).map((t) => t.length))).toBeLessThan(3000);
+    }
+  });
+
   it("any status of 200 to 299 is shown as it is", () => {
     expect(field(msg(check({}, { status: 204 })), "Check expects")).toBe(
       'status 204; body contains "order 7 shipped"',

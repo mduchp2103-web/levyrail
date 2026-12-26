@@ -83,6 +83,12 @@ function amountField(payload: Readonly<Record<string, unknown>>): MessageField |
 const HEX64 = /^[0-9a-f]{64}$/;
 const CHECK_SHOWN_MAX = 2400;
 
+/** Characters a chat renderer writes for a text: `&` is escaped as `&amp;` in Slack and Telegram. */
+const chatLength = (t: string): number => t.length + 4 * (t.split("&").length - 1);
+
+/** ADR-006 A1 §7.2 item 1: the host name, case folded by the parser, without one trailing dot. */
+const hostName = (u: string): string => new URL(u).hostname.replace(/\.$/, "");
+
 /**
  * The `http_check` an agent declared for an `http.request` (ADR-006 A1 §7.2 item 4). `[]` when none
  * is declared; `null` when one is declared but cannot be shown whole (then the message has no
@@ -117,12 +123,15 @@ function checkFields(v: unknown, actionUrl: string): MessageField[] | null {
   // one chat message holds at most 3000 characters in Slack and 4096 in Telegram: a check that would
   // not fit next to the action's own URL is not shown, so there are no buttons (never a message the
   // provider refuses, and never a part of the check cut off)
+  // (counted as the renderers write it: an `&` takes 5 characters, `&amp;`)
   const shownLength =
-    actionUrl.length + url.length + (typeof contains === "string" ? contains.length : 0);
+    chatLength(actionUrl) +
+    chatLength(url) +
+    (typeof contains === "string" ? chatLength(contains) : 0);
   if (shownLength > CHECK_SHOWN_MAX) return null;
   let sameHost: boolean;
   try {
-    sameHost = new URL(url).hostname === new URL(actionUrl).hostname;
+    sameHost = hostName(url) === hostName(actionUrl);
   } catch {
     return null;
   }
