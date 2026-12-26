@@ -45,6 +45,15 @@ export function ipSubject(canonicalIp: string): string {
   return `${[...left, ...zeros, ...right].slice(0, 4).join(":")}::/64`;
 }
 
+/**
+ * The keyed hash of a client's subject (ADR-005 §7: one client is one IPv4 address or one IPv6 /64):
+ * the one value that a sign-up limit counts and that a session or a sign-in record stores, so a person
+ * who moves inside a /64 is one client everywhere, not one per address.
+ */
+export function ipSubjectHash(key: string, canonicalIp: string): string {
+  return keyedHash(key, "ip", ipSubject(canonicalIp));
+}
+
 const MINUTE = 60;
 
 /**

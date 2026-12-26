@@ -7,7 +7,14 @@ import type { HumanCheck } from "./human-check.js";
 import { clientIp, keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
 import { newSignInCode, signInCodeHmac, signInMessageWithCode } from "./sign-in-code.js";
 import { emailFailureReason } from "./resend-sender.js";
-import { createCounter, ipSubject, positiveInt, refusal, tooMany } from "./rate-limit.js";
+import {
+  createCounter,
+  ipSubject,
+  ipSubjectHash,
+  positiveInt,
+  refusal,
+  tooMany,
+} from "./rate-limit.js";
 import { sqlState } from "../sql-state.js";
 
 /**
@@ -200,7 +207,7 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
           createMagicLink(tx, {
             email,
             tokenHash: hash,
-            ipHmac: keyedHash(deps.ipHashKey, "ip", ip),
+            ipHmac: ipSubjectHash(deps.ipHashKey, ip),
             ttlSeconds: deps.magicLinkTtlSeconds ?? 900,
             maxLive: deps.magicLinkMaxLive ?? 3,
             ...(codeHmac === undefined ? {} : { codeHmac }),
