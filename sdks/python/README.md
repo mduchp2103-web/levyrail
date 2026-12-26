@@ -132,7 +132,7 @@ same for an id that was never public, was withdrawn or is no longer eligible, an
 
 ## Confirmations
 
-_Planned: these answer `404` until the API serves the routes (spec §6.6j)._
+_An API release from before these routes answers `404` (spec §6.6j)._
 
 `client.actions.confirmations(action_id)` and `client.get_verification_confirmations(verification_id)` list
 which side (`agency` or `client`) confirmed a receipt. `data` has every confirmation and withdrawal,
@@ -153,7 +153,7 @@ or `withdrawn`. No person and no address is in the answer.
 
 ## The evidence pack
 
-_Planned: these answer `404` until the API serves the routes (spec §6.6i)._
+_An API release from before these routes answers `404` (spec §6.6i)._
 
 `client.actions.evidence_pack(action_id)`, `client.get_verification_evidence_pack(verification_id)`
 and, for a published receipt and with no key, `levyrail.get_public_evidence_pack(public_id, ...)`

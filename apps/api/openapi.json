@@ -1908,7 +1908,7 @@
       "get": {
         "operationId": "listActionConfirmations",
         "summary": "Every confirmation and withdrawal of the action receipt, oldest first, with its JWS once signed, and each confirmation's latest state; no person, no address (spec §6.6j; ADR-034 §3.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "any",
         "security": [
           {
@@ -2120,7 +2120,7 @@
       "post": {
         "operationId": "createActionConfirmation",
         "summary": "Confirm the action receipt as the agency, or withdraw an agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -2376,7 +2376,7 @@
       "post": {
         "operationId": "createActionConfirmationRequest",
         "summary": "E-mail the client org's checked address a single-use link to confirm the action receipt; the client is the receipt's own org (session; spec §6.6j; ADR-034 §3.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -2558,7 +2558,7 @@
             }
           },
           "429": {
-            "description": "rate_limited (20 requests per org per hour)",
+            "description": "rate_limited (20 requests per org per hour: Retry-After 3600, late but never early; or the per-session limit, with its own Retry-After)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2632,7 +2632,7 @@
       "get": {
         "operationId": "listVerificationConfirmations",
         "summary": "Every confirmation and withdrawal of the verification receipt, oldest first, with its JWS once signed, and each confirmation's latest state; no person, no address (spec §6.6j; ADR-034 §3.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "any",
         "security": [
           {
@@ -2844,7 +2844,7 @@
       "post": {
         "operationId": "createVerificationConfirmation",
         "summary": "Confirm the verification receipt as the agency, or withdraw an agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -3100,7 +3100,7 @@
       "post": {
         "operationId": "createVerificationConfirmationRequest",
         "summary": "E-mail the client org's checked address a single-use link to confirm the verification receipt; the client is the receipt's own org (session; spec §6.6j; ADR-034 §3.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -3282,7 +3282,7 @@
             }
           },
           "429": {
-            "description": "rate_limited (20 requests per org per hour)",
+            "description": "rate_limited (20 requests per org per hour: Retry-After 3600, late but never early; or the per-session limit, with its own Retry-After)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3356,7 +3356,7 @@
       "put": {
         "operationId": "putConfirmationEmail",
         "summary": "Set the client org's confirmation address; stored unchecked until its e-mailed 6-digit code is checked (session, admin; spec §6.6j; ADR-034 §3.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -3396,7 +3396,7 @@
         },
         "responses": {
           "200": {
-            "description": "The address, unchecked",
+            "description": "The address in its normal form: `unchecked` (a new 6-digit code is e-mailed once, after the commit), or `checked` when it was the checked address already (nothing is sent, nothing changes)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3484,7 +3484,7 @@
             }
           },
           "429": {
-            "description": "rate_limited",
+            "description": "rate_limited (5 code e-mails per client org and 3 per address an hour, counted after the role and the membership; a PUT that ends unchanged counts; Retry-After)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3558,7 +3558,7 @@
       "post": {
         "operationId": "checkConfirmationEmail",
         "summary": "Check the address with its code: valid 30 minutes, 5 attempts (session, admin; spec §6.6j; ADR-034 §3.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -18419,7 +18419,7 @@
       "post": {
         "operationId": "viewConfirmation",
         "summary": "What the client's link page shows: its own allowlist, never the payload, cost, policy, ids or the address (spec §6.6j; ADR-034 §3.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "x-levyrail-audience": "dashboard",
         "security": [],
@@ -18517,7 +18517,7 @@
       "post": {
         "operationId": "confirmConfirmation",
         "summary": "Confirm as the client: records the confirmation and consumes the token in one transaction (spec §6.6j; ADR-034 §3.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "x-levyrail-audience": "dashboard",
         "security": [],
@@ -18615,7 +18615,7 @@
       "post": {
         "operationId": "setVerificationPublication",
         "summary": "Publish or withdraw the public page of a VERIFIED, signed verification that is not a re-check (spec §6.6k; ADR-032 §3.6a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -18871,7 +18871,7 @@
       "get": {
         "operationId": "getPublicVerification",
         "summary": "The public page of a published verification; the same 404 for anything else (spec §6.6k; ADR-032 §3.6a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "security": [],
         "parameters": [

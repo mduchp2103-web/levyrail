@@ -926,7 +926,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/actions/{id}/confirmations",
     id: "listActionConfirmations",
-    status: "planned",
+    status: "implemented",
     summary:
       "Every confirmation and withdrawal of the action receipt, oldest first, with its JWS once signed, and each confirmation's latest state; no person, no address (spec §6.6j; ADR-034 §3.2)",
     credential: "any",
@@ -941,7 +941,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/actions/{id}/confirmations",
     id: "createActionConfirmation",
-    status: "planned",
+    status: "implemented",
     summary:
       "Confirm the action receipt as the agency, or withdraw an agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
     credential: "session",
@@ -962,7 +962,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/actions/{id}/confirmation-requests",
     id: "createActionConfirmationRequest",
-    status: "planned",
+    status: "implemented",
     summary:
       "E-mail the client org's checked address a single-use link to confirm the action receipt; the client is the receipt's own org (session; spec §6.6j; ADR-034 §3.2)",
     credential: "session",
@@ -975,14 +975,15 @@ const DEFS: readonly Def[] = [
       "404": "not_found (generic body: another org's receipt, or no such id)",
       "409":
         "not_confirmable (not VERIFIED and signed, and the client has no active confirmation to withdraw), confirmation_email_unchecked or confirmation_request_open",
-      "429": "rate_limited (20 requests per org per hour)",
+      "429":
+        "rate_limited (20 requests per org per hour: Retry-After 3600, late but never early; or the per-session limit, with its own Retry-After)",
     },
   },
   {
     method: "get",
     path: "/v1/verifications/{id}/confirmations",
     id: "listVerificationConfirmations",
-    status: "planned",
+    status: "implemented",
     summary:
       "Every confirmation and withdrawal of the verification receipt, oldest first, with its JWS once signed, and each confirmation's latest state; no person, no address (spec §6.6j; ADR-034 §3.2)",
     credential: "any",
@@ -997,7 +998,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/verifications/{id}/confirmations",
     id: "createVerificationConfirmation",
-    status: "planned",
+    status: "implemented",
     summary:
       "Confirm the verification receipt as the agency, or withdraw an agency confirmation; recorded and signed by Levyrail, not the person's signature (session; spec §6.6j; ADR-034 §3)",
     credential: "session",
@@ -1018,7 +1019,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/verifications/{id}/confirmation-requests",
     id: "createVerificationConfirmationRequest",
-    status: "planned",
+    status: "implemented",
     summary:
       "E-mail the client org's checked address a single-use link to confirm the verification receipt; the client is the receipt's own org (session; spec §6.6j; ADR-034 §3.2)",
     credential: "session",
@@ -1031,27 +1032,38 @@ const DEFS: readonly Def[] = [
       "404": "not_found (generic body: another org's receipt, or no such id)",
       "409":
         "not_confirmable (not VERIFIED and signed, and the client has no active confirmation to withdraw), confirmation_email_unchecked or confirmation_request_open",
-      "429": "rate_limited (20 requests per org per hour)",
+      "429":
+        "rate_limited (20 requests per org per hour: Retry-After 3600, late but never early; or the per-session limit, with its own Retry-After)",
     },
   },
   {
     method: "put",
     path: "/v1/client-org/confirmation-email",
     id: "putConfirmationEmail",
-    status: "planned",
+    status: "implemented",
     summary:
       "Set the client org's confirmation address; stored unchecked until its e-mailed 6-digit code is checked (session, admin; spec §6.6j; ADR-034 §3.2)",
     credential: "session",
     audience: "dashboard",
     request: "PutConfirmationEmailRequest",
     forbiddenCodes: CONFIRM_EMAIL_403,
-    ok: [["200", "The address, unchecked", "ConfirmationEmailV1"]],
+    ok: [
+      [
+        "200",
+        "The address in its normal form: `unchecked` (a new 6-digit code is e-mailed once, after the commit), or `checked` when it was the checked address already (nothing is sent, nothing changes)",
+        "ConfirmationEmailV1",
+      ],
+    ],
+    errors: {
+      "429":
+        "rate_limited (5 code e-mails per client org and 3 per address an hour, counted after the role and the membership; a PUT that ends unchanged counts; Retry-After)",
+    },
   },
   {
     method: "post",
     path: "/v1/client-org/confirmation-email/check",
     id: "checkConfirmationEmail",
-    status: "planned",
+    status: "implemented",
     summary:
       "Check the address with its code: valid 30 minutes, 5 attempts (session, admin; spec §6.6j; ADR-034 §3.2)",
     credential: "session",
@@ -2297,7 +2309,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/public/confirmations/view",
     id: "viewConfirmation",
-    status: "planned",
+    status: "implemented",
     summary:
       "What the client's link page shows: its own allowlist, never the payload, cost, policy, ids or the address (spec §6.6j; ADR-034 §3.2)",
     credential: "none",
@@ -2314,7 +2326,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/public/confirmations/confirm",
     id: "confirmConfirmation",
-    status: "planned",
+    status: "implemented",
     summary:
       "Confirm as the client: records the confirmation and consumes the token in one transaction (spec §6.6j; ADR-034 §3.2)",
     credential: "none",
@@ -2331,7 +2343,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/verifications/{id}/publication",
     id: "setVerificationPublication",
-    status: "planned",
+    status: "implemented",
     summary:
       "Publish or withdraw the public page of a VERIFIED, signed verification that is not a re-check (spec §6.6k; ADR-032 §3.6a)",
     credential: "session",
@@ -2350,7 +2362,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/public/verifications/{public_id}",
     id: "getPublicVerification",
-    status: "planned",
+    status: "implemented",
     summary:
       "The public page of a published verification; the same 404 for anything else (spec §6.6k; ADR-032 §3.6a)",
     credential: "none",

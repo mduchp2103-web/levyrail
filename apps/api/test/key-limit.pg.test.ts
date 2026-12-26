@@ -13,6 +13,7 @@ import {
   sealSession,
 } from "../src/auth/session-cookie.js";
 import { main } from "../src/main.js";
+import { awaitSafeWindow } from "./auth/window-guard.js";
 
 const SESSION = "s".repeat(40);
 const base = {
@@ -67,6 +68,7 @@ describePg("the per-credential limit in the wired process (real Postgres)", () =
       const origin = `http://127.0.0.1:${String(api.port)}`;
       const read = (who: Record<string, string>) =>
         fetch(`${origin}/v1/actions/${randomUUID()}`, { headers: who });
+      await awaitSafeWindow();
       const first = await read(a);
       expect(first.status).toBe(404);
       expect(first.headers.get("RateLimit-Limit")).toBe("2");
