@@ -2310,6 +2310,106 @@ pre code {
   background: linear-gradient(135deg, var(--lr-rust-100), var(--lr-violet-100));
 }
 
+/* The wash, wider (founder through the coordinator, ops #5 8087060104 point 1; C12 8087097871).
+   The colours of the video: soft peach, pink and violet light. Behind the whole hero, fading into
+   cream at its foot; lighter behind the picture side of 01, 04 and 05, and behind the last call.
+   02 stays white and 03 stays the ink band. The wash stands still: nothing repaints. Text on it is
+   ink (14:1 or more) or --muted, which is darker than --lr-neutral-700. */
+:root {
+  --lr-wash-peach: rgb(255 181 154 / 0.55);
+  --lr-wash-pink: rgb(247 168 208 / 0.42);
+  --lr-wash-violet: rgb(201 184 255 / 0.5);
+  --lr-wash-shadow: 0 12px 32px -12px rgb(122 69 240 / 0.25);
+  --lr-accent-grad: linear-gradient(90deg, #d9481a, #c2185b, #7a45f0);
+}
+.hero,
+#connect,
+#receipt,
+#proof,
+#last-call {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+}
+.hero::before,
+#connect::before,
+#receipt::before,
+#proof::before,
+#last-call::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+.hero::before {
+  inset: -10%;
+  background:
+    radial-gradient(38% 48% at 18% 28%, var(--lr-wash-peach), transparent 72%),
+    radial-gradient(34% 44% at 62% 18%, var(--lr-wash-pink), transparent 72%),
+    radial-gradient(44% 56% at 86% 62%, var(--lr-wash-violet), transparent 72%);
+}
+.hero::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 0;
+  height: 160px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--lr-color-bg));
+}
+#connect::before,
+#receipt::before,
+#proof::before {
+  inset: 0 0 0 38%;
+  background:
+    radial-gradient(55% 60% at 72% 40%, rgb(201 184 255 / 0.45), transparent 72%),
+    radial-gradient(45% 50% at 35% 70%, rgb(255 181 154 / 0.4), transparent 72%);
+}
+#last-call::before {
+  inset: 0;
+  background:
+    radial-gradient(40% 70% at 30% 60%, rgb(255 181 154 / 0.3), transparent 72%),
+    radial-gradient(40% 70% at 70% 40%, rgb(201 184 255 / 0.32), transparent 72%);
+}
+@media (max-width: 1023px) {
+  #connect::before,
+  #receipt::before,
+  #proof::before {
+    inset: 30% 0 0;
+  }
+}
+/* Cards on the wash: white, large radius, a soft violet shadow, no grey hairline; a transparent
+   outline keeps an edge in forced-colours mode. */
+.hero .proof-demo,
+#receipt .receipt,
+#receipt .legend,
+#proof .pf-card {
+  background: var(--lr-color-surface);
+  border: 0;
+  border-radius: var(--lr-radius-xl);
+  box-shadow: var(--lr-wash-shadow);
+  outline: 1px solid transparent;
+}
+/* One accent word in an H2 may carry the warm gradient: large bold text only, never on the ink
+   band. Every stop is 3.27:1 or more on the darkest wash (C12). */
+.accent {
+  color: #c2185b;
+}
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  .accent {
+    background: var(--lr-accent-grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+@media (forced-colors: active) {
+  .accent {
+    background: none;
+    color: CanvasText;
+  }
+}
+
 /* Section layout */
 .sec-text .eyebrow {
   font: var(--lr-weight-semibold) var(--lr-text-xs) / 1.2 var(--lr-font-mono);
