@@ -7,7 +7,8 @@
 // Runs only with E2E_BASE_URL, E2E_OUTBOX_SECRET, E2E_VERIFY_URL, E2E_CONFIRMATIONS=1 and
 // E2E_LINK_MAILS_URL: a plain-http address of a mail catcher that the stack's worker sends through
 // and that answers, one JSON object per line, `{ "to": [address], "text": "..." }` for each mail it
-// received. Without them it is skipped. One run makes 2 sign-ups.
+// received. The stack's app origin (the page the link opens) must be https. Without the variables
+// the file is skipped. One run makes 2 sign-ups.
 import { describe, expect, it } from "vitest";
 import { verifyConfirmation } from "../../packages/sdk-ts/src/index.js";
 import { json } from "./client.js";
@@ -281,8 +282,8 @@ describeLink("the client's confirmation of an action receipt, two tenants", () =
       "",
     ]) {
       const r = await view(bad);
-      expect(r.status, "a token that is not one").toBeGreaterThanOrEqual(400);
-      expect(r.status).toBeLessThan(500);
+      expect(r.status, "a token that is not one").toBe(400);
+      expect(problem(r)).toBe("validation_failed");
     }
     const sameShape = await view(`${token.slice(0, 21)}${token.endsWith("A") ? "B" : "A"}`);
     expect(sameShape.status).toBe(404);
