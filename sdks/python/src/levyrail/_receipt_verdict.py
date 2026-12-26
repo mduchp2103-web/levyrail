@@ -311,20 +311,19 @@ def compare_receipt(
 
     execution = _at(receipt, "execution")
     # A public receipt shows its execution and verification status for a managed
-    # `cms.publish_post` (spec §6.6); on that type they must be there. They must also be there
-    # when the page shows a `provider` or a `verification.evidence_level` (a connector receipt,
-    # ADR-037 §3), so that leaving them out cannot hide a signed `FAILED` (F4-13).
+    # `cms.publish_post` (spec §6.6); on that type they must be there. A connector receipt (the
+    # page shows a `provider` or a `verification.evidence_level`, ADR-037 §3) must show its
+    # verification status, so that leaving it out cannot hide a signed `FAILED` (F4-13); its
+    # execution is compared when shown, so an honest page from before the action finished stays
+    # valid.
     shown_level = (
         _at(receipt, "verification", "evidence_level")
         if is_public
         else _at(receipt, "evidence_level")
     )
-    must_show_statuses = (
-        _at(receipt, "type") == "cms.publish_post"
-        or _at(receipt, "provider") is not _ABSENT
-        or shown_level is not _ABSENT
-    )
-    shows_execution = not is_public or must_show_statuses or execution is not _ABSENT
+    cms = _at(receipt, "type") == "cms.publish_post"
+    must_show_status = cms or _at(receipt, "provider") is not _ABSENT or shown_level is not _ABSENT
+    shows_execution = not is_public or cms or execution is not _ABSENT
     signed_execution = payload["execution"]
     final = signed_execution["status"] in ("SUCCEEDED", "FAILED")
     if shows_execution and (not fixed_only or final):
@@ -339,7 +338,7 @@ def compare_receipt(
     if not fixed_only:
         v = payload["verification"]
         status = _at(receipt, "verification", "status")
-        if not is_public or must_show_statuses or status is not _ABSENT:
+        if not is_public or must_show_status or status is not _ABSENT:
             differ("verification.status", same_text(status, v["status"]))
         # The one nullable signed field compared as text (ADR-018 §2): null equals null only. A
         # private receipt always shows it; a public one only on a connector receipt (ADR-037 §3),

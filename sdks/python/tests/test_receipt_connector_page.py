@@ -67,8 +67,6 @@ def test_a_signed_failed_shown_as_verified_without_a_status_is_a_mismatch() -> N
     assert compare_receipt(FAILED, page) == Comparison(
         "payload_mismatch",
         (
-            "execution.status",
-            "execution.closed_at",
             "verification.status",
             "verification.evidence_level",
             "verification.checks",
@@ -92,27 +90,34 @@ def test_a_signed_observed_shown_as_verified_with_the_statuses_present_is_a_mism
     )
 
 
-def test_a_page_with_a_provider_must_show_both_statuses() -> None:
+def test_a_page_with_a_provider_must_show_its_verification_status() -> None:
     page = _page(SUCCEEDED, provider="notion", verification={"checks": PASS})
     assert compare_receipt(SUCCEEDED, page) == Comparison(
-        "payload_mismatch", ("execution.status", "execution.closed_at", "verification.status")
+        "payload_mismatch", ("verification.status",)
     )
 
 
-def test_a_page_with_an_evidence_level_must_show_both_statuses() -> None:
+def test_a_page_with_an_evidence_level_must_show_its_verification_status() -> None:
     page = _page(SUCCEEDED, verification={"evidence_level": "verified", "checks": PASS})
     assert compare_receipt(SUCCEEDED, page) == Comparison(
-        "payload_mismatch", ("execution.status", "execution.closed_at", "verification.status")
+        "payload_mismatch", ("verification.status",)
     )
 
 
-def test_a_page_with_a_provider_must_show_the_final_execution_in_the_fixed_mode_too() -> None:
-    # unsigned_reason set: only what no later version can change is compared, and a final
-    # execution status is one of them
-    page = _page(FAILED, provider="notion", verification={"checks": PASS})
-    assert compare_receipt(FAILED, page, fixed_only=True) == Comparison(
-        "payload_mismatch", ("execution.status", "execution.closed_at")
+def test_a_connector_page_shows_its_execution_only_once_the_action_finished() -> None:
+    # honest, from before the action finished: no `execution`, and everything shown is as signed
+    page = _page(
+        SUCCEEDED,
+        provider="notion",
+        verification={"status": "VERIFIED", "evidence_level": "verified", "checks": PASS},
     )
+    assert compare_receipt(SUCCEEDED, page) == Comparison("match")
+    # a shown execution is compared, in the fixed-only mode too (unsigned_reason set: a final
+    # execution status is one of the fields no later version can change)
+    page["execution"] = {"status": "FAILED", "closed_at": CLOSED}
+    expected = Comparison("payload_mismatch", ("execution.status",))
+    assert compare_receipt(SUCCEEDED, page) == expected
+    assert compare_receipt(SUCCEEDED, page, fixed_only=True) == expected
 
 
 def test_a_faithful_connector_page_matches() -> None:
