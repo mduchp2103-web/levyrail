@@ -99,7 +99,7 @@ describe("private receipt (spec LEV-005 §3.1, §3.4)", () => {
 
   it.each([
     [null, "None yet"],
-    ["observed", "Observed: Levyrail saw the outcome of its own call; no independent check"],
+    ["observed", "Observed: Levyrail saw a sign of the outcome (the answer to its own call, or a read of the target); not an independent check"],
     ["certified", "certified (not a level this page knows; treat as unconfirmed)"],
   ])("evidence level %j reads %j", async (level, text) => {
     await receiptPage({ evidence_level: level });
