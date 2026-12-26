@@ -87,6 +87,11 @@ export function usePath(): string {
   return useSyncExternalStore(subscribe, () => window.location.pathname);
 }
 
+/** The address's query ("?status=unknown"), for a filter that lives in the URL. */
+export function useSearch(): string {
+  return useSyncExternalStore(subscribe, () => window.location.search);
+}
+
 /** `current={false}` for a link that is not navigation (the app's name), so only one link is marked. */
 export function Link({
   to,

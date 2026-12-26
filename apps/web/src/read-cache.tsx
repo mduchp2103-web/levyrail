@@ -42,10 +42,15 @@ export class ReadCache {
   }
 
   /** Starts the read unless one is out or the kept value is fresh. Never throws. */
-  load(key: string, read: () => Promise<unknown>, force = false): Promise<unknown> {
+  load(
+    key: string,
+    read: () => Promise<unknown>,
+    force = false,
+    maxAge = FRESH_MS,
+  ): Promise<unknown> {
     const entry = this.entries.get(key);
     if (entry?.kind === "pending") return entry.promise;
-    if (!force && entry?.kind === "ready" && (entry.refreshing || this.now() - entry.at < FRESH_MS))
+    if (!force && entry?.kind === "ready" && (entry.refreshing || this.now() - entry.at < maxAge))
       return Promise.resolve(entry.value);
     const generation = this.generation;
     const promise = read().then(
@@ -154,17 +159,35 @@ export type Read<T> =
  * `key` names the read and every value it depends on (the path's id, a filter); `read` is only
  * called when the key's value is needed.
  */
-export function useRead<T>(key: string, read: () => Promise<T>, { hold = true } = {}): Read<T> {
+export function useRead<T>(
+  key: string,
+  read: () => Promise<T>,
+  {
+    hold = true,
+    maxAge = FRESH_MS,
+  }: {
+    /** false: no hold of the page before; the skeleton at once (a part inside a page). */
+    hold?: boolean;
+    /**
+     * Kept data older than this is refreshed when the page is drawn. 0: every visit asks again
+     * (the approval page, whose decision must rest on a fresh read; `refreshing` says it is out).
+     */
+    maxAge?: number;
+  } = {},
+): Read<T> {
   const cache = useReadCache();
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const readNow = useRef(read);
   readNow.current = read;
   useEffect(() => cache.subscribe(key, bump), [cache, key]);
+  // With maxAge 0 the refresh is asked once per mount, not on every render.
+  const asked = useRef<string | null>(null);
   let entry = cache.peek(key);
   // Start (or refresh) during render: a kept value is drawn in this very frame, and a first read
   // leaves as early as it can. `load` neither throws nor starts a second read for the same key.
-  if (entry === undefined || entry.kind === "ready") {
-    void cache.load(key, () => readNow.current());
+  if (entry === undefined || (entry.kind === "ready" && asked.current !== key)) {
+    asked.current = key;
+    void cache.load(key, () => readNow.current(), false, maxAge);
     entry = cache.peek(key);
   }
   if (entry?.kind === "pending") {
