@@ -147,7 +147,9 @@ const privateChecksMatch = (receipt: unknown, checks: readonly SignedCheck[]): b
 const publicChecksMatch = (receipt: unknown, checks: readonly SignedCheck[]): boolean => {
   const shown = at(receipt, "verification", "checks");
   if (shown === undefined) return true;
-  if (!Array.isArray(shown)) return false;
+  // A public receipt shows at least one passing check (spec §6.6): an empty list claims a check
+  // without naming one (F4-13).
+  if (!Array.isArray(shown) || shown.length === 0) return false;
   const want = new Set(signedKeys(checks));
   return shown.every((c) => {
     const k = checkKey(at(c, "check"), at(c, "result"), at(c, "checked_at"));
@@ -183,11 +185,15 @@ export const compareReceipt = (
   differ("undoes", sameUndoes(undoes, at(receipt, "undoes")));
 
   const execution = at(receipt, "execution");
+  const shownLevel = at(receipt, "verification", "evidence_level");
   // A public receipt shows its execution and verification status exactly for a managed
-  // `cms.publish_post` (spec §6.6); on that type they must be there, so leaving them out cannot
-  // hide a signed `FAILED`. A private receipt always shows both.
-  const cms = at(receipt, "type") === "cms.publish_post";
-  const showsExecution = !isPublic || cms || execution !== undefined;
+  // `cms.publish_post` (spec §6.6) and for a connector receipt, the one that shows `provider` or
+  // `evidence_level` (ADR-037 §3); on those they must be there, so leaving them out cannot hide a
+  // signed `FAILED` (F4-13). A private receipt always shows both.
+  const statusesShown =
+    at(receipt, "type") === "cms.publish_post" ||
+    (isPublic && (at(receipt, "provider") !== undefined || shownLevel !== undefined));
+  const showsExecution = !isPublic || statusesShown || execution !== undefined;
   const final = payload.execution.status === "SUCCEEDED" || payload.execution.status === "FAILED";
   if (showsExecution && (options?.fixedOnly !== true || final)) {
     differ("execution.status", at(execution, "status") === payload.execution.status);
@@ -199,10 +205,14 @@ export const compareReceipt = (
   if (options?.fixedOnly !== true) {
     const v = payload.verification;
     const status = at(receipt, "verification", "status");
-    const showsStatus = !isPublic || cms || status !== undefined;
+    const showsStatus = !isPublic || statusesShown || status !== undefined;
     if (showsStatus) differ("verification.status", status === v.status);
+    // The private receipt shows the level at its top; the public one inside `verification`, and
+    // only on a connector receipt: whenever it is shown, it is compared (F4-13).
     if (!isPublic)
       differ("verification.evidence_level", at(receipt, "evidence_level") === v.evidence_level);
+    else if (shownLevel !== undefined)
+      differ("verification.evidence_level", shownLevel === v.evidence_level);
     differ(
       "verification.checks",
       isPublic ? publicChecksMatch(receipt, v.checks) : privateChecksMatch(receipt, v.checks),
