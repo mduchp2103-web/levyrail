@@ -172,7 +172,7 @@ describePg("a delegated http.request is verified only on its own target (real Po
     });
   }
   /** Token, then a live `succeeded` report that asks for verification; returns the verify job. */
-  async function reported(k: K, action: string): Promise<ClaimedJob> {
+  async function reported(k: K, action: string): Promise<ClaimedJob | null> {
     const t = ten[k];
     const tokenId = crypto.randomUUID();
     const tokenHash = hex(`token:${action}`);
@@ -204,8 +204,13 @@ describePg("a delegated http.request is verified only on its own target (real Po
     const [job] = (await claimJobs(app, new Date(Date.now() + 1_000), 60, 100, ["verify"])).filter(
       (j) => j.actionId === action,
     );
-    if (job === undefined) throw new Error("no verify job");
-    return job;
+    return job ?? null;
+  }
+  /** The verify job, when the action has one (an ineligible check has none or an `unknown` row). */
+  async function verified(k: K, action: string) {
+    const job = await reported(k, action);
+    if (job !== null) await runVerify(deps(), job);
+    return job !== null;
   }
   /** Own target: the check is on the host of `payload.url`. */
   const own = (k: K, path: string, expect: Json): Record<string, Json> => ({
@@ -236,7 +241,9 @@ describePg("a delegated http.request is verified only on its own target (real Po
         "http.request",
         own(k, "/orders/1234", { status: 200, body_contains: `@${HOST[k]}` }),
       );
-      expect(await runVerify(deps(), await reported(k, id))).toBe("VERIFIED");
+      const job = await reported(k, id);
+      expect(job, `${k}: a check on its own target has a verify job`).not.toBeNull();
+      expect(await runVerify(deps(), job as ClaimedJob)).toBe("VERIFIED");
       expect(await state(id)).toEqual({ exec: "SUCCEEDED", v: "VERIFIED", level: "verified" });
     }
   });
@@ -244,7 +251,7 @@ describePg("a delegated http.request is verified only on its own target (real Po
   it("a check on another host is never VERIFIED, whatever the page says", async () => {
     for (const k of ["A", "B"] as const) {
       const id = await proposed(k, "http.request", elsewhere(k, "/orders/1234", { status: 200 }));
-      await runVerify(deps(), await reported(k, id));
+      await verified(k, id);
       const s = await state(id);
       expect(s?.v, `${k}: verification`).not.toBe("VERIFIED");
       expect(s?.level, `${k}: evidence level`).not.toBe("verified");
@@ -254,17 +261,36 @@ describePg("a delegated http.request is verified only on its own target (real Po
         "http.request",
         elsewhere(k, "/orders/1234", { status: 200, body_contains: "shipped" }),
       );
-      await runVerify(deps(), await reported(k, id2));
+      await verified(k, id2);
       const s2 = await state(id2);
       expect(s2?.v, `${k}: verification with content`).not.toBe("VERIFIED");
       expect(s2?.level, `${k}: evidence level with content`).not.toBe("verified");
     }
   });
 
+  it("a subdomain of the target is another host: the check on the apex of an `api.` target is never VERIFIED", async () => {
+    for (const k of ["A", "B"] as const) {
+      const id = await proposed(k, "http.request", {
+        method: "POST",
+        url: `https://api.${HOST[k]}/orders`,
+        summary: "Create order 1234",
+        verification: {
+          check: "http_check",
+          url: site.url(HOST[k], "/orders/1234"),
+          expect: { status: 200, body_contains: `@${HOST[k]}` },
+        },
+      });
+      await verified(k, id);
+      const s = await state(id);
+      expect(s?.v, `${k}: verification`).not.toBe("VERIFIED");
+      expect(s?.level, `${k}: evidence level`).not.toBe("verified");
+    }
+  });
+
   it("a status-only check, even on its own host, is never VERIFIED", async () => {
     for (const k of ["A", "B"] as const) {
       const id = await proposed(k, "http.request", own(k, "/orders/1234", { status: 200 }));
-      await runVerify(deps(), await reported(k, id));
+      await verified(k, id);
       const s = await state(id);
       expect(s?.v, `${k}: verification`).not.toBe("VERIFIED");
       expect(s?.level, `${k}: evidence level`).not.toBe("verified");
@@ -280,13 +306,15 @@ describePg("a delegated http.request is verified only on its own target (real Po
         "http.request",
         own(k, "/orders/1234", { status: 200, body_contains: `@${HOST[k]}` }),
       );
+      const tokenId = crypto.randomUUID();
+      const tokenHash = hex(`token:${id}`);
       await withOrg(app, t.org, (tx) =>
         issueExecutionToken(tx, {
           actionId: id,
-          tokenId: crypto.randomUUID(),
+          tokenId,
           apiKeyId: t.key,
           kid: "k1",
-          tokenHash: hex(`token:${id}`),
+          tokenHash,
           expiresAt: new Date(Math.floor(Date.now() / 1000) * 1000 + 2_000),
           idempotencyKey: `issue:${id}`,
         }),
@@ -299,6 +327,27 @@ describePg("a delegated http.request is verified only on its own target (real Po
       expect(s?.exec, `${k}: execution`).toBe("UNKNOWN");
       expect(s?.v, `${k}: verification`).not.toBe("VERIFIED");
       expect(s?.level, `${k}: evidence level`).not.toBe("verified");
+      // The same agent's word after its deadline adds no independent evidence: a late
+      // `succeeded` report, then the observation again, changes nothing.
+      await withOrg(app, t.org, (tx) =>
+        reportExecutionResult(tx, {
+          actionId: id,
+          tokenId,
+          tokenHash,
+          apiKeyId: t.key,
+          outcome: "succeeded",
+          externalActionId: null,
+          cost: { state: "reported", items: [] },
+          idempotencyKey: `late:${id}`,
+          fingerprint: hex(`late:${id}`),
+          verify: true,
+        }),
+      ).catch(() => undefined); // refused outright is as good as ignored
+      for (let i = 0; i < 3; i += 1) await tick(worker, 60, 100);
+      const late = await state(id);
+      expect(late?.exec, `${k}: execution after a late report`).toBe("UNKNOWN");
+      expect(late?.v, `${k}: verification after a late report`).not.toBe("VERIFIED");
+      expect(late?.level, `${k}: evidence level after a late report`).not.toBe("verified");
     }
   });
 });
