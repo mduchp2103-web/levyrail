@@ -4,7 +4,8 @@ import { isIP } from "node:net";
 
 /**
  * Normalises an e-mail address (ADR-005 §2.1 step 3): trimmed, lower case, at most 254
- * bytes of UTF-8 (the database counts bytes), exactly one `@` with something on both sides, no whitespace or control character.
+ * bytes of UTF-8 (the database counts bytes), exactly one `@` with something on both sides, no whitespace or control character,
+ * none of `< > ( ) [ ] \ , ; : "` in the local part, and a domain of dot-separated labels (ADR-005 §7 item 3).
  * Sub-addresses (`+tag`) are kept. Returns null for anything else; the database applies the same
  * check again.
  */
@@ -18,8 +19,17 @@ export function normalizeEmail(raw: unknown): string | null {
   if (/[\s\p{Cc}\p{Cf}]/u.test(email)) return null;
   const at = email.indexOf("@");
   if (at <= 0 || at !== email.lastIndexOf("@") || at === email.length - 1) return null;
+  // One plain address (ADR-005 §7 item 3): the characters that end or change an address when a mail provider
+  // reads `to` (an address list, a display name, a comment, a quoted name) are refused, and the domain is
+  // dot-separated labels of letters, digits and inner hyphens. The local part keeps every other character.
+  if (ADDRESS_SPECIALS.test(email.slice(0, at))) return null;
+  if (!DOMAIN.test(email.slice(at + 1))) return null;
   return email;
 }
+
+const ADDRESS_SPECIALS = /[<>()[\]\\,;:"]/u;
+const LABEL = "[\\p{L}\\p{N}\\p{M}](?:[\\p{L}\\p{N}\\p{M}-]*[\\p{L}\\p{N}\\p{M}])?";
+const DOMAIN = new RegExp(`^${LABEL}(?:\\.${LABEL})*$`, "u");
 
 /**
  * A user's name as the public contract has it (#441): `null` when there is none. `users.display_name`

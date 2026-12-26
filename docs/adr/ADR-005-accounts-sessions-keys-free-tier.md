@@ -431,6 +431,14 @@ caller may do.
    lower-casing, so one address typed in composed and decomposed form is one person and one
    limit (review of #266). The length limit is **254 bytes of UTF-8**, as the database counts.
    Whitespace, control and invisible format characters anywhere refuse the address.
+   **One plain address (round 3, F13-29, 26/12/2026).** The local part may not contain
+   `< > ( ) [ ] \ , ; : "`, and the domain is dot-separated labels of letters, digits and inner
+   hyphens, so an address that a mail provider could read as two (`a,b@x.com`), as a name with an
+   address (`x<b@x.com>`) or as a quoted name is refused, and what is stored and mailed is one
+   address with one set of limits. Every other character of a real address stays: sub-addresses,
+   apostrophes, underscores, the other characters of RFC 5322 `atext` and non-ASCII letters.
+   The database check is looser and is not changed; the contract's `EmailIn` (packages/contracts)
+   keeps its own wider check and is aligned in a later contract change.
 4. **Request shape (§2.1).** `POST /v1/auth/magic-link` accepts only `Content-Type:
 application/json`, at most 4 KiB read with a bound (also for a chunked body), with exactly
    `email` and `turnstile_token`, and no `Authorization` header. A cross-site form cannot send
