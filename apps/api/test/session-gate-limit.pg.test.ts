@@ -1,11 +1,15 @@
-// REAL POSTGRES, audit A14-2 (ADR-005 §2.5, docs/api-spec-v1.md §6.3b): every route that only a signed-in
-// person may call counts the session's calls ONCE, after CSRF and before the role, the scope and the body:
-// the gates `signedInGate` and `signedInPerson` do it for all of them. With `keyPerMinute: 2` the first two
+// REAL POSTGRES, audit A14-2 (ADR-005 §2.5, docs/api-spec-v1.md §6.3b): every route behind the two shared
+// session gates counts the session's calls ONCE, after CSRF and before the role, the scope and the body:
+// the gates `signedInGate` and `signedInPerson` do it for all of them. (Not behind these two gates, so not
+// covered here: the API-key routes, which have a gate of their own, and `/v1/session`.) With `keyPerMinute: 2` the first two
 // calls of a fresh session are answered by the route (anything but `429`), the third is `429 rate_limited`;
 // a route that counted by itself as well would stop at the second. Two orgs, a session each: one session's
 // limit never touches the other's.
 import { randomUUID } from "node:crypto";
+import type { Db } from "@levyrail/db";
 import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { confirmationWorld } from "../../../packages/db/test/confirmation-fixtures.js";
 import { describePg, freshPostgres, type FreshPostgres } from "../../../packages/db/test/pg.js";
@@ -15,6 +19,10 @@ import {
   newSessionSecret,
   sealSession,
 } from "../src/auth/session-cookie.js";
+import * as schema from "../../../packages/db/src/schema.js";
+import { FakeEmailSender } from "../src/auth/email-sender.js";
+import { fakeHumanCheck } from "../src/auth/human-check.js";
+import { dbClientsStore } from "../src/db-clients-store.js";
 import { createApp } from "../src/index.js";
 import { PEPPER } from "./actions-harness.js";
 import { awaitSafeWindow } from "./auth/window-guard.js";
@@ -40,7 +48,10 @@ const ROUTES: readonly (readonly [method: string, path: string, body: string | u
   ["GET", "/v1/wallets/limits", undefined],
   ["GET", "/v1/agents/verified-rate", undefined],
   ["GET", "/v1/notifications/settings", undefined],
-  // the two that counted by themselves before: still once, not twice (`clients.ts` is covered by clients.test.ts)
+  // the routes that counted by themselves before: still once, not twice
+  ["GET", "/v1/clients", undefined],
+  ["POST", "/v1/clients", "{}"],
+  ["POST", "/v1/session/client", "{}"],
   ["POST", `/v1/actions/${ID}/confirmation-requests`, undefined],
   ["PUT", "/v1/client-org/confirmation-email", "{}"],
 ];
@@ -56,14 +67,34 @@ describePg(
     let pgx: FreshPostgres;
     let w: Awaited<ReturnType<typeof confirmationWorld>>;
     let app: ReturnType<typeof createApp>;
+    let authPool: pg.Pool;
 
     beforeAll(async () => {
       pgx = await freshPostgres();
       w = await confirmationWorld(pgx, "Gl");
+      authPool = new pg.Pool({ ...pgx.adminPool.options, max: 4 });
+      // Idle clients are terminated when the test database is dropped; that is expected.
+      authPool.on("error", () => undefined);
+      authPool.on("connect", (client) => {
+        void client.query("set role levyrail_auth");
+      });
+      const authDb = drizzle(authPool, { schema }) as unknown as Db;
       app = createApp({
         db: pgx.app,
         apiKey: { pepper: PEPPER },
         session: { sessionSecret: SECRET },
+        auth: {
+          authDb,
+          limitDb: pgx.app,
+          humanCheck: fakeHumanCheck(),
+          emailSender: new FakeEmailSender(),
+          ipHashKey: "k".repeat(40),
+          appOrigin: "https://app.example.com",
+          verify: { signupsPerIpDay: 1000, freeBudgetMicros: 1_000_000n },
+        },
+        clients: dbClientsStore(pgx.app, authDb),
+        maxClients: 3,
+        clientsPerHour: 1000,
         rateLimit: {
           keyPerMinute: 2,
           ipHashKey: "k".repeat(40),
@@ -72,6 +103,7 @@ describePg(
       });
     });
     afterAll(async () => {
+      await authPool.end();
       await pgx.close();
     });
 
@@ -115,5 +147,35 @@ describePg(
         expect((await send(method, path, body, sb)).status, "other org").not.toBe(429);
       },
     );
+    it("a refused request is not counted: a wrong CSRF token or a stale tab, then two good calls pass", async () => {
+      const [A] = await w.clients();
+      const va = await w.agent(A, "viewer");
+      await awaitSafeWindow();
+      for (const [method, path, body] of [
+        ["POST", "/v1/policy/preview", "{}"], // signedInGate
+        ["PUT", "/v1/client-org/confirmation-email", "{}"], // signedInPerson
+      ] as const) {
+        const p = await signIn(A.org, va);
+        const call = (headers: Record<string, string>) =>
+          app.request(path, {
+            method,
+            headers: { Cookie: p.cookie, "Content-Type": "application/json", ...headers },
+            body,
+          });
+        // no CSRF token, a wrong one, and a tab whose session is not the cookie's
+        expect((await call({})).status, `${path}: no csrf`).toBe(403);
+        expect((await call({ "X-CSRF-Token": "x".repeat(43) })).status, `${path}: wrong csrf`).toBe(403); // prettier-ignore
+        expect(
+          (await call({ "X-CSRF-Token": p.csrf, "Levyrail-Expected-Session": randomUUID() }))
+            .status,
+          `${path}: stale tab`,
+        ).toBe(409);
+        // none of the three counted: two good calls are the route's own answer, the third is 429
+        const good = () => call({ "X-CSRF-Token": p.csrf });
+        expect((await good()).status).not.toBe(429);
+        expect((await good()).status).not.toBe(429);
+        expect((await good()).status).toBe(429);
+      }
+    });
   },
 );
