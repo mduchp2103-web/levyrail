@@ -23,7 +23,9 @@ describe("the Python page's receipt comment", () => {
   it("matches the adapter: a read is planned only for a verification with check http_check", () => {
     const adapter = read("packages/actions-core/src/adapters/http-request.ts");
     expect(adapter).toContain("const v = snapshot.payload.verification;");
-    expect(adapter).toContain("v.check === HTTP_CHECK ? [{ check: HTTP_CHECK, params: v }] : []");
+    expect(adapter).toContain(
+      "if (!isObj(v) || v.check !== HTTP_CHECK || httpCheckIneligible(snapshot) !== null) return [];",
+    );
     const example = page.slice(
       page.indexOf("client.actions.propose("),
       page.indexOf("except LevyrailError"),

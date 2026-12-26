@@ -20,7 +20,7 @@ import type { FreshPostgres } from "../../../packages/db/test/pg.js";
 import type { createApp } from "../src/index.js";
 import { PEPPER, call } from "./actions-harness.js";
 
-const URL_ = "https://shop.example.com/orders/1234";
+const URL_ = "https://api.example.com/orders/1234";
 
 /** Proposed and approved through the API, then reported and verified as the worker records it; signed
  * once by `kid` with fixed bytes (setup only, with the triggers off) unless it is null. */
@@ -44,7 +44,11 @@ export const verifiedAction = async (
       method: "POST",
       url: "https://api.example.com/v1/orders",
       summary: "Create order 1234",
-      verification: { check: "http_check", url: URL_, expect: { status: 200 } },
+      verification: {
+        check: "http_check",
+        url: URL_,
+        expect: { status: 200, body_contains: "1234" },
+      },
     },
     estimate: { amount_micros: "1000", currency: "USD" },
     expires_at: new Date(Date.now() + 3_600_000).toISOString(),
@@ -92,8 +96,8 @@ export const verifiedAction = async (
         http_status: 200,
         body_bytes: 10,
         body_sha256: "ab".repeat(32),
-        expected: { status: 200 },
-        checks: { status: true, body_contains: null, body_sha256: null },
+        expected: { status: 200, body_contains: true, body_sha256: false },
+        checks: { status: true, body_contains: true, body_sha256: null },
         error: null,
       },
       checkedAt: T0,

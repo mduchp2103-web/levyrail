@@ -606,6 +606,11 @@ services:
       - path: /v1/*
         name: Cache-Control
         value: no-store
+      # The client's confirmation page (ADR-034 §3.2): the view of one receipt, reached by a one-use link.
+      # The fragment holds the token and never reaches a server, but the page must not be stored either.
+      - path: /confirm
+        name: Cache-Control
+        value: no-store
       # Turnstile (ADR-005 §2.6) is the only third party: scripts and its frame only from Cloudflare.
       # `form-action`: the sign-in buttons post a form to our own /v1/auth/oauth/<provider>/start, which
       # answers 303 to the provider. Chromium applies `form-action` to that redirect as well, so the
