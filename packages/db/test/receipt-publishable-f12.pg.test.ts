@@ -10,6 +10,7 @@ import {
   actionSnapshots,
   actions,
   jobs,
+  setReceiptPublication,
   verificationResults,
   withOrg,
 } from "../src/index.js";
@@ -231,5 +232,28 @@ describePg("ADR-006 A1 item 6: receipt_publishable (0189, real Postgres)", () =>
     });
     expect(await lookup(pub.A)).toEqual([]);
     expect(await lookup(pub.B)).toHaveLength(1);
+  });
+
+  it("as levyrail_app, publishing an ineligible check is refused not_publishable; the other org's eligible one publishes", async () => {
+    const [a, b] = await pair();
+    const id = { A: await delegated(a), B: await delegated(b) };
+    await snapshot(a, id.A, {
+      url: "https://status.example.org/ok",
+      expect: { status: 200, body_contains: "x" },
+    });
+    await verified(a, id.A);
+    await verified(b, id.B);
+    await expect(
+      withOrg(app, a.org, (tx) =>
+        setReceiptPublication(tx, { actionId: id.A, userId: a.user, public: true }),
+      ),
+    ).rejects.toMatchObject({ code: "not_publishable" });
+    const pub = mint();
+    await withOrg(app, b.org, (tx) =>
+      tx.execute(
+        sql`select * from set_receipt_publication(${id.B}::uuid, ${b.user}::uuid, true, ${pub})`,
+      ),
+    );
+    expect(await lookup(pub)).toHaveLength(1);
   });
 });
