@@ -22,6 +22,7 @@ import { FakeEmailSender } from "../../src/auth/email-sender.js";
 import { fakeHumanCheck } from "../../src/auth/human-check.js";
 import type { AuthDeps } from "../../src/auth/magic-link.js";
 import { registerOAuthLoginStart } from "../../src/auth/oauth-login.js";
+import { awaitSafeWindow } from "./window-guard.js";
 
 const ORIGIN = "https://app.example.com";
 const PROVIDERS = {
@@ -106,6 +107,7 @@ describePg("the OAuth start refuses a form from another site (real Postgres)", (
     expect(checked).toEqual([]);
     expect(await flows()).toBe(before);
     // The visitor's own two starts are still allowed (the budget was never spent).
+    await awaitSafeWindow();
     expect((await start(app, { "Sec-Fetch-Site": "same-origin", Origin: ORIGIN })).status).toBe(
       303,
     );
