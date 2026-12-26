@@ -1,22 +1,16 @@
-// F12-1 (ADR-006): the rule of `httpCheckRefusal` and the inconclusive observation.
+// F12-1 (ADR-006 §7.2 items 1 and 2): `httpCheckIneligible` and the plan of an `http.request`.
 import { describe, expect, it } from "vitest";
 import {
-  type AdapterContext,
-  HTTP_CHECK_PORT,
-  type HttpCheckPort,
   actionSnapshot,
   canonicalPayload,
-  httpCheckRefusal,
+  httpCheckIneligible,
   httpRequestAdapter as adapter,
 } from "../src/index.js";
 
-const plain = {
-  method: "POST",
-  url: "https://shop.example.com/v1/orders",
-  summary: "Create order",
-};
-const check = (url: string, expect: Record<string, unknown>) => ({
-  ...plain,
+const base = { method: "POST", url: "https://shop.example.com/v1/orders", summary: "Create order" };
+const withCheck = (url: string, expect: Record<string, unknown>, target = base.url) => ({
+  ...base,
+  url: target,
   verification: { check: "http_check", url, expect },
 });
 const snap = (payload: unknown) =>
@@ -29,65 +23,59 @@ const snap = (payload: unknown) =>
     estimate: { state: "known", amount_micros: "1", currency: "USD", basis: "customer_estimate" },
     expires_at: "2026-12-10T10:00:00.000Z",
   }).snapshot;
+const verdict = (payload: unknown) => {
+  const s = snap(payload);
+  return { reason: httpCheckIneligible(s), plan: adapter.verification_plan(s).map((c) => c.check) };
+};
 
 const ON = "https://shop.example.com/orders/1234";
 const content = { status: 200, body_contains: "Order 1234" };
 
-describe("F12-1: httpCheckRefusal", () => {
-  it("the same host with a content check is allowed", () => {
-    expect(httpCheckRefusal(snap(check(ON, content)))).toBeNull();
-    expect(
-      httpCheckRefusal(snap(check(ON, { status: 200, body_sha256: "a".repeat(64) }))),
-    ).toBeNull();
-    // The host name is the target's: its owner owns every port of it.
-    expect(httpCheckRefusal(snap(check("https://shop.example.com:8443/o/1", content)))).toBeNull();
+describe("F12-1: an http_check is planned only on the action's own host, naming content", () => {
+  it.each([
+    ["body_contains", ON, content, base.url],
+    ["body_sha256", ON, { status: 200, body_sha256: "a".repeat(64) }, base.url],
+    ["the target URL itself", base.url, content, base.url],
+    [
+      "the same non-default port",
+      "https://shop.example.com:8443/o/1",
+      content,
+      "https://shop.example.com:8443/v1",
+    ],
+    ["upper case in the check", "https://SHOP.example.com/orders/1234", content, base.url],
+  ])("eligible: %s", (_what, url, exp, target) => {
+    expect(verdict(withCheck(url, exp, target))).toEqual({ reason: null, plan: ["http_check"] });
   });
 
   it.each([
-    ["another host", "https://status.example.org/ok"],
-    ["a subdomain of the target", "https://www.shop.example.com/orders/1234"],
-    ["the parent of the target", "https://example.com/orders/1234"],
-  ])("%s is off the target", (_what, url) => {
-    expect(httpCheckRefusal(snap(check(url, content)))).toBe("check_off_target");
+    ["another host", "https://status.example.org/ok", base.url],
+    ["a subdomain of the target", "https://www.shop.example.com/orders/1234", base.url],
+    ["the parent of the target", "https://example.com/orders/1234", base.url],
+    ["another port of the same name", "https://shop.example.com:8443/orders/1234", base.url],
+  ])("not on the target: %s", (_what, url, target) => {
+    expect(verdict(withCheck(url, content, target))).toEqual({
+      reason: "check_not_on_target",
+      plan: [],
+    });
   });
 
-  it("a check of the status alone compares nothing of the action", () => {
-    expect(httpCheckRefusal(snap(check(ON, { status: 200 })))).toBe("check_status_only");
+  it("a status alone names no content", () => {
+    expect(verdict(withCheck(ON, { status: 200 }))).toEqual({
+      reason: "check_status_only",
+      plan: [],
+    });
   });
 
-  it("an action with no check has nothing to refuse", () => {
-    expect(httpCheckRefusal(snap(plain))).toBeNull();
+  it("no check declared: nothing to plan, nothing to say", () => {
+    expect(verdict(base)).toEqual({ reason: null, plan: [] });
   });
 
-  it("the proposal is accepted unchanged", () => {
-    const s = snap(check("https://status.example.org/ok", { status: 200 }));
+  it("an ineligible check is accepted and kept in the snapshot for the approver", () => {
+    const s = snap(withCheck("https://status.example.org/ok", { status: 200 }));
     expect(s.payload.verification).toEqual({
       check: "http_check",
       url: "https://status.example.org/ok",
       expect: { status: 200 },
     });
-  });
-
-  it("a refused check observes inconclusive, without a read", async () => {
-    if (adapter.observe_result === undefined) throw new Error("no observe_result");
-    for (const [payload, code] of [
-      [check("https://status.example.org/ok", content), "check_off_target"],
-      [check(ON, { status: 200 }), "check_status_only"],
-    ] as const) {
-      let asked = 0;
-      const port: HttpCheckPort = () => {
-        asked++;
-        return Promise.resolve({ result: "pass", evidence: { error: null } });
-      };
-      const ctx: AdapterContext = {
-        org_id: "org-a",
-        action_id: "action-1",
-        snapshot: snap(payload),
-        credential_ref: null,
-        ports: { [HTTP_CHECK_PORT]: port },
-      };
-      expect(await adapter.observe_result(ctx)).toEqual({ kind: "inconclusive", code });
-      expect(asked).toBe(0);
-    }
   });
 });

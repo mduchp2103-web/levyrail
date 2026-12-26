@@ -1,4 +1,4 @@
-import { type AdapterRegistry, type AnySnapshot, httpCheckRefusal } from "@levyrail/actions-core";
+import { type AdapterRegistry, type AnySnapshot } from "@levyrail/actions-core";
 import type { CmsReader } from "@levyrail/contracts";
 import {
   type CheckOutcome,
@@ -16,7 +16,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { type CmsFor, cmsOfJob } from "../credentials.js";
 import { checkConnector } from "./connector-check.js";
 import { type ConnectorReadDeps, connectorReadPort } from "./connector-read.js";
-import { checkHttp, refusedHttpCheck } from "./http-check.js";
+import { checkHttp } from "./http-check.js";
 import { type PublicCheckOptions, checkPublicPage } from "./public.js";
 import { restReadback } from "./rest.js";
 import { undoReadback } from "./undo-readback.js";
@@ -205,14 +205,10 @@ async function runGenericVerify(deps: VerifyDeps, job: ClaimedJob) {
   if (names.length === 0 || names.join(",") !== (t.planned ?? []).join(","))
     return "skipped" as const;
   const checks: CheckOutcome[] = [];
-  // F12-1 (ADR-006).
-  const refused = httpCheckRefusal(t.snapshot as AnySnapshot);
   for (const c of plan)
     checks.push(
       c.check === "http_check"
-        ? refused !== null
-          ? refusedHttpCheck(refused, deps.now)
-          : await checkHttp(c.params, deps.publicCheck, deps.now)
+        ? await checkHttp(c.params, deps.publicCheck, deps.now)
         : c.check === "connector_read"
           ? await checkConnector(
               c.params,

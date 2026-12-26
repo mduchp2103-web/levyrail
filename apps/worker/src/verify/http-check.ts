@@ -29,23 +29,6 @@ function declared(params: unknown): Declared | null {
   };
 }
 
-/** F12-1: the `unknown` row of an `http_check` that `httpCheckRefusal` refuses; nothing is read. */
-export function refusedHttpCheck(code: string, now: () => Date): CheckOutcome {
-  return {
-    check: "http_check",
-    result: "unknown",
-    evidence: {
-      fetched_at: now().toISOString(),
-      url: null,
-      redirects: [],
-      expected: null,
-      checks: { status: null, body_contains: null, body_sha256: null },
-      error: code,
-    },
-    checkedAt: now(),
-  };
-}
-
 /**
  * `http_check` (docs/lev-013/spec.md §5): one bounded anonymous GET of the URL the approved
  * snapshot declares. Only that URL's own host may be read, redirects included.

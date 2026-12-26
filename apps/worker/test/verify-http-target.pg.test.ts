@@ -170,7 +170,15 @@ describePg(
       });
     }
     /** Token, then a live `succeeded` report that asks for verification; returns the verify job. */
-    async function reported(k: K, action: string): Promise<ClaimedJob> {
+    const planOf = async (id: string) =>
+      (
+        await queryRows<{ plan: string[] | null; v: string }>(
+          pgx.admin,
+          sql`select planned_checks as plan, verification_status as v from actions where id = ${id}`,
+        )
+      )[0];
+    /** Token, then a `succeeded` report; the verify job it queued, if any. */
+    async function reportedJob(k: K, action: string): Promise<ClaimedJob | undefined> {
       const t = ten[k];
       const tokenId = crypto.randomUUID();
       const tokenHash = hex(`token:${action}`);
@@ -185,6 +193,7 @@ describePg(
           idempotencyKey: `issue:${action}`,
         }),
       );
+      const verify = ((await planOf(action))?.plan ?? []).length > 0;
       await withOrg(app, t.org, (tx) =>
         reportExecutionResult(tx, {
           actionId: action,
@@ -196,12 +205,17 @@ describePg(
           cost: { state: "reported", items: [] },
           idempotencyKey: `report:${action}`,
           fingerprint: hex(`report:${action}`),
-          verify: true,
+          // As the report route does (execution-result.ts): verify only with a stored plan.
+          verify,
         }),
       );
       const [job] = (
         await claimJobs(app, new Date(Date.now() + 1_000), 60, 100, ["verify"])
       ).filter((j) => j.actionId === action);
+      return job;
+    }
+    async function reported(k: K, action: string): Promise<ClaimedJob> {
+      const job = await reportedJob(k, action);
       if (job === undefined) throw new Error("no verify job");
       return job;
     }
@@ -222,48 +236,48 @@ describePg(
     const rows = (id: string) =>
       pgx.admin.select().from(verificationResults).where(eq(verificationResults.actionId, id));
 
-    const errorOf = async (id: string) =>
-      ((await rows(id))[0]?.evidence as { error?: unknown } | undefined)?.error;
+    const jobsOf = async (id: string) =>
+      (
+        await queryRows<{ kind: string }>(
+          pgx.admin,
+          sql`select kind from jobs where action_id = ${id} order by kind`,
+        )
+      ).map((j) => j.kind);
 
-    it("check_off_target: UNKNOWN, nothing read", async () => {
-      for (const [on, other] of [
-        ["A", "B"],
-        ["B", "A"],
-      ] as const) {
-        site.seen.length = 0;
-        const id = await proposed(on, "http.request", request(on, other, "/orders/1234", { status: 200, body_contains: "shipped" })); // prettier-ignore
-        expect(await runVerify(deps(), await reported(on, id))).toBe("UNKNOWN");
-        expect(await state(id)).toEqual({ v: "UNKNOWN", level: "self_reported" });
-        expect((await rows(id)).map((r) => `${r.check}:${r.result}`)).toEqual([
-          "http_check:unknown",
-        ]);
-        expect(await errorOf(id)).toBe("check_off_target");
-        expect(site.seen).toEqual([]);
-      }
-    });
+    it.each([
+      [
+        "check_not_on_target",
+        (k: K) =>
+          request(k, k === "A" ? "B" : "A", "/orders/1234", {
+            status: 200,
+            body_contains: "shipped",
+          }),
+      ],
+      ["check_status_only", (k: K) => request(k, k, "/orders/1234", { status: 200 })],
+    ] as const)(
+      "%s: accepted, plan empty, NOT_CHECKED, no verify job, nothing read",
+      async (_code, payload) => {
+        for (const k of ["A", "B"] as const) {
+          site.seen.length = 0;
+          const id = await proposed(k, "http.request", payload(k));
+          expect(await planOf(id)).toEqual({ plan: [], v: "NOT_CHECKED" });
+          expect(await reportedJob(k, id)).toBeUndefined();
+          expect(await jobsOf(id)).not.toContain("verify");
+          expect(await state(id)).toEqual({ v: "NOT_CHECKED", level: "self_reported" });
+          expect(await rows(id)).toEqual([]);
+          expect(site.seen).toEqual([]);
+        }
+      },
+    );
 
-    it("check_status_only: UNKNOWN, nothing read", async () => {
-      for (const k of ["A", "B"] as const) {
-        site.seen.length = 0;
-        const id = await proposed(
-          k,
-          "http.request",
-          request(k, k, "/orders/1234", { status: 200 }),
-        );
-        expect(await runVerify(deps(), await reported(k, id))).toBe("UNKNOWN");
-        expect(await state(id)).toEqual({ v: "UNKNOWN", level: "self_reported" });
-        expect(await errorOf(id)).toBe("check_status_only");
-        expect(site.seen).toEqual([]);
-      }
-    });
-
-    it("control: VERIFIED, for each tenant", async () => {
+    it("control: on its own host, naming content: planned, VERIFIED, for each tenant", async () => {
       for (const k of ["A", "B"] as const) {
         site.seen.length = 0;
         const id = await proposed(k, "http.request", request(k, k, "/orders/1234", { status: 200, body_contains: `@${HOST[k]}` })); // prettier-ignore
+        expect(await planOf(id)).toEqual({ plan: ["http_check"], v: "NOT_CHECKED" });
         expect(await runVerify(deps(), await reported(k, id))).toBe("VERIFIED");
         expect(await state(id)).toEqual({ v: "VERIFIED", level: "verified" });
-        expect(site.seen.map((s) => s.host)).toEqual([HOST[k]]);
+        expect(site.seen.map((x) => x.host)).toEqual([HOST[k]]);
       }
     });
   },
