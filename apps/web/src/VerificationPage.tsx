@@ -258,6 +258,8 @@ function Shown({
     v.signature !== null &&
     v.signature !== "pending";
   const counts = Object.entries(v.counts);
+  // The browser's check of the signature, once finished: a warning changes the key's words.
+  const [signatureWarning, setSignatureWarning] = useState(false);
   return (
     <>
       {verdict === null ? (
@@ -352,7 +354,9 @@ function Shown({
                   )
                 ) : (
                   <>
-                    Signed, key <code>{v.signature.kid}</code>
+                    {/* F16-20: never "Signed" beside its own failed check. */}
+                    {signatureWarning ? "Signature recorded" : "Signed"}, key{" "}
+                    <code>{v.signature.kid}</code>
                   </>
                 )}
               </span>
@@ -364,6 +368,7 @@ function Shown({
                     jws={v.signature.jws}
                     id={id}
                     shown={v}
+                    onWarning={setSignatureWarning}
                   />
                 </>
               )}
