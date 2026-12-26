@@ -3074,6 +3074,7 @@ pre code {
 /* The check card's head wraps on a phone, so the verdict never runs past the card. */
 .rc-card .receipt-head {
   flex-wrap: wrap;
+  justify-content: space-between;
   gap: var(--lr-space-2);
 }
 .rc-card .receipt-head > span:first-child {
@@ -3081,6 +3082,7 @@ pre code {
 }
 .rc-card .rc-badges {
   flex: none;
+  margin-inline-start: auto;
 }
 /* Below 480px the three verdict tabs share the width, each at least 44px tall. */
 @media (max-width: 479px) {
