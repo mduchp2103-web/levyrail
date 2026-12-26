@@ -33,6 +33,7 @@ const CASES: readonly Case[] = [
   { name: "waiting, then expired", policy: "REQUIRE_APPROVAL", decided: false, auth: "EXPIRED", approval: "expired" },
   // No person was needed, or none decided before a withdrawal: null.
   { name: "allowed, then invalidated", policy: "ALLOW", decided: false, auth: "INVALIDATED", approval: null },
+  { name: "allowed, then expired", policy: "ALLOW", decided: false, auth: "EXPIRED", approval: null },
   { name: "waiting, then withdrawn", policy: "REQUIRE_APPROVAL", decided: false, auth: "CANCELLED", approval: null },
   // Approved, then withdrawn: it stays approved.
   { name: "approved, then withdrawn", policy: "REQUIRE_APPROVAL", decided: true, auth: "CANCELLED", approval: "approved" },
