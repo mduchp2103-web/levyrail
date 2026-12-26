@@ -65,23 +65,34 @@ describe("/integrations: the Zapier wordmark", () => {
   });
 });
 
-describe("/integrations: our own drawings on a tile", () => {
-  it("every card without an owner's logo has its drawing on a tile; an owner's logo never is", () => {
+describe("/integrations: every mark on one tile (C12, ops #5 8093137025)", () => {
+  it("every card but the wordmark has its mark on a tile, owners' logos and our drawings alike", () => {
     for (const i of items) {
       const c = card(i.name);
       expect(c, i.name).not.toBe("");
-      if (i.logo === null) expect(c, i.name).toMatch(/<span class="ints-tile"\s*><img/);
-      else expect(c, i.name).not.toContain("ints-tile");
+      if (i.wordmark) expect(c, i.name).not.toContain("ints-tile");
+      else expect(c, i.name).toMatch(/<span class="ints-tile"\s*><img/);
     }
   });
 
-  it("the tile is 32px in the page's colours, with the drawing at 20px", () => {
+  it("the tile is 40px in the sunken cream with no border; logos 24px, n8n 32px wide, ours 22px", () => {
     const tile = /\n\.ints-tile \{([^}]*)\}/.exec(css)?.[1] ?? "";
-    expect(tile).toMatch(/inline-size: 32px;/);
-    expect(tile).toMatch(/block-size: 32px;/);
-    expect(tile).toMatch(/background: var\(--bg\);/);
-    expect(tile).toMatch(/border: 1px solid var\(--line\);/);
-    expect(css).toMatch(/\n\.ints-tile img \{[^}]*inline-size: 20px;[^}]*block-size: 20px;/);
+    expect(tile).toMatch(/inline-size: 40px;/);
+    expect(tile).toMatch(/block-size: 40px;/);
+    expect(tile).toMatch(/border-radius: 8px;/);
+    expect(tile).toMatch(/background: var\(--lr-color-surface-sunken, #eeece6\);/);
+    expect(tile).not.toMatch(/border:|box-shadow/);
+    expect(css).toMatch(/\n\.ints-tile img \{[^}]*inline-size: 24px;[^}]*block-size: 24px;/);
+    expect(css).toMatch(/\n\.ints-tile img\[src\^="\/icon-"\] \{[^}]*inline-size: 22px;/);
+    expect(css).toMatch(/\n\.ints-tile img\[src="\/n8n\.svg"\] \{[^}]*inline-size: 32px;/);
+    expect(css).toMatch(/\n\.ints-head:has\(\.ints-tile\) \{[^}]*column-gap: 12px;/);
+  });
+
+  it("the MCP link keeps a 44px tap target around its tile", () => {
+    expect(card("MCP")).toMatch(/<a\s+class="ints-mark"[\s\S]*?<span class="ints-tile"/);
+    const rule = /\n\.ints-mark \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toMatch(/min-inline-size: 44px;/);
+    expect(rule).toMatch(/margin: -2px;/);
   });
 });
 

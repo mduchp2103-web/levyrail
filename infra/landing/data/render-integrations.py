@@ -37,9 +37,9 @@ for row in d["rows"]:
         logo = it.get("logo")
         file = logo["file"] if logo else ICONS.get(it["name"], NEUTRAL)
         mark = f'<img src="/{file}" alt="" width="28" height="28" />'
-        if not logo:
-            # Our own drawing sits on a small tile in the page's colours, so beside the owners'
-            # marks it reads as a mark of the same size, not as a gap.
+        if not it.get("wordmark"):
+            # Every mark, ours and the owners', sits on the same tile, so our line drawings do not
+            # read as gaps beside the owners' solid logos (C12, ops #5 8093137025).
             mark = f'<span class="ints-tile">{mark}</span>'
         link = it.get("link")
         if logo and link:
