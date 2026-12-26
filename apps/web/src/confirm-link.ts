@@ -1,14 +1,10 @@
 /**
- * The client's link page, `/confirm#<token>` (ADR-034 §3.2, spec §6.6j, both `planned`; DRAFT,
- * held for January). The token arrives in the URL fragment, which browsers never send to a server,
+ * The client's link page, `/confirm#<token>` (ADR-034 §3.2, spec §6.6j). The token arrives in the URL fragment, which browsers never send to a server,
  * and leaves the browser only in a `POST` body. Opening the page reads the view; only a press
  * confirms (or withdraws). The answers are read as exact shapes (`ConfirmationViewV1`,
  * `ConfirmationConfirmedV1` of C3's contracts): anything else is not shown.
  */
 import { ApiProblem, type ApiClient } from "./api.js";
-
-/** Off until the routes are in the contract and deployed: no planned route is asked while off. */
-export const confirmPageOn = (): boolean => import.meta.env.VITE_CONFIRMATIONS === "1";
 
 export const CONFIRM_PATH = "/confirm";
 

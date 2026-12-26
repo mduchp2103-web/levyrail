@@ -11,7 +11,7 @@ import { MEMBERS_PATH, membersOn } from "./members.js";
 import { NOTIFICATIONS_PATH } from "./NotificationSettings.js";
 import { OVERVIEW_PATH } from "./overview.js";
 import { PREVIEW_PATH } from "./PolicyPreview.js";
-import { TEMPLATES_PATH, templatesOn } from "./policy-templates.js";
+import { TEMPLATES_PATH } from "./policy-templates.js";
 import { REPORT_PATH } from "./Report.js";
 import {
   API_KEYS_PATH,
@@ -73,7 +73,7 @@ export function titleOf(path: string): string {
             ? "Verified rate"
             : path === WEBHOOKS_PATH && webhooksOn()
               ? "Webhooks"
-              : path === TEMPLATES_PATH && templatesOn()
+              : path === TEMPLATES_PATH
                 ? "Policy templates · Policies"
                 : path === ACTIVITY_PATH && activityOn()
                   ? "Activity"
