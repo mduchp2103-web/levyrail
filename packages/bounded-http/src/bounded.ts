@@ -125,8 +125,8 @@ export type BoundedRead = Trace &
         readonly body?: Buffer | null;
       }
     /**
-     * A final 2xx response whose whole body was read within the cap. From `boundedPostForm` and
-     * `boundedPostJson`, a final response of any status.
+     * A final 2xx response whose whole body was read within the cap and before the deadline. From
+     * `boundedPostForm` and `boundedPostJson`, a final response of any status.
      */
     | {
         readonly kind: "response";
@@ -293,6 +293,13 @@ async function bounded(
       signal.throwIfAborted();
       const target: URL = url;
       const res = await new Promise<IncomingMessage>((resolve, reject) => {
+        // F13-19: Node answers an upgrade (101) with neither `response` nor `error`, and a later abort
+        // with no event either, so the upgrade settles the call here. The abort listener is a defence:
+        // Node's own `signal` handling has settled every other case tried, before it fires.
+        const onAbort = () => {
+          req.destroy();
+          reject(new Error("aborted"));
+        };
         const req = request(
           target,
           {
@@ -312,9 +319,22 @@ async function bounded(
             ...(opts.ca !== undefined ? { ca: opts.ca } : {}),
             lookup: pinnedLookup(first.address, first.family),
           },
-          resolve,
+          (r) => {
+            signal.removeEventListener("abort", onAbort);
+            resolve(r);
+          },
         );
-        req.once("error", reject);
+        signal.addEventListener("abort", onAbort, { once: true });
+        req.once("upgrade", (_r, socket) => {
+          signal.removeEventListener("abort", onAbort);
+          socket.destroy();
+          req.destroy();
+          reject(new Error("upgrade"));
+        });
+        req.once("error", (e) => {
+          signal.removeEventListener("abort", onAbort);
+          reject(e);
+        });
         req.end(form ?? undefined);
       });
       const status = res.statusCode ?? 0;
@@ -345,6 +365,8 @@ async function bounded(
             // A body cut off or stalled to the deadline: the status is known, the body is not.
             bytes = Number.POSITIVE_INFINITY;
           }
+          // A body with no length that the deadline cut ends as if whole (see below): not returned.
+          if (signal.aborted) bytes = Number.POSITIVE_INFINITY;
           body = { body: bytes > limit ? null : Buffer.concat(chunks) };
         }
         res.destroy();
@@ -368,6 +390,9 @@ async function bounded(
         }
         chunks.push(chunk);
       }
+      // A body with no length ends when the connection closes, and the deadline's abort closes it:
+      // Node then reports a normal end. A body read up to the deadline is never a whole body.
+      signal.throwIfAborted();
       return {
         ...trace(),
         kind: "response",

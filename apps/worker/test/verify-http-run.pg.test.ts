@@ -206,7 +206,7 @@ describePg("verify job of a generic action: http_check (real Postgres)", () => {
   }
   const request = (k: K, path: string, expect: Json): Record<string, Json> => ({
     method: "POST",
-    url: `https://api.${HOST[k]}/orders`,
+    url: site.url(HOST[k], "/orders"),
     summary: "Create order 1234",
     verification: { check: "http_check", url: site.url(HOST[k], path), expect },
   });
@@ -271,7 +271,11 @@ describePg("verify job of a generic action: http_check (real Postgres)", () => {
       ["A", "/created"],
       ["A", "/to-other-host"],
     ] as const) {
-      const id = await proposed(k, "http.request", request(k, path, { status: 200 }));
+      const id = await proposed(
+        k,
+        "http.request",
+        request(k, path, { status: 200, body_contains: path === "/created" ? "made" : "shipped" }),
+      );
       expect(await runVerify(deps(), await reported(k, id)), path).toBe("UNKNOWN");
       expect(await state(id)).toEqual({ v: "UNKNOWN", level: "self_reported" });
       expect((await rows(id)).map((r) => `${r.check}:${r.result}`)).toEqual(["http_check:unknown"]);
@@ -294,7 +298,7 @@ describePg("verify job of a generic action: http_check (real Postgres)", () => {
       [
         "http.request with another stored plan",
         "http.request",
-        request("A", "/orders/1", { status: 200 }),
+        request("A", "/orders/1", { status: 200, body_contains: "shipped" }),
         ["public_url"],
       ],
     ];
@@ -308,15 +312,27 @@ describePg("verify job of a generic action: http_check (real Postgres)", () => {
     }
     expect(site.seen).toEqual([]);
     // Without a registry (a worker built before A4.3) a generic action is not verified either.
-    const id = await proposed("A", "http.request", request("A", "/orders/1", { status: 200 }));
+    const id = await proposed(
+      "A",
+      "http.request",
+      request("A", "/orders/1", { status: 200, body_contains: "shipped" }),
+    );
     const old = deps(false);
     expect(await runVerify(old, await reported("A", id))).toBe("skipped");
     expect(site.seen).toEqual([]);
   });
 
   it("a job of tenant A never verifies tenant B's action", async () => {
-    const a = await proposed("A", "http.request", request("A", "/orders/1", { status: 200 }));
-    const b = await proposed("B", "http.request", request("B", "/orders/1", { status: 200 }));
+    const a = await proposed(
+      "A",
+      "http.request",
+      request("A", "/orders/1", { status: 200, body_contains: "shipped" }),
+    );
+    const b = await proposed(
+      "B",
+      "http.request",
+      request("B", "/orders/1", { status: 200, body_contains: "shipped" }),
+    );
     const jobA = await reported("A", a);
     await reported("B", b);
     // A's claim pointed at B's action: no row of B is visible under A's org.

@@ -2182,6 +2182,37 @@ pre code {
     width: 2px;
     height: 14px;
   }
+  /* The two boxes take the width of the wider one. VERIFIED has no border, so its line starts
+     1px further in to sit under the line above it. */
+  .nf-track {
+    display: inline-flex;
+    align-items: stretch;
+  }
+  .nf-end {
+    align-self: flex-start;
+  }
+  .nf-node + .nf-end::before {
+    left: 25px;
+  }
+}
+
+/* A pill after a heading wraps as a whole, flush left, when the line is short. On a phone the
+   status tag of each tab stands on its own line above its sentence. */
+.ctabs h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2);
+}
+.ctabs h3 .pill {
+  margin-left: 0;
+}
+@media (max-width: 639px) {
+  .ctab-status .tag {
+    display: block;
+    inline-size: fit-content;
+    margin: 0 0 var(--lr-space-1);
+  }
 }
 
 /* The MCP, SDK and API snippets wrap inside their card instead of scrolling: no line is cut at

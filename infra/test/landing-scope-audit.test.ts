@@ -67,7 +67,7 @@ describe("C5 docs pages match the beta scope", () => {
     expect(t).not.toMatch(/cost cap|\bcap\b/i);
     expect(t).not.toMatch(/share the receipt|read-only link/i);
     expect(t).toContain("The cost is checked against your budget before the action runs");
-    expect(t).toContain("new spending is refused at your limit");
+    expect(t).toContain("Every workspace has a spending limit, and new calls stop there");
     // moved verbatim: the table to /compare, the demo to /how-it-works (rule 9 8086496547)
     expect(text("compare")).toContain("Stops spending at the budget");
     const how = text("how-it-works");
