@@ -37,7 +37,7 @@ export function offerEnds(
   const minutes = Math.floor((end.getTime() - now.getTime()) / 60_000);
   const left =
     minutes <= 0
-      ? "ended"
+      ? "Time is up: this version can no longer be approved."
       : minutes < 120
         ? `${minutes} min left`
         : `${Math.floor(minutes / 60)} h left`;
@@ -53,13 +53,21 @@ export interface PolicyDecision {
   reason?: string;
 }
 
+/** One line of "Why it waits"; a rule id stands apart, so the page shows it in code style (C9). */
+export type WaitReason =
+  { text: string; rule?: undefined } | { text: string; rule: string; after: string };
+
 /** Why the action waits for a person, in the receipt's own terms; nothing for any other decision. */
-export function whyItWaits(policy: PolicyDecision | undefined): readonly string[] {
+export function whyItWaits(policy: PolicyDecision | undefined): readonly WaitReason[] {
   if (policy === undefined || policy.decision !== "REQUIRE_APPROVAL") return [];
   if (policy.reason === "no_policy" || policy.version === null)
-    return ["No policy is set, so every action waits for a person."];
+    return [{ text: "No policy is set, so every action waits for a person." }];
   const v = `Policy version ${policy.version}`;
   if (policy.matched_rules.length === 0)
-    return [`${v}: no rule allowed it, so it waits for a person by default.`];
-  return policy.matched_rules.map((rule) => `${v}: rule ${rule} asks for a person.`);
+    return [{ text: `${v}: no rule allowed it, so it waits for a person by default.` }];
+  return policy.matched_rules.map((rule) => ({
+    text: `${v}: rule `,
+    rule,
+    after: " asks for a person.",
+  }));
 }
