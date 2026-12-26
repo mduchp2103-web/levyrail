@@ -61,3 +61,39 @@
   height: 160px;
   border-radius: var(--lr-radius-lg);
 }
+
+/* Budgets: the meter, then the figures as one card of label–amount rows. */
+.lr-app .v3-meter {
+  max-width: 560px;
+  margin-block: var(--lr-space-4);
+}
+.lr-app .budget-figures {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 560px;
+  margin: 0;
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  background: var(--lr-color-surface);
+}
+.lr-app .budget-figures > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--lr-space-4);
+  min-height: 48px;
+  padding: var(--lr-space-3) var(--lr-space-4);
+  border-bottom: 1px solid var(--lr-color-border);
+}
+.lr-app .budget-figures > div:last-child {
+  border-bottom: 0;
+}
+.lr-app .budget-figures dt {
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+.lr-app .budget-figures dd {
+  margin: 0;
+  font-weight: var(--lr-weight-medium);
+  white-space: nowrap;
+}

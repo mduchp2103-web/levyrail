@@ -649,7 +649,9 @@ g[data-picked] rect {
 /* The spend meter: spent solid, held hatched, the track is the limit. 8px, fixed. */
 .v3-meter {
   display: flex;
+  width: 100%;
   height: 8px;
+  box-shadow: inset 0 0 0 1px var(--lr-color-border);
   overflow: hidden;
   border-radius: var(--lr-radius-full);
   background: var(--lr-color-surface-sunken);
