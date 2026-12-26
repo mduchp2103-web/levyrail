@@ -89,7 +89,7 @@ describe("C5 docs pages match the beta scope", () => {
     expect(early).toContain("Free during launch, with a daily limit on new actions.");
   });
 
-  it("WordPress read-back is described as the demo; on a customer site Levyrail reads a page they name (#278 7553464172)", () => {
+  it("WordPress read-back is described as the demo; on a customer site Levyrail reads the target of the action (#278 7553464172)", () => {
     const readBack =
       /\breads? (the \w+ |it )?back (from|on) (the |your |its )?(\w+ )?(site|website|own)\b/gi;
     for (const slug of ["integrations", "docs-receipts"]) {
@@ -109,7 +109,7 @@ describe("C5 docs pages match the beta scope", () => {
       "In our demo, an agent publishes a post on a WordPress site.",
     );
     expect(text("docs-receipts")).toContain(
-      "for example a public page you named, read by Levyrail after the action.",
+      "for example the page the action published: Levyrail read it after the action and found what was declared.",
     );
     expect(text("how-it-works")).toContain(
       "On your own site, Levyrail reads a public HTTPS page you name, such as the published post.",
