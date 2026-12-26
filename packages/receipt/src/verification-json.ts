@@ -2,9 +2,10 @@ import { VerificationV1 } from "@levyrail/contracts/api";
 import type { VerificationRow } from "@levyrail/db";
 
 /**
- * A verification as `GET /v1/verifications/{id}` answers it (ADR-032 §3.2–§3.8), checked against its
- * contract. The same function as the API's `verificationBody`, for the evidence pack; the test of
- * `readVerificationPack` holds the pack's bytes to the route's own answer, until the route takes this one.
+ * A verification as `GET /v1/verifications/{id}` answers it (ADR-032 §3.2–§3.8), without the owner's
+ * `public` and `public_id` (ADR-034 §4.2), checked against its contract. Otherwise the same function as
+ * the API's `verificationBody`, for the evidence pack; the test of `readVerificationPack` holds the pack's
+ * bytes to the route's own answer without those two, until the route takes this one.
  */
 export function verificationBody(
   v: VerificationRow,
