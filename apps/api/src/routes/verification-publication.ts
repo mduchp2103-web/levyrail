@@ -15,18 +15,12 @@ import type { Env } from "../auth.js";
 import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
-import { sqlState } from "../sql-state.js";
 import { checkBody, notFound, readBounded } from "./actions.js";
+import { databaseBusy } from "./database-busy.js";
 import { signedInGate } from "./signed-in.js";
 
 const MAX_BODY = 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/**
- * A lock or statement timeout, a deadlock or a serialisation failure: the function takes the verification's
- * row `FOR UPDATE` (0185), so another transaction on it can hold this call. Nothing was written:
- * the retryable `503`, as the confirmation routes answer (audit A14-2).
- */
-const BUSY = new Set(["55P03", "57014", "40001", "40P01"]);
 
 export function registerVerificationPublicationRoute(app: Hono<Env>, deps: ApiDeps): void {
   const signedIn = signedInGate(deps);
@@ -75,8 +69,8 @@ export function registerVerificationPublicationRoute(app: Hono<Env>, deps: ApiDe
         if (e.code === "verification_not_found") return notFound();
         if (e.code === "not_publishable") return problemResponse(c, "not_publishable");
       }
-      const code = sqlState(e);
-      if (code !== undefined && BUSY.has(code))
+      // The function takes the verification's row `FOR UPDATE` (0185): nothing was written.
+      if (databaseBusy(e))
         return problemResponse(c, "service_unavailable", {}, { "Retry-After": "1" });
       throw e;
     }
