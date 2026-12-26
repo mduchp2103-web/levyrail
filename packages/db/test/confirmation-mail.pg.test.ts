@@ -77,12 +77,8 @@ describePg("the e-mail of a client's link (real Postgres)", () => {
     const a = await ready(A, "a@example.test");
     const b = await ready(B, "b@example.test");
     const [h1, h2] = [hash(), hash()];
-    const [name] = await queryRows<{ name: string }>(
-      pgx.admin,
-      sql`select p.name from organizations c join organizations p on p.id = c.parent_org_id where c.id = ${A.org}::uuid`,
-    );
     expect(await claim(h1)).toMatchObject({
-      requestId: a.id, orgId: A.org, attempt: 1, email: "a@example.test", agencyName: name?.name, withdraws: false }); // prettier-ignore
+      requestId: a.id, orgId: A.org, attempt: 1, email: "a@example.test", agencyName: "An agency that uses Levyrail", withdraws: false }); // prettier-ignore
     expect(await claim(h2)).toMatchObject({
       requestId: b.id, orgId: B.org, attempt: 1, email: "b@example.test", agencyName: "Studio B", withdraws: false }); // prettier-ignore
     expect(await claim()).toBeNull();
