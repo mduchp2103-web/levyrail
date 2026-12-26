@@ -1415,7 +1415,8 @@ client org**, the session's client (§6.3a). The body never names an org or a cl
 - **Who:** a session of a person of the org; `PUT` also needs the CSRF header (§6.3).
   - An agent key is `403 wrong_principal_kind`; a human key is `403 session_required`.
   - Sessions carry no scopes. F3 §3's "scope `policies:write`" therefore means a person, never an
-    agent; any person of the org may change it, as for connector accounts (§6.6a).
+    agent. Any person of the org may read it; `PUT` needs the role `admin` or above (ADR-017 §2.2),
+    checked before the body is read; a `viewer` or an `approver` is `403 insufficient_role` (§6.3b).
 - **`GET`** answers `200 { "branding": ReportBranding | null }`. `null` means it was never saved.
 - **`PUT`** takes the whole object and answers `200` with the stored `ReportBranding`. The body is
   closed: an unknown or missing field is `400 validation_failed`, and so is a body over 8 KiB.
