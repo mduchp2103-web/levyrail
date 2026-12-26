@@ -253,7 +253,7 @@ describePg("F12-2: no SUCCEEDED by observation after a lapsed token (0188, real 
         expect(await reasonOf(s.action)).toEqual([`token_${how}`]);
         const job = await claim(s.action);
         expect(await record(s.k, job, seen("present"))).toBe("manual_check");
-        expect(await state(s.action)).toEqual({ exec: "UNKNOWN", level: "self_reported" });
+        expect(await state(s.action)).toEqual({ exec: "UNKNOWN", level: null });
         expect((await rowsOf(s.action)).map((r) => r.result)).toEqual(["present"]);
         expect((await jobsOf(s.action)).map((j) => j.status)).toEqual(["done"]);
         expect(await jobsOf(s.action, "verify")).toEqual([]);

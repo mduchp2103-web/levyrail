@@ -1,6 +1,6 @@
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db.js";
-import { actionObservations, actions, jobs } from "../schema.js";
+import { actionEvents, actionObservations, actions, jobs } from "../schema.js";
 import { lockAction, transition } from "../actions/transitions.js";
 import {
   type HeldJob,
@@ -29,6 +29,8 @@ export interface Observation {
  * `not_seen` and `inconclusive` change nothing and schedule the next read on the schedule of
  * ADR-001c §1; after the last one nothing is scheduled (manual check). `null` = this action
  * cannot be observed: the job ends, nothing is stored, nothing is scheduled. Never FAILED.
+ * F12-2 (0188): once the execution went UNKNOWN because its token expired or was revoked, the
+ * observation is stored and the job ends as a manual check; nothing moves, nothing is scheduled.
  */
 export async function recordObservation(
   db: Db,
@@ -64,6 +66,23 @@ export async function recordObservation(
       })
       .returning({ id: actionObservations.id });
     if (row === undefined) throw new Error("observation not stored");
+    const [lapse] = await tx
+      .select({ id: actionEvents.id })
+      .from(actionEvents)
+      .where(
+        and(
+          eq(actionEvents.orgId, job.orgId),
+          eq(actionEvents.actionId, job.actionId),
+          eq(actionEvents.axis, "execution"),
+          eq(actionEvents.toStatus, "UNKNOWN"),
+          inArray(actionEvents.reason, ["token_expired", "token_revoked"]),
+        ),
+      )
+      .limit(1);
+    if (lapse !== undefined) {
+      await finish(tx, job);
+      return "manual_check" as const;
+    }
     if (seen.result === "present") {
       await transition(
         tx,
