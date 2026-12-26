@@ -326,8 +326,7 @@ rule, and no confirmation builder can copy it.
      again, up to five attempts. Apart from a change of the address (above), only these void a
      request (amended 25/12/2026): a provable permanent failure (the provider refused the address,
      or a fifth attempt that provably sent nothing), or, before anything is sent, a locked client
-     org (`org_locked`) or a client org with no agency any more (no agency or account name to
-     show). The agency can then ask again.
+     org (`org_locked`) or a client org with no agency any more (no name to show). The agency can then ask again.
    - **Its form:** the 16 random bytes in base64url without padding, 22 characters. The stored hash
      is the SHA-256 of those 22 ASCII characters, so the API hashes what the page sends and C1's
      functions compare hashes only.
@@ -399,6 +398,11 @@ receipt need not be published:
   `client_confirmed_version` is set, else the current one. Either way it is `VERIFIED` and signed;
 - the agency's display name;
 - `client_confirmed_version` (step 5).
+
+**The agency's display name** (amended 26/12/2026), in the e-mail and on the page: the name the
+agency chose for this client's reports (`report_branding`), else "An agency that uses Levyrail", as
+long as the client org has an agency. The account's name is never shown: sign-up makes it from the
+person's e-mail address, and the client is a third party to that person.
 
 It never shows the payload, cost, policy, ids of users, agents or keys, or the address.
 
