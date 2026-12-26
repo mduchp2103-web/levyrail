@@ -307,7 +307,7 @@ describePg("ADR-006 A1 item 6: receipt_publishable (0189, real Postgres)", () =>
     });
   };
 
-  it("F13-32: a receipt made SUCCEEDED by reconcile after a revoked token, before 0188, is not publishable; after a live unknown report it is", async () => {
+  it("F13-32: a receipt made SUCCEEDED by reconcile after a revoked token, before 0188, is not publishable, nor after a late report; after a live unknown report it is", async () => {
     const [a, b] = await pair();
     const eligible = {
       url: "https://shop.example.com/orders/1",
@@ -326,6 +326,19 @@ describePg("ADR-006 A1 item 6: receipt_publishable (0189, real Postgres)", () =>
       await snapshot(t, lapsed.action, eligible);
       await verified(t, lapsed.action);
       expect(await publishable(lapsed.action)).toBe(false);
+      // The same after a late `unknown` report (stored, late = true): a report alone does not count.
+      const late = await startDelegated(app, t, t.keys[0], { plan: ["http_check"] });
+      await pgx.admin.execute(
+        sql`update execution_tokens set revoked_at = clock_timestamp() where action_id = ${late.action}`,
+      );
+      await withOrg(app, t.org, (tx) =>
+        tx.execute(sql`select expire_execution_token(${late.action}::uuid)`),
+      );
+      expect(await reportDelegated(app, late, "unknown")).toMatchObject({ late: true });
+      await reconciled(late, true);
+      await snapshot(t, late.action, eligible);
+      await verified(t, late.action);
+      expect(await publishable(late.action)).toBe(false);
       // Control: a live `unknown` report, then the same reconcile (0188 allows it).
       const live = await startDelegated(app, t, t.keys[0], { plan: ["http_check"] });
       await reportDelegated(app, live, "unknown");

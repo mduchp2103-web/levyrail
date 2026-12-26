@@ -1,5 +1,5 @@
--- Hand-written. receipt_publishable (0157), read again at every public read, gains one gate; the
--- rest of its body is unchanged and CREATE OR REPLACE keeps its owner and grants. A second gate
+-- Hand-written. receipt_publishable (0157), read again at every public read, gains two gates; the
+-- rest of its body is unchanged and CREATE OR REPLACE keeps its owner and grants. The second
 -- (F13-32) applies 0188's rule to execution events written before it.
 -- ADR-006 §7.2 item 6 (amendment A1): false for an `http.request` whose approved snapshot
 -- declares an http_check that is not eligible under §7.2 item 1. Private receipts, counts and
