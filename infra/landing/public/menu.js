@@ -1,4 +1,4 @@
-/* global document, window, Element, Node, HTMLInputElement */
+/* global document, window, Element, Node, HTMLInputElement, IntersectionObserver */
 // The phone menu of the home page header. Without this script the button stays hidden and the
 // footer carries every link. Open: the five section links show under the header, focus moves to
 // the first one and stays inside the menu (the button and the links). Escape, the button, a link
@@ -79,4 +79,57 @@
       // storage blocked: nothing to remember
     }
   });
+})();
+
+// The home page pictures loop only while they are on screen (ops #5 8087060104 point 4; C9
+// 8087185399). html.js tells the stylesheet a script runs; each .lp-fig gets .in-view while it is
+// in view, and pictures that come into view together start one after another. Without this script
+// nothing loops and every picture shows its last frame. 02's tabs move on by themselves while the
+// picture is in view, unless it is paused, hovered or focused, someone chose a tab, or less motion
+// is asked for.
+(() => {
+  document.documentElement.classList.add("js");
+  const figs = [...document.querySelectorAll(".lp-fig")];
+  if (figs.length === 0 || typeof IntersectionObserver !== "function") return;
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const gap = 400; // ms between two loops that start together
+  let free = 0;
+  const seen = new Set();
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        const fig = entry.target;
+        if (!entry.isIntersecting) {
+          seen.delete(fig);
+          fig.classList.remove("in-view");
+          continue;
+        }
+        if (seen.has(fig)) continue;
+        seen.add(fig);
+        const now = Date.now();
+        const at = Math.max(now, free);
+        free = at + gap;
+        window.setTimeout(() => {
+          if (seen.has(fig)) fig.classList.add("in-view");
+        }, at - now);
+      }
+    },
+    { threshold: 0.25 },
+  );
+  for (const fig of figs) observer.observe(fig);
+
+  const control = document.querySelector(".ctl-pic");
+  const tabs = control ? [...control.querySelectorAll("input.ctl-in")] : [];
+  const pause = document.getElementById("pause-control");
+  if (!control || tabs.length === 0) return;
+  let chosen = false;
+  for (const tab of tabs) tab.addEventListener("change", () => (chosen = true));
+  window.setInterval(() => {
+    if (chosen || calm.matches || !control.classList.contains("in-view")) return;
+    if (pause instanceof HTMLInputElement && pause.checked) return;
+    if (control.matches(":hover, :focus-within")) return;
+    const at = tabs.findIndex((t) => t instanceof HTMLInputElement && t.checked);
+    const next = tabs[(at + 1) % tabs.length];
+    if (next instanceof HTMLInputElement) next.checked = true;
+  }, 6000);
 })();
