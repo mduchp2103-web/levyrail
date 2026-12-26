@@ -118,7 +118,10 @@ export const TOOL_INPUTS = {
           "the first address) and `expect`, an object of `status` (200 to 299) and, if wanted, " +
           "`body_contains` (1 to 256 characters) and `body_sha256`. An http.request payload " +
           "takes no other field: never put a header, a body or a key in it. Without " +
-          "`verification` its result stays self-reported.",
+          "`verification` its result stays self-reported. The result can be verified only by a " +
+          "check whose `url` has exactly the host name of the action's `url` (www.example.com is " +
+          "not example.com) and whose `expect` has `body_contains` or `body_sha256`; any other " +
+          "check is accepted but never run.",
       },
       estimate: {
         type: "object",
