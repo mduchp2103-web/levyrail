@@ -1365,7 +1365,8 @@ receipt leaves such a host out (§6.6). The `estimate` is the customer's declare
 returns one calendar month in UTC of the session's client (the client the session is bound to,
 chosen with `POST /v1/session/client`, §6.3a), counted by the database in **one snapshot**: the page adds
 nothing (docs/debut/f3-whitelabel-report-spec.md §2, §4). The query is closed: `month` only, and a
-month that is not `YYYY-MM` is `400 validation_failed`.
+month that is not `YYYY-MM`, or is in the year `0000` or is `9999-12` (months the database cannot
+read), is `400 validation_failed`.
 
 `200`: `month`, `generated_at`, then:
 
