@@ -260,8 +260,8 @@ describe("home page v2, phase 2: clip slots, page transitions, one hover", () =>
     );
   });
 
-  it("swaps the pause icon from ❚❚ to ▶ with the box checked, the words unchanged", () => {
-    expect(css).toMatch(/\.pause-l::before \{[^}]*content: "\\275A\\275A"/);
+  it("swaps the pause icon from two bars to ▶ with the box checked, the words unchanged", () => {
+    expect(css).toMatch(/\.pause-l::before \{[^}]*border-inline: 4px solid currentColor/);
     expect(css).toMatch(
       /\.pause-in:checked ~ \.pic-controls \.pause-l::before \{[^}]*content: "\\25B6"/,
     );

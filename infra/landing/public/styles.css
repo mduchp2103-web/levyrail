@@ -2866,7 +2866,7 @@ pre code {
 .legend-box .legend {
   padding: var(--lr-space-5);
 }
-@media (min-width: 1024px) {
+@media (min-width: 1200px) {
   .rc-pic {
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
     align-items: center;
@@ -3167,16 +3167,23 @@ pre code {
 /* The pause icon: ❚❚ while the picture runs, ▶ once it is paused. The words stay the same; the
    checkbox's state is what a screen reader hears. The input comes before its picture (the pause
    reaches the picture with ~), so the label is found with ~ as well. */
+/* The pause sign is two bars drawn with borders, so it sits in the middle of the round button
+   whatever the font, and forced-colours mode still draws it. Checked, it becomes a ▶. */
 .pause-l::before {
-  content: "\275A\275A";
-  content: "\275A\275A" / ""; /* decoration: the label's words carry the meaning */
-  font-size: var(--lr-text-xs);
-  letter-spacing: -0.1em;
+  content: "";
+  content: "" / ""; /* decoration: the label's words carry the meaning */
+  box-sizing: content-box;
+  inline-size: 4px;
+  block-size: 16px;
+  border-inline: 4px solid currentColor;
 }
 .pause-in:checked ~ .pic-controls .pause-l::before {
   content: "\25B6";
   content: "\25B6" / "";
-  letter-spacing: 0;
+  inline-size: auto;
+  block-size: auto;
+  border: 0;
+  padding-inline-start: 2px;
 }
 
 /* Moving between pages (founder point 4; C12's block, word for word). Header and footer stay
@@ -3267,9 +3274,11 @@ main {
 }
 .sec-pic .connect-start {
   padding: var(--lr-space-5);
-  border: 1px solid var(--lr-color-border);
+  border: 0;
   border-radius: var(--lr-radius-xl);
-  background: var(--lr-color-surface-sunken);
+  background: var(--lr-color-surface);
+  box-shadow: var(--lr-wash-shadow);
+  outline: 1px solid transparent; /* forced colours keep an edge */
 }
 .install-demo {
   display: grid;
@@ -3316,7 +3325,7 @@ main {
   position: absolute;
   inset: 0;
   border-radius: var(--lr-radius-md);
-  background: var(--lr-color-surface);
+  background: var(--lr-color-surface-sunken);
   box-shadow: 0 0 0 1px var(--lr-color-border);
   opacity: 0;
 }
@@ -3480,24 +3489,25 @@ main {
     animation: lp-c5 12s var(--lr-ease-enter) infinite both;
   }
 }
-/* 12s: the paste at 0s, "Levyrail added" at 1.7s, the test action at 3.4s, the approval card at
+/* 12s: the paste at 0s, "Levyrail added" at 0.7s, the test action at 1.4s (so the chat fills
+   quickly, coordinator 26/12), the approval card at
    5.3s, pressed at 6.7s, the receipt at 8.6s; all of it holds, then fades out together. */
 @keyframes lp-cs1 {
   0%,
-  13% {
+  5% {
     opacity: 1;
   }
-  15%,
+  7%,
   100% {
     opacity: 0;
   }
 }
 @keyframes lp-cs2 {
   0%,
-  13% {
+  5% {
     opacity: 0;
   }
-  15%,
+  7%,
   42% {
     opacity: 1;
   }
@@ -3535,11 +3545,11 @@ main {
 }
 @keyframes lp-c2 {
   0%,
-  14% {
+  6% {
     opacity: 0;
     transform: translateY(8px);
   }
-  18%,
+  10%,
   94% {
     opacity: 1;
     transform: none;
@@ -3550,11 +3560,11 @@ main {
 }
 @keyframes lp-c3 {
   0%,
-  28% {
+  12% {
     opacity: 0;
     transform: translateY(8px);
   }
-  32%,
+  16%,
   94% {
     opacity: 1;
     transform: none;
@@ -3707,6 +3717,7 @@ main {
   font-weight: var(--lr-weight-semibold);
 }
 .ctl-art {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3720,6 +3731,8 @@ main {
 }
 .m-row {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   justify-content: space-between;
   align-items: center;
   gap: var(--lr-space-3);
@@ -4212,21 +4225,26 @@ main {
   align-items: start;
   align-content: end;
 }
-@media (max-width: 639px) {
-  #demo .vf {
-    padding-top: 56px;
+/* 04 below 1200px, where the legend stacks under the card: the box takes its content's height,
+   so the card has no empty band above and below it (coordinator 26/12). */
+@media (min-width: 640px) and (max-width: 1199px) {
+  .rc-tabs[data-clip-slot] {
+    aspect-ratio: auto;
   }
 }
+/* 03: the button sits in the row under the picture, so it never covers "What Levyrail read". */
 #demo .pause-l {
-  box-shadow: 0 0 0 1px var(--lr-color-text);
+  position: static;
 }
 /* A true 44px circle: the words at font size 0 still take width, so the size is fixed. */
 .pause-l {
   inline-size: 44px;
   block-size: 44px;
   padding: 0;
-  display: grid;
-  place-items: center;
+  display: flex;
+  gap: 0; /* the words at font size 0 take no room, so the sign is in the exact middle */
+  align-items: center;
+  justify-content: center;
   border-radius: 50%;
 }
 /* In the hero the corner holds the agent's card, so the button sits at the foot, beside the switch. */
