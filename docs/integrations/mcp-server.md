@@ -53,8 +53,9 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
   send none and are not affected. The default list is empty.
 - **Configuration, from the environment only:** `LEVYRAIL_API_URL` (as for stdio), `PORT` (default
   3000), `LEVYRAIL_MCP_ALLOWED_ORIGINS` (default empty), `LEVYRAIL_MCP_VERIFY` (optional; see
-  "verify", rule 2). **No key is configured here**: this entry
-  holds none.
+  "verify", rule 2), `LEVYRAIL_MCP_FORWARD_SECRET` (optional; 32 or more visible ASCII characters,
+  the same value as on `levyrail-api`, typed at the deploy and never in `render.yaml`; see point 6 of
+  the rate limits). **No API key is configured here**: this entry holds none.
 - **The tools are the same seven (plus `verify`, `get_verification` and `get_confirmations` when offered) and there is no approval tool.** Errors and results never contain
   the key (the redaction of the tools applies, and a transport error names no value).
 - **Rate limits of this entry** (below): by the key first, by the client's address second. The API's
@@ -79,12 +80,12 @@ is calling** before it spends an API call, and a burst of one tenant, or of key-
 not refuse another tenant. Three buckets, all in the process's memory (a fixed window of
 `LEVYRAIL_MCP_RATE_WINDOW_SECONDS`, default 60):
 
-| Bucket                               | Counts                                                                                                              | Default                                                                                                  | Applies to                                                      |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| **per key**                          | requests with `Bearer lr_…` of the accepted shape, keyed by the SHA-256 of the key (the key itself is never stored) | 120 per window (`LEVYRAIL_MCP_RATE_PER_KEY`)                                                             | the tenant's own calls                                          |
-| **per address, no or malformed key** | requests with no `Authorization`, or not `Bearer lr_…`                                                              | 30 per window (`LEVYRAIL_MCP_RATE_PER_IP_ANONYMOUS`)                                                     | what is `401` anyway                                            |
-| **per address, every call**          | all requests from that address                                                                                      | 600 per window (`LEVYRAIL_MCP_RATE_PER_IP`)                                                              | rotating junk keys, one client's flood                          |
-| **keys not accepted yet** (F13-25)   | calls **to the API** with a key the API has not accepted in the last 15 minutes, per address and in all             | 5 per address (`LEVYRAIL_MCP_RATE_UNPROVEN_PER_IP`), 20 in all (`LEVYRAIL_MCP_RATE_UNPROVEN`) per window | junk keys spending the API's per-address budget of every tenant |
+| Bucket                               | Counts                                                                                                                  | Default                                                                                                    | Applies to                                                      |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| **per key**                          | requests with `Bearer lr_…` of the accepted shape, keyed by the SHA-256 of the key (the key itself is never stored)     | 120 per window (`LEVYRAIL_MCP_RATE_PER_KEY`)                                                               | the tenant's own calls                                          |
+| **per address, no or malformed key** | requests with no `Authorization`, or not `Bearer lr_…`                                                                  | 30 per window (`LEVYRAIL_MCP_RATE_PER_IP_ANONYMOUS`)                                                       | what is `401` anyway                                            |
+| **per address, every call**          | all requests from that address                                                                                          | 600 per window (`LEVYRAIL_MCP_RATE_PER_IP`)                                                                | rotating junk keys, one client's flood                          |
+| **keys not accepted yet** (F13-25)   | calls **to the API** with a key the API has not accepted in the last 24 hours, per address and in three pools (point 7) | 5 per address (`LEVYRAIL_MCP_RATE_UNPROVEN_PER_IP`), 10 per pool (`LEVYRAIL_MCP_RATE_UNPROVEN`) per window | junk keys spending the API's per-address budget of every tenant |
 
 Rules:
 
@@ -123,9 +124,14 @@ Rules:
    rotating junk keys therefore costs bounded memory, and is stopped by the per-address cap.
 6. **Honest limits.** The buckets are per process: with N instances a caller gets up to N times the
    allowance. A fixed window lets a caller send up to twice its limit across the edge of two windows.
-   A clock that steps back never holds a caller longer than one window. The
-   API's own per-IP bucket (C2, ADR-005: a separate or higher bucket for the MCP egress, or a per-key
-   limit after authentication) is the other half of #844 and is not changed here.
+   A clock that steps back never holds a caller longer than one window. The API's own per-address
+   bucket is the other half of #844 (ADR-005 §13 item 6): with `LEVYRAIL_MCP_FORWARD_SECRET` set on
+   both services, every API call made for a user carries `X-Levyrail-Mcp-Secret` and
+   `X-Levyrail-Client-Address` (the address counted here, in its raw form, not the /64 bucket), and the
+   API counts that address instead of this service's egress. With no usable address, or no secret,
+   neither header is sent and the API counts the egress, one bucket for every MCP user. The caller's
+   own `X-Levyrail-*` headers never reach the API: the SDK builds every header it sends. Users behind
+   one hosted client's address still share that address's bucket at the API.
 7. **Keys the API has not accepted yet** (F13-25 / R7-2, #844). Every call this entry sends reaches
    the API from its one egress address, and the API counts that address before it reads the key.
    - **Accepted:** the API answered one of the key's calls with a `2xx`, or with a `4xx` problem of its
