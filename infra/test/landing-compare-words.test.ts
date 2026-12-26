@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 const dir = resolve(import.meta.dirname, "../landing/public");
 const read = (name: string) => readFileSync(resolve(dir, name), "utf8");
 
-/** The cells of the "Approval add-ons" column (the third) of the home page's comparison. */
+/** The cells of the "Approval add-ons" column (the third) of the comparison on /compare. */
 function approvalAddOns(): string[] {
-  const table = /id="compare"[^]*?<\/table>/.exec(read("index.html"))?.[0] ?? "";
+  const table = /id="compare"[^]*?<\/table>/.exec(read("compare.html"))?.[0] ?? "";
   return [...table.matchAll(/<tr\b[^>]*>([^]*?)<\/tr>/g)]
     .map((row) =>
       [...(row[1] ?? "").matchAll(/<td\b[^>]*>([^]*?)<\/td>/g)].map((c) =>
@@ -18,9 +18,9 @@ function approvalAddOns(): string[] {
     .map((cells) => cells[2] ?? "");
 }
 
-// Other people's tools vary: the home page says "Rarely", as the comparison page does, never a
-// flat "No" about a whole category (C6, #278 7546687091).
-describe("the home page's comparison speaks of other tools as the comparison page does", () => {
+// Other people's tools vary: the comparison on /compare says "Rarely", never a flat "No" about a
+// whole category (C6, #278 7546687091; the table moved from the home page, rule 9 8086496547).
+describe("the comparison on /compare speaks of other tools as the comparison page does", () => {
   it('no flat "No" in the Approval add-ons column', () => {
     const cells = approvalAddOns();
     expect(cells.length).toBeGreaterThan(3);

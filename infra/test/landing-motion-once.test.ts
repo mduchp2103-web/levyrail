@@ -1,7 +1,12 @@
-// The landing's demos play once (C12's motion rule, ops #4 7821321957 point 3), except the two loops
-// the maintainer asked for (ops #4, 23/12 20:13 Warsaw): the integrations strip and the proof demo.
-// Those loop only when motion is allowed and pause on hover, focus and tap. Every card, chip and
-// badge ends lit, so nothing stays dimmed below contrast.
+// The landing's demos play once (C12's motion rule, ops #4 7821321957 point 3), except the loops
+// the maintainer asked for (ops #4, 23/12 20:13 Warsaw): the integrations strip and the proof demo,
+// and on the home page v2 a loop in each section's picture (founder, 8086146457 point 3; rule 9
+// 8086496547 and 8087185399): the hero's pd-* steps and the lp-* micro-loops of Connect, Control,
+// Verify and Proof. A picture may loop while it is in view, with a pause, and shows its last frame
+// under reduced motion (ops #5 8087060104). Those loop only when motion is allowed and only while
+// in view (menu.js adds .in-view, so with JavaScript off nothing loops unseen), pause on hover,
+// focus and tap, and each picture has its own pause checkbox. Every card, chip and badge ends lit, so nothing stays dimmed below
+// contrast.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -20,7 +25,7 @@ function keyframes(name: string): string {
 }
 
 describe("landing motion", () => {
-  it("loops only in the strip and the proof demo, only with motion allowed, and pauses on hover, focus and tap", () => {
+  it("loops only in the strip, the proof demo and the home pictures, only with motion allowed, and pauses on hover, focus, tap and its checkbox", () => {
     const html = readFileSync(join(__dirname, "..", "landing", "public", "index.html"), "utf8");
     // Top-level blocks: [prelude, body].
     const blocks: [string, string][] = [];
@@ -53,9 +58,9 @@ describe("landing motion", () => {
         [":hover", ":focus", ":focus-within", ":active"].every((p) => sel.includes(p)),
       );
     for (const [selector, decl] of loops) {
-      // (c) only the strip-drift and pd-* animations loop
+      // (c) only the strip-drift, pd-* and lp-* animations loop
       expect(/animation:\s*([\w-]+)/.exec(decl)?.[1], selector).toMatch(
-        /^(strip-drift|pd-[\w-]+)$/,
+        /^(strip-drift|pd-[\w-]+|lp-[\w-]+)$/,
       );
       // (b) a paused rule under :hover, :focus, :focus-within and :active reaches the looping elements
       const cls = /\.([\w-]+)\s*$/.exec(selector)?.[1] ?? "";
@@ -69,7 +74,23 @@ describe("landing motion", () => {
         return holders.every((h) => targets.some((t) => t !== undefined && h.includes(t)));
       });
       expect(reached, selector).toBe(true);
+      // (e) a picture's loop runs only while menu.js marks it in view: still by default
+      if (!/^strip-drift$/.test(/animation:\s*([\w-]+)/.exec(decl)?.[1] ?? ""))
+        expect(selector).toMatch(/^html\.js \.lp-fig\.in-view /);
     }
+    // (d) every .lp-fig holds its pause checkbox: the checkbox comes right before the picture, a
+    // label names it, and checking it pauses the picture.
+    const figs = [...html.matchAll(/(<[^<>]*>)\s*<[a-z]+\b[^>]*\bclass="[^"]*\blp-fig\b[^"]*"/g)];
+    expect(figs.length).toBeGreaterThan(0);
+    expect(figs).toHaveLength(html.match(/\blp-fig\b/g)?.length ?? 0);
+    for (const [fig, input] of figs) {
+      const id = /^<input class="pause-in" type="checkbox" id="([\w-]+)" \/>$/.exec(
+        input ?? "",
+      )?.[1];
+      expect(id, fig).toBeDefined();
+      expect(html, fig).toContain(`<label class="pause-l" for="${id}">`);
+    }
+    expect(css).toMatch(/\.pause-in:checked ~ \.lp-fig \* \{\s*animation-play-state: paused;/);
   });
 
   it("ends every reveal lit, at full opacity", () => {

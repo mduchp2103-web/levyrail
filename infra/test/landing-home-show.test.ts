@@ -1,13 +1,17 @@
 // The home page pass, part 2 (maintainer, ops #4, 23/12): show instead of tell. The n8n card draws
 // its flow (an illustration, no n8n artwork); MCP, SDK and API are tabs with a short real example
-// each, at launch, that work without a script; the page has 8 sections instead of 11: the steps
-// live in the flow figure, the three install steps in #connect, the honest limits with the
-// guardrails, the closing call to action at the end of the FAQ. Two-tenant data: N/A (static page).
+// each, that work without a script. Home v2 (rule 9 8086496547): n8n is the fourth tab, each tab
+// shows its /integrations label; the page has 10 sections: the four Control cards in #how, the
+// three install steps in #connect, the legend in 04 Receipt, the closing call to action in its own
+// section. Two-tenant data: N/A (static page).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const dir = resolve(import.meta.dirname, "../landing/public");
+const data = JSON.parse(readFileSync(resolve(dir, "../data/integrations.json"), "utf8")) as {
+  rows: { items: { name: string; label: string }[] }[];
+};
 const html = readFileSync(resolve(dir, "index.html"), "utf8");
 const css = readFileSync(resolve(dir, "styles.css"), "utf8");
 const text = (s: string) =>
@@ -36,13 +40,13 @@ describe("home page: show instead of tell", () => {
     expect(flow).not.toMatch(/<img|<svg/i); // no logo or canvas artwork
   });
 
-  it("MCP, SDK and API are tabs, at launch, each with its real example in a code block", () => {
+  it("MCP, SDK and API are tabs, each with its real example in a code block", () => {
     const tabs = /<div class="card connect-card ctabs"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/.exec(
       connect,
     )?.[0];
     expect(tabs).toBeDefined();
     expect(text(/<h3 id="ctabs-h">[\s\S]*?<\/h3>/.exec(connect)?.[0] ?? "")).toBe(
-      "MCP, SDK or API At launch",
+      "MCP, SDK, API or n8n No plan needed",
     );
     const panel = (k: string) =>
       text(
@@ -73,10 +77,10 @@ describe("home page: show instead of tell", () => {
   });
 });
 
-describe("home page: 8 sections", () => {
-  it("has hero, connect, how, demo, guardrails, compare, pricing and FAQ, in that order", () => {
+describe("home page: 10 sections", () => {
+  it("has hero, connect, how, demo, receipt, proof, works with, pricing, FAQ and the last call, in that order", () => {
     const sections = [...main.matchAll(/<section\b([^>]*)>/g)].map((m) => m[1] ?? "");
-    expect(sections).toHaveLength(8);
+    expect(sections).toHaveLength(10);
     const names = sections.map(
       (a) =>
         /id="([^"]+)"/.exec(a)?.[1] ??
@@ -88,44 +92,59 @@ describe("home page: 8 sections", () => {
       "connect",
       "how",
       "demo",
-      "guard-h",
-      "compare",
+      "receipt",
+      "proof",
+      "works-with",
       "pricing",
       "faq",
+      "last-call",
     ]);
   });
 
-  it("the steps live in the flow figure, the install steps in #connect, the limits with the guardrails", () => {
+  it("the four Control cards live in #how, the install steps in #connect, the legend in 04 Receipt", () => {
     expect(html).not.toContain('<ol class="steps">');
-    const flow = text(/<figure class="flow-demo"[\s\S]*?<\/figure>/.exec(how)?.[0] ?? "");
-    for (const k of ["Propose", "Approve", "Run", "Verify", "Receipt"]) expect(flow).toContain(k);
+    for (const k of ["Policy", "Approval", "Limit", "Pause"]) expect(text(how)).toContain(k);
     expect(connect).toContain('id="start"');
-    const guard = /<section class="sec white" aria-labelledby="guard-h">[\s\S]*?<\/section>/.exec(
-      html,
-    )?.[0];
-    expect(text(guard ?? "")).toContain("Verified only when it was.");
+    const receipt = /<section id="receipt"[\s\S]*?<\/section>/.exec(html)?.[0];
+    expect(text(receipt ?? "")).toContain("Verified only when it was.");
     expect(main.match(/Verified only when it was\./g)).toHaveLength(1);
-    const faq = /<section id="faq"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
-    expect(text(faq)).toContain("Give your agents real work, and keep the receipts.");
+    const last = /<section id="last-call"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    expect(text(last)).toContain("Give your agents real work, and keep the receipts.");
   });
 
   it("every link to a part of the home page still finds its target", () => {
     const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
     const targets = [...html.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]);
-    expect(targets.length).toBeGreaterThan(5);
+    expect(targets.length).toBeGreaterThan(2);
     for (const t of targets) expect(ids.has(t), t).toBe(true);
-    for (const kept of ["connect", "how", "demo", "pricing", "faq", "compare", "start"])
+    for (const kept of [
+      "connect",
+      "how",
+      "demo",
+      "pricing",
+      "faq",
+      "start",
+      "receipt",
+      "proof",
+      "works-with",
+    ])
       expect(ids.has(kept), kept).toBe(true);
+    // #compare moved to /compare
+    expect(readFileSync(resolve(dir, "compare.html"), "utf8")).toContain('id="compare"');
   });
 });
 
 describe("home page: the maintainer's four conditions (8007459443)", () => {
-  it("the n8n card says At launch the same way as the MCP, SDK and API card", () => {
-    const n8n = /<div class="card connect-card connect-wide">[\s\S]*?<\/h3>/.exec(connect)?.[0];
-    expect(n8n).toContain('<h3>n8n <span class="connect-kind">At launch</span></h3>');
-    expect(connect).toContain(
-      '<h3 id="ctabs-h">MCP, SDK or API <span class="connect-kind">At launch</span></h3>',
-    );
+  it("each tab says its own /integrations label the same way", () => {
+    // Each tab shows its own /integrations label, read from the data file.
+    const items = data.rows.flatMap((r) => r.items);
+    const label = (name: string) => items.find((i) => i.name === name)?.label ?? "(none)";
+    const names = { mcp: "MCP", sdk: "Python", api: "REST API", n8n: "n8n" };
+    for (const [k, name] of Object.entries(names)) {
+      const panel =
+        new RegExp(`<div class="ctab-panel ctab-p-${k}">[\\s\\S]*?</div>`).exec(connect)?.[0] ?? "";
+      expect(text(panel), k).toMatch(new RegExp("^" + label(name)));
+    }
   });
 
   it("the n8n flow stays on one line or stacks, never leaving VERIFIED alone under a loose line", () => {
