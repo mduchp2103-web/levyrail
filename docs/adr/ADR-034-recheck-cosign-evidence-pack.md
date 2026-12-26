@@ -403,6 +403,8 @@ receipt need not be published:
 agency chose for this client's reports (`report_branding`), else "An agency that uses Levyrail", as
 long as the client org has an agency. The account's name is never shown: sign-up makes it from the
 person's e-mail address, and the client is a third party to that person.
+A name that reads like a link, an address or a phone number, or that shows no visible character, is
+withheld in both places and reads "An agency that uses Levyrail" too.
 
 It never shows the payload, cost, policy, ids of users, agents or keys, or the address.
 
