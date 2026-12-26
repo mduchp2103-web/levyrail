@@ -14,7 +14,6 @@ export const publicKeyJwk = (k: ReceiptSigningKeyRow) => ({
   activated_at: k.activatedAt.toISOString(),
   retired_at: k.retiredAt?.toISOString() ?? null,
   revoked_at: k.revokedAt?.toISOString() ?? null,
-  // The contract requires `untrusted_from` on a revoked key (ADR-023 §4.3) and the column comes
-  // with its own migration (#1401): until then no revoked key can be listed (see the route).
-  untrusted_from: null,
+  // Set exactly on a revoked key (ADR-023 §4.3).
+  untrusted_from: k.untrustedFrom?.toISOString() ?? null,
 });

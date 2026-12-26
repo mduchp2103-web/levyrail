@@ -308,3 +308,32 @@ it("the stamp's authority reads as its common name, else its organisation, else 
   ] as const)
     expect(from(tsa)).toBe(name);
 });
+
+it("a signature or a confirmation whose only keys are revoked says so, and is no proof the verifier accepts (#1401)", () => {
+  const jws = (kid: string) => `${b64({ kid })}.${b64({ receipt_version: 3 })}.s`;
+  const keys = {
+    keys: [
+      { kid: "old", revoked_at: AT },
+      { kid: "new", revoked_at: null },
+    ],
+  };
+  const line = (signatures: string[]) => summary(receipt, { signatures, keys });
+  const revoked = line([jws("old")]);
+  expect(revoked.signature.map((x) => x.text)).toEqual(["Signed by Levyrail · key", "old", "· Version 3", "· key revoked 24 Dec 2026, 21:40 UTC"]); // prettier-ignore
+  expect(revoked.proof).not.toContain("Levyrail's signature on the receipt");
+  // signed again by a good key: nothing to say
+  const again = line([jws("old"), jws("new")]);
+  expect(again.signature.map((x) => x.text)).toEqual(["Signed by Levyrail · key", "new", "· Version 3"]); // prettier-ignore
+  expect(again.proof).toContain("Levyrail's signature on the receipt");
+
+  const c = (kids: string[]): ListedConfirmationRow => ({ id: ID, receiptVersion: 3, as: "agency", withdraws: null, confirmedAt: new Date(AT), addressChangedSinceConfirmation: false, state: "active", signatures: kids.map((kid) => ({ kid, jws: "x" }) as never) }); // prettier-ignore
+  const said = (kids: string[]) =>
+    summary(receipt, { signatures: [jws("new")], keys, facts: { confirmations: [c(kids)] } }).confirmations[0]?.lines; // prettier-ignore
+  expect(said(["old"])).toEqual(["Confirmed by the agency, 24 Dec 2026, 21:40 UTC · version 3 · signed by a key revoked since."]); // prettier-ignore
+  // the proof sentence names only what a verifier accepts: a confirmation that a good key signed
+  const proof = (...all: string[][]) =>
+    summary(receipt, { signatures: [jws("new")], keys, confirmations: [{ id: ID, signatures: [jws("old")] }] as never, facts: { confirmations: all.map(c) } }).proof; // prettier-ignore
+  expect(proof(["old"])).not.toContain("the signed confirmations");
+  expect(proof(["old"], ["old", "new"])).toContain("the signed confirmations");
+  expect(said(["old", "new"])).toEqual(["Confirmed by the agency, 24 Dec 2026, 21:40 UTC · version 3."]); // prettier-ignore
+});
