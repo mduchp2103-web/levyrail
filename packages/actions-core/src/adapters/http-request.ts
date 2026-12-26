@@ -129,8 +129,8 @@ export type CheckIneligible = (typeof CHECK_INELIGIBLE)[number];
 
 /**
  * The host name of a stored canonical https `href` as ADR-006 §7.2 item 1 compares it: one trailing
- * dot off, the port not compared. Read from the href as stored, with no length limit, so that
- * `http_check_eligible` (migration 0189) reads the same host.
+ * dot off, the port not compared. Read from the href as stored, with no length limit, so that the
+ * database's own reading of the stored payload (planned for public eligibility, F12-3) can match it.
  */
 function comparedHost(href: unknown): string | null {
   if (typeof href !== "string" || !href.startsWith("https://")) return null;

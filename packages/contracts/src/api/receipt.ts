@@ -678,28 +678,54 @@ const own = (o: Record<string, unknown> | null, key: string): unknown =>
  * `levyrail.action.v1` snapshot whose payload is a `levyrail.http_request.v1` (ADR-006 §2.8,
  * docs/lev-013/spec.md §4). Null when the snapshot declares none, or not in that shape.
  */
-function declaredHttpCheck(snapshot: {
-  schema: string;
-  content: unknown;
-}): { url: string; status: number; body_contains: boolean; body_sha256: boolean } | null {
+function declaredHttpCheck(snapshot: { schema: string; content: unknown }): {
+  url: string;
+  status: number;
+  body_contains: boolean;
+  body_sha256: boolean;
+  eligible: boolean;
+} | null {
   const content = record(snapshot.content);
   if (
     snapshot.schema !== "levyrail.action.v1" ||
     own(content, "payload_schema") !== "levyrail.http_request.v1"
   )
     return null;
-  const v = record(own(record(own(content, "payload")), "verification"));
+  const payload = record(own(content, "payload"));
+  const v = record(own(payload, "verification"));
   const expect = record(own(v, "expect"));
   const url = own(v, "url");
   const status = own(expect, "status");
   if (own(v, "check") !== "http_check" || typeof url !== "string" || typeof status !== "number")
     return null;
+  const body_contains = own(expect, "body_contains") !== undefined;
+  const body_sha256 = own(expect, "body_sha256") !== undefined;
+  const target = own(payload, "url");
+  const name = typeof target === "string" ? hostName(target) : null;
   return {
     url,
     status,
-    body_contains: own(expect, "body_contains") !== undefined,
-    body_sha256: own(expect, "body_sha256") !== undefined,
+    body_contains,
+    body_sha256,
+    eligible: name !== null && name === hostName(url) && (body_contains || body_sha256),
   };
+}
+
+/**
+ * The host name a check is compared on (ADR-006 §7.2 item 1): the WHATWG host name without the port,
+ * one trailing dot removed; null for an IP literal, `localhost` or a single label, which never match.
+ */
+function hostName(href: string): string | null {
+  let name: string;
+  try {
+    name = new URL(href).hostname;
+  } catch {
+    return null;
+  }
+  if (name.endsWith(".")) name = name.slice(0, -1);
+  if (!name.includes(".") || name.startsWith("[") || /^[0-9.]+$/.test(name)) return null;
+  if (name === "localhost" || name.endsWith(".localhost")) return null;
+  return name;
 }
 
 const ENDED = ["DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"];
@@ -1306,11 +1332,14 @@ export const ActionReceiptV1 = z
           (planned_checks.length === 1 && planned_checks[0] === "http_check")
         : declared === null
           ? planned_checks.length === 0
-          : planned_checks.length === 1 && planned_checks[0] === "http_check")
+          : // ADR-006 §7.2 item 2: an eligible check is planned; an ineligible one is not, unless the
+            // action was proposed before amendment A1 (its stored plan is never rewritten, item 6)
+            (planned_checks.length === 1 && planned_checks[0] === "http_check") ||
+            (!declared.eligible && planned_checks.length === 0))
     )
       fail(
         ["verification", "planned_checks"],
-        "a generic action plans the http_check its approved snapshot declares, and nothing else",
+        "a generic action plans the http_check its approved snapshot declares (none when it cannot verify), and nothing else",
       );
     // A connector read is evidence of the provider the action's type is read from, and only of a
     // connector action (Gmail has no read: it is never verified, F1 §4b).

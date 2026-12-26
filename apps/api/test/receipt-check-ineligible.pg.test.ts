@@ -175,6 +175,26 @@ describePg("F12-1: the receipt of an action whose check is not eligible (real Po
     },
   );
 
+  // The stored row itself, read without the receipt route: it holds whatever the contract says.
+  it.each(Object.keys(CHECKS) as (keyof typeof CHECKS)[])(
+    "%s: the propose stores planned_checks [] and NOT_CHECKED, in each tenant",
+    async (reason) => {
+      for (const name of ["CsA", "CsB"]) {
+        const { t } = await tenant(name);
+        const id = await settled(t, CHECKS[reason], registry);
+        const [row] = await pgx.admin
+          .select({
+            plan: actions.plannedChecks,
+            v: actions.verificationStatus,
+            org: actions.orgId,
+          })
+          .from(actions)
+          .where(sql`${actions.id} = ${id}`);
+        expect(row).toEqual({ plan: [], v: "NOT_CHECKED", org: t.org });
+      }
+    },
+  );
+
   it('an older row whose stored plan is ["http_check"] keeps being served as it was stored', async () => {
     const a = await tenant("CoA");
     const b = await tenant("CoB");

@@ -1,7 +1,8 @@
-// The home page hero (C12, spec v1 ops #4 7823375886; C6's go 7829351388): the receipt builds once
-// on load, row by row, then CHECKING turns into VERIFIED. CSS only, opacity and transform only,
-// one pass, only under prefers-reduced-motion: no-preference. Every row holds its room from the
-// first paint (no layout shift). The landing reads the app's design tokens from a copy that must
+// The home page hero (C12, spec v1 ops #4 7823375886; C6's go 7829351388; home v2, rule 9
+// 8086496547): the proof-demo panel shows the agent's line, the source page, the verdict, then the
+// signed receipt, in four steps. CSS only, opacity and transform only, only under
+// prefers-reduced-motion: no-preference. Every row holds its room from the first paint (no layout
+// shift). The landing reads the app's design tokens from a copy that must
 // stay byte-identical. Two-tenant data: N/A (static page).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -42,21 +43,22 @@ describe("landing design tokens", () => {
 
 describe("home page hero receipt", () => {
   it("shows the steps in order, with no signed step before signing runs, as an illustration", () => {
-    const t = text(hero);
-    const at = ["Asked by", "Policy", "Approved", "Checked", "VERIFIED"].map((k) => t.indexOf(k));
+    const at = ["pd-s1", "pd-s2", "pd-s3", "pd-s4"].map((k) => hero.indexOf(`pd-step ${k}`));
     expect(at.every((i) => i >= 0)).toBe(true);
-    expect(at.slice(0, 4)).toEqual([...at.slice(0, 4)].sort((a, b) => a - b));
-    expect(text(/<figure[\s\S]*?<\/figure>/.exec(hero)?.[0] ?? "")).not.toMatch(/\bsigned\b/i);
-    expect(t).toContain("Illustration · sample data");
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    // "Signed" may show only in .pd-s4, the receipt step, after the check in .pd-s3.
+    expect(text(hero.slice(at[0], at[3]))).not.toMatch(/\bsigned\b/i);
+    expect(at[3]).toBeGreaterThan(at[2] ?? Infinity);
+    expect(text(hero)).toContain("Illustration · sample data");
   });
 
-  it("CHECKING is decoration: hidden from assistive technology, sharing VERIFIED's cell", () => {
-    const stamp = /<span class="hero-stamp"[\s\S]*?<\/span\s*>\s*<\/span\s*>/.exec(hero)?.[0] ?? "";
-    expect(stamp).toMatch(/<span class="badge b-wait" aria-hidden="true">CHECKING</);
-    expect(stamp).toMatch(/<span class="badge b-ok">VERIFIED</);
-    expect(css).toMatch(/\.hero-stamp > \.badge\s*\{[^}]*grid-area:\s*1 \/ 1/);
-    // At rest (and under reduced motion) only VERIFIED shows.
-    expect(css).toMatch(/\.hero-stamp > \.b-wait\s*\{[^}]*opacity:\s*0;/);
+  it("the receipt is the last step, and both verdicts sit in the check step", () => {
+    const at = ["pd-s3", "pd-s4"].map((k) => hero.indexOf(`pd-step ${k}`));
+    const s3 = hero.slice(at[0], at[1]);
+    const s4 = /pd-step pd-s4[\s\S]*?<\/figure>/.exec(hero)?.[0] ?? "";
+    expect(s4).toContain('class="receipt"');
+    expect(s3).toMatch(/<span class="badge b-ok v-ok">VERIFIED</);
+    expect(s3).toMatch(/<span class="badge b-mis v-mis">MISMATCH</);
   });
 
   it("moves once, by opacity and transform only, and only for people who did not ask for less", () => {

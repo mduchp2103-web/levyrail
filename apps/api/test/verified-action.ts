@@ -44,7 +44,11 @@ export const verifiedAction = async (
       method: "POST",
       url: "https://api.example.com/v1/orders",
       summary: "Create order 1234",
-      verification: { check: "http_check", url: URL_, expect: { status: 200, body_contains: "1234" } },
+      verification: {
+        check: "http_check",
+        url: URL_,
+        expect: { status: 200, body_contains: "1234" },
+      },
     },
     estimate: { amount_micros: "1000", currency: "USD" },
     expires_at: new Date(Date.now() + 3_600_000).toISOString(),

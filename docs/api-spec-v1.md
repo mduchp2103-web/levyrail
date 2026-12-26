@@ -1359,19 +1359,41 @@ receipt leaves such a host out (§6.6). The `estimate` is the customer's declare
 `missing_field`, `invalid_method`, `invalid_url`, `invalid_summary`, `invalid_hash` or
 `invalid_verification`.
 
+**A check that can verify** (ADR-006 §7, amendment A1, accepted; `planned` until the deploy of 28/12).
+`verification` makes the action verifiable only when it is **eligible**:
+
+- the host name of `verification.url` equals the host name of `url` (canonical, without the port,
+  one trailing dot removed; exact, so `www.example.com` is not `example.com`);
+- `expect` declares `body_contains` and/or `body_sha256`.
+
+Any other declared check is still accepted with the rules above and kept in the payload and the
+snapshot hash, so the approver sees it. Its stored plan is empty: verification stays `NOT_CHECKED`,
+the evidence `self_reported`, and the receipt is not publishable. The status object and the
+receipt carry `verification.check_ineligible`: `check_not_on_target` or `check_status_only`. It is
+null when no check is declared, the check is eligible or the content is erased. It is additive and
+optional: absent on an older answer, read as null. It is not in the signed payload.
+
+An observation takes an `http.request` out of `UNKNOWN` only after a result report of `unknown`
+made while its token was live. After an unused, expired or revoked token, or a late report, a
+`present` read is stored and the action waits for a person (ADR-006 §7.2 item 3).
+
 ### 4.12 `GET /v1/report` — the month, counted by the database
 
 `GET /v1/report?month=YYYY-MM` (a **session** of a person of the org; a key is `403 session_required`)
 returns one calendar month in UTC of the session's client (the client the session is bound to,
 chosen with `POST /v1/session/client`, §6.3a), counted by the database in **one snapshot**: the page adds
 nothing (docs/debut/f3-whitelabel-report-spec.md §2, §4). The query is closed: `month` only, and a
-month that is not `YYYY-MM` is `400 validation_failed`.
+month that is not `YYYY-MM`, or is in the year `0000` or is `9999-12` (months the database cannot
+read), is `400 validation_failed`.
 
 `200`: `month`, `generated_at`, then:
 
 - `totals`: plain integers: `proposed`, `approved_by_person`, `refused_by_person`, `refused_by_policy`,
   `succeeded`, `failed`, `unknown` (the ledger's end states, never merged), `in_progress`, and
   `succeeded_by_evidence` (`verified`, `observed`, `self_reported`).
+  `planned` (ADR-027 §7, A2, accepted 26/12/2026): `invalidated` and `expired` (the rows whose
+  `approval` says so) and `verification_failed` (the successes whose own independent read did not
+  match: a part of `succeeded`, not next to it). Optional in the contract until the count fills them.
 - `cost`: one element per currency, `metered_micros`, `self_reported_micros`, `measured_micros`,
   `reconciled_micros` (integer strings) and `pending_actions` (a count). **The cost belongs to the
   month of the action, not of the entry**, so the total matches the rows and the receipts. A figure
@@ -1391,8 +1413,12 @@ month that is not `YYYY-MM` is `400 validation_failed`.
 - `budget`: for the current month exactly the body of `GET /v1/budget` (§4.4); `null` for a past one.
 - `rows` and `more`: newest first, at most 500. A row has `action_id`, `created_at`, `type`, `target`
   (a host or a site name, no path or query, or `null`), `agent_name`, `policy_decision`, `approval`
-  (`approved`, `refused`, `waiting` or `null` when no person was needed), `outcome` (`SUCCEEDED`,
-  `FAILED`, `UNKNOWN` or `null`), `evidence_level` (or `null`), `settled_by_customer` and `cost`:
+  (`approved`, `refused`, `waiting`, or, `planned` by ADR-027 §7.2 item 1, `invalidated` or `expired`
+  when a person was needed or decided and the authorization ended so; `null` when no person was
+  needed or a request was withdrawn before any decision), `outcome` (`SUCCEEDED`,
+  `FAILED`, `UNKNOWN` or `null`), `evidence_level` (or `null`), `verification` (`planned`, ADR-027
+  §7.2 item 2: `VERIFIED`, `FAILED`, `UNKNOWN` or `NOT_CHECKED`, the action's verification state; a
+  success whose read failed is `SUCCEEDED` with `FAILED`), `settled_by_customer` and `cost`:
   `{ "state": "pending" | "metered" | "reconciled" | "not_applicable", "amount": { "amount_micros",
 "currency", "self_reported_micros" } | null }`, where `amount` is `null` exactly when the state is
   `pending` or `not_applicable`, and `self_reported_micros` is the self-reported part of
@@ -1459,6 +1485,8 @@ never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
   API (hard rule 1); an unknown cost is an empty amount with `cost_state` `pending`, never `0`
   (hard rule 7); `cost_currency` is empty exactly when the amount is; `null` is an empty field;
   times are RFC 3339 in UTC with milliseconds. The settle note is not exported.
+  `planned` (ADR-027 §7.2 item 4): a `verification` column after `evidence_level`, and the
+  `approval` cells may hold `invalidated` and `expired`.
 - **The file.** RFC 4180, every field quoted, `CRLF` between rows, a header row, UTF-8 with a byte
   order mark. Control, bidirectional, separator and tag characters become `U+FFFD` first; then a
   field whose first character that is not a space (`U+0020`, `U+00A0`, `U+3000`) or a tab is `=`,
@@ -2615,7 +2643,8 @@ every check the latest verification cites passed; every cited check that has an 
 `public` (`dev_allowed` is never public), and at least one has one, **or** (ADR-037 §2,
 `planned`) at least one passing `connector_read` whose reading account is the action's org's and
 was live at the time of the read (a later revoke or reconnect does not end the page); an action
-verified only by `rest_readback` is not eligible; a `cms_post` also needs a
+verified only by `rest_readback` is not eligible; `planned` (ADR-006 §7.2 item 6): an
+`http.request` also needs an eligible `http_check` (§4.11); a `cms_post` also needs a
 passing `rest_readback` and a passing `public_url` (docs/lev-002/api-spec.md §4.3). `planned`
 (§4.14a): a `chain_payment` row has the address class `public`, and an action on a test network is
 not eligible. Another org's action, an unknown one and a malformed id are the generic `404`.

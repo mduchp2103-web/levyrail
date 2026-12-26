@@ -316,10 +316,15 @@ describe("landing pages: what the page may and may not say", () => {
 
   it("the demo is in two parts, names EuroVN, and every receipt is labelled an illustration", () => {
     const en = read("index.html");
-    expect(text(en)).toMatch(/EuroVN/);
-    expect(text(en)).toMatch(/WordPress/);
+    // the two-part demo moved to /how-it-works (rule 9 8086496547)
+    const how = read("how-it-works.html");
+    expect(text(how)).toMatch(/EuroVN/);
+    expect(text(how)).toMatch(/WordPress/);
     expect(en.match(/class="receipt"/g)?.length).toBe(
       en.match(/Illustration · sample data/g)?.length,
+    );
+    expect(how.match(/class="receipt"/g)?.length).toBe(
+      how.match(/Illustration · sample data/g)?.length,
     );
     for (const page of pages) expect(read(page), page).not.toMatch(/lr_(live|test)_/);
   });
@@ -328,14 +333,28 @@ describe("landing pages: what the page may and may not say", () => {
     for (const page of pages)
       expect(text(read(page)), page).not.toMatch(/each client a report|report of the agents/i);
     const t = text(read("index.html"));
-    expect(t).toMatch(/At launch: receipts anchored on Base\. Next: an EU time stamp \(eIDAS\)\./);
+    expect(t).toContain(
+      "Each day's signed receipts are sealed into one fingerprint on Base, a public blockchain. An EU time stamp on that fingerprint is coming soon.",
+    );
     expect(t).toMatch(/at launch/i);
+    // The present tense above is held by the Base card: tagged At launch and Illustration.
+    const proof = /<section id="proof"[\s\S]*?<\/section>/.exec(read("index.html"))?.[0] ?? "";
+    const base =
+      /<li class="[^"]*\bpf-card\b[^"]*">\s*<span class="flow-k">Base<\/span>[\s\S]*?<\/li>/.exec(
+        proof,
+      )?.[0];
+    expect(base).toBeDefined();
+    expect(base).toContain('<span class="tag">At launch</span>');
+    expect(base).toContain('<span class="tag">Illustration</span>');
+    expect(text(proof)).not.toMatch(/qualified|certified|compliant|token/i);
     expect(t).not.toMatch(/you copy one prompt/i);
     expect(t).not.toMatch(/show each client what was done/i);
     expect(t).not.toMatch(/No code needed/i);
     expect(read("index.html")).not.toMatch(/No code needed/i); // meta description and previews too
-    // Every "Works without code"-style claim on the page says when.
-    expect(t).toMatch(/Works without code Usually needs code Yes Varies Yes, at launch/);
+    // Every "Works without code"-style claim on the page says when (the table is on /compare).
+    expect(text(read("compare.html"))).toMatch(
+      /Works without code Usually needs code Yes Varies Yes, at launch/,
+    );
   });
 
   it("names no paid price and no percentage before the founder says so", () => {
@@ -718,12 +737,14 @@ describe("landing pages: what the page may and may not say", () => {
   });
 
   it("the home page has a skip link, a table caption and the light colour scheme", () => {
-    for (const page of ["index.html"]) {
+    for (const page of ["index.html", "compare.html"]) {
       const html = read(page);
       expect(html).toContain('<meta name="color-scheme" content="light" />');
       expect(html).toMatch(/<a class="skip" href="#main">/);
-      expect(html).toMatch(/<main id="main">/);
-      expect(html).toMatch(/<caption>/);
+      // compare.html's main also carries class="page"
+      expect(html).toMatch(page === "index.html" ? /<main id="main">/ : /<main id="main"[\s>]/);
     }
+    // the table is on /compare now (rule 9 8086496547)
+    expect(read("compare.html")).toMatch(/<caption>/);
   });
 });
