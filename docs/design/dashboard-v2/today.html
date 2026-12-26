@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Dashboard v2 · The ten worst things on today's screens</title>
+<link rel="stylesheet" href="../../../apps/web/src/design/tokens.css" />
+<link rel="stylesheet" href="base.css" />
+<style>
+  .ten { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; max-width: 1280px; }
+  .it { background: var(--lr-color-surface); border-radius: var(--lr-radius-lg); padding: 16px; display: grid; gap: 10px; align-content: start; }
+  .it h2 { margin: 0; font-size: var(--lr-text-lg); display: flex; gap: 10px; align-items: baseline; }
+  .it h2 .n { font: 700 14px/1 var(--lr-font-mono); color: var(--lr-color-accent); }
+  .it p { margin: 0; font-size: 14px; color: var(--lr-color-text-muted); }
+  .it p b { color: var(--lr-color-text); }
+  .it img { width: 100%; border: 1px solid var(--lr-color-border); border-radius: 8px; display: block; }
+  .it img.tall { width: 60%; }
+  .it .fix { font-size: 13px; color: var(--lr-color-text-subtle); }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header>
+    <p class="cap">Dashboard v2 proposal · today's screens, as they are</p>
+    <h1>The ten worst things on today's screens</h1>
+    <p>Screenshots of a local build with the fake API, 26/12. The brown "Fake data" banner exists only in that build and is not counted. Each item names the picture that answers it. The measured slowness is a separate list, in the README.</p>
+  </header>
+  <div class="ten">
+    <div class="it"><h2><span class="n">01</span>The menu stops halfway down the page</h2><img src="png/today/01.png" alt="" /><p>The sidebar's white ends at the window's height. Below it, on any longer page, the page's grey runs under the menu, so the frame looks unfinished.</p><p class="fix">→ shell.html: a frame that runs the full height and never unmounts.</p></div>
+    <div class="it"><h2><span class="n">02</span>A top bar of five equal pills</h2><img src="png/today/02.png" alt="" /><p>Search is an icon on its own, and the red "Pause all agents" is one press away. "Signed in as …" runs as a sentence, and Clients and Sign out are large round buttons. <b>Nothing says which client you are looking at.</b></p><p class="fix">→ shell.html: the client in the menu, search as a field, the agents' state as a word, pausing asks once (R10-F6).</p></div>
+    <div class="it"><h2><span class="n">03</span>Numbers without the thing you decide on</h2><img src="png/today/03.png" alt="" /><p>"82.1 %" with no count. "Waiting for you 1" repeats the list below it. "Actions today" takes a whole row for one number. Held money is in grey running text.</p><p class="fix">→ overview-a/b: "46 of 56 read at the source" split by kind, and a hatched held part with its own words.</p></div>
+    <div class="it"><h2><span class="n">04</span>A waiting row that says nothing to decide on</h2><img src="png/today/04.png" alt="" /><p>"Publish a WordPress post" plus its type code. Which site, which post, which agent? The offer end reads "1 Jan 2099".</p><p class="fix">→ overview-a: title, agent, host and offer end in the row, with Review.</p></div>
+    <div class="it"><h2><span class="n">05</span>Four lines of "Publish a WordPress post"</h2><img src="png/today/05.png" alt="" /><p>Every recent action has the same title, wrapped onto two lines. "Still open" wraps in its own column. There is no time and no cost.</p><p class="fix">→ overview-a/b: the time first, the title of the content, the verdict, the amount or "pending".</p></div>
+    <div class="it"><h2><span class="n">06</span>The approval page leads with ids</h2><img src="png/today/06.png" alt="" /><p>The site is a UUID, and the snapshot hash is 64 characters on its own row. Three status words follow, for steps that have not happened yet. You read eleven rows before the content.</p><p class="fix">→ approval.html: one sentence, four facts, the hash shortened in the decision bar.</p></div>
+    <div class="it"><h2><span class="n">07</span>Approve is below the fold, one press</h2><img src="png/today/07.png" alt="" /><p>At 1280 × 860 the buttons sit at 923 px, after a "Receipt" link. Approve runs on one press, while Reject asks first. Cancel floats on its own below them.</p><p class="fix">→ approval.html: a decision bar that never scrolls away, and Approve asks once in place.</p></div>
+    <div class="it"><h2><span class="n">08</span>The receipt starts with hashes</h2><img src="png/today/08.png" alt="" /><p>The type, the action id and a 64-character snapshot come first, in mono. The workflow id and a target UUID come before you learn whether anything happened.</p><p class="fix">→ receipt.html: the verdict and its evidence first, the ids in one card at the end with Copy.</p></div>
+    <div class="it"><h2><span class="n">09</span>Three empty cards for three words</h2><img src="png/today/09.png" alt="" /><p>Authorization, Execution and Verification are each a card holding one badge, with the raw value repeated beside it ("Authorized AUTHORIZED"). Together they take 420 px.</p><p class="fix">→ receipt.html: one verdict line with what was read, and a timeline of steps.</p></div>
+    <div class="it"><h2><span class="n">10</span>On a phone, what waits is 1,100 px down</h2><img class="tall" src="png/today/10.png" alt="" /><p>Five number cards come first. Each waiting or recent row then stacks into five labelled lines of about 190 px. The top bar's one-tap red pause sits under the thumb.</p><p class="fix">→ overview-a phone: the waiting list first, rows of 64 px, the agents' state as a word.</p></div>
+  </div>
+</div>
+</body>
+</html>

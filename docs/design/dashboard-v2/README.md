@@ -4,6 +4,7 @@ Pictures only. Nothing here changes product code. Each page is one HTML file bui
 
 | File | What it shows |
 | --- | --- |
+| [today.html](today.html) | The ten worst things on today's screens, a cropped picture of each, and which proposed page answers it |
 | [overview-a.html](overview-a.html) | Overview, direction A, "the desk": what waits for you first, then what needs a look, then four numbers and the latest receipts |
 | [overview-b.html](overview-b.html) | Overview, direction B, "the ledger": one stream of receipts by time, with a sticky summary column |
 | [approval.html](approval.html) | The approval page: one sentence, four facts, the exact content, a decision bar bound to the version |
