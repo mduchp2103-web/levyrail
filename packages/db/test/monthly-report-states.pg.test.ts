@@ -38,6 +38,8 @@ const CASES: readonly Case[] = [
   { name: "approved, then withdrawn", policy: "REQUIRE_APPROVAL", decided: true, auth: "CANCELLED", approval: "approved" },
   // The states that do not change: refused, waiting, denied by the policy, allowed but decided.
   { name: "refused", policy: "REQUIRE_APPROVAL", decided: true, decision: "reject", auth: "REJECTED", approval: "refused" },
+  // Not reached by the transitions today (REJECTED ends it); counted once if it ever is.
+  { name: "refused, then invalidated", policy: "REQUIRE_APPROVAL", decided: true, decision: "reject", auth: "INVALIDATED", approval: "invalidated" },
   { name: "waiting", policy: "REQUIRE_APPROVAL", decided: false, auth: "PENDING", approval: "waiting" },
   { name: "denied by the policy", policy: "DENY", decided: false, auth: "DENIED", approval: null },
   { name: "allowed, a person approved, then invalidated", policy: "ALLOW", decided: true, auth: "INVALIDATED", approval: "invalidated" },
@@ -140,7 +142,7 @@ describePg("F8-1 and F8-2: the report's verification and approval states (real P
         approvedByPerson: 4,
         refusedByPerson: 1,
         refusedByPolicy: 1,
-        invalidated: 2,
+        invalidated: 3,
         expired: 2,
         succeeded: 3,
         verificationFailed: 1,
