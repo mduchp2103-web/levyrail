@@ -1359,6 +1359,22 @@ receipt leaves such a host out (§6.6). The `estimate` is the customer's declare
 `missing_field`, `invalid_method`, `invalid_url`, `invalid_summary`, `invalid_hash` or
 `invalid_verification`.
 
+**A check that can verify** (ADR-006 §7, amendment A1, `planned`, needs maintainer approval).
+`verification` makes the action verifiable only when it is **eligible**:
+
+- the host of `verification.url` equals the host of `url` (the canonical `host`, port included,
+  compared exactly);
+- `expect` declares `body_contains` and/or `body_sha256`.
+
+Any other declared check is still accepted with the rules above, and it is kept in the payload and
+the snapshot hash, so the approver sees it. Its plan is empty: verification stays `NOT_CHECKED`,
+the evidence is at most `self_reported` (or `observed`), and the receipt is not publishable. The
+status object and the receipt then carry `verification.not_planned`: `check_not_on_target` or
+`check_status_only`. It is null in every other case, a proposal with no `verification` included.
+The field is additive and optional: absent on an older answer, read as null. An observation never
+takes such an action, or one whose token expired unused or was revoked, out of `UNKNOWN`
+(ADR-006 §7.2 item 3).
+
 ### 4.12 `GET /v1/report` — the month, counted by the database
 
 `GET /v1/report?month=YYYY-MM` (a **session** of a person of the org; a key is `403 session_required`)
