@@ -274,7 +274,7 @@ describePg("verify job of a generic action: http_check (real Postgres)", () => {
       const id = await proposed(
         k,
         "http.request",
-        request(k, path, { status: 200, body_contains: "shipped" }),
+        request(k, path, { status: 200, body_contains: path === "/created" ? "made" : "shipped" }),
       );
       expect(await runVerify(deps(), await reported(k, id)), path).toBe("UNKNOWN");
       expect(await state(id)).toEqual({ v: "UNKNOWN", level: "self_reported" });

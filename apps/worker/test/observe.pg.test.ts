@@ -305,7 +305,7 @@ describePg("reconcile job of a generic action: observation by http_check (real P
       // The expected status and the whole body, without the expected text: proves nothing.
       ["A", "/orders/1", { status: 200, body_contains: "cancelled" }, "not_seen", null],
       // A 2xx status other than the expected one.
-      ["B", "/created", { status: 200, body_contains: "shipped" }, "not_seen", null],
+      ["B", "/created", { status: 200, body_contains: "made" }, "not_seen", null],
       ["A", "/missing", { status: 200, body_contains: "shipped" }, "inconclusive", "http_error"],
       ["B", "/big", { status: 200, body_contains: "x" }, "inconclusive", "too_large"],
       // A redirect to another tenant's host, and to a private one: refused, never followed.
