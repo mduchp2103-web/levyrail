@@ -304,6 +304,12 @@ actions:
   projected, except the passing `rest_readback` row of a `cms.publish_post` receipt (api-spec
   §6.6.1); a `connector_read` row never is. For `cms_post`, api-spec §4.3 point 3 still applies
   on top: both `rest_readback` and `public_url` pass.) A selection of an ineligible action → `409 not_publishable`.
+- **A locked account publishes nothing (26/12/2026, C-1 of round 3, decided by the maintainer):** one more
+  condition of the list above, **the action's org is not locked** (§2.4). It is checked at every public
+  read, like the others: while a lock stands, the public page and the evidence pack answer the same generic
+  `404`; on unlock they come back under the **same** `public_id`, and no row is written (the selection
+  rows of `receipt_publications` are not touched by a lock). A locked org's sessions are already refused
+  at sign-in, so the selection route needs no change.
 - `GET /public/receipts/{public_id}`: no credential, per-IP limit, `Cache-Control: no-store`.
   Read through one `SECURITY DEFINER` function that returns the action only when the latest
   publication row is `true` with this `public_id` and the gates still hold. **Unknown id,
