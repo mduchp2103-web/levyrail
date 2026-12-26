@@ -4181,6 +4181,12 @@ main {
 .pic-controls:not(:has(.illus, .seg)) {
   margin: 0;
 }
+/* In the hero the corner holds the agent's card, so the button sits at the foot, beside the switch. */
+.hero-demo .pause-l {
+  top: auto;
+  bottom: 0;
+  right: 0;
+}
 html:not(.js) .pause-in,
 html:not(.js) .pause-l {
   display: none;
