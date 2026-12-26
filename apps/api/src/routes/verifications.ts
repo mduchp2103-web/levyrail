@@ -21,6 +21,7 @@ import {
   memberRole,
   users,
   verificationOf,
+  verificationPublicationOf,
   verificationSignature,
   withOrg,
   connectorAccountFor,
@@ -66,10 +67,15 @@ const PERSON_WRITE_SCOPE: ApiKeyScope = "approvals:decide";
 const fail = (c: Context<Env>, code: ProblemCode, detail?: string) =>
   problemResponse(c, code, detail === undefined ? {} : { detail });
 
-/** The record as the API shows it, checked against its contract before it is sent (§3.2–§3.8). */
+/**
+ * The record as the API shows it, checked against its contract before it is sent (§3.2–§3.8).
+ * `publication` is given only by the owner's read (`GET /v1/verifications/{id}`, ADR-032 §3.6a):
+ * `POST /v1/verifications` never sends `public` or `public_id`.
+ */
 export function verificationBody(
   v: VerificationRow,
   signature: { kid: string; jws: string } | null = null,
+  publication?: { public: boolean; publicId: string | null },
 ): VerificationV1 {
   const done = v.state === "done";
   return VerificationV1.parse({
@@ -97,6 +103,9 @@ export function verificationBody(
     signature: done ? (signature ?? "pending") : null,
     created_at: v.createdAt.toISOString(),
     decided_at: v.decidedAt === null ? null : v.decidedAt.toISOString(),
+    ...(publication === undefined
+      ? {}
+      : { public: publication.public, public_id: publication.publicId }),
   });
 }
 
@@ -371,11 +380,22 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
       // A sandbox key never reads a real verification, its own agent's included: the same generic
       // 404 as an unknown id (ADR-014 §2.3; ADR-032 §3.2 follows the action read).
       if (key.sandbox === true) return problemResponse(c, "not_found");
-      const found = await withOrg(deps.db, key.orgId, (tx) =>
-        readWithSignature(tx, id, key.agentId ?? null),
-      );
+      const found = await withOrg(deps.db, key.orgId, async (tx) => {
+        const read = await readWithSignature(tx, id, key.agentId ?? null);
+        if (read === null) return null;
+        // The owner's read only (ADR-032 §3.6a): true and the id only while the public read answers
+        // that id. Asked only for a row `verificationOf` returned, as `verificationPublicationOf`
+        // requires. Both read the session's own org, so no row here means the two disagree: it is
+        // logged and reads as not public, never as public.
+        const publication = await verificationPublicationOf(tx, id);
+        if (publication === null) {
+          deps.logger?.error("verifications: publication state missing for a readable row");
+          return { ...read, publication: { public: false, publicId: null } };
+        }
+        return { ...read, publication };
+      });
       if (found === null) return problemResponse(c, "not_found");
-      return c.json(verificationBody(found.row, found.signature), 200, {
+      return c.json(verificationBody(found.row, found.signature, found.publication), 200, {
         "Cache-Control": "no-store",
       });
     },

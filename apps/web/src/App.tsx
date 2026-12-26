@@ -33,7 +33,7 @@ import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { ClientPicker } from "./ClientPicker.js";
 import { createClientsApi } from "./clients.js";
-import { createPackApi, packDownloadOn, type PackApi } from "./evidence-pack.js";
+import { createPackApi, type PackApi } from "./evidence-pack.js";
 import {
   createVerificationSignatureApi,
   type VerificationSignatureApi,
@@ -67,7 +67,6 @@ import { VerificationPage } from "./VerificationPage.js";
 import { createVerificationApi, verificationIdOf, type VerificationApi } from "./verification.js";
 import {
   createVerificationPublicationApi,
-  verificationPublicationOn,
   type VerificationPublicationApi,
 } from "./verification-publication.js";
 import { Overview } from "./Overview.js";
@@ -87,8 +86,9 @@ import {
 } from "./policy.js";
 import type { PolicySaveApi } from "./policy-save.js";
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
-import { TEMPLATES_PATH, templatesOn } from "./policy-templates.js";
+import { TEMPLATES_PATH } from "./policy-templates.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
+import { createConfirmationsApi } from "./confirmations.js";
 import { createPublicationApi, type PublicationApi } from "./publication.js";
 import { SIGNED_OUT_TITLE, titleOf } from "./page-title.js";
 import { endSplashWhenPainted } from "./splash.js";
@@ -290,6 +290,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createPolicySaveApi(api),
       ...createPolicyPreviewApi(api),
       ...createPublicationApi(api),
+      ...createConfirmationsApi(api),
       ...createEmailCheckApi(api),
       ...createNotificationsApi(api),
       ...createChatApi(api),
@@ -816,7 +817,7 @@ function route(
   if (path === BUDGETS_PATH) return <Budget api={api} />;
   if (path === POLICIES_PATH) return <PolicyScreen api={api} publish={api} />;
   if (path === PREVIEW_PATH) return <PolicyPreview api={api} />;
-  if (path === TEMPLATES_PATH && templatesOn())
+  if (path === TEMPLATES_PATH)
     return (
       <Suspense fallback={<Loading>Loading the templates…</Loading>}>
         <PolicyTemplatesPage api={api} />
@@ -839,9 +840,9 @@ function route(
         key={verification}
         api={api}
         id={verification}
-        pack={packDownloadOn() ? api : undefined}
+        pack={api}
         signatureCheck={api.verificationSignature}
-        publication={verificationPublicationOn() ? api : undefined}
+        publication={api}
       />
     );
   if (path === NOTIFICATIONS_PATH)
@@ -867,6 +868,7 @@ function route(
             api={api}
             id={actionId}
             signatureCheck={receiptSignatureCheck()}
+            pack={api}
           />
         );
       return <ActionDetail key={actionId} api={api} id={actionId} />;

@@ -105,9 +105,16 @@ describePg("the evidence pack of a verification (real Postgres)", () => {
     await sign(id);
     return id;
   };
+  /**
+   * The route's answer less the owner's publication state (`public`, `public_id`, ADR-032 §3.6a),
+   * which a signed pack never holds: removed by name, so any other new field still differs.
+   */
   const answerOf = async (t: Org, id: string): Promise<JsonValue> => {
     const { key } = await createApiKey(pgx.admin, t.org, ["actions:read"], { pepper: PEPPER, agentId: t.agent }); // prettier-ignore
-    return (await call(app, "GET", `/v1/verifications/${id}`, key)).json() as Promise<JsonValue>;
+    const answer = (await (await call(app, "GET", `/v1/verifications/${id}`, key)).json()) as Record<string, JsonValue>; // prettier-ignore
+    const { public: shown, public_id: publicId, ...rest } = answer;
+    expect([typeof shown, publicId === null || typeof publicId === "string"]).toEqual(["boolean", true]); // prettier-ignore
+    return rest;
   };
   const readAs = (
     t: Org,
@@ -166,6 +173,8 @@ describePg("the evidence pack of a verification (real Postgres)", () => {
         true,
       );
       expect(Buffer.from(files.find((f) => f.path === "receipt.json")?.data ?? [])).toEqual(Buffer.from(canonicalBytes(answer))); // prettier-ignore
+      expect(Object.keys(c.receipt as Record<string, unknown>)).not.toEqual(expect.arrayContaining(["public"])); // prettier-ignore
+      expect(Object.keys(c.receipt as Record<string, unknown>)).not.toEqual(expect.arrayContaining(["public_id"])); // prettier-ignore
       expect(all.slice(1, 3)).toEqual(["Verification", "VERIFIED"]);
       expect(all.join(" ").replace(/ +/g, " ")).toContain(`Signed by Levyrail · key ${kid} Receipt`); // prettier-ignore
       expect(all).toContain("evidence/page_found.json");

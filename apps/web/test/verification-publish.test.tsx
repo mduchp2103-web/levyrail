@@ -16,10 +16,8 @@ import {
 } from "../src/VerificationPublicLink.js";
 
 /**
- * "Make a public link" and "Withdraw" on the owner's page of a verification, `/v/<id>`, behind
- * `VITE_PUBLIC_VERIFICATIONS` while `POST /v1/verifications/{id}/publication` is planned. Off, the
- * route is never asked and nothing new is shown. On, only a finished, signed `VERIFIED` check
- * offers it; each change asks first; one press sends one request with `{ public }` and nothing
+ * "Make a public link" and "Withdraw" on the owner's page of a verification, `/v/<id>`. Only a
+ * finished, signed `VERIFIED` check offers it; each change asks first; one press sends one request with `{ public }` and nothing
  * else; the link is shown only from a readable 200. Two workspaces: each publishes only its own
  * verification and never sees the other's public id.
  */
@@ -142,22 +140,8 @@ function show(v: Record<string, unknown>, publication?: VerificationPublicationA
   render(<VerificationPage api={api} id={id} now={NOW} signWaits={[]} publication={publication} />);
 }
 
-describe("the build flag", () => {
-  it.each([undefined, "", "0", "true"])(
-    "VITE_PUBLIC_VERIFICATIONS=%s: no public link and no publication request",
-    async (flag) => {
-      if (flag !== undefined) vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", flag);
-      const { asked, sent } = open(`/v/${ID_A}`, "a", () => json(200, answer(ID_A, PUB_A)));
-      await screen.findByText("Verified.");
-      expect(screen.queryByRole("region", { name: "Public link" })).toBeNull();
-      expect(screen.queryByRole("button", { name: /public/i })).toBeNull();
-      expect(asked.filter((k) => k.includes("publication"))).toEqual([]);
-      expect(sent).toEqual([]);
-    },
-  );
-
-  it('"1": the signed, verified page offers it, and nothing is sent before a press', async () => {
-    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
+describe("in the app", () => {
+  it("the signed, verified page offers it, and nothing is sent before a press", async () => {
     const { sent } = open(`/v/${ID_A}`, "a");
     await screen.findByRole("button", { name: "Make a public link" });
     expect(sent).toEqual([]);
@@ -187,7 +171,7 @@ describe("only a finished, signed check that passed offers a public link", () =>
     expect(screen.queryByRole("region", { name: "Public link" })).toBeNull();
   });
 
-  it("no publication API given (flag off): no button, even when eligible", async () => {
+  it("no publication API given: no button, even when eligible", async () => {
     show(done(ID_A));
     await screen.findByText("Verified.");
     expect(screen.queryByRole("region", { name: "Public link" })).toBeNull();
@@ -196,7 +180,6 @@ describe("only a finished, signed check that passed offers a public link", () =>
 
 describe("publishing and withdrawing, in the app", () => {
   it("asks first, then sends one POST with exactly { public: true } and shows /rv/<public_id>", async () => {
-    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
     const { sent } = open(`/v/${ID_A}`, "a", () => json(200, answer(ID_A, PUB_A)));
     await click("Make a public link");
     expect(screen.getByText(PUBLISH_CONFIRM)).toBeTruthy();
@@ -219,7 +202,6 @@ describe("publishing and withdrawing, in the app", () => {
   });
 
   it("Keep it private sends nothing and returns focus to the button", async () => {
-    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
     const { sent } = open(`/v/${ID_A}`, "a", () => json(200, answer(ID_A, PUB_A)));
     await click("Make a public link");
     await click("Keep it private");
@@ -229,7 +211,6 @@ describe("publishing and withdrawing, in the app", () => {
   });
 
   it("withdraws after its own confirm: { public: false }, the link is gone", async () => {
-    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
     const { sent } = open(`/v/${ID_A}`, "a", (on) => json(200, answer(ID_A, on ? PUB_A : null)));
     await click("Make a public link");
     await click("Make public");
@@ -252,7 +233,6 @@ describe("publishing and withdrawing, in the app", () => {
   });
 
   it("publishing again after a withdrawal shows the new public id only", async () => {
-    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
     open(`/v/${ID_A}`, "a", (on, n) =>
       json(200, answer(ID_A, on ? (n === 1 ? PUB_A : PUB_A2) : null)),
     );
@@ -275,7 +255,6 @@ describe("the card (C12, 8053038178)", () => {
     screen.getByRole("button", { name }).querySelector(".lr-btn-icon svg");
 
   it("sits in the receipt's card frame, with a status line that holds its height while empty", async () => {
-    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
     open(`/v/${ID_A}`, "a", () => json(200, answer(ID_A, PUB_A)));
     await screen.findByRole("button", { name: "Make a public link" });
     expect(region().classList.contains("lr-card")).toBe(true);
@@ -285,7 +264,6 @@ describe("the card (C12, 8053038178)", () => {
   });
 
   it("each control has its icon, the safe choice none, and Make public is not the page's primary", async () => {
-    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
     open(`/v/${ID_A}`, "a", (on) => json(200, answer(ID_A, on ? PUB_A : null)));
     await screen.findByRole("button", { name: "Make a public link" });
     expect(icon("Make a public link")).not.toBeNull();
@@ -306,7 +284,6 @@ describe("the card (C12, 8053038178)", () => {
   });
 
   it("a refusal shows under the buttons, so it moves nothing above them", async () => {
-    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
     open(`/v/${ID_A}`, "a", () => problem(409, "not_publishable"));
     await click("Make a public link");
     await click("Make public");
@@ -408,7 +385,6 @@ describe("the words (C9, ops #4 8053038129)", () => {
 
 describe("refusals keep what stood", () => {
   it("409 on publish: a line says why, no link, and the button stays", async () => {
-    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
     const { sent } = open(`/v/${ID_A}`, "a", () => problem(409, "not_publishable"));
     await click("Make a public link");
     await click("Make public");
@@ -422,7 +398,6 @@ describe("refusals keep what stood", () => {
   });
 
   it("403 on withdraw: a line says why and the link still stands", async () => {
-    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
     open(`/v/${ID_A}`, "a", (on) =>
       on ? json(200, answer(ID_A, PUB_A)) : problem(403, "insufficient_role"),
     );
@@ -438,7 +413,6 @@ describe("refusals keep what stood", () => {
   });
 
   it("403 on publish: a line, and nothing is public", async () => {
-    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
     open(`/v/${ID_A}`, "a", () => problem(403, "insufficient_role"));
     await click("Make a public link");
     await click("Make public");
@@ -461,7 +435,6 @@ describe("an answer that does not fit is a failure, and shows no link", () => {
     ["a bad occurred_at", { ...answer(ID_A, PUB_A), occurred_at: "yesterday" }],
     ["an array", [answer(ID_A, PUB_A)]],
   ])("%s", async (_, body) => {
-    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
     open(`/v/${ID_A}`, "a", () => json(200, body));
     await click("Make a public link");
     await click("Make public");
@@ -482,7 +455,6 @@ describe("an answer that does not fit is a failure, and shows no link", () => {
 
 describe("two workspaces", () => {
   it("each publishes only its own; B's page never shows A's public id", async () => {
-    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
     const a = open(`/v/${ID_A}`, "a", () => json(200, answer(ID_A, PUB_A)));
     await click("Make a public link");
     await click("Make public");
@@ -567,7 +539,6 @@ describe("an unknown outcome is never shown as a change or as no change (hard ru
   };
 
   it("a 503 on publish: no link, the button stays, and the words say it is not known", async () => {
-    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
     const { sent } = open(`/v/${ID_A}`, "a", () => problem(503, "unavailable"));
     await click("Make a public link");
     await click("Make public");
@@ -580,7 +551,6 @@ describe("an unknown outcome is never shown as a change or as no change (hard ru
   });
 
   it("a timeout on withdraw: no link, Withdraw stays, and the words say it is not known", async () => {
-    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
     const { sent } = open(
       `/v/${ID_A}`,
       "a",
@@ -603,7 +573,6 @@ describe("an unknown outcome is never shown as a change or as no change (hard ru
   });
 
   it("a malformed 200 on publish: the answer could not be read, and it is not known", async () => {
-    vi.stubEnv("VITE_PUBLIC_VERIFICATIONS", "1");
     const { sent } = open(`/v/${ID_A}`, "a", () =>
       json(200, { ...answer(ID_A, PUB_A), public_id: "short" }),
     );
