@@ -1,5 +1,5 @@
 // ADR-035 §3.4 and §6.1 (docs/api-spec-v1.md §6.6e): the day's timestamp on `anchors[]`, and the
-// public roots of `GET /public/anchors`. All `planned`: PR 1 of ADR-035 §10, the contract only.
+// public roots of `GET /public/anchors`. All `implemented` since PR 6 of ADR-035 §10 (the routes).
 import {
   AnchorTimestamp,
   PublicAnchorPeriod,
@@ -147,7 +147,7 @@ describe("the public roots (ADR-035 §6.1)", () => {
       expect(ok(PublicAnchorsQuery, q)).toBe(false);
   });
 
-  it("are four planned operations with no credential, the period exactly a date", () => {
+  it("are four implemented operations with no credential, the period exactly a date", () => {
     const doc = loadDoc();
     const at = (p: string) => doc.paths[p]?.get as Record<string, unknown> | undefined;
     const ids = {
@@ -159,7 +159,7 @@ describe("the public roots (ADR-035 §6.1)", () => {
     for (const [path, id] of Object.entries(ids)) {
       const op = at(path);
       expect(op?.operationId).toBe(id);
-      expect(op?.["x-levyrail-status"]).toBe("planned");
+      expect(op?.["x-levyrail-status"]).toBe("implemented");
       expect(op?.security).toEqual([]);
       const period = (op?.parameters as { name: string; schema: { pattern?: string } }[]).find(
         (x) => x.name === "period",

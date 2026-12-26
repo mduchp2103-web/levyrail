@@ -19500,7 +19500,7 @@
       "get": {
         "operationId": "listPublicAnchors",
         "summary": "The days' Merkle roots, newest first, each with its chain records and timestamp; no tenant data (spec §6.6e; ADR-035 §6.1)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "security": [],
         "parameters": [
@@ -19608,7 +19608,7 @@
       "get": {
         "operationId": "getPublicAnchor",
         "summary": "One day's root, chain records and timestamp (spec §6.6e; ADR-035 §6.1)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "security": [],
         "parameters": [
@@ -19705,7 +19705,7 @@
       "get": {
         "operationId": "getPublicAnchorTimestampToken",
         "summary": "The day's stored RFC 3161 token, DER (spec §6.6e; ADR-035 §6.1)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "security": [],
         "parameters": [
@@ -19812,7 +19812,7 @@
       "get": {
         "operationId": "getPublicAnchorRoot",
         "summary": "The day's Merkle root as 32 raw bytes, the file DSS takes beside the token (spec §6.6e; ADR-035 §6.1)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "security": [],
         "parameters": [

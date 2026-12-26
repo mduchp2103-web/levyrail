@@ -385,10 +385,10 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /public/plan-reservations`                    | none    | –                                                   | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)        |
 | `GET /.well-known/levyrail-receipt-keys.json`       | none    | –                                                   | `implemented` | C2 · ADR-018 §5 (§6.6d)                   |
 | `GET /.well-known/levyrail-anchor-addresses.json`   | none    | –                                                   | `implemented` | C2 · ADR-023 §5.4 (§6.6e)                 |
-| `GET /public/anchors`                               | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)                 |
-| `GET /public/anchors/{period}`                      | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)                 |
-| `GET /public/anchors/{period}.tst`                  | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)                 |
-| `GET /public/anchors/{period}.root`                 | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)                 |
+| `GET /public/anchors`                               | none    | –                                                   | `implemented` | C2 · ADR-035 §6.1 (§6.6e)                 |
+| `GET /public/anchors/{period}`                      | none    | –                                                   | `implemented` | C2 · ADR-035 §6.1 (§6.6e)                 |
+| `GET /public/anchors/{period}.tst`                  | none    | –                                                   | `implemented` | C2 · ADR-035 §6.1 (§6.6e)                 |
+| `GET /public/anchors/{period}.root`                 | none    | –                                                   | `implemented` | C2 · ADR-035 §6.1 (§6.6e)                 |
 | `GET /openapi.json`                                 | none    | –                                                   | `implemented` | C2 · agent discovery §4.2 (§6.6h)         |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
@@ -2954,7 +2954,7 @@ JWKS (RFC 7517) of this deployment's issuer only:
 - The verifier libraries never fetch this document on their own and never follow a URL in a JWS
   (ADR-018 §6); they take a saved copy and the issuer the caller expects.
 
-### 6.6e Receipt anchoring (ADR-023; `planned`)
+### 6.6e Receipt anchoring (ADR-023, ADR-035; `anchors[]` is `planned`)
 
 Both receipts (`GET /v1/actions/{id}/receipt` and, for an eligible action,
 `GET /public/receipts/{public_id}`) gain `anchors[]`, served only beside `signatures[]` (§6.6d)
@@ -3089,9 +3089,12 @@ lists every anchor address this deployment has used:
   `matches_receipt`, `mismatch` or `absent` (ADR-035 §3.4); they never check the token's signature.
   Public text says "dated by <authority>" and uses no other wording for it (ADR-035 §6.2).
 
-**The public roots (ADR-035 §6.1; C2's routes; `planned`).** No credential;
-`Cache-Control: public, max-age=300`; rate-limited (`429 rate_limited`). Nothing in them is tenant
-data: only what is already public on chain or in a receipt (no leaf, salt or path).
+**The public roots (ADR-035 §6.1; C2's routes, served).** No credential;
+`Cache-Control: public, max-age=300` on every `200`, and `no-store` on every `404` of these routes (a day
+with no batch or no stamp yet gets one later); rate-limited (`429 rate_limited`). The routes are mounted
+only when `LEVYRAIL_PUBLIC_ANCHORS` is `on` (default `off`: they do not exist and the API's generic `404`
+answers, even when the database holds days). Nothing in
+them is tenant data: only what is already public on chain or in a receipt (no leaf, salt or path).
 
 - `GET /public/anchors?before=<YYYY-MM-DD>&limit=<1..100>` answers `{ "periods": [...] }`
   (`PublicAnchorsResponse`): the days strictly before `before` (all days when absent), newest

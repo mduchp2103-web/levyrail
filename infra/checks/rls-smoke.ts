@@ -185,6 +185,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "oauth_find_connect(text, text)",
   "offer_chat_approval(uuid, boolean)",
   "operator_settle_unknown(uuid, uuid, text, text)",
+  "public_anchor_periods(date, integer)",
   "public_receipt_action(text)",
   "public_verification(text)",
   "purge_expired_idempotency(timestamp with time zone)",

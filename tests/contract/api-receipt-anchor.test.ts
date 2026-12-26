@@ -321,7 +321,9 @@ describe("the spec says the same (§6.6e)", () => {
   it("documents anchors[] as planned and the addresses route as served, with its 503", () => {
     const spec = loadSpec();
     const flat = spec.replace(/\s+/g, " ");
-    expect(spec).toContain("### 6.6e Receipt anchoring (ADR-023; `planned`)");
+    expect(spec).toContain(
+      "### 6.6e Receipt anchoring (ADR-023, ADR-035; `anchors[]` is `planned`)",
+    );
     expect(spec).not.toContain("`GET /.well-known/levyrail-anchor-addresses.json` (`planned`");
     expect(flat).toContain(
       "answers `503 service_unavailable` with `Cache-Control: no-store` and a constant `Retry-After`: never an empty or trimmed list",
