@@ -186,14 +186,14 @@ export const compareReceipt = (
 
   const execution = at(receipt, "execution");
   const shownLevel = at(receipt, "verification", "evidence_level");
-  // A public receipt shows its execution and verification status exactly for a managed
-  // `cms.publish_post` (spec §6.6) and for a connector receipt, the one that shows `provider` or
-  // `evidence_level` (ADR-037 §3); on those they must be there, so leaving them out cannot hide a
-  // signed `FAILED` (F4-13). A private receipt always shows both.
-  const statusesShown =
-    at(receipt, "type") === "cms.publish_post" ||
-    (isPublic && (at(receipt, "provider") !== undefined || shownLevel !== undefined));
-  const showsExecution = !isPublic || statusesShown || execution !== undefined;
+  // A public receipt shows its statuses for a managed `cms.publish_post` (spec §6.6); a private
+  // receipt always shows both.
+  const cmsPost = at(receipt, "type") === "cms.publish_post";
+  // A connector receipt (it shows `provider` or `evidence_level`, ADR-037 §3) shows its
+  // verification status, and its execution only once the action finished: the verification status
+  // must be there (ADR-018 §6, amended for F4-13), the execution is compared when shown.
+  const connector = isPublic && (at(receipt, "provider") !== undefined || shownLevel !== undefined);
+  const showsExecution = !isPublic || cmsPost || execution !== undefined;
   const final = payload.execution.status === "SUCCEEDED" || payload.execution.status === "FAILED";
   if (showsExecution && (options?.fixedOnly !== true || final)) {
     differ("execution.status", at(execution, "status") === payload.execution.status);
@@ -205,7 +205,7 @@ export const compareReceipt = (
   if (options?.fixedOnly !== true) {
     const v = payload.verification;
     const status = at(receipt, "verification", "status");
-    const showsStatus = !isPublic || statusesShown || status !== undefined;
+    const showsStatus = !isPublic || cmsPost || connector || status !== undefined;
     if (showsStatus) differ("verification.status", status === v.status);
     // The private receipt shows the level at its top; the public one inside `verification`, and
     // only on a connector receipt: whenever it is shown, it is compared (F4-13).

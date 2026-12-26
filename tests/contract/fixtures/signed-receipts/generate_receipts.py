@@ -390,9 +390,10 @@ SITE_B = payload(1, action_id=OTHER_ACTION, target__host="shop-b.example.com")
 case("a second action and site on the public receipt",
      public(SITE_B, signatures=[entry(ACTIVE, SITE_B)]), "valid", 1)
 
-# F4-13 (round 2, row 2): a public receipt that shows `provider` or `evidence_level` (a connector
-# receipt, ADR-037 §3) must show both statuses, its evidence_level is compared, and it shows at
-# least one check: a page cannot claim more than was signed by leaving the statuses out
+# F4-13 (round 2, row 2; ADR-018 §6 as amended): a public receipt that shows `provider` or
+# `evidence_level` (a connector receipt, ADR-037 §3) must show its verification status (its
+# execution is compared when shown), its evidence_level is compared, and it shows at least one
+# check: a page cannot claim more than was signed by leaving the status out
 CONNECTOR_FAILED = payload(1, type="notion.update_page", target=DROP, execution__status="FAILED",
                            verification__status="FAILED",
                            verification__evidence_level="self_reported", verification__checks=[])
@@ -408,8 +409,7 @@ case("a connector public receipt showing verified over a payload signed FAILED, 
          "unsigned_reason": None,
      },
      "payload_mismatch", 1, "valid",
-     ["execution.status", "execution.closed_at", "verification.status",
-      "verification.evidence_level", "verification.checks"])
+     ["verification.status", "verification.evidence_level", "verification.checks"])
 CONNECTOR_OBSERVED = payload(1, type="notion.update_page", target=DROP,
                              verification__evidence_level="observed")
 
@@ -436,6 +436,22 @@ CONNECTOR = payload(1, type="notion.update_page", target=DROP)
 case("a connector public receipt shown as signed", connector_public(CONNECTOR), "valid", 1)
 case("a connector public receipt showing no check", connector_public(CONNECTOR, checks=[]),
      "payload_mismatch", 1, "valid", ["verification.checks"])
+_NO_EXECUTION = {k: v for k, v in connector_public(CONNECTOR).items() if k != "execution"}
+case("a connector public receipt shown as signed, before its execution is shown", _NO_EXECUTION,
+     "valid", 1)
+
+
+def _without_status(page, **drop):
+    v = {k: x for k, x in page["verification"].items() if k != "status" and k not in drop}
+    return {k: x for k, x in page.items() if k not in drop} | {"verification": v}
+
+
+case("a connector public receipt showing provider but no verification status",
+     _without_status(connector_public(CONNECTOR), evidence_level=True),
+     "payload_mismatch", 1, "valid", ["verification.status"])
+case("a public receipt showing evidence_level but no provider and no verification status",
+     _without_status(connector_public(CONNECTOR), provider=True),
+     "payload_mismatch", 1, "valid", ["verification.status"])
 
 doc = {
     "_about": "The receipt-level verdict (ADR-018 §6, amended by #1388): each case gives a receipt "
