@@ -1,4 +1,6 @@
-// The address that the per-address limits count (ADR-005 §2.5 and §13). One function, three sources,
+// The address that the per-address limits count (ADR-005 §2.5 and §13). One function, three sources and an
+// MCP layer on top (a request with `X-Levyrail-Mcp-Secret` equal to `LEVYRAIL_MCP_FORWARD_SECRET` is counted
+// at the address the MCP names, §13 item 6),
 // chosen by `LEVYRAIL_CLIENT_ADDRESS_SOURCE`; the default, `chain`, is the count that has always been
 // made (the entry `hops` from the right of `X-Forwarded-For`, or the socket with no hops), so nothing
 // changes until a value is set. A source other than `chain` is for a front that sits before the API
@@ -111,7 +113,7 @@ function countedBySource(input: ClientAddressInput): CountedAddress {
 }
 
 /**
- * `LEVYRAIL_CLIENT_ADDRESS_SOURCE` and `LEVYRAIL_WEB_FORWARD_SECRET`. Unset or empty is `chain`; anything
+ * `LEVYRAIL_CLIENT_ADDRESS_SOURCE`, `LEVYRAIL_WEB_FORWARD_SECRET` and `LEVYRAIL_MCP_FORWARD_SECRET`. Unset or empty is `chain`; anything
  * else but the four names is refused, so a typo is not read as `chain`. The secret, whenever it is set,
  * is 32 or more visible ASCII characters and different from every key in `others`; `forwarder` needs it.
  * The message names the variable, never the value.
@@ -128,7 +130,7 @@ export function clientAddressSourceOf(
     throw new RangeError(
       "LEVYRAIL_MCP_FORWARD_SECRET must be at least 32 visible ASCII characters",
     );
-  if (others.includes(mcp) || mcp === env.LEVYRAIL_WEB_FORWARD_SECRET)
+  if (others.includes(mcp))
     throw new RangeError("LEVYRAIL_MCP_FORWARD_SECRET must differ from the other secrets");
   return withMcpSecret(source, mcp);
 }

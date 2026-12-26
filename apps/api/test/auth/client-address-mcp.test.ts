@@ -84,6 +84,31 @@ describe("countedClientAddress with an MCP secret", () => {
   });
 });
 
+describe("the MCP's address wins over the source's header, and a wrong secret does not", () => {
+  const edge = { kind: "header", header: "true-client-ip" } as const;
+  const named = { [FORWARDED_ADDRESS_HEADER]: "203.0.113.9", "true-client-ip": "10.0.0.9" };
+
+  it("a valid MCP secret beats a real true-client-ip and the web forwarder", () => {
+    for (const base of [edge, forwarderSource(WEB)]) {
+      const h = { ...named, [MCP_SECRET_HEADER]: MCP, "x-levyrail-forwarder": WEB };
+      expect(count(withMcpSecret(base, MCP), h)).toEqual({
+        ok: true,
+        ip: "203.0.113.9",
+        mismatch: false,
+      });
+    }
+  });
+
+  it("a wrong MCP secret leaves the source's own address, flagged", () => {
+    const h = { ...named, [MCP_SECRET_HEADER]: "x".repeat(40) };
+    expect(count(withMcpSecret(edge, MCP), h)).toEqual({
+      ok: true,
+      ip: "10.0.0.9",
+      mismatch: true,
+    });
+  });
+});
+
 describe("LEVYRAIL_MCP_FORWARD_SECRET at start-up", () => {
   const URL_ = "postgres://runtime:pw-canary-77@127.0.0.1:1/none";
   const deployed = {

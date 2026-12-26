@@ -1020,7 +1020,7 @@ back to their defaults; until the measurement is done and that is set, sign-ups 
    request that `levyrail-mcp` makes for a user reaches the API from the MCP's own egress, so one
    per-address bucket would be shared by every MCP user of every tenant. The MCP therefore sends
    `X-Levyrail-Mcp-Secret` and `X-Levyrail-Client-Address` (the address it counted, from its own
-   forwarded-for rule, at most 30 refused keys a minute per address on its side). The API counts that
+   forwarded-for rule, in its raw form, not the /64 bucket; with no address it sends neither header). The API counts that
    address **only when the secret equals `LEVYRAIL_MCP_FORWARD_SECRET`** (SHA-256 digests with
    `timingSafeEqual`, as in item 5), whatever `LEVYRAIL_CLIENT_ADDRESS_SOURCE` says; with no secret, or a
    wrong one, both headers are ignored (a wrong one is the same one log line with a counter and no value)
@@ -1029,8 +1029,11 @@ back to their defaults; until the measurement is done and that is set, sign-ups 
    ASCII characters, different from every other secret **and from `LEVYRAIL_WEB_FORWARD_SECRET`**, set on
    `levyrail-api` and `levyrail-mcp` only, `sync: false`; unset, nothing changes (the bucket stays shared,
    and the MCP is not announced before the value is set). It does not make many users behind one hosted
-   client's address independent of each other: that is the MCP's own limit, which does not count a key
-   the API has accepted. **Not chosen:** a per-key limit after a valid key instead of the per-address one,
+   client's address independent of each other: they share that address's bucket at the API (the per-address
+   limit runs before the key lookup, so it counts accepted keys too) and the MCP's own per-address limits.
+   **Pending, in other PRs:** the MCP sending the two headers (C3, after this ADR line) and
+   `LEVYRAIL_MCP_FORWARD_SECRET` typed on `levyrail-api` and `levyrail-mcp` at the deploy (the deploy guide;
+   not declared in `render.yaml`). **Not chosen:** a per-key limit after a valid key instead of the per-address one,
    because the key lookup would run before the count that protects it.
 
 **Acceptance (C2, two tenants/visitors).** The probe answers `404` with the flag off; with it on, its
