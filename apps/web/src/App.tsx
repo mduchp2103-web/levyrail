@@ -867,7 +867,7 @@ function route(
             api={api}
             id={actionId}
             signatureCheck={receiptSignatureCheck()}
-            pack={packDownloadOn() ? api : undefined}
+            pack={api}
           />
         );
       return <ActionDetail key={actionId} api={api} id={actionId} />;

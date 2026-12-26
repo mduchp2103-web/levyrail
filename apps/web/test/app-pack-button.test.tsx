@@ -4,8 +4,9 @@ import { App } from "../src/App.js";
 import { createFakeClient, FAKE_ORGS } from "../src/dev/fake-client.js";
 
 /**
- * The evidence pack button reaches the owner's action receipt only with VITE_EVIDENCE_PACK=1: its
- * route is planned, so with the flag unset no user sees it (C7 on #2223). Two workspaces.
+ * The evidence pack button is on the owner's action receipt in every build: its route is served
+ * and no flag hides it (coordinator, ops #5 8081071564). It asks only for the receipt shown, and
+ * another workspace's receipt shows neither the receipt nor the button. Two workspaces.
  */
 afterEach(() => {
   cleanup();
@@ -24,23 +25,15 @@ function open(org: (typeof FAKE_ORGS)[number]) {
   );
 }
 
-describe("the pack button on the action receipt follows its build flag", () => {
-  it("flag unset: the receipt shows no button", async () => {
+describe("the pack button on the action receipt", () => {
+  it("is there with the old flag unset, on this workspace's receipt", async () => {
     vi.stubEnv("VITE_EVIDENCE_PACK", "");
-    open(ORG_A);
-    await screen.findByRole("region", { name: "Execution" });
-    expect(screen.queryByRole("button", BUTTON)).toBeNull();
-  });
-
-  it("flag on: the button is on this workspace's receipt", async () => {
-    vi.stubEnv("VITE_EVIDENCE_PACK", "1");
     open(ORG_A);
     await screen.findByRole("region", { name: "Execution" });
     expect(screen.getByRole("button", BUTTON)).toBeTruthy();
   });
 
-  it("flag on: another workspace's receipt is not found, and has no button", async () => {
-    vi.stubEnv("VITE_EVIDENCE_PACK", "1");
+  it("another workspace's receipt is not found, and has no button", async () => {
     open(ORG_B);
     await screen.findByText(/Not found\. The receipt does not exist or is not visible to you\./);
     expect(screen.queryByRole("button", BUTTON)).toBeNull();

@@ -116,9 +116,10 @@ export function ReceiptPage({
    */
   keysClient?: ApiClient | undefined;
   /**
-   * The evidence pack download (ADR-034 §4.1, planned), only when its build flag is on. It sits in
-   * the page's top actions row next to the title, as on `/v` and `/r` (C12, ops 8049865776): the
-   * pack is the receipt's own export, whether or not anyone has confirmed it.
+   * The evidence pack download (ADR-034 §4.1), served with the dashboard (no build flag, ops #5
+   * 8081071564). It sits in the page's top actions row next to the title, as on `/v` and `/r`
+   * (C12, ops 8049865776): the pack is the receipt's own export, whether or not anyone has
+   * confirmed it. Left out (tests), the page keeps its plain title.
    */
   pack?: PackApi | undefined;
 }) {
