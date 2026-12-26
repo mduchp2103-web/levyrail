@@ -388,7 +388,11 @@ export function otherSecretsOf(env: Env): string[] {
   return Object.entries(env)
     .filter(
       ([k, v]) =>
-        k !== "LEVYRAIL_WEB_FORWARD_SECRET" && secretName.test(k) && v !== undefined && v !== "",
+        k !== "LEVYRAIL_WEB_FORWARD_SECRET" &&
+        k !== "LEVYRAIL_MCP_FORWARD_SECRET" &&
+        secretName.test(k) &&
+        v !== undefined &&
+        v !== "",
     )
     .map(([, v]) => v as string);
 }
