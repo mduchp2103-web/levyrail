@@ -1363,17 +1363,19 @@ receipt leaves such a host out (§6.6). The `estimate` is the customer's declare
 `verification` makes the action verifiable only when it is **eligible**:
 
 - the host of `verification.url` equals the host of `url` (the canonical `host`, port included,
-  compared exactly);
+  one trailing dot removed);
 - `expect` declares `body_contains` and/or `body_sha256`.
 
-Any other declared check is still accepted with the rules above, and it is kept in the payload and
-the snapshot hash, so the approver sees it. Its plan is empty: verification stays `NOT_CHECKED`,
-the evidence is at most `self_reported` (or `observed`), and the receipt is not publishable. The
-status object and the receipt then carry `verification.not_planned`: `check_not_on_target` or
-`check_status_only`. It is null in every other case, a proposal with no `verification` included.
-The field is additive and optional: absent on an older answer, read as null. An observation never
-takes such an action, or one whose token expired unused or was revoked, out of `UNKNOWN`
-(ADR-006 §7.2 item 3).
+Any other declared check is still accepted with the rules above and kept in the payload and the
+snapshot hash, so the approver sees it. Its stored plan is empty: verification stays `NOT_CHECKED`,
+the evidence `self_reported`, and the receipt is not publishable. The status object and the
+receipt carry `verification.check_ineligible`: `check_not_on_target` or `check_status_only`. It is
+null when no check is declared, the check is eligible or the content is erased. It is additive and
+optional: absent on an older answer, read as null. It is not in the signed payload.
+
+An observation takes an `http.request` out of `UNKNOWN` only after a result report of `unknown`
+made while its token was live. After an unused, expired or revoked token, or a late report, a
+`present` read is stored and the action waits for a person (ADR-006 §7.2 item 3).
 
 ### 4.12 `GET /v1/report` — the month, counted by the database
 
@@ -2631,7 +2633,8 @@ every check the latest verification cites passed; every cited check that has an 
 `public` (`dev_allowed` is never public), and at least one has one, **or** (ADR-037 §2,
 `planned`) at least one passing `connector_read` whose reading account is the action's org's and
 was live at the time of the read (a later revoke or reconnect does not end the page); an action
-verified only by `rest_readback` is not eligible; a `cms_post` also needs a
+verified only by `rest_readback` is not eligible; `planned` (ADR-006 §7.2 item 6): an
+`http.request` also needs an eligible `http_check` (§4.11); a `cms_post` also needs a
 passing `rest_readback` and a passing `public_url` (docs/lev-002/api-spec.md §4.3). `planned`
 (§4.14a): a `chain_payment` row has the address class `public`, and an action on a test network is
 not eligible. Another org's action, an unknown one and a malformed id are the generic `404`.

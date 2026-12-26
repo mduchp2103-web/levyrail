@@ -1,7 +1,8 @@
 # ADR-006 — Generic actions and the adapter contract
 
 - Status: **Accepted** (Brief 34 A0, founder approval of 29/11/2026)
-- Amendment A1 (§7, a check of the action's own target; findings F12-1 and F12-2): **Proposed**,
+- Amendment A1 (§7, a check of the action's own target, `http.request` only; findings F12-1 and
+  F12-2): **Proposed**,
   needs maintainer approval.
 - Date: 2026-11-29
 - Ticket: LEV-012 · F-IDs: F01, F02, F04, F05
@@ -285,118 +286,155 @@ Real PostgreSQL, two tenants and two sites wherever tenant data is touched.
 ## 7. Amendment A1 (proposed 26/12/2026): a check of the action's own target
 
 - Status: **Proposed**, needs maintainer approval. Raised by the Fable audit, round 2, row 12
-  (findings F12-1 and F12-2, levyrail-ops #2 8091324696; the rule put to the maintainer,
-  levyrail-ops #5 8091638379).
-- Amends §2.3 (footnote ²), §2.6 and §4 (rule 6) of this ADR, and ADR-007 §2.4 item 1 and §2.8.
+  (findings F12-1 and F12-2, levyrail-ops #2 8091324696); the rule put to the maintainer is
+  levyrail-ops #5 8091638379.
+- Amends: §2.3 (footnote ²), §2.6 and §4 (rule 6) of this ADR, and ADR-007 §2.4 item 1, **for
+  `http.request` only**. The connector adapters (ADR-019, ADR-037, the F1 spec) read the
+  provider's own object, named by the approved snapshot, with the org's read-only key. Their
+  check is not chosen by the agent, so they are not changed here.
 
 ### 7.1 Why
 
-- **F12-1.** For `http.request` the agent writes `verification.url` and `expect` itself. Today
-  `prepare` asks only for a public DNS name and a status of 200 to 299. The URL has no relation to
-  `payload.url`, and the body expectations are optional. A passing read of any static page then
-  makes the action `VERIFIED` with `evidence_level: verified`, and its receipt can be published.
-  That is "verified" for a read that says nothing about the action (hard rule 6). §2.6 says the
-  approver sees the check. The chat message does not show it.
-- **F12-2.** The same unbound check is the read of ADR-007 §2.4 item 1. When a token expires
-  unused, or the kill switch revokes it, the action is `UNKNOWN`. A pass of that read then turns it
-  into `SUCCEEDED` (source `reconcile`) and then `VERIFIED`. An action nobody ran can become
-  "verified".
+- **F12-1.** For `http.request` the agent writes `verification.url` and `expect` itself. `prepare`
+  asks only for a public DNS name and a status of 200 to 299. The URL has no relation to
+  `payload.url`, and body expectations are optional. A pass of any static page then makes the
+  action `VERIFIED` / `verified`, with a publishable receipt. That claims a verification the read
+  cannot give (hard rule 6). §2.6 says the approver sees the check, but the chat message does not
+  show it (`packages/notify/src/message.ts`).
+- **F12-2.** The same check is the observation of ADR-007 §2.4 item 1. A token that expired
+  unused, or one revoked by the kill switch, leaves the action `UNKNOWN`. A pass of that read
+  then makes it `SUCCEEDED` (source `reconcile`) and `VERIFIED`, so an action nobody ran can be
+  "verified". A late result report does not stop this: it is stored, and it queues the same
+  observation (ADR-007 §2.5).
 
 ### 7.2 Decision
 
-1. **A check that can verify.** The `http_check` of an `http.request` is **eligible** when both
-   hold:
-   - `verification.url`'s host equals `payload.url`'s host. That is the `host` of the canonical
-     `href` (§4.11 of the API spec), port included, compared exactly: `www.example.com` is not
-     `example.com`.
-   - `expect` declares `body_contains`, `body_sha256` or both. A status alone does not say which
-     content was read.
-2. **An ineligible check is accepted, not refused.** `prepare` still accepts it with the rules of
-   today: the shape, the public DNS name and the status range. So a working integration does not
-   break, and the API gains no error code. The check stays in the payload and in the snapshot hash
-   (rule 4), and the approver sees it (item 4). But `verification_plan` is **empty** for it, so:
-   - verification stays `NOT_CHECKED` and `evidence_level` is at most `self_reported` (or
-     `observed`, see item 3);
-   - the receipt is not publishable (verification is not `VERIFIED`);
-   - the reason is shown: the status object and the receipt carry, beside an empty
-     `planned_checks`, `verification.not_planned`, one of `check_not_on_target` or
-     `check_status_only`; it is null in every other case. The field is additive and optional
-     (absent on an older answer, read as null); its exact place is in the API spec §4.11 and §5a.
+1. **An eligible check.** The `http_check` of an `http.request` is eligible when both hold:
+   - **The host matches.** The `host` of `verification.url` equals the `host` of `url`. Both are
+     canonical `href`s from `prepare`: lower case, IDN as punycode, default port dropped, a
+     non-default port kept. They are compared after removing one trailing dot, so
+     `www.example.com` is not `example.com`. A check of `url` itself is allowed, since Levyrail
+     only sends an anonymous `GET` of it.
+   - **The content is named.** `expect` declares `body_contains`, `body_sha256` or both. A
+     status alone does not say what was read.
 
-   A proposal with no `verification` at all is unchanged: an empty plan and a null
-   `not_planned`.
+   A `url` on an IP address, `localhost` or a single-label host can never have an eligible
+   check, because `verification.url` must be a public DNS name. Such an action is
+   self-reported only.
 
-3. **Leaving `UNKNOWN` (amends ADR-007 §2.4 item 1).**
-   - Observation runs only from an eligible check, since an empty plan has nothing to read
-     (`observe_result` answers `inconclusive` / `no_plan`, which changes nothing).
-   - When the execution became `UNKNOWN` with reason `token_expired` and **no result report**, or
-     with reason `token_revoked`, an observation **never** makes it `SUCCEEDED`. A `present` read
-     is stored as an observation (`observed_present`, with its evidence), and the action stays
-     `UNKNOWN` with `manual_check_required` for a person. A person may then record
-     `confirmed_executed` or `confirmed_not_written` (item 2 of ADR-007 §2.4, unchanged). So
-     verification never runs on it unless a person says it executed, and `evidence_level` is then
-     `self_reported` (an operator decision).
-   - A token that was never used does not prove that nothing ran: a delegated agent can call its
-     target without it. That is why the read is kept as information and does not decide.
-   - Every other `UNKNOWN` of a delegated action (a report of `unknown`, a late report) keeps
-     item 1 as it is, from an eligible check only.
+2. **An ineligible check is accepted, not refused.**
+   - `prepare` accepts it under today's rules (the shape, the public DNS name, the status range),
+     so a working integration does not break and the API has no new error. It stays in the
+     payload and the snapshot hash (rule 4), and the approver sees it (item 4).
+   - Its **stored plan is empty**. `planned_checks` is written at propose and never rewritten
+     (migration 0034). So verification stays `NOT_CHECKED`, `evidence_level` stays
+     `self_reported` (no observation is queued with an empty plan), and the receipt is not
+     publishable.
+   - The reason is shown in `verification.check_ineligible`, one of `check_not_on_target` or
+     `check_status_only`. It is computed from the snapshot by the rule in force; it is null when
+     no check is declared, when the check is eligible, and when the content is erased. It is
+     additive and optional, absent on an older answer and read as null. It is not part of the
+     signed payload (ADR-018), so no signature changes.
+   - The receipt contract's rule "a generic action plans the `http_check` its snapshot declares"
+     becomes:
+     - no check declared: `[]`;
+     - an eligible check declared: `["http_check"]`;
+     - an ineligible check declared: `[]` for an action proposed under this rule, or
+       `["http_check"]` for one proposed before it;
+     - `check_ineligible` is non-null exactly when a declared check is not eligible and the
+       content is not erased.
+3. **Leaving `UNKNOWN`, `http.request` only (amends ADR-007 §2.4 item 1).**
+   - An observation may make the action `SUCCEEDED` only when a result report with outcome
+     `unknown` was accepted **while its token was live**: `execution_reports.late = false`. That
+     is, the agent said it called and could not tell the outcome.
+   - In every other case a `present` read changes nothing: the token expired with no report, a
+     late report (`late = true`, which also covers a token revoked by the kill switch, since
+     `late` is true once `revoked_at` is set), or a token that was revoked. The read is stored as
+     an `action_observations` row with result `present` and its evidence. No further reconcile
+     job is scheduled, so `manual_check_required` is true and a person decides (`confirmed_executed`
+     or `confirmed_not_written`, ADR-007 §2.4 item 2, unchanged). Verification does not run on it,
+     and `evidence_level` is `self_reported`.
+   - A token that was never used does not prove that nothing ran, since a delegated agent can
+     call its target without it. That is why the read informs and does not decide.
+   - The stored observation is not on the receipt yet. Showing it to the person who decides is an
+     additive field for January (C3 contract, C1 builder).
 4. **The approver sees the check.** Every surface that asks a person to approve an
    `http.request` shows the check URL and each declared expectation: the dashboard, the e-mail
-   and every chat message (Slack, Telegram, Teams, Discord). It also says when the check is not
-   eligible: "This check cannot verify the action: <reason>." A surface that cannot show it does
-   not offer the approval.
-5. **Words.** A sentence that claims more than this is corrected by its owner before the deploy:
-   - `evidence.ts` ("Levyrail saw the outcome of its own call"), the verified badge, and the pack
-     summary ("Levyrail read the result itself");
-   - for a delegated action, `observed` and `verified` say what was read: "Levyrail read
-     <host> and found the declared content". They never say that Levyrail made the call or saw it
-     being made.
+   and every chat message (Slack, Telegram, Teams, Discord). For an ineligible check it adds
+   "This check cannot verify the action: <reason>." A surface that cannot show the check offers no
+   approval buttons.
+5. **Words.** Each sentence that claims more than this is corrected by its owner before the
+   deploy, and C9 reads the changes:
+   - `apps/web/src/evidence.ts` ("Levyrail saw the outcome of its own call");
+   - the verified badge;
+   - the pack summary ("Levyrail read the result itself", `apps/worker/src/evidence-pack-summary.ts`);
+   - `docs/integrations/quickstart.md` and the SDK READMEs: their example checks `www.example.com`
+     for an action on `api.example.com`, which is now ineligible.
 
-   C9 reads the wording.
+   For an `http.request`, `verified` says what was read: "Levyrail read <host> and found the
+   declared content". It never says that Levyrail made the call or saw it being made.
 
-6. **Older actions.** Events are append-only (rule 3), so nothing recorded is rewritten. From the
-   deploy on:
-   - the plan of every action is computed by the rule above, at every verification run (the plan
-     is a pure function of the snapshot, §2.2). So an action proposed earlier with an ineligible
-     check that is not yet verified stays `NOT_CHECKED`;
-   - a public receipt or badge is eligible (read again at every public read, ADR-005 §2.11) only
-     if a generic action's `http_check` is eligible. An older `VERIFIED` `http.request` whose
-     check is not eligible therefore stops being public. Its private receipt keeps the recorded
-     verification, and shows `not_planned`.
+6. **Older actions.** Events are append-only (rule 3), so nothing recorded is rewritten.
+   - `planned_checks` stays as stored. The worker runs a check only when the plan computed now
+     from the snapshot equals the stored one (`apps/worker/src/verify/run.ts`,
+     `apps/worker/src/observe.ts`). An action proposed earlier with an ineligible check is
+     therefore no longer read, and stays as it is.
+   - The receipt builder keeps showing the stored plan; showing `[]` would break every older
+     `VERIFIED` receipt against the contract. `check_ineligible` can stand beside
+     `planned_checks: ["http_check"]` and a recorded `VERIFIED`.
+   - Public eligibility (API spec §6.6, read again at every public read) adds that a generic
+     action's `http_check` must be eligible. An older `VERIFIED` `http.request` with an
+     ineligible check then stops being public: its page and badge are the generic `404`. Its
+     private receipt, the dashboard, the counts, and the packs and signatures already issued keep
+     the recorded verification.
 
-### 7.3 Effect on the hard rules
+### 7.3 What it does not close
 
-- **Rule 4:** unchanged. The check stays inside the hash. Eligibility is computed from the
-  snapshot, never from a later request.
-- **Rule 5:** unchanged. Nothing is resent. Item 3 removes a way out of `UNKNOWN`; it adds none.
-- **Rule 6:** narrowed. `VERIFIED` for `http.request` needs a read of the action's own host with
-  a content expectation. A check that cannot say anything about the action is never a
-  verification.
+Same host with `body_contains` still passes on content that was there before the action (for
+example a short common string on the home page). The rule removes the unrelated page and the
+status-only read, and it stops an unproven `UNKNOWN` from becoming verified. It does not prove that
+this request made the content. Binding the read to the time and the object of the action is
+January work. Until then the public words of item 5 claim only what was read.
+
+### 7.4 Effect on the hard rules
+
+- **Rule 4:** unchanged. The check stays inside the hash, and eligibility is computed from the
+  snapshot.
+- **Rule 5:** unchanged. Nothing is resent. Item 3 removes ways out of `UNKNOWN` and adds none.
+- **Rule 6:** narrowed for `http.request`: `VERIFIED` needs a read of the action's own host with a
+  content expectation. §7.3 states what remains.
 - **Rules 2 and 16:** unchanged. Eligibility reads only the action's own snapshot.
 
-### 7.4 Acceptance tests (red before the change, green after)
+### 7.5 Acceptance tests (red before, green after)
 
 Real PostgreSQL, two orgs and two sites.
 
-1. `http.request` with `verification.url` on another host: accepted (`201`), plan empty,
-   `NOT_CHECKED`, `not_planned: check_not_on_target`. The worker never reads that URL; the
-   receipt is not publishable.
-2. The same host with a status-only `expect`: as 1, with `check_status_only`.
-3. The same host with `body_contains`: plan `["http_check"]`; a pass is `VERIFIED` /
-   `verified`, as today.
-4. A delegated action whose token expires unused, with an always-true eligible check: the read
-   records `observed_present`, and the action stays `UNKNOWN` with `manual_check_required`. The
-   same holds after a kill switch revoke. C10's two tests of F12-1 and F12-2 are the base.
-5. The chat message of an `http.request` shows the check URL and expectations, and the
-   ineligibility sentence when there is one.
-6. An older `VERIFIED` action with an off-target check: its public receipt is the generic
-   `404`, and its private receipt still shows the recorded verification.
+1. **Another host.** An `http.request` whose `verification.url` is on another host: `201`, stored
+   plan `[]`, `NOT_CHECKED`, `check_ineligible: check_not_on_target`. The worker never reads that
+   URL, and the receipt is not publishable.
+2. **Status only.** The same host with a status-only `expect`: as 1, with `check_status_only`.
+3. **Eligible.** The same host with `body_contains`: plan `["http_check"]`, and a pass is
+   `VERIFIED` / `verified`, as today.
+4. **Expired, revoked or late.** A delegated `http.request` with an always-passing eligible check
+   stays `UNKNOWN` with `manual_check_required` in each of these cases: its token expires unused;
+   its token expires and a late report follows; the kill switch revokes it, with or without a
+   report afterwards. An `action_observations` row with result `present` is stored. C10's two
+   tests are the base.
+5. **Live `unknown` report.** A report of `unknown` while the token was live, then a `present`
+   read: `SUCCEEDED` by `reconcile`, then verified, as today.
+6. **Chat message.** The chat message of an `http.request` shows the check URL and expectations,
+   and the sentence of item 4 for an ineligible check.
+7. **Older action.** An older `VERIFIED` action with an off-target check: its public receipt is the
+   generic `404`. Its private receipt is valid against the contract and shows the stored plan,
+   the recorded verification and `check_ineligible`.
+8. **Connector unchanged.** A connector adapter (a Stripe refund) still leaves `UNKNOWN` by
+   observation after an expiry.
 
-### 7.5 Owners
+### 7.6 Owners and gates
 
-- **C3:** this text, the API spec (§4.11, §5a, §6.6) and the contract field `not_planned`.
-- **C1:** `prepare` and `verification_plan`, the reconcile rule of item 3 (a function and a
-  migration), and public eligibility.
-- **C5 with C2:** the approval surfaces (item 4).
-- **The owners of the words**, with C9: item 5.
-- **Gates:** C4 and C14.
+- **C3** (gate C14): this text, the API spec (§4.11, §6.6), the contract field and the refine of
+  item 2, and the quickstart.
+- **C1** (gate C4): `prepare` and `verification_plan`, the reconcile rule of item 3 (function and
+  migration), public eligibility, and the receipt builder's field.
+- **C5 with C2** (gate C14 for C2's part): the approval surfaces of item 4.
+- **The owners of the words, and C16 and C11 for the SDK READMEs** (C9 reads): item 5.
