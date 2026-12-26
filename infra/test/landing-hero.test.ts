@@ -34,8 +34,8 @@ describe("landing design tokens", () => {
   });
 
   it("the home page loads tokens.css before styles.css, both from its own origin", () => {
-    const t = html.indexOf('<link rel="stylesheet" href="/tokens.css" />');
-    const s = html.indexOf('<link rel="stylesheet" href="/styles.css" />');
+    const t = html.search(/<link rel="stylesheet" href="\/tokens\.css\?v=[0-9a-f]{10}" \/>/);
+    const s = html.search(/<link rel="stylesheet" href="\/styles\.css\?v=[0-9a-f]{10}" \/>/);
     expect(t).toBeGreaterThan(-1);
     expect(s).toBeGreaterThan(t);
   });
