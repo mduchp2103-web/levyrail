@@ -104,6 +104,8 @@ describePg(
         ...((await unknown.json()) as Record<string, unknown>),
         instance: undefined,
       };
+      // `keyOwn` is refused by the agency key's agent scope before `verificationOf` runs, so it does not
+      // prove the org guard; the two `session*` cases do (a session reaches `verificationOf` with the agency's org).
       const calls = {
         keyOwn: await app.request(path(va), {
           headers: { Authorization: `Bearer ${await agencyKey(A)}` },
