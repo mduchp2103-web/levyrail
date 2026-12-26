@@ -3,6 +3,7 @@ import type { ApiKeyOptions } from "@levyrail/db";
 import type { AdapterRegistry, TokenKeys } from "@levyrail/actions-core";
 import type { CmsReader, RuntimeEnv } from "@levyrail/contracts";
 import type { AnchorAddressesResult } from "./anchor-addresses.js";
+import type { PublicAnchorsReader } from "./routes/public-anchors.js";
 import type { RateLimitDeps } from "./auth/rate-limit.js";
 import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
 import type { AuthDeps } from "./auth/magic-link.js";
@@ -121,6 +122,11 @@ export interface ApiDeps {
    * `/.well-known/levyrail-anchor-addresses.json`. Absent or refused → that route answers 503.
    */
   readonly anchorAddresses?: AnchorAddressesResult;
+  /**
+   * The reader of the public roots (ADR-035 §6.1), behind `GET /public/anchors*`. Absent → those
+   * routes are not mounted (no empty list is served that would look complete).
+   */
+  readonly publicAnchors?: PublicAnchorsReader;
   /** Currency of receipt cost lines (LEVYRAIL_COST_CURRENCY at wiring); default USD. */
   readonly costCurrency?: string;
   /**
