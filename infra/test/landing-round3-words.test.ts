@@ -43,7 +43,7 @@ describe("round 3: the landing claims no more than the product does", () => {
 
   it("R4-3: verified means a read of the target that found what was declared", () => {
     expect(text("docs-receipts")).toContain(
-      "for example the page the action published, read by Levyrail after the action, which found what was declared.",
+      "for example the page the action published: Levyrail read it after the action and found what was declared.",
     );
     expect(text("index")).toContain(
       "Levyrail read the target itself after the action, for example the page your agent published, found what was declared, and stored what it read.",
