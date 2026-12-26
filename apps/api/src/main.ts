@@ -30,6 +30,7 @@ import { resendEmailSender } from "./auth/resend-sender.js";
 import { dbBrandingStore } from "./db-branding-store.js";
 import { dbClientsStore } from "./db-clients-store.js";
 import { dbConnectFlowStore } from "./db-connect-flow-store.js";
+import { dbPublicAnchors } from "./db-public-anchors.js";
 import { dbWoocommerceConnectStore } from "./db-woocommerce-connect-store.js";
 import { mailchimpConnectEnabled } from "./mailchimp-connect-config.js";
 import { woocommerceConnectEnabled } from "./woocommerce-connect/config.js";
@@ -498,6 +499,8 @@ async function startApi(
     tokenTtlSeconds: config.tokenTtlSeconds,
     ...(config.receiptIssuer === null ? {} : { receiptIssuer: config.receiptIssuer }),
     ...(anchorAddresses === undefined ? {} : { anchorAddresses }),
+    // The public roots (ADR-035 §6.1): global and public, read through one definer function.
+    publicAnchors: dbPublicAnchors(db),
     logger,
     ...(verifyHashKey === undefined ? {} : { verifyHashKey }),
     rateLimit: {
