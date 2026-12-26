@@ -1,7 +1,8 @@
 """verify_evidence_pack, the pre-parse bound of `manifest.json` (ADR-034 §4.2; audit A13-4): a list
-has one array, one object per entry besides its own, and at most four members in each, and no value
-of a list holds a comma. A list with more commas than that is refused before a parser builds
-millions of scalars, as the TypeScript verifier refuses it. TEST KEYS only; no key is made here."""
+has one array and one object per entry besides its own, and its commas are three inside each entry,
+one between entries and four in the object itself; no value of a list holds a comma. A list with
+more commas than that is refused before a parser builds millions of scalars, as the TypeScript
+verifier refuses it. TEST KEYS only; no key is made here."""
 
 from __future__ import annotations
 
@@ -11,10 +12,11 @@ from typing import Any
 import pytest
 
 from levyrail import canonical_bytes
-from levyrail._evidence_pack import EVIDENCE_PACK_MANIFEST_V1
+from levyrail._evidence_pack import EVIDENCE_PACK_MANIFEST_V1, _manifest_of
 from test_verify_evidence_pack import check, raw_zip
 
 MAX_ENTRIES = 10_000
+RECEIPT_ID = "0b6f3c1e-5d0a-4a52-9a5e-2b1f6c3d7e90"
 LIMIT = 4 * (MAX_ENTRIES + 1)  # 40_004 commas
 BIG = 1_000_000  # no real list is this long when it is parsed for its commas alone
 
@@ -71,7 +73,7 @@ def test_a_list_of_the_most_entries_there_may_be_is_under_the_bound(parsed: list
     doc = {
         "schema": EVIDENCE_PACK_MANIFEST_V1,
         "receipt_kind": "action",
-        "receipt_id": "0b6f3c1e-5d0a-4a52-9a5e-2b1f6c3d7e90",
+        "receipt_id": RECEIPT_ID,
         "audience": "private",
         "files": entries,
     }
@@ -80,3 +82,5 @@ def test_a_list_of_the_most_entries_there_may_be_is_under_the_bound(parsed: list
     assert raw.count(b",") == 3 * MAX_ENTRIES + (MAX_ENTRIES - 1) + 4 < LIMIT
     check(raw_zip({"manifest.json": raw}))
     assert parsed and parsed[-1] == len(raw)  # read by the parser, not refused for its commas
+    # and it is a manifest: the list is accepted whole, so the bound refuses no valid list
+    assert _manifest_of(raw, "action", RECEIPT_ID) is not None

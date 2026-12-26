@@ -437,10 +437,10 @@ def _manifest_of(raw: bytes, kind: str, receipt_id: str) -> dict[str, Any] | Non
     """`manifest.json` in its exact form (§4.2): ASCII, the JCS of an object with exactly `schema`,
     `receipt_kind`, `receipt_id`, `audience` and `files`; the entries sorted by path with none
     twice; the audience's rules; and the expected receipt."""
-    # A manifest has one array (`files`), one object per entry besides its own and at most four
-    # members in each (three commas inside an entry, one between entries, four in the object), and
-    # no value of it holds a comma: more is no manifest, and is refused before a parser builds a
-    # million empty arrays or scalars.
+    # A manifest has one array (`files`) and one object per entry besides its own, and its commas
+    # are three inside each entry, one between entries and four in the object itself; no value of
+    # it holds a comma. More is no manifest, and is refused before a parser builds a million empty
+    # arrays or scalars.
     if (
         raw.count(b"[") != 1
         or raw.count(b"{") > _MAX_ENTRIES + 1
