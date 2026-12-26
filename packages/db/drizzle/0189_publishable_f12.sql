@@ -1,8 +1,7 @@
--- Hand-written. receipt_publishable (0157), read again at every public read, gains two gates; the
+-- Hand-written. receipt_publishable (0157), read again at every public read, gains one gate; the
 -- rest of its body is unchanged and CREATE OR REPLACE keeps its owner and grants.
--- 1. F12-3: false once a VERIFIED undo of the same org reverses the action (actions.undoes_action_id).
--- 2. ADR-006 §7.2 item 6 (amendment A1): false for an `http.request` whose approved snapshot
---    declares an http_check that is not eligible under §7.2 item 1. Private receipts, counts and
+-- ADR-006 §7.2 item 6 (amendment A1): false for an `http.request` whose approved snapshot
+-- declares an http_check that is not eligible under §7.2 item 1. Private receipts, counts and
 --    packs already issued are unchanged: they read the stored plan and the recorded verification.
 -- http_check_eligible mirrors `httpCheckIneligible` (packages/actions-core, http-request.ts) on the
 -- canonical hrefs `prepare` stores: the host name (the port is not compared), one trailing dot
@@ -45,12 +44,6 @@ BEGIN
       AND x.evidence_level = 'verified' AND x.sandbox IS FALSE
       AND NOT EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = x.org_id);
   IF NOT FOUND THEN RETURN false; END IF;
-  -- 0189, F12-3: an action that a VERIFIED undo of its org has reversed is not published as done.
-  IF EXISTS (SELECT 1 FROM public.actions u
-               WHERE u.undoes_action_id = a.id AND u.org_id = a.org_id
-                 AND u.execution_status = 'SUCCEEDED' AND u.verification_status = 'VERIFIED') THEN
-    RETURN false;
-  END IF;
   -- 0189, ADR-006 §7.2 item 6: an `http.request` whose approved snapshot declares an http_check
   -- that is not eligible (item 1) is not public, whatever was recorded before the rule.
   IF a.type = 'http.request' AND EXISTS (

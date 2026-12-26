@@ -1,6 +1,6 @@
-// REAL POSTGRES, F12-3 and ADR-006 §7.2 item 6 (migration 0189): receipt_publishable, read again
-// at every public read, is false for an action a VERIFIED undo has reversed, and for an
-// `http.request` whose snapshot declares an http_check that is not eligible. Two tenants each.
+// REAL POSTGRES, ADR-006 §7.2 item 6 (migration 0189): receipt_publishable, read again at every
+// public read, is false for an `http.request` whose snapshot declares an http_check that is not
+// eligible. Two tenants each.
 import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -9,14 +9,11 @@ import {
   actionEvents,
   actionSnapshots,
   actions,
-  costReservations,
-  issueExecutionToken,
   jobs,
-  modelOperations,
   verificationResults,
   withOrg,
 } from "../src/index.js";
-import { T0, authorize, hex } from "./action-fixtures.js";
+import { T0 } from "./action-fixtures.js";
 import {
   type DelegatedTenant,
   delegatedTenant,
@@ -27,7 +24,7 @@ import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.j
 
 const mint = () => randomBytes(16).toString("base64url");
 
-describePg("F12-3 and ADR-006 A1 item 6: receipt_publishable (0189, real Postgres)", () => {
+describePg("ADR-006 A1 item 6: receipt_publishable (0189, real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: Db;
   let n = 0;
@@ -51,71 +48,6 @@ describePg("F12-3 and ADR-006 A1 item 6: receipt_publishable (0189, real Postgre
     const s = await startDelegated(app, t, t.keys[0], { plan: ["http_check"] });
     await reportDelegated(app, s, "succeeded");
     return s.action;
-  };
-  /** A delegated undo of `of`, reported `succeeded`: `startDelegated` with the undo link. */
-  const undoOf = async (t: DelegatedTenant, of: string) => {
-    const name = `u${String(++n)}`;
-    const id = await withOrg(app, t.org, async (tx) => {
-      const [a] = await tx
-        .insert(actions)
-        .values({
-          orgId: t.org,
-          type: "http.request",
-          agentId: t.agent,
-          apiKeyId: t.keys[0],
-          idempotencyKey: name,
-          fingerprint: hex(name),
-          targetKind: "generic",
-          executionMode: "delegated",
-          plannedChecks: ["http_check"],
-          undoesActionId: of,
-          snapshotSchema: "levyrail.action.v1",
-          snapshotHash: hex(`snap:${name}`),
-          expiresAt: new Date(T0.getTime() + 3_600_000),
-        })
-        .returning();
-      if (a === undefined) throw new Error("no action");
-      const [op] = await tx
-        .insert(modelOperations)
-        .values({
-          orgId: t.org,
-          kind: "action",
-          actionId: a.id,
-          currency: "USD",
-          costCapMicros: 1_000n,
-        })
-        .returning();
-      await tx.insert(costReservations).values({
-        orgId: t.org,
-        budgetId: t.budget,
-        operationId: op?.id ?? "",
-        amountMicros: 1_000n,
-        expiresAt: new Date(Date.now() + 3_600_000),
-      });
-      await authorize(tx, t, a);
-      return a.id;
-    });
-    const s = {
-      org: t.org,
-      key: t.keys[0],
-      action: id,
-      op: "",
-      tokenId: crypto.randomUUID(),
-      tokenHash: hex(`token:${name}`),
-    };
-    await withOrg(app, t.org, (tx) =>
-      issueExecutionToken(tx, {
-        actionId: id,
-        tokenId: s.tokenId,
-        apiKeyId: s.key,
-        kid: "k1",
-        tokenHash: s.tokenHash,
-        expiresAt: new Date(Math.floor(Date.now() / 1000) * 1000 + 300_000),
-        idempotencyKey: `issue:${name}`,
-      }),
-    );
-    await reportDelegated(app, s, "succeeded");
-    return id;
   };
   /** One passing public http_check and its VERIFIED event, as `recordVerification` writes them. */
   const verified = (t: DelegatedTenant, actionId: string) =>
@@ -185,21 +117,6 @@ describePg("F12-3 and ADR-006 A1 item 6: receipt_publishable (0189, real Postgre
       hash: a?.snapshotHash ?? "",
     });
   };
-
-  it("an action reversed by a VERIFIED undo is no longer publishable; another org's is", async () => {
-    const [a, b] = await pair();
-    const done = { A: await delegated(a), B: await delegated(b) };
-    await verified(a, done.A);
-    await verified(b, done.B);
-    expect(await publishable(done.A)).toBe(true);
-    // An undo of A's action, reported but not verified: nothing changes yet.
-    const undo = await undoOf(a, done.A);
-    expect(await publishable(done.A)).toBe(true);
-    // The undo is VERIFIED: the action it reversed is no longer published as done.
-    await verified(a, undo);
-    expect(await publishable(done.A)).toBe(false);
-    expect(await publishable(done.B)).toBe(true);
-  });
 
   it.each([
     [
