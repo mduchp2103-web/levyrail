@@ -39,7 +39,7 @@ export class NoPackError extends Error {
   override readonly name = "NoPackError";
 }
 
-/** A key that a JWS of the pack names cannot be listed: it is revoked (ADR-018a §2.7, #1401). */
+/** The key that would sign the list is revoked (ADR-018a §2.7). */
 export class KeyUnusableError extends Error {
   override readonly name = "KeyUnusableError";
   constructor(readonly kid: string) {

@@ -234,6 +234,28 @@ describePg("the evidence pack of an action receipt (real Postgres)", () => {
     }
   });
 
+  it("a receipt that a revoked key signed still has a signed pack: its keys and its PDF say revoked (#1401)", async () => {
+    const old = Buffer.alloc(32, 0x44);
+    const oldKid = `lr-202612-${createHash("sha256").update(old).digest("hex").slice(0, 8)}`;
+    await pgx.adminPool.query("select add_receipt_signing_key($1, $2, $3, now() + interval '25 hours')", [oldKid, old, ISS]); // prettier-ignore
+    const by = (o: { id: string }, k: string) =>
+      setup(sql`update receipt_signatures set kid = ${k} where action_id = ${o.id}::uuid`);
+    for (const o of [org(0), org(1)]) await by(o, oldKid);
+    try {
+      await pgx.adminPool.query("select revoke_receipt_signing_key($1, 'compromised')", [oldKid]);
+      for (const o of [org(0), org(1)]) {
+        const text = (await pack(o, "private")).pages.flat().join(" ").replace(/ +/g, " ");
+        expect(text).toMatch(new RegExp(`Signed by Levyrail · key ${oldKid} · Version 2 · key revoked \\d+ \\w{3} \\d{4}, \\d\\d:\\d\\d UTC`)); // prettier-ignore
+        expect(text).not.toContain("Levyrail's signature on the receipt");
+        const content = await withOrgSnapshot(pgx.app, o.t.org, (tx) => readActionPack(tx, { kind: "action", receiptId: o.id, audience: "private" }, SETTINGS, kid)); // prettier-ignore
+        const { keys } = content?.keys as { keys: { kid: string; status: string }[] };
+        expect(keys.map((k) => [k.kid, k.status])).toEqual([[kid, "active"], [oldKid, "revoked"]]); // prettier-ignore
+      }
+    } finally {
+      for (const o of [org(0), org(1)]) await by(o, kid);
+    }
+  });
+
   it("a content that changed after its signature is not shown as signed", async () => {
     const o = org(1);
     await setup(sql`update receipt_signatures set payload = p, payload_sha256 = sha256(p)
