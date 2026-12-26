@@ -959,8 +959,6 @@ const DEFS: readonly Def[] = [
       "404": "not_found (generic body: another org's receipt, or no such id)",
       "409":
         "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active) or not_withdrawable (withdraws names no active agency confirmation of this receipt)",
-      "503":
-        "service_unavailable (the database was busy: a lock or statement timeout, a serialisation failure or a deadlock; nothing was written; `Retry-After: 1`)",
     },
   },
   {
@@ -982,8 +980,6 @@ const DEFS: readonly Def[] = [
         "not_confirmable (not VERIFIED and signed, and the client has no active confirmation to withdraw), confirmation_email_unchecked or confirmation_request_open",
       "429":
         "rate_limited (20 requests per org per hour: Retry-After 3600, late but never early; or the per-session limit, with its own Retry-After)",
-      "503":
-        "service_unavailable (the database was busy: a lock or statement timeout, a serialisation failure or a deadlock; nothing was written; `Retry-After: 1`)",
     },
   },
   {
@@ -1020,8 +1016,6 @@ const DEFS: readonly Def[] = [
       "404": "not_found (generic body: another org's receipt, or no such id)",
       "409":
         "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active) or not_withdrawable (withdraws names no active agency confirmation of this receipt)",
-      "503":
-        "service_unavailable (the database was busy: a lock or statement timeout, a serialisation failure or a deadlock; nothing was written; `Retry-After: 1`)",
     },
   },
   {
@@ -1043,8 +1037,6 @@ const DEFS: readonly Def[] = [
         "not_confirmable (not VERIFIED and signed, and the client has no active confirmation to withdraw), confirmation_email_unchecked or confirmation_request_open",
       "429":
         "rate_limited (20 requests per org per hour: Retry-After 3600, late but never early; or the per-session limit, with its own Retry-After)",
-      "503":
-        "service_unavailable (the database was busy: a lock or statement timeout, a serialisation failure or a deadlock; nothing was written; `Retry-After: 1`)",
     },
   },
   {
@@ -1068,8 +1060,6 @@ const DEFS: readonly Def[] = [
     errors: {
       "429":
         "rate_limited (5 code e-mails per client org and 3 per address an hour, counted after the role and the membership; a PUT that ends unchanged counts; Retry-After)",
-      "503":
-        "service_unavailable: no sender is configured (`Retry-After: 60`), the rate limiter cannot be read (`Retry-After: 5`), or the database was busy, a lock or statement timeout, a serialisation failure or a deadlock (`Retry-After: 1`); nothing was written or sent",
     },
   },
   {
@@ -1087,8 +1077,6 @@ const DEFS: readonly Def[] = [
     errors: {
       "409":
         "code_invalid (the same body for a wrong, an expired and an exhausted code; a new PUT sends a new code)",
-      "503":
-        "service_unavailable (the database was busy: a lock or statement timeout, a serialisation failure or a deadlock; nothing was written; `Retry-After: 1`)",
     },
   },
   {
@@ -2372,8 +2360,6 @@ const DEFS: readonly Def[] = [
     errors: {
       "409":
         "not_publishable (not done, not VERIFIED, a re-check, not yet signed, its key revoked, or the org's content erased)",
-      "503":
-        "service_unavailable (the database was busy: a lock or statement timeout, a serialisation failure or a deadlock; nothing was written; `Retry-After: 1`)",
     },
   },
   {

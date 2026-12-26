@@ -218,6 +218,10 @@ The `retryable` flag says whether the **same** request may succeed later. A clie
 - `POST /v1/kill-switch`, which is idempotent by state (§1.6): after a network error, a timeout or
   `503 kill_switch_busy` (nothing was changed).
 
+A request that runs out of time is `503 service_unavailable` "request timed out", with no
+`Retry-After`; the database may still write it after the answer. Read the state before sending
+such a request again.
+
 A client must **never** resend any other request that changes state and has no idempotency key (a policy publish among them: it would create another version), and must
 not resend after an `UNKNOWN` outcome: an action whose execution is `UNKNOWN` is settled by
 read-only reconciliation or by a person, never by repeating the call (hard rule 5). The generated
