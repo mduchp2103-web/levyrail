@@ -25,6 +25,7 @@ import { withSecurityHeaders } from "./security-headers.js";
 import { registerReadyRoute } from "./ready.js";
 import { registerActionWriteRoutes } from "./routes/actions.js";
 import { registerActionReadRoutes } from "./routes/actions-read.js";
+import { registerConfirmationRequestRoutes } from "./routes/confirmation-requests.js";
 import { registerConfirmationRoutes } from "./routes/confirmations.js";
 import { registerConfirmationEmailRoutes } from "./routes/confirmation-email.js";
 import { registerEvidencePackRoutes } from "./routes/evidence-pack.js";
@@ -40,6 +41,7 @@ import { registerKillSwitchRoutes } from "./routes/kill-switch.js";
 import { registerAnomalyRoutes } from "./routes/anomaly.js";
 import { boundedKeyCheckGet, registerConnectorRoutes } from "./routes/connectors.js";
 import { registerPublicationRoute } from "./routes/publication.js";
+import { registerVerificationPublicationRoute } from "./routes/verification-publication.js";
 import { registerConnectOAuthRoutes } from "./routes/connect-oauth.js";
 import { registerWalletRoutes } from "./routes/wallets.js";
 import { registerChatRoutes } from "./routes/chat.js";
@@ -60,6 +62,7 @@ import { registerReportRoutes } from "./routes/report.js";
 import { registerPlanReservationRoute } from "./routes/plan-reservations.js";
 import { registerConfirmationLinkRoutes } from "./routes/confirmation-link.js";
 import { registerPublicReceiptRoute } from "./routes/public-receipt.js";
+import { registerPublicVerificationRoute } from "./routes/public-verification.js";
 import { registerAnchorAddressesRoute } from "./routes/anchor-addresses.js";
 import { registerPublicOpenApiRoute } from "./routes/openapi-public.js";
 import { registerReceiptKeysRoute } from "./routes/receipt-keys.js";
@@ -275,6 +278,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerUndoRoute(app, deps);
   registerVerificationRoutes(app, deps);
   registerEvidencePackRoutes(app, deps);
+  registerConfirmationRequestRoutes(app, deps);
   registerConfirmationRoutes(app, deps);
   registerExecutionTokenRoute(app, deps);
   registerExecutionResultRoute(app, deps);
@@ -286,6 +290,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerAnomalyRoutes(app, deps);
   registerConnectorRoutes(app, deps);
   registerPublicationRoute(app, deps);
+  registerVerificationPublicationRoute(app, deps);
   // The connect buttons (ADR-011 §2.5): the session gate, sealing key and reader of the connector
   // routes (their defaults when `connectors` is not passed).
   if (deps.connectOAuth !== undefined) {
@@ -353,6 +358,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerOnboardingRoutes(app, deps);
   registerAgentVerifiedRateRoutes(app, deps);
   registerPublicReceiptRoute(app, deps);
+  registerPublicVerificationRoute(app, deps);
   registerConfirmationLinkRoutes(app, deps);
   registerReceiptKeysRoute(app, deps);
   registerAnchorAddressesRoute(app, deps);

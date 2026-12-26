@@ -962,7 +962,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/actions/{id}/confirmation-requests",
     id: "createActionConfirmationRequest",
-    status: "planned",
+    status: "implemented",
     summary:
       "E-mail the client org's checked address a single-use link to confirm the action receipt; the client is the receipt's own org (session; spec §6.6j; ADR-034 §3.2)",
     credential: "session",
@@ -975,7 +975,8 @@ const DEFS: readonly Def[] = [
       "404": "not_found (generic body: another org's receipt, or no such id)",
       "409":
         "not_confirmable (not VERIFIED and signed, and the client has no active confirmation to withdraw), confirmation_email_unchecked or confirmation_request_open",
-      "429": "rate_limited (20 requests per org per hour)",
+      "429":
+        "rate_limited (20 requests per org per hour: Retry-After 3600, late but never early; or the per-session limit, with its own Retry-After)",
     },
   },
   {
@@ -1018,7 +1019,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/verifications/{id}/confirmation-requests",
     id: "createVerificationConfirmationRequest",
-    status: "planned",
+    status: "implemented",
     summary:
       "E-mail the client org's checked address a single-use link to confirm the verification receipt; the client is the receipt's own org (session; spec §6.6j; ADR-034 §3.2)",
     credential: "session",
@@ -1031,7 +1032,8 @@ const DEFS: readonly Def[] = [
       "404": "not_found (generic body: another org's receipt, or no such id)",
       "409":
         "not_confirmable (not VERIFIED and signed, and the client has no active confirmation to withdraw), confirmation_email_unchecked or confirmation_request_open",
-      "429": "rate_limited (20 requests per org per hour)",
+      "429":
+        "rate_limited (20 requests per org per hour: Retry-After 3600, late but never early; or the per-session limit, with its own Retry-After)",
     },
   },
   {
@@ -2341,7 +2343,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/verifications/{id}/publication",
     id: "setVerificationPublication",
-    status: "planned",
+    status: "implemented",
     summary:
       "Publish or withdraw the public page of a VERIFIED, signed verification that is not a re-check (spec §6.6k; ADR-032 §3.6a)",
     credential: "session",
@@ -2360,7 +2362,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/public/verifications/{public_id}",
     id: "getPublicVerification",
-    status: "planned",
+    status: "implemented",
     summary:
       "The public page of a published verification; the same 404 for anything else (spec §6.6k; ADR-032 §3.6a)",
     credential: "none",

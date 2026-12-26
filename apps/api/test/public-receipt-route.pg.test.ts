@@ -36,6 +36,7 @@ import {
 } from "../../../packages/db/test/pg.js";
 import { createApp } from "../src/index.js";
 import { PEPPER, call } from "./actions-harness.js";
+import { awaitSafeWindow } from "./auth/window-guard.js";
 
 const CHECK_URL = "https://shop.example.com/orders/1234";
 const path = (id: string) => `/public/receipts/${encodeURIComponent(id)}`;
@@ -385,6 +386,7 @@ describePg("GET /public/receipts/{public_id} (ADR-005 §2.11, real Postgres)", (
         logger: { error: (...x: unknown[]) => void logged.push(x) },
       },
     });
+    await awaitSafeWindow();
     expect((await get(id ?? "", limited)).status).toBe(200);
     expect((await get(mint(), limited)).status).toBe(404);
     expect((await get(id ?? "", limited)).status).toBe(200);
