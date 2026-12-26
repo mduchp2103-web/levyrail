@@ -266,7 +266,7 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
   };
 
   it("serves an unsigned action as signatures [] with not_signed_yet, on both receipts", async () => {
-    const t = await delegatedTenant(pgx, `SgU${String(++n)}`, 1_000_000n);
+    const t = await delegatedTenant(pgx, `SgU${String(++n)}`, 1_000_000n, { personOwner: true });
     const m = await made(t);
     const priv = ActionReceiptV1.parse(await (await private_(m)).json());
     expect(priv.signatures).toEqual([]);
@@ -280,7 +280,7 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
   });
 
   it("serves the compact JWS of a signed action, verified with the key, on both receipts; unsigned_reason null", async () => {
-    const t = await delegatedTenant(pgx, `SgS${String(++n)}`, 1_000_000n);
+    const t = await delegatedTenant(pgx, `SgS${String(++n)}`, 1_000_000n, { personOwner: true });
     const m = await made(t);
     const payload = await signIt(t, m.action, 1);
     const priv = ActionReceiptV1.parse(await (await private_(m)).json());
@@ -298,8 +298,8 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
   });
 
   it("shows a tenant only its own signatures; another tenant's key gets the generic 404", async () => {
-    const a = await delegatedTenant(pgx, `SgA${String(++n)}`, 1_000_000n);
-    const b = await delegatedTenant(pgx, `SgB${String(++n)}`, 1_000_000n);
+    const a = await delegatedTenant(pgx, `SgA${String(++n)}`, 1_000_000n, { personOwner: true });
+    const b = await delegatedTenant(pgx, `SgB${String(++n)}`, 1_000_000n, { personOwner: true });
     const ma = await made(a);
     const mb = await made(b);
     const pa = await signIt(a, ma.action, 1);
@@ -322,7 +322,7 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
   });
 
   it("serves neither field when the API has no issuer", async () => {
-    const t = await delegatedTenant(pgx, `SgN${String(++n)}`, 1_000_000n);
+    const t = await delegatedTenant(pgx, `SgN${String(++n)}`, 1_000_000n, { personOwner: true });
     const m = await made(t);
     await signIt(t, m.action, 1);
     const body = (await (await private_(m, noIssuer)).json()) as Record<string, unknown>;
@@ -340,8 +340,10 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
   });
 
   it("a receipt whose content moved after signing keeps its older signature and says not_signed_yet; a second version is listed first", async () => {
-    const t = await delegatedTenant(pgx, `SgM${String(++n)}`, 1_000_000n);
-    const other = await delegatedTenant(pgx, `SgO${String(++n)}`, 1_000_000n);
+    const t = await delegatedTenant(pgx, `SgM${String(++n)}`, 1_000_000n, { personOwner: true });
+    const other = await delegatedTenant(pgx, `SgO${String(++n)}`, 1_000_000n, {
+      personOwner: true,
+    });
     const m = await made(t);
     const mo = await made(other);
     const p1 = await signIt(t, m.action, 1);
@@ -396,7 +398,7 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
 
   it("serves each unsigned reason on the private receipt, parsed with the contract: sandbox, held for review beside an older signature, before signing started", async () => {
     // sandbox: a sandbox action is never signed
-    const ts = await delegatedTenant(pgx, `SgX${String(++n)}`, 1_000_000n);
+    const ts = await delegatedTenant(pgx, `SgX${String(++n)}`, 1_000_000n, { personOwner: true });
     const msb = await made(ts);
     await pgx.adminPool.query(`begin;
       alter table actions disable trigger user;
@@ -406,7 +408,7 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
     expect(await reasonOf(msb)).toEqual({ reason: "sandbox", signatures: [] });
     // held for review beside an older signature: the content moved and the stored basis is ahead of
     // the action's (setup only, as the owner), which the writer would refuse as drift
-    const th = await delegatedTenant(pgx, `SgH${String(++n)}`, 1_000_000n);
+    const th = await delegatedTenant(pgx, `SgH${String(++n)}`, 1_000_000n, { personOwner: true });
     const mh = await made(th);
     await signIt(th, mh.action, 1);
     await verify(th, mh.action, "public", new Date(T0.getTime() + 7000));
@@ -426,7 +428,7 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
     expect(hp.unsigned_reason).toBe("held_for_review");
     expect(hp.signatures).toHaveLength(1);
     // before signing started: an issuer with no key yet, and no signing job pending
-    const tb = await delegatedTenant(pgx, `SgB${String(++n)}`, 1_000_000n);
+    const tb = await delegatedTenant(pgx, `SgB${String(++n)}`, 1_000_000n, { personOwner: true });
     const mb = await made(tb);
     await noSigningJob(mb.action);
     const noKey = createApp({
@@ -443,7 +445,7 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
   });
 
   it("the public projection fails closed on the signing fields: both or neither, never a non-public reason", async () => {
-    const t = await delegatedTenant(pgx, `SgP${String(++n)}`, 1_000_000n);
+    const t = await delegatedTenant(pgx, `SgP${String(++n)}`, 1_000_000n, { personOwner: true });
     const m = await made(t);
     await signIt(t, m.action, 1);
     const priv = ActionReceiptV1.parse(await (await private_(m)).json());
@@ -469,7 +471,7 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
   });
 
   it("serves the receipt without both fields, and logs without detail, when they cannot be read", async () => {
-    const t = await delegatedTenant(pgx, `SgR${String(++n)}`, 1_000_000n);
+    const t = await delegatedTenant(pgx, `SgR${String(++n)}`, 1_000_000n, { personOwner: true });
     const m = await made(t);
     await signIt(t, m.action, 1);
     const publicId = await publish(t, m.action, true);
@@ -512,8 +514,8 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
   });
 
   it("an erased org's receipt carries neither field (no oracle), the other tenant's is unchanged", async () => {
-    const a = await delegatedTenant(pgx, `SgE${String(++n)}`, 1_000_000n);
-    const b = await delegatedTenant(pgx, `SgF${String(++n)}`, 1_000_000n);
+    const a = await delegatedTenant(pgx, `SgE${String(++n)}`, 1_000_000n, { personOwner: true });
+    const b = await delegatedTenant(pgx, `SgF${String(++n)}`, 1_000_000n, { personOwner: true });
     const ma = await made(a);
     const mb = await made(b);
     await signIt(a, ma.action, 1);

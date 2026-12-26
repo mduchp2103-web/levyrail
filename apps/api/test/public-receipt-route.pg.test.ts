@@ -206,8 +206,8 @@ describePg("GET /public/receipts/{public_id} (ADR-005 §2.11, real Postgres)", (
   const pair = async () => {
     const k = String(++n);
     return {
-      a: await delegatedTenant(pgx, `PrA${k}`, 1_000_000n),
-      b: await delegatedTenant(pgx, `PrB${k}`, 1_000_000n),
+      a: await delegatedTenant(pgx, `PrA${k}`, 1_000_000n, { personOwner: true }),
+      b: await delegatedTenant(pgx, `PrB${k}`, 1_000_000n, { personOwner: true }),
     };
   };
 

@@ -118,8 +118,8 @@ describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
     ).key;
 
   const tenants = async () => {
-    const a = await delegatedTenant(pgx, "EpA", 1_000_000n);
-    const b = await delegatedTenant(pgx, "EpB", 1_000_000n);
+    const a = await delegatedTenant(pgx, "EpA", 1_000_000n, { personOwner: true });
+    const b = await delegatedTenant(pgx, "EpB", 1_000_000n, { personOwner: true });
     return { a, b, ida: await verifiedAction(pgx, app, a, KID), idb: await verifiedAction(pgx, app, b, KID) }; // prettier-ignore
   };
 
@@ -175,7 +175,7 @@ describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
   });
 
   it("an agent's key reads only its own agent's actions, though another agent of the same org has one", async () => {
-    const a = await delegatedTenant(pgx, "EpG", 1_000_000n);
+    const a = await delegatedTenant(pgx, "EpG", 1_000_000n, { personOwner: true });
     const ida = await verifiedAction(pgx, app, a, KID);
     // A second agent of the same org, with its own key.
     const [other] = (
@@ -213,8 +213,8 @@ describePg("the evidence pack routes (ADR-034 §4.1, real Postgres)", () => {
 
   it("a sandbox action's list is never signed: its pack is served unsigned and no job is queued, in A's org or in B's", async () => {
     // Receipts that were never signed, as a sandbox action's is (ADR-018a §2.5).
-    const a = await delegatedTenant(pgx, "EpNA", 1_000_000n);
-    const b = await delegatedTenant(pgx, "EpNB", 1_000_000n);
+    const a = await delegatedTenant(pgx, "EpNA", 1_000_000n, { personOwner: true });
+    const b = await delegatedTenant(pgx, "EpNB", 1_000_000n, { personOwner: true });
     const ida = await verifiedAction(pgx, app, a, null);
     await verifiedAction(pgx, app, b, null);
     const approver = await session(a.org, "approver");

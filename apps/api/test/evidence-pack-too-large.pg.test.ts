@@ -60,8 +60,8 @@ describePg("a pack over its limit on the private routes (ADR-034 §4.1, real Pos
   };
 
   it("an action: 413 with the problem, no body of a pack; the other tenant's id is 404", async () => {
-    const a = await delegatedTenant(pgx, "PlA", 1_000_000n);
-    const b = await delegatedTenant(pgx, "PlB", 1_000_000n);
+    const a = await delegatedTenant(pgx, "PlA", 1_000_000n, { personOwner: true });
+    const b = await delegatedTenant(pgx, "PlB", 1_000_000n, { personOwner: true });
     const action = await verifiedAction(pgx, app, a, null);
     const ownerA = await session(a.org);
     const ownerB = await session(b.org);

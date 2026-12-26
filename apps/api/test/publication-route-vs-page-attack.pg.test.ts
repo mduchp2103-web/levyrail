@@ -377,7 +377,9 @@ describePg("the publication route against the public page (attack, real Postgres
     });
 
   const made = async (name: string, set: CheckSet) => {
-    const tenant = await delegatedTenant(pgx, `${name}${String(++n)}`, 1_000_000n);
+    const tenant = await delegatedTenant(pgx, `${name}${String(++n)}`, 1_000_000n, {
+      personOwner: true,
+    });
     // A site with a public name: the page shows no host of a local-only suffix (api-spec §6.6).
     const baseUrl = `https://site-${String(n)}.example.com`;
     const wordpress = { orgId: tenant.org, kind: "wordpress", baseUrl, credentialRef: "WP_DEMO" };

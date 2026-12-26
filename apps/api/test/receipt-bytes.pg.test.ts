@@ -73,7 +73,7 @@ describePg("the receipt's JSON, byte for byte (real Postgres)", () => {
 
   it("is the pinned text, in each tenant, with and without an issuer", async () => {
     for (const label of ["Rb one", "Rb two"]) {
-      const t = await delegatedTenant(pgx, "Rb", 1_000_000n);
+      const t = await delegatedTenant(pgx, "Rb", 1_000_000n, { personOwner: true });
       const id = await verifiedAction(pgx, app, t, KID);
       const read = (issuer: string | null) =>
         withOrgSnapshot(pgx.app, t.org, (tx) => buildReceipt(tx, t.org, id, "USD", issuer));
