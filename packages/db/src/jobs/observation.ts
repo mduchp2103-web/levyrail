@@ -1,6 +1,6 @@
 import { and, count, eq } from "drizzle-orm";
 import type { Db } from "../db.js";
-import { actionEvents, actionObservations, actions, executionReports, jobs } from "../schema.js";
+import { actionObservations, actions, executionReports, jobs } from "../schema.js";
 import { lockAction, transition } from "../actions/transitions.js";
 import {
   type HeldJob,
@@ -29,8 +29,8 @@ export interface Observation {
  * `not_seen` and `inconclusive` change nothing and schedule the next read on the schedule of
  * ADR-001c §1; after the last one nothing is scheduled (manual check). `null` = this action
  * cannot be observed: the job ends, nothing is stored, nothing is scheduled. Never FAILED.
- * F12-2 (0188): once the token lapsed (the token_expiry job ended the execution UNKNOWN) or the
- * report came late, the observation is stored and the job ends as a manual check.
+ * F12-2 (0188): for an `http.request` with no live `unknown` report (an unused, revoked or late
+ * token), the observation is stored and the job ends as a manual check.
  */
 export async function recordObservation(
   db: Db,
@@ -41,7 +41,7 @@ export async function recordObservation(
   return underClaim(db, job, "reconcile", now, async (tx) => {
     await lockAction(tx, job.actionId);
     const [a] = await tx
-      .select({ exec: actions.executionStatus, mode: actions.executionMode })
+      .select({ exec: actions.executionStatus, mode: actions.executionMode, type: actions.type })
       .from(actions)
       .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId)));
     if (a?.exec !== "UNKNOWN" || a.mode !== "delegated") {
@@ -66,31 +66,24 @@ export async function recordObservation(
       })
       .returning({ id: actionObservations.id });
     if (row === undefined) throw new Error("observation not stored");
-    const [lapse] = await tx
-      .select({ id: actionEvents.id })
-      .from(actionEvents)
-      .where(
-        and(
-          eq(actionEvents.orgId, job.orgId),
-          eq(actionEvents.actionId, job.actionId),
-          eq(actionEvents.axis, "execution"),
-          eq(actionEvents.toStatus, "UNKNOWN"),
-          eq(actionEvents.source, "token_expiry"),
-        ),
-      )
-      .limit(1);
-    const [late] = await tx
-      .select({ id: executionReports.id })
-      .from(executionReports)
-      .where(
-        and(
-          eq(executionReports.orgId, job.orgId),
-          eq(executionReports.actionId, job.actionId),
-          eq(executionReports.late, true),
-        ),
-      )
-      .limit(1);
-    if (lapse !== undefined || late !== undefined) {
+    // F12-2 (0188, ADR-006 §7.2 item 3): an `http.request` leaves UNKNOWN by observation only
+    // after a live `unknown` report; otherwise the read is stored and a person decides.
+    const [live] =
+      a.type === "http.request"
+        ? await tx
+            .select({ id: executionReports.id })
+            .from(executionReports)
+            .where(
+              and(
+                eq(executionReports.orgId, job.orgId),
+                eq(executionReports.actionId, job.actionId),
+                eq(executionReports.late, false),
+                eq(executionReports.outcome, "unknown"),
+              ),
+            )
+            .limit(1)
+        : [{ id: "" }];
+    if (live === undefined) {
       await finish(tx, job);
       return "manual_check" as const;
     }

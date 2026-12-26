@@ -69,7 +69,12 @@ describePg("F12-2: no SUCCEEDED by observation after a lapsed token (0188, real 
     tokenHash: string;
   }
   /** A delegated action with this stored plan, approved, with its hold and token (DISPATCHING). */
-  const started = async (k: K, plan: string[] | null = PLAN, seconds = 300): Promise<Started> => {
+  const started = async (
+    k: K,
+    plan: string[] | null = PLAN,
+    seconds = 300,
+    type = "http.request",
+  ): Promise<Started> => {
     const t = ten[k];
     const name = `o${String(++n)}`;
     const action = await withOrg(app, t.org, async (tx) => {
@@ -77,7 +82,7 @@ describePg("F12-2: no SUCCEEDED by observation after a lapsed token (0188, real 
         .insert(actions)
         .values({
           orgId: t.org,
-          type: "http.request",
+          type,
           agentId: t.agent,
           apiKeyId: t.key,
           idempotencyKey: name,
@@ -291,12 +296,25 @@ describePg("F12-2: no SUCCEEDED by observation after a lapsed token (0188, real 
             const [r] = await row(tx, s.k, s.action, job.jobId);
             await succeed(tx, s.k, s.action, { observation_id: r?.id });
           }),
-          /observation_after_lapse/,
+          /observation_without_live_report/,
         );
         expect((await state(s.action))?.exec).toBe("UNKNOWN");
       }
     },
   );
+
+  it("control: another type still leaves UNKNOWN by observation after an expiry (ADR-006 §7.5 test 8)", async () => {
+    for (const k of ["A", "B"] as const) {
+      const s = await started(k, PLAN, 2, "custom.ship_order");
+      await wait(2_100);
+      await withOrg(app, ten[k].org, (tx) =>
+        tx.execute(sql`select expire_execution_token(${s.action}::uuid)`),
+      );
+      const job = await claim(s.action);
+      expect(await record(k, job, seen("present"))).toBe("succeeded");
+      expect((await state(s.action))?.exec).toBe("SUCCEEDED");
+    }
+  });
 
   it("control: after a report `unknown`, present still makes it SUCCEEDED, for each tenant", async () => {
     for (const k of ["A", "B"] as const) {
