@@ -342,10 +342,10 @@ describePg("the writer of an evidence pack's list (real Postgres)", () => {
     for (const kid of [second, "lr-202612-00000000"])
       await expectDbError(record(j, m, jcs(p), { kid }), /receipt_key_unusable/);
     for (const state of [
-      sql`revoked_at = now(), revoke_reason = 'compromised'`,
+      sql`revoked_at = now(), revoke_reason = 'compromised', untrusted_from = now()`,
       sql`retired_at = now()`,
     ]) {
-      await w.raw(sql`update receipt_signing_keys set activated_at = now() - interval '1 hour', revoked_at = null, revoke_reason = null,
+      await w.raw(sql`update receipt_signing_keys set activated_at = now() - interval '1 hour', revoked_at = null, revoke_reason = null, untrusted_from = null,
                         retired_at = null where kid = ${second}`);
       await w.raw(sql`update receipt_signing_keys set ${state} where kid = ${second}`); // prettier-ignore
       await expectDbError(record(j, m, jcs(p), { kid: second }), /receipt_key_unusable/);

@@ -221,7 +221,7 @@ describePg("the evidence pack of an action receipt (real Postgres)", () => {
   it("the revoked key of the signer turns signing off and the job waits, never an endless failure", async () => {
     const o = org(1);
     const revoke = (at: string | null, why: string | null) =>
-      setup(sql`update receipt_signing_keys set revoked_at = ${at}::timestamptz, revoke_reason = ${why} where kid = ${kid}`); // prettier-ignore
+      setup(sql`update receipt_signing_keys set revoked_at = ${at}::timestamptz, revoke_reason = ${why}, untrusted_from = ${at}::timestamptz where kid = ${kid}`); // prettier-ignore
     const own = await signer(); // a gate of its own: it stays off
     await revoke("2099-01-01T00:00:00Z", "other");
     try {
