@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Dashboard v2 · The shell and the page change</title>
+<link rel="stylesheet" href="../../../apps/web/src/design/tokens.css" />
+<link rel="stylesheet" href="base.css" />
+<style>
+  .board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; max-width: 1280px; }
+  .shot { background: var(--lr-color-surface); border-radius: var(--lr-radius-lg); padding: 12px; }
+  .shot h3 { margin: 0 0 2px; font-size: var(--lr-text-md); }
+  .shot .when { font: 600 12px/1.4 var(--lr-font-mono); color: var(--lr-color-accent); }
+  .shot p { margin: 8px 0 0; font-size: 13px; color: var(--lr-color-text-muted); }
+  .mini { position: relative; height: 200px; border: 1px solid var(--lr-color-border); border-radius: 10px; overflow: hidden; display: grid; grid-template-columns: 64px 1fr; background: var(--lr-color-bg); margin-top: 8px; }
+  .mini .ms { background: var(--lr-color-surface); border-right: 1px solid var(--lr-color-border); padding: 10px 6px; display: grid; gap: 5px; align-content: start; }
+  .mini .mn { height: 14px; border-radius: 4px; background: var(--lr-neutral-100); }
+  .mini .mn.on { background: var(--lr-neutral-200); box-shadow: inset 2px 0 var(--lr-color-accent); }
+  .mini .mn.pr { background: var(--lr-neutral-300); }
+  .mini .mt { position: relative; height: 22px; background: var(--lr-color-surface); border-bottom: 1px solid var(--lr-color-border); }
+  .mini .mt .progress-line { bottom: -1px; }
+  .mini .mb { padding: 10px; display: grid; gap: 8px; }
+  .mini .mh { height: 12px; width: 50%; border-radius: 4px; background: var(--lr-neutral-700); }
+  .mini .mc { height: 40px; border-radius: 6px; background: var(--lr-color-surface); border: 1px solid var(--lr-color-border); }
+  .mini .mc.amber { background: var(--lr-color-warning-soft); border-color: var(--lr-color-warning-border); }
+  .mini .mc.dim { opacity: 0.55; }
+  .mini .tip { position: absolute; left: 70px; top: 60px; font-size: 11px; background: var(--lr-ink); color: #fff; padding: 3px 7px; border-radius: 6px; }
+  .cursor { position: absolute; left: 40px; width: 12px; height: 12px; border-radius: 50%; background: rgb(17 17 17 / 0.25); border: 2px solid var(--lr-ink); }
+  .rules { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; max-width: 1280px; }
+  .rule { background: var(--lr-color-surface); border-radius: var(--lr-radius-lg); padding: 16px; font-size: 14px; }
+  .rule h3 { margin: 0 0 6px; font-size: var(--lr-text-md); }
+  .rule p { margin: 0; color: var(--lr-color-text-muted); }
+  .pill-states { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .state-pill.paused { background: var(--lr-color-danger-soft); border-color: var(--lr-color-danger-border); color: var(--lr-color-danger); }
+  .state-pill.paused .dot { background: var(--lr-color-danger); }
+  .pop { position: absolute; right: 24px; top: 64px; width: 360px; background: var(--lr-color-surface); border: 1px solid var(--lr-color-border); border-radius: var(--lr-radius-lg); box-shadow: var(--lr-shadow-lg); padding: 16px; font-size: 14px; z-index: 3; }
+  .pop h3 { margin: 0 0 6px; font-size: var(--lr-text-md); }
+  .pop p { margin: 0 0 12px; color: var(--lr-color-text-muted); }
+  .wsmenu { position: absolute; left: 12px; top: 130px; width: 290px; background: var(--lr-color-surface); border: 1px solid var(--lr-color-border); border-radius: var(--lr-radius-lg); box-shadow: var(--lr-shadow-lg); padding: 8px; z-index: 3; font-size: 14px; }
+  .wsmenu .h { font: 600 11px/1 var(--lr-font-sans); letter-spacing: var(--lr-tracking-caps); text-transform: uppercase; color: var(--lr-color-text-subtle); padding: 10px 10px 6px; }
+  .wsmenu .o { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; }
+  .wsmenu .o.on { background: var(--lr-neutral-100); font-weight: 600; }
+  .wsmenu .o .r { margin-left: auto; font-size: 12px; color: var(--lr-color-text-subtle); }
+  .sheetbg { position: absolute; inset: 0; background: rgb(17 17 17 / 0.35); z-index: 2; }
+  .msheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; background: var(--lr-color-surface); border-radius: 20px 20px 0 0; padding: 10px 16px 28px; }
+  .msheet .grab { width: 40px; height: 4px; border-radius: 4px; background: var(--lr-neutral-300); margin: 0 auto 12px; }
+  .msheet .h { font: 600 11px/1 var(--lr-font-sans); letter-spacing: var(--lr-tracking-caps); text-transform: uppercase; color: var(--lr-color-text-subtle); margin: 14px 4px 6px; }
+  .msheet .o { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 4px; font-size: 16px; border-bottom: 1px solid var(--lr-color-border); }
+  .msheet .o .ic { width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--lr-neutral-500); }
+  .msheet .o .r { margin-left: auto; color: var(--lr-color-text-subtle); font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header>
+    <p class="cap">Dashboard v2 proposal · pictures only</p>
+    <h1>The shell and the page change</h1>
+    <p>The frame around every page: the menu, the client switcher, the top bar with search and the agents' state, and what happens between a press and the next page. The aim is the one asked of the landing: no blank frame, no jump, and a press that answers at once.</p>
+  </header>
+
+  <div>
+    <p class="cap">Page change, Overview → Approvals, as a storyboard (times from the press)</p>
+    <div class="board">
+      <div class="shot"><span class="when">0 ms · pointerdown</span><h3>The press answers</h3>
+        <div class="mini"><div class="ms"><div class="mn on"></div><div class="mn pr"></div><div class="mn"></div><div class="mn"></div></div><div><div class="mt"></div><div class="mb"><div class="mh"></div><div class="mc amber"></div><div class="mc"></div><div class="mc"></div></div></div><span class="cursor" style="top:28px;left:42px"></span></div>
+        <p>The link darkens in the same frame. Its data request starts now, on pointerdown, not on click; on hover it started already.</p></div>
+      <div class="shot"><span class="when">0–150 ms</span><h3>The old page stays</h3>
+        <div class="mini"><div class="ms"><div class="mn"></div><div class="mn on"></div><div class="mn"></div><div class="mn"></div></div><div><div class="mt"></div><div class="mb"><div class="mh"></div><div class="mc amber"></div><div class="mc"></div><div class="mc"></div></div></div></div>
+        <p>The menu already marks Approvals. The Overview stays fully visible and usable; nothing blanks, nothing says "Loading".</p></div>
+      <div class="shot"><span class="when">after 150 ms, only if still waiting</span><h3>A quiet line</h3>
+        <div class="mini"><div class="ms"><div class="mn"></div><div class="mn on"></div><div class="mn"></div><div class="mn"></div></div><div><div class="mt"><span class="progress-line" style="width:60%"></span></div><div class="mb"><div class="mh"></div><div class="mc amber dim"></div><div class="mc dim"></div><div class="mc dim"></div></div></div></div>
+        <p>A 2 px line under the top bar, and the old content dims a little. Under 150 ms nothing shows at all, so a fast change has no flicker.</p></div>
+      <div class="shot"><span class="when">data ready · one frame</span><h3>The new page, whole</h3>
+        <div class="mini"><div class="ms"><div class="mn"></div><div class="mn on"></div><div class="mn"></div><div class="mn"></div></div><div><div class="mt"></div><div class="mb"><div class="mh" style="width:35%"></div><div class="mc amber"></div><div class="mc amber"></div><div class="mc amber"></div></div></div></div>
+        <p>Swapped in one frame at its final size, scroll at the top, focus on the page title. A second visit shows the kept copy at once and refreshes it in place.</p></div>
+    </div>
+  </div>
+
+  <div class="rules">
+    <div class="rule"><h3>Kept data</h3><p>Each page's last answer is kept per workspace and client. A revisit draws from it in the first frame and replaces it quietly when the fresh answer comes. Changing client clears it, so one client's data is never drawn under another's name.</p></div>
+    <div class="rule"><h3>Skeletons, only for a first visit</h3><p>A first visit with nothing kept after 150 ms shows the page's own shape in grey, at the final sizes, so the content lands without a jump. Never a spinner in the middle of a blank page.</p></div>
+    <div class="rule"><h3>The splash, only until paint</h3><p>The opening mark is shown until the first page can paint, not for a fixed 1.4 s. On the local build that saves 0.9 to 1.35 s on the first open of each session (README, item 1).</p></div>
+  </div>
+
+  <div>
+    <p class="cap">Desktop · 1280 · the client switcher open, and the kill switch in the top bar</p>
+    <div class="frame desk" style="min-height:560px">
+      <div class="shell" style="min-height:560px">
+        <aside class="side">
+          <div class="brand"><span class="mark"></span>Levyrail</div>
+          <div class="ws" style="outline:2px solid var(--lr-color-accent);outline-offset:2px"><span class="avatar">NS</span><div><b>Northwind Studio</b><small>Client: Harbor Coffee</small></div><span class="chev">⌃</span></div>
+          <a class="nav"><span class="ic"></span>Overview</a>
+          <a class="nav"><span class="ic"></span>Approvals<span class="count">3</span></a>
+          <a class="nav"><span class="ic"></span>Receipts</a>
+          <div class="grow"></div>
+        </aside>
+        <div>
+          <div class="top">
+            <span class="crumbs">Harbor Coffee / <b>Overview</b></span>
+            <span class="search">Search actions, receipts, keys<span class="kbd">⌘K</span></span>
+            <span class="state-pill" style="outline:2px solid var(--lr-color-accent);outline-offset:2px"><span class="dot"></span>Agents running</span>
+          </div>
+          <div class="main"><div class="ph"><div><h1>Overview</h1></div></div><div class="grid g3"><div class="card" style="height:150px"></div><div class="card" style="height:150px"></div><div class="card" style="height:150px"></div></div></div>
+        </div>
+      </div>
+      <div class="wsmenu">
+        <div class="h">Northwind Studio · clients</div>
+        <div class="o on"><span class="avatar" style="width:24px;height:24px;font-size:11px">HC</span>Harbor Coffee<span class="r">3 waiting</span></div>
+        <div class="o"><span class="avatar" style="width:24px;height:24px;font-size:11px">LB</span>Linden Bakery<span class="r">0</span></div>
+        <div class="o"><span class="avatar" style="width:24px;height:24px;font-size:11px">OS</span>Oak Street Dental<span class="r">1 unknown</span></div>
+        <div class="h">Workspace</div>
+        <div class="o">All clients</div><div class="o">Workspace settings</div>
+      </div>
+      <div class="pop">
+        <h3>Agents are running</h3>
+        <p>Pausing stops every agent in Harbor Coffee from starting a new action. Actions already sent finish and are checked as usual.</p>
+        <div style="display:flex;gap:8px;justify-content:flex-end"><a class="btn quiet">Keep running</a><a class="btn danger">Pause all agents</a></div>
+      </div>
+      <div class="note" style="left:330px;top:410px;max-width:330px"><b>The switcher shows what waits</b>Each client shows its waiting or unknown count, so you can see where you are needed without opening each one.</div>
+      <div class="note" style="left:700px;top:410px;max-width:330px"><b>The pill says the state, the button says the act</b>"Agents running" is the state; "Pause all agents" is what the press does. When paused, the pill reads "Agents paused" in red and the act is "Resume" (R10-F6).</div>
+    </div>
+  </div>
+
+  <div class="pill-states">
+    <span class="cap" style="margin:0">Top-bar pill states:</span>
+    <span class="state-pill"><span class="dot"></span>Agents running</span>
+    <span class="state-pill paused"><span class="dot"></span>Agents paused · since 14:05 UTC</span>
+    <span class="state-pill" style="background:var(--lr-color-warning-soft);border-color:var(--lr-color-warning-border);color:var(--lr-color-warning)"><span class="dot" style="background:var(--lr-color-warning)"></span>1 outcome unknown</span>
+  </div>
+
+  <div class="row">
+    <div>
+      <p class="cap">Phone · 390 · tab bar</p>
+      <div class="frame phone">
+        <div class="ptop"><span class="mark"></span><span class="ws-chip">Harbor Coffee ⌄</span><span class="sp"></span><span class="state-pill" style="height:32px;padding:0 10px"><span class="dot"></span>Running</span></div>
+        <div class="pmain"><h1>Overview</h1><div class="card" style="height:150px;margin-top:12px"></div><div class="card" style="height:110px;margin-top:12px"></div><div class="card" style="height:110px;margin-top:12px"></div></div>
+        <nav class="tabbar"><span class="tab on"><span class="ic"></span>Overview</span><span class="tab"><span class="count">3</span><span class="ic"></span>Approvals</span><span class="tab"><span class="ic"></span>Receipts</span><span class="tab"><span class="ic"></span>Menu</span></nav>
+      </div>
+    </div>
+    <div>
+      <p class="cap">Phone · 390 · Menu open</p>
+      <div class="frame phone">
+        <div class="ptop"><span class="mark"></span><span class="ws-chip">Harbor Coffee ⌄</span><span class="sp"></span><span class="state-pill" style="height:32px;padding:0 10px"><span class="dot"></span>Running</span></div>
+        <div class="pmain"><h1>Overview</h1><div class="card" style="height:150px;margin-top:12px"></div></div>
+        <div class="sheetbg"></div>
+        <div class="msheet"><div class="grab"></div>
+          <div class="h">Agents</div>
+          <div class="o"><span class="ic"></span>Policies<span class="r">›</span></div>
+          <div class="o"><span class="ic"></span>Connections<span class="r">›</span></div>
+          <div class="h">Spend</div>
+          <div class="o"><span class="ic"></span>Budgets<span class="r">›</span></div>
+          <div class="o"><span class="ic"></span>Reports<span class="r">›</span></div>
+          <div class="h">Account</div>
+          <div class="o"><span class="ic"></span>Settings<span class="r">›</span></div>
+          <div class="o" style="color:var(--lr-color-danger);border-bottom:0"><span class="ic" style="border-color:var(--lr-color-danger)"></span>Pause all agents…</div>
+        </div>
+      </div>
+    </div>
+    <section class="notes" style="max-width:360px">
+      <h2>Phone</h2>
+      <ul>
+        <li>Four tabs: Overview, Approvals (with the count), Receipts, Menu. Today there are three and Receipts is two levels down.</li>
+        <li>The top bar shows the agents' state as a word. Today it is a one-tap red pause icon; pausing moves into Menu and asks once.</li>
+        <li>Menu is a sheet over the page, not a new page: the page under it stays as it was.</li>
+        <li>Every target is at least 44 px high, and the tab bar keeps clear of the home indicator.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+</body>
+</html>
