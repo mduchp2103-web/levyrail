@@ -2043,6 +2043,59 @@ code.lr-secret {
   color: var(--lr-color-text-muted);
 }
 
+/* Confirmations card of the receipt (ADR-034 §3, C12's visuals): one row per party, the state on
+   the left and its action on the right; the row stacks and the button is full width at 640px. */
+.lr-confirm-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.lr-confirm-row {
+  display: flex;
+  gap: var(--lr-space-4);
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: var(--lr-space-3) 0;
+}
+.lr-confirm-row + .lr-confirm-row {
+  border-top: 1px solid var(--lr-color-border);
+}
+.lr-confirm-row h3 {
+  margin: 0;
+  font-size: inherit;
+}
+.lr-confirm-row p {
+  margin: var(--lr-space-1) 0 0;
+}
+/* The history is a list for screen readers, not bullets: one muted line each, flush left. */
+.lr-confirm-history {
+  list-style: none;
+  margin: var(--lr-space-1) 0 0;
+  padding: 0;
+}
+.lr-confirm-line,
+.lr-confirm-history {
+  color: var(--lr-color-text-muted);
+  max-width: 70ch;
+}
+.lr-confirm-action {
+  flex: none;
+}
+@media (max-width: 640px) {
+  .lr-confirm-row {
+    flex-direction: column;
+  }
+  .lr-confirm-action,
+  .lr-confirm-action .lr-btn {
+    width: 100%;
+  }
+  /* A ghost button has no edge: at full width it reads as loose centred text. "Withdraw" keeps its
+     own width at the start of the row, the quieter of the two actions (C12 on #2220). */
+  .lr-confirm-action .lr-btn--ghost {
+    width: auto;
+  }
+}
+
 /* Proposed content on the action page: a person reads all of it before deciding (hard rule 4),
    so it wraps and is never cut off at the card's edge; text in the body font (C12 on #2215). */
 .content-field {

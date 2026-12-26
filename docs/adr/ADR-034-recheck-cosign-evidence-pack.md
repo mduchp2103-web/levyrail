@@ -326,8 +326,7 @@ rule, and no confirmation builder can copy it.
      again, up to five attempts. Apart from a change of the address (above), only these void a
      request (amended 25/12/2026): a provable permanent failure (the provider refused the address,
      or a fifth attempt that provably sent nothing), or, before anything is sent, a locked client
-     org (`org_locked`) or a client org with no agency any more (no agency or account name to
-     show). The agency can then ask again.
+     org (`org_locked`) or a client org with no agency any more (no name to show). The agency can then ask again.
    - **Its form:** the 16 random bytes in base64url without padding, 22 characters. The stored hash
      is the SHA-256 of those 22 ASCII characters, so the API hashes what the page sends and C1's
      functions compare hashes only.
@@ -399,6 +398,11 @@ receipt need not be published:
   `client_confirmed_version` is set, else the current one. Either way it is `VERIFIED` and signed;
 - the agency's display name;
 - `client_confirmed_version` (step 5).
+
+**The agency's display name** (amended 26/12/2026), in the e-mail and on the page: the name the
+agency chose for this client's reports (`report_branding`), else "An agency that uses Levyrail", as
+long as the client org has an agency. The account's name is never shown: sign-up makes it from the
+person's e-mail address, and the client is a third party to that person.
 
 It never shows the payload, cost, policy, ids of users, agents or keys, or the address.
 
@@ -536,7 +540,7 @@ No name, address, user id or org id is in it (ADR-018 §2).
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ----------------------------------- |
 | `manifest.json`, `manifest.jws`             | The manifest (below) and its signature                                                                                                            | yes     | yes                                 |
 | `README.txt`                                | How to check each file: the open verifiers' commands and the DSS steps (§4.4)                                                                     | yes     | yes                                 |
-| `receipt.json`                              | The receipt as the API returns it: private, or as `GET /public/receipts/{id}`                                                                     | yes     | yes                                 |
+| `receipt.json`                              | The receipt as the API returns it: private (without `public` and `public_id`), or as `GET /public/receipts/{id}`                                  | yes     | yes                                 |
 | `receipt.jws`                               | Each signature of the receipt, one per line                                                                                                       | yes     | yes                                 |
 | `jwks.json`                                 | Every public key that a JWS in the pack names, retired ones included, with its status as served (ADR-018 §5)                                      | yes     | yes                                 |
 | `anchors/<period>.json`                     | The `anchors[]` entries of every JWS in the pack whose leaf is in that period (ADR-023 §4.1)                                                      | yes     | yes                                 |
@@ -547,6 +551,9 @@ No name, address, user id or org id is in it (ADR-018 §2).
 | `rechecks/<id>/receipt.json`, `receipt.jws` | Each re-check's receipt and signatures; their anchors are in `anchors/`                                                                           | yes     | no (§2.6)                           |
 | `confirmations/<id>.jws`                    | Each confirmation and withdrawal (§3.3), its signatures one per line as in `receipt.jws` (a re-signing adds one); their anchors are in `anchors/` | yes     | yes (none for `host_private`, §3.2) |
 | `summary.pdf`                               | A readable copy (§4.3)                                                                                                                            | yes     | yes                                 |
+
+A verification's `public` and `public_id` (ADR-032 §3.6a) are left out of `receipt.json` (amended
+26/12/2026): they say whether its owner publishes it now, which can change after the pack is signed.
 
 **Two files: the list, and a signed statement over it.** ADR-018 §2 caps a signed payload at
 16 KiB, which holds only about 85 file entries. So the list is not signed itself:
