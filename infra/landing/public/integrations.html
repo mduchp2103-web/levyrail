@@ -24,7 +24,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Levyrail" />
     <meta name="application-name" content="Levyrail" />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=522140e741" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -33,8 +33,27 @@
         <a class="brand" href="/" aria-label="Levyrail home"
           ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
         >
+        <nav class="nav" aria-label="Sections">
+          <a href="/#connect">Connect</a>
+          <a href="/#how">How it works</a>
+          <a href="/integrations" aria-current="page">Integrations</a>
+          <a href="/#pricing">Pricing</a>
+          <a href="/docs">Docs</a>
+        </nav>
         <div class="top-end">
           <a class="btn btn-p btn-sm" href="/early-access">Get early access</a>
+          <details class="menu-d">
+            <summary class="menu-btn">
+              <span class="menu-icon" aria-hidden="true"></span><span class="menu-text">Menu</span>
+            </summary>
+            <nav class="menu-panel" aria-label="Menu">
+              <a href="/#connect">Connect</a>
+              <a href="/#how">How it works</a>
+              <a href="/integrations" aria-current="page">Integrations</a>
+              <a href="/#pricing">Pricing</a>
+              <a href="/docs">Docs</a>
+            </nav>
+          </details>
         </div>
       </div>
     </header>
@@ -52,7 +71,9 @@
           <ul class="ints-grid" role="list">
             <li class="card ints-card" data-label="beta">
               <div class="ints-head">
-                <img src="/notion-logo.png" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/notion-logo.png" alt="" width="28" height="28"
+                /></span>
                 <h3>Notion</h3>
                 <span class="tag ints-tag">Beta</span>
               </div>
@@ -63,7 +84,9 @@
             </li>
             <li class="card ints-card" data-label="beta">
               <div class="ints-head">
-                <img src="/wordpress-logo.png" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/wordpress-logo.png" alt="" width="28" height="28"
+                /></span>
                 <h3>WordPress</h3>
                 <span class="tag ints-tag">Beta</span>
               </div>
@@ -74,7 +97,9 @@
             </li>
             <li class="card ints-card" data-label="coming-soon">
               <div class="ints-head">
-                <img src="/icon-store.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/icon-store.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>Shopify</h3>
                 <span class="tag ints-tag">Coming soon</span>
               </div>
@@ -82,7 +107,9 @@
             </li>
             <li class="card ints-card" data-label="coming-soon">
               <div class="ints-head">
-                <img src="/icon-cart.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/icon-cart.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>WooCommerce</h3>
                 <span class="tag ints-tag">Coming soon</span>
               </div>
@@ -90,7 +117,9 @@
             </li>
             <li class="card ints-card" data-label="coming-soon">
               <div class="ints-head">
-                <img src="/icon-card.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/icon-card.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>Stripe</h3>
                 <span class="tag ints-tag">Coming soon</span>
               </div>
@@ -98,7 +127,9 @@
             </li>
             <li class="card ints-card" data-label="coming-soon">
               <div class="ints-head">
-                <img src="/icon-chat.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/icon-chat.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>Slack</h3>
                 <span class="tag ints-tag">Coming soon</span>
               </div>
@@ -106,7 +137,9 @@
             </li>
             <li class="card ints-card" data-label="coming-soon">
               <div class="ints-head">
-                <img src="/icon-envelope.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/icon-envelope.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>Gmail</h3>
                 <span class="tag ints-tag">Coming soon</span>
               </div>
@@ -114,7 +147,9 @@
             </li>
             <li class="card ints-card" data-label="coming-soon">
               <div class="ints-head">
-                <img src="/icon-layout.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/icon-layout.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>Webflow</h3>
                 <span class="tag ints-tag">Coming soon</span>
               </div>
@@ -122,7 +157,9 @@
             </li>
             <li class="card ints-card" data-label="coming-soon">
               <div class="ints-head">
-                <img src="/icon-send.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/icon-send.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>Mailchimp</h3>
                 <span class="tag ints-tag">Coming soon</span>
               </div>
@@ -135,7 +172,9 @@
           <ul class="ints-grid" role="list">
             <li class="card ints-card" data-label="beta">
               <div class="ints-head">
-                <img src="/icon-rest-api.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/icon-rest-api.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>REST API</h3>
                 <span class="tag ints-tag">Beta</span>
               </div>
@@ -150,8 +189,9 @@
                   target="_blank"
                   rel="noopener"
                   aria-label="MCP home page (opens modelcontextprotocol.io in a new tab)"
-                  ><img src="/mcp.svg" alt="" width="28" height="28"
-                /></a>
+                  ><span class="ints-tile"
+                    ><img src="/mcp.svg" alt="" width="28" height="28" /></span
+                ></a>
                 <h3>MCP</h3>
                 <span class="tag ints-tag">Beta</span>
               </div>
@@ -164,7 +204,9 @@
             </li>
             <li class="card ints-card" data-label="beta">
               <div class="ints-head">
-                <img src="/python.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/python.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>Python</h3>
                 <span class="tag ints-tag">Beta</span>
               </div>
@@ -173,7 +215,9 @@
             </li>
             <li class="card ints-card" data-label="beta">
               <div class="ints-head">
-                <img src="/icon-code.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/icon-code.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>TypeScript</h3>
                 <span class="tag ints-tag">Beta</span>
               </div>
@@ -181,7 +225,7 @@
             </li>
             <li class="card ints-card" data-label="at-launch">
               <div class="ints-head">
-                <img src="/n8n.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"><img src="/n8n.svg" alt="" width="28" height="28" /></span>
                 <h3>n8n</h3>
                 <span class="tag ints-tag">At launch</span>
               </div>
@@ -190,31 +234,35 @@
                 released yet; this page says so when it is.
               </p>
             </li>
-            <li class="card ints-card" data-label="guide">
+            <li class="card ints-card" data-label="coming-soon">
               <div class="ints-head">
-                <img src="/icon-loop.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/icon-loop.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>Make</h3>
-                <span class="tag ints-tag">Guide</span>
+                <span class="tag ints-tag">Coming soon</span>
               </div>
               <p>
-                A step-by-step guide for its HTTP module. A guide, not an app in its store, and not
-                tested inside Make.
+                A step-by-step guide for its HTTP module, on this site at launch. Not an app in its
+                store, and not tested inside Make.
               </p>
             </li>
-            <li class="card ints-card" data-label="guide">
-              <div class="ints-head">
-                <img src="/icon-bolt.svg" alt="" width="28" height="28" />
+            <li class="card ints-card" data-label="coming-soon">
+              <div class="ints-head ints-word">
+                <img src="/zapier-logo.svg" alt="" width="28" height="28" />
                 <h3>Zapier</h3>
-                <span class="tag ints-tag">Guide</span>
+                <span class="tag ints-tag">Coming soon</span>
               </div>
               <p>
-                A step-by-step guide for its HTTP module. A guide, not an app in its store, and not
-                tested inside Zapier.
+                A step-by-step guide for its HTTP module, on this site at launch. Not an app in its
+                store, and not tested inside Zapier.
               </p>
             </li>
             <li class="card ints-card" data-label="beta">
               <div class="ints-head">
-                <img src="/langchain-symbol-dark.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/langchain-symbol-dark.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>LangChain</h3>
                 <span class="tag ints-tag">Beta</span>
               </div>
@@ -226,7 +274,9 @@
             </li>
             <li class="card ints-card" data-label="beta">
               <div class="ints-head">
-                <img src="/icon-nodes.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/icon-nodes.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>OpenAI Agents</h3>
                 <span class="tag ints-tag">Beta</span>
               </div>
@@ -237,7 +287,9 @@
             </li>
             <li class="card ints-card" data-label="beta">
               <div class="ints-head">
-                <img src="/icon-prompt.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/icon-prompt.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>Claude Agent SDK</h3>
                 <span class="tag ints-tag">Beta</span>
               </div>
@@ -253,7 +305,9 @@
           <ul class="ints-grid" role="list">
             <li class="card ints-card" data-label="at-launch">
               <div class="ints-head">
-                <img src="/icon-link.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/icon-link.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>Base</h3>
                 <span class="tag ints-tag">At launch</span>
               </div>
@@ -261,7 +315,9 @@
             </li>
             <li class="card ints-card" data-label="coming-soon">
               <div class="ints-head">
-                <img src="/icon-clock.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/icon-clock.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>EU time stamp (eIDAS)</h3>
                 <span class="tag ints-tag">Coming soon</span>
               </div>
@@ -272,7 +328,9 @@
             </li>
             <li class="card ints-card" data-label="later">
               <div class="ints-head">
-                <img src="/icon-cube.svg" alt="" width="28" height="28" />
+                <span class="ints-tile"
+                  ><img src="/icon-cube.svg" alt="" width="28" height="28"
+                /></span>
                 <h3>Solana</h3>
                 <span class="tag ints-tag">Later</span>
               </div>
@@ -281,9 +339,10 @@
           </ul>
         </section>
         <p class="ints-note">
-          Notion, WordPress, MCP, Python, n8n and LangChain are marks of their owners. No
+          Notion, WordPress, MCP, Python, n8n, Zapier and LangChain are marks of their owners. No
           endorsement implied.
         </p>
+
         <!-- cards:end -->
         <div class="card ints-ask" id="ask">
           <h2 id="ask-h">Need another tool? Tell us</h2>

@@ -46,7 +46,7 @@ it("a site's receipt: its rows, the time of its approval and never the person or
     Receipt: ID,
     Target: "nord.example, site s-1, post 17, draft version 2",
     "Snapshot hash": "ab".repeat(32),
-    "Evidence level": "Verified: Levyrail read the result itself and stored the evidence",
+    "Evidence level": "Verified: Levyrail read the target itself, found what was declared, and stored the evidence", // prettier-ignore
     Approved: "24 Dec 2026, 21:40 UTC",
     Executed: "24 Dec 2026, 21:40 UTC",
     Verified: "24 Dec 2026, 21:40 UTC",

@@ -1,7 +1,8 @@
 import type { Context, Hono } from "hono";
 import type { Env } from "../auth.js";
 import { problemResponse } from "../problems.js";
-import { canonicalIp, clientIp, keyedHash } from "./identity.js";
+import { type ClientAddressSource, CHAIN_SOURCE, countedClientAddress } from "./client-address.js";
+import { canonicalIp, keyedHash } from "./identity.js";
 import { nodeSocketAddress } from "./rate-limit.js";
 import { safeEqual } from "./session-cookie.js";
 
@@ -12,6 +13,8 @@ export interface E2eClientAddressDeps {
   readonly ipHashKey: string;
   /** `LEVYRAIL_TRUSTED_PROXY_HOPS` as the per-IP limits read it. */
   readonly trustedProxyHops: number;
+  /** `LEVYRAIL_CLIENT_ADDRESS_SOURCE`: `counted_tag` is the address that this source counts (default the chain). */
+  readonly clientAddress?: ClientAddressSource;
   readonly socketAddress?: (c: Context) => string | undefined;
 }
 
@@ -30,8 +33,8 @@ const tag = (key: string, ip: string | null): string | null =>
  *
  * It answers `socket` (the peer address of the connection: the proxy's, or the caller's),
  * `forwarded_for_count`, one keyed tag per `X-Forwarded-For` entry in order, and `counted_tag`
- * (the tag of the address the limits count with the configured hops, or null when the chain is
- * shorter than the hops). The `X-Forwarded-For` entries themselves are never returned.
+ * (the tag of the address the limits count with the configured source and hops, or null when the chain is
+ * shorter than the hops or the trusted front named an address that is none). The `X-Forwarded-For` entries themselves are never returned.
  */
 export function registerE2eClientAddressRoute(app: Hono<Env>, deps: E2eClientAddressDeps): void {
   app.get("/internal/e2e/client-address", (c) => answer(c, deps, false));
@@ -59,12 +62,20 @@ function answer(c: Context<Env>, deps: E2eClientAddressDeps, withHeaders: boolea
     .map((p) => p.trim())
     .filter((p) => p !== "");
   const socket = canonicalIp(socketAddress(c));
+  const result = countedClientAddress({
+    source: deps.clientAddress ?? CHAIN_SOURCE,
+    hops: deps.trustedProxyHops,
+    forwardedFor: forwarded,
+    socketAddress: socketAddress(c),
+    header: (name) => c.req.header(name),
+  });
+  const counted = result.ok ? result.ip : null;
   const base = {
     hops: deps.trustedProxyHops,
     socket,
     forwarded_for_count: entries.length,
     forwarded_for_tags: entries.map((e) => tag(deps.ipHashKey, canonicalIp(e))),
-    counted_tag: tag(deps.ipHashKey, clientIp(forwarded, socketAddress(c), deps.trustedProxyHops)),
+    counted_tag: tag(deps.ipHashKey, counted),
   };
   const body = withHeaders
     ? {

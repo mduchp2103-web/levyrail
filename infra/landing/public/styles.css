@@ -2297,8 +2297,52 @@ pre code {
   place-items: center;
   min-inline-size: 44px;
   min-block-size: 44px;
-  margin: -8px;
-  border-radius: 6px;
+  margin: -2px;
+  border-radius: 10px;
+}
+/* Every mark sits on one tile: 40px, the page's sunken cream, no border (C12, ops #5 8093137025).
+   An owner's logo is fitted into 24px, unaltered (n8n, wide, is 32px wide); our drawings are 26px,
+   since their shape fills only about 4 to 20 of a 24 grid, so both weigh the same (C12 8093465433). */
+.ints-tile {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 8px;
+  background: var(--lr-color-surface-sunken, #eeece6);
+}
+.ints-tile img {
+  inline-size: 24px;
+  block-size: 24px;
+}
+.ints-tile img[src^="/icon-"] {
+  inline-size: 26px;
+  block-size: 26px;
+}
+.ints-tile img[src="/n8n.svg"] {
+  inline-size: 32px;
+  block-size: auto;
+}
+.ints-head:has(.ints-tile) {
+  column-gap: 12px;
+}
+/* An owner's wordmark (Zapier) stands in place of the mark and the name, about 20px high and
+   unaltered; the name stays for screen readers. */
+.ints-word {
+  min-block-size: 40px;
+}
+.ints-word img {
+  inline-size: auto;
+  block-size: 20px;
+}
+.ints-word h3 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .ints-tag {
   margin: 0;
@@ -4406,4 +4450,239 @@ html:not(.js) .pause-l {
 }
 html:not(.js) .clip-play {
   display: none;
+}
+
+/* The header menu of every page but home (ops #5 8093012260 point A5; data/render-header.py).
+   Those pages load no script, so the menu is a <details>: its summary looks like home's menu
+   button and its panel is home's open menu. Above 1000px the five links sit in the bar and the
+   menu is hidden, as on home. */
+.menu-d {
+  display: none;
+}
+.menu-d > summary {
+  list-style: none;
+}
+.menu-d > summary::-webkit-details-marker {
+  display: none;
+}
+.menu-d[open] .menu-icon {
+  background: transparent;
+}
+.menu-d[open] .menu-icon::before {
+  top: 0;
+  transform: rotate(45deg);
+}
+.menu-d[open] .menu-icon::after {
+  top: 0;
+  transform: rotate(-45deg);
+}
+.menu-panel {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  padding: 8px 24px 20px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 24px 48px -28px rgba(17, 17, 17, 0.35); /* a sheet over the page */
+  font-size: 18px;
+}
+.menu-panel a {
+  display: block;
+  padding: 12px 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+.menu-panel a[aria-current="page"],
+.nav a[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+@media (max-width: 1000px) {
+  .menu-d {
+    display: block;
+  }
+  .menu-d > .menu-btn {
+    display: inline-flex;
+  }
+}
+
+/* /early-access, /thanks and /try-again (ops #5 8093012260 point A): the home hero's wash behind
+   the heading, the form high in the first column, and beside it (below it on a phone) what you
+   get and a small receipt from home, marked as an illustration. Cards as on home: white, the
+   large radius, the soft violet shadow. */
+.ea {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  padding: 56px 0 96px;
+}
+.ea::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -10% -10% auto;
+  height: 720px;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 48% at 18% 28%, var(--lr-wash-peach), transparent 72%),
+    radial-gradient(34% 44% at 62% 18%, var(--lr-wash-pink), transparent 72%),
+    radial-gradient(44% 56% at 86% 62%, var(--lr-wash-violet), transparent 72%);
+  mask-image: linear-gradient(to bottom, #000 60%, transparent);
+}
+.ea-grid {
+  display: grid;
+  gap: 40px;
+}
+.ea-main,
+.ea-side {
+  min-width: 0;
+}
+.ea .lead {
+  margin-top: 16px;
+}
+.ea .form {
+  gap: 18px;
+  margin-top: 28px;
+  border: 0;
+  border-radius: var(--lr-radius-xl, 16px);
+  box-shadow: var(--lr-wash-shadow);
+  outline: 1px solid transparent;
+}
+/* The agents question: optional, two lines high. */
+.ea .form textarea {
+  min-height: 78px;
+  height: 78px;
+  min-height: calc(2lh + 26px);
+  height: calc(2lh + 26px);
+}
+.ea .cf-turnstile {
+  min-height: 65px;
+  max-width: 100%;
+}
+/* While the check has not drawn yet, a faint outline says something belongs there. */
+.ea .cf-turnstile:empty {
+  outline: 1px dashed var(--line);
+  border-radius: var(--lr-radius-md, 8px);
+}
+.ea .form .btn {
+  width: 100%;
+}
+.ea-get-h {
+  font-size: 20px;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+.ea-get {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+  display: grid;
+  gap: 10px;
+}
+.ea-get li {
+  position: relative;
+  padding-left: 30px;
+  font-size: 17px;
+  color: var(--ink);
+}
+.ea-get li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.3em;
+  width: 16px;
+  height: 9px;
+  border-left: 2px solid var(--ink);
+  border-bottom: 2px solid var(--ink);
+  transform: rotate(-45deg);
+}
+.ea-pic {
+  margin: 28px 0 0;
+}
+.ea-pic .receipt {
+  border: 0;
+  border-radius: var(--lr-radius-xl, 16px);
+  box-shadow: var(--lr-wash-shadow);
+  outline: 1px solid transparent;
+}
+.ea-badge {
+  margin: 14px 0;
+}
+.ea-pic .illus {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+}
+@media (min-width: 1024px) {
+  .ea {
+    padding-top: 72px;
+  }
+  .ea-grid {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: 64px;
+    align-items: start;
+  }
+  /* The right column starts level with the form card (C12). */
+  .ea-side {
+    margin-top: 217px;
+  }
+}
+@media (max-width: 640px) {
+  .ea {
+    padding: 32px 0 64px;
+  }
+  .ea .form {
+    margin-top: 22px;
+  }
+}
+.ea-done > * {
+  max-width: 760px;
+}
+.ea-card {
+  margin-top: 28px;
+  padding: 28px;
+  background: #fff;
+  border-radius: var(--lr-radius-xl, 16px);
+  box-shadow: var(--lr-wash-shadow);
+  outline: 1px solid transparent;
+}
+.ea-card .lead {
+  margin: 0;
+  color: var(--ink);
+}
+.ea-card .actions {
+  margin-top: 22px;
+}
+@media (max-width: 640px) {
+  .ea-card {
+    padding: 22px;
+  }
+}
+
+/* 05 Proof: the longer heading (R11-1) stays at about 3 lines on a wide screen, with the accent on
+   its own line (C12 8098473441); below 640px the pill clears the round pause button. */
+#proof h2 .wide-only {
+  display: none;
+}
+@media (min-width: 1060px) {
+  #proof h2 .wide-only {
+    display: inline;
+  }
+  #proof .sec-text {
+    max-inline-size: 34rem;
+  }
+  #proof h2 {
+    font-size: 2rem;
+  }
+}
+@media (max-width: 639px) {
+  #proof .pf-hash {
+    justify-self: start;
+    margin-inline: 0 52px;
+    max-width: calc(100% - 52px);
+    font-size: var(--lr-text-xs);
+  }
 }
