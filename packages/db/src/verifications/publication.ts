@@ -160,3 +160,29 @@ export async function publicVerification(
     publishedAt: new Date(row.published_at),
   };
 }
+
+/** The owner's view of a verification's publication (0186): what `public_verification` serves now. */
+export interface VerificationPublicationOf {
+  /** True exactly when the public read answers `publicId`. */
+  readonly public: boolean;
+  /** The public id the page answers to, or null when it is not public now. */
+  readonly publicId: string | null;
+}
+
+/**
+ * The publication state of a verification of exactly the session's org, for
+ * `GET /v1/verifications/{id}`; null for an unknown id or another org's (an agency's client
+ * included). It does not check the credential's agent: call it only for a verification that
+ * `verificationOf` returned. A withdrawn, no longer eligible or erased org's verification is
+ * `{ public: false, publicId: null }`, as the public read gives no row for it. Call it inside withOrg.
+ */
+export async function verificationPublicationOf(
+  db: Db,
+  verificationId: string,
+): Promise<VerificationPublicationOf | null> {
+  const res: unknown = await db.execute(
+    sql`select is_public, public_id from verification_publication_of(${verificationId}::uuid)`,
+  );
+  const row = (res as { rows: { is_public: boolean; public_id: string | null }[] }).rows[0];
+  return row === undefined ? null : { public: row.is_public, publicId: row.public_id };
+}

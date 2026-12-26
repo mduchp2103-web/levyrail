@@ -1,5 +1,5 @@
-// Policies' tabs (C12's nav map §1, IA v2): Policy, Preview and, behind VITE_POLICY_TEMPLATES,
-// Templates. Links in a navigation, one marked as the current page; a hidden tab is not rendered.
+// Policies' tabs (C12's nav map §1, IA v2): Policy, Preview and Templates. Links in a navigation,
+// one marked as the current page; a hidden tab is not rendered.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,13 +27,6 @@ const current = () =>
     .map((a) => a.textContent);
 
 describe("Policies tabs", () => {
-  it("templates off: Policy and Preview only, and Templates is not rendered", () => {
-    at("/policies");
-    render(<PolicyTabs />);
-    expect(names()).toEqual(["Policy", "Preview"]);
-    expect(screen.queryByText("Templates")).toBeNull();
-  });
-
   it.each([
     ["/policies", "Policy"],
     ["/policies/preview", "Preview"],

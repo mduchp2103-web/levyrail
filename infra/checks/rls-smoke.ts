@@ -234,6 +234,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "wallet_hold(uuid)",
   "vat_as_of(uuid)",
   "vat_info_store(uuid, uuid, uuid, text, timestamp with time zone, text, jsonb, text, timestamp with time zone)",
+  "verification_publication_of(uuid)",
   "wallet_recheck(uuid)",
   "webhook_delivery_states(uuid, text, integer, timestamp with time zone, text, uuid)",
   "worker_heartbeat(text, text)",
