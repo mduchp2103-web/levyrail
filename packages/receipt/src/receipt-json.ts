@@ -977,9 +977,10 @@ export async function buildReceipt(
   // An erased org's receipt carries neither field (ADR-018a §2.8: its signatures are deleted with the
   // marker, and the reader refuses it, so there is no erasure oracle).
   // A failed read of them must not make the receipt unreadable: it is served as before signing existed
-  // (neither field, which the contract admits), and the failure is reported without detail. It is the
-  // last read of this function, so a database error that aborts the snapshot transaction costs nothing
-  // more (the caller's commit of an aborted read-only transaction is a rollback).
+  // (neither field, which the contract admits), and the failure is reported without detail. Only the
+  // host read below follows it, and it fails the same way and is caught, so a database error that
+  // aborts the snapshot transaction costs nothing more (the caller's commit of an aborted read-only
+  // transaction is a rollback).
   let signing: Awaited<ReturnType<typeof readSigningFields>> = null;
   if (erasedAt === null) {
     try {
@@ -988,15 +989,18 @@ export async function buildReceipt(
       onSigningError?.();
     }
   }
-  // `target.host` of a CMS post (ADR-018a §2.5): the host that was signed, else the one the payload
-  // builder gives now (`receipt_target_host`, 0191; R10-F2), never recomputed here from the site's
-  // address. No public host, an erased org, or a failed read: none (the field is optional).
+  // `target.host` of a CMS post (ADR-018a §2.5): when a version is signed, the host of its payload
+  // alone (none if that payload names no public host); with nothing signed, the one the payload
+  // builder gives now (`receipt_target_host`, 0191; R10-F2). Never recomputed here from the site's
+  // address. An erased org, or a failed read (reported without detail): none.
+  const signedRows = signing?.fields.signatures.length ?? 0;
   let host = signing?.targetHost ?? null;
-  if (cms !== null && host === null && erasedAt === null) {
+  if (cms !== null && signedRows === 0 && erasedAt === null) {
     try {
       const read = PublicHost.safeParse(await receiptTargetHost(tx, a.id));
       host = read.success ? read.data : null;
     } catch {
+      onSigningError?.();
       host = null;
     }
   }

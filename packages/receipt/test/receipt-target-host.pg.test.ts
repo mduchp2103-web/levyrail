@@ -32,13 +32,16 @@ describePg("target.host of an unsigned cms_post receipt (0191, real Postgres)", 
     withOrg(app, t.org, async (tx) => action(tx, t, await workflow(tx, t, `w${k}`), k, k));
   const receipt = (t: Tenant, id: string) =>
     withOrg(app, t.org, (tx) => buildReceipt(tx, t.org, id, "EUR"));
-  const hostAs = async (org: string, id: string) =>
-    (
-      await queryRows<{ host: string | null }>(
-        app,
-        sql`select set_config('app.org_id', ${org}, false), receipt_target_host(${id}::uuid) as host`,
-      )
-    )[0]?.host;
+  /** `receipt_target_host` as the API role, in a transaction whose org is `org` ("" for none). */
+  const hostAs = (org: string, id: string) =>
+    app.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('app.org_id', ${org}, true)`);
+      const [r] = await queryRows<{ host: string | null }>(
+        tx,
+        sql`select receipt_target_host(${id}::uuid) as host`,
+      );
+      return r?.host;
+    });
 
   beforeAll(async () => {
     pgx = await freshPostgres();
@@ -100,8 +103,35 @@ describePg("target.host of an unsigned cms_post receipt (0191, real Postgres)", 
     expect(await hostAs(ten.A.local.org, a.id)).toBe(ten.A.host);
     expect(await hostAs(ten.B.local.org, a.id)).toBeNull();
     expect(await hostAs("00000000-0000-4000-8000-000000000000", a.id)).toBeNull();
+    // A session with no org.
+    expect(await hostAs("", a.id)).toBeNull();
     // An action id that does not exist.
     expect(await hostAs(ten.A.local.org, crypto.randomUUID())).toBeNull();
+  });
+
+  it("a signed version decides: a signed payload with no host gives none (review S1)", async () => {
+    const a = await propose(ten.B.shop, "signedB");
+    const payload = Buffer.from(JSON.stringify({ iss: "https://levyrail.test" }), "utf8");
+    // Setup only: the row the signer leaves, with the triggers (and so the key reference) off.
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(sql`
+        insert into receipt_signatures (id, org_id, action_id, receipt_version, kid, payload,
+                                        payload_sha256, signature, basis_event_seq, basis_report_count)
+        values (gen_random_uuid(), ${ten.B.local.org}::uuid, ${a.id}::uuid, 1, 'lr-202612-0a1b2c3d', ${payload},
+                sha256(${payload}), ${Buffer.alloc(64)}, 0, 0)`);
+    });
+    const r = await withOrg(app, ten.B.shop.org, (tx) =>
+      buildReceipt(tx, ten.B.shop.org, a.id, "EUR", "https://levyrail.test"),
+    );
+    expect(r.signatures).toHaveLength(1);
+    expect(r.target).not.toHaveProperty("host");
+    // With nothing signed, the same org's other action still names it.
+    const other = await propose(ten.B.shop, "unsignedB");
+    const u = await withOrg(app, ten.B.shop.org, (tx) =>
+      buildReceipt(tx, ten.B.shop.org, other.id, "EUR", "https://levyrail.test"),
+    );
+    expect(u.target).toMatchObject({ host: ten.B.host });
   });
 
   it("gives none once the org is erased, and the other org keeps its host", async () => {
