@@ -283,7 +283,7 @@ describe.each(ORGS)("receipt, org %s", (org, id, index) => {
   it("a WordPress receipt keeps its one Target row", async () => {
     await receiptOf(twoOrgs(), org, id);
     const site = index === 0 ? SITE_A : SITE_B;
-    expect(term("Target")).toBe(`site ${site}, post 42, draft version 1`);
+    expect(term("Target")).toBe(`site id ${site}, post 42, draft version 1`);
     expect(term("Target (as proposed)")).toBeNull();
     expect(term("URL")).toBeNull();
   });
