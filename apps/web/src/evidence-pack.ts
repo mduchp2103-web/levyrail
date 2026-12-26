@@ -1,14 +1,10 @@
 /**
- * The evidence pack download (ADR-034 §4.1, spec §6.6i, both `planned`; DRAFT, held for January).
- * One ZIP of a receipt's proofs, fetched through the API client (`file: "application/zip"`: the
+ * The evidence pack download (ADR-034 §4.1, spec §6.6i). One ZIP of a receipt's proofs, fetched through the API client (`file: "application/zip"`: the
  * session checks and the timeout of every request, the bytes kept as sent) and handed to the
  * browser to save. Every way it can end is a `PackAnswer`; nothing here says the file was opened
  * or checked.
  */
 import { ApiProblem, type ApiClient, type FileAnswer } from "./api.js";
-
-/** Off until the routes are in the contract and deployed: no planned route is asked while off. */
-export const packDownloadOn = (): boolean => import.meta.env.VITE_EVIDENCE_PACK === "1";
 
 export type PackTarget =
   | { readonly kind: "action"; readonly id: string }

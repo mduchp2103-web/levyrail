@@ -316,34 +316,25 @@ describe("confirm and withdraw", () => {
   });
 });
 
-describe("/confirm in Root, behind its build flag", () => {
-  const mount = (on: boolean, calls: Call[]) => {
+describe("/confirm in Root", () => {
+  const mount = (calls: Call[]) => {
     window.history.replaceState(null, "", `/confirm#${AGENCIES[0].token}`);
     render(
       <Root
         client={client({ [VIEW]: [() => json(200, view(AGENCIES[0]))] }, calls)}
         humanCheck={() => Promise.reject(new Error("not used"))}
-        publicPages={{ publicMetrics: false, planReservations: false, confirmations: on }}
+        publicPages={{ publicMetrics: false, planReservations: false }}
       />,
     );
   };
 
   it("on: the page, its tab named, the token out of the address bar", async () => {
     const calls: Call[] = [];
-    mount(true, calls);
+    mount(calls);
     await screen.findByText(`${AGENCIES[0].name} asks you to confirm this receipt.`);
     expect(document.title).toBe(CONFIRM_TITLE);
     expect(window.location.hash).toBe("");
     expect(calls.map((c) => c.url)).toEqual([VIEW]);
-  });
-
-  it("off: the planned routes are never asked", async () => {
-    const calls: Call[] = [];
-    mount(false, calls);
-    await waitFor(() => {
-      expect(calls.length).toBeGreaterThan(0);
-    });
-    expect(calls.filter((c) => c.url.startsWith("/public/confirmations"))).toEqual([]);
   });
 });
 

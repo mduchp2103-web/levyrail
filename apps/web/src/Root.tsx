@@ -13,7 +13,7 @@ import {
   PublicVerificationPage,
   verificationCheck,
 } from "./PublicVerification.js";
-import { CONFIRM_PATH, confirmPageOn } from "./confirm-link.js";
+import { CONFIRM_PATH } from "./confirm-link.js";
 import { ConfirmRoute } from "./ConfirmPage.js";
 import { receiptSignatureCheck } from "./receipt-check.js";
 import { usePath } from "./router.js";
@@ -28,8 +28,6 @@ export interface PublicPages {
   readonly publicMetrics: boolean;
   readonly planReservations: boolean;
   readonly publicAnchors?: boolean;
-  /** `/confirm` (ADR-034 §3.2): by default from `VITE_CONFIRMATIONS`. */
-  readonly confirmations?: boolean;
   /** `/rv/<public id>` (ADR-032 §9 point 5): planned, off until its route is in the contract. */
   readonly publicVerifications?: boolean;
 }
@@ -95,8 +93,8 @@ function Screens({
   const numbers = path === "/numbers" && publicPages.publicMetrics;
   const reserve = path === "/reserve" && publicPages.planReservations;
   const anchors = path === "/anchors" && publicPages.publicAnchors === true;
-  // The client's link page (ADR-034 §3.2, planned): only when its build flag is "1".
-  const confirm = path === CONFIRM_PATH && (publicPages.confirmations ?? confirmPageOn());
+  // The client's link page (ADR-034 §3.2): its routes ship with the dashboard, so no flag.
+  const confirm = path === CONFIRM_PATH;
   // The tab of every public page names the page (WCAG 2.4.2); the signed-in app sets its own.
   const title = isPublic
     ? PUBLIC_TITLE
