@@ -258,11 +258,13 @@ def _private_checks_match(receipt: Any, checks: list[dict[str, Any]]) -> bool:
 
 
 def _public_checks_match(receipt: Any, checks: list[dict[str, Any]]) -> bool:
-    """Each passing check the public receipt shows must be in the payload; it may hold more."""
+    """Each passing check the public receipt shows must be in the payload; it may hold more. A
+    public receipt shows at least one passing check (spec §6.6): an empty list claims a check
+    without naming one (F4-13)."""
     shown = _at(receipt, "verification", "checks")
     if shown is _ABSENT:
         return True
-    if not isinstance(shown, list):
+    if not isinstance(shown, list) or not shown:
         return False
     want = set(_signed_keys(checks))
     for c in shown:

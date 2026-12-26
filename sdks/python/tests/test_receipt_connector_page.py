@@ -24,6 +24,7 @@ VALID: dict[str, Any] = next(c for c in CASES if c["name"] == "valid")
 
 CLOSED = "2026-12-16T14:00:00.000Z"
 CHECKED = "2026-12-16T14:00:05.120Z"
+PASS = [{"check": "page_read", "result": "pass", "checked_at": CHECKED}]
 
 
 def _signed(execution: str, verification: str, level: str, result: str = "pass") -> dict[str, Any]:
@@ -70,6 +71,7 @@ def test_a_signed_failed_shown_as_verified_without_a_status_is_a_mismatch() -> N
             "execution.closed_at",
             "verification.status",
             "verification.evidence_level",
+            "verification.checks",
         ),
     )
 
@@ -91,14 +93,14 @@ def test_a_signed_observed_shown_as_verified_with_the_statuses_present_is_a_mism
 
 
 def test_a_page_with_a_provider_must_show_both_statuses() -> None:
-    page = _page(SUCCEEDED, provider="notion", verification={"checks": []})
+    page = _page(SUCCEEDED, provider="notion", verification={"checks": PASS})
     assert compare_receipt(SUCCEEDED, page) == Comparison(
         "payload_mismatch", ("execution.status", "execution.closed_at", "verification.status")
     )
 
 
 def test_a_page_with_an_evidence_level_must_show_both_statuses() -> None:
-    page = _page(SUCCEEDED, verification={"evidence_level": "verified", "checks": []})
+    page = _page(SUCCEEDED, verification={"evidence_level": "verified", "checks": PASS})
     assert compare_receipt(SUCCEEDED, page) == Comparison(
         "payload_mismatch", ("execution.status", "execution.closed_at", "verification.status")
     )
@@ -107,7 +109,7 @@ def test_a_page_with_an_evidence_level_must_show_both_statuses() -> None:
 def test_a_page_with_a_provider_must_show_the_final_execution_in_the_fixed_mode_too() -> None:
     # unsigned_reason set: only what no later version can change is compared, and a final
     # execution status is one of them
-    page = _page(FAILED, provider="notion", verification={"checks": []})
+    page = _page(FAILED, provider="notion", verification={"checks": PASS})
     assert compare_receipt(FAILED, page, fixed_only=True) == Comparison(
         "payload_mismatch", ("execution.status", "execution.closed_at")
     )
@@ -133,7 +135,7 @@ def test_a_shown_level_other_than_the_signed_one_is_a_mismatch(shown: Any) -> No
     page = _page(
         SUCCEEDED,
         execution={"status": "SUCCEEDED", "closed_at": CLOSED},
-        verification={"status": "VERIFIED", "evidence_level": shown, "checks": []},
+        verification={"status": "VERIFIED", "evidence_level": shown, "checks": PASS},
     )
     assert compare_receipt(SUCCEEDED, page) == Comparison(
         "payload_mismatch", ("verification.evidence_level",)
@@ -142,14 +144,14 @@ def test_a_shown_level_other_than_the_signed_one_is_a_mismatch(shown: Any) -> No
 
 def test_a_page_that_shows_no_provider_and_no_level_keeps_its_old_reading() -> None:
     # only a `cms.publish_post` page and a page that shows a status are read for it
-    page = _page(SUCCEEDED, verification={"checks": []})
+    page = _page(SUCCEEDED, verification={"checks": PASS})
     assert compare_receipt(SUCCEEDED, page) == Comparison("match")
 
 
 def test_a_signed_null_level_matches_a_shown_null_and_not_a_shown_verified() -> None:
     signed = _signed("SUCCEEDED", "OBSERVED", "observed")
     signed["verification"]["evidence_level"] = None
-    shown = {"status": "OBSERVED", "checks": []}
+    shown = {"status": "OBSERVED", "checks": PASS}
     execution = {"status": "SUCCEEDED", "closed_at": CLOSED}
     page = _page(signed, execution=execution, verification={**shown, "evidence_level": None})
     assert compare_receipt(signed, page) == Comparison("match")
@@ -157,3 +159,18 @@ def test_a_signed_null_level_matches_a_shown_null_and_not_a_shown_verified() -> 
     assert compare_receipt(signed, page) == Comparison(
         "payload_mismatch", ("verification.evidence_level",)
     )
+
+
+def test_a_public_page_that_shows_no_check_is_a_mismatch_on_the_checks() -> None:
+    # spec 6.6: a public receipt shows at least one passing check; an empty list names none
+    page = _page(
+        SUCCEEDED,
+        provider="notion",
+        execution={"status": "SUCCEEDED", "closed_at": CLOSED},
+        verification={"status": "VERIFIED", "evidence_level": "verified", "checks": []},
+    )
+    assert compare_receipt(SUCCEEDED, page) == Comparison(
+        "payload_mismatch", ("verification.checks",)
+    )
+    page["verification"]["checks"] = PASS
+    assert compare_receipt(SUCCEEDED, page) == Comparison("match")
