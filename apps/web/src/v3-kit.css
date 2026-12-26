@@ -124,3 +124,51 @@
     flex-basis: 100%;
   }
 }
+
+/* Bare buttons in a page take the kit's look (C8 8103536415): a plain <button> is the secondary
+   button, a submit is the primary. Only class-less buttons: a part with its own class (tabs, chips,
+   the kit's lr-btn) keeps its look; data-variant="danger" keeps its rule. Names and roles are
+   unchanged, so no page test moves. */
+.lr-app main button:not([class]):not([data-variant]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lr-space-2);
+  min-height: 40px;
+  padding: 0 var(--lr-space-4);
+  border: 1px solid var(--lr-color-border-strong);
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-surface);
+  color: var(--lr-color-text);
+  font: var(--lr-weight-semibold) var(--lr-text-sm) / 1.2 var(--lr-font-sans);
+}
+.lr-app main button[type="submit"]:not([class]):not([data-variant]) {
+  border-color: transparent;
+  background: var(--lr-color-accent);
+  color: var(--lr-color-on-accent);
+}
+@media (hover: hover) {
+  .lr-app main button:not([class]):not([data-variant]):hover:not(:disabled) {
+    background: var(--lr-color-surface-sunken);
+    color: var(--lr-color-text);
+  }
+  .lr-app main button[type="submit"]:not([class]):not([data-variant]):hover:not(:disabled) {
+    background: var(--lr-color-accent-hover);
+    color: var(--lr-color-on-accent);
+  }
+}
+.lr-app main button:not([class]):not([data-variant]):active:not(:disabled) {
+  background: var(--lr-color-surface-sunken);
+}
+.lr-app main button[type="submit"]:not([class]):not([data-variant]):active:not(:disabled) {
+  background: var(--lr-color-accent-pressed);
+}
+@media (pointer: coarse) {
+  .lr-app main button:not([class]):not([data-variant]) {
+    min-height: var(--lr-tap-target);
+  }
+}
+.lr-app main button:not([class]):disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
