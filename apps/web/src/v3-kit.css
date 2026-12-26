@@ -172,3 +172,25 @@
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+/* A label that wraps its text field puts the text above it, as the Field part does (C8
+   8104146612); the field is at most 32rem wide. Checkboxes and radios keep their row. */
+.lr-app
+  main
+  label:has(
+    > input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+    > select,
+    > textarea
+  ) {
+  display: grid;
+  gap: var(--lr-space-1);
+  justify-items: start;
+}
+.lr-app
+  main
+  label
+  > :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea) {
+  width: 100%;
+  max-width: 32rem;
+  margin: 0;
+}
