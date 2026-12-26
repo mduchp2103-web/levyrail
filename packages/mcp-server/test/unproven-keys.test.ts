@@ -7,6 +7,7 @@ import { LevyrailError, createClient } from "@levyrail/sdk";
 import { Problem } from "../../contracts/src/problem.js";
 import { MockLevyrail, mockKey } from "../../../tests/contract/mock/server.js";
 import {
+  ACCEPTED_MS,
   DEFAULT_RATE,
   ConfigError,
   createHttpHandler,
@@ -362,6 +363,25 @@ describe("the gate, with an API the test answers", () => {
     expect(s.unprovenPerIp).toBeLessThanOrEqual(5);
     expect(s.suspect).toBeLessThanOrEqual(5);
     expect(s.cleanTaken).toBeLessThanOrEqual(5);
+  });
+});
+
+describe("how long an acceptance lasts (C14 nit on #2582)", () => {
+  it("holds after some hours, and ends 24 hours after the key's last accepted call", async () => {
+    let t = 20_000_000;
+    const gate = createKeyGate(
+      rate({ unprovenPerIp: 100, unproven: 100 }),
+      () => t,
+      () => Promise.resolve(plain(200)),
+    );
+    await gate.fetchFor("lr_live_long", "203.0.113.70")("https://api.levyrail.test/v1/budget");
+    expect(gate.proven("lr_live_long")).toBe(true);
+    t += 5 * 3_600_000;
+    expect(gate.proven("lr_live_long")).toBe(true);
+    t += ACCEPTED_MS - 5 * 3_600_000 - 1;
+    expect(gate.proven("lr_live_long")).toBe(true);
+    t += 2;
+    expect(gate.proven("lr_live_long")).toBe(false);
   });
 });
 
