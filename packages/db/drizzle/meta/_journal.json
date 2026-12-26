@@ -1317,6 +1317,13 @@
       "when": 1798248701078,
       "tag": "0187_confirmation_agency_name",
       "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1798252767141,
+      "tag": "0188_confirmation_resign",
+      "breakpoints": true
     }
   ]
 }
