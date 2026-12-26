@@ -103,13 +103,19 @@ const sweptDelegated = new Set([
  * does not fit. Its real sweep is apps/api/test/verifications-create.pg.test.ts, case "a read is
  * the credential's own": another tenant's agent key and owner key, another agent of the same org,
  * an unknown id and a non-uuid all give the generic `not_found` 404, while the owner's own reads
- * answer 200 (C4 OK verify-served).
+ * answer 200 (C4 OK verify-served). `POST /v1/verifications/{id}/publication`:
+ * apps/api/test/verification-publication-route.pg.test.ts, case "another org's verification is the
+ * same 404 as an unknown or malformed one, and nothing is written" (B's admin session, for both
+ * `true` and `false`, gets the 404 of an unknown and a malformed id byte for byte; no row and no
+ * event for A; each org's own admin gets its 200), and case "is session only" (an agent key of
+ * either org is refused before any lookup) (C4 OK 8067466163).
  */
 // The pack of a verification (ADR-034 §4.1): apps/api/test/evidence-pack-verification.pg.test.ts.
 // Its confirmations (ADR-034 §3): apps/api/test/confirmation-routes.pg.test.ts.
 const sweptVerifications = new Set([
   "GET /v1/verifications/{id}",
   "GET /v1/verifications/{id}/evidence-pack",
+  "POST /v1/verifications/{id}/publication",
   "GET /v1/verifications/{id}/confirmations",
 ]);
 /**
@@ -153,9 +159,6 @@ const notServed = [
   // them to a sweep.
   "POST /v1/actions/{id}/confirmation-requests",
   "POST /v1/verifications/{id}/confirmation-requests",
-  // ADR-032 §3.6a: publishing a verification, planned by C3 in #2357; the route PR moves it to
-  // a sweep.
-  "POST /v1/verifications/{id}/publication",
 ] as const;
 
 const spec = JSON.parse(

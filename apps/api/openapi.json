@@ -18615,7 +18615,7 @@
       "post": {
         "operationId": "setVerificationPublication",
         "summary": "Publish or withdraw the public page of a VERIFIED, signed verification that is not a re-check (spec §6.6k; ADR-032 §3.6a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [

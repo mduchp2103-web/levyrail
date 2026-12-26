@@ -39,6 +39,7 @@ import { registerKillSwitchRoutes } from "./routes/kill-switch.js";
 import { registerAnomalyRoutes } from "./routes/anomaly.js";
 import { boundedKeyCheckGet, registerConnectorRoutes } from "./routes/connectors.js";
 import { registerPublicationRoute } from "./routes/publication.js";
+import { registerVerificationPublicationRoute } from "./routes/verification-publication.js";
 import { registerConnectOAuthRoutes } from "./routes/connect-oauth.js";
 import { registerWalletRoutes } from "./routes/wallets.js";
 import { registerChatRoutes } from "./routes/chat.js";
@@ -286,6 +287,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerAnomalyRoutes(app, deps);
   registerConnectorRoutes(app, deps);
   registerPublicationRoute(app, deps);
+  registerVerificationPublicationRoute(app, deps);
   // The connect buttons (ADR-011 §2.5): the session gate, sealing key and reader of the connector
   // routes (their defaults when `connectors` is not passed).
   if (deps.connectOAuth !== undefined) {
