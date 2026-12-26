@@ -58,6 +58,13 @@ function whole(
 
 export function loadRateConfig(env: Readonly<Record<string, string | undefined>>): RateConfig {
   const d = DEFAULT_RATE;
+  // in production the address is only right with the measured chain (render.yaml): a missing value
+  // would count the proxy in front, one address for every client (C14 on F13-25, as the API does)
+  const hops = env.LEVYRAIL_MCP_TRUSTED_PROXY_HOPS;
+  if (env.NODE_ENV === "production" && (hops === undefined || hops === ""))
+    throw new ConfigError(
+      "LEVYRAIL_MCP_TRUSTED_PROXY_HOPS must be set in production: the number of proxies in front that add to X-Forwarded-For",
+    );
   return {
     windowMs: whole(env, "LEVYRAIL_MCP_RATE_WINDOW_SECONDS", d.windowMs / 1000) * 1000,
     perKey: whole(env, "LEVYRAIL_MCP_RATE_PER_KEY", d.perKey),

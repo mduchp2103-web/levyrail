@@ -97,8 +97,9 @@ Rules:
    per-address cap. A request is counted only when **every** bucket that applies lets it through: a
    refusal by the address cap spends none of the tenant's own count, and a refusal by the tenant's
    count spends none of the address cap.
-3. **The address is read as the API reads it:** `LEVYRAIL_MCP_TRUSTED_PROXY_HOPS` (default `0`) is the
-   number of proxies in front, and the address is the element that many places **from the right** of
+3. **The address is read as the API reads it:** `LEVYRAIL_MCP_TRUSTED_PROXY_HOPS` (default `0`; with
+   `NODE_ENV=production`, as the image sets, the process refuses to start without it) is the MCP's own
+   number of proxies in front, set in `render.yaml` (levyrail-mcp), and the address is the element that many places **from the right** of
    `X-Forwarded-For`; with `0` it is the socket's own address and the header is ignored. Entries to
    the left are never trusted (a client can write them). Something that is not an IP literal is not
    an address, and one address has one text (IPv4-mapped IPv6 is its IPv4 form). An IPv6 client is bucketed by its **/64**: one client
@@ -163,9 +164,9 @@ Rules:
    never a value.
 
 Tests of point 7 (`test/unproven-keys.test.ts`, two tenants): 130 junk keys from 13 addresses reach
-the API at most twice the pool while an accepted tenant is still served; one address spends at most
+the API at most three times the pool while an accepted tenant is still served; one address spends at most
 its own count and a new tenant elsewhere is still served; addresses that sent a refused key spend the
-second pool, so a new tenant on a clean address is served, also when two fixed addresses send parallel
+suspect pool, so a new tenant on a clean address is served, also when two fixed addresses send parallel
 junk at the start of every window, and a shared address's second new key while three fixed
 addresses send junk; a refused key is answered locally for the
 rest of the window; only a `2xx` or a live-key problem of the API accepts a key, and a `401` takes the
