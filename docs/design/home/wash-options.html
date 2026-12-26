@@ -1,0 +1,32 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="tokens.css"><style>
+body{margin:0;background:var(--lr-color-bg);font-family:var(--lr-font-sans);color:var(--lr-ink)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:32px;padding:40px;max-width:1280px;margin:auto;box-sizing:border-box}
+.opt{font:600 12px var(--lr-font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--lr-color-accent);margin:0 0 12px}
+.stage{border-radius:20px;padding:28px;aspect-ratio:4/3;box-sizing:border-box;display:grid;gap:14px;align-content:center;border:1px solid var(--lr-color-border)}
+.a{background:var(--lr-color-surface)}
+.b{background:linear-gradient(135deg,#fbe3d6 0%,#e4ddf7 100%);border-color:transparent}
+.chat{justify-self:start;background:var(--lr-color-surface);border:1px solid var(--lr-color-border);border-radius:14px 14px 14px 4px;padding:10px 14px;font-size:14px;box-shadow:var(--lr-shadow-xs)}
+.src{background:#fff;border:1px solid var(--lr-color-border);border-radius:10px;overflow:hidden;font-size:13px;box-shadow:var(--lr-shadow-sm)}
+.bar{background:var(--lr-color-surface-sunken);padding:6px 10px;font:12px var(--lr-font-mono);color:var(--lr-color-text-muted)}
+.src p{margin:0;padding:6px 12px}.hit{background:var(--lr-green-50)}
+.rc{background:#fff;border:1px solid var(--lr-color-border);border-radius:12px;padding:12px 14px;box-shadow:var(--lr-shadow-md);font-size:13px;display:flex;justify-content:space-between;align-items:center}
+.pill{font:600 12px var(--lr-font-sans);padding:3px 10px;border-radius:999px;background:var(--lr-green-50);color:var(--lr-green-700);border:1px solid var(--lr-green-200)}
+.under{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+.seg{display:inline-flex;border:1px solid var(--lr-color-border-strong);border-radius:999px;padding:3px;background:#fff}
+.seg span{padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600}.seg .on{background:var(--lr-ink);color:#fff}
+.pause{width:44px;height:44px;border-radius:999px;border:1px solid var(--lr-color-border-strong);background:#fff;display:grid;place-items:center}
+.muted{color:var(--lr-color-text-muted);font-size:14px;margin:8px 0 0}
+</style></head><body><div class="row">
+<div><p class="opt">A · no wash</p><div class="stage a">
+<div class="chat">Published the post.</div>
+<div class="src"><div class="bar">example.com/blog/spring-menu</div><p>Spring menu is here</p><p class="hit">Three new dishes from April 2</p><p>Book a table</p></div>
+<div class="rc"><span><b>Receipt</b> · cms.publish_post</span><span class="pill">Verified</span></div>
+</div><div class="under"><span class="seg"><span class="on">Verified</span><span>Mismatch</span></span><span class="pause" aria-label="Pause">❚❚</span></div>
+<p class="muted">Illustration · sample data</p></div>
+<div><p class="opt">B · peach to violet wash</p><div class="stage b">
+<div class="chat">Published the post.</div>
+<div class="src"><div class="bar">example.com/blog/spring-menu</div><p>Spring menu is here</p><p class="hit">Three new dishes from April 2</p><p>Book a table</p></div>
+<div class="rc"><span><b>Receipt</b> · cms.publish_post</span><span class="pill">Verified</span></div>
+</div><div class="under"><span class="seg"><span class="on">Verified</span><span>Mismatch</span></span><span class="pause" aria-label="Pause">❚❚</span></div>
+<p class="muted">Illustration · sample data</p></div>
+</div></body></html>
