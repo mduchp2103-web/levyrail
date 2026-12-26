@@ -381,10 +381,10 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /public/plan-reservations`                    | none    | –                                                   | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)        |
 | `GET /.well-known/levyrail-receipt-keys.json`       | none    | –                                                   | `implemented` | C2 · ADR-018 §5 (§6.6d)                   |
 | `GET /.well-known/levyrail-anchor-addresses.json`   | none    | –                                                   | `implemented` | C2 · ADR-023 §5.4 (§6.6e)                 |
-| `GET /public/anchors`                               | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)                 |
-| `GET /public/anchors/{period}`                      | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)                 |
-| `GET /public/anchors/{period}.tst`                  | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)                 |
-| `GET /public/anchors/{period}.root`                 | none    | –                                                   | `planned`     | C2 · ADR-035 §6.1 (§6.6e)                 |
+| `GET /public/anchors`                               | none    | –                                                   | `implemented` | C2 · ADR-035 §6.1 (§6.6e)                 |
+| `GET /public/anchors/{period}`                      | none    | –                                                   | `implemented` | C2 · ADR-035 §6.1 (§6.6e)                 |
+| `GET /public/anchors/{period}.tst`                  | none    | –                                                   | `implemented` | C2 · ADR-035 §6.1 (§6.6e)                 |
+| `GET /public/anchors/{period}.root`                 | none    | –                                                   | `implemented` | C2 · ADR-035 §6.1 (§6.6e)                 |
 | `GET /openapi.json`                                 | none    | –                                                   | `implemented` | C2 · agent discovery §4.2 (§6.6h)         |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
@@ -3080,7 +3080,7 @@ lists every anchor address this deployment has used:
   `matches_receipt`, `mismatch` or `absent` (ADR-035 §3.4); they never check the token's signature.
   Public text says "dated by <authority>" and uses no other wording for it (ADR-035 §6.2).
 
-**The public roots (ADR-035 §6.1; C2's routes; `planned`).** No credential;
+**The public roots (ADR-035 §6.1; C2's routes).** No credential;
 `Cache-Control: public, max-age=300`; rate-limited (`429 rate_limited`). Nothing in them is tenant
 data: only what is already public on chain or in a receipt (no leaf, salt or path).
 
