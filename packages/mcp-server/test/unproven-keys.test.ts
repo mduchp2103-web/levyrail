@@ -415,6 +415,17 @@ describe("configuration of the share", () => {
     ).toMatchObject({ unprovenPerIp: 4, unproven: 9 });
   });
 
+  it("refuses to start in production without the measured hop count (C14 point 3)", () => {
+    for (const hops of [undefined, ""]) {
+      const env = { NODE_ENV: "production", LEVYRAIL_MCP_TRUSTED_PROXY_HOPS: hops };
+      expect(() => loadRateConfig(env)).toThrow(ConfigError);
+      expect(() => loadRateConfig(env)).toThrow("LEVYRAIL_MCP_TRUSTED_PROXY_HOPS");
+    }
+    const set = { NODE_ENV: "production", LEVYRAIL_MCP_TRUSTED_PROXY_HOPS: "2" };
+    expect(loadRateConfig(set).trustedProxyHops).toBe(2);
+    expect(loadRateConfig({ NODE_ENV: "development" }).trustedProxyHops).toBe(0);
+  });
+
   it.each([
     ["LEVYRAIL_MCP_RATE_UNPROVEN", "0"],
     ["LEVYRAIL_MCP_RATE_UNPROVEN_PER_IP", "x"],
