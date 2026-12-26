@@ -3,7 +3,7 @@ import { once } from "node:events";
 import type { IncomingMessage } from "node:http";
 import { request } from "node:https";
 import { isIP } from "node:net";
-import ipaddr from "ipaddr.js";
+import { classifyHop, pinnedLookup } from "@levyrail/bounded-http";
 
 export class WordPressError extends Error {}
 
@@ -33,14 +33,10 @@ async function exchange(
   }
   const addresses = await lookup(host, { all: true });
   const address = addresses[0];
-  if (
-    !address ||
-    addresses.some(({ address }) => {
-      const range = ipaddr.process(address).range();
-      const dev = ["private", "uniqueLocal", "loopback"].includes(range);
-      return range !== "unicast" && !(dev && options.developmentHosts.has(host));
-    })
-  ) {
+  // The shared guard (ADR-001c §3–§4, F13-2): every address public, or private or loopback for an
+  // exact development host; a metadata address never. `developmentHosts` is empty outside
+  // development (`developmentHosts()` below), so the allowance is keyed on it alone.
+  if (!address || classifyHop(addresses, host, true, options.developmentHosts) === "refused") {
     throw new WordPressError("blocked_address");
   }
   signal.throwIfAborted();
@@ -60,13 +56,7 @@ async function exchange(
         agent: false,
         family: address.family,
         ca: options.ca,
-        // Pinned to the checked address, answered on a later turn (F13-1), so that a connection
-        // error is always an `error` of the request below.
-        lookup: (_host, _options, callback) => {
-          setImmediate(() => {
-            callback(null, address.address, address.family);
-          });
-        },
+        lookup: pinnedLookup(address.address, address.family),
       },
       resolve,
     );
