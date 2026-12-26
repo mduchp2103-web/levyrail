@@ -89,7 +89,7 @@ describe("the title of each page", () => {
         act(() => {
           navigate(path);
         });
-        const h1 = await screen.findByRole("heading", { level: 1 });
+        const h1 = await screen.findByRole("heading", { level: 1, name: heading });
         await waitFor(() => {
           // A Settings hub section's tab also names the hub (C12 7996047988 S1).
           const hub = SETTINGS_SECTIONS.has(path) ? " · Settings" : "";
