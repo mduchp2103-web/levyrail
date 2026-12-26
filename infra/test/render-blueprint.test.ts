@@ -518,6 +518,18 @@ describe("the static sites: one origin for the dashboard, security headers, no t
     expect(rule.map((x) => x.value)).toEqual(["no-store"]);
   });
 
+  it("the client's confirmation page is never stored (ADR-034 §3.2), and no other page gets that rule by accident", () => {
+    const rules = (service("levyrail-web").headers ?? []).filter((x) => x.name === "Cache-Control");
+    expect(rules.map((x) => [x.path, x.value])).toEqual([
+      ["/v1/*", "no-store"],
+      ["/confirm", "no-store"],
+    ]);
+    // The path is the one the page answers on, and only that exact path.
+    expect(readFileSync(resolve(root, "apps/web/src/confirm-link.ts"), "utf8")).toContain(
+      'export const CONFIRM_PATH = "/confirm";',
+    );
+  });
+
   it("the dashboard rewrites the API paths to the API's own address, then falls back to the page", () => {
     const routes = service("levyrail-web").routes ?? [];
     expect(routes.map((r) => [r.type, r.source])).toEqual([
