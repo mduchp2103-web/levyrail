@@ -102,8 +102,8 @@ verify transaction. It creates, and commits all together or nothing:
 - In the beta a person has exactly one `users` row (one client org). Several orgs per person,
   invitations and memberships are after the beta (LEV-006 later); nothing in the schema
   prevents them.
-- Sign-up throttle: at most `LEVYRAIL_SIGNUPS_PER_IP_DAY` (default 5) new accounts per IP HMAC
-  per UTC day, counted inside `provision_account`; over it → `429 rate_limited` and the token is
+- Sign-up throttle: at most `LEVYRAIL_SIGNUPS_PER_IP_DAY` (default 5) new accounts per client
+  (the keyed hash of the §7 subject, §13 item 4) per UTC day, counted inside `provision_account`; over it → `429 rate_limited` and the token is
   **not** consumed (the transaction rolls back).
 
 ### 2.3 Session
@@ -965,6 +965,14 @@ bucket, it does not give anyone their own.
 3. **What does not change.** The bucket names, limits and order of §2.5; the per-address rule of
    `create_magic_link` (3 links an hour, 10 a day, 3 live: it is per e-mail address and
    not changed here); the per-key limits; Turnstile still receives the address the API counted.
+
+4. **One subject, everywhere (F14-3, 26/12/2026).** §7 says one client is one IPv4 address or one
+   IPv6 /64. The rate-limit buckets already counted that subject (`ipSubject`); the daily sign-up
+   limit (`signup:<ip_hmac>`, migration 0167) counted the full address, so six addresses of one /64
+   made six accounts. Every `ip_hmac` the API passes to the database (sign-in by link, code, GitHub
+   and Google, the client's session) is now the keyed hash of that subject, so the limit and the
+   stored value are one value, and a person who moves inside a /64 is one client. Sessions stored
+   before this change keep their old value; no stored row is rewritten.
 
 **Acceptance (C2, two tenants/visitors).** The probe answers `404` with the flag off; with it on, its
 output holds no address and no header value (a canary address sent in each header never appears).
