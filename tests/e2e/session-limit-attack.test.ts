@@ -18,6 +18,18 @@ const run = Math.random().toString(36).slice(2, 10);
 const ACCOUNTS = "/v1/connectors/accounts";
 
 const t: { a?: Session; b?: Session; keyA?: string } = {};
+/**
+ * Waits until a new window of the limit has just begun, by the server's own answer: a call on the
+ * session says in `RateLimit-Reset` how many seconds its window has left. The window is on the
+ * database's clock, so the runner's clock is not trusted.
+ */
+const startOfWindow = async (session: Session) => {
+  const r = await stack().request(ACCOUNTS, { session });
+  expect(r.status, "a call to read the window").toBe(200);
+  const left = Number(r.headers.get("ratelimit-reset"));
+  expect(left, "RateLimit-Reset in seconds").toBeGreaterThan(0);
+  await new Promise((done) => setTimeout(done, left * 1000 + 600));
+};
 const need = <T>(v: T | undefined): T => {
   if (v === undefined) throw new Error("an earlier step did not run");
   return v;
@@ -34,6 +46,7 @@ describeLimit("the per-session limit, two tenants", () => {
 
   it("a refused request is not counted: 62 calls without the CSRF token leave B's session whole", async () => {
     const b = need(t.b);
+    await startOfWindow(b);
     // More refusals than the session's limit; the per-IP limit of the stack (120 a minute) is shared by
     // all of this file, so the numbers stay under it.
     for (let i = 0; i < 62; i++) {
@@ -51,8 +64,8 @@ describeLimit("the per-session limit, two tenants", () => {
   it("a burst on A's session ends in 429 rate_limited with a Retry-After; B's session and A's key are not touched", async () => {
     const a = need(t.a);
     const b = need(t.b);
-    // Start just after a minute begins, so that a window of the limit does not roll over in the burst.
-    await new Promise((r) => setTimeout(r, 61_500 - (Date.now() % 60_000)));
+    // Start with a new window, so that one does not roll over in the burst.
+    await startOfWindow(a);
     let ok = 0;
     let limited = 0;
     for (let i = 0; i < 75; i++) {
