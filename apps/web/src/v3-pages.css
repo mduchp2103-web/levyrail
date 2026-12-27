@@ -93,3 +93,14 @@
   font-weight: var(--lr-weight-medium);
   white-space: nowrap;
 }
+
+/* Connections: the Mailchimp card's place while the list loads (C12's end look, CLS). The heights
+   are the card's own at each width, with its default empty form. */
+.mailchimp-slot--pending {
+  min-height: 655px;
+}
+@media (max-width: 640px) {
+  .mailchimp-slot--pending {
+    min-height: 801px;
+  }
+}
