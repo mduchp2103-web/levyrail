@@ -90,28 +90,24 @@ the system LibreSSL is not tested here; use `base64 | tr -d '\n'` and `shasum -a
 Treat any sign that the private key was seen by someone else (a log line with key material, a pasted value, a lost device) as a
 compromise. Do not wait for a rotation date.
 
-**Known limit until #1401 (finding T16, levyrail-ops #2).** The public key list
-(`/.well-known/levyrail-receipt-keys.json`) cannot show a revoked key yet: the contract requires `untrusted_from` on it
-(ADR-023 §4.3), and that column and the route change ship with #1401. Until then the route answers `503
-service_unavailable` (no-store, `Retry-After: 300`) as soon as any key of the issuer is revoked. A revocation is
-permanent and the row is never deleted, so **the list stays unavailable until #1401 ships, not until a new key is
-registered**. What follows:
+**What the public sees.** The key list (`/.well-known/levyrail-receipt-keys.json`) goes on answering and shows the key as
+`revoked`, with `revoked_at` and `untrusted_from`, never with the reason. A cached answer can be up to five minutes old. A
+verifier that fetches the list again reports `key_revoked` for what that key signed (`key_revoked_anchored_before` where an
+on-chain anchor is older than `untrusted_from`); one that still uses a copy saved
+before the revocation cannot know of it, so tell those who hold one to fetch it again. An evidence pack made from now on lists
+the key as revoked, and its summary says so; a pack downloaded earlier still says `active` in its own copy, which no verifier trusts.
 
-- Nobody can download the list. Copies a verifier already saved still work, and a cached `200` can be served for up to five
-  minutes. Signatures already served do not change.
-- A verifier with a saved copy cannot learn of the revocation: its copy still shows the key as active, so a forged
-  signature by that key still passes there. The `key_revoked` result of step 2 needs a list that shows the key.
-- The worker refuses a revoked key at once, so new receipts stay unsigned until the worker secrets name a new active key
-  (step 3).
-
-A real compromise is not delayed by this: run step 1 and tell levyrail-ops #4 at once, because the outage is long. **Retiring is
-no substitute after any sign of exposure:** a retired key's signatures still verify (as `valid_key_retired`, forged
+**Retiring is no substitute after any sign of exposure:** a retired key's signatures still verify (as `valid_key_retired`, forged
 ones included), and a retired key of the same issuer also blocks the 24-hour waiver of step 2. Retire only in a planned rotation
-(§4). After #1401 this paragraph is removed.
+(§4).
 
-- [ ] **1. (ops script)** `receipt-keys.sh revoke <kid> compromised|lost|other`. The worker
-      refuses the key from then on and the key list shows it as `revoked` (once #1401 is in; see the limit above), so a
-      verifier holding an old receipt reports `key_revoked`.
+- [ ] **1. (ops script)** `receipt-keys.sh revoke <kid> compromised|lost|other [UNTRUSTED_FROM]`. `UNTRUSTED_FROM` is the
+      **earliest** time the private key may have been in other hands (ADR-023 §4.3), as a UTC time. It is set once and cannot be
+      corrected, so when in doubt give the earlier time, and when nobody can say, leave it out: it is then the time the
+      key was added. A lost key takes none. Do not wait for the investigation: revoke at once without it. The worker refuses the
+      key from then on.
+      **Then wait five minutes** (the list is cached for that long, ADR-018 §5), fetch the public key list, and see the key as
+      `revoked` before you tell anyone that it is.
 - [ ] **2.** Generate a new key (§2). **(ops script)** Add it with `activated_at` now: the 24-hour wait is waived only when every
       other key of that issuer is revoked, so revoke first. A **retired** key of the same issuer is not revoked, so
       it also blocks the waiver: either revoke it too (its old signatures then read `key_revoked` and become eligible for
@@ -142,7 +138,8 @@ infra/ops/receipt-keys.sh list
 infra/ops/receipt-keys.sh add lr-202612-5664c620 <64 hex characters> https://api.example.com
 infra/ops/receipt-keys.sh add <kid> <64 hex> <issuer> 2026-12-20T10:00:00Z     # a rotation
 infra/ops/receipt-keys.sh retire <kid>
-infra/ops/receipt-keys.sh revoke <kid> compromised
+infra/ops/receipt-keys.sh revoke <kid> compromised                             # nobody can say since when
+infra/ops/receipt-keys.sh revoke <kid> compromised 2026-12-20T10:00:00Z        # not before this time
 infra/ops/receipt-keys.sh resign               # after a revoke: queue re-signing (optional BATCH, default 500)
 unset MIGRATION_DATABASE_URL
 ```
@@ -168,8 +165,12 @@ unset MIGRATION_DATABASE_URL
   listed. It is safe to run again: an action with a queued or claimed re-sign job is skipped, and so is one whose re-sign job
   ended after the latest revocation. If two runs overlap, one can end early with work left: run it once more. It writes jobs
   only; the worker does the signing.
-- **Not yet in the script:** the `untrusted_from` argument of `revoke` that ADR-023 §6 adds (the PR of that migration updates the
-  script and its test).
+- The script needs the migration that adds `untrusted_from` (`…_receipt_key_untrusted_from.sql`). On a database that does not have it
+  yet, every command but `resign` stops with `column "untrusted_from" does not exist` and writes nothing: use the script of the commit that
+  is deployed there.
+- `revoke` says which `untrusted_from` it takes before it asks for the kid. It refuses a time before the key was added or in the
+  future, and any time for a `lost` key. `list` shows it as the last column. A key revoked before the column existed has the
+  time it was added.
 
 ## 7. If something is wrong
 

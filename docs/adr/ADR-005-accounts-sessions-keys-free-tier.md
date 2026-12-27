@@ -431,6 +431,23 @@ caller may do.
    lower-casing, so one address typed in composed and decomposed form is one person and one
    limit (review of #266). The length limit is **254 bytes of UTF-8**, as the database counts.
    Whitespace, control and invisible format characters anywhere refuse the address.
+   **One plain address (round 3, F13-29, 26/12/2026).** The local part may not contain
+   `< > ( ) [ ] \ , ; : "`, `=?` (an RFC 2047 encoded word), a leading, a trailing or a doubled dot, nor
+   any of these in its NFKC form (`＜`, `＠`, `﹐`); no invisible code point (default-ignorable, such as a
+   variation selector or the combining grapheme joiner) may be anywhere in the address; and the domain
+   is dot-separated labels of letters, digits and inner hyphens, each at most 63 characters, **in the
+   canonical form that IDNA gives** (`domainToUnicode(domainToASCII(d)) === d`: full-width or
+   superscript forms and the `xn--` form of a name that has a Unicode form are refused). So an
+   address that a mail provider could read as two (`a,b@x.com`), as a name with an address
+   (`x<b@x.com>`), as a quoted name or as an encoded word is refused, and one mailbox is one string
+   with one set of limits. Every other character of a real address stays: sub-addresses,
+   apostrophes, underscores, the other characters of RFC 5322 `atext` and non-ASCII letters.
+   **Effect on what exists:** a person already stored with a refused address can no longer ask for a
+   link or a code (`400 validation_failed`; OAuth answers `email_not_verified`) once their session
+   ends; such addresses are almost surely abuse, and a count of them is read before the deploy. The
+   database check is looser and is not changed; the contract's `EmailIn`, `docs/api-spec-v1.md` §6.2,
+   the OpenAPI text and the operator copy `normalizeAddress` of `packages/db/src/ops/link-person.ts`
+   keep their wider check until a contract change and C1's copy are aligned (tracked in an issue).
 4. **Request shape (§2.1).** `POST /v1/auth/magic-link` accepts only `Content-Type:
 application/json`, at most 4 KiB read with a bound (also for a chunked body), with exactly
    `email` and `turnstile_token`, and no `Authorization` header. A cross-site form cannot send
@@ -994,14 +1011,37 @@ back to their defaults; until the measurement is done and that is set, sign-ups 
    `chain`, so one set without its source is not silent. The measurement of item 1 decides which value is set, and it is set only when
    the call with invented headers shows that a caller cannot choose its own address on any path.
    A forwarder secret that does not match is one log line with a counter and no value; a matching one
-   with an address that is none is `503`, never the chain.
+   with an address that is none is `503`, never the chain. **A header source is read on every path,
+   including a direct call to the API's own host, and start-up cannot check that** (round 3, R7): it is
+   chosen only when the call with invented headers shows that the header was not changed **and** the API's
+   host is reachable only through the edge that overwrites it; otherwise it stays `chain` or becomes
+   `forwarder`.
+6. **The MCP service names the address it counted (round 3, F13-25 / R7-2, #844; 26/12/2026).** Every
+   request that `levyrail-mcp` makes for a user reaches the API from the MCP's own egress, so one
+   per-address bucket would be shared by every MCP user of every tenant. The MCP therefore sends
+   `X-Levyrail-Mcp-Secret` and `X-Levyrail-Client-Address` (the address it counted, from its own
+   forwarded-for rule, in its raw form, not the /64 bucket; with no address it sends neither header). The API counts that
+   address **only when the secret equals `LEVYRAIL_MCP_FORWARD_SECRET`** (SHA-256 digests with
+   `timingSafeEqual`, as in item 5), whatever `LEVYRAIL_CLIENT_ADDRESS_SOURCE` says; with no secret, or a
+   wrong one, both headers are ignored (a wrong one is the same one log line with a counter and no value)
+   and the source rule applies, so no direct caller can choose its bucket. A matching secret with an
+   address that is none is `503`, never the chain. The secret is a secret of its own: 32 or more visible
+   ASCII characters, different from every other secret **and from `LEVYRAIL_WEB_FORWARD_SECRET`**, set on
+   `levyrail-api` and `levyrail-mcp` only, `sync: false`; unset, nothing changes (the bucket stays shared,
+   and the MCP is not announced before the value is set). It does not make many users behind one hosted
+   client's address independent of each other: they share that address's bucket at the API (the per-address
+   limit runs before the key lookup, so it counts accepted keys too) and the MCP's own per-address limits.
+   **Pending, in other PRs:** the MCP sending the two headers (C3, after this ADR line) and
+   `LEVYRAIL_MCP_FORWARD_SECRET` typed on `levyrail-api` and `levyrail-mcp` at the deploy (the deploy guide;
+   not declared in `render.yaml`). **Not chosen:** a per-key limit after a valid key instead of the per-address one,
+   because the key lookup would run before the count that protects it.
 
 **Acceptance (C2, two tenants/visitors).** The probe answers `404` with the flag off; with it on, its
 output holds no address and no header value (a canary address sent in each header never appears).
 After the fix: visitors A and B behind two addresses through the web are counted apart (A at its
 limit gets `429`, B is served), through the web and on the direct host; a caller-sent
 `True-Client-IP`/`X-Levyrail-Client-Address` changes nothing; the same two visitors on the direct
-host are counted as today.
+host are counted as today. **Through the MCP (item 6):** users A and B behind one egress are counted apart (A at its limit gets `429`, B is served); the same headers with no or a wrong secret buy no new bucket.
 
 **Rejected as the whole answer.** Raising the limits for everyone: one visitor could still exhaust
 the shared bucket for all, only later.

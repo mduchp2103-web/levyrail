@@ -96,6 +96,7 @@ describePg("listReceiptSigningKeys (real Postgres)", () => {
       "retiredAt",
       "revokedAt",
       "status",
+      "untrustedFrom",
     ]);
   });
 

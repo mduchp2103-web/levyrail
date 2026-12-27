@@ -55,12 +55,11 @@ const zipResponse = (zip: Uint8Array, name: string): Response =>
 const tooLarge = (c: Context): Response => problemResponse(c, "pack_too_large", {}, NO_STORE);
 
 /**
- * A key the pack names is revoked: the contract cannot list one before its `untrusted_from` (#1401),
- * so the pack cannot be built, and the public key list waits for the same fix (runbook
- * `receipt-signing-keys.md` §5). Nothing about the receipt is said, and the fixed line holds no id.
+ * The reader refused a key even without the stored list's (`readContent`): not expected, and closed all the
+ * same, never a 500. Nothing about the receipt is said, and the fixed line holds no id.
  */
 const keyRevoked = (deps: ApiDeps): Response => {
-  deps.logger?.error("evidence pack: a signing key is revoked and cannot be listed yet");
+  deps.logger?.error("evidence pack: the reader refused a revoked key");
   return sendProblem(problem("service_unavailable"), { ...NO_STORE, "Retry-After": "60" });
 };
 
@@ -84,10 +83,9 @@ const privateAudience = async (
     : "private_withheld";
 
 /**
- * Reads the pack's content. A stored list signed by a key that has since been revoked must not turn the
- * whole pack into a `503` (#1401): the receipt's own signatures may use good keys. So the read is repeated
- * once without the list's key; `jwks.json` then lacks it, the stored list cannot match the rows, and its
- * signature is never served. If the receipt's own key is the revoked one the reader throws again.
+ * Reads the pack's content. A stored list signed by a key that has since been revoked is not served (#1401):
+ * the read is repeated once without the list's key, the stored list cannot match the rows then, and the pack
+ * is served unsigned while a new list is queued. The receipt's own revoked keys are listed as revoked.
  */
 const readContent = async (
   stored: Awaited<ReturnType<typeof latestEvidencePack>>,

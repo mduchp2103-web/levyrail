@@ -18,6 +18,13 @@ import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } f
 import { runConfirmationSignPass } from "./confirmation-sign-job.js";
 import { runVerificationSignPass } from "./verification-sign-job.js";
 
+/**
+ * F14-26: an org one of whose jobs ran longer than this and moved nothing (a draft read that
+ * failed) is left alone until that job's lease ends, so a site that never answers costs every
+ * other org at most one slow read per lease.
+ */
+export const SLOW_ORG_MS = 5_000;
+
 /** The longest the loop waits for one heartbeat write before going on to its jobs. */
 export const HEARTBEAT_WAIT_MS = 2_000;
 
@@ -281,6 +288,9 @@ export async function runLoop(
 ): Promise<{ readonly jobs: number }> {
   assertJobBudget(deps, settings.leaseSeconds);
   let jobs = 0;
+  // F14-26: org → the time (ms, deps.now) until which its claimed jobs are left untouched. They
+  // stay claimed and are handed out again when their lease ends; nothing was attempted.
+  const slowUntil = new Map<string, number>();
   // A function, so the check reads the signal now (it can abort while a job runs).
   const stopped = () => signal.aborted;
   let lastBeat: number | undefined;
@@ -634,6 +644,7 @@ export async function runLoop(
       await wait(settings.pollMs, signal);
       continue;
     }
+    for (const [org, until] of slowUntil) if (until <= claimedAt.getTime()) slowUntil.delete(org);
     for (const job of claimed) {
       if (stopped()) break;
       startSwitchPass();
@@ -641,8 +652,19 @@ export async function runLoop(
       // Not enough lease left for this job: leave it untouched; it is handed out again when the
       // lease ends (no attempt was made).
       if (!enoughLeaseLeft(deps, claimedAt, settings.leaseSeconds)) continue;
+      // F14-26: an org whose dispatch just took long and wrote nothing (its site hangs) has its
+      // other dispatches left alone for the rest of this lease. Every other kind of its jobs
+      // (reconcile, verify, expiry, signing) still runs: they do not read the site's draft.
+      const started = deps.now().getTime();
+      const dispatch = job.kind === "dispatch";
+      if (dispatch && (slowUntil.get(job.orgId) ?? Number.NEGATIVE_INFINITY) > started) continue;
+      // Only a dispatch that wrote nothing counts: its draft read failed (its claim left in
+      // place, or the offer stopped as expired after it), it stopped, or it threw part-way. A
+      // slow write that ended published, failed or UNKNOWN has moved on, and is not a hang.
+      let wroteNothing = true;
       try {
-        await runJob(deps, job);
+        const r = await runJob(deps, job);
+        wroteNothing = !["published", "failed", "unknown", "paused"].includes(r);
         jobs++;
       } catch (e) {
         // The job stopped part-way (its transaction lost the connection, say). It is NOT run
@@ -654,6 +676,8 @@ export async function runLoop(
         // its first transaction, before any attempt.
         report("job", e, job.kind);
       }
+      if (dispatch && wroteNothing && deps.now().getTime() - started > SLOW_ORG_MS)
+        slowUntil.set(job.orgId, claimedAt.getTime() + settings.leaseSeconds * 1000);
     }
     // ADR-032 §3.6, ADR-034 §3.3: the signing queues, only while the signing gate is on.
     let signed = 0;
