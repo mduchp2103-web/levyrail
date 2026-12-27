@@ -8,12 +8,9 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   type Db,
   actionEvents,
-  actionObservations,
   actionSnapshots,
   actions,
-  claimJobs,
   jobs,
-  setReceiptPublication,
   verificationResults,
   withOrg,
 } from "../src/index.js";
@@ -95,8 +92,13 @@ describePg("C-1 step 3: a locked org has no public receipt (0192, real Postgres)
       )
     )[0]?.p;
   /** The public lookup, with no org in the session, as levyrail_app (as the public route calls it). */
-  const lookup = (publicId: string) =>
-    queryRows<{ action_id: string }>(app, sql`select * from public_receipt_action(${publicId})`);
+  const lookup = async (publicId: string) =>
+    (
+      await queryRows<{ action_id: string }>(
+        app,
+        sql`select * from public_receipt_action(${publicId})`,
+      )
+    ).map((r) => r.action_id);
   /** The approved snapshot of an `http.request` whose check is `check`. */
   const snapshot = async (
     t: DelegatedTenant,
@@ -126,6 +128,12 @@ describePg("C-1 step 3: a locked org has no public receipt (0192, real Postgres)
     queryRows(pgx.admin, sql`select * from lock_account(${org}::uuid, 'ops', 'audit C-1')`);
   const unlock = (org: string) =>
     queryRows(pgx.admin, sql`select * from unlock_account(${org}::uuid, 'ops', 'cleared')`);
+  /** The org's publication rows, to show that a lock and an unlock write none. */
+  const publications = (org: string) =>
+    queryRows<{ seq: string; public: boolean }>(
+      pgx.admin,
+      sql`select seq::text, public from receipt_publications where org_id = ${org}::uuid order by seq`,
+    );
   const eligible = {
     url: "https://shop.example.com/orders/1",
     expect: { status: 200, body_contains: "x" },
@@ -147,13 +155,56 @@ describePg("C-1 step 3: a locked org has no public receipt (0192, real Postgres)
           sql`select * from set_receipt_publication(${id}::uuid, ${t.user}::uuid, true, ${pub[k]})`,
         ),
       );
-      expect(await lookup(pub[k])).toHaveLength(1);
+      expect(await lookup(pub[k])).toEqual([id]);
     }
+    const served = { A: await lookup(pub.A), B: await lookup(pub.B) };
+    const rows = await publications(a.org);
     await lock(a.org);
     expect(await lookup(pub.A)).toEqual([]);
-    expect(await lookup(pub.B)).toHaveLength(1);
+    expect(await lookup(pub.B)).toEqual(served.B);
     await unlock(a.org);
-    expect(await lookup(pub.A)).toHaveLength(1);
-    expect(await lookup(pub.B)).toHaveLength(1);
+    // The same public_id answers for the same action, and nothing was written for it.
+    expect(await lookup(pub.A)).toEqual(served.A);
+    expect(await lookup(pub.B)).toEqual(served.B);
+    expect(await publications(a.org)).toEqual(rows);
+    // A second lock hides it again.
+    await lock(a.org);
+    expect(await lookup(pub.A)).toEqual([]);
+    expect(await lookup(pub.B)).toEqual(served.B);
+  });
+
+  it("lock: a locked org cannot select a receipt for publication; after unlock it can", async () => {
+    const [a, b] = await pair();
+    const ids = { A: await delegated(a), B: await delegated(b) };
+    for (const [t, id] of [
+      [a, ids.A],
+      [b, ids.B],
+    ] as const) {
+      await snapshot(t, id, eligible);
+      await verified(t, id);
+    }
+    const select = (t: DelegatedTenant, id: string, publicId: string) =>
+      withOrg(app, t.org, (tx) =>
+        tx.execute(
+          sql`select * from set_receipt_publication(${id}::uuid, ${t.user}::uuid, true, ${publicId})`,
+        ),
+      );
+    await lock(a.org);
+    expect(await publishable(ids.A)).toBe(false);
+    const refused = await select(a, ids.A, mint()).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(String((refused as { cause?: unknown } | null)?.cause)).toMatch(/not_publishable/);
+    expect(await publications(a.org)).toEqual([]);
+    expect(await publishable(ids.B)).toBe(true);
+    const pubB = mint();
+    await select(b, ids.B, pubB);
+    expect(await lookup(pubB)).toEqual([ids.B]);
+    await unlock(a.org);
+    expect(await publishable(ids.A)).toBe(true);
+    const pubA = mint();
+    await select(a, ids.A, pubA);
+    expect(await lookup(pubA)).toEqual([ids.A]);
   });
 });
