@@ -29,6 +29,9 @@ export function receiptOutcome(
   if (r.execution === "NOT_STARTED" || r.execution === "QUEUED") return bare("not_run");
   if (r.execution === "UNKNOWN") return bare("unknown");
   if (r.execution !== "SUCCEEDED") return null;
+  // Levyrail's own read found something else (C7 8109903911): no headline word fits, and
+  // "Observed" would hide the failure. The axes below say it, as for any state without a word.
+  if (r.verification === "FAILED") return null;
   const holds = verifiedHolds(r.execution, r.verification, r.results, r.erasedAt);
   const key: OutcomeKey =
     r.level === "verified" && holds
