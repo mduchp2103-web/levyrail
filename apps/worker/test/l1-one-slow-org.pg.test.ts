@@ -224,7 +224,12 @@ describePg("L1-1: one org whose own site hangs", () => {
   }
 
   // One hang is the control: it shows that B's two jobs end when nothing holds them back.
-  it.each([1, 20])("%i hanging checks of A: B's jobs are done within two leases", async (nA) => {
+  // 40 checks of 4.9 s each: no single read passes SLOW_ORG_MS, their sum per lease does (C14).
+  it.each([
+    [1, 10_000],
+    [20, 10_000],
+    [40, 4_900],
+  ])("%i hanging checks of A (%i ms each): B's jobs are done within two leases", async (nA, ms) => {
     for (let i = 0; i < nA; i++) await checked("A");
     const check = await checked("B");
     const dispatch = await publish("B");
@@ -249,7 +254,7 @@ describePg("L1-1: one org whose own site hangs", () => {
           lookup: (host) => {
             if (host !== HOST.A) return checkLookup(host);
             hangs++;
-            clock += 10_000; // the read deadline passes
+            clock += ms; // the read deadline passes
             return Promise.reject(new Error("no answer"));
           },
         },
