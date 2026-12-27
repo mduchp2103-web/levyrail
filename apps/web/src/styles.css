@@ -2189,6 +2189,7 @@ dl.approval-facts {
   grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
   gap: 0;
   margin-block: 0 var(--lr-space-4);
+  background: var(--lr-color-surface);
   border: 1px solid var(--lr-color-border);
   border-radius: var(--lr-radius-md);
 }
@@ -2198,7 +2199,7 @@ dl.approval-facts > div.approval-fact {
   padding: var(--lr-space-3);
   border-inline-end: 1px solid var(--lr-color-border);
 }
-.approval-fact:last-child {
+dl.approval-facts > div.approval-fact:last-child {
   border-inline-end: 0;
 }
 .approval-fact dt {
@@ -2210,10 +2211,28 @@ dl.approval-facts > div.approval-fact {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.why-waits {
+.lr-card.why-waits {
   margin-block-end: var(--lr-space-4);
 }
 .why-waits ul {
+  margin-block: 0;
+}
+/* One reason is a sentence, not a list of one (coordinator 8113982825, 6). */
+.why-waits ul:has(> li:only-child) {
+  list-style: none;
+  padding-inline-start: 0;
+}
+/* The ids and the full hash, closed at first at the Action card's end. */
+.technical-details {
+  margin-block-start: var(--lr-space-3);
+  padding-block-start: var(--lr-space-3);
+  border-block-start: 1px solid var(--lr-color-border);
+}
+.technical-details > summary {
+  cursor: pointer;
+  color: var(--lr-color-text-muted);
+}
+.technical-details > dl {
   margin-block: var(--lr-space-2) 0;
 }
 /* The decision bar never scrolls away (item 4); its buttons keep their place while it checks. */
@@ -2232,6 +2251,10 @@ dl.approval-facts > div.approval-fact {
 }
 .decision-bar > p {
   margin: 0;
+}
+/* The version left, the buttons right (coordinator 8113982825, 8). */
+.decision-bar > .decision-buttons {
+  margin-inline-start: auto;
 }
 /* A phone's bar: the version line, then Reject and Approve, 48 px high at 1 : 2 (C12 8103041273). */
 @media (max-width: 640px) {

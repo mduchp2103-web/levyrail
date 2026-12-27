@@ -436,6 +436,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       : approval !== null
         ? "Approved. Waiting for the agent to run it."
         : "Allowed by the policy. Waiting for the agent to run it.";
+  const rows = splitTechnical(
+    targetRows(target, snapshot.content, status.status.authorization === "AUTHORIZED"),
+  );
   return (
     <article>
       <h1>
@@ -462,8 +465,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         </dl>
       )}
       {why.length > 0 && (
-        <div className="why-waits">
-          <h2 className="lr-card-title">Why it waits</h2>
+        <PlainCard title="Why it waits" className="why-waits">
           <ul aria-label="Why it waits">
             {why.map((r, i) => (
               <li key={i}>
@@ -479,21 +481,17 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
               </li>
             ))}
           </ul>
-        </div>
+        </PlainCard>
       )}
       {/* Two cards, as on the receipt page (C12 8054523014); the decision stays outside them. */}
       <PlainCard title="Action">
         <dl>
-          {targetRows(target, snapshot.content, status.status.authorization === "AUTHORIZED").map(
-            ([label, text]) => (
-              <Fragment key={label}>
-                <dt>{label}</dt>
-                <dd>{text}</dd>
-              </Fragment>
-            ),
-          )}
-          <dt>Snapshot hash</dt>
-          <dd data-testid="snapshot-hash">{snapshot.hash}</dd>
+          {rows.shown.map(([label, text]) => (
+            <Fragment key={label}>
+              <dt>{label}</dt>
+              <dd>{text}</dd>
+            </Fragment>
+          ))}
           {/* The state in words, as the Approvals table shows it (C9); the tone never carries the meaning alone. */}
           <dt>Authorization</dt>
           <dd data-status={status.status.authorization}>
@@ -551,6 +549,20 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
             </>
           )}
         </dl>
+        {/* The ids and the full hash, one press away at the card's end (coordinator 8113982825, 7). */}
+        <details className="technical-details">
+          <summary>Technical details</summary>
+          <dl>
+            {rows.technical.map(([label, text]) => (
+              <Fragment key={label}>
+                <dt>{label}</dt>
+                <dd>{text}</dd>
+              </Fragment>
+            ))}
+            <dt>Snapshot hash</dt>
+            <dd data-testid="snapshot-hash">{snapshot.hash}</dd>
+          </dl>
+        </details>
       </PlainCard>
       <PlainCard title="Proposed content">
         <Content value={snapshot.content} />
@@ -754,13 +766,38 @@ function shortHash(hash: string): string {
  * The card look of ui/Card without its named section: a named section is a landmark, and the
  * content must not become one (walk 21, action-content-not-landmark). The h2 keeps the outline.
  */
-function PlainCard({ title, children }: { title: string; children: ReactNode }) {
+function PlainCard({
+  title,
+  children,
+  className = "action-card",
+}: {
+  title: string;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <div className="lr-card action-card">
+    <div className={`lr-card ${className}`}>
       <div className="lr-card-head">
         <h2 className="lr-card-title">{title}</h2>
       </div>
       <div className="lr-card-body">{children}</div>
     </div>
   );
+}
+
+/**
+ * The target's rows in sight and under "Technical details". The site's name leads; its id and
+ * the post go to the end. Without a public host the id is the only name of the site, so it stays
+ * in sight (R10-F2).
+ */
+function splitTechnical(all: readonly (readonly [string, string])[]): {
+  shown: readonly (readonly [string, string])[];
+  technical: readonly (readonly [string, string])[];
+} {
+  const named = all.some(([label]) => label === "Site");
+  const isTechnical = (label: string) => label === "Post" || (named && label === "Site id");
+  return {
+    shown: all.filter(([label]) => !isTechnical(label)),
+    technical: all.filter(([label]) => isTechnical(label)),
+  };
 }
