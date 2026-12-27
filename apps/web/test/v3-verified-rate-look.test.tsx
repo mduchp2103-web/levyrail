@@ -86,6 +86,7 @@ describe.each(ORGS)("the verified rate page (org %s)", (org, rates) => {
     );
     const more = document.querySelector("details.v3-more");
     expect(more?.hasAttribute("open")).toBe(false);
+    expect(more?.querySelector("summary")?.textContent).toBe("How the rate is counted");
     expect(more?.textContent).toContain("Not checked and unknown outcomes count as not verified.");
     const disclaimer = screen.getByText(
       "This is not a guarantee, a certification or a compliance claim.",
