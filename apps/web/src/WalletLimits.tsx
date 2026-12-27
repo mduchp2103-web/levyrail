@@ -111,12 +111,24 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
   return (
     <section aria-labelledby="wallets-title">
       <h1 id="wallets-title">Wallet limits</h1>
-      <p>
-        What an agent may pay with x402 from each wallet of this workspace. Amounts are in the token
-        itself, not in a currency, and are not part of your cost. Limits are set by a person signed
-        in to this dashboard, never by an agent or an API key. Payments are made by your own wallet:
-        Levyrail holds no funds.
-      </p>
+      {/* One sentence up front; the rest, word for word, one press away (web-v3, coordinator
+          8113982825 item 2). */}
+      <p className="v3-lead">What an agent may pay with x402 from each wallet of this workspace.</p>
+      <details className="v3-more">
+        <summary>How limits are counted</summary>
+        <p>
+          Amounts are in the token itself, not in a currency, and are not part of your cost. Limits
+          are set by a person signed in to this dashboard, never by an agent or an API key. Payments
+          are made by your own wallet: Levyrail holds no funds.
+        </p>
+        <p>
+          &quot;Held&quot; is what proposed payments reserved and that has not yet been counted as
+          paid or released, including payments whose outcome is unknown, which may already have been
+          paid. &quot;Spent&quot; is what the agent reported as paid or a person confirmed; Levyrail
+          does not check the chain. Both count against the day and month limits, by the UTC day the
+          payment was proposed. A limit of 0 means the wallet may pay nothing.
+        </p>
+      </details>
       {state.kind === "loading" && <Loading />}
       {state.kind === "unavailable" && <p>Wallet limits are not available on this server yet.</p>}
       {state.kind === "failed" && (
@@ -295,7 +307,7 @@ function WalletTable({ list }: { list: WalletLimitList }) {
                     <th scope="row">
                       <WalletAddress value={w.wallet} />
                     </th>
-                    <td>
+                    <td data-label="Token">
                       {asset === undefined ? (
                         <>
                           <code>{w.asset}</code> on {networkName(w.network)}
@@ -305,14 +317,28 @@ function WalletTable({ list }: { list: WalletLimitList }) {
                       )}
                       {asset?.testnet === true && " (test network: not real money)"}
                     </td>
-                    <td data-align="end">{limit(w.max_per_payment, asset)}</td>
-                    <td data-align="end">{limit(w.max_per_day, asset)}</td>
-                    <td data-align="end">{limit(w.max_per_month, asset)}</td>
-                    <td>{recipients(w.allowed_recipients)}</td>
-                    <td data-align="end">{tokenAmount(t.held_today, asset)}</td>
-                    <td data-align="end">{tokenAmount(t.spent_today, asset)}</td>
-                    <td data-align="end">{tokenAmount(t.held_this_month, asset)}</td>
-                    <td data-align="end">{tokenAmount(t.spent_this_month, asset)}</td>
+                    <td data-align="end" data-label="Per payment">
+                      {limit(w.max_per_payment, asset)}
+                    </td>
+                    <td data-align="end" data-label="Per day">
+                      {limit(w.max_per_day, asset)}
+                    </td>
+                    <td data-align="end" data-label="Per month">
+                      {limit(w.max_per_month, asset)}
+                    </td>
+                    <td data-label="Recipients">{recipients(w.allowed_recipients)}</td>
+                    <td data-align="end" data-label="Held today">
+                      {tokenAmount(t.held_today, asset)}
+                    </td>
+                    <td data-align="end" data-label="Spent today">
+                      {tokenAmount(t.spent_today, asset)}
+                    </td>
+                    <td data-align="end" data-label="Held (month)">
+                      {tokenAmount(t.held_this_month, asset)}
+                    </td>
+                    <td data-align="end" data-label="Spent (month)">
+                      {tokenAmount(t.spent_this_month, asset)}
+                    </td>
                   </tr>
                 );
               })}
@@ -321,13 +347,6 @@ function WalletTable({ list }: { list: WalletLimitList }) {
         </>
       )}
       {more && <p>Only the first 100 wallets are shown.</p>}
-      <p>
-        &quot;Held&quot; is what proposed payments reserved and that has not yet been counted as
-        paid or released, including payments whose outcome is unknown, which may already have been
-        paid. &quot;Spent&quot; is what the agent reported as paid or a person confirmed; Levyrail
-        does not check the chain. Both count against the day and month limits, by the UTC day the
-        payment was proposed. A limit of 0 means the wallet may pay nothing.
-      </p>
     </>
   );
 }
