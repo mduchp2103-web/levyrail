@@ -128,6 +128,14 @@ describePg("C-1 step 3: a locked org has no public receipt (0192, real Postgres)
     queryRows(pgx.admin, sql`select * from lock_account(${org}::uuid, 'ops', 'audit C-1')`);
   const unlock = (org: string) =>
     queryRows(pgx.admin, sql`select * from unlock_account(${org}::uuid, 'ops', 'cleared')`);
+  /** Whether the action's public evidence pack may be served (0178), as the pack route and builder ask. */
+  const packPublic = async (actionId: string) =>
+    (
+      await queryRows<{ p: boolean }>(
+        pgx.admin,
+        sql`select evidence_pack_is_public(${actionId}::uuid) as p`,
+      )
+    )[0]?.p;
   /** The org's publication rows, to show that a lock and an unlock write none. */
   const publications = (org: string) =>
     queryRows<{ seq: string; public: boolean }>(
@@ -142,6 +150,7 @@ describePg("C-1 step 3: a locked org has no public receipt (0192, real Postgres)
   it("lock: the page of the locked org is gone, the other org's stays; unlock restores it", async () => {
     const [a, b] = await pair();
     const pub: Record<"A" | "B", string> = { A: mint(), B: mint() };
+    const ids: Record<"A" | "B", string> = { A: "", B: "" };
     for (const [k, t] of [
       ["A", a],
       ["B", b],
@@ -156,13 +165,20 @@ describePg("C-1 step 3: a locked org has no public receipt (0192, real Postgres)
         ),
       );
       expect(await lookup(pub[k])).toEqual([id]);
+      ids[k] = id;
     }
     const served = { A: await lookup(pub.A), B: await lookup(pub.B) };
     const rows = await publications(a.org);
+    expect(await packPublic(ids.A)).toBe(true);
+    expect(await packPublic(ids.B)).toBe(true);
     await lock(a.org);
     expect(await lookup(pub.A)).toEqual([]);
     expect(await lookup(pub.B)).toEqual(served.B);
+    // The evidence pack follows: A's is not public while locked, B's still is.
+    expect(await packPublic(ids.A)).toBe(false);
+    expect(await packPublic(ids.B)).toBe(true);
     await unlock(a.org);
+    expect(await packPublic(ids.A)).toBe(true);
     // The same public_id answers for the same action, and nothing was written for it.
     expect(await lookup(pub.A)).toEqual(served.A);
     expect(await lookup(pub.B)).toEqual(served.B);
