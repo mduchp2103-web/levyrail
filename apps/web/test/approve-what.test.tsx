@@ -34,8 +34,8 @@ describe.each([
     [undefined, "Approve lets this version run. Reject stops it: it will not run."],
   ])("mode %s", async (mode, line) => {
     open(mode);
-    const approve = await screen.findByRole("button", { name: "Approve this version" });
-    const hint = approve.parentElement?.previousElementSibling;
+    await screen.findByRole("button", { name: "Approve this version" });
+    const hint = document.querySelector(".approve-what");
     expect(hint?.textContent).toBe(line);
   });
 });

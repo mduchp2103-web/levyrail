@@ -27,20 +27,28 @@ const pad = (n: number) => String(n).padStart(2, "0");
 export function offerEnds(
   expiresAt: string | null | undefined,
   now: Date,
-): { at: string; left: string } | null {
+): { at: string; left: string | null } | null {
   if (expiresAt === null || expiresAt === undefined) return null;
   const end = new Date(expiresAt);
   if (Number.isNaN(end.getTime())) return null;
   const time = `${pad(end.getUTCHours())}:${pad(end.getUTCMinutes())} UTC`;
   const sameDay = end.toISOString().slice(0, 10) === now.toISOString().slice(0, 10);
-  const at = sameDay ? time : `${end.getUTCDate()} ${MONTHS[end.getUTCMonth()]} ${time}`;
+  const year = end.getUTCFullYear() === now.getUTCFullYear() ? "" : ` ${end.getUTCFullYear()}`;
+  const at = sameDay ? time : `${end.getUTCDate()} ${MONTHS[end.getUTCMonth()]}${year} ${time}`;
   const minutes = Math.floor((end.getTime() - now.getTime()) / 60_000);
+  // Minutes under an hour, hours under a day, whole days up to 30, then nothing: the absolute
+  // time alone (C12 8103041273). Floored, so the time left is never overstated.
+  const days = Math.floor(minutes / 1440);
   const left =
     minutes <= 0
       ? "Time is up: this version can no longer be approved."
-      : minutes < 120
+      : minutes < 60
         ? `${minutes} min left`
-        : `${Math.floor(minutes / 60)} h left`;
+        : minutes < 1440
+          ? `${Math.floor(minutes / 60)} h left`
+          : days <= 30
+            ? `in ${days} ${days === 1 ? "day" : "days"}`
+            : null;
   return { at, left };
 }
 
