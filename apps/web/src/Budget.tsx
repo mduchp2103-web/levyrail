@@ -171,14 +171,19 @@ function Figures({ budget }: { budget: BudgetStatus }) {
  * from an amount that is not one: the rows below then say "not a valid amount".
  */
 function Headline({ budget }: { budget: BudgetStatus }) {
-  const left = formatMicrosToCents(budget.available_micros, "down");
+  // Overdrawn, the headline says by how much, rounded up, never a negative "left" (C7 N1).
+  const over = budget.available_micros.startsWith("-");
+  const left = over
+    ? formatMicrosToCents(budget.available_micros.slice(1), "up")
+    : formatMicrosToCents(budget.available_micros, "down");
   const spent = formatMicrosToCents(budget.spent_micros, "up");
   const limit = formatMicrosToCents(budget.limit_micros, "down");
   if (left === null || spent === null || limit === null) return null;
   return (
     <div className="budget-headline">
       <p className="budget-left">
-        <span className="budget-left-amount">{left}</span> {budget.currency} left
+        <span className="budget-left-amount">{left}</span> {budget.currency}{" "}
+        {over ? "over the limit" : "left"}
       </p>
       <p className="budget-spent-of">
         {spent} of {limit} {budget.currency} spent

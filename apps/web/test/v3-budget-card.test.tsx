@@ -63,3 +63,23 @@ it("an amount that is not one draws no headline; its row says so", async () => {
   expect(await screen.findByText("not a valid amount USD")).toBeTruthy();
   expect(document.querySelector(".budget-headline")).toBeNull();
 });
+
+it.each([
+  ["a", "USD", "-3000000", "3.00"],
+  ["b", "EUR", "-2000001", "2.01"],
+])(
+  "overdrawn (org %s), the headline says by how much, rounded up, never a negative left",
+  async (_org, currency, available, by) => {
+    render(
+      <Budget
+        api={{
+          getBudget: () =>
+            Promise.resolve({ ...base, currency, available_micros: available, blocked: true }),
+        }}
+      />,
+    );
+    const amount = await screen.findByText(by);
+    expect(amount.parentElement?.textContent).toBe(`${by} ${currency} over the limit`);
+    expect(document.querySelector(".budget-headline")?.textContent).not.toContain("-");
+  },
+);
