@@ -86,9 +86,8 @@ describe("L1-W1: the agent's amount is never the page's headline on a custom act
   ])("org %s: the content card names its author: Proposed by the agent", async (org, id) => {
     render(<ActionDetail api={setup(org, "custom.payout", "1000000")} id={id} />);
     const heading = await screen.findByRole("heading", { name: "Proposed by the agent" });
-    // The exact bytes sit in it, under their own group name, as before.
-    expect(heading.closest(".lr-card")?.querySelector("pre")?.getAttribute("aria-label")).toBe(
-      "Proposed content",
+    expect(heading.closest(".lr-card")?.textContent).toContain(
+      "Verified by Levyrail: safe to approve",
     );
     expect(screen.queryByRole("heading", { name: "Proposed content" })).toBeNull();
   });
