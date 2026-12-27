@@ -269,7 +269,7 @@ describe("the file and its headers (AC-X6, AC-F1 to F6)", () => {
     const c = (l: string | undefined) => (l ?? "").slice(1, -1).split('","');
     expect(c(lines[0])).toEqual([...EXPORT_COLUMNS]);
     const metered = c(lines[1]);
-    expect(metered.slice(10)).toEqual([
+    expect(metered.slice(11)).toEqual([
       "metered",
       "123456789012345678901",
       "5",
@@ -278,15 +278,16 @@ describe("the file and its headers (AC-X6, AC-F1 to F6)", () => {
       "allow-blog daily-cap",
     ]);
     expect(metered[1]).toBe("2027-02-14T09:30:15.123Z");
-    expect(metered[9]).toBe("false");
+    expect(metered[9]).toBe("VERIFIED");
+    expect(metered[10]).toBe("false");
     const pending = c(lines[2]);
-    expect(pending.slice(10)).toEqual(["pending", "", "", "", "", ""]);
+    expect(pending.slice(11)).toEqual(["pending", "", "", "", "", ""]);
     expect(pending[3]).toBe("");
     expect(pending[6]).toBe("approved");
     expect(pending[7]).toBe("");
     const na = c(lines[3]);
-    expect(na.slice(10, 14)).toEqual(["not_applicable", "", "", ""]);
-    expect(na[9]).toBe("true");
+    expect(na.slice(11, 15)).toEqual(["not_applicable", "", "", ""]);
+    expect(na[10]).toBe("true");
   });
 
   it("a self-reported part above the amount is a defect: a 500, nothing recorded", async () => {
