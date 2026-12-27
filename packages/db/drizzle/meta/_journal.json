@@ -1345,6 +1345,13 @@
       "when": 1798322605597,
       "tag": "0191_receipt_target_host",
       "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "7",
+      "when": 1798329772311,
+      "tag": "0192_publishable_lock",
+      "breakpoints": true
     }
   ]
 }
