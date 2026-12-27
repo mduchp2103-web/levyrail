@@ -1,7 +1,7 @@
 import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import type { BudgetApi, BudgetStatus } from "./budget.js";
-import { formatMicros } from "./money.js";
+import { formatMicros, formatMicrosToCents } from "./money.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
 import "./budget.css";
@@ -116,30 +116,41 @@ function Figures({ budget }: { budget: BudgetStatus }) {
           {budget.blocked_reason === null ? "." : `: ${budget.blocked_reason}.`}
         </p>
       )}
-      <p>
-        Period {utcText(budget.period.start)} to {utcText(budget.period.end)}, currency{" "}
-        {budget.currency}.
-      </p>
-      {/* Spent and held against the limit, drawn; the figures below are its words (web-v3). */}
-      {[budget.limit_micros, budget.spent_micros, budget.held_micros].every((m) =>
-        /^\d+$/.test(m),
-      ) && (
-        <SpendMeter
-          spent={BigInt(budget.spent_micros)}
-          held={BigInt(budget.held_micros)}
-          limit={BigInt(budget.limit_micros)}
-        />
-      )}
-      <dl data-testid="budget" className="budget-figures">
-        {amounts.map(([label, micros]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>
-              {formatMicros(micros) ?? "not a valid amount"} {budget.currency}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <div className="lr-card budget-card">
+        {/* What is left, large, to the cent and never above the exact amount; the exact amounts
+            stay in the rows below (web-v3, coordinator 8113982825 item 1; hard rule 1). */}
+        <Headline budget={budget} />
+        <p className="budget-period">
+          Period {utcText(budget.period.start)} to {utcText(budget.period.end)}, currency{" "}
+          {budget.currency}.
+        </p>
+        {/* Spent and held against the limit, drawn; the figures below are its words (web-v3). */}
+        {[budget.limit_micros, budget.spent_micros, budget.held_micros].every((m) =>
+          /^\d+$/.test(m),
+        ) && (
+          <>
+            <SpendMeter
+              spent={BigInt(budget.spent_micros)}
+              held={BigInt(budget.held_micros)}
+              limit={BigInt(budget.limit_micros)}
+            />
+            <p className="budget-legend" aria-hidden="true">
+              <span className="budget-key budget-key--spent" /> Spent{" "}
+              <span className="budget-key budget-key--held" /> Held
+            </p>
+          </>
+        )}
+        <dl data-testid="budget" className="budget-figures">
+          {amounts.map(([label, micros]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>
+                {formatMicros(micros) ?? "not a valid amount"} {budget.currency}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
       {over && (
         <p role="alert">
           The budget is overdrawn: a reported cost went past the limit. Nothing new is accepted
@@ -151,5 +162,27 @@ function Figures({ budget }: { budget: BudgetStatus }) {
         Amounts are exact, to the millionth.
       </p>
     </>
+  );
+}
+
+/**
+ * The card's head: what is left to the cent (rounded down, so it never reads higher than it is)
+ * and "<spent> of <limit> <currency> spent" (spent rounded up, the limit down). Nothing is drawn
+ * from an amount that is not one: the rows below then say "not a valid amount".
+ */
+function Headline({ budget }: { budget: BudgetStatus }) {
+  const left = formatMicrosToCents(budget.available_micros, "down");
+  const spent = formatMicrosToCents(budget.spent_micros, "up");
+  const limit = formatMicrosToCents(budget.limit_micros, "down");
+  if (left === null || spent === null || limit === null) return null;
+  return (
+    <div className="budget-headline">
+      <p className="budget-left">
+        <span className="budget-left-amount">{left}</span> {budget.currency} left
+      </p>
+      <p className="budget-spent-of">
+        {spent} of {limit} {budget.currency} spent
+      </p>
+    </div>
   );
 }
