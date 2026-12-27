@@ -157,14 +157,11 @@
   }
 }
 
-/* Connections: the Mailchimp card's place while the list loads (C12's end look, CLS). The heights
-   are the card's own at each width, with its default empty form. */
-.mailchimp-slot--pending {
-  min-height: 655px;
-}
-@media (max-width: 640px) {
+/* Connections: the Mailchimp card's place while the list loads (C12's end look, CLS). Three
+   columns: the row's height is the other cards'; fewer: the closed card's own height. */
+@media (max-width: 1099px) {
   .mailchimp-slot--pending {
-    min-height: 801px;
+    min-height: 175px;
   }
 }
 
@@ -323,4 +320,88 @@
 }
 .lr-app .verified-rate-intro p {
   margin: 0;
+}
+
+/* Connections (coordinator 8113982825 item 4): WooCommerce, Notion and Mailchimp in one grid over
+   the full width, equal height, each with its mark and a primary button at its foot. The Mailchimp
+   form opens on "Connect" and then takes the whole row. */
+.lr-app .connectors-connect {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+}
+@media (max-width: 1099px) {
+  .lr-app .connectors-connect {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .lr-app .connectors-connect {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.lr-app .connectors-connect > .lr-card,
+.lr-app .connectors-connect > .mailchimp-slot > .lr-card {
+  height: 100%;
+}
+.lr-app .connectors-connect .lr-card {
+  display: flex;
+  flex-direction: column;
+}
+.lr-app .connectors-connect .lr-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.lr-app .mailchimp-slot {
+  grid-column: auto;
+}
+.lr-app .mailchimp-slot:has(details[open]) {
+  grid-column: 1 / -1;
+}
+.lr-app .mailchimp-open > summary {
+  align-self: flex-start;
+  list-style: none;
+  cursor: pointer;
+}
+.lr-app .mailchimp-open > summary::-webkit-details-marker {
+  display: none;
+}
+/* Open, the form's own submit is the one "Connect Mailchimp" left in view. */
+.lr-app .mailchimp-open[open] > summary {
+  display: none;
+}
+.lr-app .connectors-connect .lr-card-title {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-3);
+}
+.lr-app .service-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--lr-color-border);
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+  font-weight: var(--lr-weight-semibold);
+}
+.lr-app .service-mark--notion {
+  background: #fff;
+}
+.lr-app .service-mark img {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+.lr-app .connectors-connect .lr-card-body > button,
+.lr-app .connectors-connect .lr-card-body > .mailchimp-open {
+  align-self: flex-start;
+}
+.lr-app .service-mark [data-letter]::before {
+  content: attr(data-letter);
 }
