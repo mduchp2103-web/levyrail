@@ -2219,7 +2219,7 @@ dl.approval-facts > div.approval-fact {
 /* The decision bar never scrolls away (item 4); its buttons keep their place while it checks. */
 .decision-bar {
   position: sticky;
-  inset-block-end: 0;
+  inset-block-end: var(--lr-bottombar-height, 0px);
   z-index: 1;
   display: flex;
   flex-wrap: wrap;
@@ -2258,4 +2258,14 @@ dl.approval-facts > div.approval-fact {
 .decision-version {
   font-family: var(--lr-font-mono);
   font-size: var(--lr-text-sm);
+}
+
+/* Web v3: a section of text and form in a kit card, its heading first (Policies' publish form,
+   General's usage, kill switch and alerts). */
+.lr-card.section-card {
+  margin-block: var(--lr-space-4) 0;
+  padding: var(--lr-space-4);
+}
+.section-card > h2:first-child {
+  margin-block: 0 var(--lr-space-3);
 }
