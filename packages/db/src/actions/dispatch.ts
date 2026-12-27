@@ -72,9 +72,6 @@ export async function claimJobs(
   }));
 }
 
-/** The job kinds that read the customer's own site (0195): their time is counted per org. */
-export const SITE_READ_KINDS: ReadonlySet<string> = new Set(["dispatch", "reconcile", "verify"]);
-
 /**
  * F16-48 + L1-1 (0195): the worker's note after a site-reading job it holds. `slow`: the org's
  * site reads in this lease took too long; the org's site jobs are then handed out after every

@@ -14,6 +14,7 @@ import type { WeeklyQueueReport } from "./weekly-report.js";
 import type { KillSwitchEventsReport } from "./kill-switch-events.js";
 import type { WebhookSendReport } from "./webhook-send.js";
 import { errorFrames, errorLabel } from "./error-label.js";
+import { SITE_READ_KINDS, noteSite } from "./site-note.js";
 import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
 import { runConfirmationSignPass } from "./confirmation-sign-job.js";
 import { runVerificationSignPass } from "./verification-sign-job.js";
@@ -257,7 +258,8 @@ function report(
     | "weekly queue"
     | "signing"
     | "anchor"
-    | "verify-only",
+    | "verify-only"
+    | "note",
   e: unknown,
   kind?: string,
 ): void {
@@ -288,9 +290,30 @@ export async function runLoop(
 ): Promise<{ readonly jobs: number }> {
   assertJobBudget(deps, settings.leaseSeconds);
   let jobs = 0;
-  // F14-26: org → the time (ms, deps.now) until which its claimed jobs are left untouched. They
-  // stay claimed and are handed out again when their lease ends; nothing was attempted.
+  // F14-26, F16-48, L1-1: org → the time (ms, deps.now) until which its site-reading jobs
+  // (dispatch, reconcile, verify) are left untouched. They stay claimed and are handed out again
+  // when their lease ends; nothing was attempted. The entry stays after that time, until one of
+  // the org's site reads is fast: until then each read of it is a probe, one a lease across every
+  // slow org (lastProbe), so healthy orgs wait at most one probe whatever the number of slow ones.
   const slowUntil = new Map<string, number>();
+  let lastProbe = Number.NEGATIVE_INFINITY;
+  // org → the note owed to the database (true: slow; false: fast again). A note names a job the
+  // worker holds, and a job that has run holds no claim any more, so it is made with the org's
+  // next site job this worker holds: before that job runs, or as it is left untouched.
+  const owed = new Map<string, boolean>();
+  const note = async (job: Awaited<ReturnType<typeof claimJobs>>[number]) => {
+    const slow = owed.get(job.orgId);
+    if (slow === undefined) return;
+    const r = await noteSite(deps.db, job, slow, deps.now(), settings.leaseSeconds);
+    // "held": the job holds no claim any more (it has ended); the note waits for the org's next
+    // held job. An error: only the order of later claims depends on the note, and this worker's
+    // own skip stands, so it is reported and dropped.
+    if (r === "held") return;
+    owed.delete(job.orgId);
+    if ("error" in r) report("note", r.error, job.kind);
+    else if (r.until !== null)
+      slowUntil.set(job.orgId, Math.max(slowUntil.get(job.orgId) ?? 0, r.until.getTime()));
+  };
   // A function, so the check reads the signal now (it can abort while a job runs).
   const stopped = () => signal.aborted;
   let lastBeat: number | undefined;
@@ -644,7 +667,8 @@ export async function runLoop(
       await wait(settings.pollMs, signal);
       continue;
     }
-    for (const [org, until] of slowUntil) if (until <= claimedAt.getTime()) slowUntil.delete(org);
+    // Per lease: each org's time in site reads.
+    const siteMs = new Map<string, number>();
     for (const job of claimed) {
       if (stopped()) break;
       startSwitchPass();
@@ -652,12 +676,23 @@ export async function runLoop(
       // Not enough lease left for this job: leave it untouched; it is handed out again when the
       // lease ends (no attempt was made).
       if (!enoughLeaseLeft(deps, claimedAt, settings.leaseSeconds)) continue;
-      // F14-26: an org whose dispatch just took long and wrote nothing (its site hangs) has its
-      // other dispatches left alone for the rest of this lease. Every other kind of its jobs
-      // (reconcile, verify, expiry, signing) still runs: they do not read the site's draft.
+      // F14-26, F16-48, L1-1: an org whose site reads took more than SLOW_ORG_MS in this lease
+      // (its site hangs) has its other site jobs left alone for the rest of the lease, and while
+      // it stays slow only one site job of all slow orgs is read per lease, oldest first (claim
+      // order). Every other kind of its jobs (expiry, signing) still runs: they read no site.
+      const site = SITE_READ_KINDS.has(job.kind);
+      if (site) await note(job);
       const started = deps.now().getTime();
       const dispatch = job.kind === "dispatch";
-      if (dispatch && (slowUntil.get(job.orgId) ?? Number.NEGATIVE_INFINITY) > started) continue;
+      const until = site ? slowUntil.get(job.orgId) : undefined;
+      const slow = until !== undefined;
+      if (slow) {
+        // Still slow, slow in this lease already, or this lease's probe made: left untouched.
+        const leaseMs = settings.leaseSeconds * 1000;
+        if (until > started || (siteMs.get(job.orgId) ?? 0) > SLOW_ORG_MS) continue;
+        if (started - lastProbe < leaseMs) continue;
+        lastProbe = started;
+      }
       // Only a dispatch that wrote nothing counts: its draft read failed (its claim left in
       // place, or the offer stopped as expired after it), it stopped, or it threw part-way. A
       // slow write that ended published, failed or UNKNOWN has moved on, and is not a hang.
@@ -676,8 +711,23 @@ export async function runLoop(
         // its first transaction, before any attempt.
         report("job", e, job.kind);
       }
-      if (dispatch && wroteNothing && deps.now().getTime() - started > SLOW_ORG_MS)
-        slowUntil.set(job.orgId, claimedAt.getTime() + settings.leaseSeconds * 1000);
+      if (!site) continue;
+      // A dispatch that wrote something has moved on (published, failed, UNKNOWN): its time is
+      // not a hang. A reconcile or a check is a read: all of its time counts.
+      const spent = dispatch && !wroteNothing ? 0 : deps.now().getTime() - started;
+      const total = (siteMs.get(job.orgId) ?? 0) + spent;
+      siteMs.set(job.orgId, total);
+      if (total > SLOW_ORG_MS) {
+        const leaseEnd = claimedAt.getTime() + settings.leaseSeconds * 1000;
+        slowUntil.set(job.orgId, Math.max(slowUntil.get(job.orgId) ?? 0, leaseEnd));
+        owed.set(job.orgId, true);
+        // A read that hung keeps its claim: the note is made with this job at once.
+        await note(job);
+      } else if (slow) {
+        // The probe answered in time: the org is not slow any more.
+        slowUntil.delete(job.orgId);
+        owed.set(job.orgId, false);
+      }
     }
     // ADR-032 §3.6, ADR-034 §3.3: the signing queues, only while the signing gate is on.
     let signed = 0;

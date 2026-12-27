@@ -95,13 +95,37 @@ describePg("F16-48: many sites that never answer", () => {
       return new Date(clock);
     };
     await runLoop(
-      { db: app, reader: cms, writer: cms, now, jobBudgetMs: BUDGET_MS },
+      { db: pgx.worker, reader: cms, writer: cms, now, jobBudgetMs: BUDGET_MS },
       { leaseSeconds: LEASE_MS / 1000, pollMs: 1000, batch: 10 },
       stop.signal,
       wait,
     );
     return reads;
   }
+
+  // C4 condition 1 (no starvation): a slow org is not left behind for good while a healthy org
+  // always has a job due. Its oldest job is read again once its slow time has passed (a probe),
+  // and every healthy publish still goes out.
+  it("one slow org is read again while a healthy org always has a publish due", async () => {
+    pgx = await freshPostgres();
+    app = pgx.app;
+    const mk = async (name: string) => {
+      const org = await createOrg(pgx.admin, name);
+      return withOrg(app, org, (tx) => tenant(tx, name, 24, org));
+    };
+    const [h, g] = [await mk("H"), await mk("G")];
+    await approved(h, T0);
+    const start = T0.getTime() + 2_000;
+    const end = start + 5 * LEASE_MS;
+    const healthy: string[] = [];
+    for (let at = T0.getTime(); at < end - 20_000; at += 20_000)
+      healthy.push(await approved(g, new Date(at)));
+    const reads = await run(new Set([h.site]), start, end);
+    const done = await Promise.all(healthy.map(status));
+    await pgx.close();
+    expect(reads).toBeGreaterThanOrEqual(2);
+    expect(done).toEqual(healthy.map(() => "SUCCEEDED"));
+  });
 
   for (const hangingOrgs of [4, 10, 30]) {
     it(`${String(hangingOrgs)} orgs whose sites hang; two healthy orgs`, async () => {
