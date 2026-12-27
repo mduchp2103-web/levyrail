@@ -1331,6 +1331,20 @@
       "when": 1798286168892,
       "tag": "0189_publishable_f12",
       "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1798309280584,
+      "tag": "0190_receipt_key_untrusted_from",
+      "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "7",
+      "when": 1798322605597,
+      "tag": "0191_receipt_target_host",
+      "breakpoints": true
     }
   ]
 }

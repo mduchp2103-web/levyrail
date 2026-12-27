@@ -1,8 +1,12 @@
-// REAL POSTGRES, ADR-034 §4.1 and #1401: while a key that signed a receipt is revoked, the contract
-// cannot list it before its `untrusted_from`, so the private pack of that receipt cannot be built:
-// `503 service_unavailable` with `Retry-After`, never a 500, never an unsigned guess. The answer and the
-// log name neither the kid nor the id. Two tenants (A, B), each with an action signed by the key; a
-// credential of A learns nothing of B's by this answer (B's id is the generic 404, not a 503).
+// REAL POSTGRES, ADR-034 §4.1 and #1401: the private pack of a receipt whose signing key is
+// revoked is still served: its `jwks.json` lists the key as revoked, with `untrusted_from`, so a reader sees
+// it, and nothing is logged. Two tenants (A, B), each with an action signed by the key; a credential of A
+// learns nothing of B's (B's id is the generic 404).
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ReceiptKeysResponse } from "@levyrail/contracts/api";
 import { createApiKey } from "@levyrail/db";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { delegatedTenant } from "../../../packages/db/test/delegated-fixtures.js";
@@ -13,6 +17,11 @@ import { verifiedAction } from "./verified-action.js";
 
 const KID = "lr-202612-02d449a3";
 const ISS = "https://api.pack-revoked.example";
+const unzip = (bytes: Buffer) => {
+  const at = join(mkdtempSync(join(tmpdir(), "pack-revoked-")), "p.zip");
+  writeFileSync(at, bytes);
+  return (file: string) => execFileSync("unzip", ["-p", at, file]).toString();
+};
 
 describePg("the private pack of a receipt signed by a revoked key (real Postgres)", () => {
   let pgx: FreshPostgres;
@@ -38,7 +47,7 @@ describePg("the private pack of a receipt signed by a revoked key (real Postgres
     await pgx.close();
   });
 
-  it("is a 503 with Retry-After, no store, no kid or id; the other tenant's id is the 404; before the revoke it is a 200", async () => {
+  it("is served and its jwks.json lists the key as revoked, with untrusted_from; the other tenant's id is the 404", async () => {
     const a = await delegatedTenant(pgx, "RvA", 1_000_000n);
     const b = await delegatedTenant(pgx, "RvB", 1_000_000n);
     const ida = await verifiedAction(pgx, app, a, KID);
@@ -65,19 +74,16 @@ describePg("the private pack of a receipt signed by a revoked key (real Postgres
       [idb, kb],
     ] as const) {
       const r = await get(id, key);
-      expect(r.status).toBe(503);
-      expect(r.headers.get("Retry-After")).toBe("60");
+      expect(r.status).toBe(200);
       expect(r.headers.get("Cache-Control")).toBe("no-store");
-      expect(r.headers.get("Content-Disposition")).toBeNull();
-      const text = await r.text();
-      expect(JSON.parse(text)).toMatchObject({ code: "service_unavailable", status: 503 });
-      for (const out of [text, ...logged]) {
-        expect(out).not.toContain(KID);
-        expect(out).not.toContain(id);
-      }
+      const files = unzip(Buffer.from(await r.arrayBuffer()));
+      expect(files("receipt.json")).toContain(KID);
+      const { keys } = ReceiptKeysResponse.parse(JSON.parse(files("jwks.json")));
+      expect(keys.map((k) => [k.kid, k.status])).toEqual([[KID, "revoked"]]);
+      expect(keys[0]?.untrusted_from).toBe(keys[0]?.created_at);
     }
-    expect(logged.length).toBeGreaterThanOrEqual(2);
-    // A's credential on B's id: the generic 404, the same as an unknown id (not the 503 of B's receipt).
+    expect(logged).toEqual([]);
+    // A's credential on B's id: the generic 404, the same as an unknown id.
     expect((await get(idb, ka)).status).toBe(404);
   });
 });
