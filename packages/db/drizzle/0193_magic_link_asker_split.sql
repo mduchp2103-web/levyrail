@@ -1,6 +1,6 @@
 -- ADR-005 §15 (27/12/2026, F13-26): the per-address caps of create_magic_link count the asker's
--- own tokens (same ip_hmac), plus an e-mail-wide bound across askers (9 live as 3 x p_max_live,
--- 9 an hour, 30 a day). Same signature, grants, answers and lock as 0166; no table change.
+-- own tokens (same ip_hmac), plus an e-mail-wide bound across askers (3 x p_max_live live, so
+-- 9 at the route's 3; 9 an hour; 30 a day). Same signature, grants, answers and lock as 0166; no table change.
 CREATE OR REPLACE FUNCTION create_magic_link(p_email text, p_token_hash text, p_ip_hmac text, p_ttl interval,
   p_max_live integer, p_code_hmac bytea)
 RETURNS boolean
