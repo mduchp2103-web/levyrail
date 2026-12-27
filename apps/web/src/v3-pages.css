@@ -289,3 +289,38 @@
     transition: none;
   }
 }
+
+/* Verified rate: the served rate as a small bar beside "6 of 8 …" (coordinator 8113982825 item 3). */
+.lr-app .vr-rate {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lr-space-3);
+}
+.lr-app .vr-rate-bar {
+  flex: none;
+  display: block;
+  width: 64px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--lr-color-border);
+}
+.lr-app .vr-rate-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--lr-color-success, var(--lr-color-text));
+}
+@media (forced-colors: active) {
+  .lr-app .vr-rate-bar > span {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+.lr-app .verified-rate-intro {
+  display: grid;
+  gap: var(--lr-space-2);
+}
+.lr-app .verified-rate-intro p {
+  margin: 0;
+}
