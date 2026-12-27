@@ -81,6 +81,19 @@ describe("L1-W1: the agent's amount is never the page's headline on a custom act
   );
 
   it.each([
+    [ORG_A, ACTION_A1],
+    [ORG_B, ACTION_B1],
+  ])("org %s: the content card names its author: Proposed by the agent", async (org, id) => {
+    render(<ActionDetail api={setup(org, "custom.payout", "1000000")} id={id} />);
+    const heading = await screen.findByRole("heading", { name: "Proposed by the agent" });
+    // The exact bytes sit in it, under their own group name, as before.
+    expect(heading.closest(".lr-card")?.querySelector("pre")?.getAttribute("aria-label")).toBe(
+      "Proposed content",
+    );
+    expect(screen.queryByRole("heading", { name: "Proposed content" })).toBeNull();
+  });
+
+  it.each([
     [ORG_A, ACTION_A1, "2500000000", "2,500.00 EUR"],
     [ORG_B, ACTION_B1, "25000000", "25.00 EUR"],
   ])("org %s: a verified refund still leads with its Amount", async (org, id, micros, shown) => {
