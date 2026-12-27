@@ -3021,7 +3021,10 @@ export const costAlerts = pgTable(
   },
   (t) => [
     index("cost_alerts_org_idx").on(t.orgId, t.recordedAt),
-    check("cost_alerts_kind_known", sql`${t.kind} IN ('usage_mismatch', 'unsettled_report')`),
+    check(
+      "cost_alerts_kind_known",
+      sql`${t.kind} IN ('usage_mismatch', 'unsettled_report', 'usage_held_elsewhere')`,
+    ),
   ],
 );
 
