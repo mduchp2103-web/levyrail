@@ -567,7 +567,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           </dl>
         </details>
       </PlainCard>
-      <PlainCard title="Proposed content">
+      <PlainCard title="Proposed by the agent">
         <Content value={snapshot.content} />
       </PlainCard>
       <p>
