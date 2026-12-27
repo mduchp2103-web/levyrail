@@ -61,6 +61,17 @@ describe("receiptOutcome", () => {
     ).toBeNull();
   });
 
+  it("a failed check is never headlined (C7 8109903911): no line, the axes say it", () => {
+    const failed = {
+      ...base,
+      verification: "FAILED",
+      results: [{ result: "fail", evidence: { found: "other" } }],
+    };
+    expect(receiptOutcome({ ...failed, level: "observed" })).toBeNull();
+    expect(receiptOutcome({ ...failed, level: "self_reported" })).toBeNull();
+    expect(receiptOutcome({ ...failed, level: "verified" })).toBeNull();
+  });
+
   it("the sentence of the evidence goes with the word", () => {
     expect(receiptOutcome(base)?.sentence).toBe(
       "Levyrail read the target itself, found what was declared, and stored the evidence",
@@ -104,6 +115,30 @@ describe("the receipt page draws the verdict first", () => {
     });
     expect(v.textContent).toBe("Self-reported by the customer: not checked by Levyrail");
   });
+
+  it.each([
+    [ORG_A, ACTION_A1],
+    [ORG_B, ACTION_B1],
+  ])(
+    "org %s: a run whose own check failed shows no verdict line, never Observed",
+    async (org, id) => {
+      const fake = createFakeApi(twoOrgs());
+      fake.signInAs(org);
+      const r = await fake.getActionReceipt(id);
+      const api = {
+        getActionReceipt: async (x: string): Promise<ActionReceipt> => ({
+          ...(await fake.getActionReceipt(x)),
+          evidence_level: "observed",
+          authorization: { ...r.authorization, status: "AUTHORIZED" },
+          execution: { ...r.execution, status: "SUCCEEDED" },
+          verification: { ...r.verification, status: "FAILED" },
+        }),
+      };
+      render(<ReceiptPage api={api} id={id} />);
+      await screen.findByRole("region", { name: "Verification" });
+      expect(screen.queryByTestId("receipt-verdict")).toBeNull();
+    },
+  );
 
   it("the ids, hashes and signature sit in one card at the end, after the cost (item 5)", async () => {
     await page(ORG_A, ACTION_A1, {});
