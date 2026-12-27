@@ -54,7 +54,7 @@ import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/g
 import { TeamsReadConfigError, teamsReaderFromEnv } from "./verify/teams-read.js";
 import { boundedViesClient } from "./vat.js";
 import { wordPressFactory } from "./wordpress.js";
-import { DEFAULT_REGISTRY } from "./run.js";
+import { DEFAULT_REGISTRY, UNDO_SETTLE_MS } from "./run.js";
 import { type VerifyDeps, connectorPortFor } from "./verify/run.js";
 import { type VerifyPassDeps, runVerifyPass, verifyLeaseSeconds } from "./verify/verify-pass.js";
 
@@ -191,7 +191,7 @@ export async function main(
         publicCheck,
         connector,
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
-        jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
+        jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000 + UNDO_SETTLE_MS,
         // VAT information (ADR-012 §2.4): VIES at its fixed host, the table shipped in the package.
         vat: { vies: boundedViesClient({ env }), rates: RATES },
         // Receipt signing (ADR-018a §2.2): off until the key's row checks out; only the kid and

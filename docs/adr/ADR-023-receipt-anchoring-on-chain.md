@@ -867,6 +867,7 @@ person)`** cover the rest.
 after `created_at` and at or before `revoked_at`, and `revoked_at` itself when the reason is
 `lost` (§4.3). Keys revoked before this migration get `untrusted_from = created_at`, so the new
 result never applies to them.
+The public key list shows it at once, and a cached copy can be up to five minutes old (ADR-018 §5).
 
 **Jobs: a separate global queue.** `anchor_build`, `anchor_send` and `anchor_check` live in their
 own table, not in `jobs`. Nullable `org_id`/`action_id` on `jobs` would weaken the tenant

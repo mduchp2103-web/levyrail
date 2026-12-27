@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { askedMoney } from "./asked-money.js";
 import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import { isDefiniteRefusal } from "./api.js";
 import {
@@ -292,6 +293,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
 
   const { status, receipt } = state;
   const { snapshot, target, authorization } = receipt;
+  const asked = askedMoney(snapshot.content);
   // Two answers, one action: if they disagree it changed between the reads.
   const consistent =
     sameTarget(status, target) &&
@@ -422,6 +424,17 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         </dl>
       </PlainCard>
       <PlainCard title="Proposed content">
+        {/* R10-F1: the money asked for, in money, above the exact content. */}
+        {asked.length > 0 && (
+          <dl className="asked-money" data-testid="asked-money">
+            {asked.map(([label, text]) => (
+              <Fragment key={label}>
+                <dt>{label}</dt>
+                <dd>{text}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        )}
         <Content value={snapshot.content} />
       </PlainCard>
       <p>
