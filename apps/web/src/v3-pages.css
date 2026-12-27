@@ -317,6 +317,8 @@
 .lr-app .verified-rate-intro {
   display: grid;
   gap: var(--lr-space-2);
+  /* "This is not a guarantee…" kept off the card below (coordinator 8116993404 item 2). */
+  margin-bottom: var(--lr-space-5);
 }
 .lr-app .verified-rate-intro p {
   margin: 0;
