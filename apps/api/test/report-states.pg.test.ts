@@ -139,6 +139,7 @@ describePg("report route and export: approval and verification states (ADR-027 Â
         invalidated: 1,
         expired: 1,
         approved_by_person: 2,
+        in_progress: 0, // an invalidated or expired action is not also counted as in progress
       });
 
       const e = await get(p, `/v1/report/export?month=${THIS}`);
