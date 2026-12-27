@@ -20,11 +20,16 @@ import { runConfirmationSignPass } from "./confirmation-sign-job.js";
 import { runVerificationSignPass } from "./verification-sign-job.js";
 
 /**
- * F14-26: an org one of whose jobs ran longer than this and moved nothing (a draft read that
- * failed) is left alone until that job's lease ends, so a site that never answers costs every
- * other org at most one slow read per lease.
+ * F14-26, F16-48, L1-1: an org whose site reads (dispatch, reconcile, verify) took longer than
+ * this in one lease, summed, has its other site jobs left alone for the rest of the lease, and
+ * stays suspect until one of its reads is fast again: until then it gets one probe a lease across
+ * every suspect org, so a site that never answers costs every other org at most one slow read
+ * per lease.
  */
 export const SLOW_ORG_MS = 5_000;
+
+/** runJob results of a job that stopped before reading the site. */
+const NO_READ: ReadonlySet<string> = new Set(["skipped", "claim_lost", "paused", "refused"]);
 
 /** The longest the loop waits for one heartbeat write before going on to its jobs. */
 export const HEARTBEAT_WAIT_MS = 2_000;
@@ -300,11 +305,17 @@ export async function runLoop(
   // org → the note owed to the database (true: slow; false: fast again). A note names a job the
   // worker holds, and a job that has run holds no claim any more, so it is made with the org's
   // next site job this worker holds: before that job runs, or as it is left untouched.
-  const owed = new Map<string, boolean>();
+  const owed = new Map<string, { readonly slow: boolean; readonly at: number }>();
   const note = async (job: Awaited<ReturnType<typeof claimJobs>>[number]) => {
-    const slow = owed.get(job.orgId);
-    if (slow === undefined) return;
-    const r = await noteSite(deps.db, job, slow, deps.now(), settings.leaseSeconds);
+    const o = owed.get(job.orgId);
+    if (o === undefined) return;
+    // A note owed for longer than a lease is stale: the org may have recovered since, and a late
+    // "slow" would hold back its new work. It is dropped.
+    if (deps.now().getTime() - o.at > settings.leaseSeconds * 1000) {
+      owed.delete(job.orgId);
+      return;
+    }
+    const r = await noteSite(deps.db, job, o.slow, deps.now(), settings.leaseSeconds);
     // "held": the job holds no claim any more (it has ended); the note waits for the org's next
     // held job. An error: only the order of later claims depends on the note, and this worker's
     // own skip stands, so it is reported and dropped.
@@ -686,6 +697,7 @@ export async function runLoop(
       const dispatch = job.kind === "dispatch";
       const until = site ? slowUntil.get(job.orgId) : undefined;
       const slow = until !== undefined;
+      const probeBefore = lastProbe;
       if (slow) {
         // Still slow, slow in this lease already, or this lease's probe made: left untouched.
         const leaseMs = settings.leaseSeconds * 1000;
@@ -697,9 +709,13 @@ export async function runLoop(
       // place, or the offer stopped as expired after it), it stopped, or it threw part-way. A
       // slow write that ended published, failed or UNKNOWN has moved on, and is not a hang.
       let wroteNothing = true;
+      // Whether the job read the site at all: a job that stopped before the read (nothing to do,
+      // its claim lost, paused, refused, or it threw) says nothing about the site's speed.
+      let readSite = false;
       try {
         const r = await runJob(deps, job);
         wroteNothing = !["published", "failed", "unknown", "paused"].includes(r);
+        readSite = !NO_READ.has(r);
         jobs++;
       } catch (e) {
         // The job stopped part-way (its transaction lost the connection, say). It is NOT run
@@ -720,13 +736,16 @@ export async function runLoop(
       if (total > SLOW_ORG_MS) {
         const leaseEnd = claimedAt.getTime() + settings.leaseSeconds * 1000;
         slowUntil.set(job.orgId, Math.max(slowUntil.get(job.orgId) ?? 0, leaseEnd));
-        owed.set(job.orgId, true);
+        owed.set(job.orgId, { slow: true, at: deps.now().getTime() });
         // A read that hung keeps its claim: the note is made with this job at once.
         await note(job);
-      } else if (slow) {
-        // The probe answered in time: the org is not slow any more.
+      } else if (slow && readSite && deps.now().getTime() - started <= SLOW_ORG_MS) {
+        // The probe read the site in time: the org is not slow any more.
         slowUntil.delete(job.orgId);
-        owed.set(job.orgId, false);
+        owed.set(job.orgId, { slow: false, at: deps.now().getTime() });
+      } else if (slow && !readSite) {
+        // The probe read nothing: its slot goes to the next suspect job.
+        lastProbe = probeBefore;
       }
     }
     // ADR-032 §3.6, ADR-034 §3.3: the signing queues, only while the signing gate is on.

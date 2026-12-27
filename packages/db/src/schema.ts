@@ -6196,8 +6196,5 @@ export const orgSiteSlowness = pgTable(
     strikes: integer("strikes").notNull().default(0),
     updatedAt: tstz("updated_at").notNull(),
   },
-  (t) => [
-    check("org_site_slowness_strikes", sql`${t.strikes} BETWEEN 0 AND 12`),
-    index("org_site_slowness_until_idx").on(t.slowUntil),
-  ],
+  (t) => [check("org_site_slowness_strikes", sql`${t.strikes} BETWEEN 0 AND 12`)],
 );

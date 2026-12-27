@@ -6,8 +6,7 @@ CREATE TABLE "org_site_slowness" (
 	CONSTRAINT "org_site_slowness_strikes" CHECK ("org_site_slowness"."strikes" BETWEEN 0 AND 12)
 );
 --> statement-breakpoint
-ALTER TABLE "org_site_slowness" ADD CONSTRAINT "org_site_slowness_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "org_site_slowness_until_idx" ON "org_site_slowness" USING btree ("slow_until");
+ALTER TABLE "org_site_slowness" ADD CONSTRAINT "org_site_slowness_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;
 
 --> statement-breakpoint
 -- Hand-written from here. F16-48 + L1-1 (audit rounds 3 and 5): an org whose own site is slow
@@ -17,7 +16,9 @@ CREATE INDEX "org_site_slowness_until_idx" ON "org_site_slowness" USING btree ("
 -- * note_site_read(job, claim_token, slow, now, lease): the worker's note after a site-reading
 --   job (dispatch, reconcile, verify) of a job it holds. The org is the job row's own. Slow:
 --   slow_until = now + lease x 2^strikes (at most 1 hour), strikes + 1. Not slow: strikes 0 and
---   slow_until ends now. A note, not a job state: no action changes, nothing is sent again.
+--   slow_until ends now; strikes are forgotten after an hour past slow_until. "No job held"
+--   is SQLSTATE P0002 (the worker then notes with the org's next held job). A note, not a job
+--   state: no action changes, nothing is sent again.
 -- * claim_jobs: the same body as 0039 but for its ORDER BY (see there). p_now is its clock, as
 --   for every lease it gives.
 REVOKE ALL ON org_site_slowness FROM PUBLIC;
@@ -39,7 +40,7 @@ BEGIN
   SELECT * INTO j FROM public.jobs x
     WHERE x.id = p_job AND x.claim_token = p_claim_token AND x.status = 'claimed';
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'note_site_read: no job held with this claim' USING ERRCODE = 'check_violation';
+    RAISE EXCEPTION 'note_site_read: no job held with this claim' USING ERRCODE = 'no_data_found';
   END IF;
   IF j.kind NOT IN ('dispatch', 'reconcile', 'verify') THEN
     RAISE EXCEPTION 'note_site_read: a % job reads no site', j.kind USING ERRCODE = 'check_violation';
@@ -48,9 +49,11 @@ BEGIN
     INSERT INTO public.org_site_slowness AS s (org_id, slow_until, strikes, updated_at)
       VALUES (j.org_id, p_now + make_interval(secs => p_lease_seconds), 1, p_now)
       ON CONFLICT (org_id) DO UPDATE
+        -- Strikes older than an hour of quiet are forgotten (a worker restarted since, say).
         SET slow_until = greatest(s.slow_until, p_now + make_interval(secs =>
-              least(3600, p_lease_seconds * power(2, s.strikes)::numeric)::double precision)),
-            strikes = least(s.strikes + 1, 12),
+              least(3600, p_lease_seconds * power(2, CASE WHEN s.slow_until < p_now - interval '1 hour'
+                THEN 0 ELSE s.strikes END)::numeric)::double precision)),
+            strikes = least(CASE WHEN s.slow_until < p_now - interval '1 hour' THEN 0 ELSE s.strikes END + 1, 12),
             updated_at = p_now
       RETURNING s.slow_until INTO until_;
     RETURN until_;

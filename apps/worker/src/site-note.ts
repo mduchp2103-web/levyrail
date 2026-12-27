@@ -14,7 +14,7 @@ function stateOf(e: unknown): string | undefined {
 
 /**
  * The note of 0195 about a job the worker holds: "held" when the job holds no claim any more
- * (23514; the note waits for the org's next held job), else the org's slow-until time (null
+ * (P0002; the note waits for the org's next held job), else the org's slow-until time (null
  * when not slow), or the error.
  */
 export async function noteSite(
@@ -27,6 +27,6 @@ export async function noteSite(
   try {
     return { until: await noteSiteRead(db, job, slow, now, leaseSeconds) };
   } catch (e) {
-    return stateOf(e) === "23514" ? "held" : { error: e };
+    return stateOf(e) === "P0002" ? "held" : { error: e };
   }
 }

@@ -61,6 +61,14 @@ describePg("F16-48: many sites that never answer", () => {
       return p.actionId;
     });
   }
+  /** The org's row of org_site_slowness (0195), as the worker's notes left it. */
+  const slowness = async (t: Tenant) =>
+    (
+      await queryRows<{ strikes: number; until: string }>(
+        pgx.admin,
+        sql`select strikes, slow_until::text as until from org_site_slowness where org_id = ${t.org}::uuid`,
+      )
+    )[0];
   const status = async (id: string) =>
     (
       await queryRows<{ s: string }>(
@@ -127,6 +135,32 @@ describePg("F16-48: many sites that never answer", () => {
     expect(done).toEqual(healthy.map(() => "SUCCEEDED"));
   });
 
+  // A slow org whose site answers again is noted fast through the loop: strikes back to 0, and
+  // both of its publishes go out.
+  it("an org whose site hangs once and then answers is reset by the loop", async () => {
+    pgx = await freshPostgres();
+    app = pgx.app;
+    const org = await createOrg(pgx.admin, "R");
+    const r = await withOrg(app, org, (tx) => tenant(tx, "R", 4, org));
+    const ids = [await approved(r, T0), await approved(r, T0)];
+    let first = true;
+    const once = {
+      has: (site: string) => {
+        if (site !== r.site || !first) return false;
+        first = false;
+        return true;
+      },
+    } as unknown as Set<string>;
+    const start = T0.getTime() + 2_000;
+    const reads = await run(once, start, start + 4 * LEASE_MS);
+    const done = await Promise.all(ids.map(status));
+    const note = await slowness(r);
+    await pgx.close();
+    expect(reads).toBe(1);
+    expect(done).toEqual(["SUCCEEDED", "SUCCEEDED"]);
+    expect(note?.strikes).toBe(0);
+  });
+
   for (const hangingOrgs of [4, 10, 30]) {
     it(`${String(hangingOrgs)} orgs whose sites hang; two healthy orgs`, async () => {
       pgx = await freshPostgres();
@@ -156,7 +190,13 @@ describePg("F16-48: many sites that never answer", () => {
       const h3 = await approved(g1, new Date(end1));
       await run(hanging, end1, end1 + 2 * LEASE_MS + 10_000);
       const phase2 = await status(h3);
+      // The worker's notes reached the database: every hanging org, and no healthy one.
+      const notes = await Promise.all(hang.map(slowness));
+      const healthyNotes = [await slowness(g1), await slowness(g2)];
       await pgx.close();
+
+      expect(notes.every((r) => r !== undefined && r.strikes >= 1)).toBe(true);
+      expect(healthyNotes).toEqual([undefined, undefined]);
 
       expect(reads1).toBeGreaterThanOrEqual(1);
       expect(phase1).toEqual(["SUCCEEDED", "SUCCEEDED"]);

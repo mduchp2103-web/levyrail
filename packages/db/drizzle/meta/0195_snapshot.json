@@ -10363,23 +10363,7 @@
           "notNull": true
         }
       },
-      "indexes": {
-        "org_site_slowness_until_idx": {
-          "name": "org_site_slowness_until_idx",
-          "columns": [
-            {
-              "expression": "slow_until",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "org_site_slowness_org_id_organizations_id_fk": {
           "name": "org_site_slowness_org_id_organizations_id_fk",

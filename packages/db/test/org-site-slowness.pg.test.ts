@@ -94,7 +94,7 @@ describePg("org_site_slowness and claim order (0195, real Postgres)", () => {
     // Another claim token, an unheld job, a kind that reads no site: refused, nothing written.
     expect(
       await failure(noteSiteRead(pgx.worker, { ...held, claimToken: held.jobId }, true, at(0), 60)),
-    ).toMatch(/^23514 .*no job held with this claim/);
+    ).toMatch(/^P0002 .*no job held with this claim/);
     const expire = await holdOne("B", "expire", at(0));
     expect(await failure(noteSiteRead(pgx.worker, expire, true, at(0), 60))).toMatch(
       /^23514 .*a expire job reads no site/,
@@ -121,6 +121,16 @@ describePg("org_site_slowness and claim order (0195, real Postgres)", () => {
     expect(await noteSiteRead(pgx.worker, held, false, at(10), 600)).toBeNull();
     expect(await row("B")).toEqual({ until: at(10), strikes: 0 });
     expect(await noteSiteRead(pgx.worker, held, true, at(20), 600)).toEqual(at(620));
+    // Strikes are forgotten after an hour of quiet past slow_until (here T0 + 3620 s, the cap):
+    // one second short of it the backoff still holds; past it, back to one lease.
+    for (let i = 0; i < 3; i++) await noteSiteRead(pgx.worker, held, true, at(20), 600);
+    expect(await row("B")).toEqual({ until: at(3620), strikes: 4 });
+    expect(await noteSiteRead(pgx.worker, held, true, at(7220), 600)).toEqual(at(10820));
+    expect(await row("B")).toMatchObject({ strikes: 5 });
+    expect(await noteSiteRead(pgx.worker, held, true, at(10820 + 3601), 600)).toEqual(
+      at(10820 + 3601 + 600),
+    );
+    expect(await row("B")).toMatchObject({ strikes: 1 });
   });
 
   it("claim order: a slow org's fresh site jobs go last; its other kinds, its old jobs and the other org are not moved", async () => {
