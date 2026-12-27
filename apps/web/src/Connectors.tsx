@@ -380,6 +380,11 @@ export function Connectors({
             </button>
           </form>
         </Card>
+        {/* Its place is kept while the list loads, so nothing below moves when it comes (C12's
+            end look, Connections CLS). Only when the card can be shown at all. */}
+        {v.load === "loading" && api.connectMailchimp !== undefined && (
+          <div className="mailchimp-slot mailchimp-slot--pending" aria-hidden="true" />
+        )}
         {v.load === "ready" && (
           <MailchimpConnect
             connect={api.connectMailchimp}
