@@ -50,7 +50,7 @@ describe("R10-F1: money on the approval page reads as money", () => {
     );
     render(<ActionDetail api={api} id={ACTION_A1} />);
     await screen.findByText("Amount", { selector: "dt" });
-    expect(term("Amount")).toBe("2500.00 EUR");
+    expect(term("Amount")).toBe("2,500.00 EUR");
     expect(term("Estimate")).toBe("0.01 EUR");
   });
 

@@ -7,10 +7,6 @@
 .lr-app .overview > h1 {
   margin: 0;
 }
-.lr-app .overview > .overview-what {
-  margin-top: calc(-1 * var(--lr-space-4));
-  color: var(--lr-color-text-subtle);
-}
 .overview-kpis {
   display: grid;
   gap: var(--lr-space-4);
