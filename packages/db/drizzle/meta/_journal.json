@@ -1352,6 +1352,13 @@
       "when": 1798329772311,
       "tag": "0192_publishable_lock",
       "breakpoints": true
+    },
+    {
+      "idx": 193,
+      "version": "7",
+      "when": 1798383361920,
+      "tag": "0193_magic_link_asker_split",
+      "breakpoints": true
     }
   ]
 }
