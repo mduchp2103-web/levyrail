@@ -176,6 +176,28 @@ Order of checks (idempotency before business rules):
   shown as "khách tự khai" / "self-reported by the customer") and `reconciled`
   (`not_applicable`: no billing source). A customer figure is never labelled `provider_usage`.
 
+**Amendment of 27/12/2026 (C-4, R5-5, R3-7): a provider request id held by another operation of the org.**
+
+**Problem.** The unique key of a self-reported usage record is `(org_id, provider_id, provider_request_id)` and names no operation, so a report of another operation of the org could settle this operation's cost on a row that is not its own (C-4, hard rule 7).
+
+**Decision.**
+
+1. **Same operation reports again:** unchanged. The item is `duplicate`, counted once.
+
+2. **The first row belongs to another operation of the org:** the item is **not metered**. The reporting operation's reservation **stays `PENDING`** with its full hold (pending cost is never shown as 0), and a cost alert `usage_held_elsewhere` is written in the same transaction with the provider id, the id, the reported amount (as information only) and both operation ids. The same id reported again by that operation stays held.
+
+3. **The word of the item's answer stays `duplicate`** (closed enum in the contract and in every released SDK; a new word would make a strict client reject the answer). The answer carries one **optional** field `held_by_other_operation: true` on that item, additive in the contract and OpenAPI (C3 line, no version change). The action's receipt shows its cost as pending, with the words "its cost waits for an operator" (C9's words, not here).
+
+4. **Blocking the budget:** a held item **does not block the budget by itself.** Its full hold still counts in `spent + held`, so the budget stays conservative. An overage of the report's **other** items still blocks, as today. Blocking on every held report would let any co-tenant agent stop the whole org by reporting an id first.
+
+5. **The operator's settlement of such a hold** is the two paths of ADR-004b §3, unchanged: `charged_at_cap` meters the cap, `not_charged` releases the hold. **Neither path meters the amount of the alert.** Metering that amount, or an owner route that settles a hold and clears a block (C-5), is a **new** settlement path and needs its own ADR line first.
+
+6. **Tenant scope:** the check compares operations of the **same org** only; another org's report with the same id is `recorded` for that org, as before (acceptance test 10).
+
+**Acceptance (two orgs, two agents each).** (a) Agent 2 reports `0` for `rid`, agent 1 reports `900000` for `rid`: the answer is `duplicate` with `held_by_other_operation: true`, agent 1's reservation is `PENDING`, `usage_held_elsewhere` exists, the next proposal sees the hold. (b) Agent 1 reports the same again: still held, no second alert. (c) Agent 2 reports `rid` again: `duplicate` without the field. (d) Org B reports `rid`: `recorded`. (e) A held item and an overage item in one report: the overage blocks, the held one adds no entry. (f) `not_charged` on agent 1's operation releases the hold; `charged_at_cap` meters the cap and never the alert's amount.
+
+**Rejected.** A new item word `held_elsewhere` (breaks strict clients). Metering the second report on the first row (the bug). Blocking the budget on every held report (a co-tenant can stop the org at will). Making the id unique per operation (it would count one real provider charge twice).
+
 ### 2.7 Budget check
 
 `check_budget` (the MCP tool and its REST route) is a read: limit, spent, held, available and
