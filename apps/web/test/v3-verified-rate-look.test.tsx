@@ -81,7 +81,7 @@ describe.each(ORGS)("the verified rate page (org %s)", (org, rates) => {
   it("leads with one sentence; the rest is behind a closed summary; the disclaimer stays in view", async () => {
     render(<VerifiedRate api={{ verifiedRates: () => Promise.resolve(rates) }} now={() => NOW} />);
     await settle();
-    expect(document.querySelector(".v3-lead")?.textContent?.trim()).toBe(
+    expect(document.querySelector(".v3-lead")?.textContent.trim()).toBe(
       "For each agent: how many of its finished actions an independent read confirmed.",
     );
     const more = document.querySelector("details.v3-more");
