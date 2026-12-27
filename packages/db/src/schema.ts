@@ -2998,7 +2998,11 @@ export const usageRecords = pgTable(
   ],
 );
 
-export const COST_ALERT_KINDS = ["usage_mismatch", "unsettled_report"] as const;
+export const COST_ALERT_KINDS = [
+  "usage_mismatch",
+  "unsettled_report",
+  "usage_held_elsewhere",
+] as const;
 
 /**
  * Something about cost that a person must look at (ADR-004b §2): today only `usage_mismatch`,

@@ -2,7 +2,12 @@
 -- usage row of ANOTHER operation of the org is not metered on that row. The reporting operation's
 -- hold stays PENDING (still counted) and a `usage_held_elsewhere` cost alert keeps the item for an
 -- operator; the item's answer stays `duplicate`. The same id twice in one report is a duplicate as
--- before. Otherwise the body of 0054.
+-- before. Otherwise the body of 0054. The contract of 0054's comment now reads:
+--   * held: items already metered on another operation are kept in the alert, not metered; the
+--     other items are metered; an overage of those still blocks the budget (over_estimate
+--     waits for the settlement); no METERED event, so the hold stays PENDING (counted) until an operator settles it.
+--   * a second report of an operation with usage rows or a held alert is refused
+--     (`hold_not_pending: this operation's usage is already reported`).
 ALTER TABLE "cost_alerts" DROP CONSTRAINT "cost_alerts_kind_known";--> statement-breakpoint
 ALTER TABLE "cost_alerts" ADD CONSTRAINT "cost_alerts_kind_known" CHECK ("cost_alerts"."kind" IN ('usage_mismatch', 'unsettled_report', 'usage_held_elsewhere'));--> statement-breakpoint
 CREATE OR REPLACE FUNCTION record_reported_usage(p_operation uuid, p_items jsonb)
@@ -116,6 +121,13 @@ BEGIN
   IF jsonb_array_length(held) > 0 THEN
     INSERT INTO public.cost_alerts (id, org_id, operation_id, kind, data)
       VALUES (gen_random_uuid(), org, o.id, 'usage_held_elsewhere', jsonb_build_object('items', held));
+    -- No METERED event here, so apply_cost_event cannot see the overage entry: an overage of the
+    -- recorded items blocks the budget as it would have (ADR-004b §1). over_estimate changes only
+    -- with the METERED event (guard_cost_rows), so it waits for the operator's settlement.
+    IF total > r.amount_micros THEN
+      UPDATE public.budgets SET blocked_at = now(), blocked_reason = 'overage'
+        WHERE id = r.budget_id AND blocked_at IS NULL;
+    END IF;
     RETURN;
   END IF;
   INSERT INTO public.cost_events (id, org_id, operation_id, from_status, to_status, reason, occurred_at)

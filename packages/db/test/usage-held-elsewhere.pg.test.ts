@@ -166,7 +166,12 @@ describePg("usage held by another operation (C-4, real Postgres)", () => {
     const victim = await act("A", 0, 100_000n);
     await report("A", victim, [item("req-twice", "700")]);
     const before = await state(victim);
-    await expect(report("A", victim, [item("req-other", "1")])).rejects.toThrow();
+    await expect(report("A", victim, [item("req-other", "1")])).rejects.toSatisfy((e) => {
+      for (let x: unknown = e; x instanceof Error; x = x.cause)
+        if (/hold_not_pending: this operation's usage is already reported/.test(x.message))
+          return true;
+      return false;
+    });
     expect(await state(victim)).toEqual(before);
   });
 
@@ -182,5 +187,29 @@ describePg("usage held by another operation (C-4, real Postgres)", () => {
       entries: ["metered 300"],
       alerts: [],
     });
+  });
+
+  it("held items and recorded items above the hold: the overage still blocks the budget", async () => {
+    const sibling = await act("B", 1, 1n);
+    await report("B", sibling, [item("req-over", "0")]);
+    const victim = await act("B", 0, 100n);
+    await report("B", victim, [item("req-over", "900000"), item("req-over-own", "500")]);
+    const s = await state(victim);
+    expect(s.status).toBe("PENDING/PENDING");
+    expect(s.entries).toEqual(["metered 500", "overage 400"]);
+    const [o] = await queryRows<{ over: boolean; reason: string | null }>(
+      pgx.admin,
+      sql`select o.over_estimate as over, b.blocked_reason as reason
+          from model_operations o, budgets b where o.id = ${victim} and b.id = ${budget.B}`,
+    );
+    // The budget is blocked now; over_estimate changes only with the METERED event, which waits
+    // for an operator's settlement of the held hold.
+    expect(o).toEqual({ over: false, reason: "overage" });
+    // A's budget is not touched by B's overage.
+    const [a] = await queryRows<{ reason: string | null }>(
+      pgx.admin,
+      sql`select blocked_reason as reason from budgets where id = ${budget.A}`,
+    );
+    expect(a?.reason).toBeNull();
   });
 });
