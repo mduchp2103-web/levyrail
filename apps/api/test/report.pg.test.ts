@@ -193,6 +193,9 @@ describePg("monthly report route (F3 §4, real Postgres)", () => {
       failed: 1,
       unknown: 0,
       in_progress: 2, // s3 (approved, not started) and the one that waits
+      invalidated: 0,
+      expired: 0,
+      verification_failed: 0,
       succeeded_by_evidence: { verified: 0, observed: 0, self_reported: 2 },
     });
     // One figure is known; s2, s3, s4 and the waiting one are still held: a count, not an amount.

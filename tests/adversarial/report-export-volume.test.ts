@@ -44,6 +44,7 @@ it("returns a complete 10,000-row UTF-8 export for the session organization (ADR
       approval: null,
       outcome: "SUCCEEDED",
       evidenceLevel: "verified",
+      verification: "VERIFIED",
       settledByCustomer: false,
       cost: { state: "pending" },
       policyVersion: 3,

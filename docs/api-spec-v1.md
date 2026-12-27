@@ -1391,9 +1391,11 @@ read), is `400 validation_failed`.
 - `totals`: plain integers: `proposed`, `approved_by_person`, `refused_by_person`, `refused_by_policy`,
   `succeeded`, `failed`, `unknown` (the ledger's end states, never merged), `in_progress`, and
   `succeeded_by_evidence` (`verified`, `observed`, `self_reported`).
-  `planned` (ADR-027 §7, A2, accepted 26/12/2026): `invalidated` and `expired` (the rows whose
-  `approval` says so) and `verification_failed` (the successes whose own independent read did not
-  match: a part of `succeeded`, not next to it). Optional in the contract until the count fills them.
+  ADR-027 §7, A2 (accepted 26/12/2026), served: `invalidated` and `expired` (the rows whose `approval`
+  says so; neither is also in `in_progress`) and `verification_failed` (the successes whose own
+  independent read did not match: a part of `succeeded`, not next to it). The contract still has the three
+  as optional keys; they become required in the next change (ADR-027 §7.3), after which the route's
+  self-check refuses a body without them.
 - `cost`: one element per currency, `metered_micros`, `self_reported_micros`, `measured_micros`,
   `reconciled_micros` (integer strings) and `pending_actions` (a count). **The cost belongs to the
   month of the action, not of the entry**, so the total matches the rows and the receipts. A figure
@@ -1413,10 +1415,10 @@ read), is `400 validation_failed`.
 - `budget`: for the current month exactly the body of `GET /v1/budget` (§4.4); `null` for a past one.
 - `rows` and `more`: newest first, at most 500. A row has `action_id`, `created_at`, `type`, `target`
   (a host or a site name, no path or query, or `null`), `agent_name`, `policy_decision`, `approval`
-  (`approved`, `refused`, `waiting`, or, `planned` by ADR-027 §7.2 item 1, `invalidated` or `expired`
+  (`approved`, `refused`, `waiting`, or, by ADR-027 §7.2 item 1, `invalidated` or `expired`
   when a person was needed or decided and the authorization ended so; `null` when no person was
   needed or a request was withdrawn before any decision), `outcome` (`SUCCEEDED`,
-  `FAILED`, `UNKNOWN` or `null`), `evidence_level` (or `null`), `verification` (`planned`, ADR-027
+  `FAILED`, `UNKNOWN` or `null`), `evidence_level` (or `null`), `verification` (ADR-027
   §7.2 item 2: `VERIFIED`, `FAILED`, `UNKNOWN` or `NOT_CHECKED`, the action's verification state; a
   success whose read failed is `SUCCEEDED` with `FAILED`), `settled_by_customer` and `cost`:
   `{ "state": "pending" | "metered" | "reconciled" | "not_applicable", "amount": { "amount_micros",
@@ -1479,14 +1481,14 @@ never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
   month with no action gives the header row only.
 - **The rows** are all of §4.12's `rows` for the month (not 500), newest first, from one database
   snapshot, with the columns `action_id`, `created_at`, `type`, `target`, `agent_name`,
-  `policy_decision`, `approval`, `outcome`, `evidence_level`, `settled_by_customer`, `cost_state`,
-  `cost_amount_micros`, `cost_self_reported_micros`, `cost_currency`, `policy_version` and
+  `policy_decision`, `approval`, `outcome`, `evidence_level`, `verification`, `settled_by_customer`,
+  `cost_state`, `cost_amount_micros`, `cost_self_reported_micros`, `cost_currency`, `policy_version` and
   `matched_rules` (rule ids joined by a space). Amounts are the integer micro-unit strings of the
   API (hard rule 1); an unknown cost is an empty amount with `cost_state` `pending`, never `0`
   (hard rule 7); `cost_currency` is empty exactly when the amount is; `null` is an empty field;
   times are RFC 3339 in UTC with milliseconds. The settle note is not exported.
-  `planned` (ADR-027 §7.2 item 4): a `verification` column after `evidence_level`, and the
-  `approval` cells may hold `invalidated` and `expired`.
+  ADR-027 §7.2 item 4: the `verification` column (`VERIFIED`, `FAILED`, `UNKNOWN` or
+  `NOT_CHECKED`, never empty) follows `evidence_level`, and the `approval` cells may hold `invalidated` and `expired`.
 - **The file.** RFC 4180, every field quoted, `CRLF` between rows, a header row, UTF-8 with a byte
   order mark. Control, bidirectional, separator and tag characters become `U+FFFD` first; then a
   field whose first character that is not a space (`U+0020`, `U+00A0`, `U+3000`) or a tab is `=`,
