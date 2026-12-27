@@ -8,6 +8,8 @@ import { utcText } from "./ui/Time.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
 import { SecretKey } from "./SecretKey.js";
+import { buttonClass } from "./ui/Button.js";
+import { Field } from "./v3/parts.js";
 
 type Api = Pick<AccountApi, "listApiKeys" | "createApiKey" | "revokeApiKey">;
 type Load = "loading" | "ready" | "failed";
@@ -174,33 +176,37 @@ export function ApiKeys({
         </div>
       )}
       <form onSubmit={(e) => void create(e)}>
-        <label>
-          Kind
-          <select
-            value={kind}
-            onChange={(e) => {
-              setKind(e.target.value === "human" ? "human" : "agent");
-              setSandbox(false);
-            }}
-          >
-            <option value="agent">Agent key (propose and execute)</option>
-            <option value="human">Human key (approve, policy, kill switch)</option>
-          </select>
-        </label>
-        {kind === "agent" && (
-          <label>
-            Agent name
-            <input
-              value={agentName}
-              required
-              // The name is trimmed before it is sent, so the browser may accept spaces around it.
-              pattern={`\\s*(?:${AGENT_NAME_PATTERN})\\s*`}
-              title="Letters, digits, dot, underscore and hyphen; starts with a letter or digit; at most 63 characters."
+        <Field label="Kind">
+          {(field) => (
+            <select
+              {...field}
+              value={kind}
               onChange={(e) => {
-                setAgentName(e.target.value);
+                setKind(e.target.value === "human" ? "human" : "agent");
+                setSandbox(false);
               }}
-            />
-          </label>
+            >
+              <option value="agent">Agent key (propose and execute)</option>
+              <option value="human">Human key (approve, policy, kill switch)</option>
+            </select>
+          )}
+        </Field>
+        {kind === "agent" && (
+          <Field label="Agent name">
+            {(field) => (
+              <input
+                {...field}
+                value={agentName}
+                required
+                // The name is trimmed before it is sent, so the browser may accept spaces around it.
+                pattern={`\\s*(?:${AGENT_NAME_PATTERN})\\s*`}
+                title="Letters, digits, dot, underscore and hyphen; starts with a letter or digit; at most 63 characters."
+                onChange={(e) => {
+                  setAgentName(e.target.value);
+                }}
+              />
+            )}
+          </Field>
         )}
         {kind === "agent" && (
           <>
@@ -223,7 +229,11 @@ export function ApiKeys({
           </>
         )}
         {/* A new create would replace the secret on the screen, which cannot be shown again. */}
-        <button type="submit" disabled={busy || created !== null}>
+        <button
+          type="submit"
+          className={buttonClass("primary")}
+          disabled={busy || created !== null}
+        >
           Create key
         </button>
       </form>

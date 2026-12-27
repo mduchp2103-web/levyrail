@@ -310,3 +310,15 @@
     bottom: calc(64px + var(--lr-space-3) + env(safe-area-inset-bottom));
   }
 }
+
+/* The height the phone's bottom bar takes from the foot of the screen (56px of links, its 1px top
+   border and the safe area), for anything sticky at the foot of a page to sit above it (C12's end
+   look, finding 1). Zero where there is no bottom bar. */
+:root {
+  --lr-bottombar-height: 0px;
+}
+@media (max-width: 768px) {
+  :root {
+    --lr-bottombar-height: calc(57px + env(safe-area-inset-bottom));
+  }
+}
