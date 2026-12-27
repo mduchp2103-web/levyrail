@@ -91,7 +91,20 @@ export interface HttpConfig {
   readonly port: number;
   /** `LEVYRAIL_MCP_VERIFY` (config.ts `verifyModeOf`); absent means `auto`. */
   readonly verify?: VerifyMode;
+  /**
+   * `LEVYRAIL_MCP_FORWARD_SECRET` (ADR-005 §13 item 6, #844): with it, every API call made for a user
+   * carries `X-Levyrail-Mcp-Secret` and `X-Levyrail-Client-Address` (the address this entry counted),
+   * so the API counts that user's address, not the MCP's egress. Absent: neither header is sent.
+   */
+  readonly forwardSecret?: string;
 }
+
+/**
+ * 32 or more visible ASCII characters, the API's rule with no cap of its own (ADR-005 §13 item 6).
+ * The header names are the API's `MCP_SECRET_HEADER` and `FORWARDED_ADDRESS_HEADER`: a rename on
+ * one side puts every MCP user back in the egress bucket, so change both together.
+ */
+const FORWARD_SECRET_SHAPE = /^[\x21-\x7E]{32,}$/;
 
 /** The environment only. No key is read: this entry holds none. */
 export function loadHttpConfig(env: Readonly<Record<string, string | undefined>>): HttpConfig {
@@ -113,10 +126,39 @@ export function loadHttpConfig(env: Readonly<Record<string, string | undefined>>
     .map((o) => o.trim())
     .filter((o) => o !== "");
   const verify = verifyModeOf(env);
+  const secret = env.LEVYRAIL_MCP_FORWARD_SECRET ?? "";
+  if (secret !== "" && !FORWARD_SECRET_SHAPE.test(secret))
+    // the name, never the value
+    throw new ConfigError(
+      "LEVYRAIL_MCP_FORWARD_SECRET must be 32 or more visible ASCII characters (no spaces)",
+    );
   // only when the variable says on or off: an absent mode is `auto`, as before
-  return verify === "auto"
-    ? { baseUrl, allowedOrigins, port }
-    : { baseUrl, allowedOrigins, port, verify };
+  return {
+    baseUrl,
+    allowedOrigins,
+    port,
+    ...(verify === "auto" ? {} : { verify }),
+    ...(secret === "" ? {} : { forwardSecret: secret }),
+  };
+}
+
+/**
+ * The `fetch` of one request's client with the two headers of ADR-005 §13 item 6 added, or `send`
+ * itself when there is no secret or no address. Only the SDK's calls to `LEVYRAIL_API_URL` go
+ * through it; the caller's own headers never reach the API (the SDK builds every header it sends).
+ */
+function naming(
+  send: typeof fetch,
+  secret: string | undefined,
+  address: string | null,
+): typeof fetch {
+  if (secret === undefined || address === null) return send;
+  return (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("x-levyrail-mcp-secret", secret);
+    headers.set("x-levyrail-client-address", address);
+    return send(input, { ...init, headers });
+  };
 }
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
@@ -226,7 +268,7 @@ export function createHttpHandler(
         apiKey,
         baseUrl: config.baseUrl,
         ...CALL_LIMITS,
-        fetch: gate.fetchFor(apiKey, address),
+        fetch: naming(gate.fetchFor(apiKey, address), config.forwardSecret, address),
       });
       // verify is offered only once the API serves verifications (ADR-032; rule 10), unless
       // LEVYRAIL_MCP_VERIFY says on or off

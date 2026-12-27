@@ -35,7 +35,13 @@ export const SUSPECT_WINDOWS = 10;
 /** Codes of the API that say nothing about the key being live. */
 const NEUTRAL_CODES = new Set(["unauthorized", "rate_limited", "not_found"]);
 
-/** Whether this answer shows the key is live: a 2xx, or a 4xx problem of the API's own catalogue. */
+/**
+ * Whether this answer shows the key is live: a 2xx, or a 4xx problem of the API's own catalogue.
+ * This holds only because every route a tool calls answers `401` to a key that does not exist before
+ * it looks at anything else (C14 checked every route of `openapi.json`, 26/12). A new tool that calls
+ * a route answering such a key otherwise (`session_required`, `/public/*`, `/v1/auth/providers`) must
+ * read this rule again, or a junk key becomes accepted and skips the share.
+ */
 async function showsLiveKey(res: Response): Promise<boolean> {
   if (res.status >= 200 && res.status < 300) return true;
   if (res.status < 400 || res.status >= 500 || res.status === 401 || res.status === 429)
