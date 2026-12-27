@@ -105,7 +105,10 @@ describe("Why it waits and the facts", () => {
 
 describe("the desktop bar", () => {
   it("the version stands left and the buttons right", () => {
-    const rule = /\n\.decision-buttons \{([^}]*)\}/.exec(css("styles.css"))?.[1] ?? "";
-    expect(rule).toContain("margin-inline-start: auto;");
+    // As strong as the bar's `.decision-bar > p { margin: 0 }`, and after it, or it loses.
+    const s = css("styles.css");
+    const rule = /\n\.decision-bar > \.decision-buttons \{([^}]*)\}/.exec(s);
+    expect(rule?.index ?? -1).toBeGreaterThan(s.indexOf("\n.decision-bar > p {"));
+    expect(rule?.[1]).toContain("margin-inline-start: auto;");
   });
 });
