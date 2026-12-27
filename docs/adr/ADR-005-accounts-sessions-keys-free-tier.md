@@ -1093,3 +1093,21 @@ with `false` and no provider would fail to start. (b) A new column or function p
 function already refuses at limit `0`, and a migration for the same effect has no benefit.
 (c) Refusing at the provider callback instead of at verify: it needs a lookup of the address before
 the token exists and a new sign-in error code in the closed list of ADR-011 §2.1.
+
+## 15. Amendment of 27/12/2026: the per-address limit of the magic link counts the asker apart (F13-26)
+
+**Status:** accepted for implementation by the coordinator (levyrail-ops #5, 8119536216 item 3). Amends §2.1 step 4 and §13 item 2 only for the three caps of `create_magic_link`.
+
+**The problem.** `create_magic_link` (migration 0166) refuses silently at 3 live tokens, 3 an hour and 10 a day **per e-mail address, for every asker together**. A stranger who asks ten times for a known address (it costs ten requests) uses the whole day's allowance of that address: the owner's own request answers `202` and sends nothing until the rolling day has passed, while Google and GitHub sign-in still work. The finding is F13-26 (round 3, R1; chain C-2 step 2).
+
+**Decision.**
+
+1. **The three caps count the asker's own tokens.** `live`, `last_hour` and `last_day` of §2.1 step 4 are counted among the tokens of the address with the **same `ip_hmac`** (the keyed hash of the client subject of §7). The limits themselves do not change: 3 live, 3 an hour, 10 a day, for one asker of one address. A second asker at another address is not refused by the first asker's tokens.
+2. **An e-mail-wide bound across all askers.** So that many askers cannot flood one mailbox, the same function also refuses when the tokens of the address, from all `ip_hmac` together, reach **3 times the live cap (9 with the route's 3), 9 an hour or 30 a day**. This is the new bound on mail to one person; before, it was 10 a day, so the worst case rises from 10 to 30 mails a day and needs 3 or more different client subjects, each of which is held by the per-IP buckets of §2.5.
+3. **What does not change.** The signature, the grants, the answer (`true` when a token was made, `false` when refused, never an error for a limit), the lock that serialises one address (`55P03` answers like a refusal), the order of the checks, the `202` of the route, and everything about the sign-in code (ADR-005b §2.1: one live code per address, a refused request voids nothing).
+4. **Through the web the split does nothing until the client-address source is set.** Every visitor of the web app arrives from one address until `LEVYRAIL_CLIENT_ADDRESS_SOURCE` and its secret are set at the deploy (§13), so a stranger and the owner share one `ip_hmac` and the old behaviour remains. With the source set the owner is no longer silenced by a stranger at another address.
+5. **No table change.** `magic_link_tokens.ip_hmac` already exists (0027); the table is small (rows older than 24 hours are purged, §2.8), so no index is added. Migration: one `CREATE OR REPLACE FUNCTION` for the six-argument function; the five-argument wrapper is unchanged.
+
+**Acceptance (C2, real PostgreSQL, two e-mail addresses, two askers).** (a) One asker makes 10 requests for A's address and is refused from the 4th in an hour (3 an hour), the 11th in a day; **another asker's request for A's address is still accepted** and sends. (b) The same asker's first request for B's address is accepted (an address's allowance never depends on another address). (c) Askers at 3 different subjects fill A's e-mail-wide bound (9 an hour): the 10th is refused, whatever the asker. (d) The per-asker limits are as before for one asker (the existing tests do not change). (e) A refused request voids no earlier code (ADR-005b §2.1 point 13).
+
+**Rejected.** (a) Letting a request from a signed-in or recently confirmed device pass: the sign-in page has no session and the owner may be on a new device, so it needs a cookie and new state for the case that matters least. (b) Counting by client address alone and dropping the per-address cap: one asker could then mail one person without bound from many subjects. (c) A per-address wrong-code budget change: the verify side (ADR-005b §2.2) is not part of this finding.
