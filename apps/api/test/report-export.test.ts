@@ -34,6 +34,7 @@ const row = (over: Partial<ExportRow> = {}): ExportRow => ({
   approval: null,
   outcome: "SUCCEEDED",
   evidenceLevel: "verified",
+  verification: "VERIFIED",
   settledByCustomer: false,
   cost: { state: "pending" },
   policyVersion: 3,
