@@ -2219,7 +2219,7 @@ dl.approval-facts > div.approval-fact {
 /* The decision bar never scrolls away (item 4); its buttons keep their place while it checks. */
 .decision-bar {
   position: sticky;
-  inset-block-end: 0;
+  inset-block-end: var(--lr-bottombar-height, 0px);
   z-index: 1;
   display: flex;
   flex-wrap: wrap;
