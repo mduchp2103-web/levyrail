@@ -62,7 +62,7 @@ describe("v3 approval page: the facts first, the bar names the version", () => {
     expect(fact("Goes to")).toBe("api.stripe.com");
     expect(fact("Approve by")).toBe("24 Dec 00:00 UTC · 18 min left");
     // Before the exact content in reading order.
-    const content = screen.getByRole("heading", { name: "Proposed content" });
+    const content = screen.getByRole("heading", { name: "Proposed by the agent" });
     expect(
       facts().compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();

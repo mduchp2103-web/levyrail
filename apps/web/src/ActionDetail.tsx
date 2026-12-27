@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { askedMoney } from "./asked-money.js";
+import { AGENT_AMOUNT, askedMoney } from "./asked-money.js";
 import { offerEnds, whyItWaits } from "./approval-facts.js";
 import { useReadCache } from "./read-cache.js";
 import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
@@ -351,7 +351,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
 
   const { status, receipt } = state;
   const { snapshot, target, authorization } = receipt;
-  const asked = askedMoney(snapshot.content);
+  const asked = askedMoney(snapshot.content, receipt.type);
+  // The agent's own figure never leads (L1-W1): it comes after the facts Levyrail stands behind.
+  const agentSays = asked.filter(([label]) => label === AGENT_AMOUNT);
   const pendingOffer = authorization.status === "PENDING";
   const ends = pendingOffer ? offerEnds(authorization.expires_at, new Date()) : null;
   const goesTo =
@@ -359,11 +361,12 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       ? target.host
       : null;
   const facts: (readonly [string, string])[] = [
-    ...asked,
+    ...asked.filter(([label]) => label !== AGENT_AMOUNT),
     ...(goesTo === null ? [] : [["Goes to", goesTo] as const]),
     ...(ends === null
       ? []
       : [["Approve by", ends.left === null ? ends.at : `${ends.at} · ${ends.left}`] as const]),
+    ...agentSays,
   ];
   const why = pendingOffer ? whyItWaits(receipt.policy) : [];
   // The bar's version slot while the fresh reads are out (C12 8102220763): the buttons keep
@@ -564,7 +567,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           </dl>
         </details>
       </PlainCard>
-      <PlainCard title="Proposed content">
+      <PlainCard title="Proposed by the agent">
         <Content value={snapshot.content} />
       </PlainCard>
       <p>
