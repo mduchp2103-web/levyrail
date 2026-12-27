@@ -67,7 +67,16 @@ before restoring to a fresh cluster.
 
 ```sql
 CREATE ROLE levyrail_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
+CREATE ROLE levyrail_auth NOLOGIN NOSUPERUSER NOBYPASSRLS;
+CREATE ROLE levyrail_worker NOLOGIN NOSUPERUSER NOBYPASSRLS;
+CREATE ROLE levyrail_ops NOLOGIN NOSUPERUSER NOBYPASSRLS;
 ```
+
+The dump grants to all four groups, so a restore into a fresh cluster stops at the first one that is
+missing (the script removes the half-made database and names the role). The login roles
+(`levyrail_runtime`, `levyrail_auth_runtime`, `levyrail_worker_runtime`) are not part of the dump: run
+`levyrail-migrate` once after the restore. How the services come back is in
+[docs/runbook/restore-after-incident.md](../docs/runbook/restore-after-incident.md).
 
 Preserve any additional approved ACL roles referenced by the backup. The dump
 restores object grants and revocations, including the grants to `levyrail_app`.

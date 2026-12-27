@@ -2,7 +2,7 @@
 // role levyrail_app. Three issuers (A, B, C), each with its own keys; the table is global (no
 // tenant), so the two-tenant part is two real tenants with a live API key and a live session each,
 // whose credentials must change nothing. Proved: only the configured issuer's keys, retired ones
-// and a key not yet activated included; a revoked key makes it a 503; the body meets the contract
+// and a key not yet activated included; a revoked key is listed with its times; the body meets the contract
 // and holds no private member; the public cache header; the role gate and the public per-IP limit
 // apply; only GET is served; no issuer configured is a 503.
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
@@ -122,16 +122,16 @@ describePg("receipt keys route (api-spec §6.6d, real Postgres)", () => {
     }
   });
 
-  it("answers 503, no-store, with a Retry-After and no key at all, when one key is revoked (no untrusted_from yet)", async () => {
+  it("lists a revoked key beside the others, with untrusted_from exactly on it", async () => {
     const res = await get(appC);
-    expect(res.status).toBe(503);
-    expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(res.headers.get("retry-after")).toBe("300");
-    expect(res.headers.get("content-type")).toContain("application/problem+json");
-    const text = await res.text();
-    expect(text).not.toContain(ofC.kid);
-    expect(text).not.toContain(revoked.kid);
-    // Every key of a body served is `untrusted_from: null`: no key of it is revoked.
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=300");
+    const { keys } = ReceiptKeysResponse.parse(await res.json());
+    expect(keys.map((k) => [k.kid, k.status, k.untrusted_from])).toEqual([
+      [ofC.kid, "active", null],
+      // no time was given: untrusted since it was added
+      [revoked.kid, "revoked", keys[1]?.created_at],
+    ]);
     const ok = ReceiptKeysResponse.parse(await (await get(appA)).json());
     for (const k of ok.keys) expect([k.status, k.untrusted_from]).toEqual([k.status, null]);
   });

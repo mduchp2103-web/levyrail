@@ -276,7 +276,7 @@ describePg("GET /v1/verifications/{id}: the owner's public and public_id (ADR-03
     const [pa, pb] = [await publish(a, va, true), await publish(b, vb, true)];
     expect(await publicRead(pa ?? "")).toBe(va);
     await pgx.admin.execute(
-      sql`update receipt_signing_keys set revoked_at = now(), revoke_reason = 'other' where kid = ${own}`,
+      sql`update receipt_signing_keys set revoked_at = now(), revoke_reason = 'other', untrusted_from = created_at where kid = ${own}`,
     );
     for (const [o, id, old] of [
       [a, va, pa],
