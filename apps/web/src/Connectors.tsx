@@ -1,3 +1,4 @@
+import { ServiceMark } from "./ServiceMark.js";
 import { type SyntheticEvent, useEffect, useId, useRef, useState } from "react";
 import { ApiProblem, isDefiniteRefusal } from "./api.js";
 import {
@@ -345,20 +346,12 @@ export function Connectors({
       )}
       <div className="connectors-connect">
         <Card
-          title="Connect Notion"
-          description="Opens Notion, where you choose the pages to share."
-        >
-          <button
-            type="button"
-            className={buttonClass("secondary")}
-            disabled={v.busy}
-            onClick={() => void start(() => api.startNotionConnect(), notionSentence)}
-          >
-            Connect Notion
-          </button>
-        </Card>
-        <Card
-          title="Connect a WooCommerce store"
+          title={
+            <>
+              <ServiceMark service="woocommerce" />
+              Connect a WooCommerce store
+            </>
+          }
           description="Opens your store, where you approve a read-only key for Levyrail."
         >
           <form className="connectors-store" onSubmit={connectStore} noValidate>
@@ -375,11 +368,34 @@ export function Connectors({
                 setStore(e.target.value);
               }}
             />
-            <button type="submit" className={buttonClass("secondary")} disabled={v.busy}>
+            <button type="submit" className={buttonClass("primary")} disabled={v.busy}>
               Connect store
             </button>
           </form>
         </Card>
+        <Card
+          title={
+            <>
+              <ServiceMark service="notion" />
+              Connect Notion
+            </>
+          }
+          description="Opens Notion, where you choose the pages to share."
+        >
+          <button
+            type="button"
+            className={buttonClass("primary")}
+            disabled={v.busy}
+            onClick={() => void start(() => api.startNotionConnect(), notionSentence)}
+          >
+            Connect Notion
+          </button>
+        </Card>
+        {/* Its place is kept while the list loads, so nothing below moves when it comes (C12's
+            end look, Connections CLS). Only when the card can be shown at all. */}
+        {v.load === "loading" && api.connectMailchimp !== undefined && (
+          <div className="mailchimp-slot mailchimp-slot--pending" aria-hidden="true" />
+        )}
         {v.load === "ready" && (
           <MailchimpConnect
             connect={api.connectMailchimp}

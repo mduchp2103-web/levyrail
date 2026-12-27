@@ -86,6 +86,13 @@ export function useCommandPalette(
         <span className="lr-btn-icon" aria-hidden="true">
           <Icon name="search" />
         </span>
+        {/* Search as a field from 960px (shell.html): its name, then the keys. */}
+        <span className="lr-topbar-search-label" aria-hidden="true">
+          Search pages
+        </span>
+        <kbd className="lr-topbar-search-keys" aria-hidden="true">
+          Ctrl K
+        </kbd>
       </button>
     );
   const dialog = open ? (

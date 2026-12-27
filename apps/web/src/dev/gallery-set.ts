@@ -29,6 +29,11 @@ export const GALLERY_USER = {
 };
 const SITE_HARBOR = "34e6b077-12fa-4b18-95cd-ff476ae3a250";
 const SITE_ORCHARD = "f3e5e683-5499-4e47-af8b-8f3c6b473667";
+/** The sample sites' public hosts. */
+const SITE_HOST: Readonly<Record<string, string>> = {
+  [SITE_HARBOR]: "harbor-kitchen.example.test",
+  [SITE_ORCHARD]: "orchard-books.example.test",
+};
 const WORKFLOW = "19647d90-bf10-4885-a55e-392394325a1c";
 
 const HASH = {
@@ -75,7 +80,7 @@ const VERIFIED_LINK = "https://harbor-kitchen.example.test/2027/01/winter-menu";
 
 /** Newest first, the order the server lists in (api-spec §1.9). */
 export function galleryActions(): FakeAction[] {
-  return [
+  const actions: FakeAction[] = [
     {
       status: post(
         "1d63e74d-2ffc-46a4-8e30-13e541ff4ab1",
@@ -242,6 +247,12 @@ export function galleryActions(): FakeAction[] {
       },
     },
   ];
+  // Each site's public host, as a receipt names it (R10-F2), so the action page leads with the
+  // site's name rather than its id (C12's re-shoot, ops #5 8114806430).
+  return actions.map((a) => {
+    const host = a.status.site_id === null ? undefined : SITE_HOST[a.status.site_id];
+    return host === undefined || a.target !== undefined ? a : { ...a, target: { host } };
+  });
 }
 
 /** About 40% of the month's limit spent, a little held: realistic, and never all zeros. */

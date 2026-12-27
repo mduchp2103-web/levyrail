@@ -50,6 +50,14 @@ a {
 }
 /* A link that stands on its own (way back, way on, a row's name) and the toggle of a <details>:
    a 44px touch target, like the buttons. A link inside a sentence keeps the line's height. */
+/* Pressed (C12's slowness item 5): a link answers while it is held, on any device. */
+a:active {
+  color: var(--lr-color-accent-pressed);
+}
+/* A whole row that opens on a press darkens while it is held. */
+tr:has(a[data-row-link]:active) > td {
+  background: var(--lr-color-surface-sunken);
+}
 a.go {
   display: inline-flex;
   align-items: center;
@@ -966,38 +974,39 @@ html.splash-end #splash {
 html.no-splash #splash {
   display: none;
 }
+/* Drawn within the 300 ms floor of splash.ts (C12's slowness item 1). */
 #splash .rails path {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: rail-draw 0.8s ease-out 0.1s forwards;
+  animation: rail-draw 0.2s ease-out forwards;
 }
 #splash .rails path:nth-child(2) {
-  animation-delay: 0.25s;
+  animation-delay: 0.04s;
 }
 #splash .sleepers path {
   opacity: 0;
-  animation: sleeper-in 0.2s ease-out forwards;
+  animation: sleeper-in 0.08s ease-out forwards;
 }
 #splash .sleepers path:nth-child(1) {
-  animation-delay: 0.6s;
+  animation-delay: 0.1s;
 }
 #splash .sleepers path:nth-child(2) {
-  animation-delay: 0.7s;
+  animation-delay: 0.125s;
 }
 #splash .sleepers path:nth-child(3) {
-  animation-delay: 0.8s;
+  animation-delay: 0.15s;
 }
 #splash .sleepers path:nth-child(4) {
-  animation-delay: 0.9s;
+  animation-delay: 0.175s;
 }
 #splash .sleepers path:nth-child(5) {
-  animation-delay: 1s;
+  animation-delay: 0.2s;
 }
 #splash .sleepers path:nth-child(6) {
-  animation-delay: 1.1s;
+  animation-delay: 0.225s;
 }
 #splash .sleepers path:nth-child(7) {
-  animation-delay: 1.2s;
+  animation-delay: 0.25s;
 }
 @keyframes rail-draw {
   to {
@@ -1283,12 +1292,6 @@ html.no-splash #splash {
 .overview {
   display: grid;
   gap: var(--lr-space-6);
-}
-/* What the product does, under the h1: one measure that reads in a sweep (C12 S1 on #2082); the
-   grid's gap spaces it like every other block of the page. */
-.overview-what {
-  max-inline-size: 70ch;
-  margin: 0;
 }
 .overview-lists {
   display: grid;
@@ -2180,13 +2183,121 @@ table.action-queue td {
 }
 
 /* The money the approval decides on, set apart from the exact content below it (C12 on #2575). */
-dl.asked-money {
-  margin-block-end: var(--lr-space-4);
-  padding-block-end: var(--lr-space-4);
-  border-block-end: 1px solid var(--lr-color-border);
+/* Web v3: the facts a person decides on, in one row of cells (C12's approval.html item 2). */
+dl.approval-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0;
+  margin-block: 0 var(--lr-space-4);
+  background: var(--lr-color-surface);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-md);
 }
-.asked-money dd {
-  font-size: var(--lr-text-lg);
+/* Each cell is a block: the global `dl > div` is `display: contents`. */
+dl.approval-facts > div.approval-fact {
+  display: block;
+  padding: var(--lr-space-3);
+  border-inline-end: 1px solid var(--lr-color-border);
+}
+dl.approval-facts > div.approval-fact:last-child {
+  border-inline-end: 0;
+}
+.approval-fact dt {
+  font-size: var(--lr-text-sm);
+  color: var(--lr-color-text-muted);
+}
+.approval-fact dd {
+  margin: 0;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.lr-card.why-waits {
+  margin-block-end: var(--lr-space-4);
+}
+.why-waits ul {
+  margin-block: 0;
+}
+/* One reason is a sentence, not a list of one (coordinator 8113982825, 6). */
+.why-waits ul:has(> li:only-child) {
+  list-style: none;
+  padding-inline-start: 0;
+}
+/* The ids and the full hash, closed at first at the Action card's end. */
+.technical-details {
+  margin-block-start: var(--lr-space-3);
+  padding-block-start: var(--lr-space-3);
+  border-block-start: 1px solid var(--lr-color-border);
+}
+.technical-details > summary {
+  cursor: pointer;
+  color: var(--lr-color-text-muted);
+}
+.technical-details > dl {
+  margin-block: var(--lr-space-2) 0;
+}
+/* The decision bar never scrolls away (item 4); its buttons keep their place while it checks. */
+.decision-bar {
+  position: sticky;
+  inset-block-end: var(--lr-bottombar-height, 0px);
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2) var(--lr-space-4);
+  margin-block-start: var(--lr-space-4);
+  padding: var(--lr-space-3) var(--lr-space-4);
+  background: var(--lr-color-surface);
+  border-block-start: 1px solid var(--lr-color-border);
+}
+.decision-bar > p {
+  margin: 0;
+}
+/* The version left, the buttons right (coordinator 8113982825, 8). */
+.decision-bar > .decision-buttons {
+  margin-inline-start: auto;
+}
+/* A phone's bar: the version line, then Reject and Approve, 48 px high at 1 : 2 (C12 8103041273). */
+@media (max-width: 640px) {
+  .decision-bar {
+    gap: var(--lr-space-2);
+  }
+  .decision-buttons {
+    display: flex;
+    flex-direction: row-reverse;
+    gap: 10px;
+    inline-size: 100%;
+  }
+  .decision-buttons > button {
+    min-block-size: 48px;
+    justify-content: center;
+  }
+  .decision-buttons > button:first-child {
+    flex: 2;
+  }
+  .decision-buttons > button:last-child {
+    flex: 1;
+  }
+}
+.decision-version {
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-sm);
+}
+
+/* Web v3: a section of text and form in a kit card, its heading first (Policies' publish form,
+   General's usage, kill switch and alerts). */
+.lr-card.section-card {
+  margin-block: var(--lr-space-4) 0;
+  padding: var(--lr-space-4);
+}
+.section-card > h2:first-child {
+  margin-block: 0 var(--lr-space-3);
+}
+/* Web v3: the receipt's verdict, first, with the sentence of its evidence (C12 receipt.html 1). */
+.receipt-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--lr-space-2);
+  margin-block: var(--lr-space-2) var(--lr-space-3);
+  font-size: var(--lr-text-lg);
 }

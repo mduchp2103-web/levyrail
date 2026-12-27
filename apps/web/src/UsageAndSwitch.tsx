@@ -234,7 +234,7 @@ export function UsageAndSwitch({
     <section>
       <h1>{title}</h1>
       {lead?.(usage)}
-      <section aria-label="Usage" id="usage">
+      <section aria-label="Usage" id="usage" className="lr-card section-card">
         <h2>Actions today</h2>
         {usage.kind === "loading" && <Loading />}
         {usage.kind === "failed" && (
@@ -256,7 +256,7 @@ export function UsageAndSwitch({
           </>
         )}
       </section>
-      <section aria-label="Kill switch" ref={switchSection}>
+      <section aria-label="Kill switch" ref={switchSection} className="lr-card section-card">
         <h2 tabIndex={-1}>Kill switch</h2>
         {status.kind === "loading" && <Loading>Reading the switch…</Loading>}
         {status.kind === "failed" && (

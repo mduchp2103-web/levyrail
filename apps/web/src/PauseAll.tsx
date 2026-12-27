@@ -128,7 +128,13 @@ export function usePauseAll(api: Api, path: string, who: string | null) {
         ask(paused ? "off" : "on");
       }}
     >
-      <Icon name={paused ? "play" : "power"} />
+      {/* The state as a word, then the act (shell.html: "the pill says the state, the button says
+          the act"). The state is seen; the name stays the act, and a paused org also has the
+          banner below, which says it in words. */}
+      <span className="lr-topbar-state" aria-hidden="true">
+        <span className="lr-topbar-state-dot" />
+        {paused ? "Paused" : "Running"}
+      </span>
       <span className="lr-topbar-kill-label">{label}</span>
     </button>
   );

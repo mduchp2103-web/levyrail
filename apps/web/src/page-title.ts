@@ -12,7 +12,7 @@ import { NOTIFICATIONS_PATH } from "./NotificationSettings.js";
 import { OVERVIEW_PATH } from "./overview.js";
 import { PREVIEW_PATH } from "./PolicyPreview.js";
 import { TEMPLATES_PATH } from "./policy-templates.js";
-import { REPORT_PATH } from "./Report.js";
+import { REPORT_PATH } from "./report-path.js";
 import {
   API_KEYS_PATH,
   APPROVALS_PATH,
@@ -22,7 +22,7 @@ import {
   POLICIES_PATH,
 } from "./routes.js";
 import { VERIFIED_RATE_PAGE, verifiedRateOn } from "./verified-rate.js";
-import { WALLETS_PATH } from "./WalletLimits.js";
+import { WALLETS_PATH } from "./wallets-path.js";
 import { verificationIdOf } from "./verification.js";
 import { WEBHOOKS_PATH, webhooksOn } from "./webhooks.js";
 

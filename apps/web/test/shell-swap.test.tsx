@@ -52,7 +52,7 @@ function width(phone: boolean) {
 describe.each(["a", "b"])("the shell (workspace %s)", (org) => {
   it.each([
     [true, ".lr-sidebar-foot"],
-    [false, ".lr-topbar-actions"],
+    [false, ".lr-sidebar-foot"],
   ])("phone=%s: the account is rendered once, in %s", async (phone, place) => {
     width(phone);
     render(<App client={client(session(org))} humanCheck={noHumanCheck} />);
