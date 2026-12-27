@@ -5,6 +5,9 @@
 /* Page titles: 28px / 600; no page carries its own size. */
 .lr-app main h1,
 .lr-app main .lr-page-header h1 {
+  /* One head for every page: the title starts at the top of the content, whether it is a bare h1
+     or the PageHeader's (coordinator 8113982825 item 5: two pages sat 8px higher). */
+  margin-top: 0;
   font-size: 28px;
   font-weight: var(--lr-weight-semibold);
   line-height: var(--lr-leading-tight);
