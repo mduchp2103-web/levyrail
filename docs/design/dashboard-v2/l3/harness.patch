@@ -1,0 +1,60 @@
+diff --git a/apps/web/src/dev/fake-client.ts b/apps/web/src/dev/fake-client.ts
+index c752e3d7f..dcdaaea80 100644
+--- a/apps/web/src/dev/fake-client.ts
++++ b/apps/web/src/dev/fake-client.ts
+@@ -289,6 +289,8 @@ export function createFakeClient(
+     resetScope: () => undefined,
+     // async: a malformed path is a rejected promise, as with the real client.
+     request: async <T>(method: string, path: string, body?: unknown): Promise<T> => {
++      const lag = Number(import.meta.env.VITE_L3_DELAY_MS ?? 0);
++      if (lag) await new Promise((r) => setTimeout(r, lag));
+       const [pathname = "", query = ""] = path.split("?", 2);
+       for (const [m, pattern, answer] of routes) {
+         const match = m === method ? pattern.exec(pathname) : null;
+@@ -403,6 +405,9 @@ function fakeRates(org: string, query: string, gallery = false) {
+           agent(`${org}-agent-catalog`, "Catalog agent", [3, 2, 2]),
+         ]
+       : [];
++  const nA = Number(import.meta.env.VITE_L3_AGENTS ?? 0);
++  for (let i = 0; gallery && org === ORG && i < nA - 3; i++)
++    more.push(agent(`${org}-agent-l3-${i}`, `Load agent ${i + 1}`, [20 + (i % 7), 15 + (i % 5), 10 + (i % 4)]));
+   return {
+     window: { since: q.get("since") ?? "", until: q.get("until") ?? "" },
+     agents: [agent(`${org}-agent`, "Publishing agent", [proposed, finished, verified]), ...more],
+diff --git a/apps/web/src/dev/gallery-set.ts b/apps/web/src/dev/gallery-set.ts
+index 42ed3f742..56ff18481 100644
+--- a/apps/web/src/dev/gallery-set.ts
++++ b/apps/web/src/dev/gallery-set.ts
+@@ -80,6 +80,19 @@ const VERIFIED_LINK = "https://harbor-kitchen.example.test/2027/01/winter-menu";
+ 
+ /** Newest first, the order the server lists in (api-spec §1.9). */
+ export function galleryActions(): FakeAction[] {
++  const base = galleryActionsBase();
++  const n = Number(import.meta.env.VITE_L3_ACTIONS ?? 0);
++  if (!n) return base;
++  const out: FakeAction[] = [];
++  for (let i = 0; i < n; i++) {
++    const b = base[i % base.length]!;
++    const hex = i.toString(16).padStart(12, "0");
++    const id = `00000000-0000-4000-8000-${hex}`;
++    out.push({ ...b, status: { ...b.status, action_id: id }, ...(b.approval ? { approval: { ...b.approval, action_id: id } } : {}) } as FakeAction);
++  }
++  return out;
++}
++function galleryActionsBase(): FakeAction[] {
+   const actions: FakeAction[] = [
+     {
+       status: post(
+diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
+index 36a0e2a6d..df60c0cd2 100644
+--- a/apps/web/src/main.tsx
++++ b/apps/web/src/main.tsx
+@@ -17,7 +17,7 @@ import { followSystemTheme } from "./theme.js";
+  * from the bundle and the fake can never be switched on there.
+  */
+ async function devFake(): Promise<{ client: ApiClient; notice: string } | undefined> {
+-  if (!import.meta.env.DEV || import.meta.env.VITE_LEVYRAIL_FAKE_API !== "1") return undefined;
++  if ((!import.meta.env.DEV && import.meta.env.VITE_L3_PROD !== "1") || import.meta.env.VITE_LEVYRAIL_FAKE_API !== "1") return undefined;
+   const { createFakeClient, FAKE_NOTICE } = await import("./dev/fake-client.js");
+   // VITE_LEVYRAIL_FAKE_SET=gallery: the sample agency for the launch images (dev/gallery-set.ts).
+   if (import.meta.env.VITE_LEVYRAIL_FAKE_SET === "gallery")

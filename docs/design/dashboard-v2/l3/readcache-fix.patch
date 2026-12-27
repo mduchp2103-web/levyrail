@@ -1,0 +1,25 @@
+--- a/apps/web/src/read-cache.tsx	2026-12-27 18:51:25.831215421 +0000
++++ b/apps/web/src/read-cache.tsx	2026-12-27 18:51:25.868507666 +0000
+@@ -209,7 +209,13 @@
+   const [, bump] = useReducer((n: number) => n + 1, 0);
+   const readNow = useRef(read);
+   readNow.current = read;
+-  useEffect(() => cache.subscribe(key, bump), [cache, key]);
++  const drawn = useRef<unknown>(undefined);
++  useEffect(() => {
++    const off = cache.subscribe(key, bump);
++    // An answer that landed between the render and this subscription is not missed.
++    if (cache.peek(key) !== drawn.current) bump();
++    return off;
++  }, [cache, key]);
+   // With maxAge 0 the refresh is asked once per mount, not on every render.
+   const asked = useRef<string | null>(null);
+   // The answers counted before this mount (and key): one with a larger n came after it.
+@@ -227,6 +233,7 @@
+     void cache.load(key, () => readNow.current(), false, maxAge);
+     entry = cache.peek(key);
+   }
++  drawn.current = entry;
+   if (entry?.kind === "pending") {
+     // Only inside the app's page change (a provider above, with its Suspense): a part rendered
+     // on its own draws its placeholder at once.
