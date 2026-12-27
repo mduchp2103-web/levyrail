@@ -180,14 +180,16 @@ export function buildWeeklyReportEmail(input: WeeklyReportInput): WeeklyReportEm
       // Shown only when above zero (ADR-027 §7.2 item 5): a part of the line above, never beside it.
       ...(n.verificationFailed === "0"
         ? []
-        : [`    Of these, Levyrail's read did not match: ${n.verificationFailed}`]),
+        : [
+            `    Of these, Levyrail's check did not find what was declared: ${n.verificationFailed}`,
+          ]),
       `  Ended FAILED: ${n.failed}`,
       `  Ended UNKNOWN: ${n.unknown}`,
       `  Still in progress: ${n.inProgress}`,
       // The approvals that did not hold are not in "Approved by a person"; they say the action did not
       // run on its approval, not whether a person answered (ADR-027 §7.2 item 1).
-      ...(n.invalidated === "0" ? [] : [`  Invalidated by a change: ${n.invalidated}`]),
-      ...(n.expired === "0" ? [] : [`  Expired before it ran: ${n.expired}`]),
+      ...(n.invalidated === "0" ? [] : [`  Did not run, because it changed: ${n.invalidated}`]),
+      ...(n.expired === "0" ? [] : [`  Did not run in time: ${n.expired}`]),
     );
     lines.push("", "Cost");
     if (costLines.length === 0) lines.push("  No cost recorded.");

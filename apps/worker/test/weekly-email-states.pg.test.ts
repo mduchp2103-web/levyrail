@@ -66,13 +66,15 @@ describePg("the weekly e-mail: approval and verification states (real Postgres)"
     const at = la.findIndex((x) => x.startsWith("  Ended SUCCEEDED: 3"));
     expect(at).toBeGreaterThan(-1);
     // F8-1: a part of the successes, on the line right under them.
-    expect(la[at + 1]).toBe("    Of these, Levyrail's read did not match: 2");
+    expect(la[at + 1]).toBe("    Of these, Levyrail's check did not find what was declared: 2");
     // F8-2: counted apart, and not in "Approved by a person".
     expect(la).toContain("  Approved by a person: 3");
-    expect(la).toContain("  Invalidated by a change: 1");
-    expect(la).toContain("  Expired before it ran: 1");
+    expect(la).toContain("  Did not run, because it changed: 1");
+    expect(la).toContain("  Did not run in time: 1");
     const text = mailB?.text ?? "";
     expect(text).toContain("Ended SUCCEEDED: 1");
-    expect(text).not.toMatch(/did not match|Invalidated by a change|Expired before it ran/);
+    expect(text).not.toMatch(
+      /did not find what was declared|Did not run, because it changed|Did not run in time/,
+    );
   });
 });

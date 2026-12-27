@@ -39,22 +39,22 @@ describe("the weekly e-mail: approval and verification states (ADR-027 §7.2 ite
     const l = lines({ verificationFailed: 2 });
     const at = l.findIndex((x) => x.startsWith("  Ended SUCCEEDED: 8"));
     expect(at).toBeGreaterThan(-1);
-    expect(l[at + 1]).toBe("    Of these, Levyrail's read did not match: 2");
+    expect(l[at + 1]).toBe("    Of these, Levyrail's check did not find what was declared: 2");
     expect(l[at + 2]).toBe("  Ended FAILED: 1");
   });
 
   it("the approvals that did not hold are counted apart, not in Approved by a person", () => {
     const l = lines({ invalidated: 2, expired: 1 });
     expect(l).toContain("  Approved by a person: 5");
-    expect(l).toContain("  Invalidated by a change: 2");
-    expect(l).toContain("  Expired before it ran: 1");
+    expect(l).toContain("  Did not run, because it changed: 2");
+    expect(l).toContain("  Did not run in time: 1");
   });
 
   it("a zero adds no line, so a quiet week reads as before", () => {
     const text = buildWeeklyReportEmail(input()).text;
     expect(text).not.toContain("did not match");
-    expect(text).not.toContain("Invalidated by a change");
-    expect(text).not.toContain("Expired before it ran");
+    expect(text).not.toContain("Did not run, because it changed");
+    expect(text).not.toContain("Did not run in time");
   });
 
   it("a week with no action keeps its one sentence and none of the new lines", () => {
