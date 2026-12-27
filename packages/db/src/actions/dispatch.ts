@@ -72,6 +72,30 @@ export async function claimJobs(
   }));
 }
 
+/** The job kinds that read the customer's own site (0195): their time is counted per org. */
+export const SITE_READ_KINDS: ReadonlySet<string> = new Set(["dispatch", "reconcile", "verify"]);
+
+/**
+ * F16-48 + L1-1 (0195): the worker's note after a site-reading job it holds. `slow`: the org's
+ * site reads in this lease took too long; the org's site jobs are then handed out after every
+ * other due job until the returned time (lease x 2^strikes, at most 1 hour). Not slow: the
+ * strikes go back to 0 and the org is not slow any more; returns null. The org is the job's own.
+ * Only the worker role may call it.
+ */
+export async function noteSiteRead(
+  db: Db,
+  claim: { readonly jobId: string; readonly claimToken: string },
+  slow: boolean,
+  now: Date,
+  leaseSeconds: number,
+): Promise<Date | null> {
+  const r: unknown = await db.execute(
+    sql`select note_site_read(${claim.jobId}::uuid, ${claim.claimToken}::uuid, ${slow}, ${now.toISOString()}::timestamptz, ${leaseSeconds}) as until`,
+  );
+  const until = (r as { rows: { until: Date | string | null }[] }).rows[0]?.until ?? null;
+  return until === null ? null : new Date(until);
+}
+
 /** Ends a claimed job; only the current claim token works (ADR-001a §2). */
 export async function finishJob(
   db: Db,
