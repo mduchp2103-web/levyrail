@@ -2301,3 +2301,34 @@ dl.approval-facts > div.approval-fact:last-child {
   margin-block: var(--lr-space-2) var(--lr-space-3);
   font-size: var(--lr-text-lg);
 }
+
+/* A decision in flight (L3-F2): the action stays drawn, dimmed, until the fresh read lands. */
+article.is-sending > :not(.decision-bar) {
+  opacity: 0.6;
+  transition: opacity 120ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  article.is-sending > :not(.decision-bar) {
+    transition: none;
+  }
+}
+/* The pressed button is busy, not unavailable (C12 on #2603): the kit keeps a busy button at full
+   colour; here its label stays drawn (the kit hides it for a spinner of its own), so it keeps
+   4.5:1, and its icon turns into the spinner, so the label and the width never change. */
+.decision-bar .decision-buttons > .lr-btn.lr-btn[aria-busy="true"] > * {
+  opacity: 1;
+}
+.decision-spinner {
+  inline-size: 14px;
+  block-size: 14px;
+  margin: auto;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: var(--lr-radius-full);
+  animation: lr-spin 700ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .decision-spinner {
+    animation: none;
+  }
+}
