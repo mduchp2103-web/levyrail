@@ -15,7 +15,7 @@ type Schemas = components["schemas"];
  */
 export type ActionStatus = Schemas["ActionStatusV1"];
 export type ReceiptTarget =
-  | { kind?: "cms_post"; site_id: string; post_id: string; draft_version: string }
+  | { kind?: "cms_post"; site_id: string; post_id: string; draft_version: string; host?: string }
   | { kind: "generic"; host?: string; url?: string };
 /**
  * One check of the verification axis. `check` is an open set. `evidence` is what the check
@@ -95,8 +95,14 @@ export function describeTarget(target: ReceiptTarget): readonly (readonly [strin
       ["Target", target.host ?? "not reported"],
       ...(target.url === undefined ? [] : ([["URL", target.url]] as const)),
     ];
+  // R10-F2: the site's public host first when the receipt carries one, its id beside it.
   return [
-    ["Site", target.site_id],
+    ...(target.host === undefined
+      ? ([["Site id", target.site_id]] as const)
+      : ([
+          ["Site", target.host],
+          ["Site id", target.site_id],
+        ] as const)),
     ["Post", target.post_id],
     ["Draft version", target.draft_version],
   ];
