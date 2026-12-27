@@ -176,7 +176,7 @@ export function VerifiedRate({
           For each agent: how many of its finished actions an independent read confirmed.
         </p>
         <details className="v3-more">
-          <summary>What is counted</summary>
+          <summary>How the rate is counted</summary>
           <p>
             Denied, rejected, invalidated and lapsed actions are the controls working and do not
             count against an agent; actions still in progress and sandbox actions are not counted.
