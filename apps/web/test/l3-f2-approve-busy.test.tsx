@@ -10,8 +10,8 @@ import { ACTION_A1, ACTION_B1, HASH_A, HASH_B, ORG_A, ORG_B, twoOrgs } from "./f
 /**
  * Round 5, L3-F2 (C12, ops #5 8127883699): Approve emptied the page into a bare "Loading…"
  * for the POST and the re-read (4.1 s at a 2 s lag). Now the action stays drawn, dimmed and
- * aria-busy; the pressed button says "Approving…" (or "Rejecting…") and no button can be
- * pressed; the notice comes only once the server's answer and the fresh read are in: nothing
+ * aria-busy; the pressed button is busy, its icon a spinner (C12 on #2603: its label and width
+ * never change), and no button can be pressed; the notice comes only once the server's answer and the fresh read are in: nothing
  * says "approved" before the server does. Two orgs.
  */
 afterEach(cleanup);
@@ -63,7 +63,7 @@ describe("L3-F2: Approve keeps the action drawn while it is sent and read again"
     [ORG_A, ACTION_A1, HASH_A, HASH_B],
     [ORG_B, ACTION_B1, HASH_B, HASH_A],
   ])(
-    "org %s: dimmed and busy, 'Approving…', then 'Approved.' after the fresh read",
+    "org %s: dimmed and busy, the pressed button busy, then 'Approved.' after the fresh read",
     async (org, id, hash, other) => {
       const { api, post, reread, sent } = setup(org);
       render(<ActionDetail api={api} id={id} />);
@@ -74,8 +74,11 @@ describe("L3-F2: Approve keeps the action drawn while it is sent and read again"
       expect(article()?.getAttribute("aria-busy")).toBe("true");
       expect(screen.queryByText("Loading…")).toBeNull();
       expect(screen.getByTestId("snapshot-hash").textContent).toBe(hash);
-      const pressed = screen.getByRole("button", { name: "Approving…" });
-      expect((pressed as HTMLButtonElement).disabled).toBe(true);
+      const pressed = screen.getByRole<HTMLButtonElement>("button", {
+        name: "Approve this version",
+      });
+      expect(pressed.disabled).toBe(true);
+      expect(pressed.getAttribute("aria-busy")).toBe("true");
       expect(screen.getByRole<HTMLButtonElement>("button", { name: "Reject" }).disabled).toBe(true);
       expect(screen.queryByText("Approved.")).toBeNull();
 
@@ -101,15 +104,15 @@ describe("L3-F2: Approve keeps the action drawn while it is sent and read again"
   it.each([
     [ORG_A, ACTION_A1],
     [ORG_B, ACTION_B1],
-  ])("org %s: a reject says 'Rejecting…' while it is sent", async (org, id) => {
+  ])("org %s: a reject's button is busy while it is sent", async (org, id) => {
     const { api, post, reread } = setup(org);
     render(<ActionDetail api={api} id={id} />);
     fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm: reject" }));
     expect(article()?.getAttribute("aria-busy")).toBe("true");
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Rejecting…" }).disabled).toBe(
-      true,
-    );
+    const rejecting = screen.getByRole<HTMLButtonElement>("button", { name: "Reject" });
+    expect(rejecting.disabled).toBe(true);
+    expect(rejecting.getAttribute("aria-busy")).toBe("true");
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Approve this version" }).disabled,
     ).toBe(true);
@@ -125,7 +128,7 @@ describe("L3-F2: Approve keeps the action drawn while it is sent and read again"
   });
 });
 
-/** C12 on #2603 (8128949191): the in-flight button keeps its colour and its width. */
+/** C12 on #2603 (8128949191): the in-flight button keeps its colour, its words and its width. */
 describe("L3-F2: the in-flight button", () => {
   const css = (file: string) =>
     readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "src", file), "utf8");
@@ -134,27 +137,20 @@ describe("L3-F2: the in-flight button", () => {
     [ORG_A, ACTION_A1],
     [ORG_B, ACTION_B1],
   ])(
-    "org %s: the pressed button is busy, not merely disabled, and sized for both words",
+    "org %s: the label never changes; the pressed button's icon becomes a spinner",
     async (org, id) => {
       const { api } = setup(org);
       render(<ActionDetail api={api} id={id} />);
       const approve = await screen.findByRole("button", { name: "Approve this version" });
-      // Before the press: sized for both of its words already, so nothing moves at the press.
-      const sizers = () =>
-        [...approve.querySelectorAll("[aria-hidden=true].busy-label-sizer")].map(
-          (s) => s.textContent,
-        );
-      expect(sizers()).toEqual(["Approve this version", "Approving…"]);
-      fireEvent.click(approve);
-      expect(approve.getAttribute("aria-busy")).toBe("true");
-      expect(sizers()).toEqual(["Approve this version", "Approving…"]);
       const reject = screen.getByRole("button", { name: "Reject" });
+      expect(approve.querySelector(".decision-spinner")).toBeNull();
+      fireEvent.click(approve);
+      // Same element, same words: nothing about its size changes at the press.
+      expect(screen.getByRole("button", { name: "Approve this version" })).toBe(approve);
+      expect(approve.textContent).toBe("Approve this version");
+      expect(approve.querySelector(".lr-btn-icon .decision-spinner")).not.toBeNull();
       expect(reject.hasAttribute("aria-busy")).toBe(false);
-      expect(
-        [...reject.querySelectorAll("[aria-hidden=true].busy-label-sizer")].map(
-          (s) => s.textContent,
-        ),
-      ).toEqual(["Reject", "Rejecting…"]);
+      expect(reject.querySelector(".decision-spinner")).toBeNull();
     },
   );
 

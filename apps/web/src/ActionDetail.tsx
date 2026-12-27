@@ -640,26 +640,32 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
               type="button"
               className={buttonClass("primary")}
               disabled={checking || sending !== null || confirmingCancel || confirmingReject}
+              aria-busy={sending === "approve" || undefined}
               onClick={() => void decide("approve", snapshot.hash)}
             >
               <span className="lr-btn-icon" aria-hidden="true">
-                <Icon name="check" />
+                {sending === "approve" ? (
+                  <span className="decision-spinner" />
+                ) : (
+                  <Icon name="check" />
+                )}
               </span>
-              {sending === "approve" ? "Approving…" : "Approve this version"}
+              Approve this version
             </button>
             <button
               type="button"
               ref={rejectButton}
               className={buttonClass("secondary")}
               disabled={checking || sending !== null || confirmingCancel || confirmingReject}
+              aria-busy={sending === "reject" || undefined}
               onClick={() => {
                 setConfirmingReject(true);
               }}
             >
               <span className="lr-btn-icon" aria-hidden="true">
-                <Icon name="x" />
+                {sending === "reject" ? <span className="decision-spinner" /> : <Icon name="x" />}
               </span>
-              {sending === "reject" ? "Rejecting…" : "Reject"}
+              Reject
             </button>
           </p>
           {confirmingReject && (
