@@ -1,0 +1,123 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { ActionDetail } from "../src/ActionDetail.js";
+import { createFakeApi } from "../src/fake-api.js";
+import { ACTION_A1, ACTION_B1, HASH_A, HASH_B, ORG_A, ORG_B, twoOrgs } from "./fixtures.js";
+
+/**
+ * Round 5, L3-F2 (C12, ops #5 8127883699): Approve emptied the page into a bare "Loading…"
+ * for the POST and the re-read (4.1 s at a 2 s lag). Now the action stays drawn, dimmed and
+ * aria-busy; the pressed button says "Approving…" (or "Rejecting…") and no button can be
+ * pressed; the notice comes only once the server's answer and the fresh read are in: nothing
+ * says "approved" before the server does. Two orgs.
+ */
+afterEach(cleanup);
+
+interface Gate {
+  readonly promise: Promise<undefined>;
+  readonly resolve: () => void;
+}
+function gate(): Gate {
+  let resolve!: () => void;
+  const promise = new Promise<undefined>((r) => {
+    resolve = () => {
+      r(undefined);
+    };
+  });
+  return { promise, resolve };
+}
+
+function setup(org: string) {
+  const orgs = twoOrgs();
+  Object.assign(orgs[org === ORG_A ? 0 : 1]?.actions[0] ?? {}, {
+    content: { summary: `the post of ${org}` },
+  });
+  const fake = createFakeApi(orgs);
+  fake.signInAs(org);
+  const post = gate();
+  const reread: { gate: Gate | null } = { gate: null };
+  const sent: string[] = [];
+  const api = {
+    ...fake,
+    decideApproval: async (...args: Parameters<typeof fake.decideApproval>) => {
+      sent.push(args[1].snapshot_hash);
+      await post.promise;
+      reread.gate = gate();
+      return fake.decideApproval(...args);
+    },
+    getAction: async (x: string) => {
+      if (reread.gate !== null) await reread.gate.promise;
+      return fake.getAction(x);
+    },
+  };
+  return { api, post, reread, sent };
+}
+
+const article = () => document.querySelector("article");
+
+describe("L3-F2: Approve keeps the action drawn while it is sent and read again", () => {
+  it.each([
+    [ORG_A, ACTION_A1, HASH_A, HASH_B],
+    [ORG_B, ACTION_B1, HASH_B, HASH_A],
+  ])(
+    "org %s: dimmed and busy, 'Approving…', then 'Approved.' after the fresh read",
+    async (org, id, hash, other) => {
+      const { api, post, reread, sent } = setup(org);
+      render(<ActionDetail api={api} id={id} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Approve this version" }));
+
+      // Sent once, with the hash on the screen; the page is still there, busy.
+      expect(sent).toEqual([hash]);
+      expect(article()?.getAttribute("aria-busy")).toBe("true");
+      expect(screen.queryByText("Loading…")).toBeNull();
+      expect(screen.getByTestId("snapshot-hash").textContent).toBe(hash);
+      const pressed = screen.getByRole("button", { name: "Approving…" });
+      expect((pressed as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Reject" }).disabled).toBe(true);
+      expect(screen.queryByText("Approved.")).toBeNull();
+
+      // The server answered, the re-read is out: still nothing says approved.
+      await act(async () => {
+        post.resolve();
+        await Promise.resolve();
+      });
+      expect(screen.queryByText("Approved.")).toBeNull();
+      expect(article()?.getAttribute("aria-busy")).toBe("true");
+
+      await act(async () => {
+        reread.gate?.resolve();
+        await Promise.resolve();
+      });
+      expect(await screen.findByText("Approved.")).toBeTruthy();
+      expect(article()?.hasAttribute("aria-busy")).toBe(false);
+      expect(sent).toEqual([hash]);
+      expect(document.body.textContent).not.toContain(other);
+    },
+  );
+
+  it.each([
+    [ORG_A, ACTION_A1],
+    [ORG_B, ACTION_B1],
+  ])("org %s: a reject says 'Rejecting…' while it is sent", async (org, id) => {
+    const { api, post, reread } = setup(org);
+    render(<ActionDetail api={api} id={id} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm: reject" }));
+    expect(article()?.getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Rejecting…" }).disabled).toBe(
+      true,
+    );
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Approve this version" }).disabled,
+    ).toBe(true);
+    await act(async () => {
+      post.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      reread.gate?.resolve();
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("Rejected.")).toBeTruthy();
+  });
+});
