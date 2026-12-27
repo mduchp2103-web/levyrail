@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionDetail } from "../src/ActionDetail.js";
@@ -119,5 +122,46 @@ describe("L3-F2: Approve keeps the action drawn while it is sent and read again"
       await Promise.resolve();
     });
     expect(await screen.findByText("Rejected.")).toBeTruthy();
+  });
+});
+
+/** C12 on #2603 (8128949191): the in-flight button keeps its colour and its width. */
+describe("L3-F2: the in-flight button", () => {
+  const css = (file: string) =>
+    readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "src", file), "utf8");
+
+  it.each([
+    [ORG_A, ACTION_A1],
+    [ORG_B, ACTION_B1],
+  ])(
+    "org %s: the pressed button is busy, not merely disabled, and sized for both words",
+    async (org, id) => {
+      const { api } = setup(org);
+      render(<ActionDetail api={api} id={id} />);
+      const approve = await screen.findByRole("button", { name: "Approve this version" });
+      // Before the press: sized for both of its words already, so nothing moves at the press.
+      const sizers = () =>
+        [...approve.querySelectorAll("[aria-hidden=true].busy-label-sizer")].map(
+          (s) => s.textContent,
+        );
+      expect(sizers()).toEqual(["Approve this version", "Approving…"]);
+      fireEvent.click(approve);
+      expect(approve.getAttribute("aria-busy")).toBe("true");
+      expect(sizers()).toEqual(["Approve this version", "Approving…"]);
+      const reject = screen.getByRole("button", { name: "Reject" });
+      expect(reject.hasAttribute("aria-busy")).toBe(false);
+      expect(
+        [...reject.querySelectorAll("[aria-hidden=true].busy-label-sizer")].map(
+          (s) => s.textContent,
+        ),
+      ).toEqual(["Reject", "Rejecting…"]);
+    },
+  );
+
+  it("the busy button's label stays drawn, at full colour (4.5:1, not the disabled 0.5)", () => {
+    const s = css("styles.css");
+    expect(s).toMatch(
+      /\.decision-bar \.decision-buttons > \.lr-btn\.lr-btn\[aria-busy="true"\] > \* \{[^}]*opacity: 1;/,
+    );
   });
 });
