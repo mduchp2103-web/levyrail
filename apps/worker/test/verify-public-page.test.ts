@@ -608,8 +608,9 @@ describe("publicPageVerdict: no page", () => {
   });
 
   it("a page made to slow the search down is read in time", () => {
-    const start = Date.now();
+    const start = process.cpuUsage();
     expect(says(page(`<p>${"a".repeat(2_000_000)}</p>`), `${"a".repeat(999)}b`)).toBe("MISMATCH");
-    expect(Date.now() - start).toBeLessThan(5_000);
+    const { user, system } = process.cpuUsage(start);
+    expect((user + system) / 1_000).toBeLessThan(5_000);
   });
 });
