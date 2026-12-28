@@ -24,6 +24,11 @@ describe("R7-12f: a check's name on /rv", () => {
       "http_check",
       "Called the address set before approval and compared the answer with what was declared",
     ],
+    // C9 8143214699: verify stores one name for every service's check.
+    [
+      "connector_read",
+      "Read it back from the service through the connection, and compared it with what was declared",
+    ],
   ])("%s: the receipt's words, the name kept in title", (check, words) => {
     const c = shown(check);
     expect(c.textContent).toBe(words);
