@@ -705,8 +705,8 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
    verification is of no Levyrail action (ADR-032 §3.6a), so nothing undoes it.
 4. **The public page** shows, above the verified line: "Undone on <date>; Levyrail verified the
    undo. This receipt shows what was done and checked before it." ("Undo" is the word of the
-   dashboard and of this ADR; the line is true of a delegated undo too, §10.) The verified line stays, because it is still true of
-   what was done. An undo still in progress, failed or `UNKNOWN` shows nothing (rule 6).
+   dashboard and of this ADR; the line is true of a delegated undo too, §10.) The verified line
+   stays, because it is still true of what was done. An undo still in progress, failed or `UNKNOWN` shows nothing (rule 6).
 5. **An undo is never authorized by a policy ALLOW** (F14-16).
    - When `ReceiptV1` gains `undoes`, with the v2 signed body of §3.6, its contract refuses a
      receipt with `undoes` whose `policy.decision` is `ALLOW`, or whose authorization has no
