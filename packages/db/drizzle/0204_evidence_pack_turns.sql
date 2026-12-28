@@ -25,16 +25,18 @@ BEGIN
     RAISE EXCEPTION 'claim_evidence_pack_sign_job: limit 1-100, lease 1-600 s' USING ERRCODE = 'check_violation';
   END IF;
   lease := now_ + pg_catalog.make_interval(secs => p_lease_seconds);
-  -- The orgs with a job that waits or a claim that ran out, by steps over the index, in a drawn order.
-  WITH RECURSIVE waiting(org) AS (
-    (SELECT q.org_id FROM public.evidence_pack_sign_jobs q WHERE q.status = 'queued' ORDER BY q.org_id LIMIT 1)
+  -- The orgs with a due job or a claim that ran out, in a drawn order. By steps over the index: the first
+  -- entry of an org is its earliest job, so an org whose jobs are all put off costs this one step.
+  WITH RECURSIVE waiting(org, first) AS (
+    (SELECT q.org_id, q.run_after FROM public.evidence_pack_sign_jobs q
+      WHERE q.status = 'queued' ORDER BY q.org_id, q.run_after LIMIT 1)
     UNION ALL
-    SELECT (SELECT q.org_id FROM public.evidence_pack_sign_jobs q
-             WHERE q.status = 'queued' AND q.org_id > w.org ORDER BY q.org_id LIMIT 1)
-      FROM waiting w WHERE w.org IS NOT NULL
+    SELECT n.org_id, n.run_after FROM waiting w CROSS JOIN LATERAL (
+      SELECT q.org_id, q.run_after FROM public.evidence_pack_sign_jobs q
+       WHERE q.status = 'queued' AND q.org_id > w.org ORDER BY q.org_id, q.run_after LIMIT 1) n
   )
   SELECT pg_catalog.array_agg(o.org ORDER BY pg_catalog.random()) INTO turn
-    FROM (SELECT w.org FROM waiting w WHERE w.org IS NOT NULL
+    FROM (SELECT w.org FROM waiting w WHERE w.first <= now_
           UNION
           SELECT x.org_id FROM public.evidence_pack_sign_jobs x
            WHERE x.status = 'claimed' AND x.lease_until <= now_) o;
