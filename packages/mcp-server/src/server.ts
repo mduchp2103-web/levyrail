@@ -140,6 +140,8 @@ export const INSTRUCTIONS =
 const TYPE = /^[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}$/;
 const VID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CODE = /^[a-z][a-z0-9_]{0,63}$/;
+/** A key the fixed line may name: no space, bracket or period, so no sentence. Others: only the JSON. */
+const KEY_IN_LINE = /^[A-Za-z0-9_-]{1,64}$/;
 const safe = (re: RegExp, v: unknown): string | null =>
   typeof v === "string" && re.test(v) ? v : null;
 
@@ -168,8 +170,10 @@ export function verificationLine(reply: unknown, askedType: string): string {
 
 /** The line of a failed verify (agent-discovery §3.1): a refusal, a limit or an unknown outcome. */
 function verifyFailureLine(e: unknown, key: string): string {
-  if (e instanceof LevyrailNetworkError || (e instanceof LevyrailError && e.outcomeUnknown))
-    return `[levyrail] Could not reach Levyrail (idempotency key ${key}). Not confirmed. Retry verify with the same idempotency key; do not repeat the write.`;
+  if (e instanceof LevyrailNetworkError || (e instanceof LevyrailError && e.outcomeUnknown)) {
+    const named = safe(KEY_IN_LINE, key) === null ? "" : ` (idempotency key ${key})`;
+    return `[levyrail] Could not reach Levyrail${named}. Not confirmed. Retry verify with the same idempotency key; do not repeat the write.`;
+  }
   if (e instanceof LevyrailError) {
     const code = safe(CODE, e.code) ?? "error";
     if (e.status === 403) return `[levyrail] This key may not verify: ${code}. Not confirmed.`;

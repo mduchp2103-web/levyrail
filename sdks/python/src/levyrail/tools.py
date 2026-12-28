@@ -289,6 +289,8 @@ def _decision_note(reply: object, undo: bool = False) -> str:
 _TYPE = re.compile(r"[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}")
 _VID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+# a key the fixed line may name: no space, bracket or period, so no sentence; others: only the JSON
+_KEY_IN_LINE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 def _safe(pattern: re.Pattern[str], value: object) -> str | None:
@@ -333,8 +335,9 @@ def verification_line(reply: object, asked_type: str) -> str:
 
 def _verify_failure_line(e: Exception, key: str) -> str:
     if isinstance(e, LevyrailNetworkError) or (isinstance(e, LevyrailError) and e.outcome_unknown):
+        named = f" (idempotency key {key})" if _safe(_KEY_IN_LINE, key) else ""
         return (
-            f"[levyrail] Could not reach Levyrail (idempotency key {key}). Not confirmed. Retry "
+            f"[levyrail] Could not reach Levyrail{named}. Not confirmed. Retry "
             "verify with the same idempotency key; do not repeat the write."
         )
     if isinstance(e, LevyrailError):
