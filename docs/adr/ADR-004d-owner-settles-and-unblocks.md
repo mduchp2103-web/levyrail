@@ -28,26 +28,31 @@ answer they stop the org's agents until someone changes the database by hand.
 A person with the role `owner`, signed in to the dashboard (session and CSRF). Never an API key, an
 agent, a timer or Levyrail itself. The org comes from the session (hard rule 2). A person of another org
 gets `404`, an admin `403 insufficient_role`. The database admits an owner or an admin for a cost event
-(0111); the new function checks for the owner itself, so the route is not the only lock.
+(0111); the two functions that settle and clear check for the owner themselves, so the route is not the
+only lock.
 
 ### 2.2 Three operations
 
 1. **`GET /v1/budget/open`**: what waits for a person, in the real and the sandbox budgets of every
    currency.
-   - `blocks`: each block now in force: `block_id`, currency, `sandbox`, since when, reason, and the action
-     that caused it.
+   - `blocks`: each block now in force: `block_id`, currency, `sandbox`, since when, reason, and the
+     operation that caused it with its action (each null when there is none, or when the block is older
+     than this ADR).
    - `held`: the held costs, oldest first, in pages: `operation_id`, the action's id and type (null for a
      generation step, which has no action), the held amount, what was metered so far, since when,
      `sandbox`, and a closed reason: `no_cost_reported` or `usage_held_elsewhere`. An action whose
-     execution is still open is not listed: its report, or its token's expiry, comes first.
+     execution is still open is not listed: its report, or its token's expiry, comes first. A generation step
+     is listed one hour after its call started: until then the call may still bring its usage.
 2. **`POST /v1/budget/held/{operation_id}/settle`**: `{ "decision": "not_charged" | "charged_at_cap",
 "note" }` (§2.4). The note follows the rule of the resolution's note (spec §4.7).
    - The same decision again is a `200` with the stored answer.
    - Another decision, or a cost that a late report has set meanwhile, is `409 cost_already_settled`.
-   - An execution that is still open is `409 execution_open`.
+   - An execution that is still open, or a generation step within that hour, is `409 execution_open`. The
+     database function refuses both, not only the route.
 3. **`POST /v1/budget/blocks/{block_id}/clear`**: `{ "note" }`. It clears that one block. If it is cleared
-   already, the answer is a `200` with the stored clearing, and a **newer** block of the same budget stays:
-   a block nobody has read is never cleared.
+   already, the answer is a `200` with the stored clearing. A budget can have several blocks: every overage
+   writes its own, also while the budget is blocked. The budget is open again when the last one is
+   cleared, so an overage nobody has read is never cleared with another.
 
 The two `409` codes are new in the problem registry. `GET /v1/budget` does not change.
 
@@ -55,7 +60,7 @@ The two `409` codes are new in the problem registry. `GET /v1/budget` does not c
 
 - **It does not raise or reset anything.** The overage stays in `spent` of its month. If `spent + held` has reached the
   limit, the next proposal is `budget_exceeded`.
-- **The next overage blocks again,** in the same transaction as today.
+- **The next overage blocks again,** in the transaction of its report, as today.
 - **A block is not cleared by the start of a month.** A report above its estimate says that an estimate
   is wrong; a new month does not mend it.
 
@@ -118,9 +123,9 @@ their exact sum and `cap` the hold.
 4. The four cells of §2.4, and `m` above `cap`: the operation, `spent` and `held` of the budget, the receipt,
    the monthly report and the evidence pack all show the same amount and the right basis. With `m` above
    `cap`, `over_estimate` is set, and a budget whose block was cleared before stays clear.
-5. Clearing an older block leaves a newer one in force. A new overage after a clearing blocks again. A
+5. Two overages make two blocks; clearing one leaves the budget blocked. A new overage after a clearing blocks again. A
    budget that was blocked before the migration can be cleared.
-6. A held generation step is listed and can be settled.
+6. A held generation step can be settled after its hour, and not before.
 7. Two owners settle at once, with different decisions: one wins, the other gets `409`.
 8. A settle and a late report at once: exactly one of them sets the cost.
 9. Every change has its event in the same transaction; a failed event leaves the state as it was.
