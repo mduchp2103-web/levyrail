@@ -261,17 +261,19 @@ async function read(
     };
   };
   const fields = "dp=6&_fields=id,amount,refunded_payment,date_created_gmt";
+  let named: WooRefundObject | null = null;
   if (reported !== null) {
     const a = await get(`/orders/${orderId}/refunds/${reported}?${fields}`, NO_REFUND);
     // A refund of another order, or none: the judge says `reported_not_in_payment`.
     if (a.status === "not_found") return ok([], false);
-    return ok([refund(a.body, a)], false);
+    named = refund(a.body, a);
   }
+  // The order's list also beside a reported refund: a second equal one is seen there (ADR-032 §3.7).
   const a = await get(`/orders/${orderId}/refunds?per_page=100&${fields}`);
   if (a.status === "not_found" || !Array.isArray(a.body)) throw new Unavailable("read_failed");
-  const list = a.body;
+  const list = a.body.map((x) => refund(x, a));
   return ok(
-    list.map((x) => refund(x, a)),
+    named === null ? list : [named, ...list.filter((o) => o.id !== reported)],
     !whole(a) || list.length > 100,
   );
 }
