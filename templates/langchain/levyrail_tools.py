@@ -161,8 +161,8 @@ def _same(body: ProposeGenericActionRequest) -> str:
 
 def _settles(error: Any) -> bool:
     """Whether an answer settles an unknown proposal. The API looks for an action under the key before
-    any final 409 or 422, so these say there is none, or that it is another one. A limit, a refused
-    key or a 400 is said before that, and says nothing of the earlier call."""
+    any final 409 or 422, so these say there is none, or that it is another one. A limit, a
+    refused key or a 400 is said before that, and says nothing of the earlier call."""
     if error is None:
         return True
     return error.get("status") in (409, 422) and error.get("retryable") is False
