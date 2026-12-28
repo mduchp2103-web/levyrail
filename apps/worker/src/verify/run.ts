@@ -8,6 +8,7 @@ import {
   actions,
   cmsSites,
   endVerifyOfErased,
+  endVerifyUnplanned,
   publishAttempts,
   recordVerification,
   withOrg,
@@ -202,8 +203,14 @@ async function runGenericVerify(deps: VerifyDeps, job: ClaimedJob) {
   if ("refused" in adapter) return "skipped" as const;
   const plan = adapter.verification_plan(t.snapshot as AnySnapshot);
   const names = plan.map((c) => c.check);
-  if (names.length === 0 || names.join(",") !== (t.planned ?? []).join(","))
-    return "skipped" as const;
+  if (names.length === 0 || names.join(",") !== (t.planned ?? []).join(",")) {
+    // F16-52: a plan that is not the stored one (proposed under an older build) is never read
+    // and never recorded; the job ends, so it is not handed out again every lease.
+    const ended = await withOrg(deps.db, job.orgId, (tx) =>
+      endVerifyUnplanned(tx, job, deps.now()),
+    );
+    return ended === true ? ("skipped" as const) : ended;
+  }
   const checks: CheckOutcome[] = [];
   for (const c of plan)
     checks.push(
