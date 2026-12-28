@@ -235,9 +235,9 @@ describe("home page v2, phase 2: clip slots, page transitions, one hover", () =>
     expect(calm).toMatch(/@view-transition \{\s*navigation: auto;\s*\}/);
     expect(calm).toMatch(/header\.top \{\s*view-transition-name: lr-header;\s*\}/);
     expect(calm).toMatch(/\n\s*footer \{\s*view-transition-name: lr-footer;\s*\}/);
-    expect(calm).toMatch(/@keyframes lr-vt-out/);
+    expect(calm).toMatch(/::view-transition-old\(root\) \{\s*animation: none;\s*\}/);
     expect(calm).toMatch(/@keyframes lr-vt-in/);
-    expect(calm).toMatch(/html \{\s*scroll-behavior: smooth;\s*\}/);
+    expect(css).not.toMatch(/scroll-behavior:\s*smooth/);
     expect(css.match(/@view-transition/g)).toHaveLength(1);
     expect([...css.matchAll(/view-transition-name:\s*([\w-]+)/g)].map((m) => m[1])).toEqual([
       "lr-header",
