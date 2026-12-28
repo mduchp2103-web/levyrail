@@ -188,8 +188,9 @@ diagnostic `untrusted_payload` may be returned, which must never be shown as sig
    - the public receipt: the fields it shows, and each passing check it shows must be in the
      payload (the payload may hold more, since the public receipt shows passing checks only). It
      shows at least one check. A page that shows `provider` or `verification.evidence_level` (a
-     connector receipt) must also show `verification.status`, and a shown `evidence_level` is always
-     compared (ADR-018 §6, F4-13).
+     connector receipt), or whose signed `verification.status` is not `VERIFIED`, must also show
+     `verification.status`, and a shown `evidence_level` is always compared (ADR-018 §6, F4-13,
+     R6PY-1).
 
    **`unsigned_reason` is any other value** (an unknown one too): the content shown is newer than
    what is signed. Only `action_id`, `type`, `snapshot.hash`, `target.host` (with the generic exception above) and `undoes` are compared, and
