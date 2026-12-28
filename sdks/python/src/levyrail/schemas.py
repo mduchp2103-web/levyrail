@@ -747,21 +747,43 @@ class ActionReceiptV1VerificationResultsOption4(TypedDict):
     checked_at: str
     evidence: ActionReceiptV1VerificationResultsOption4Evidence
 
+class ActionReceiptV1VerificationResultsOption5EvidenceChecksOption0(TypedDict):
+    post_id: bool
+    draft: bool
+    content: bool
+    after_token: bool
+
+class ActionReceiptV1VerificationResultsOption5Evidence(TypedDict):
+    fetched_at: str
+    post_id: str | None
+    status: str | None
+    modified_gmt: str | None
+    token_at: str
+    checks: ActionReceiptV1VerificationResultsOption5EvidenceChecksOption0 | None
+    error: Literal["read_failed", "incomplete_readback", "same_second_as_token", "unrecognised"] | None
+
 class ActionReceiptV1VerificationResultsOption5(TypedDict):
     result_id: str
     check: str
     result: Literal["pass", "fail", "unknown"]
     checked_at: str
-    evidence: None
+    evidence: ActionReceiptV1VerificationResultsOption5Evidence
 
 class ActionReceiptV1VerificationResultsOption6(TypedDict):
     result_id: str
     check: str
     result: Literal["pass", "fail", "unknown"]
     checked_at: str
+    evidence: None
+
+class ActionReceiptV1VerificationResultsOption7(TypedDict):
+    result_id: str
+    check: str
+    result: Literal["pass", "fail", "unknown"]
+    checked_at: str
     evidence: dict[str, Any]
 
-ActionReceiptV1VerificationResultsOption6.__doc__ = "A result of a check this document does not name yet. A client shows it and does not fail on it (spec \u00a71.9)."
+ActionReceiptV1VerificationResultsOption7.__doc__ = "A result of a check this document does not name yet. A client shows it and does not fail on it (spec \u00a71.9)."
 
 class ActionReceiptV1VerificationMismatchOption0(TypedDict):
     claimed_by: Literal["report", "dispatch"]
@@ -770,7 +792,7 @@ class ActionReceiptV1VerificationMismatchOption0(TypedDict):
 class _ActionReceiptV1VerificationRequired(TypedDict):
     status: Literal["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"]
     planned_checks: list[str]
-    results: list[ActionReceiptV1VerificationResultsOption0 | ActionReceiptV1VerificationResultsOption1 | ActionReceiptV1VerificationResultsOption2 | ActionReceiptV1VerificationResultsOption3 | ActionReceiptV1VerificationResultsOption4 | ActionReceiptV1VerificationResultsOption5 | ActionReceiptV1VerificationResultsOption6]
+    results: list[ActionReceiptV1VerificationResultsOption0 | ActionReceiptV1VerificationResultsOption1 | ActionReceiptV1VerificationResultsOption2 | ActionReceiptV1VerificationResultsOption3 | ActionReceiptV1VerificationResultsOption4 | ActionReceiptV1VerificationResultsOption5 | ActionReceiptV1VerificationResultsOption6 | ActionReceiptV1VerificationResultsOption7]
 
 class _ActionReceiptV1VerificationOptional(TypedDict, total=False):
     mismatch: ActionReceiptV1VerificationMismatchOption0 | None
@@ -848,6 +870,7 @@ class _ActionReceiptV1Required(TypedDict):
 class _ActionReceiptV1Optional(TypedDict, total=False):
     vat: ReceiptVat | None
     x402: ReceiptX402 | None
+    undoes: str
     signatures: list[ReceiptSignature]
     unsigned_reason: str | None
     anchors: list[ActionReceiptV1Anchors]

@@ -2770,6 +2770,30 @@ export interface components {
                     result: "pass" | "fail" | "unknown";
                     /** Format: date-time */
                     checked_at: string;
+                    evidence: {
+                        /** Format: date-time */
+                        fetched_at: string;
+                        post_id: string | null;
+                        status: string | null;
+                        modified_gmt: string | null;
+                        /** Format: date-time */
+                        token_at: string;
+                        checks: {
+                            post_id: boolean;
+                            draft: boolean;
+                            content: boolean;
+                            after_token: boolean;
+                        } | null;
+                        error: ("read_failed" | "incomplete_readback" | "same_second_as_token" | "unrecognised") | null;
+                    };
+                } | {
+                    /** Format: uuid */
+                    result_id: string;
+                    check: string;
+                    /** @enum {string} */
+                    result: "pass" | "fail" | "unknown";
+                    /** Format: date-time */
+                    checked_at: string;
                     evidence: null;
                 } | {
                     /** Format: uuid */
@@ -2791,6 +2815,8 @@ export interface components {
             cost: components["schemas"]["CostV1"];
             vat?: components["schemas"]["ReceiptVat"] | null;
             x402?: components["schemas"]["ReceiptX402"] | null;
+            /** Format: uuid */
+            undoes?: string;
             events: {
                 seq: number;
                 /** @enum {string} */

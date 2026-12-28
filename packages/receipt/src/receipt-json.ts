@@ -292,6 +292,25 @@ export function verificationItem(
   const base = { result_id: r.id, result: resultValue(r.result), checked_at: checkedAt } as const;
   if (r.check === "rest_readback") {
     const c = obj(e.checks);
+    const read = {
+      fetched_at: time(e.fetched_at, checkedAt),
+      post_id: pattern(e.post_id, /^\d{1,20}$/),
+      status: pattern(e.status, /^[a-z0-9_-]{1,32}$/),
+      modified_gmt: wpTime(e.modified_gmt),
+    };
+    // The read-back of an undo has a token time and checks of its own (ADR-020 §3.2).
+    if (e.token_at !== undefined) {
+      const checks =
+        typeof c.post_id === "boolean" &&
+        typeof c.draft === "boolean" &&
+        typeof c.content === "boolean" &&
+        typeof c.after_token === "boolean"
+          ? { post_id: c.post_id, draft: c.draft, content: c.content, after_token: c.after_token }
+          : null;
+      const error = e.error === "same_second_as_token" ? e.error : restCode(e.error);
+      const token_at = time(e.token_at, checkedAt);
+      return [{ ...base, check: "rest_readback", evidence: { ...read, token_at, checks, error } }];
+    }
     const checks =
       typeof c.post_id === "boolean" &&
       typeof c.published === "boolean" &&
@@ -303,10 +322,7 @@ export function verificationItem(
         ...base,
         check: "rest_readback",
         evidence: {
-          fetched_at: time(e.fetched_at, checkedAt),
-          post_id: pattern(e.post_id, /^\d{1,20}$/),
-          status: pattern(e.status, /^[a-z0-9_-]{1,32}$/),
-          modified_gmt: wpTime(e.modified_gmt),
+          ...read,
           content_hash: hex64(e.content_hash),
           expected_content_hash: hex64(e.expected_content_hash),
           checks,
@@ -958,6 +974,8 @@ export async function buildReceipt(
     cost: costOf(own?.currency ?? currency, cost),
     // The block is redacted with the snapshot (ADR-012 §2.6): an erased org's receipt has none.
     vat: erasedAt !== null ? null : await vatOf(tx, a.id),
+    // An undo names the action it reverses, as its signed payload does (ADR-020 §2.7).
+    ...(a.undoesActionId === null ? {} : { undoes: a.undoesActionId }),
     // The whole chain, never filtered: the contract replays it (spec §3.2 rule 15).
     events: events.map((e) => ({
       seq: e.seq,

@@ -539,8 +539,8 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     turned an `UNKNOWN` into `SUCCEEDED` (source `reconcile`), never as `FAILED`.
 13. **A check passes only on its evidence, and `VERIFIED` is every planned check passing.**
     `verification.planned_checks` lists the checks planned for what was approved (for a managed
-    WordPress action **exactly** `rest_readback` and `public_url`, whatever has been checked so
-    far; those of the adapter's plan for a delegated one; empty:
+    WordPress action **exactly** `rest_readback` and `public_url`, for its undo `rest_readback`,
+    whatever has been checked so far; those of the adapter's plan for a delegated one; empty:
     the action cannot be verified and its verification stays `NOT_CHECKED`). Any status other than
     `NOT_CHECKED` cites at least one stored result. `VERIFIED` has a `pass` for each planned check,
     no other result of a planned check, and no `fail` anywhere; a result of a check that was not
@@ -548,7 +548,14 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     result is shown once. A `rest_readback` passes with no error and every check true, and it
     read **this** post back (`post_id` is the target's), `status` is `publish`, and the content
     hash is the approved one (`content_hash` equals a non-null `expected_content_hash`); it fails
-    with no error and a check that is false. A `public_url` passes with no error, a 2xx page, both
+    with no error and a check that is false. The **undo** of a WordPress post
+    (`cms.unpublish_post`, ADR-020 §3.2) is a managed action with a `cms_post` target too: its
+    receipt has `undoes` (the action it reverses), it plans `rest_readback` alone, and the `checks`
+    of that read are `post_id`, `draft`, `content` and `after_token` (no `published`). A pass read
+    this post, a `draft`, with a `modified_gmt` in a later second than `token_at`, the start of the
+    undo's attempt; the same second is `unknown` with the error `same_second_as_token`. That
+    evidence has no content hash and no link; it is a variant of its own, told apart by `token_at`.
+    A `public_url` passes with no error, a 2xx page, both
     markers true and an address class, and fails on a 2xx page whose markers are those of another
     post (`postid_class: "other"`); anything else it cannot decide is `unknown`. An
     `http_check` with no error, the **expected status** (`checks.status` is true exactly when the
