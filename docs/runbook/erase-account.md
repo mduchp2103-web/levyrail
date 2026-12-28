@@ -38,6 +38,8 @@ Trả lời trong **30 ngày** kể từ khi nhận yêu cầu (GDPR Điều 12(
 
    Lệnh in số dòng sẽ đổi theo từng loại dữ liệu và `dry run: nothing changed.` Đọc kết quả cho maintainer xem trước khi làm tiếp.
 
+   `--by` và `--reason` được lưu vĩnh viễn cùng yêu cầu và nhật ký, việc xoá không xoá chúng: không viết địa chỉ e-mail vào đó (cả hai lệnh này và `account-lock.sh` ở bước 4 từ chối dấu `@`); ở `--reason` chỉ ghi số yêu cầu.
+
 6. **Xoá thật**, cùng lệnh thêm `--execute`:
 
    ```bash
