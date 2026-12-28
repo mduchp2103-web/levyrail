@@ -373,7 +373,7 @@ export function PublicVerificationPage({
             This says the page showed this text to Levyrail at that time. It does not say the text
             is true, or who wrote it.
           </p>
-          <p>Other people may be able to publish on this host.</p>
+          {host !== null && <p>Other people may be able to publish on this host.</p>}
         </>
       )}
       <p role="group" aria-label="Signature" className="signature-note" data-tone="neutral">
@@ -382,9 +382,11 @@ export function PublicVerificationPage({
           : "Signed by Levyrail."}
       </p>
       {pageCheck && (
+        // With no host (cleared after 90 days, ADR-038 §2.6), no line speaks of one (C9 8160007561).
         <p>
-          The signature covers a hash of the full address. This page shows only its host; whoever
-          has the full address can check that they belong together.
+          {host !== null
+            ? "The signature covers a hash of the full address. This page shows only its host; whoever has the full address can check that they belong together."
+            : "The signature covers a hash of the full address. The address was removed after 90 days; whoever still has it can check that it belongs."}
         </p>
       )}
       <p className="public-receipt-how">
