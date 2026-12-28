@@ -481,6 +481,13 @@ services:
       # The name of that role, for the job's own checks and for roles-report (as for the auth login above).
       - key: LEVYRAIL_WORKER_RUNTIME_ROLE
         value: levyrail_worker_runtime
+      # The password of levyrail_owner_read_runtime, the login of the owner's page of totals (ADR-005 §18):
+      # another value than the three above, same rule. LEVYRAIL_OWNER_DATABASE_URL on the API carries
+      # it. Never set: the job makes no such login and passes, and the page stays off. Once a release has
+      # made the login, keep it set (or drop the role): roles-report refuses a member it does not expect. The
+      # page is switched off on the API (LEVYRAIL_OWNER_USER_ID), not here.
+      - key: LEVYRAIL_OWNER_READ_RUNTIME_ROLE_PASSWORD
+        sync: false
       - key: LEVYRAIL_SEED_DEMO
         value: "true"
       - key: LEVYRAIL_DEMO_BLOG_URL # the public demo blog, https://… (FOUNDER: domain and WordPress)

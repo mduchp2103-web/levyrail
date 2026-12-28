@@ -98,7 +98,11 @@ export interface ApiDeps {
   readonly signInCodeCounter?: SignInCodeCounter;
   /** The most a kill switch setter waits for its locks, ms (LEVYRAIL_KILL_SWITCH_WAIT_MS, read at start-up by `loadApiConfig`, default 20 000; the route holds it at that setter's request budget − 2 s (`killSwitchBudgetMs`, 20 s at the defaults) and at 0.5 s or more; docs/lev-012/spec.md §5.1). When it is set, `POST /v1/kill-switch` gets its own request budget: `killSwitchBudgetMs`. */
   readonly killSwitchWaitMs?: number;
-  readonly logger?: { error(message: string, error?: unknown): void };
+  readonly logger?: {
+    error(message: string, error?: unknown): void;
+    /** One line without a secret, an address or an id (ADR-005 §19); absent in tests. */
+    info?(message: string): void;
+  };
   /**
    * Connector accounts (F1 §5b): the sealing key and the bounded GET of the key check. Absent →
    * `LEVYRAIL_CONNECTOR_SECRET_KEY` and the production reader.

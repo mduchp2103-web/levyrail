@@ -38,6 +38,8 @@ export interface Outcome {
   readonly reason?: NotCheckedReason | null;
   /** Of `NOT_CHECKED` / `rejected`: the HTTP status of the refusal. */
   readonly status?: number | null;
+  /** Of `NOT_CHECKED` / `rejected`: what is wrong with the request, when the API named it by a word. */
+  readonly detail?: string | null;
 }
 
 const SAME = "the connected account cannot see the object at the source";
@@ -99,6 +101,11 @@ const own = (table: Readonly<Record<string, string>>, k: unknown): k is string =
 export const safeCode = (value: unknown): string | null =>
   typeof value === "string" && CODE.test(value) ? value : null;
 
+/** The API's word for a fault, letters and underscores only (as `errors.ts`): no key has this shape. */
+const WORD = /^[a-z]{1,20}(?:_[a-z]{1,20}){0,5}$/;
+export const safeWord = (value: unknown): string | null =>
+  typeof value === "string" && WORD.test(value) ? value : null;
+
 export const safeId = (value: unknown): string | null =>
   typeof value === "string" && ID.test(value) ? value : null;
 
@@ -117,7 +124,9 @@ function reasonPhrase(o: Outcome): string {
     const status = o.status;
     if (typeof status !== "number" || !Number.isInteger(status) || status < 100 || status > 599)
       return "Levyrail refused the check";
-    return `Levyrail refused the check (${String(status)}${code === null ? "" : ` ${code}`})`;
+    if (code === null) return `Levyrail refused the check (${String(status)})`;
+    const why = safeWord(o.detail);
+    return `Levyrail refused the check (${String(status)} ${code}${why === null ? "" : `: ${why}`})`;
   }
   return own(REASON_PHRASES, o.reason)
     ? (REASON_PHRASES[o.reason] as string)
