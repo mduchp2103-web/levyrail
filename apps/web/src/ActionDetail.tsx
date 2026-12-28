@@ -639,7 +639,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
                   Offer ends
                 </dt>
                 <dd>
-                  <Time at={authorization.expires_at} />
+                  <Time at={authorization.expires_at} exact />
                 </dd>
               </>
             )}
