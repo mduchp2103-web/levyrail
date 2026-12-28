@@ -61,7 +61,7 @@ describePg("the lane of the public checks (real Postgres)", () => {
 
   const make = async () => {
     const m = { id: randomUUID(), publicId: newPublicVerificationId(), url: `https://site${++n}.example.org/a` }; // prettier-ignore
-    await createPublicCheck(pgx.app, { verificationId: m.id, publicId: m.publicId, url: m.url, contains: TEXT, expectedSha256: H, secretSha256: H }); // prettier-ignore
+    await createPublicCheck(pgx.app, { verificationId: m.id, publicId: m.publicId, url: m.url, site: new URL(m.url).hostname, contains: TEXT, expectedSha256: H, secretSha256: H }); // prettier-ignore
     return m;
   };
   const result = (m: { publicId: string }) => publicCheckResult(pgx.app, m.publicId, H);

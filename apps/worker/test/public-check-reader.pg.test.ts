@@ -102,7 +102,7 @@ describePg("each answer of a site, read and stored (real reader, real Postgres)"
     ["/inside", "UNVERIFIABLE", "blocked_address"],
   ] as const)("%s is %s %s", async (path, verdict, code) => {
     const m = { id: randomUUID(), publicId: newPublicVerificationId() };
-    await createPublicCheck(pgx.app, { verificationId: m.id, publicId: m.publicId, url: `https://${HOST}${path}`, contains: TEXT, expectedSha256: H, secretSha256: H }); // prettier-ignore
+    await createPublicCheck(pgx.app, { verificationId: m.id, publicId: m.publicId, url: `https://${HOST}${path}`, site: new URL(`https://${HOST}${path}`).hostname, contains: TEXT, expectedSha256: H, secretSha256: H }); // prettier-ignore
     const log: string[] = [];
     const { port } = server.address() as AddressInfo;
     const inside = path === "/inside";

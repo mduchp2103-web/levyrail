@@ -70,7 +70,7 @@ describePg("a check of a public page, from the request to the page (real Postgre
 
   const ask = async (name: string) => {
     const c = { id: randomUUID(), publicId: newPublicVerificationId(), url: `https://${name}.example.org/news` }; // prettier-ignore
-    await createPublicCheck(pgx.app, { verificationId: c.id, publicId: c.publicId, url: c.url, contains: TEXT, expectedSha256: H, secretSha256: H }); // prettier-ignore
+    await createPublicCheck(pgx.app, { verificationId: c.id, publicId: c.publicId, url: c.url, site: new URL(c.url).hostname, contains: TEXT, expectedSha256: H, secretSha256: H }); // prettier-ignore
     return c;
   };
   const read = publicCheckPass({
