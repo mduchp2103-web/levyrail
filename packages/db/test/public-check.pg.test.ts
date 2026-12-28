@@ -57,12 +57,17 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
     publicId: string;
     secret: string;
   }
-  const make = async (over: { url?: string; contains?: string } = {}): Promise<Made> => {
+  const make = async (
+    over: { url?: string; site?: string; contains?: string } = {},
+  ): Promise<Made> => {
     const m = { id: randomUUID(), publicId: newPublicVerificationId(), secret: hash(randomBytes(32).toString("hex")) }; // prettier-ignore
+    const url = over.url ?? `https://site${++n}.example.com/news`;
     await createPublicCheck(pgx.app, {
       verificationId: m.id,
       publicId: m.publicId,
-      url: over.url ?? `https://site${++n}.example.com/news`,
+      url,
+      // each host as a site of its own, where a case does not say
+      site: over.site ?? url.replace(/^https:\/\/(?:www\.)?/, "").replace(/\/.*/, ""),
       contains: over.contains ?? TEXT,
       expectedSha256: H,
       secretSha256: m.secret,
@@ -128,7 +133,7 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
     expect((r?.retentionUntil.getTime() ?? 0) - Date.now()).toBeGreaterThan(89.9 * 86_400_000);
     // a second use of the public id stores nothing
     const again = randomUUID();
-    expect(await code(createPublicCheck(pgx.app, { verificationId: again, publicId: m.publicId, url: "https://b.example.org/", contains: TEXT, expectedSha256: H, secretSha256: H }))).toBe("23505"); // prettier-ignore
+    expect(await code(createPublicCheck(pgx.app, { verificationId: again, publicId: m.publicId, url: "https://b.example.org/", site: "example.org", contains: TEXT, expectedSha256: H, secretSha256: H }))).toBe("23505"); // prettier-ignore
     expect(await w.rows("verification_events", again)).toEqual([]);
     for (const contains of ["too short", "x".repeat(501)])
       expect(await code(make({ contains }))).toBe("22023");
@@ -144,7 +149,7 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
     expect(await code(make({ url: "https://not-stay-away.com/x" }))).toBe("accepted");
   });
 
-  it("makes at most 50 of one site and 1,000 in all a day, also from callers at once", async () => {
+  it("makes at most 50 of one host and 1,000 in all a day, also from callers at once", async () => {
     // The count is per UTC day: not across its end.
     const left = 86_400_000 - (Date.now() % 86_400_000);
     if (left < 4_000) await new Promise((r) => setTimeout(r, left));
@@ -152,17 +157,17 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
       const out = await Promise.all(Array.from({ length: k }, (_, i) => code(make({ url: url(i) })))); // prettier-ignore
       return { ok: out.filter((x) => x === "accepted").length, ceiling: out.filter((x) => x === "ceiling").length }; // prettier-ignore
     };
-    // `www.` is the same site; a name under it is another
+    // `www.` is the same host; a name under it is another
     expect(await many(56, (i) => `https://${i % 2 === 0 ? "www." : ""}busy.example.net/${String(i)}`)).toEqual({ ok: 50, ceiling: 6 }); // prettier-ignore
     expect(await code(make({ url: "https://quiet.example.net/" }))).toBe("accepted");
     // A refusal spends nothing, and the names of the counters hold no host.
     const counters = await queryRows<{ bucket: string; count: number }>(pgx.admin, sql`select bucket, count from rate_limit_buckets where bucket like 'public_check%' order by count desc`); // prettier-ignore
-    expect(counters.filter((c) => c.count === 50)).toHaveLength(1);
-    expect(counters.every((c) => /^public_check_(?:site|all):[0-9a-f]{64}$/.test(c.bucket))).toBe(true); // prettier-ignore
+    expect(counters.filter((c) => c.count === 50)).toHaveLength(2);
+    expect(counters.every((c) => /^public_check_(?:host|site|all):[0-9a-f]{64}$/.test(c.bucket))).toBe(true); // prettier-ignore
     // Whole UTC days, and no counter of the routes: `rate_limit_hit` takes neither name.
     const windows = await queryRows<{ ok: boolean }>(pgx.admin, sql`select window_seconds = 86400 and window_start = date_trunc('day', now(), 'UTC') as ok from rate_limit_buckets where bucket like 'public_check%'`); // prettier-ignore
     expect(windows.length > 0 && windows.every((w_) => w_.ok)).toBe(true);
-    for (const { bucket } of counters.slice(0, 2))
+    for (const { bucket } of counters.slice(0, 3))
       expect(await code(pgx.app.execute(sql`select * from rate_limit_hit(${bucket}, 86400, 50)`))).toMatch(/invalid argument/); // prettier-ignore
     expect(await code(pgx.app.execute(sql`select * from rate_limit_hit(${`public_check:${hash('caller')}`}, 86400, 50)`))).toBe("accepted"); // prettier-ignore
     await pgx.admin.execute(sql`update rate_limit_buckets set count = 997 where bucket like 'public_check_all:%'`); // prettier-ignore
@@ -170,6 +175,33 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
     // the next day
     await pgx.admin.execute(sql`update rate_limit_buckets set window_start = window_start - interval '1 day' where bucket like 'public_check%'`); // prettier-ignore
     expect(await code(make({ url: "https://busy.example.net/next" }))).toBe("accepted");
+  });
+
+  it("makes at most 200 of one registrable domain a day, over all its hosts", async () => {
+    const many = async (k: number, from: number, site: string) => {
+      const out = await Promise.all(Array.from({ length: k }, (_, i) => code(make({ url: `https://h${String((from + i) % 8)}.${site}/${String(i)}`, site })))); // prettier-ignore
+      return out.filter((x) => x === "accepted").length;
+    };
+    expect(await many(205, 0, "wide.example")).toBe(200);
+    // another domain, and one whose name only ends in the same letters, have their own count
+    expect(await many(3, 0, "other.example")).toBe(3);
+    expect(await code(make({ url: "https://not-wide.example/", site: "not-wide.example" }))).toBe("accepted"); // prettier-ignore
+    // a refused host spends nothing of the domain
+    await pgx.admin.execute(sql`insert into public_check_refused_hosts (host) values ('closed.shared.example')`); // prettier-ignore
+    const counts = async () => (await queryRows<{ n: string }>(pgx.admin, sql`select sum(count) as n from rate_limit_buckets where bucket like 'public_check%'`))[0]?.n; // prettier-ignore
+    const before = await counts();
+    expect(await code(make({ url: "https://closed.shared.example/", site: "shared.example" }))).toBe("host_refused"); // prettier-ignore
+    expect(await code(make({ url: "https://h1.wide.example/", site: "wide.example" }))).toBe("ceiling"); // prettier-ignore
+    expect(await counts()).toBe(before);
+  });
+
+  it("counts for the host's own domain only", async () => {
+    const url = "https://www.shop.example.org/x";
+    for (const site of ["example.org", "shop.example.org", "www.shop.example.org"])
+      expect(await code(make({ url, site })), site).toBe("accepted");
+    for (const site of ["", "org", ".org", ".example.org", "ample.org", "example.com", "a.shop.example.org", "Example.org", "example.org.", "%.org"])
+      expect(await code(make({ url, site })), site).toBe("22023"); // prettier-ignore
+    expect(await code(make({ url: "https://www.com/", site: "www.com" }))).toBe("accepted");
   });
 
   it("a withdrawal gives no place back: the site was read", async () => {

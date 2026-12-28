@@ -27,7 +27,7 @@ describePg("a check of a public page, the schema (ADR-038, real Postgres)", () =
     [a, b] = await w.pair();
     // The first check makes what is missing: another first check, or a restore, may have made the rest.
     await pgx.admin.execute(sql`insert into organizations (id, kind, name, internal) values (${PUBLIC_CHECK_ORG}::uuid, 'platform', 'Levyrail public checks', true)`); // prettier-ignore
-    await createPublicCheck(pgx.app, { verificationId: randomUUID(), publicId: newPublicVerificationId(), url: URL_, contains: "The library is open today", expectedSha256: H, secretSha256: H2 }); // prettier-ignore
+    await createPublicCheck(pgx.app, { verificationId: randomUUID(), publicId: newPublicVerificationId(), url: URL_, site: new URL(URL_).hostname, contains: "The library is open today", expectedSha256: H, secretSha256: H2 }); // prettier-ignore
   }, 60_000);
   afterAll(async () => {
     await pgx.close();
