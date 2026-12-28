@@ -2,6 +2,7 @@ import { type Context, Hono } from "hono";
 import { connectorKeyFromEnv } from "@levyrail/db";
 import { type Env, credentialLimit } from "./auth.js";
 import { ipRateLimit } from "./auth/rate-limit.js";
+import { inFlightLimit } from "./in-flight-limit.js";
 import { registerE2eOutboxRoute } from "./auth/e2e-outbox.js";
 import {
   providersOn,
@@ -21,6 +22,7 @@ import { type ApiDeps, killSwitchBudgetMs } from "./deps.js";
 import { problemResponse } from "./problems.js";
 import { ERRORS_HEADER, ErrorCounter } from "./error-counter.js";
 import { SIGNIN_CODE_HEADER, SignInCodeCounter } from "./signin-code-counter.js";
+import { noStoreUnderV1 } from "./no-store.js";
 import { withSecurityHeaders } from "./security-headers.js";
 import { registerReadyRoute } from "./ready.js";
 import { registerActionWriteRoutes } from "./routes/actions.js";
@@ -52,6 +54,7 @@ import { registerEmailCheckRoutes } from "./routes/email-checks.js";
 import { registerNotificationSettingsRoutes } from "./routes/notification-settings.js";
 import { registerPolicyPreviewRoutes } from "./routes/policy-preview.js";
 import { registerOnboardingRoutes } from "./routes/onboarding.js";
+import { registerOwnerRoutes } from "./routes/owner.js";
 import { registerAgentVerifiedRateRoutes } from "./routes/agents-verified-rate.js";
 import { registerReportBrandingRoutes } from "./routes/report-branding.js";
 import { registerWebhookDeliveryRoutes } from "./routes/webhook-deliveries.js";
@@ -102,6 +105,30 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     const out = withSecurityHeaders(c.res);
     if (out !== c.res) c.res = out;
   });
+
+  // ADR-005 §17: nothing under /v1 is stored by a cache unless its route says so. Same layer as the
+  // security headers, so the refusals and the 503s of the layers below carry it too.
+  app.use("*", noStoreUnderV1());
+
+  // ADR-005 §16 (L2-1): a ceiling on requests in flight, outside the time budget and every limiter,
+  // so that a refusal for load costs no database call and no counter write; a body is received first (point 6).
+  if (deps.maxInFlight !== undefined) {
+    const logger = deps.logger;
+    app.use(
+      "*",
+      inFlightLimit({
+        max: deps.maxInFlight,
+        ...(deps.bodyDeadlineMs === undefined ? {} : { bodyDeadlineMs: deps.bodyDeadlineMs }),
+        ...(logger === undefined
+          ? {}
+          : {
+              log: (m: string) => {
+                logger.error(m);
+              },
+            }),
+      }),
+    );
+  }
 
   // An answer to a live session names that session (`Levyrail-Session`, ADR-005 §9), whatever its
   // status: outside the time budget below, so the 503 of a request that ran out of time carries
@@ -366,6 +393,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerPolicyPreviewRoutes(app, deps);
   registerReportRoutes(app, deps);
   registerOnboardingRoutes(app, deps);
+  if (deps.owner !== undefined) registerOwnerRoutes(app, deps, deps.owner);
   registerAgentVerifiedRateRoutes(app, deps);
   registerPublicReceiptRoute(app, deps);
   registerPublicVerificationRoute(app, deps);

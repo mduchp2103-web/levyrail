@@ -1067,6 +1067,11 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
     finds nothing and the attempt reaches `unknown`, for a person again. A person's replacement
     with other data (a cancel) that is included uses the nonce, so 0124 makes the other attempt
     final, and the check records it as a reverted `failed` or a `nonce_consumed`, never `anchored`.
+    A **cancel** is exactly a transaction of the anchor address to itself on the attempt's nonce,
+    value 0 and no data (`0x`): included and final on both sources (reverted or not), the reader
+    answers `nonce_used` for it (F14-5). A replacement of any other shape (another record, another
+    recipient, a value) is never read as used: it stays `sources_disagree`, so its attempt reaches
+    `unknown` for a person, and the runbook's replacement carries the batch's record or is a cancel.
   - A replacement shares the nonce, so at most one of the attempts can land; reconciliation reads
     every recorded hash of the nonce (§5.3 item 4).
   - **An alert whose batch was anchored meanwhile** (from a rotated address) cannot be cleared: nothing

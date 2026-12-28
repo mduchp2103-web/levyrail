@@ -41,6 +41,19 @@ def gw(status: int, **headers: str) -> Any:
     return reply(status, b"<html/>", **{"Content-Type": "text/html", **headers})
 
 
+def test_a_body_nested_past_what_can_be_written_is_refused_before_anything_is_sent(
+    fake: Fake,
+) -> None:
+    s, _ = setup(fake, reply(201, {}))
+    deep: Any = 1
+    for _ in range(100_000):
+        deep = [deep]
+    for body in ({"payload": {"a": deep}}, {"payload": {"a": float("inf")}}):
+        with pytest.raises(ValueError):
+            s.send(Call("POST", "/v1/actions", body=body, creates=True))
+    assert fake.seen == []
+
+
 def test_a_get_is_resent_and_a_create_with_the_same_key_and_body(fake: Fake) -> None:
     s, slept = setup(fake, DOWN, reply(200, {"plan": "free"}))
     assert s.send(GET) == {"plan": "free"}

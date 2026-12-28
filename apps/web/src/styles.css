@@ -631,7 +631,8 @@ dd {
 /* What the page says about the state of a request. */
 [role="alert"] {
   border-left: 4px solid var(--accent);
-  background: #fbeee8;
+  /* A token, so dark mode gets its own (R6-12j: a fixed light tint was 1.03:1 under light text). */
+  background: var(--lr-color-danger-soft);
   padding: 10px 14px;
   border-radius: 8px;
 }
@@ -1127,12 +1128,26 @@ html.no-splash #splash {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.verified-badge textarea {
+/* The badge code, for the site's owner, folded under "Show this badge on your site" (R7-12d). */
+.verified-badge-code label {
+  display: block;
+  margin-block-end: 4px;
+}
+.verified-badge-code textarea {
   display: block;
   width: 100%;
   font-family: var(--mono); /* 16px from the base rule: no zoom on focus in mobile Safari */
   overflow-wrap: anywhere;
   resize: none;
+}
+.public-receipt-badge {
+  margin-block-start: 16px;
+}
+.public-receipt-badge > summary {
+  cursor: pointer;
+}
+.public-receipt-badge > .verified-badge-code {
+  margin-block-start: 8px;
 }
 .verified-badge-actions {
   display: flex;
@@ -1146,7 +1161,7 @@ html.no-splash #splash {
   color: var(--muted);
 }
 @media (max-width: 640px) {
-  .verified-badge textarea {
+  .verified-badge-code textarea {
     min-height: calc(4 * 1.3em + 18px); /* the whole code in four lines on a 320–640px phone */
   }
 }
@@ -1260,6 +1275,16 @@ html.no-splash #splash {
 .activity-filters > .activity-type-hint {
   flex-basis: 100%;
   margin: 0;
+  /* Its words change when the first types land ("…, such as <type>."): its size and two lines'
+     place on a phone are set here, so the tabs below do not move (L3-F5). */
+  font-size: var(--lr-text-sm);
+  line-height: 1.4;
+}
+/* Over ui/stat.css's one-line .lr-stat-hint, which a lazy page loads after this file. */
+@media (max-width: 479px) {
+  .activity-filters > .activity-type-hint.lr-stat-hint {
+    min-height: 2.8em;
+  }
 }
 .activity-more {
   margin-top: var(--lr-space-4);
@@ -2252,6 +2277,13 @@ dl.approval-facts > div.approval-fact:last-child {
 .decision-bar > p {
   margin: 0;
 }
+/* R6-12f: a control tabbed to stops above the bar (and the phone's tab bar), never under it. The
+   bar's height is measured by the page (ActionDetail.tsx) while the bar shows. */
+html:has(.decision-bar) {
+  scroll-padding-block-end: calc(
+    var(--lr-bottombar-height, 0px) + var(--lr-decision-bar-height, 0px) + var(--lr-space-2)
+  );
+}
 /* The version left, the buttons right (coordinator 8113982825, 8). */
 .decision-bar > .decision-buttons {
   margin-inline-start: auto;
@@ -2276,6 +2308,16 @@ dl.approval-facts > div.approval-fact:last-child {
   }
   .decision-buttons > button:last-child {
     flex: 1;
+  }
+}
+/* Narrower still (a 320 px phone, or 400% zoom): side by side, Reject fell off the left edge
+   (R6-12d). Approve first, Reject under it, each the full width. */
+@media (max-width: 379px) {
+  .decision-buttons {
+    flex-direction: column;
+  }
+  .decision-buttons > button {
+    inline-size: 100%;
   }
 }
 .decision-version {

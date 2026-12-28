@@ -1,6 +1,6 @@
 {
   "id": "2b9e2af2-09f8-49f8-be77-0b0daaf79a40",
-  "prevId": "3ef7e75f-43fa-47f0-bc95-9a6cb416c711",
+  "prevId": "dc7c3a4a-7bb4-433f-8924-9c3eac01eba3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5930,7 +5930,7 @@
       "checkConstraints": {
         "cost_alerts_kind_known": {
           "name": "cost_alerts_kind_known",
-          "value": "\"cost_alerts\".\"kind\" IN ('usage_mismatch', 'unsettled_report')"
+          "value": "\"cost_alerts\".\"kind\" IN ('usage_mismatch', 'unsettled_report', 'usage_held_elsewhere')"
         }
       },
       "isRLSEnabled": false
@@ -10333,6 +10333,63 @@
       },
       "isRLSEnabled": false
     },
+    "public.org_site_slowness": {
+      "name": "org_site_slowness",
+      "schema": "",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "slow_until": {
+          "name": "slow_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "strikes": {
+          "name": "strikes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "org_site_slowness_org_id_organizations_id_fk": {
+          "name": "org_site_slowness_org_id_organizations_id_fk",
+          "tableFrom": "org_site_slowness",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "org_site_slowness_strikes": {
+          "name": "org_site_slowness_strikes",
+          "value": "\"org_site_slowness\".\"strikes\" BETWEEN 0 AND 12"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.organizations": {
       "name": "organizations",
       "schema": "",
@@ -13794,11 +13851,17 @@
           "method": "btree",
           "with": {}
         },
-        "receipt_confirmations_org_idx": {
-          "name": "receipt_confirmations_org_idx",
+        "receipt_confirmations_org_time_idx": {
+          "name": "receipt_confirmations_org_time_idx",
           "columns": [
             {
               "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "confirmed_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
