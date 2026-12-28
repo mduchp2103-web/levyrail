@@ -22,6 +22,9 @@ import { ReceiptAnchors, checkAnchorFields } from "./receipt-anchor.js";
  * the route cannot drift apart; `null` is an address no account can have.
  */
 export const normalizeEmail = (raw: string): string | null => {
+  // NFC makes at most four characters into one, so a longer text is over 254 bytes after it: the
+  // same answer without the work (8 leaves room, as in `freeText`).
+  if (raw.trim().length > 254 * 8) return null;
   const email = raw.normalize("NFC").trim().toLowerCase().normalize("NFC");
   if (new TextEncoder().encode(email).length > 254) return null;
   // No whitespace, control or invisible format character anywhere.

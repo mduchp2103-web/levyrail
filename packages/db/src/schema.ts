@@ -2998,7 +2998,11 @@ export const usageRecords = pgTable(
   ],
 );
 
-export const COST_ALERT_KINDS = ["usage_mismatch", "unsettled_report"] as const;
+export const COST_ALERT_KINDS = [
+  "usage_mismatch",
+  "unsettled_report",
+  "usage_held_elsewhere",
+] as const;
 
 /**
  * Something about cost that a person must look at (ADR-004b §2): today only `usage_mismatch`,
@@ -3021,7 +3025,10 @@ export const costAlerts = pgTable(
   },
   (t) => [
     index("cost_alerts_org_idx").on(t.orgId, t.recordedAt),
-    check("cost_alerts_kind_known", sql`${t.kind} IN ('usage_mismatch', 'unsettled_report')`),
+    check(
+      "cost_alerts_kind_known",
+      sql`${t.kind} IN ('usage_mismatch', 'unsettled_report', 'usage_held_elsewhere')`,
+    ),
   ],
 );
 
@@ -6022,7 +6029,7 @@ export const receiptConfirmations = pgTable(
     unique("receipt_confirmations_request_id_key").on(t.requestId),
     index("receipt_confirmations_action_idx").on(t.actionId, t.confirmedAt),
     index("receipt_confirmations_verification_idx").on(t.verificationId, t.confirmedAt),
-    index("receipt_confirmations_org_idx").on(t.orgId),
+    index("receipt_confirmations_org_time_idx").on(t.orgId, t.confirmedAt),
     oneOf("receipt_confirmations", t.party, "party", CONFIRMATION_PARTIES),
     check(
       "receipt_confirmations_receipt",
