@@ -67,7 +67,7 @@ describe.each(ORGS)("R7-12i, /v/$verification: the pack under the facts", ({ ver
     expect(button.closest(".lr-page-header-actions")).toBeNull();
     const h1 = screen.getByRole("heading", { level: 1 });
     const verdict = screen.getByText(/^Verified\./);
-    const facts = screen.getByText("Since", { selector: "dt" });
+    const facts = screen.getByText("Type", { selector: "dt" });
     for (const [a, b] of [
       [h1, verdict],
       [verdict, facts],
