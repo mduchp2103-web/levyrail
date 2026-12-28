@@ -196,6 +196,23 @@ export function checkId(value: string): string {
   return value;
 }
 
+/**
+ * The body as JSON text, or a `TypeError`: a number that is not finite (`JSON.stringify` writes `null`,
+ * which is another action than the caller's), or nesting past what can be written.
+ */
+function bodyText(body: unknown): string {
+  try {
+    return JSON.stringify(body, (_key, v: unknown) => {
+      if (typeof v === "number" && !Number.isFinite(v))
+        throw new TypeError("a number that is not finite is not JSON");
+      return v;
+    });
+  } catch (e) {
+    if (e instanceof RangeError) throw new TypeError("the body is nested too deeply", { cause: e });
+    throw e;
+  }
+}
+
 export function createTransport(options: TransportOptions | NoCredentialTransportOptions) {
   const apiKey = options.apiKey;
   // (`typeof`: `test` turns null into "null", which would pass and be sent as a key)
@@ -243,7 +260,7 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
       method: call.method,
       url: `${baseUrl}${path}${query === "" ? "" : `?${query}`}`,
       headers,
-      body: call.body === undefined ? undefined : JSON.stringify(call.body),
+      body: call.body === undefined ? undefined : bodyText(call.body),
       idempotencyKey: key,
       file: call.file,
     };

@@ -302,7 +302,10 @@ class Transport:
             headers["Idempotency-Key"] = '"' + re.sub(r'([\\"])', r"\\\1", key) + '"'
         body = None
         if call.body is not None:
-            body = _dumps(call.body).encode()
+            try:
+                body = _dumps(call.body).encode()
+            except RecursionError:  # nothing was sent: a bad value, not an unknown outcome
+                raise ValueError("the body is nested too deeply") from None
         url = f"{self._base_url}{path}{'?' + query if query else ''}"
         return Prepared(call.method, url, headers, body, key, call.file)
 
