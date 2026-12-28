@@ -28,8 +28,8 @@ def _with(change: dict[str, Any]) -> dict[str, Any]:
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
 def test_a_listed_key_counts_only_from_its_activation(case: dict[str, Any]) -> None:
     v = verify_receipt(GOOD, _with(case["set"]))
-    assert v.result == ("valid" if case["usable"] else "unknown_kid")
-    assert (v.payload is not None) == case["usable"]
+    assert v.result == case["result"]
+    assert (v.payload is not None) == (case["result"] == "valid")
 
 
 def test_a_set_that_does_not_name_the_time_keeps_working() -> None:

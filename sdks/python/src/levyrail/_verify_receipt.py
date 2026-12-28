@@ -177,7 +177,9 @@ def _find_key(
         return None
     if "key_ops" in k and k["key_ops"] != ["verify"]:
         return None
-    if not _activated(k):
+    status = _status_of(k)
+    # A revoked key stays `key_revoked`, one revoked before its time too: that says more.
+    if status != "revoked" and not _activated(k):
         return None
     x_text = k.get("x")
     # 43 characters before decoding, so an oversized `x` costs nothing.
@@ -187,7 +189,7 @@ def _find_key(
     if x is None or len(x) != 32 or not _canonical_point(x) or x in _SMALL_ORDER:
         return None
     verify = load(x)
-    return None if verify is None else (verify, _status_of(k))
+    return None if verify is None else (verify, status)
 
 
 def _ed25519(verify: _Verifier, signature: bytes, data: bytes) -> bool:

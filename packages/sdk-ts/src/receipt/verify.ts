@@ -125,7 +125,9 @@ const findKey = async (jwks: unknown, kid: string): Promise<UsableKey | null> =>
   const ops = k["key_ops"];
   if ("key_ops" in k && !(Array.isArray(ops) && ops.length === 1 && ops[0] === "verify"))
     return null;
-  if (!activated(k)) return null;
+  const status = statusOf(k);
+  // A revoked key stays `key_revoked`, one revoked before its time too: that says more.
+  if (status !== "revoked" && !activated(k)) return null;
   // 43 characters before decoding, so an oversized `x` costs nothing.
   if (typeof k["x"] !== "string" || k["x"].length !== 43) return null;
   const x = fromBase64url(k["x"]);
@@ -140,7 +142,7 @@ const findKey = async (jwks: unknown, kid: string): Promise<UsableKey | null> =>
     if (e instanceof Error && e.name === "NotSupportedError") throw e;
     return null;
   }
-  return { key, status: statusOf(k) };
+  return { key, status };
 };
 
 const subtle = (): SubtleCrypto => {

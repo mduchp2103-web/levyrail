@@ -12,7 +12,7 @@ const { jwks, cases } = file("jws.json") as {
   cases: { name: string; jws: string }[];
 };
 const activation = file("key-activation.json") as {
-  cases: { name: string; set: Record<string, unknown>; usable: boolean }[];
+  cases: { name: string; set: Record<string, unknown>; result: string }[];
 };
 const jws = cases.find((c) => c.name === "valid: an active key")?.jws ?? "";
 const [first, ...rest] = jwks.main.keys;
@@ -22,14 +22,15 @@ const verifyWith = async (set: Record<string, unknown>) =>
 describe("a key listed before it is active (ADR-018 §6)", () => {
   afterEach(() => void vi.useRealTimers());
 
-  it.each(activation.cases)("activated_at $name: usable $usable", async (c) => {
+  it.each(activation.cases)("activated_at $name: $result", async (c) => {
     const v = await verifyWith(c.set);
-    expect(v.result).toBe(c.usable ? "valid" : "unknown_kid");
-    expect("payload" in v).toBe(c.usable);
+    expect(v.result).toBe(c.result);
+    expect("payload" in v).toBe(c.result === "valid");
   });
 
   it("a set that does not name the time keeps working", async () => {
-    const { activated_at: _, ...bare } = first ?? {};
+    const bare = { ...first };
+    delete bare["activated_at"];
     const v = await verifyReceipt(jws, { ...jwks.main, keys: [bare, ...rest] });
     expect(v.result).toBe("valid");
   });

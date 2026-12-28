@@ -209,7 +209,7 @@ amended #1404). Reads only
   only a JWKS that is not Levyrail's. Both libraries hold this rule, on the shared cases of
   `tests/contract/fixtures/signed-receipts/key-shape.json`. A `status` the library does not know counts as `revoked`.
   _Amended, C13-S1 (29/12/2026):_ a listed key counts only from its `activated_at`: until then it is
-  absent (`unknown_kid`), whatever its status, because Levyrail signs nothing with a key that is only
+  absent (`unknown_kid`; a revoked key stays `key_revoked`), because Levyrail signs nothing with a key that is only
   announced (ADR-018a §2.6). The time is compared with the reader's own clock, five minutes of
   difference allowed, and never with a time in the payload, which the signer chooses. A JWKS saved
   while a key was announced needs no update once the time has passed. A key that names no
