@@ -7,21 +7,12 @@ answers a verdict, and the run does not end as done without a verified write.
 Levyrail is not affiliated with OpenAI. Tested in CI with `@openai/agents-core` 0.25.0 (the runtime
 of `@openai/agents`) and a fake model. The package itself does not depend on the SDK.
 
-Not on npm yet: until its first release is approved, build and pack it from this repository together
-with [`@levyrail/sdk`](../sdk-ts/README.md), which it needs, then install both files in your project. From the repository root, with Node.js 24 and pnpm 10:
-
 ```sh
-pnpm install
-for p in sdk-ts openai-agents; do
-  (cd packages/$p && pnpm build && pnpm pack --pack-destination <absolute folder outside the repository>)
-done
+npm install @levyrail/sdk @levyrail/openai-agents
 ```
 
-Then, in your project, which must use ES modules (`"type": "module"` in its `package.json`):
-
-```sh
-npm install <that folder>/levyrail-sdk-*.tgz <that folder>/levyrail-openai-agents-*.tgz
-```
+Your project must use ES modules (`"type": "module"` in its `package.json`). If npm does not find the packages,
+their first release is not out yet: [build them from the repository](https://github.com/mduchp2103-web/levyrail/blob/main/docs/integrations/npm-packages.md).
 
 ```ts
 import { Agent, run, tool } from "@openai/agents";
@@ -59,7 +50,7 @@ if (gate === null) {
 }
 ```
 
-[`examples/`](examples/) has this as one script. It runs with no account, against the contract mock and
+[`examples/`](https://github.com/mduchp2103-web/levyrail/tree/main/packages/openai-agents/examples) has this as one script. It runs with no account, against the contract mock and
 a fake Notion, or with your own agent key and connector.
 
 ## What it does

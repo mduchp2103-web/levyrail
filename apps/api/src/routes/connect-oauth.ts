@@ -36,6 +36,7 @@ import {
   exchangeConnectCode,
   isConnectProvider,
 } from "./connect-providers.js";
+import { DEADLINE, EXCHANGE_DEADLINE_MS, withinDeadline } from "./provider-deadline.js";
 import { type ActiveSession, signedInGate } from "./signed-in.js";
 
 /** A connect flow as the database gives it back before it is completed (issue #953 item 2). */
@@ -97,6 +98,8 @@ export interface ConnectOAuthDeps {
   readonly key: ConnectorKey | null;
   readonly get: KeyCheckGet;
   readonly logger?: ApiDeps["logger"];
+  /** One deadline for the exchange and the key check together, ms (default 8 000, below the request's limit). */
+  readonly exchangeDeadlineMs?: number;
 }
 
 /** A flow lives 10 minutes (ADR-011 §2.1). */
@@ -239,27 +242,56 @@ export function registerConnectOAuthRoutes(app: Hono<Env>, connect: ConnectOAuth
     if (provider === "shopify" && params.get("shop") !== flow.host)
       return failedBecause("oauth_failed", provider, "shop_mismatch");
 
-    // 3. The grant, then the same read-only check as a pasted key (F1 §5b step 2).
-    let token: string;
-    try {
-      token = await exchangeConnectCode(
-        provider,
-        { client, code, redirectUri: connectCallbackUrl(appOrigin, provider), host: flow.host },
-        connect.fetch,
-      );
-    } catch (e) {
-      if (e instanceof OAuthError && e.code === "provider_unavailable")
-        return failedBecause("provider_unavailable", provider, "exchange_unavailable");
+    // 3. The grant, then the same read-only check as a pasted key (F1 §5b step 2). One deadline
+    // for both (F16-55): past it the person is sent back with provider_unavailable.
+    // The work returns what happened; the log line is written here, once, after the race, so a
+    // late result never logs a second reason and a late token never starts the key check.
+    type Phase = "exchange" | "key_check";
+    const progress: { phase: Phase; expired: boolean } = { phase: "exchange", expired: false };
+    const exchanged = await withinDeadline(
+      connect.exchangeDeadlineMs ?? EXCHANGE_DEADLINE_MS,
+      async (): Promise<
+        | { readonly refused: ConnectError; readonly reason: ConnectFailReason }
+        | {
+            readonly token: string;
+            readonly checked: Awaited<ReturnType<typeof checkPastedKeyGrants>>;
+          }
+      > => {
+        let token: string;
+        try {
+          token = await exchangeConnectCode(
+            provider,
+            { client, code, redirectUri: connectCallbackUrl(appOrigin, provider), host: flow.host },
+            connect.fetch,
+          );
+        } catch (e) {
+          if (e instanceof OAuthError && e.code === "provider_unavailable")
+            return { refused: "provider_unavailable", reason: "exchange_unavailable" };
+          return {
+            refused: "oauth_failed",
+            reason: e instanceof ConnectExchangeRefused ? e.reason : "exchange_refused",
+          };
+        }
+        if (progress.expired)
+          return { refused: "provider_unavailable", reason: "exchange_unavailable" };
+        progress.phase = "key_check";
+        const checked = await checkPastedKeyGrants(
+          { provider, host: flow.host, secret: token },
+          connect.get,
+        );
+        return { token, checked };
+      },
+    );
+    if (exchanged === DEADLINE) {
+      progress.expired = true;
       return failedBecause(
-        "oauth_failed",
+        "provider_unavailable",
         provider,
-        e instanceof ConnectExchangeRefused ? e.reason : "exchange_refused",
+        progress.phase === "exchange" ? "exchange_unavailable" : "key_check_unavailable",
       );
     }
-    const checked = await checkPastedKeyGrants(
-      { provider, host: flow.host, secret: token },
-      connect.get,
-    );
+    if ("refused" in exchanged) return failedBecause(exchanged.refused, provider, exchanged.reason);
+    const { token, checked } = exchanged;
     if (checked.result === "can_write")
       return failedBecause("scope_refused", provider, "scope_refused");
     if (checked.result === "refused")
