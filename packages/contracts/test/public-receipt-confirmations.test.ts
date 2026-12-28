@@ -60,9 +60,6 @@ describe("PublicReceiptV1 confirmations (ADR-034 §3.2, F4-10)", () => {
   it("a host_private receipt never shows a confirmation's JWS or anchor", () => {
     expect(ok(receipt({ ...hostPrivate, confirmations: list() }))).toBe(false);
   });
-  it("only a host_private receipt uses the state-only form", () => {
-    expect(ok(receipt({ confirmations: stateOnly }))).toBe(false);
-  });
   it("every row confirms this receipt", () => {
     const other = "0a1b2c3d-0000-4000-8000-0000000000a2";
     expect(ok(receipt({ confirmations: list({ receipt_id: other }) }))).toBe(false);
@@ -77,6 +74,19 @@ describe("PublicReceiptV1 confirmations (ADR-034 §3.2, F4-10)", () => {
       ok(receipt({ signatures: [], unsigned_reason: "not_signed_yet", confirmations: signed })),
     ).toBe(false);
     expect(ok(receipt({ confirmations: list() }))).toBe(true);
+  });
+  it("a connector receipt that shows no host lists state only, signed or not (C14 S1)", () => {
+    expect(ok(receipt({ confirmations: stateOnly }))).toBe(true);
+    expect(
+      ok(receipt({ signatures: [], unsigned_reason: "not_signed_yet", confirmations: stateOnly })),
+    ).toBe(true);
+  });
+  it("a receipt that shows its host lists the whole list", () => {
+    const shown = { target: { host: "api.stripe.com" } };
+    const stripe = (extra: Record<string, unknown>) =>
+      receipt({ type: "stripe.refund", provider: "stripe", ...shown, ...extra });
+    expect(ok(stripe({ confirmations: list() }))).toBe(true);
+    expect(ok(stripe({ confirmations: stateOnly }))).toBe(false);
   });
   it("an action receipt lists no confirmation of a verification", () => {
     expect(ok(receipt({ confirmations: list({ receipt_kind: "verification" }) }))).toBe(false);
