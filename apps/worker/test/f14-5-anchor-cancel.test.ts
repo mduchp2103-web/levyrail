@@ -95,10 +95,20 @@ describe("F14-5: a person's cancel on the anchor nonce", () => {
   });
 
   it("not final yet, or seen on one source only: not settled", async () => {
-    expect(await read(has({ input: "0x", final: "0x0f" }), has({ input: "0x" }))).toEqual({
+    expect(await read(has({ input: "0x", final: "0xf" }), has({ input: "0x" }))).toEqual({
       outcome: "not_found",
     });
     expect(await read(has({ input: "0x" }), has())).toEqual({ outcome: "sources_disagree" });
+  });
+
+  it("a cancel included but final on one source or on neither: not settled, the nonce is not read as used (rule 5)", async () => {
+    // A cancel that is reorged out leaves the nonce to the original anchor, which can still land:
+    // reading it as used before it is final would free a second send of the batch.
+    const notFinal = { input: "0x", final: "0xf" };
+    const finalOne = { input: "0x" };
+    expect(await read(has(notFinal), has(notFinal))).toEqual({ outcome: "not_found" });
+    expect(await read(has(finalOne), has(notFinal))).toEqual({ outcome: "not_found" });
+    expect(await read(has(notFinal), has(finalOne))).toEqual({ outcome: "not_found" });
   });
 
   it("other data, another recipient, a value, or another address's attempt: for a person", async () => {
