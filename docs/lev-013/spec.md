@@ -329,7 +329,7 @@ Source: ADR-007 §2.4 item 1, §2.8; `docs/lev-012/spec.md` §9.1 (last amendmen
     without a passing read is stored as `inconclusive`.
   - **`connector_read`** (F16-13, 28/12): a passing read is stored with `address_class` `public`, or
     `dev_allowed` where development allows a private host. An object that another action of the org
-    has verified, observed or reported as its own settles nothing: the read is stored as `not_seen`
+    has verified, observed or reported as its own (a report other than `failed`) settles nothing: the read is stored as `not_seen`
     with `verdict: mismatch`, `failed: object_reused` (F1 §4a.3), and the schedule goes on.
 - **`http.request`**: `capabilities.observe` is true; `observe_result` runs the read of §5
   through the port `http_check` the worker supplies (the package stays without network code):

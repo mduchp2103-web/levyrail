@@ -1,4 +1,4 @@
-import { and, count, eq, ne, sql } from "drizzle-orm";
+import { and, count, eq, inArray, ne, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import {
   actionObservations,
@@ -30,7 +30,10 @@ export interface Observation {
 
 /**
  * F1 spec §4a.3, "used once", for the read that settles an UNKNOWN: a provider object that another
- * action of the org has verified, observed or reported as its own is not evidence for this one. The
+ * action of the org has verified, observed or reported as its own is not evidence for this one. A
+ * report names the provider's bare id, and some evidence puts the place before it
+ * (`<channel>/<id>`), so the last part counts too; `<page>@<time>` is one edit of many, so there the
+ * page alone says nothing. A report `failed` claims nothing. The
  * read is then `not_seen` with the words of the verifier (`mismatch`, `object_reused`), and a person
  * decides when nothing else turns up. The lock is the verifier's (0159), so two reads of one object
  * take turns. Any other check, and any other result, is returned as it is.
@@ -80,6 +83,7 @@ async function ofThisActionOnly(
       ),
     )
     .limit(1);
+  const last = object.split(/[/:]/).at(-1) ?? object;
   const reported = await tx
     .select({ id: executionReports.actionId })
     .from(executionReports)
@@ -88,7 +92,8 @@ async function ofThisActionOnly(
       and(
         eq(executionReports.orgId, job.orgId),
         ne(executionReports.actionId, job.actionId),
-        eq(executionReports.externalActionId, object),
+        inArray(executionReports.externalActionId, [object, last]),
+        ne(executionReports.outcome, "failed"),
         sql`starts_with(${actions.type}, ${`${provider}.`})`,
         sameKind,
       ),

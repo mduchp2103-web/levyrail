@@ -19,6 +19,7 @@ import {
   costReservations,
   issueExecutionToken,
   modelOperations,
+  recordObservation,
   reportExecutionResult,
   sealConnectorSecret,
   withOrg,
@@ -187,7 +188,7 @@ describePg("reconcile job of a delegated stripe.refund: connector_read (real Pos
   async function reported(
     k: K,
     action: string,
-    outcome: "succeeded" | "unknown",
+    outcome: "succeeded" | "unknown" | "failed",
     externalActionId: string | null = null,
   ): Promise<void> {
     const t = ten[k];
@@ -212,7 +213,7 @@ describePg("reconcile job of a delegated stripe.refund: connector_read (real Pos
         apiKeyId: t.key,
         outcome,
         externalActionId,
-        cost: outcome === "succeeded" ? { state: "reported", items: [] } : { state: "unknown" },
+        cost: outcome !== "unknown" ? { state: "reported", items: [] } : { state: "unknown" },
         idempotencyKey: `report:${action}`,
         fingerprint: hex(`report:${action}`),
         ...(outcome === "succeeded" ? { verify: true } : {}),
@@ -316,6 +317,49 @@ describePg("reconcile job of a delegated stripe.refund: connector_read (real Pos
     expect(await state(id)).toEqual(LEFT);
     expect((await rows(id))[0]?.evidence).toMatchObject(REUSED);
     expect(await runVerify(deps(), await claim(other, "verify"))).toBe("VERIFIED");
+  });
+
+  it("a report that names no object of its own (failed) stands in nobody's way", async () => {
+    const other = await proposed("A", "stripe.refund", refundOf("pi_6"));
+    await reported("A", other, "failed", "re_6");
+    const id = await lost("A", "pi_6");
+    serve("pi_6", [refund("re_6", "pi_6", later())]);
+    expect(await reconcile(id)).toBe("succeeded");
+  });
+
+  it("a connector whose evidence holds more than the reported id: the reported id counts", async () => {
+    // as Discord and Teams: the report says `<id>`, the evidence `<channel>/<id>`
+    const other = await proposed("B", "stripe.refund", refundOf("pi_7"));
+    await reported("B", other, "succeeded", "m_7");
+    // Another message in the channel is free, and so is another edit of the same page (`<page>@<time>`).
+    const reads = ["c_1/m_7", "c_1/m_8", "m_7@2026-12-28T10:00:00.000Z"];
+    const ids = await Promise.all(reads.map(() => lost("B", "pi_7", "m_7")));
+    const ends: unknown[] = [];
+    for (const [i, id] of ids.entries()) {
+      const job = await claim(id, "reconcile");
+      ends.push(
+        await withOrg(pgx.worker, ten.B.org, (tx) =>
+          recordObservation(
+            tx,
+            job,
+            {
+              check: "connector_read",
+              result: "present",
+              addressClass: "public",
+              evidence: {
+                provider: "stripe",
+                object_id: reads[i],
+                verdict: "pass",
+              },
+              checkedAt: new Date(),
+            },
+            new Date(),
+          ),
+        ),
+      );
+    }
+    expect(ends).toEqual(["retry_scheduled", "succeeded", "succeeded"]);
+    expect((await rows(ids[0] ?? ""))[0]?.evidence).toMatchObject(REUSED);
   });
 
   it("no refund, or no answer: still UNKNOWN, the read stored, the next one planned", async () => {
