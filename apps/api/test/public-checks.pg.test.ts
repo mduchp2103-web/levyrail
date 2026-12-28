@@ -430,6 +430,42 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
     expect(made.headers.get("cache-control")).toBe("no-store");
   });
 
+  it("a request that is out of time before the row writes none: 503, and no row afterwards either", async () => {
+    // A human check slower than the wait: the budget of the call is spent before `createPublicCheck`.
+    const w = await world({ waitMs: 50 });
+    const slow = {
+      ...fakeHumanCheck(),
+      verify: async () => {
+        await new Promise((r) => setTimeout(r, 1_200));
+        return true;
+      },
+    };
+    const app = createApp({
+      db: pgx.app,
+      apiKey: { pepper: PEPPER },
+      publicChecks: {
+        db: pgx.app,
+        enabled: true,
+        humanCheck: slow,
+        appOrigin: null,
+        ipHashKey: HASH_KEY,
+        socketAddress: (c) => c.req.header("x-test-ip"),
+        waitMs: 50,
+        pollMs: 5,
+      },
+    });
+    const before = await checksIn(PUBLIC_CHECK_ORG);
+    const res = await app.request("/public/checks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-test-ip": "192.0.2.210" },
+      body: JSON.stringify({ url: URL_OK, contains: TEXT, turnstile_token: TOKEN }),
+    });
+    expect(res.status).toBe(503);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await checksIn(PUBLIC_CHECK_ORG)).toBe(before);
+    expect(w.logs).toEqual([]);
+  });
+
   it("the first reads after a lost commit that fail too are tried again, and the secret still arrives", async () => {
     const dialect = new PgDialect();
     let failing = 2;

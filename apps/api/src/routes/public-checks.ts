@@ -54,6 +54,8 @@ export const MAX_WAITING = 5;
 export const WAIT_MS = 10_000;
 /** Time to answer after the wait ends: one read and the answer (the secret must reach the asker). */
 const ANSWER_MARGIN_MS = 3_000;
+/** A request older than its wait (and than this) writes no row: its budget is nearly spent. */
+const MIN_CUTOFF_MS = 1_000;
 
 /**
  * The request budget of `POST /public/checks`: its wait plus time to answer, as for the verification
@@ -295,6 +297,9 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
         return "failed";
       }
     };
+    // Out of time before the row: the app's budget is near its end and would answer 503 while this
+    // handler went on to write a check nobody could withdraw. Nothing is stored yet, so the 503 is true.
+    if (Date.now() - started >= Math.max(waitMs, MIN_CUTOFF_MS)) return unavailable(30);
     let askedAt: Date | null = null;
     // Set when the call failed after the commit: the row is there, its answer was lost.
     let existing: StoredResult | null = null;
