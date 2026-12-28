@@ -204,7 +204,8 @@ const CHANNEL = "levyrail-session";
 type State =
   | { readonly kind: "loading" }
   | { readonly kind: "unreachable"; readonly limited?: string }
-  | { readonly kind: "signed-out" }
+  /** `ended`: the dashboard path a session ended under (R7-12b), to say so and go back to it. */
+  | { readonly kind: "signed-out"; readonly ended?: string }
   | { readonly kind: "locked" }
   | { readonly kind: "signed-in"; readonly session: SignedIn };
 
@@ -326,6 +327,27 @@ export function App({ client, humanCheck }: AppProps) {
     base.resetScope();
     setState({ kind: "signed-out" });
   }, [base]);
+  // The server ended the session under an open page (R7-12b): the sign-in card says so, and a
+  // sign-in by the e-mail's code on this tab goes back to that page. Only a path of this dashboard,
+  // never another origin. The page's other requests meet a 401 too: the first one decides, and the
+  // later ones keep what it said.
+  const endedUnder = useCallback(() => {
+    base.resetScope();
+    const here = `${window.location.pathname}${window.location.search}`;
+    const back =
+      here.startsWith("/") && !here.startsWith("//") && !here.startsWith("/auth")
+        ? here
+        : undefined;
+    // A path that is not one to go back to (`/auth/…`, `//…`) still gets the line; the sign-in
+    // then opens the Overview (C7 S1 on #2665).
+    setState((s) =>
+      s.kind === "signed-out"
+        ? s
+        : s.kind !== "signed-in"
+          ? { kind: "signed-out" }
+          : { kind: "signed-out", ended: back ?? OVERVIEW_PATH },
+    );
+  }, [base]);
   const lock = useCallback(() => {
     base.resetScope();
     setState({ kind: "locked" });
@@ -334,13 +356,13 @@ export function App({ client, humanCheck }: AppProps) {
   const guard = useMemo(
     () =>
       createSessionGuard(base, {
-        ended: end,
+        ended: endedUnder,
         locked: lock,
         check: () => {
           loadLatest.current(true);
         },
       }),
-    [base, end, lock],
+    [base, endedUnder, lock],
   );
   const api = guard.client;
   const planned = useMemo(() => createPlannedApi(api), [api]);
@@ -664,6 +686,11 @@ export function App({ client, humanCheck }: AppProps) {
       );
     return (
       <AuthFrame title="Sign in to Levyrail" lead="Trust your agents. Verify their work.">
+        {state.ended !== undefined && (
+          <p role="status" className="session-ended">
+            Your session ended, so nothing more was recorded. Sign in again.
+          </p>
+        )}
         <SignIn
           api={api}
           humanCheck={check}
@@ -671,9 +698,10 @@ export function App({ client, humanCheck }: AppProps) {
             forgetSignInError();
             setOauthErrorPassed(true);
           }}
-          // The e-mail's code signs in as its link does: the Overview, as after the callback.
+          // The e-mail's code signs in as its link does: the Overview, as after the callback; after
+          // a session that ended under a page, that page (R7-12b).
           onSignedIn={(session) => {
-            signedIn(session, OVERVIEW_PATH);
+            signedIn(session, state.ended ?? OVERVIEW_PATH);
           }}
         />
         <OAuthSignIn

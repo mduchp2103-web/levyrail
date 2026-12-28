@@ -1128,12 +1128,26 @@ html.no-splash #splash {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.verified-badge textarea {
+/* The badge code, for the site's owner, folded under "Show this badge on your site" (R7-12d). */
+.verified-badge-code label {
+  display: block;
+  margin-block-end: 4px;
+}
+.verified-badge-code textarea {
   display: block;
   width: 100%;
   font-family: var(--mono); /* 16px from the base rule: no zoom on focus in mobile Safari */
   overflow-wrap: anywhere;
   resize: none;
+}
+.public-receipt-badge {
+  margin-block-start: 16px;
+}
+.public-receipt-badge > summary {
+  cursor: pointer;
+}
+.public-receipt-badge > .verified-badge-code {
+  margin-block-start: 8px;
 }
 .verified-badge-actions {
   display: flex;
@@ -1147,7 +1161,7 @@ html.no-splash #splash {
   color: var(--muted);
 }
 @media (max-width: 640px) {
-  .verified-badge textarea {
+  .verified-badge-code textarea {
     min-height: calc(4 * 1.3em + 18px); /* the whole code in four lines on a 320–640px phone */
   }
 }
