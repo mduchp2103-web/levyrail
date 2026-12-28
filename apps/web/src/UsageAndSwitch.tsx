@@ -23,6 +23,7 @@ import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
 import { KILL_SWITCH_CHANGED, killSwitchChanged } from "./PauseAll.js";
+import { buttonClass } from "./ui/Button.js";
 import { utcText } from "./ui/Time.js";
 
 /** "free" reads as "Free plan": the API sends an open set of lower-case plan names. */
@@ -266,7 +267,11 @@ export function UsageAndSwitch({
             Could not read the switch, so its state is unknown.
           </LoadFailed>
         )}
-        <p role="status">{done}</p>
+        {/* Said, not drawn: the card's own line below already shows the new state, so the two
+            stood one above the other just after a change (C12's nit on #2794). */}
+        <p role="status" className="lr-visually-hidden">
+          {done}
+        </p>
         {message !== null && (
           <p role="alert" tabIndex={-1} ref={notice}>
             {message}
@@ -328,6 +333,9 @@ export function UsageAndSwitch({
               )}
               <button
                 type="submit"
+                // Resuming is the calm way back: the kit's secondary button, not the accent that
+                // pausing keeps (C12's nit on #2794).
+                className={turnTo === "off" ? buttonClass("secondary") : undefined}
                 disabled={busy}
                 aria-disabled={reason.trim() === "" ? true : undefined}
               >
