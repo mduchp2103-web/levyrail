@@ -85,19 +85,20 @@ describePg("revoking a key cancels what it has open (ADR-005 §19, real Postgres
       )
     )[0]?.s;
   /** A session of the tenant's person user (role `owner` unless changed). */
-  const signIn = async (k: K) => {
+  const signInOrg = async (t: DelegatedTenant) => {
     const [row] = await queryRows<{ person: string }>(
       pgx.admin,
-      sql`select person_id::text as person from users where id = ${ten[k].user}::uuid`,
+      sql`select person_id::text as person from users where id = ${t.user}::uuid`,
     );
     const id = randomUUID();
     const { secret, secretHash } = newSessionSecret();
     await pgx.admin.execute(sql`
       insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
-      select ${id}::uuid, ${ten[k].org}::uuid, ${ten[k].user}::uuid, ${row?.person ?? ""}::uuid, ${secretHash}, ${"0".repeat(64)},
+      select ${id}::uuid, ${t.org}::uuid, ${t.user}::uuid, ${row?.person ?? ""}::uuid, ${secretHash}, ${"0".repeat(64)},
              x.c, x.c + interval '8 hours' from (select clock_timestamp() as c) x`);
     return { cookie: `${SESSION_COOKIE}=${sealSession(SECRET, id, secret)}`, csrf: csrfToken(SECRET, id) }; // prettier-ignore
   };
+  const signIn = (k: K) => signInOrg(ten[k]);
   const revoke = async (k: K, keyId: string) => {
     const p = await signIn(k);
     return app.request(`/v1/api-keys/${keyId}/revoke`, {
@@ -331,5 +332,67 @@ describePg("revoking a key cancels what it has open (ADR-005 §19, real Postgres
     expect(lines).toEqual([
       "api key revoked: cancelled 0, skipped 0, more true, role not allowed false, failed false",
     ]);
+  });
+
+  it("(i) a person's own request that carries the key (an undo) is not cancelled by the revoke", async () => {
+    const mineRequest = await propose("A", 1);
+    const theirs = await propose("A", 1);
+    // an undo copies the key of the action it undoes and has a person as its proposer (ADR-020)
+    // made by the superuser with triggers off, in the shape of a person's undo (as C1's db test): the person as proposer, the key kept
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update actions set proposed_by_user_id = ${ten.A.user}::uuid, undoes_action_id = ${theirs.actionId}::uuid,
+                idempotency_key = 'user:' || ${ten.A.user}::text || ':' || idempotency_key
+              where id = ${mineRequest.actionId}::uuid`,
+      );
+    });
+    expect((await revoke("A", ten.A.keys[1])).status).toBe(200);
+    expect(await status(theirs.actionId)).toBe("CANCELLED");
+    expect(await status(mineRequest.actionId)).toBe("PENDING");
+  });
+
+  it("(e) an action locked by another connection is skipped after the short lock wait; the rest are cancelled and the answer is 200", async () => {
+    const t = await delegatedTenant(pgx, "RVlock", 1_000_000_000n, { personOwner: true });
+    const mk = async (i: number) =>
+      (
+        await withOrg(pgx.app, t.org, (tx) =>
+          proposeGenericAction(
+            tx,
+            { orgId: t.org, agentId: t.agent },
+            {
+              idempotencyKey: `rvl-${String(i)}`,
+              type: "http.request",
+              payload: {
+                method: "POST",
+                url: `https://api.example.com/v1/l/${String(i)}`,
+                summary: "l",
+              },
+              estimate: { amount_micros: "1", currency: "USD" },
+              expiresAt: new Date(Math.floor(Date.now() / 1000) * 1000 + HOUR),
+              maxExpiresAt: new Date(Date.now() + 7 * 24 * HOUR),
+              registry,
+              refuseUnderKillSwitch: true,
+              apiKeyId: t.keys[0],
+            },
+            new Date(),
+          ),
+        )
+      ).actionId;
+    const ids = [await mk(1), await mk(2), await mk(3)];
+    const [locked, ...rest] = ids as [string, ...string[]];
+    const p = await signInOrg(t);
+    let answer: Response | undefined;
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`select 1 from actions where id = ${locked}::uuid for update`);
+      answer = await app.request(`/v1/api-keys/${t.keys[0]}/revoke`, {
+        method: "POST",
+        headers: { Cookie: p.cookie, "Content-Type": "application/json", "X-CSRF-Token": p.csrf },
+        body: "{}",
+      });
+    });
+    expect(answer?.status).toBe(200);
+    expect(await status(locked)).toBe("PENDING");
+    for (const id of rest) expect(await status(id)).toBe("CANCELLED");
   });
 });
