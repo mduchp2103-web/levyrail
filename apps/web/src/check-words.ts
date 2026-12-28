@@ -8,6 +8,10 @@ export const CHECK_WORDS: Readonly<Record<string, string>> = {
   rest_readback: "Read the post back through the site's API: its status and its content",
   http_check:
     "Called the address set before approval and compared the answer with what was declared",
+  // Every service's check that `verify` stores (C9 8143214699). The receipt draws its own line for
+  // it; `/rv` reads these words.
+  connector_read:
+    "Read it back from the service through the connection, and compared it with what was declared",
 };
 
 export function checkWords(check: string): string | undefined {
