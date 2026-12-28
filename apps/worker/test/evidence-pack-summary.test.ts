@@ -337,3 +337,38 @@ it("a signature or a confirmation whose only keys are revoked says so, and is no
   expect(proof(["old"], ["old", "new"])).toContain("the signed confirmations");
   expect(said(["old", "new"])).toEqual(["Confirmed by the agency, 24 Dec 2026, 21:40 UTC · version 3."]); // prettier-ignore
 });
+
+it("the proof line never takes an earlier signature or confirmation for one of the current receipt (F8-4)", () => {
+  const c = (over: Partial<ListedConfirmationRow> = {}): ListedConfirmationRow => ({ id: ID, receiptVersion: 3, as: "agency", withdraws: null, confirmedAt: new Date(AT), addressChangedSinceConfirmation: false, state: "active", signatures: [{ kid: "k", jws: "x" } as never], ...over }); // prettier-ignore
+  const proof = (
+    unsigned_reason: string | null,
+    all: ListedConfirmationRow[] = [],
+    over: Over = {},
+  ) =>
+    summary({ ...receipt, unsigned_reason }, { confirmations: all.length === 0 ? [] : ([{ id: ID, signatures: [JWS] }] as never), facts: { confirmations: all }, ...over }) // prettier-ignore
+      .proof.replace(/^.*verifier: /, "");
+  const list = "the signed list of files.";
+  const [now, older] = ["Levyrail's signature on the receipt", "Levyrail's signature on an earlier version of the receipt"]; // prettier-ignore
+  const [good, past] = ["the signed confirmations", "the signed confirmations (withdrawn or of an earlier version)"]; // prettier-ignore
+
+  // the receipt: signed as it is, or changed since
+  expect(proof(null)).toBe(`${now} and ${list}`);
+  for (const reason of ["not_signed_yet", "held_for_review", "a_new_reason"])
+    expect(proof(reason)).toBe(`${older} and ${list}`);
+  // changed since, and the earlier signature is by a revoked key: no verifier accepts it
+  const keys = { keys: [{ kid: "lr-202612-0a1b2c3d", revoked_at: AT }] };
+  expect(proof("not_signed_yet", [], { keys })).toBe(list);
+
+  // the confirmations: one that stands, of the version shown, makes the plain words true
+  const withdrawal = c({ withdraws: ID, state: null });
+  const gone = c({ state: "withdrawn" });
+  const early = c({ receiptVersion: 2 });
+  expect(proof(null, [c()])).toBe(`${now}, ${good} and ${list}`);
+  expect(proof(null, [early, withdrawal, gone, c()])).toBe(`${now}, ${good} and ${list}`);
+  for (const all of [[early], [gone, withdrawal], [early, gone]])
+    expect(proof(null, all)).toBe(`${now}, ${past} and ${list}`);
+  // of the version that was signed, while the content shown is not
+  expect(proof("not_signed_yet", [c()])).toBe(`${older}, ${past} and ${list}`);
+  // one that stands but is not signed yet lends its words to no other
+  expect(proof(null, [c({ signatures: [] }), gone])).toBe(`${now}, ${past} and ${list}`);
+});

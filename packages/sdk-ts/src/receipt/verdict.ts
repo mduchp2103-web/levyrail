@@ -1,4 +1,4 @@
-// The receipt-level verdict (ADR-018 §6 "The receipt-level verdict", amended by #1388): every entry
+// The receipt-level verdict (ADR-018 §6 "The receipt-level verdict", as amended): every entry
 // of `signatures[]` is verified, the newest signed version decides, and its payload is compared
 // with what the receipt shows. Off-line: the JWKS is an argument. A receipt or JWKS out of form
 // gives a result, never an exception; only a runtime without Web Crypto Ed25519 throws (as
@@ -129,7 +129,7 @@ export const verifyReceiptSignatures = async (
   const anchors = options?.anchors;
   const verifyOptions = expectedIssuer === undefined ? null : { expectedIssuer };
   // one private copy at entry, which the whole verdict reads: the caller's objects changing while
-  // it awaits cannot reach it (Codex CX15-1664). A value it cannot copy reads as out of form; in
+  // it awaits cannot reach it. A value it cannot copy reads as out of form; in
   // the signatures, the anchors or the JWKS, nothing is then raised.
   const r = copyOf(receipt);
   const j = copyOf(jwks);
