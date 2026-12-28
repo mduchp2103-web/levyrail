@@ -100,9 +100,12 @@ matches when the part of `input.action_type` before its first `.` equals `<domai
     as `/admin`), an escaped control character (`%00` to `%1f`, `%7f`), escapes that are not
     valid UTF-8 (overlong `%c0%ae` is `.` to a broken decoder), a decoded character a server may
     drop or fold (a C0 or C1 control, a format character such as a bidi override or a zero-width
-    character, a line or paragraph separator, or a space other than U+0020), a decoded path that
-    NFKC changes (fullwidth `／` and `．` are `/` and `.` to a server that normalises), or an empty
-    segment (`//`). The query and fragment play no part.
+    character, any other default ignorable character such as a variation selector, a line or
+    paragraph separator, a space other than U+0020, or the slash look-alikes U+2044, U+2215 and
+    U+29F8), a decoded path that NFKC changes (fullwidth `／` and `．` are `/` and `.` to a server
+    that normalises), or an empty segment (`//`). The query and fragment play no part. This
+    fails closed: some ordinary text is refused too (NFD `é`, Thai U+0E33, `…`, `™`, half-width
+    kana, ZWNJ, emoji with a variation selector), so a rule on such a path goes to a person.
 - Host entries are still evaluated when only the URL entries cannot be; the condition is
   `match` if any entry matches, else `cannot evaluate` if the URL entries could not be
   evaluated, else `no match`.

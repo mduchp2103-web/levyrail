@@ -68,10 +68,13 @@ const CONTROL_ESCAPE = /%(?:[01][0-9a-f]|7f)/i;
 
 /**
  * A decoded character a server may drop or fold (R7API-4): a control (C0 and C1), a format
- * character (bidi overrides and isolates, zero-width characters, U+FEFF), or a separator other
- * than the plain space U+0020 (U+00A0, U+2028, U+2029 and the other spaces).
+ * character (bidi overrides and isolates, zero-width characters, U+FEFF), any other default
+ * ignorable character (variation selectors, U+034F, the Hangul fillers), a separator other than
+ * the plain space U+0020 (U+00A0, U+2028, U+2029 and the other spaces), or a slash look-alike
+ * that best-fit conversion maps to `/` (U+2044, U+2215, U+29F8).
  */
-const DROPPED_OR_FOLDED = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/u;
+const DROPPED_OR_FOLDED =
+  /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\u2044\u2215\u29f8]/u;
 
 /**
  * True when no prefix can be compared with this path: the forms above, an escaped control
