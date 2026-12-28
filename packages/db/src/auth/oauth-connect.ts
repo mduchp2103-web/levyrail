@@ -14,7 +14,7 @@ import { withOrg } from "../tenancy.js";
  * `google` is the Search Console connect (ADR-011b): its flow's `host` is the canonical site URL
  * and the account it stores has provider `search_console` (seal the secret for that provider).
  */
-export type ConnectFlowProvider = "notion" | "shopify" | "webflow" | "google";
+export type ConnectFlowProvider = "notion" | "shopify" | "webflow" | "google" | "discord" | "teams";
 
 const rows = async <T>(db: Db, query: ReturnType<typeof sql>): Promise<T[]> => {
   const result: unknown = await db.execute(query);
