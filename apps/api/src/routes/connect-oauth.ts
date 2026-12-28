@@ -36,6 +36,7 @@ import {
   exchangeConnectCode,
   isConnectProvider,
 } from "./connect-providers.js";
+import { DEADLINE, EXCHANGE_DEADLINE_MS, withinDeadline } from "./provider-deadline.js";
 import { type ActiveSession, signedInGate } from "./signed-in.js";
 
 /** A connect flow as the database gives it back before it is completed (issue #953 item 2). */
@@ -97,6 +98,8 @@ export interface ConnectOAuthDeps {
   readonly key: ConnectorKey | null;
   readonly get: KeyCheckGet;
   readonly logger?: ApiDeps["logger"];
+  /** One deadline for the exchange and the key check together, ms (default 8 000, below the request's limit). */
+  readonly exchangeDeadlineMs?: number;
 }
 
 /** A flow lives 10 minutes (ADR-011 §2.1). */
@@ -239,27 +242,38 @@ export function registerConnectOAuthRoutes(app: Hono<Env>, connect: ConnectOAuth
     if (provider === "shopify" && params.get("shop") !== flow.host)
       return failedBecause("oauth_failed", provider, "shop_mismatch");
 
-    // 3. The grant, then the same read-only check as a pasted key (F1 §5b step 2).
-    let token: string;
-    try {
-      token = await exchangeConnectCode(
-        provider,
-        { client, code, redirectUri: connectCallbackUrl(appOrigin, provider), host: flow.host },
-        connect.fetch,
-      );
-    } catch (e) {
-      if (e instanceof OAuthError && e.code === "provider_unavailable")
-        return failedBecause("provider_unavailable", provider, "exchange_unavailable");
-      return failedBecause(
-        "oauth_failed",
-        provider,
-        e instanceof ConnectExchangeRefused ? e.reason : "exchange_refused",
-      );
-    }
-    const checked = await checkPastedKeyGrants(
-      { provider, host: flow.host, secret: token },
-      connect.get,
+    // 3. The grant, then the same read-only check as a pasted key (F1 §5b step 2). One deadline
+    // for both (F16-55): past it the person is sent back with provider_unavailable.
+    const exchanged = await withinDeadline(
+      connect.exchangeDeadlineMs ?? EXCHANGE_DEADLINE_MS,
+      async () => {
+        let token: string;
+        try {
+          token = await exchangeConnectCode(
+            provider,
+            { client, code, redirectUri: connectCallbackUrl(appOrigin, provider), host: flow.host },
+            connect.fetch,
+          );
+        } catch (e) {
+          if (e instanceof OAuthError && e.code === "provider_unavailable")
+            return failedBecause("provider_unavailable", provider, "exchange_unavailable");
+          return failedBecause(
+            "oauth_failed",
+            provider,
+            e instanceof ConnectExchangeRefused ? e.reason : "exchange_refused",
+          );
+        }
+        const checked = await checkPastedKeyGrants(
+          { provider, host: flow.host, secret: token },
+          connect.get,
+        );
+        return { token, checked };
+      },
     );
+    if (exchanged === DEADLINE)
+      return failedBecause("provider_unavailable", provider, "exchange_unavailable");
+    if (exchanged instanceof Response) return exchanged;
+    const { token, checked } = exchanged;
     if (checked.result === "can_write")
       return failedBecause("scope_refused", provider, "scope_refused");
     if (checked.result === "refused")
