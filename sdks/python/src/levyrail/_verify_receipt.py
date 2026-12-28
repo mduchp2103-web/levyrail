@@ -3,7 +3,8 @@ Ed25519 against a JWKS the caller holds, for an action's receipt (`verify_receip
 verification's (`verify_verification_receipt`, ADR-032 §3.6). The same steps, in the same order and
 with the same results, as the TypeScript SDK (packages/sdk-ts/src/receipt/verify.ts and
 verification.ts), which the shared vectors of tests/contract/fixtures/signed-receipts/jws.json and
-tests/contract/fixtures/verification-receipts/jws.json hold together. No network. The Ed25519 check needs the optional `cryptography` package (`pip install "levyrail[verify]"`), imported only when
+tests/contract/fixtures/verification-receipts/jws.json hold together. No network. The Ed25519 check
+needs the optional `cryptography` package (`pip install "levyrail[verify]"`), imported only when
 called."""
 
 from __future__ import annotations
