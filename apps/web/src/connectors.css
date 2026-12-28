@@ -77,3 +77,17 @@
 .connectors-counting {
   color: var(--lr-color-text-muted);
 }
+/* "Next: check a result" (R7-12g): a quiet card at the page's end. */
+.connectors-next {
+  margin-top: var(--lr-space-6);
+  padding: var(--lr-space-4);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  background: var(--lr-color-surface);
+}
+.connectors-next > h2 {
+  margin-top: 0;
+}
+.connectors-next > p {
+  margin: var(--lr-space-2) 0 0;
+}
