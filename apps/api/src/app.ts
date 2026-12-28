@@ -63,6 +63,7 @@ import { registerReportExportRoutes } from "./routes/report-export.js";
 import { registerClientRoutes } from "./routes/clients.js";
 import { registerReportRoutes } from "./routes/report.js";
 import { registerPlanReservationRoute } from "./routes/plan-reservations.js";
+import { registerPublicCheckRoutes } from "./routes/public-checks.js";
 import { registerConfirmationLinkRoutes } from "./routes/confirmation-link.js";
 import { registerPublicReceiptRoute } from "./routes/public-receipt.js";
 import { registerPublicVerificationRoute } from "./routes/public-verification.js";
@@ -283,6 +284,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   // ADR-022 §4: one route, own gate (the human check); it answers 503 until that check is configured.
   if (deps.planReservations !== undefined)
     registerPlanReservationRoute(app as unknown as Hono, deps.planReservations);
+  // ADR-038: the check of a public page without an account; dark unless LEVYRAIL_PUBLIC_CHECK is `on`.
+  if (deps.publicChecks !== undefined) registerPublicCheckRoutes(app, deps.publicChecks);
   if (deps.e2eOutbox !== undefined) registerE2eOutboxRoute(app, deps.e2eOutbox);
   // The same secret and the same gate as the outbox; it also needs the per-IP settings it reports on.
   if (deps.e2eOutbox !== undefined && deps.rateLimit !== undefined)
