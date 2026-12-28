@@ -1,8 +1,8 @@
 -- Round 2 finding F14-7 (ADR-023 §6.1): a reverted Base anchor queued a new send at once, with
 -- no cap, so a batch whose transaction keeps reverting (out of gas, a fault) paid a fee on every
 -- pass, without a person. record_anchor_state (0140) now counts the reverted attempts of the
--- (batch, chain) recorded in the last 24 hours, this one included: below 3, the new send goes at
--- once, as before; from the third, it waits 24 hours, as after a failed Solana anchor (#1578).
+-- (batch, chain), this one included: below 3, the new send goes at once, as before; from the
+-- third on, each waits 24 hours, as after a failed Solana anchor (#1578): at most one fee a day.
 -- The worker logs anchor_reverted on each, as before. No table changes; the body is 0140's with
 -- that one CASE arm added (marked 0197). Same owner, SECURITY DEFINER and search_path; CREATE OR
 -- REPLACE keeps the grants of 0128.
@@ -197,15 +197,15 @@ BEGIN
       -- The send after a Solana failed waits 24 hours: a well-formed memo never fails, so a
       -- repeated failure is a fault for a person, at most one paid attempt a day (#1578).
       -- 0197 (F14-7): after a reverted Base attempt, the new send goes at once only while the
-      -- (batch, chain) has fewer than 3 reverted attempts recorded in 24 hours, this one included;
-      -- from the third it waits 24 hours, so a batch that keeps reverting costs at most one fee
-      -- a day. Its events are this batch's own: another batch is never delayed.
+      -- (batch, chain) has fewer than 3 reverted attempts, this one included; after the third and
+      -- every later one it waits 24 hours, so a batch that keeps reverting costs at most one fee a
+      -- day from then on. The count has no time window: a window would reset after each wait.
+      -- Its events are this batch's own: another batch is never delayed.
       delay := CASE WHEN p_state = 'sent' THEN interval '1 minute'
                     WHEN p_state = 'failed' AND NOT base THEN interval '24 hours'
                     WHEN p_state = 'failed' AND (SELECT count(*) FROM public.receipt_anchor_events e
                            WHERE e.batch_id = j.batch_id AND e.chain = j.chain
-                             AND e.state = 'failed' AND e.reason IS NULL
-                             AND e.recorded_at > pg_catalog.statement_timestamp() - interval '24 hours') >= 3
+                             AND e.state = 'failed' AND e.reason IS NULL) >= 3
                       THEN interval '24 hours'
                     ELSE interval '0' END;
       UPDATE public.receipt_anchor_jobs q
