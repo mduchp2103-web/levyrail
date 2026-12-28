@@ -4,7 +4,7 @@
 // its own Stripe account.
 import { randomBytes } from "node:crypto";
 import { actionSnapshot, createRegistry, customAdapter } from "@levyrail/actions-core";
-import { stripeRefundAdapter } from "@levyrail/connectors-verified";
+import { stripeRefundAdapter, teamsPostMessageAdapter } from "@levyrail/connectors-verified";
 import type { Json } from "@levyrail/contracts";
 import {
   type ClaimedJob,
@@ -51,7 +51,7 @@ describePg("reconcile job of a delegated stripe.refund: connector_read (real Pos
   let app: Db;
   let site: Awaited<ReturnType<typeof startConnectorSite>>;
   const ten = {} as Record<K, Tenant & { budget: string; key: string }>;
-  const registry = createRegistry([stripeRefundAdapter, customAdapter]);
+  const registry = createRegistry([stripeRefundAdapter, teamsPostMessageAdapter, customAdapter]);
   const key = { id: "k1", key: randomBytes(32) };
   let n = 0;
 
@@ -266,6 +266,18 @@ describePg("reconcile job of a delegated stripe.refund: connector_read (real Pos
     return id;
   };
   const reconcile = async (id: string) => runReconcile(deps(), await claim(id, "reconcile"));
+  /** Records a passing read of one object for an action of B, as the worker does. */
+  const seen = async (id: string, provider: string, object: string) => {
+    const job = await claim(id, "reconcile");
+    const read = {
+      check: "connector_read",
+      result: "present",
+      addressClass: "public",
+      evidence: { provider, object_id: object, verdict: "pass" },
+      checkedAt: new Date(),
+    } as const;
+    return withOrg(pgx.worker, ten.B.org, (tx) => recordObservation(tx, job, read, new Date()));
+  };
   const LEFT = { exec: "UNKNOWN", v: "NOT_CHECKED", level: "self_reported" };
   const REUSED = { verdict: "mismatch", failed: "object_reused" };
 
@@ -328,8 +340,8 @@ describePg("reconcile job of a delegated stripe.refund: connector_read (real Pos
   });
 
   it("a connector whose evidence holds more than the reported id: the reported id counts", async () => {
-    // As Discord (`<channel>/<id>`) and WooCommerce (`<store>/refund/<n>`): the report holds the last
-    // part. The place here is the payment, which both payloads name.
+    // As WooCommerce (`<store>/refund/<n>`): the report holds the last part. The place here is the
+    // payment, which both payloads name.
     const other = await proposed("B", "stripe.refund", refundOf("pi_7"));
     await reported("B", other, "succeeded", "7");
     // Free: another number, the same number of another store, another edit of a page (`<page>@<time>`).
@@ -341,31 +353,30 @@ describePg("reconcile job of a delegated stripe.refund: connector_read (real Pos
     ];
     const ids = await Promise.all(reads.map(() => lost("B", "pi_7")));
     const ends: unknown[] = [];
-    for (const [i, id] of ids.entries()) {
-      const job = await claim(id, "reconcile");
-      ends.push(
-        await withOrg(pgx.worker, ten.B.org, (tx) =>
-          recordObservation(
-            tx,
-            job,
-            {
-              check: "connector_read",
-              result: "present",
-              addressClass: "public",
-              evidence: {
-                provider: "stripe",
-                object_id: reads[i],
-                verdict: "pass",
-              },
-              checkedAt: new Date(),
-            },
-            new Date(),
-          ),
-        ),
-      );
-    }
+    for (const [i, id] of ids.entries()) ends.push(await seen(id, "stripe", reads[i] ?? ""));
     expect(ends).toEqual(["retry_scheduled", "succeeded", "succeeded", "succeeded"]);
     expect((await rows(ids[0] ?? ""))[0]?.evidence).toMatchObject(REUSED);
+  });
+
+  it("a Teams message that another action reported: its channel id holds ':' and '@' itself", async () => {
+    const channel = (name: string) => `19:${name}@thread.tacv2`;
+    const message = (name: string): Record<string, Json> => ({
+      team_id: "11111111-1111-4111-8111-111111111111",
+      channel_id: channel(name),
+      body_type: "text",
+      text_sha256: hex("hello"),
+      sender_id: "22222222-2222-4222-8222-222222222222",
+      summary: "Say hello",
+    });
+    const other = await proposed("B", "teams.post_message", message("one"));
+    await reported("B", other, "succeeded", "1767000000000");
+    const ends: unknown[] = [];
+    for (const name of ["one", "two"]) {
+      const id = await proposed("B", "teams.post_message", message(name));
+      await reported("B", id, "unknown");
+      ends.push(await seen(id, "teams", `${channel(name)}/1767000000000`));
+    }
+    expect(ends).toEqual(["retry_scheduled", "succeeded"]);
   });
 
   it("no refund, or no answer: still UNKNOWN, the read stored, the next one planned", async () => {

@@ -86,13 +86,15 @@ async function ofThisActionOnly(
       ),
     )
     .limit(1);
-  const parts = object.includes("@") ? [] : object.split(/[/:]/);
+  // A Teams channel id holds ":" and "@" itself, so "/" is looked at first.
+  const parts = object.split(object.includes("/") ? "/" : ":");
   const [place, last] = [parts[0] ?? "", parts.at(-1) ?? ""];
   const byLastPart =
-    parts.length < 2
+    parts.length < 2 || last.includes("@") || (!object.includes("/") && object.includes("@"))
       ? sql`false`
       : sql`${executionReports.externalActionId} = ${last} and ${actions.type} = ${type}
-          and exists (select 1 from ${actionSnapshots} s, jsonb_each_text(s.content->'payload') p
+          and exists (select 1 from ${actionSnapshots} s, jsonb_each_text(
+                        case jsonb_typeof(s.content->'payload') when 'object' then s.content->'payload' end) p
                       where s.action_id = ${actions.id} and s.org_id = ${job.orgId}
                         and p.value = ${place})`;
   const reported = await tx
