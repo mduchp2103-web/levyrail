@@ -56,8 +56,9 @@ in the restored data. Do not type their passwords again by hand: the migration j
 
 1. `levyrail-migrate` → **Environment** → set `MIGRATION_DATABASE_URL` to the **owner's** connection
    string of the new database (the internal one). Save.
-2. (A restore from the file: the `CONNECT` line of §3 is done.) `levyrail-migrate` → **Trigger Run** **once**. **Right:** green, and its last line names the last
+2. `levyrail-migrate` → **Trigger Run** **once**. **Right:** green, and its last line names the last
    migration of the release that is running. **Wrong:** red → stop, copy the lines to #5, do not run again.
+   (After a restore from the file, the `CONNECT` line of §3 comes first.)
 3. In `render.yaml`, `levyrail-backup` and `levyrail-migrate` take the host, user and password from the
    database `levyrail-db` itself; the API and the worker do **not**: their `DATABASE_URL` (and the API's
    `DATABASE_URL_AUTH`) are typed by hand with the old host in them. For each of `levyrail-api` and
@@ -89,18 +90,23 @@ forbids. So the order is: the switch, then C1's move, then the worker.
 3. C1 settles every action that was past approval at the backup time and could have been sent after it,
    and says so on #5 with the count. An action that was `DISPATCHING` (the call may have gone out) moves
    to `UNKNOWN`, for read-only reconciliation or manual review. An action that was still `QUEUED` cannot
-   move to `UNKNOWN` (the database refuses it): C1 withdraws it. C1 writes the statement and tries it once
-   on a copy first. **Do not continue before that line.** If C1 says the switch does not stop already
-   queued jobs, keep the worker suspended until the settling is done.
+   move to `UNKNOWN` (the database refuses it): C1 cancels it (execution `NOT_STARTED`, authorization
+   `CANCELLED`, its job cancelled). A cancelled action may still have been sent after the backup, so C1
+   lists each one on #5 and checks its target by a read; one that was sent is written down for step 9.
+   C1 writes the statements and tries them once on a copy first. Webhooks, mails, chat messages and anchor sends that were waiting at the backup are settled as step 6 says. **Do not
+   continue before that line.** If C1 says the switch does not stop already queued jobs, keep the worker
+   suspended until the settling is done.
 4. `levyrail-api` → **Resume Service**. **Right:** `/ready` says `"status":"ready"` and its header is
    `levyrail-env: production`.
 5. Open `https://app.levyrail.com`, sign in. **Right:** your account and workspaces are there.
 6. Only now `levyrail-worker` → **Resume Service**. **Right:** its log has no line starting
    `ConfigError:`, and `/ready` shows `worker.heartbeat_age_ms` under 60000 within two minutes. With the
-   switch on, no post is written. The switch stops the dispatch of posts only: webhooks, mails and chat
-   messages that were still waiting at the backup go out again when the worker runs (a webhook carries
-   the same `webhook-id` as the first time, so a careful receiver drops it). If that matters, C1 closes
-   those delivery rows before this step.
+   switch on, no post is written. **The switch stops the dispatch of posts only.** Webhooks, mails, chat
+   messages and on-chain anchor sends that were still waiting at the backup run when the worker runs, and
+   one of them may already have gone out after the backup (an anchor sent twice is a second transaction).
+   So before this step C1 closes those rows and jobs for manual review, as for an action in `UNKNOWN`
+   (hard rule 5: nothing whose outcome is unknown is sent again by itself), and says so on #5 with the
+   count. An exception is decided on #5, not here.
 7. `levyrail-mcp` → **Resume Service**.
 8. When C1 has read the actions in `UNKNOWN` and the maintainer agrees on #5, C1 turns the switch off.
 9. Write on #5: the time of the backup, the time of the restore, what was lost, and every action

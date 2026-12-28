@@ -85,8 +85,8 @@ role. Keep that login separate from runtime logins. Database-level permissions
 are set separately. `restore.sh` takes `CONNECT` away from `PUBLIC`. After the restore
 and before the first run of `levyrail-migrate`, give it back: `GRANT CONNECT ON DATABASE
 <new name> TO PUBLIC;`, as every new database has it (F16-58). Do not grant `CONNECT` to
-the login roles one by one: they are `NOINHERIT` and have no group to carry it, and the next
-run of `levyrail-migrate` stops with "runtime role … has direct privileges". The database is
+the login roles one by one: a direct entry on a login is what the next
+run of `levyrail-migrate` refuses, and it stops with "runtime role … has direct privileges". The database is
 reachable only inside the provider's network, and the row rules do not depend on `CONNECT`.
 Recreate any approved database-level settings separately.
 
