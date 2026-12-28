@@ -126,7 +126,11 @@ export async function decideApprovalOutcome(
     // R7-12a: a role lowered after the route read it meets the trigger. Nothing was written.
     if (isRoleRefusal(e)) return { outcome: "role_refused" };
     // not_pending, a unique violation or the approval trigger: another decision got there first.
-    const after = await replay();
+    // An error outside a savepoint (a lock not given in time) has ended this transaction too: the read
+    // then fails with 25P02, which would hide it, so the first error is the one thrown (F14-9).
+    const after = await replay().catch((again: unknown) => {
+      throw sqlStateOf(again) === "25P02" ? e : again;
+    });
     if (after !== undefined) return after;
     if (e instanceof ActionError && e.code === "not_pending") return { outcome: "not_pending" };
     throw e;

@@ -141,6 +141,32 @@ export function fakePolicyRoutes(
         }),
     ],
     [
+      // `PUT /v1/policy` (ADR-026 §2.5): the same publish, refused when `if_version` is not the
+      // active version (R10-F3).
+      "PUT",
+      /^\/v1\/policy$/,
+      (_, body) =>
+        later(() => {
+          const o = org();
+          closed(body, ["if_version", "document"]);
+          const ifVersion = (body as { if_version?: unknown }).if_version;
+          if (ifVersion !== o.policy.version) throw problem(409, "policy_version_conflict");
+          const document = structuredClone(draft(body));
+          const version = (o.policy.version ?? 0) + 1;
+          o.policy = {
+            version,
+            document_hash: String(version).repeat(64).slice(0, 64),
+            created_at: now().toISOString(),
+            document,
+          };
+          return {
+            version,
+            document_hash: o.policy.document_hash,
+            created_at: o.policy.created_at,
+          } satisfies PublishedPolicy;
+        }),
+    ],
+    [
       "POST",
       /^\/v1\/policy\/preview$/,
       (_, body) =>

@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0197 (ADR-005 §18). owner_totals() gives the owner's page the totals of
+// REAL POSTGRES: migration 0199 (ADR-005 §18). owner_totals() gives the owner's page the totals of
 // the whole service and nothing else, to one role. Accounts A and B (each with its own site, agent
 // and keys), a client org of A, a test org and the org of public checks. Every case reads the
 // totals before and after its rows and compares the difference. Times are set by the owner with
@@ -25,7 +25,7 @@ interface Totals {
   apart: Counts;
 }
 
-describePg("owner_totals() and its role (0197, real Postgres)", () => {
+describePg("owner_totals() and its role (0199, real Postgres)", () => {
   let pgx: FreshPostgres;
   let x: AnchorLeafWorld;
   beforeAll(async () => {
@@ -530,7 +530,7 @@ describePg("owner_totals() and its role (0197, real Postgres)", () => {
 
   it("the migration refuses a role of that name that is not the plain group (0P000)", async () => {
     const file = await readFile(
-      new URL("../drizzle/0197_owner_totals.sql", import.meta.url),
+      new URL("../drizzle/0199_owner_totals.sql", import.meta.url),
       "utf8",
     );
     const guard = file.split("--> statement-breakpoint").find((s) => s.includes("must not have"));
