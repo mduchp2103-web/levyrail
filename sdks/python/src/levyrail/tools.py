@@ -80,11 +80,12 @@ _UNKNOWN_OUTCOME = (
 def definitions(*, verify: bool = False) -> list[dict[str, Any]]:
     """The tools as ``{name, description, input_schema}`` (JSON Schema, draft 7), a fresh copy.
 
-    ``verify=True`` adds ``verify`` and ``get_verification``; pass ``verify_available(client)``.
+    ``verify=True`` puts ``verify`` and ``get_verification`` before them; pass
+    ``verify_available(client)``.
     """
     if not verify:
         return copy.deepcopy(_TOOLS)
-    tools = copy.deepcopy(_TOOLS + _VERIFY_TOOLS)
+    tools = copy.deepcopy(_VERIFY_TOOLS + _TOOLS)
     for t in tools:
         if t["name"] == "report_result":
             t["description"] += REPORT_NOT_VERIFY
