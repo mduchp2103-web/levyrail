@@ -1,6 +1,6 @@
 // templates/n8n/verify-notion-page.json: the first workflow to import, with no approval in it. Not
-// run inside n8n: its expressions are evaluated here with a small stand-in, a fake Notion takes the
-// page, and the Levyrail node runs against the strict mock of the API.
+// run inside n8n: its expressions and conditions are evaluated here with a small stand-in, what it would
+// send to Notion is read (nothing takes it), and the Levyrail node runs against the strict mock.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -15,6 +15,7 @@ interface N {
   type: string;
   parameters: Json;
   retryOnFail?: boolean;
+  onError?: string;
   credentials?: Record<string, { id: string }>;
 }
 const file = (name: string) =>
@@ -61,11 +62,27 @@ beforeAll(async () => {
 });
 afterAll(() => mock.stop());
 
-/** The whole run: what Notion got, what Verify answered and which end the workflow takes. */
+/** The node an IF sends the item to, by its own operator. */
+function branch(name: string, $json: Json, outputs: Record<string, Json>): string | undefined {
+  const { conditions } = node(name).parameters.conditions as {
+    conditions: { leftValue: string; rightValue: string; operator: { operation: string } }[];
+  };
+  const yes = conditions.every((c) => {
+    const left = value(c.leftValue, $json, outputs);
+    if (c.operator.operation === "equals") return left === c.rightValue;
+    if (c.operator.operation === "notEmpty") return left !== "";
+    throw new Error(`operator ${c.operator.operation}`);
+  });
+  return wf.connections[name]?.main.map((targets) => targets[0]?.node)[yes ? 0 : 1];
+}
+
+/** The whole run: what Notion would get, what Verify answered and where the workflow ends. */
 async function run(page: { parent_page: string; title: string }, pageId: string) {
   const before = set("Before the write", page, {});
-  const notion = JSON.parse(String(value(node(NOTION).parameters.jsonBody, before, {}))) as Json;
   const outputs = { "Before the write": before };
+  const next = branch("Is there a page id?", before, outputs);
+  if (next !== NOTION) return { before, end: next };
+  const notion = JSON.parse(String(value(node(NOTION).parameters.jsonBody, before, {}))) as Json;
   const params = Object.fromEntries(
     Object.entries(node("Verify").parameters).map(([k, v]) => [
       k,
@@ -73,14 +90,7 @@ async function run(page: { parent_page: string; title: string }, pageId: string)
     ]),
   );
   const [answer = {}] = await runNode({ baseUrl, apiKey: mockKey("agent", 1), items: [params] });
-  const condition = (
-    node("Verified?").parameters.conditions as {
-      conditions: { leftValue: string; rightValue: string }[];
-    }
-  ).conditions[0];
-  const port = value(condition?.leftValue, answer, outputs) === condition?.rightValue ? 0 : 1;
-  const end = wf.connections["Verified?"]?.main.map((targets) => targets[0]?.node)[port];
-  return { before, notion, params, answer, end };
+  return { before, notion, params, answer, end: branch("Verified?", answer, outputs) };
 }
 
 describe("the workflow that makes a Notion page and checks it", () => {
@@ -91,9 +101,15 @@ describe("the workflow that makes a Notion page and checks it", () => {
       order.push(to);
       next = wf.connections[to];
     }
-    expect(order).toEqual(["Start", "Page", "Before the write", NOTION, "Verify", "Verified?", "The page is there"]); // prettier-ignore
+    expect(order).toEqual(["Start", "Page", "Before the write", "Is there a page id?", NOTION, "Verify", "Verified?", "The page is there"]); // prettier-ignore
     const operations = wf.nodes.filter((n) => n.type.startsWith("@levyrail/"));
     expect(operations.map((n) => n.parameters.operation)).toEqual(["verify"]);
+  });
+
+  it("the node's field names the types that can be checked", () => {
+    const field = new Levyrail().description.properties.find((p) => p.name === "verifyType");
+    const named = field?.description?.match(/[a-z_]+\.[a-z_]+/g) ?? [];
+    expect([...named].sort()).toEqual(["notion.create_page", "notion.update_page", "shopify.publish_article", "shopify.publish_product", "shopify.refund_order"]); // prettier-ignore
   });
 
   it("sets only parameters the Levyrail node has", () => {
@@ -105,24 +121,55 @@ describe("the workflow that makes a Notion page and checks it", () => {
     ["an id with dashes", ID],
     ["an address", `https://www.notion.so/acme/My-page-${ID.replaceAll("-", "")}?pvs=4`],
     ["an id in capitals", ID.replaceAll("-", "").toUpperCase()],
+    [
+      "an address with a slash and spaces",
+      ` https://www.notion.so/My-page-${ID.replaceAll("-", "")}/ \n`,
+    ],
+    [
+      "a link to a block of the page",
+      `https://www.notion.so/${ID.replaceAll("-", "")}#${"b".repeat(32)}`,
+    ],
+    [
+      "a page open over a database",
+      `https://www.notion.so/${"d".repeat(32)}?v=${"e".repeat(32)}&p=${ID.replaceAll("-", "")}&pm=s`,
+    ],
   ])("takes %s as the parent, and the API accepts what it sends", async (_name, parent_page) => {
     const r = await run({ parent_page, title: 'He said "ship it"' }, ID);
     expect(r.before).toEqual({ parent_id: ID, title: 'He said "ship it"', since: "2026-12-23T11:59:00.000Z" }); // prettier-ignore
-    expect(r.notion.parent).toEqual({ page_id: ID });
-    const expected = JSON.parse(String(r.params.expected)) as { [k: string]: never };
+    expect(r.notion).toEqual({ parent: { page_id: ID }, properties: { title: { title: [{ text: { content: 'He said "ship it"' } }] } } }); // prettier-ignore
+    const expected = JSON.parse(String(r.params?.expected)) as { [k: string]: never };
     expect(notionCreatePageAdapter.prepare(expected).payload).toEqual({ parent: { page_id: ID }, title: 'He said "ship it"' }); // prettier-ignore
     expect(r.answer).toMatchObject({ state: "done", verdict: "VERIFIED" });
     expect(r.end).toBe("The page is there");
   });
 
-  it("only VERIFIED ends as done: every other verdict, and no verdict yet, do not", async () => {
-    const page = { parent_page: ID, title: "Launch notes" };
-    for (const verdict of ["MISMATCH", "NOT_FOUND", "PENDING", "UNVERIFIABLE", null]) {
-      const [c] = (node("Verified?").parameters.conditions as { conditions: { leftValue: string }[] }).conditions; // prettier-ignore
-      expect(value(c?.leftValue, { verdict }, {}), String(verdict)).not.toBe("VERIFIED");
-    }
-    expect((await run(page, ID)).end).toBe("The page is there");
-    expect(wf.connections["Verified?"]?.main[1]?.[0]?.node).toBe("Not confirmed");
+  it.each([
+    ["wrong-title-1", "MISMATCH"],
+    ["missing-1", "NOT_FOUND"],
+    ["pending-1", "PENDING"],
+  ])("%s: the node answers %s, and the run does not end as done", async (id, verdict) => {
+    const r = await run({ parent_page: ID, title: "Launch notes" }, id);
+    expect(r.answer).toMatchObject({ verdict });
+    expect(r.end).toBe("Not confirmed");
+  });
+
+  it("no verdict yet does not end as done", () => {
+    for (const $json of [{ state: "reading" }, { state: "reading", verdict: null }])
+      expect(branch("Verified?", $json, {})).toBe("Not confirmed");
+  });
+
+  it("without a page id nothing is sent, and the run says why", async () => {
+    const [page] = (node("Page").parameters.assignments as { assignments: { value: string }[] })
+      .assignments;
+    for (const parent_page of [page?.value ?? "", "", "https://www.notion.so/My-page"])
+      expect((await run({ parent_page, title: "t" }, ID)).end).toBe("Paste the page's address");
+    expect(node("Paste the page's address").type).toBe("n8n-nodes-base.stopAndError");
+  });
+
+  it("a Notion call that failed is not checked and not sent again: a person looks", () => {
+    expect(node(NOTION).onError).toBe("continueErrorOutput");
+    expect(wf.connections[NOTION]?.main[1]?.[0]?.node).toBe("Maybe made: look in Notion");
+    expect(wf.connections["Maybe made: look in Notion"]).toBeUndefined();
   });
 
   it("never makes the page twice by itself, and holds no key", () => {

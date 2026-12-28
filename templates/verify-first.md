@@ -18,7 +18,10 @@ and no budget for this.
 
 1. **Take the time before the write**, minus one minute, in UTC with three digits after the seconds:
    `2026-12-28T10:00:00.000Z`. It is `{{since}}`.
-2. **Make the page** with your tool's own Notion step, once. Keep the `id` it returns: `{{page_id}}`.
+2. **Make the page** with your tool's own Notion step, once. Keep the `id` it returns: `{{page_id}}`. Turn off
+   your tool's own resend for this step (automatic retry in Make, autoreplay in Zapier; check the current name in
+   your account). If the step times out or fails, the page may still be there: **look in Notion before you run
+   it again.**
 3. **Ask Levyrail.** `POST {{base_url}}/v1/verifications` with these headers:
 
    - `Authorization: Bearer {{agent_key}}`
@@ -39,11 +42,13 @@ and no budget for this.
 
 4. **Go on only when `verdict` is `VERIFIED`.** Every other verdict means "not confirmed": tell a person, and do
    not make the page again. In a `MISMATCH`, `failed` names the first place that differs, such as `title`.
-5. **When `state` is `reading`,** there is no verdict yet: read
-   `GET {{base_url}}/v1/verifications/{{verification_id}}` a little later, with the same `Authorization`.
+5. **When `state` is `reading`,** there is no verdict yet. A little later, send the same request again with the
+   same `Idempotency-Key`: it answers the same check and starts no other. With a key that may read, you can also
+   use `GET {{base_url}}/v1/verifications/{{verification_id}}`.
 
-The answer has a `verification_id`. Its signed receipt, its public link and its evidence pack are on that
-verification's page in the dashboard.
+The answer has a `verification_id`. Open that verification in the dashboard: its receipt is there, signed once
+Levyrail has signed it, and its evidence pack once there is a verdict. For a signed `VERIFIED` you can also make
+a public link there.
 
 ## What often goes wrong
 
@@ -52,6 +57,7 @@ verification's page in the dashboard.
 | `422 invalid_payload`                | `detail` names it. For `invalid_parent`, write the page's id in lower case with dashes (8-4-4-4-12)                              |
 | `400 validation_failed`              | `errors[].path` names the field: `object.id` is empty when your Notion step's id is not mapped, `since` is not in the form above |
 | `422 object_required`                | The body has no `object`                                                                                                         |
+| `409 idempotency_key_mismatch`       | This `run_id` was used with another body, such as a new `since`: send the first body again, or give a new write its own `run_id` |
 | `422 sandbox_not_verifiable`         | The key is a sandbox key                                                                                                         |
 | `422 invalid_since`                  | The time is more than 7 days back, or in the future                                                                              |
 | `NOT_FOUND`                          | Levyrail's read-only integration cannot see the page: share the parent page with it                                              |

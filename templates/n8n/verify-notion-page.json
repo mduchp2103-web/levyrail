@@ -41,7 +41,7 @@
               "id": "b1",
               "name": "parent_id",
               "type": "string",
-              "value": "={{ ($json.parent_page.split('?')[0].replaceAll('-', '').toLowerCase().match(/[0-9a-f]{32}$/)?.[0] ?? '').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5') }}"
+              "value": "={{ (($json.parent_page.trim().match(/[?&]p=([0-9a-f-]{32,36})/i)?.[1] ?? $json.parent_page.trim().split(/[?#]/)[0].replace(/\\/+$/, '')).replaceAll('-', '').toLowerCase().match(/[0-9a-f]{32}$/)?.[0] ?? '').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5') }}"
             },
             {
               "id": "b2",
@@ -66,19 +66,39 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.parent_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Is there a page id?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
         "method": "POST",
         "url": "https://api.notion.com/v1/pages",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "notionApi",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Notion-Version",
-              "value": "2022-06-28"
-            }
-          ]
-        },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ parent: { page_id: $json.parent_id }, properties: { title: { title: [{ text: { content: $json.title } }] } } }) }}",
@@ -87,14 +107,15 @@
       "name": "Create page in Notion (your own key)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [660, 300],
+      "position": [880, 300],
       "retryOnFail": false,
       "credentials": {
         "notionApi": {
           "id": "",
           "name": "Notion API (your agent's own integration)"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -107,7 +128,7 @@
       "name": "Verify",
       "type": "@levyrail/n8n-nodes-levyrail.levyrail",
       "typeVersion": 1,
-      "position": [880, 300],
+      "position": [1100, 300],
       "credentials": {
         "levyrailApi": {
           "id": "",
@@ -141,21 +162,37 @@
       "name": "Verified?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
-      "position": [1100, 300]
+      "position": [1320, 300]
     },
     {
       "parameters": {},
       "name": "The page is there",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
-      "position": [1320, 200]
+      "position": [1540, 200]
     },
     {
       "parameters": {},
       "name": "Not confirmed",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
-      "position": [1320, 400]
+      "position": [1540, 400]
+    },
+    {
+      "parameters": {
+        "errorMessage": "No page id in 'parent_page'. In the node Page, paste the address of a Notion page (Share, Copy link) or its id. Nothing was made."
+      },
+      "name": "Paste the page's address",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [880, 480]
+    },
+    {
+      "parameters": {},
+      "name": "Maybe made: look in Notion",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1100, 480]
     }
   ],
   "connections": {
@@ -185,7 +222,7 @@
       "main": [
         [
           {
-            "node": "Create page in Notion (your own key)",
+            "node": "Is there a page id?",
             "type": "main",
             "index": 0
           }
@@ -197,6 +234,13 @@
         [
           {
             "node": "Verify",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Maybe made: look in Notion",
             "type": "main",
             "index": 0
           }
@@ -226,6 +270,24 @@
         [
           {
             "node": "Not confirmed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is there a page id?": {
+      "main": [
+        [
+          {
+            "node": "Create page in Notion (your own key)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Paste the page's address",
             "type": "main",
             "index": 0
           }

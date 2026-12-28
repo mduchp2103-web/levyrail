@@ -71,6 +71,10 @@ describe("templates/verify-first.md", () => {
       if (detail !== undefined) expect(r.body.detail).toBe(detail);
       expect(md).toContain(`\`${String(status)} ${code}\``);
     }
+    await send({ run_id: "r6" });
+    const other = await send({ run_id: "r6", since: "2026-12-28T10:00:30.000Z" });
+    expect(other).toMatchObject({ status: 409, body: { code: "idempotency_key_mismatch" } });
+    expect(md).toContain("`409 idempotency_key_mismatch`");
     const bare = await send({ run_id: "r5" }, (b) => b.replace(/"object": \{[^}]*\},/, ""));
     expect(bare).toMatchObject({ status: 422, body: { code: "object_required" } });
   });
@@ -86,6 +90,11 @@ describe("templates/verify-first.md", () => {
       ) // prettier-ignore
       .filter((t) => DEFAULT_REGISTRY.verifiable(t) !== null);
     expect([...named].sort()).toEqual([...types].sort());
+  });
+
+  it("says to look before the write is run again, and to turn the tool's own resend off", () => {
+    expect(md.replace(/\s+/g, " ")).toMatch(/look in Notion before you run it again/);
+    expect(md).toMatch(/Turn off\s+your tool's own resend/);
   });
 
   it("holds no key and asks for no tenant, policy or approval", () => {

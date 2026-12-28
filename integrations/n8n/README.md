@@ -17,7 +17,7 @@ effect: you propose the action, a person (or your policy) approves it, your work
 Levyrail checks the result where it can read it and keeps one receipt.
 
 **You can use its check alone:** your workflow writes with its own key, then the **Verify** operation asks
-Levyrail to read the source and gives a signed verdict. [Start with that](#start-here-check-one-write).
+Levyrail to read the source and gives a verdict, signed once Levyrail signs it. [Start with that](#start-here-check-one-write).
 
 ## Install
 
@@ -59,12 +59,16 @@ expressions and the Verify step against the contract mock
 1. In the Levyrail dashboard, open Connections and connect Notion with read-only access. Share one parent page
    with that integration, and with a second one of your own that may insert content.
 2. In the workflow, set the **Levyrail API** credential on **Verify** (an agent key, not a sandbox one) and a
-   **Notion API** credential, your second integration, on **Create page in Notion**.
+   **Notion API** credential, your second integration, on **Create page in Notion (your own key)**.
 3. In the **Page** node, paste the address or the id of the parent page, and run.
 
-The run ends at **The page is there** only for `VERIFIED`. Every other verdict, and no verdict yet, ends at
-**Not confirmed**: read `verdict`, `code` and `failed` in its input, and do not make the page again. **Do not
-turn on Retry On Fail** for the Notion node: a page that may have been made is never made again by the workflow.
+The run ends at **The page is there** only for `VERIFIED`. The other ends:
+
+- **Not confirmed:** every other verdict. Read `verdict`, `code` and `failed` in its input, and do not make the
+  page again. When `state` is `reading` there is no verdict yet: read it a little later with **Get Verification**.
+- **Maybe made: look in Notion:** the Notion node failed or got no answer in time, so the page may be there. Look
+  in Notion before you run the workflow again: each run makes a page. **Do not turn on Retry On Fail** for that node.
+- **Paste the page's address:** the **Page** node holds no page id; nothing was made.
 
 To check a write of a workflow you already have, take the time in a node **before** the write
 (`{{ $now.toUTC().minus({ minutes: 1 }).toISO() }}`) and put **Verify** after it.
@@ -73,6 +77,8 @@ To check a write of a workflow you already have, take the time in a node **befor
 
 | Operation             | Call                                                                               |
 | --------------------- | ---------------------------------------------------------------------------------- |
+| Verify                | `POST /v1/verifications` with an `Idempotency-Key`                                 |
+| Get Verification      | `GET /v1/verifications/{id}`                                                       |
 | Propose Action        | `POST /v1/actions` with an `Idempotency-Key`                                       |
 | Get Action            | `GET /v1/actions/{id}`                                                             |
 | List Actions          | `GET /v1/actions` (filters, `limit`, `cursor`)                                     |
@@ -80,8 +86,6 @@ To check a write of a workflow you already have, take the time in a node **befor
 | Get Receipt           | `GET /v1/actions/{id}/receipt`                                                     |
 | Issue Execution Token | `POST /v1/actions/{id}/execution-token` with an `Idempotency-Key`                  |
 | Report Result         | `POST /v1/actions/{id}/result` with an `Idempotency-Key`                           |
-| Verify                | `POST /v1/verifications` with an `Idempotency-Key`                                 |
-| Get Verification      | `GET /v1/verifications/{id}`                                                       |
 | Get Confirmations     | `GET /v1/actions/{id}/confirmations` or `GET /v1/verifications/{id}/confirmations` |
 | Get Evidence Pack     | `GET /v1/actions/{id}/evidence-pack` or `GET /v1/verifications/{id}/evidence-pack` |
 

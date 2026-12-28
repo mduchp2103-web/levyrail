@@ -15,12 +15,14 @@ workflow to import. Both need a connected source and an agent key, and no policy
 
 ## What is shipped
 
-| Tool      | What                                                                                        | Form                         | How it is checked                                               |
-| --------- | ------------------------------------------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------- |
-| Make      | a **template**: the HTTP calls of the sample workflow, step by step, for Make's HTTP module | `templates/make/README.md`   | the shared steps file (below)                                   |
-| Zapier    | a **template**: the same calls for "Webhooks by Zapier" (custom request)                    | `templates/zapier/README.md` | the shared steps file                                           |
-| LangChain | a **template**: Python code, three tools over the Levyrail Python SDK                       | `templates/langchain/`       | the SDK's tests and a run against the mock                      |
-| n8n       | a **node** (`integrations/n8n`), the one of the four that is more than a template           | package                      | its own tests and a run of the sample workflow against the mock |
+| Tool      | What                                                                                        | Form                                    | How it is checked                                                                    |
+| --------- | ------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------ |
+| Any tool  | a **template**: one request that checks a write                                             | `templates/verify-first.md`             | `tests/contract/verify-first-template.test.ts`, against the mock                     |
+| n8n       | a **workflow to import**: make a Notion page, then check it                                 | `templates/n8n/verify-notion-page.json` | `integrations/n8n/test/template-verify.test.ts`: its expressions and the Verify step |
+| Make      | a **template**: the HTTP calls of the sample workflow, step by step, for Make's HTTP module | `templates/make/README.md`              | the shared steps file (below)                                                        |
+| Zapier    | a **template**: the same calls for "Webhooks by Zapier" (custom request)                    | `templates/zapier/README.md`            | the shared steps file                                                                |
+| LangChain | a **template**: Python code, three tools over the Levyrail Python SDK                       | `templates/langchain/`                  | the SDK's tests and a run against the mock                                           |
+| n8n       | a **node** (`integrations/n8n`), the one of the four that is more than a template           | package                                 | its own tests and a run of the sample workflow against the mock                      |
 
 Not here, on purpose: an official Make or Zapier app, an importable Make blueprint or Zap export
 (we cannot test an import here, so we do not publish one), a hosted version of any of them.
