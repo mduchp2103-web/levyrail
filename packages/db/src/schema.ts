@@ -6022,7 +6022,7 @@ export const receiptConfirmations = pgTable(
     unique("receipt_confirmations_request_id_key").on(t.requestId),
     index("receipt_confirmations_action_idx").on(t.actionId, t.confirmedAt),
     index("receipt_confirmations_verification_idx").on(t.verificationId, t.confirmedAt),
-    index("receipt_confirmations_org_idx").on(t.orgId),
+    index("receipt_confirmations_org_time_idx").on(t.orgId, t.confirmedAt),
     oneOf("receipt_confirmations", t.party, "party", CONFIRMATION_PARTIES),
     check(
       "receipt_confirmations_receipt",
