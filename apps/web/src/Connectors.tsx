@@ -332,6 +332,11 @@ export function Connectors({
         {api.connectMailchimp !== undefined &&
           " Mailchimp does not: its card says what its key can do."}
       </p>
+      {/* The demo's workflow first, before the three connect cards (R7-12h). */}
+      <p className="connectors-note">
+        WordPress needs no connection here: Levyrail checks the public page your agent names, such
+        as the published post.
+      </p>
       {v.result !== null &&
         (v.result.kind === "error" ? (
           <p role="alert" className="connectors-result">
@@ -409,10 +414,6 @@ export function Connectors({
           />
         )}
       </div>
-      <p className="connectors-note">
-        WordPress needs no connection here: Levyrail checks the public page your agent names, such
-        as the published post.
-      </p>
       <h2>Connected accounts</h2>
       {toConfirm !== undefined && (
         // Away from the Revoke button, so the second click of a double click cannot confirm.
@@ -505,6 +506,30 @@ export function Connectors({
         />
       )}
       {v.load === "ready" && v.more && <p>Only the 100 newest connectors are shown.</p>}
+      {/* The page's last word is the next step on the path: verify (R7-12g). */}
+      <NextStep live={v.load === "ready" ? v.accounts.filter((a) => a.revoked_at === null) : []} />
+    </section>
+  );
+}
+
+/** Where the verify calls are written: the landing's MCP, SDK, API and n8n tabs (C6's anchors). */
+const VERIFY_DOCS = "https://levyrail.com/#ctabs-h";
+
+/** "Next: check a result" (R7-12g): one live account is named; none or several, none is. */
+function NextStep({ live }: { live: readonly { readonly label: string }[] }) {
+  const only = live.length === 1 ? live[0] : undefined;
+  return (
+    <section aria-labelledby="connectors-next" className="connectors-next">
+      <h2 id="connectors-next">Next: check a result</h2>
+      <p>
+        {only === undefined
+          ? "Ask Levyrail to verify an action your agent did."
+          : `Ask Levyrail to verify an action in ${only.label}.`}
+      </p>
+      <p>
+        Call verify from where your agent runs: MCP, the Python or TypeScript SDK, the API, or n8n.{" "}
+        <a href={VERIFY_DOCS}>How to call verify</a>
+      </p>
     </section>
   );
 }
