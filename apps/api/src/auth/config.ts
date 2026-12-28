@@ -102,6 +102,15 @@ export interface AuthConfig {
     readonly humanCheck: SignInConfig["humanCheck"];
     readonly appOrigin: string;
   } | null;
+  /**
+   * The human check and the web origin of `POST /public/checks` (ADR-038), read from the same
+   * variables as the reservation route's but with a switch of their own: `null` unless
+   * `LEVYRAIL_PUBLIC_CHECK` is exactly `on`, and then also `null` when the check is not configured
+   * (no `LEVYRAIL_TURNSTILE_SECRET` for Turnstile, or no usable `LEVYRAIL_APP_ORIGIN`); the routes
+   * then answer `503`. A secret that is set must be valid (32 bytes). `LEVYRAIL_PLAN_RESERVATIONS`
+   * has no part in it.
+   */
+  readonly publicCheck: AuthConfig["reservations"];
   readonly limits: {
     readonly ipPerMinute: number;
     readonly publicIpPerMinute: number;
@@ -552,6 +561,14 @@ function reservations(env: Env, mode: RuntimeEnv): AuthConfig["reservations"] {
   if (switchValue !== "off" && switchValue !== "on")
     throw new AuthConfigError("LEVYRAIL_PLAN_RESERVATIONS must be off or on");
   if (switchValue === "off") return null;
+  return humanCheckAndOrigin(env, mode);
+}
+
+/**
+ * The human check and the web origin that a public route takes from the environment (the switch of
+ * each route is read by its caller). Unconfigured is `null`, never a start failure.
+ */
+function humanCheckAndOrigin(env: Env, mode: RuntimeEnv): AuthConfig["reservations"] {
   // Additive: a missing or malformed origin leaves the route at 503 and never stops the start (it
   // did not matter before this route, with sign-ups off); sign-in still refuses a bad origin.
   let origin: string;
@@ -571,6 +588,28 @@ function reservations(env: Env, mode: RuntimeEnv): AuthConfig["reservations"] {
     },
     appOrigin: origin,
   };
+}
+
+/**
+ * ADR-038: the human check of the public check. Only the exact value `on` of `LEVYRAIL_PUBLIC_CHECK`
+ * reads it (anything else is off, as in `main.ts`); it does not depend on `LEVYRAIL_PLAN_RESERVATIONS`.
+ */
+function publicCheck(env: Env, mode: RuntimeEnv): AuthConfig["publicCheck"] {
+  if (env.LEVYRAIL_PUBLIC_CHECK !== "on") return null;
+  return humanCheckAndOrigin(env, mode);
+}
+
+/**
+ * The one start-up line that says why the public check answers `503` although it is switched on
+ * (ADR-038): no configured human check. Names the settings, never a value. `null` when the switch is
+ * not `on` or the check is configured.
+ */
+export function publicCheckStartupNote(
+  env: Env,
+  config: Pick<AuthConfig, "publicCheck">,
+): string | null {
+  if (env.LEVYRAIL_PUBLIC_CHECK !== "on" || config.publicCheck !== null) return null;
+  return "LEVYRAIL_PUBLIC_CHECK is on but no human check is configured (LEVYRAIL_TURNSTILE_SECRET and a valid LEVYRAIL_APP_ORIGIN): the public check answers 503";
 }
 
 /**
@@ -623,6 +662,7 @@ export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string):
     oauth: oauthOf(env),
     signIn: signIn(env, mode, databaseUrl),
     reservations: reservations(env, mode),
+    publicCheck: publicCheck(env, mode),
     limits: {
       ipPerMinute: int(env, "LEVYRAIL_RL_IP_PER_MIN", 120, 1, 100_000),
       publicIpPerMinute: int(env, "LEVYRAIL_RL_PUBLIC_IP_PER_MIN", 60, 1, 100_000),
