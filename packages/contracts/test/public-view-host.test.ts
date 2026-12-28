@@ -52,6 +52,8 @@ describe("PublicVerificationV1 host (ADR-038 §2.5)", () => {
     ["a non-ASCII name not in its xn-- form", "bücher.example"],
     ["a label over 63 characters", `${"a".repeat(64)}.com`],
     ["more than 253 characters", `${"a.".repeat(126)}com`],
+    ["a hex last label, read as an IPv4 address", "1.2.3.0x7f"],
+    ["a numeric last label", "example.123"],
     ["an empty string", ""],
     ["null", null],
   ])("refuses a host with %s", (_why, host) => {
