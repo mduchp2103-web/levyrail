@@ -107,6 +107,7 @@ không bao giờ xin quyền Search Console (ADR-011b §2.2). Cùng project `lev
 - [ ] **6.4.** _Event Subscriptions_ → bật → _Request URL_: `https://levyrail-api.onrender.com/internal/chat/slack` (host của **API**, không phải `app.levyrail.com`: web chỉ chuyển tiếp `/v1/*` và `/public/*`). Đợi chữ _Verified_. _Subscribe to bot events_: **chỉ** `message.im`. _Interactivity & Shortcuts_ → bật → _Request URL_: **cùng** địa chỉ trên. Lưu cả hai trang. Việc cài ứng dụng vào workspace thật là nút _Add to Slack_ của Levyrail ở 6.6, nút _Install_ hay _Reinstall_ của Slack không thay được nó (chỉ bấm nếu Slack đòi).
 - [ ] **6.5.** _App Home_ → _Show Tabs_ → bật _Messages Tab_ và tick _Allow users to send Slash commands and messages from the messages tab_. Không có bước này người dùng không nhắn được mã vào tin nhắn riêng với ứng dụng.
 - [ ] **6.6.** Thử: dashboard → kết nối Slack → _Add to Slack_ → cho phép. Rồi lấy mã liên kết ở dashboard và gửi nguyên văn vào tin nhắn riêng với ứng dụng Levyrail trong Slack; dashboard hiện danh tính chờ xác nhận: bấm xác nhận. Rồi tạo một hành động cần duyệt và bấm Approve hoặc Reject trong Slack: thấy một câu trả lời riêng (chỉ mình bạn thấy) là nửa Interactivity chạy.
+- [ ] **6.7.** Trước khi dùng thật, gửi **một** lời nhắc duyệt tới một chat thử riêng và nhìn nó: cả hai nút (Approve, Reject) phải hỏi thêm một lần nữa trước khi được tính. Định dạng này chưa được kiểm tra với Slack thật.
 
 ## Sau khi lưu
 
