@@ -234,6 +234,17 @@ export function startupStepLine(
 }
 
 /**
+ * The client's own bound on a query (F13-21). The server's `statement_timeout` cannot help when the
+ * server is not heard (a firewall that drops packets, a failover with no reset): the query would wait
+ * for ever and hold its request and its pool slot. `query_timeout` ends the wait on the client a little
+ * after the server's limit, so the server's answer wins whenever it can speak; keep-alive finds a dead
+ * peer while a connection idles.
+ */
+export function clientBound(config: ApiConfig): { query_timeout: number; keepAlive: true } {
+  return { query_timeout: config.requestTimeoutMs + 5_000, keepAlive: true };
+}
+
+/**
  * The bounded pool; every connection pins the session settings before it is handed out
  * (`createPinnedPool`, issues #374 and #572). An idle connection that fails (database restart, failover) emits `error` on
  * the pool; without a listener Node treats that as an uncaught exception, prints the client
@@ -257,6 +268,7 @@ export function createPool(
     statement_timeout: config.requestTimeoutMs,
     lock_timeout: config.requestTimeoutMs,
     idle_in_transaction_session_timeout: idleInTransactionMs(config),
+    ...clientBound(config),
   });
   const report = (e: unknown) => {
     log(`database pool error: ${e instanceof Error ? e.name : "error"}`);
@@ -306,6 +318,7 @@ export function createAuthPool(
     statement_timeout: config.requestTimeoutMs,
     lock_timeout: config.requestTimeoutMs,
     idle_in_transaction_session_timeout: idleInTransactionMs(config),
+    ...clientBound(config),
     // Development only: one URL, the role is taken per connection before any query runs.
     ...(auth.authDatabaseUrl === null ? { options: "-c role=levyrail_auth" } : {}),
   });
