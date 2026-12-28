@@ -683,7 +683,7 @@ export function App({ client, humanCheck }: AppProps) {
               callbackHolds.current = holding;
             }}
             onStay={() => {
-              window.history.replaceState(null, "", OVERVIEW_PATH);
+              navigate(OVERVIEW_PATH, { replace: true }); // through the router (review of #2755, nit 5)
               load();
             }}
           />

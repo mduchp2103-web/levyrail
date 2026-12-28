@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { Link } from "./router.js";
@@ -199,13 +199,6 @@ export function VerificationPage({
             ? [state.value.type, state.value.object_id].filter((x) => x !== null).join(" · ")
             : undefined
         }
-        actions={
-          // The receipt's own export, in the top actions row on every receipt page (C12 S2),
-          // offered once there is a verdict to prove.
-          pack !== undefined && state.kind === "ready" && state.value.verdict !== null ? (
-            <EvidencePackButton pack={pack} target={{ kind: "verification", id }} />
-          ) : undefined
-        }
       />
       <div ref={body} tabIndex={-1} className="verification-body">
         {state.kind === "loading" && <Loading>Loading the verification…</Loading>}
@@ -224,6 +217,7 @@ export function VerificationPage({
             check={signatureCheck}
             id={id}
             publication={publication}
+            pack={pack}
           />
         )}
       </div>
@@ -239,6 +233,7 @@ function Shown({
   check,
   id,
   publication,
+  pack,
 }: {
   v: Verification;
   now: number;
@@ -249,7 +244,9 @@ function Shown({
   /** The id the owner asked for (`/v/<id>`): the JWS must be this record's (C13). */
   id: string;
   publication: VerificationPublicationApi | undefined;
+  pack: PackApi | undefined;
 }) {
+  const yourselfId = useId();
   const verdict = v.verdict === null ? null : VERDICT[v.verdict];
   // Only a finished check that passed and is signed can be made public; nothing else offers it.
   const publishable =
@@ -405,6 +402,14 @@ function Shown({
         )}
       </dl>
       <p className="verification-who">Checked by Levyrail. Not run or approved by Levyrail.</p>
+      {/* R7-12i (C12 8145280173): the order of /r since R7-12d, the pack after the facts, offered
+          once there is a verdict to prove. */}
+      {pack !== undefined && v.verdict !== null && (
+        <section aria-labelledby={yourselfId}>
+          <h2 id={yourselfId}>Check it yourself</h2>
+          <EvidencePackButton pack={pack} target={{ kind: "verification", id }} />
+        </section>
+      )}
       {publication !== undefined && publishable && (
         <VerificationPublicLink
           key={v.verification_id}
