@@ -42,7 +42,7 @@ describe("W2-1: a cost bound that is not a number is refused, not thrown", () =>
     expect(PolicyDocument.safeParse(doc({ lte_micros: "5", gte_micros: "1" })).success).toBe(true);
     const r = PolicyDocument.safeParse(doc({ lte_micros: "1", gte_micros: "5" }));
     expect(r.success).toBe(false);
-    expect(r.success === false && r.error.issues[0]?.message).toBe(
+    expect(!r.success && r.error.issues[0]?.message).toBe(
       "gte_micros must not be above lte_micros",
     );
   });
