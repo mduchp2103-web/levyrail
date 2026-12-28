@@ -2278,6 +2278,16 @@ dl.approval-facts > div.approval-fact:last-child {
     flex: 1;
   }
 }
+/* Narrower still (a 320 px phone, or 400% zoom): side by side, Reject fell off the left edge
+   (R6-12d). Approve first, Reject under it, each the full width. */
+@media (max-width: 379px) {
+  .decision-buttons {
+    flex-direction: column;
+  }
+  .decision-buttons > button {
+    inline-size: 100%;
+  }
+}
 .decision-version {
   font-family: var(--lr-font-mono);
   font-size: var(--lr-text-sm);
