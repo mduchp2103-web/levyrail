@@ -133,7 +133,7 @@ def args_key(args: Any) -> str:
 
 
 def classify_error(exc: BaseException) -> Outcome:
-    """Why there is no verdict (ADR-033 §2.3). Only the network and spent retries may fail open."""
+    """Why there is no verdict (ADR-033 §2.3). Only an outage may fail open, never a ``429``."""
     if isinstance(exc, (LevyrailNetworkError, ConnectionError, TimeoutError)):
         return Outcome("NOT_CHECKED", reason="levyrail_unavailable")
     if isinstance(exc, LevyrailError) and isinstance(exc.status, int):
@@ -142,7 +142,10 @@ def classify_error(exc: BaseException) -> Outcome:
             return Outcome("NOT_CHECKED", reason="unauthorized", status=exc.status, code=code)
         if exc.status == 429 and exc.code == "quota_exceeded":
             return Outcome("NOT_CHECKED", reason="quota_exceeded", status=429, code=code)
-        if exc.status >= 500 or exc.status in (408, 429):
+        # any other 429 too: the agent's own requests can cause it, so it is no outage
+        if exc.status == 429:
+            return Outcome("NOT_CHECKED", reason="rate_limited", status=429, code=code)
+        if exc.status >= 500 or exc.status == 408:
             return Outcome("NOT_CHECKED", reason="levyrail_unavailable")
         return Outcome(
             "NOT_CHECKED",

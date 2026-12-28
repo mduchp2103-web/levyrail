@@ -150,6 +150,19 @@
       "gate_message": "`create_notion_page`: the outcome is not confirmed. Do not call `create_notion_page` again for this. Report it as not confirmed."
     },
     {
+      "name": "not checked, too many requests",
+      "tool": "create_notion_page",
+      "type": "notion.create_page",
+      "outcome": {
+        "state": "NOT_CHECKED",
+        "reason": "rate_limited",
+        "status": 429,
+        "code": "rate_limited"
+      },
+      "line": "[levyrail] NOT CONFIRMED notion.create_page: too many requests were sent, so Levyrail did not check it yet. Do not call `create_notion_page` again for this. Report it as not confirmed.",
+      "gate_message": "`create_notion_page`: the outcome is not confirmed. Do not call `create_notion_page` again for this. Report it as not confirmed."
+    },
+    {
       "name": "not checked, Levyrail refused it with a status and a code",
       "tool": "create_notion_page",
       "type": "notion.create_page",
