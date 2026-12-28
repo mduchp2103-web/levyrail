@@ -23,6 +23,10 @@ export const KEY_LEAVE_QUESTION =
  * and it cannot be shown again. Creating is not idempotent, so a create whose answer was lost is
  * not sent again: the list is reloaded and the user decides.
  */
+/** The revoke question's sentence for an agent key (C9's words). */
+const REVOKE_AGENT_KEY =
+  "Requests with this key are refused at once, and the actions it proposed that have not started are cancelled. Check the Actions list afterwards. This cannot be undone.";
+
 export function ApiKeys({
   api,
   confirmLeave = (question: string) => window.confirm(question),
@@ -251,10 +255,12 @@ export function ApiKeys({
         // Away from the Revoke button, so the second click of a double click cannot confirm.
         <p role="alertdialog" aria-label="Confirm revoke" ref={dialog} tabIndex={-1}>
           Revoke {toConfirm.prefix}… (
-          {toConfirm.kind === "agent" ? toConfirm.agent_name : "human key"})? Requests with this key
-          are refused at once, and its actions that have not started are cancelled. This cannot be
-          undone.{" "}
-          {/* The cancels are the revoke route's own (ADR-005 §19); C9's words, 8147610563 point 4. */}
+          {toConfirm.kind === "agent" ? toConfirm.agent_name : "human key"})?{" "}
+          {/* ADR-005 §19: the revoke route cancels the not-started actions an agent key proposed, as
+              far as it can in one request; a human key proposes none, so its sentence is unchanged. */}
+          {toConfirm.kind === "agent"
+            ? REVOKE_AGENT_KEY
+            : "Requests with this key are refused at once. This cannot be undone."}{" "}
           <button
             type="button"
             data-variant="danger"
