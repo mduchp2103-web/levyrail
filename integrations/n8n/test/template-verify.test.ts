@@ -79,7 +79,7 @@ async function run(page: { parent_page: string; title: string }, pageId: string)
     }
   ).conditions[0];
   const port = value(condition?.leftValue, answer, outputs) === condition?.rightValue ? 0 : 1;
-  const end = wf.connections["Verified?"]?.main[port].at(0)?.node;
+  const end = wf.connections["Verified?"]?.main.map((targets) => targets[0]?.node)[port];
   return { before, notion, params, answer, end };
 }
 
