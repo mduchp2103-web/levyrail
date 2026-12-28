@@ -225,11 +225,11 @@ def test_7_levyrail_unavailable_fails_closed_and_passes_open_with_not_checked_li
     assert result.passed and result.not_checked == ("create_page",) and result.verified == 0
 
 
-def test_7_open_lets_through_a_spent_quota_too() -> None:
+def test_7_open_never_lets_a_spent_quota_through() -> None:
     quota = LevyrailError(status=429, code="quota_exceeded", retryable=False, attempts=1)
     run = run_of(Port([quota]), on_no_verdict="open", min_verified=0)
     call(run)
-    assert run.gate().passed
+    assert not run.gate().passed
 
 
 @pytest.mark.parametrize(
