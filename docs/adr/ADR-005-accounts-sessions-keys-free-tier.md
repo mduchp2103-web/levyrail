@@ -1134,7 +1134,7 @@ the token exists and a new sign-in error code in the closed list of ADR-011 §2.
 
 ## 18. Amendment of 28/12/2026: the owner's page of totals (access and second step)
 
-**Status:** proposed; design on levyrail-ops #5 (8138073313); the gate (C14, 8138114752) said yes with four changes, which are in the text below. The maintainer asked for one private page with the totals of the whole service (levyrail-ops #5, 8137919352 and 8137951338). This section is only about **who may read it and how**. The read itself (one function, its own database role, totals only) is a database change of its own; the page is a web change of its own. No table of this section.
+**Status:** accepted for implementation by the coordinator's assignment (levyrail-ops #5, 8137919352 and 8137951338); design on levyrail-ops #5 (8138073313); the gate (C14, 8138114752, 8138981369) said yes with four changes, which are in the text below. The maintainer asked for one private page with the totals of the whole service (levyrail-ops #5, 8137919352 and 8137951338). This section is only about **who may read it and how**. The read itself (one function, its own database role, totals only) is a database change of its own; the page is a web change of its own. No table of this section.
 
 **The problem.** The service has no role above a tenant (§2.12): every credential names one organization. A page that shows totals of the whole service is read by no tenant, so it needs an identity that is not a tenant's, and it must not exist for anyone else, not even as an error that tells the page is there.
 
