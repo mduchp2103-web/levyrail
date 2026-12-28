@@ -16,7 +16,9 @@ Two states of a budget last until a person decides, and the product has no way t
 - **A block.** A report above the action's estimate blocks the budget of that currency for the whole
   org (ADR-004a §4). Nothing clears it, also not the next month.
 
-What was metered on a held operation counts as spent, next to the full hold.
+What was metered on a held operation counts as spent, next to the full hold. The function as it is today
+adds an entry of the full hold for "charged at the cap", so `cap + m` would count when `m` was already
+metered. No route calls it; §2.4 corrects it before one does.
 
 Both are right as a first answer: nothing is guessed, and nothing passes silently. Without a second
 answer they stop the org's agents until someone changes the database by hand.
@@ -69,17 +71,17 @@ The two `409` codes are new in the problem registry. `GET /v1/budget` does not c
 A hold can be `PENDING` and already have metered entries (ADR-007 §2.6, amendment, point 2). Let `m` be
 their exact sum and `cap` the hold.
 
-| Decision         | `m` = 0                                | `m` > 0                                                             |
-| ---------------- | -------------------------------------- | ------------------------------------------------------------------- |
-| `not_charged`    | `RELEASED`, as today                   | `METERED` at `m`: the **rest** was not charged                      |
-| `charged_at_cap` | an entry of `cap`, `METERED`, as today | an entry of `cap - m` when that is above 0, `METERED` at the larger |
+| Decision         | `m` = 0                                | `m` > 0                                                                |
+| ---------------- | -------------------------------------- | ---------------------------------------------------------------------- |
+| `not_charged`    | `RELEASED`, as today                   | `METERED` at `m`: the **rest** was not charged                         |
+| `charged_at_cap` | an entry of `cap`, `METERED`, as today | an entry of `cap - m` when that is above 0, `METERED` at `max(cap, m)` |
 
 - So `RELEASED` keeps its one meaning, nothing was spent, and the cap is never added to what was already
   metered (hard rule 7).
 - `not_charged` with `m` > 0 has a new reason, `operator_rest_not_charged`. The guard of the cost events
   learns it: it asks for metered entries of the operation, from any transaction. For
   `operator_charged_at_cap` it asks for an entry of exactly `cap - m`, or for none when `m` is at least
-  `cap`.
+  `cap`. `cap - m` is stored as an exact fraction, not rounded (ADR-004b).
 - When `m` is above `cap`, the report has already written the overage entry and blocked the budget (0196).
   The settlement only sets `over_estimate`, which waited for it. It does not block a second time: an owner
   who cleared that block has seen this overage.
@@ -122,7 +124,8 @@ their exact sum and `cap` the hold.
 3. A hold whose execution is open is not listed and cannot be settled.
 4. The four cells of §2.4, and `m` above `cap`: the operation, `spent` and `held` of the budget, the receipt,
    the monthly report and the evidence pack all show the same amount and the right basis. With `m` above
-   `cap`, `over_estimate` is set, and a budget whose block was cleared before stays clear.
+   `cap`, `over_estimate` is set, and a budget whose block was cleared before stays clear. The cell of
+   `charged_at_cap` with `m` > 0 is red with today's function.
 5. Two overages make two blocks; clearing one leaves the budget blocked. A new overage after a clearing blocks again. A
    budget that was blocked before the migration can be cleared.
 6. A held generation step can be settled after its hour, and not before.
