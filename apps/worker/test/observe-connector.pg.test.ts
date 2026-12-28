@@ -328,12 +328,18 @@ describePg("reconcile job of a delegated stripe.refund: connector_read (real Pos
   });
 
   it("a connector whose evidence holds more than the reported id: the reported id counts", async () => {
-    // as Discord and Teams: the report says `<id>`, the evidence `<channel>/<id>`
+    // As Discord (`<channel>/<id>`) and WooCommerce (`<store>/refund/<n>`): the report holds the last
+    // part. The place here is the payment, which both payloads name.
     const other = await proposed("B", "stripe.refund", refundOf("pi_7"));
-    await reported("B", other, "succeeded", "m_7");
-    // Another message in the channel is free, and so is another edit of the same page (`<page>@<time>`).
-    const reads = ["c_1/m_7", "c_1/m_8", "m_7@2026-12-28T10:00:00.000Z"];
-    const ids = await Promise.all(reads.map(() => lost("B", "pi_7", "m_7")));
+    await reported("B", other, "succeeded", "7");
+    // Free: another number, the same number of another store, another edit of a page (`<page>@<time>`).
+    const reads = [
+      "pi_7/refund/7",
+      "pi_7/refund/8",
+      "store_2/refund/7",
+      "7@2026-12-28T10:00:00.000Z",
+    ];
+    const ids = await Promise.all(reads.map(() => lost("B", "pi_7")));
     const ends: unknown[] = [];
     for (const [i, id] of ids.entries()) {
       const job = await claim(id, "reconcile");
@@ -358,7 +364,7 @@ describePg("reconcile job of a delegated stripe.refund: connector_read (real Pos
         ),
       );
     }
-    expect(ends).toEqual(["retry_scheduled", "succeeded", "succeeded"]);
+    expect(ends).toEqual(["retry_scheduled", "succeeded", "succeeded", "succeeded"]);
     expect((await rows(ids[0] ?? ""))[0]?.evidence).toMatchObject(REUSED);
   });
 

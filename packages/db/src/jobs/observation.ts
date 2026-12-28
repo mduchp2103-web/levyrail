@@ -1,7 +1,8 @@
-import { and, count, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, count, eq, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import {
   actionObservations,
+  actionSnapshots,
   actions,
   connectorEvidenceKeys,
   executionReports,
@@ -31,9 +32,10 @@ export interface Observation {
 /**
  * F1 spec §4a.3, "used once", for the read that settles an UNKNOWN: a provider object that another
  * action of the org has verified, observed or reported as its own is not evidence for this one. A
- * report names the provider's bare id, and some evidence puts the place before it
- * (`<channel>/<id>`), so the last part counts too; `<page>@<time>` is one edit of many, so there the
- * page alone says nothing. A report `failed` claims nothing. The
+ * report names the provider's bare id, and some evidence puts the place before it (`<channel>/<id>`,
+ * `<store>/refund/<n>`): there the last part counts, for an action of the same type that names the
+ * same place, since such a number is only unique in its store or channel. `<page>@<time>` is one edit
+ * of many, so the page alone says nothing. A report `failed` claims nothing. The
  * read is then `not_seen` with the words of the verifier (`mismatch`, `object_reused`), and a person
  * decides when nothing else turns up. The lock is the verifier's (0159), so two reads of one object
  * take turns. Any other check, and any other result, is returned as it is.
@@ -41,6 +43,7 @@ export interface Observation {
 async function ofThisActionOnly(
   tx: Db,
   job: HeldJob,
+  type: string,
   undo: boolean,
   seen: Observation,
 ): Promise<Observation> {
@@ -83,7 +86,15 @@ async function ofThisActionOnly(
       ),
     )
     .limit(1);
-  const last = object.split(/[/:]/).at(-1) ?? object;
+  const parts = object.includes("@") ? [] : object.split(/[/:]/);
+  const [place, last] = [parts[0] ?? "", parts.at(-1) ?? ""];
+  const byLastPart =
+    parts.length < 2
+      ? sql`false`
+      : sql`${executionReports.externalActionId} = ${last} and ${actions.type} = ${type}
+          and exists (select 1 from ${actionSnapshots} s, jsonb_each_text(s.content->'payload') p
+                      where s.action_id = ${actions.id} and s.org_id = ${job.orgId}
+                        and p.value = ${place})`;
   const reported = await tx
     .select({ id: executionReports.actionId })
     .from(executionReports)
@@ -92,7 +103,7 @@ async function ofThisActionOnly(
       and(
         eq(executionReports.orgId, job.orgId),
         ne(executionReports.actionId, job.actionId),
-        inArray(executionReports.externalActionId, [object, last]),
+        or(eq(executionReports.externalActionId, object), byLastPart),
         ne(executionReports.outcome, "failed"),
         sql`starts_with(${actions.type}, ${`${provider}.`})`,
         sameKind,
@@ -142,7 +153,7 @@ export async function recordObservation(
       await finish(tx, job);
       return "manual_check" as const;
     }
-    const seen = await ofThisActionOnly(tx, job, a.undoes !== null, read);
+    const seen = await ofThisActionOnly(tx, job, a.type, a.undoes !== null, read);
     const [row] = await tx
       .insert(actionObservations)
       .values({
