@@ -1603,7 +1603,8 @@ export const people = pgTable(
 /**
  * Fixed-window request counters (ADR-005 §2.5). No tenant data and no address in clear: a bucket
  * is a class and an opaque id (`ip:<hmac>`, `key:<api key id>`, …). No runtime role has a grant;
- * rows are written only by `rate_limit_hit()`.
+ * rows are written only by `rate_limit_hit()`, and by the functions whose names it refuses
+ * (`signup:`, `public_check_all:`, `public_check_site:`).
  */
 export const rateLimitBuckets = pgTable(
   "rate_limit_buckets",
@@ -5352,6 +5353,25 @@ export const VERIFICATION_EVENT_TYPES = [
 const CODE = "'^[a-z][a-z0-9_]{0,63}$'";
 
 /**
+ * ADR-038 §2.2: the organization of the checks of public pages that a visitor asks for without an
+ * account, and its one user, the system actor. Written by the migration; nobody can sign in to it.
+ */
+export const PUBLIC_CHECK_ORG = "00000000-0000-4000-8000-000000000038";
+export const PUBLIC_CHECK_ACTOR = "00000000-0000-4000-8000-000000000138";
+
+/** Hosts whose owner asked not to be read (ADR-038 §2.3); each stands for every name under it. */
+export const publicCheckRefusedHosts = pgTable(
+  "public_check_refused_hosts",
+  { host: text("host").primaryKey(), addedAt: tstz("added_at").notNull().defaultNow() },
+  (t) => [
+    check(
+      "public_check_refused_hosts_form",
+      sql`${t.host} ~ '^([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z0-9]([a-z0-9-]*[a-z0-9])?$' AND ${t.host} !~ '^www[.]' AND octet_length(${t.host}) <= 253`,
+    ),
+  ],
+);
+
+/**
  * One verification: what an independent read found against what the caller claimed (ADR-032
  * §3.1, §3.5). Never an action. The tenant (the org: an agency's client is its own org) and the
  * caller come from the credential. Written only by owner functions; the verdict is set once, with
@@ -5402,6 +5422,12 @@ export const verifications = pgTable(
      * the key of the duplicate lookup, also for types found by handle or slug (0154).
      */
     objectKey: text("object_key"),
+    /** ADR-038 §2.8: a check of a public page. Its public id, minted with the row; null for others. */
+    publicCheckId: text("public_check_id").unique(),
+    /** The address asked for; cleared after the retention time. */
+    publicCheckUrl: text("public_check_url"),
+    /** SHA-256 hex of the asker's secret. */
+    checkSecretSha256: text("check_secret_sha256"),
   },
   (t) => [
     oneOf("verifications", t.tier, "tier", VERIFICATION_TIERS),
@@ -5465,6 +5491,21 @@ export const verifications = pgTable(
       .on(t.orgId, t.provider, t.objectKey, t.decidedAt)
       .where(sql`${t.verdict} = 'VERIFIED'`),
     index("verifications_rechecks_idx").on(t.rechecksOf),
+    // The checks whose address is still kept, by age (expire_public_checks).
+    index("verifications_public_check_url_idx")
+      .on(t.createdAt)
+      .where(sql`${t.publicCheckUrl} IS NOT NULL`),
+    // The type, the system organization and the two values go together: no other org has such a row.
+    check(
+      "verifications_public_check",
+      sql`(${t.type} = 'web.page_contains') = (${t.orgId} = ${sql.raw(`'${PUBLIC_CHECK_ORG}'`)}::uuid)
+        AND (${t.type} = 'web.page_contains') = (${t.publicCheckId} IS NOT NULL)
+        AND (${t.type} = 'web.page_contains') = (${t.checkSecretSha256} IS NOT NULL)
+        AND (${t.type} = 'web.page_contains' OR ${t.publicCheckUrl} IS NULL)
+        AND (${t.publicCheckId} IS NULL OR ${t.publicCheckId} ~ '^[A-Za-z0-9_-]{21}[AQgw]$')
+        AND (${t.checkSecretSha256} IS NULL OR ${t.checkSecretSha256} ~ '^[0-9a-f]{64}$')
+        AND (${t.publicCheckUrl} IS NULL OR (${t.publicCheckUrl} ~ '^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z]([a-z0-9-]*[a-z0-9])?(/[\x21-\x7e]*)?$' AND octet_length(${t.publicCheckUrl}) <= 2048))`,
+    ),
   ],
 );
 
