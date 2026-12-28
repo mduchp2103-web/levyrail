@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import os
+import unicodedata
 from typing import Annotated, Any, cast
 
 from langchain_core.tools import BaseTool, StructuredTool
@@ -143,9 +144,46 @@ def _invalid(error: ValidationError) -> str:
 MAX_UNKNOWN = 64
 
 
+def _whole(v: Any) -> Any:
+    """1.0 is 1, as in the JSON the API compares."""
+    if isinstance(v, dict):
+        return {k: _whole(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_whole(x) for x in v]
+    return int(v) if isinstance(v, float) and v.is_integer() else v
+
+
 def _same(body: ProposeGenericActionRequest) -> str:
-    """What the API compares for a replay (spec 4.1): everything but `expires_at`."""
-    return json.dumps({k: v for k, v in body.items() if k != "expires_at"}, sort_keys=True)
+    """What the API compares for a replay (spec 4.1): everything but `expires_at`, text in NFC."""
+    compared = _whole({k: v for k, v in body.items() if k != "expires_at"})
+    return unicodedata.normalize("NFC", json.dumps(compared, sort_keys=True, ensure_ascii=False))
+
+
+def _settles(error: Any) -> bool:
+    """Whether an answer settles an unknown proposal. The API looks for an action under the key
+    before any final 409 or 422, so it found none, or another one. `validation_failed` is about the
+    body, and the one sent before was the same. A limit, a refused key or another 400 says nothing.
+    """
+    if error is None:
+        return True
+    if error.get("status") == 400:
+        return bool(error.get("code") == "validation_failed")
+    return error.get("status") in (409, 422) and error.get("retryable") is False
+
+
+#: A key of an unknown proposal with other content: what the API would say (spec 4.1), said here,
+#: because the unknown one may never have reached it. Nothing is sent, and the unknown one stays.
+_OTHER_CONTENT = {
+    "error": {
+        "code": "idempotency_key_mismatch",
+        "status": 409,
+        "retryable": False,
+        "detail": (
+            "This idempotency_key belongs to an earlier proposal with other content, whose outcome "
+            "is still unknown. Nothing was sent, and nothing was decided about this proposal."
+        ),
+    }
+}
 
 
 def _answer(call: Any) -> str:
@@ -163,8 +201,8 @@ def levyrail_tools(client: Client | None = None) -> list[BaseTool]:
         client = Client(api_key=key) if base_url is None else Client(api_key=key, base_url=base_url)
     api = client
     #: The proposals whose outcome is unknown, by the key handed to the model: the body that was
-    #: sent. A repeat sends this body again under this key, whatever the model rewrote (it often
-    #: recomputes `expires_at`), so it is never a second proposal and never a 409.
+    #: sent. A repeat sends this body again under this key, also when the model recomputed
+    #: `expires_at`, so it is never a second proposal and never a 409. Other content is refused.
     unknown: dict[str, ProposeGenericActionRequest] = {}
 
     def propose_action(**fields: Any) -> str:
@@ -174,6 +212,8 @@ def levyrail_tools(client: Client | None = None) -> list[BaseTool]:
         if key is None:  # the same proposal again, the key forgotten: the unknown one's key
             key = next((k for k, b in unknown.items() if _same(b) == _same(body)), None)
         if key is not None and key in unknown:
+            if _same(unknown[key]) != _same(body):  # never the earlier decision for this content
+                return json.dumps(_OTHER_CONTENT)
             body = unknown[key]
         answer = _answer(lambda: api.actions.propose(body, idempotency_key=key))
         error = json.loads(answer).get("error")
@@ -181,8 +221,8 @@ def levyrail_tools(client: Client | None = None) -> list[BaseTool]:
             unknown[error["idempotency_key"]] = body
             while len(unknown) > MAX_UNKNOWN:
                 del unknown[next(iter(unknown))]
-        elif key is not None:
-            unknown.pop(key, None)  # an answer settles it
+        elif key is not None and _settles(error):
+            unknown.pop(key, None)
         return answer
 
     def check_budget(currency: str | None = None) -> str:
