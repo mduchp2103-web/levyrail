@@ -1,4 +1,4 @@
-// ADR-038 (migration 0196): the checks of a public page that a visitor asks for without an account.
+// ADR-038 (migration 0198): the checks of a public page that a visitor asks for without an account.
 // They all belong to one organization, PUBLIC_CHECK_ORG, which the database functions fix themselves:
 // no function here takes an org. The app's four run with no org in the session; the worker's three run
 // as `levyrail_worker` and hold or check the claim themselves. Errors carry a fixed message: drizzle's

@@ -31,6 +31,7 @@ import { dbBrandingStore } from "./db-branding-store.js";
 import { dbClientsStore } from "./db-clients-store.js";
 import { dbConnectFlowStore } from "./db-connect-flow-store.js";
 import { dbWoocommerceConnectStore } from "./db-woocommerce-connect-store.js";
+import { ownerFromEnv } from "./owner/wiring.js";
 import { mailchimpConnectEnabled } from "./mailchimp-connect-config.js";
 import { woocommerceConnectEnabled } from "./woocommerce-connect/config.js";
 import { dbReportExportStore } from "./db-report-export-store.js";
@@ -513,6 +514,10 @@ async function startApi(
   // The sign-in pool as a Db, shared by the sign-in routes and the client routes (switch, add).
   const authDb = authPool === null ? null : (drizzle(authPool, { schema }) as unknown as Db);
   const webhooks = webhookDeps(db, env);
+  // The owner's page of totals (ADR-005 §18): three values, all right, or nobody.
+  const owner = ownerFromEnv(env, (line) => {
+    console.error(line);
+  });
   const app = createApp({
     db,
     apiKey: apiKeyOptions(runtimeEnv, config.apiKeyPepper),
@@ -538,6 +543,7 @@ async function startApi(
     },
     ...(roleGate === null ? {} : { roleGate: () => roleGate.open() }),
     session: { sessionSecret: auth.sessionSecret },
+    ...(owner === undefined ? {} : { owner }),
     ...(auth.chatCodeKey === null ? {} : { chat: { codeKey: auth.chatCodeKey } }),
     // The login providers (ADR-011 §2.7) work through the sign-in routes: without them, none.
     ...(auth.oauth === null || signIn === null ? {} : { oauthLogin: auth.oauth }),
