@@ -135,7 +135,10 @@ export function Install({
               The key stops working 24 hours after you press the button. Revoke it earlier if you
               are done sooner.
             </li>
-            <li>Every press makes a new key and counts toward the key limit of this workspace.</li>
+            <li>
+              Every press makes a new key. It counts toward the key limit of this workspace for 24
+              hours, or until you revoke it.
+            </li>
             <li>
               The text asks the agent to keep the key in its own user-level settings, never in a
               project file, and not to approve for you. Whether an agent obeys cannot be tested

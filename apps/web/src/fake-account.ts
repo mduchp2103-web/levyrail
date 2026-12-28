@@ -129,6 +129,11 @@ export function createFakeAccountApi(
           scopes: body.kind === "agent" ? AGENT_SCOPES : HUMAN_SCOPES,
           created_at: now().toISOString(),
           revoked_at: null,
+          // ADR-005 §10: a trial agent key stops working 24 hours after it is made.
+          expires_at:
+            body.kind === "agent" && body.trial === true
+              ? new Date(now().getTime() + 24 * 3600_000).toISOString()
+              : null,
         };
         a.keys.push(created);
         // The secret exists in this answer only; the fake keeps the public part, like the server.
