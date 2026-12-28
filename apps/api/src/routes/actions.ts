@@ -365,6 +365,12 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
     ),
     async (c) => {
       const key = c.get("auth");
+      // ADR-017 §2.2: a person cancels as an `approver`, read before the body (spec §6.3b;
+      // R7-12a). An agent key holds no role and cancels its own actions as before.
+      if (key.userId !== undefined) {
+        const roleRefused = requireRole(c, await credentialRole(deps, key), "approver");
+        if (roleRefused !== null) return roleRefused;
+      }
       const id = c.req.param("id");
       const body = await parseBody(c, CancelActionRequest, {});
       if (body instanceof Response) return body;
