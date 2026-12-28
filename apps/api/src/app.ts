@@ -105,7 +105,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   });
 
   // ADR-005 §16 (L2-1): a ceiling on requests in flight, outside the time budget and every limiter,
-  // so that a refusal for load costs no body read, no database call and no counter write.
+  // so that a refusal for load costs no database call and no counter write; a body is received first (point 6).
   if (deps.maxInFlight !== undefined) {
     const logger = deps.logger;
     app.use(

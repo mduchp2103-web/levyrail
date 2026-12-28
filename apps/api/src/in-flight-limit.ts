@@ -103,8 +103,16 @@ export function inFlightLimit(opts: InFlightLimitOptions): MiddlewareHandler {
     }
     const raw = c.req.raw;
     if (raw.body !== null && raw.method !== "GET" && raw.method !== "HEAD") {
-      const announced = Number(raw.headers.get("content-length"));
-      const gate = Number.isFinite(announced) && announced <= SMALL_BODY ? "small" : "large";
+      // A missing or unreadable length is "large": the bytes are not known in advance.
+      const header = raw.headers.get("content-length");
+      const announced =
+        header === null || !/^[0-9]{1,15}$/.test(header) ? Number.NaN : Number(header);
+      if (announced > MAX_RECEIVED_BODY) {
+        void raw.body.cancel().catch(() => undefined);
+        c.res = problemResponse(c, "validation_failed", { detail: "body too large" });
+        return;
+      }
+      const gate = announced <= SMALL_BODY ? "small" : "large";
       if (waiting[gate] >= gates[gate]) {
         c.res = busy(c);
         return;
@@ -125,6 +133,7 @@ export function inFlightLimit(opts: InFlightLimitOptions): MiddlewareHandler {
       c.req.raw = new Request(raw.url, {
         method: raw.method,
         headers: raw.headers,
+        signal: raw.signal, // the client's disconnect still reaches the route
         ...(got.byteLength === 0 ? {} : { body: got }),
       });
     }

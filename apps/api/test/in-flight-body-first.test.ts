@@ -138,3 +138,66 @@ describe("a request that is still being sent holds no slot (ADR-005 §16 point 6
     for (const r of [...held, ...large]) expect((await r).status).toBe(400);
   });
 });
+
+describe("review of #2631: unannounced bodies, abort, announced size", () => {
+  it("a body without Content-Length takes the large gate", async () => {
+    const { Hono } = await import("hono");
+    const { inFlightLimit } = await import("../src/in-flight-limit.js");
+    const h = new Hono();
+    h.use(
+      "*",
+      inFlightLimit({ max: 50, bodyDeadlineMs: 400, waitingReads: { small: 5, large: 1 } }),
+    );
+    h.post("/x", (c) => c.text("ok"));
+    const chunked = () =>
+      h.request("/x", { method: "POST", body: stalled(0).body, duplex: "half" } as RequestInit);
+    const first = chunked();
+    await tick(30);
+    expect((await chunked()).status).toBe(503); // large gate of 1 is taken by the first
+    expect((await first).status).toBe(400);
+  });
+
+  it("the client's abort signal still reaches the route", async () => {
+    const { Hono } = await import("hono");
+    const { inFlightLimit } = await import("../src/in-flight-limit.js");
+    const h = new Hono();
+    h.use("*", inFlightLimit({ max: 5, bodyDeadlineMs: 400 }));
+    let seen: AbortSignal | undefined;
+    h.post("/x", (c) => {
+      seen = c.req.raw.signal;
+      return c.text("ok");
+    });
+    const ac = new AbortController();
+    await h.request("/x", { method: "POST", body: "{}", signal: ac.signal });
+    ac.abort();
+    expect(seen?.aborted).toBe(true);
+  });
+
+  it("an announced length over 512 KiB is refused without reading the body", async () => {
+    const { Hono } = await import("hono");
+    const { inFlightLimit } = await import("../src/in-flight-limit.js");
+    const h = new Hono();
+    h.use("*", inFlightLimit({ max: 5, bodyDeadlineMs: 400 }));
+    h.post("/x", (c) => c.text("ok"));
+    let pulled = false;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull() {
+          pulled = true;
+          return new Promise(() => undefined);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const started = Date.now();
+    const r = await h.request("/x", {
+      method: "POST",
+      headers: { "Content-Length": String(512 * 1024 + 1) },
+      body,
+      duplex: "half",
+    } as RequestInit);
+    expect(r.status).toBe(400);
+    expect(pulled).toBe(false);
+    expect(Date.now() - started).toBeLessThan(300);
+  });
+});
