@@ -87,7 +87,8 @@ export const CONNECT_TIMEOUT_MS = 10_000;
 /**
  * How long a connection in use may be silent before the worker ends it: over the 60 s after which the
  * database ends any transaction of this login (`transaction_timeout`, docs/lev-005/deploy-spec.md), and well
- * under the watchdog's five minutes, so one lost path costs a query and not the process.
+ * under the watchdog's five minutes, so one lost path costs a query and not the process: the connections that
+ * waited in the pool meanwhile are closed by then (idle for 10 s).
  */
 export const SILENT_CONNECTION_MS = 90_000;
 

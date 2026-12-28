@@ -54,6 +54,7 @@ describe("the API's pools and a database that goes silent", () => {
           LEVYRAIL_API_KEY_PEPPER: Buffer.alloc(32, 7).toString("base64"),
         }),
         requestTimeoutMs: 100,
+        killSwitchWaitMs: 500,
       };
       const p =
         which === "tenant"
@@ -68,9 +69,15 @@ describe("the API's pools and a database that goes silent", () => {
     10_000,
   );
 
-  it("the limit is over the statement and the idle limit, at every request budget", () => {
-    for (const requestTimeoutMs of [1_000, 10_000, 30_000]) {
-      const ms = silentMs({ requestTimeoutMs } as never);
+  it("the limit is over the statement, the idle and the kill switch's limit, at every setting", () => {
+    for (const [requestTimeoutMs, killSwitchWaitMs] of [
+      [1_000, 500],
+      [10_000, 20_000],
+      [30_000, 60_000],
+      [60_000, 500],
+    ] as const) {
+      const ms = silentMs({ requestTimeoutMs, killSwitchWaitMs } as never);
+      expect(ms).toBeGreaterThan(killSwitchWaitMs);
       expect(ms).toBeGreaterThan(requestTimeoutMs);
       expect(ms).toBeGreaterThan(Math.min(2 * requestTimeoutMs, 15_000));
     }

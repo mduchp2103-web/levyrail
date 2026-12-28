@@ -105,6 +105,17 @@ describePg("a pool of Levyrail, when a path goes silent (real Postgres)", () => 
     20_000,
   );
 
+  it("the connections that waited beside a lost one are gone by then: a path costs one wait, not one each", async () => {
+    pool.options.idleTimeoutMillis = SILENT_MS / 2; // in production 10 s, under every silence limit
+    await both();
+    expect(pool.totalCount).toBe(MAX);
+    mute = { text: "begin", times: MAX };
+    const from = performance.now();
+    await expect(read(orgs[0] ?? "")).rejects.toThrow();
+    expect(performance.now() - from).toBeLessThan(1.8 * SILENT_MS);
+    expect(pool.totalCount).toBe(0);
+  });
+
   it("right after the login, before the pool hands it out", async () => {
     mute = { text: "set DateStyle", times: 1 };
     await expect(read(orgs[0] ?? "")).rejects.toThrow();

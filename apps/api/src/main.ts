@@ -108,10 +108,11 @@ const idleInTransactionMs = (config: ApiConfig): number =>
 
 /**
  * How long a connection in use may be silent before it is ended on this side: a little over the longest
- * the database itself allows, so on a working path the database's own limit always answers first.
+ * the database itself allows, so on a working path the database's own limit always answers first. A kill
+ * switch setter raises its own limits to `killSwitchWaitMs` (docs/lev-012/spec.md §5.1): that counts too.
  */
 export const silentMs = (config: ApiConfig): number =>
-  Math.max(config.requestTimeoutMs, idleInTransactionMs(config)) + 2_000;
+  Math.max(config.requestTimeoutMs, idleInTransactionMs(config), config.killSwitchWaitMs) + 2_000;
 
 function integer(env: Env, name: string, fallback: number, min: number, max: number): number {
   const raw = env[name];
