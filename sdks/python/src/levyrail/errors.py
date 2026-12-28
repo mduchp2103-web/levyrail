@@ -54,7 +54,10 @@ class LevyrailError(Exception):
         # The message names the code only when it has the shape of one: a hostile or broken server
         # cannot put its own lines into a log through it (R6PY-8). ``self.code`` stays as sent.
         shown = code if _CODE_SHAPE.fullmatch(code) else "invalid_code"
-        super().__init__(f"{shown} ({status})")
+        # ``detail`` is free text; only one that has the shape of a code (``invalid_parent``) is
+        # named, as the verify-after line does (R7TS-12). ``self.detail`` stays as sent.
+        why = f": {detail}" if detail is not None and _CODE_SHAPE.fullmatch(detail) else ""
+        super().__init__(f"{shown}{why} ({status})")
         #: The problem ``code``: an open set, so a code this SDK does not know is still a string.
         self.code = code
         self.status = status
