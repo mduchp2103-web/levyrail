@@ -1,0 +1,108 @@
+import { and, asc, eq, gt, inArray, or } from "drizzle-orm";
+import type { Db } from "../db.js";
+import { sqlStateOf } from "../receipt-signer.js";
+import { actions } from "../schema.js";
+import type { UserPrincipal } from "./principals.js";
+import { stopBeforeDispatch } from "./transitions.js";
+
+/** The most actions one call looks at (the caller asks again with `next`). */
+export const CANCEL_KEY_ACTIONS_LIMIT = 50;
+
+/** Where a call left off: the last action it looked at, in (created_at, id) order. */
+export interface CancelKeyCursor {
+  readonly createdAt: Date;
+  readonly id: string;
+}
+
+export interface CancelKeyActionsResult {
+  /** How many of the actions looked at were cancelled. */
+  readonly cancelled: number;
+  /**
+   * The actions looked at and NOT cancelled: claimed by the worker, decided or given a token in
+   * the meantime. They may still be dispatched; the caller reports them (they are not retried).
+   */
+  readonly skipped: readonly string[];
+  /** Null: every open action of the key was looked at. Otherwise the cursor for the next call. */
+  readonly next: CancelKeyCursor | null;
+}
+
+/**
+ * SQLSTATEs of a race with another writer on one action (a decision, an execution token, the
+ * worker's claim): that action is skipped, its savepoint rolled back, the rest go on.
+ */
+const RACE = new Set(["40001", "40P01", "23514"]);
+
+/**
+ * L1-3: cancels, as a person of the key's org, the actions `apiKeyId` proposed that have not
+ * started: pending, or authorized and not yet claimed by the worker. Each is an ordinary cancel
+ * (blueprint §4.2, as `cancelAction`): its event, its open jobs closed and its hold released, in
+ * its own savepoint of the caller's transaction. The locks of the cancelled actions are held until
+ * the caller commits, so a call looks at most `limit` actions, oldest first, after `after`.
+ *
+ * An action already claimed, or one that loses a race to another writer, is skipped and named in
+ * `skipped`; it is never retried here. Run inside `withOrg` of `principal.orgId`: a key of another
+ * org reaches nothing (the org filter and RLS). The caller checks the person's role; it is best
+ * run in its own transaction, after the key's revocation has committed.
+ *
+ * Not covered: actions dispatching or with an execution token (they end by report or expiry), and
+ * older actions with no `api_key_id`.
+ */
+export async function cancelOpenActionsOfKey(
+  db: Db,
+  principal: UserPrincipal,
+  apiKeyId: string,
+  now: Date,
+  o: { readonly limit?: number; readonly after?: CancelKeyCursor } = {},
+): Promise<CancelKeyActionsResult> {
+  const limit = o.limit ?? CANCEL_KEY_ACTIONS_LIMIT;
+  const after = o.after;
+  const open = await db
+    .select({ id: actions.id, createdAt: actions.createdAt })
+    .from(actions)
+    .where(
+      and(
+        eq(actions.orgId, principal.orgId),
+        eq(actions.apiKeyId, apiKeyId),
+        inArray(actions.authorizationStatus, ["PENDING", "AUTHORIZED"]),
+        inArray(actions.executionStatus, ["NOT_STARTED", "QUEUED"]),
+        after === undefined
+          ? undefined
+          : or(
+              gt(actions.createdAt, after.createdAt),
+              and(eq(actions.createdAt, after.createdAt), gt(actions.id, after.id)),
+            ),
+      ),
+    )
+    .orderBy(asc(actions.createdAt), asc(actions.id))
+    .limit(limit + 1);
+  const batch = open.slice(0, limit);
+  let cancelled = 0;
+  const skipped: string[] = [];
+  for (const a of batch) {
+    let ok: boolean;
+    try {
+      ok = await stopBeforeDispatch(
+        db,
+        principal.orgId,
+        a.id,
+        "CANCELLED",
+        { kind: "user", id: principal.userId },
+        "cancel",
+        now,
+        "the key that proposed it was revoked",
+      );
+    } catch (e) {
+      if (!RACE.has(sqlStateOf(e) ?? "")) throw e;
+      ok = false;
+    }
+    if (ok) cancelled++;
+    else skipped.push(a.id);
+  }
+  const last = batch.at(-1);
+  return {
+    cancelled,
+    skipped,
+    next:
+      open.length > limit && last !== undefined ? { createdAt: last.createdAt, id: last.id } : null,
+  };
+}
