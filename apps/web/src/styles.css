@@ -914,6 +914,14 @@ main.auth-card {
   align-items: center;
   min-height: 44px; /* a touch target */
 }
+/* On a phone, on /r and /rv, the first link takes a line of its own and the three short ones share the next,
+   so "Terms" never stands alone (R7-12i, C12 8143149951). */
+@media (max-width: 479px) {
+  .public-foot a:first-child {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}
 @media (max-width: 640px) {
   .auth {
     justify-content: flex-start;
