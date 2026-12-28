@@ -1,3 +1,5 @@
+import { MAX_PROVIDER_ANSWER, textUpTo } from "@levyrail/oauth-core";
+
 /**
  * "Is a person there?" for sign-up and the magic-link request (ADR-005 §2.6). Checked on the
  * server; every failure, timeout or unexpected answer is a refusal (fail closed).
@@ -51,7 +53,9 @@ export function turnstileHumanCheck(options: TurnstileOptions): HumanCheck {
           redirect: "error",
         });
         if (!res.ok) return false;
-        const body: unknown = await res.json();
+        const text = await textUpTo(res, MAX_PROVIDER_ANSWER);
+        if (text.length > MAX_PROVIDER_ANSWER) return false;
+        const body: unknown = JSON.parse(text);
         if (typeof body !== "object" || body === null) return false;
         const b = body as { success?: unknown; hostname?: unknown; action?: unknown };
         return b.success === true && b.hostname === options.hostname && b.action === action;

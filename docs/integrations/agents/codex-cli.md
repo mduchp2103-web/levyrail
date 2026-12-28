@@ -90,7 +90,30 @@ Seven tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `ge
 `report_result` and `undo_action` (it proposes the undo of an action; a person approves it). None of
 them approves an action. A person approves in the dashboard.
 
+Two more, `verify` and `get_verification`, when the server offers checks: Levyrail reads the source
+and says whether what the agent wrote is there. They need no policy and no approval. A sandbox key
+cannot verify, and there is a daily limit.
+
 ## Check that it works
+
+### First: a check at the source
+
+You need Notion connected on the **Connections** page of your dashboard, and a tool in this agent that
+makes Notion pages.
+
+1. Ask Codex: "Make a page titled Levyrail test under my Notion page, then verify it with Levyrail." Say
+   which page, and pick one that the Notion connection can read: under any other page the verdict is
+   `NOT_FOUND`, although the page exists.
+2. The answer should start with `VERIFIED` and give a verification ID. Any other verdict means the
+   page is not confirmed. Do not ask the agent to make it again before you have looked in Notion.
+   "Still reading" means: ask for the verification again later.
+3. Open the receipt in your dashboard: its address, then `/v/` and the verification ID. Once there is
+   a verdict you can download the evidence pack there. A public link is offered for a `VERIFIED` check
+   once its receipt is signed, if your role allows it.
+
+### Or: a proposal that you approve
+
+This needs no connected source.
 
 1. Ask Codex: "Propose a custom.hello action with Levyrail." It should tell you that the action needs
    approval and give you the action's ID.

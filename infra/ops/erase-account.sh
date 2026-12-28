@@ -15,12 +15,15 @@
 # * Without --execute it is a dry run: it prints the rows per class the real run would change and
 #   "dry run: nothing changed". The account must already be locked (infra/ops/account-lock.sh lock):
 #   the function refuses an unlocked account, and a dry run never locks anything.
+# * Both modes first refuse a shared account (another person has a user in the erasure set) with
+#   refused_shared_account, before anything is locked (R6PD-1).
 # * With --execute it first locks the account (its own committed step, so a refusal afterwards leaves
 #   the account locked: unlock it with account-lock.sh), then erases, then prints the rows per class
 #   and the id of the erasure_requests row.
 # * The e-mail address and the owner URL never go on a command line the script runs; LABEL and REASON
-#   are the operator's note (1 to 200 characters) and are stored with the request, never shown to the
-#   customer. A refusal is one line, "erase-account: refused: <code>", exit 3; the operator writes it
+#   are the operator's note (1 to 200 characters, no "@": they are kept for good, so no address in
+#   them) and are stored with the request, never shown to the customer. A refusal is one line,
+#   "erase-account: refused: <code>", exit 3; the operator writes it
 #   in the request file (the function cannot log what it rolls back).
 set -euo pipefail
 umask 077
@@ -69,6 +72,12 @@ else
   # The same limits the database function checks (1 to 200 characters); refuse early with a clear line.
   if (( ${#by} > 200 || ${#reason} > 200 )); then
     echo 'erase-account: --by and --reason are at most 200 characters.' >&2
+    exit 2
+  fi
+  # LABEL and REASON are kept for good with the request and its logs, which an erasure does not
+  # remove: an e-mail address in them would outlive it (R8-4). The line does not repeat them.
+  if [[ $by == *@* || $by == *＠* || $reason == *@* || $reason == *＠* ]]; then
+    echo 'erase-account: --by and --reason must not contain an e-mail address (no "@"); write the request number in --reason.' >&2
     exit 2
   fi
 fi
@@ -139,6 +148,21 @@ SQL
 
 label=dry
 (( execute == 1 )) && label=execute
+
+# R6PD-1: a shared account is refused before anything is locked. The set and the test are the ones
+# erase_account() uses after its locks (0108; its latest definition is in 0115): the roots and their children, and a user there
+# of another person. Locking first would lock the org for every person in it, only to learn that
+# refusal. Read only; the function checks again after its own locks, so a person who joins in
+# between is still refused (the account then stays locked, as before).
+shared=$("${PSQL[@]}" -v "person=$person" <<'SQL'
+SELECT EXISTS (
+  SELECT 1 FROM public.users u
+  WHERE u.person_id IS NOT NULL AND u.person_id <> :'person'::uuid
+    AND u.org_id IN (SELECT g.id FROM public.organizations g
+                      WHERE g.id IN (SELECT r.org_id FROM public.erasure_roots(:'person'::uuid) r)
+                         OR g.parent_org_id IN (SELECT r.org_id FROM public.erasure_roots(:'person'::uuid) r)));
+SQL
+) || { echo 'erase-account: the lookup failed.' >&2; exit 1; }
 audit() { printf 'erase-account: %s by=%s person=%s mode=%s result=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$by" "$person" "$label" "$1"; }
 
 # A refusal is the function's own word (a known code); anything else is a failure whose first line is shown.
@@ -158,6 +182,10 @@ refuse() {
   echo "erase-account: failed: $(printf '%s' "$err" | head -n 1)" >&2
   exit 1
 }
+
+if [[ $shared == t ]]; then
+  refuse 'erase_account: refused_shared_account'
+fi
 
 if (( execute == 1 )); then
   # Step 1: lock the account, committed on its own. A refusal in step 2 leaves it locked.

@@ -303,7 +303,10 @@ class Transport:
             headers["Idempotency-Key"] = '"' + re.sub(r'([\\"])', r"\\\1", key) + '"'
         body = None
         if call.body is not None:
-            body = _dumps(call.body).encode()
+            try:
+                body = _dumps(call.body).encode()
+            except RecursionError:  # nothing was sent: a bad value, not an unknown outcome
+                raise ValueError("the body is nested too deeply") from None
         url = f"{self._base_url}{path}{'?' + query if query else ''}"
         return Prepared(call.method, url, headers, body, key, call.file)
 
@@ -453,7 +456,15 @@ class Transport:
             encoding = (res.getheader("Content-Encoding") or "identity").strip().lower()
             whole = status == 200 and kind == req.file and encoding == "identity" and raw != b""
             return Ok(raw) if whole else invalid()
-        text = raw.decode("utf-8-sig", errors="replace")
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            # Bytes that are not UTF-8 are not an answer to read as JSON: replacing them would put
+            # characters the server never sent into a value (R6PY-8). A non-2xx still takes the
+            # bare-answer path below (a gateway's page).
+            if ok:
+                return invalid()
+            text = raw.decode("utf-8-sig", errors="replace")
         try:
             value = (
                 None
@@ -468,9 +479,10 @@ class Transport:
         if ok:
             if not parsed or (text == "" and status != 204):
                 return invalid()
-            # Every JSON route answers an object (or a list); a bare null, number or string on a
-            # 200 is not an answer the SDK can hand to a caller (R6PY-5).
-            if text != "" and not isinstance(value, (dict, list)):
+            # Every JSON route of the API answers an object (checked against apps/api/openapi.json:
+            # no 2xx answer is an array); a list, or a bare null, number or string on a 200, is not
+            # an answer the SDK can hand to a caller (R6PY-5, R7-C16-1).
+            if text != "" and not isinstance(value, dict):
                 return invalid()
             return Ok(value)
 

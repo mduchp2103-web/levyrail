@@ -66,3 +66,33 @@ export function migrationFailure(
     { cause: e },
   );
 }
+
+/** Tries of the migrations in one run of the job, and the wait between two of them. */
+export const TRIES = 3;
+const PAUSE_MS = 5000;
+export interface Retry {
+  readonly pauseMs?: number;
+  /** One line per try that found a busy table: the migration and the code. */
+  readonly onBusy?: (line: string) => void;
+}
+
+/**
+ * Runs the migrations again when another session was in the way (F16-33): a deadlock (`40P01`) or a
+ * lock that stayed taken (`55P03`; some migrations ask without waiting and stop after ten seconds).
+ * PostgreSQL has undone the whole run by then, so the next try starts where the first did, and the
+ * pause gives the waiting requests room. Every other failure stops the job at once.
+ */
+export async function whileBusy(run: () => Promise<void>, retry: Retry): Promise<void> {
+  for (let n = 1; ; n++) {
+    try {
+      await run();
+      return;
+    } catch (e) {
+      const code = failureCode(e);
+      if (n >= TRIES || (code !== "40P01" && code !== "55P03")) throw e;
+      const what = e instanceof MigrateError ? e.message : `the migrations stopped (${code})`;
+      retry.onBusy?.(`busy, trying again (${String(n + 1)} of ${String(TRIES)}): ${what}`);
+      await new Promise((done) => setTimeout(done, retry.pauseMs ?? PAUSE_MS));
+    }
+  }
+}

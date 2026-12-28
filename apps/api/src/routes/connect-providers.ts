@@ -4,10 +4,12 @@
 // the tests run them against fakes. May move into `packages/oauth-core` (C1, issue #953).
 import {
   type FetchLike,
+  MAX_PROVIDER_ANSWER,
   OAuthError,
   isRecord,
   isShopifyShop,
   providerJson,
+  textUpTo,
 } from "@levyrail/oauth-core";
 
 export const CONNECT_PROVIDERS = ["notion", "shopify"] as const;
@@ -203,5 +205,5 @@ export const boundedConnectFetch: FetchLike = async (url, init) => {
     redirect: "manual",
     signal: AbortSignal.timeout(10_000),
   });
-  return { status: res.status, text: () => res.text() };
+  return { status: res.status, text: () => textUpTo(res, MAX_PROVIDER_ANSWER) };
 };
