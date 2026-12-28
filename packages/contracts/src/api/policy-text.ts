@@ -415,6 +415,14 @@ function describeRule(rule: PolicyRule): PolicyRuleText {
 }
 
 /**
+ * F14-15: a refund's estimate is always 0, and a payment's is the number the agent gives, so a cost
+ * limit never caps the amount an action moves. Said once, in the summary, when a rule has one.
+ */
+const NOT_THE_AMOUNT =
+  "A cost limit caps what an action may cost to run, not the amount it moves. A refund of any " +
+  "size passes it. For stablecoin payments, set the limits of the wallet.";
+
+/**
  * Describes a parsed policy document, or `null` for an org with no policy (ADR-025 §2). One
  * sentence per rule in document order; rules are never merged, reordered or simplified.
  */
@@ -428,6 +436,9 @@ export function describePolicy(document: PolicyDocument | null): PolicyText {
         "When several rules match, the most restrictive wins: deny, then ask a person, then " +
           "allow. The order of the rules does not matter.",
       ),
+      ...(document.rules.some((r) => r.when?.estimated_cost !== undefined)
+        ? [text(` ${NOT_THE_AMOUNT}`)]
+        : []),
     ],
     rules: document.rules.map(describeRule),
     default: [

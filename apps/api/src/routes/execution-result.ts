@@ -23,6 +23,8 @@ import { notFound, parseBody } from "./actions.js";
 import { agentPrincipal } from "./agent-principal.js";
 import { busyAnswer, databaseBusy } from "./database-busy.js";
 
+/** The largest amount one ledger row holds (`bigint`). */
+const LEDGER_MAX_MICROS = 9_223_372_036_854_775_807n;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const fail = (c: Context<Env>, code: ProblemCode, detail?: string) =>
@@ -69,6 +71,12 @@ export function registerExecutionResultRoute(app: Hono<Env>, deps: ApiDeps): voi
           if (body.external_action_id !== undefined && body.external_action_id !== x402.transaction)
             return { invalid: "external_action_id is the x402 transaction" };
         }
+        // Each amount is within the ledger's range (the contract); their sum must be too (F13-9).
+        if (
+          body.cost.state === "reported" &&
+          body.cost.items.reduce((n, i) => n + BigInt(i.amount_micros), 0n) > LEDGER_MAX_MICROS
+        )
+          return { invalid: "the reported amounts add up to more than can be recorded" };
         const report = await reportExecutionResult(tx, {
           actionId: id,
           tokenId: parsed.tokenId,
