@@ -389,6 +389,9 @@ export function failure(e: unknown, idempotencyKey: string | null): Record<strin
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]+/g;
 
+// ... and its `code` is named there only when it has the shape of one, as in the SDK
+const CODE = /^[A-Za-z0-9_.:-]{1,64}$/;
+
 /** One item: the reply as the API gave it, or the failure (as output, or thrown). */
 export async function runItem(
   ctx: IExecuteFunctions,
@@ -430,7 +433,8 @@ export async function runItem(
             .slice(0, 200)
         : f.message;
     const detail = typeof said === "string" && said !== "" ? `: ${said}` : "";
-    const message = `Levyrail ${String(f.code)}${status}, outcome_unknown: ${String(f.outcome_unknown)}${detail}`;
+    const code = typeof f.code === "string" && CODE.test(f.code) ? f.code : "invalid_code";
+    const message = `Levyrail ${code}${status}, outcome_unknown: ${String(f.outcome_unknown)}${detail}`;
     const description =
       f.outcome_unknown === true && key !== null
         ? `The call may have been done. Run it again with the idempotency key ${key}, never with a new key. ${JSON.stringify(f)}`

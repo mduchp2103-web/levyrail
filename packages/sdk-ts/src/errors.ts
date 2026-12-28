@@ -9,6 +9,9 @@ export interface FieldError {
   readonly message: string;
 }
 
+/** What the message of an error may name; the same rule as the Python SDK. */
+const CODE = /^[A-Za-z0-9_.:-]{1,64}$/;
+
 /** An answer of the API that is a problem (RFC 9457 `application/problem+json`). */
 export class LevyrailError extends Error {
   override readonly name = "LevyrailError";
@@ -62,7 +65,8 @@ export class LevyrailError extends Error {
     outcomeUnknown?: boolean;
     idempotencyKey?: string;
   }) {
-    super(`${init.code} (${String(init.status)})`);
+    // named only when it has the shape of a code: a server's text cannot write lines into a log
+    super(`${CODE.test(init.code) ? init.code : "invalid_code"} (${String(init.status)})`);
     this.outcomeUnknown = init.outcomeUnknown ?? false;
     if (init.idempotencyKey !== undefined) this.idempotencyKey = init.idempotencyKey;
     this.code = init.code;

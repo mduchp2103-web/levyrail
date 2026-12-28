@@ -1,0 +1,21 @@
+// The message of an error is what ends up in a log: a server's `code` is named there only when it
+// has the shape of one. The same rule as the Python SDK.
+import { expect, it } from "vitest";
+import { LevyrailError } from "../src/index.js";
+
+const failed = (code: string) =>
+  new LevyrailError({ status: 400, code, retryable: false, attempts: 1 });
+
+it.each(["invalid_payload", "unknown", "a.new:code-9", "x".repeat(64)])("%s is named", (code) => {
+  expect(failed(code)).toMatchObject({ message: `${code} (400)`, code });
+});
+
+it.each([
+  ["a line of its own", "bad\nINFO approved"],
+  ["a terminal escape", "\u001b[31mbad"],
+  ["a line at its end", "bad\n"],
+  ["nothing", ""],
+  ["a very long text", "x".repeat(900_000)],
+])("%s is not; `code` stays as it was sent", (_name, code) => {
+  expect(failed(code)).toMatchObject({ message: "invalid_code (400)", code });
+});
