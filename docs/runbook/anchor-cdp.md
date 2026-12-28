@@ -67,8 +67,10 @@ CDP's own pages (read 28/12/2026):
 /policy-engine/simulate`). Expected for the anchor account: `signEvmTransaction` to the anchor
    address with value 0 is `accept` (`rule_accepted`); the same with value 1, and to another address, is
    `reject` (`rule_rejected`); `sendEvmTransaction`, a hash and a message are `reject` (`rule_rejected`);
-   typed data with the anchor as verifying contract is `reject` (`no_rule_matched`); `evaluatedPolicies`
-   lists the project policy only. **An answer `no_rule_for_operation` anywhere means that the policy is
+   typed data with the anchor as verifying contract is `reject` (`no_rule_matched`). The simulation stops
+   at the policy whose rule matched, so it cannot show an account policy: read the account too
+   (`cdp evm accounts get <address>`): its `policies` list must hold only the id of the project policy.
+   **An answer `no_rule_for_operation` anywhere means that the policy is
    incomplete: do not fund.** The two user-operation rules need a smart account and are not simulated.
 5. **Two API keys.** A setup key (with **Manage (modify policies)**, without **Export**) is used to create
    the account and the policy and to simulate, then deleted. The key that Render gets, `anchor-runtime`,
