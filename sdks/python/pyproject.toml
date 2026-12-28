@@ -34,7 +34,7 @@ Source = "https://github.com/mduchp2103-web/levyrail/tree/main/sdks/python"
 packages = ["src/levyrail"]
 
 # The source distribution holds the package, its documentation and its licence, and nothing of
-# the repository's own tooling: no `tools/`, no tests (they read the shared vectors in the
+# the repository's own tooling: no `tools/`, no tests (many of them read the shared vectors in the
 # repository's `tests/contract/`, which are not in the archive, so they cannot run from it).
 [tool.hatch.build.targets.sdist]
 include = [
