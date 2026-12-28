@@ -1602,8 +1602,11 @@ no hold, no event. It is a `409`, and never shows another wallet's or tenant's f
 The limit is checked again at the approval and at the token, against the row as it is then: a
 recipient removed, a lower per-payment limit or a closed wallet (every limit zero) invalidates the
 action, with the closed reason `wallet_limit_changed`, and releases the hold. **Once a token is
-issued the agent may pay, and a limit lowered after that moment cannot recall it.** What each
-caller gets:
+issued the agent may pay, and a limit lowered after that moment cannot recall it.** The day and month
+totals are **not** compared again. So amounts proposed on several days can all be paid on one day, each
+within the limit of its own day, and a day or month limit that is lowered, but not to zero, stops new
+proposals only, not the amounts already held. To stop those, lower the per-payment limit, close the
+wallet or use the kill switch. What each caller gets:
 
 - _At the token_ (`POST /v1/actions/{id}/execution-token`, §4.2): `409 action_not_executable` with
   `detail` `wallet_limit_changed`. The `INVALIDATED` status and the `RELEASED` hold are **committed**
