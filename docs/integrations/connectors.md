@@ -238,7 +238,8 @@ payment, with the same amount and currency, made after the token: the evidence t
 **The same refund twice is not `verified`.** When the payment has two refunds of the same amount and
 currency after the token, gone through or pending, the check is `ambiguous` and concludes nothing,
 also when your agent reported one of them: the money may have gone back twice, so look at the
-payment. The same holds for `shopify.refund_order` and `woocommerce.refund_order`.
+payment. The same holds for `shopify.refund_order`. For `woocommerce.refund_order` it holds when your
+agent reported no id; a reported refund is read alone, so an equal one beside it is not seen yet.
 
 ## `shopify.refund_order`
 

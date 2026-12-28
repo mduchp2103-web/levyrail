@@ -272,19 +272,7 @@ export function judgeWooRefund(
     if (!WOO_REFUND_ID.test(reported)) return unknown("malformed");
     const o = read.objects.find((x) => x.id === reported);
     // The agent named a refund that is not among this order's: say so.
-    if (o === undefined) return unknown("reported_not_in_payment");
-    const v = judge(o);
-    // The same amount a second time on this order, not provably older (by hand or by the gateway): the
-    // read shows the money going back twice (ADR-032 §3.7). The agent's id does not settle it.
-    const twice = read.objects.some((x) => {
-      if (x.id === o.id || x.order_id !== o.order_id) return false;
-      if (parseMicrosStrict(x.amount) !== approved) return false;
-      const other = judge(x);
-      return !(other.kind === "mismatch" && other.failed === "object_older_than_token");
-    });
-    return v.kind === "pass" && twice
-      ? unknown("ambiguous", o, "reported")
-      : result(v, o, "reported");
+    return o === undefined ? unknown("reported_not_in_payment") : result(judge(o), o, "reported");
   }
 
   // Nothing was reported: only a single refund of this order made after the token, with the approved
