@@ -388,6 +388,25 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
     expect(w.logs.join("\n")).not.toContain("connection lost after");
   });
 
+  it("the domain is counted in the database: two hosts of one domain are one count of the day", async () => {
+    const w = await world();
+    const bucket = (kind: string, of: string) =>
+      `${kind}:${createHash("sha256").update(of).digest("hex")}`;
+    const countOf = async (b: string) =>
+      Number(
+        (await rows(sql`select coalesce(sum(count), 0)::int as n from rate_limit_buckets where bucket = ${b}`))[0]?.["n"], // prettier-ignore
+      );
+    const site = bucket("public_check_site", "example.org");
+    const before = await countOf(site);
+    expect((await w.ask({ url: "https://a.example.org/page" }, "198.51.100.1")).status).toBe(202);
+    expect((await w.ask({ url: "https://www.example.org/page" }, "198.51.100.2")).status).toBe(202); // prettier-ignore
+    // The route sent the registrable domain, not the host: both checks stand under one count of it,
+    // and each host under its own.
+    expect((await countOf(site)) - before).toBe(2);
+    expect(await countOf(bucket("public_check_host", "a.example.org"))).toBeGreaterThanOrEqual(1);
+    expect(await countOf(bucket("public_check_host", "example.org"))).toBeGreaterThanOrEqual(1);
+  });
+
   it("hashes: the secret is kept only as the hash of its 32 bytes", () => {
     const bytes = Buffer.alloc(32, 7);
     expect(secretHash(bytes.toString("base64url"))).toBe(

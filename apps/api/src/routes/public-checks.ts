@@ -36,6 +36,7 @@ import type { HumanCheck } from "../auth/human-check.js";
 import { createCounter, ipSubjectHash, positiveInt, refusal, tooMany } from "../auth/rate-limit.js";
 import { requestClientIp } from "../auth/request-address.js";
 import { problemResponse } from "../problems.js";
+import { registrableDomain } from "../public-check-site.js";
 import { readBounded } from "./actions.js";
 
 /** The Turnstile `action` the web widget of the form sets (a token for another action is refused). */
@@ -275,6 +276,8 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
         verificationId,
         publicId,
         url: body.url,
+        // The registrable domain of the host: the database counts 200 a day for it, next to 50 a host.
+        site: registrableDomain(new URL(body.url).hostname),
         contains: folded,
         expectedSha256: publicCheckExpectedSha256(salt, folded),
         secretSha256: secretHash(secret),
