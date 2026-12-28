@@ -45,3 +45,13 @@
   text-align: end;
   white-space: nowrap;
 }
+
+/* R7-12f: a check's raw name breaks only after an underscore (PublicVerification.tsx), never inside
+   a word; the caption sits at the start, as every other caption. */
+.public-verification-checks code {
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+.public-verification-checks caption {
+  text-align: start;
+}
