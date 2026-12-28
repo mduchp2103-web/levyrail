@@ -55,6 +55,35 @@ const proposal = (summary: string, micros = "250000") => ({
   expires_at: new Date(Date.now() + 86_400_000).toISOString(),
 });
 
+it("a payload that JSON cannot carry is an input error: nothing is sent, and no outcome is unknown", async () => {
+  // as the entry reads them from the wire: 1e400 is Infinity, which would be sent on as null
+  const deep = JSON.parse("[".repeat(200_000) + "]".repeat(200_000)) as unknown;
+  for (const bad of [Infinity, deep]) {
+    const tool = { calls: 0 };
+    const client = createClient({
+      apiKey: AGENT,
+      baseUrl,
+      fetch: () => {
+        tool.calls += 1;
+        return Promise.reject(new Error("sent"));
+      },
+    });
+    const server = createServer(client, { apiKey: AGENT });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const mcp = new Client({ name: "test", version: "0.0.0" });
+    await Promise.all([server.connect(a), mcp.connect(b)]);
+    const r = await call(mcp, "propose_action", {
+      ...proposal("x"),
+      type: "custom.note",
+      payload: { text: bad },
+    });
+    expect(r.isError).toBe(true);
+    expect(json(r)).toMatchObject({ code: "invalid_request", outcome_unknown: false, attempts: 0 });
+    expect(r.content).toHaveLength(1);
+    expect(tool.calls).toBe(0);
+  }
+});
+
 beforeAll(async () => {
   mock = new MockLevyrail();
   baseUrl = await mock.start();

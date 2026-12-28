@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
+
+_CODE_SHAPE = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 
 
 @dataclass(frozen=True)
@@ -48,7 +51,10 @@ class LevyrailError(Exception):
         outcome_unknown: bool = False,
         idempotency_key: str | None = None,
     ) -> None:
-        super().__init__(f"{code} ({status})")
+        # The message names the code only when it has the shape of one: a hostile or broken server
+        # cannot put its own lines into a log through it (R6PY-8). ``self.code`` stays as sent.
+        shown = code if _CODE_SHAPE.fullmatch(code) else "invalid_code"
+        super().__init__(f"{shown} ({status})")
         #: The problem ``code``: an open set, so a code this SDK does not know is still a string.
         self.code = code
         self.status = status

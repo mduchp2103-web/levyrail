@@ -1,6 +1,6 @@
 import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
-import { AGENT_NAME_PATTERN, listAllApiKeys } from "./planned-account.js";
+import { AGENT_NAME_PATTERN, listAllApiKeys, looksLikeKey } from "./planned-account.js";
 import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
 import { refocus } from "./focus.js";
 import { setLeaveCheck } from "./router.js";
@@ -94,6 +94,16 @@ export function ApiKeys({
 
   async function create(e: SyntheticEvent) {
     e.preventDefault();
+    // A key pasted into the name (R10-F10): not sent, and taken off the screen.
+    if (kind === "agent" && looksLikeKey(agentName)) {
+      setAgentName("");
+      setCreated(null);
+      setMessage(
+        "That looks like an API key, not an agent name, so it was not sent. Type a name for the agent.",
+      );
+      settled.current = true;
+      return;
+    }
     // `sandbox` is sent only when ticked: absent is a real key (ADR-014 §2.1).
     const body: NewApiKey =
       kind === "agent"
@@ -242,7 +252,7 @@ export function ApiKeys({
         <p role="alertdialog" aria-label="Confirm revoke" ref={dialog} tabIndex={-1}>
           Revoke {toConfirm.prefix}… (
           {toConfirm.kind === "agent" ? toConfirm.agent_name : "human key"})? Requests with this key
-          are refused at once.{" "}
+          are refused at once. This cannot be undone.{" "}
           <button
             type="button"
             data-variant="danger"

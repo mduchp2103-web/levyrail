@@ -27,15 +27,9 @@ const properties: INodeProperties[] = [
     name: "operation",
     type: "options",
     noDataExpression: true,
+    // n8n leaves a default out of a saved workflow, so changing it would change what a saved one does
     default: "propose",
     options: [
-      { name: "Propose Action", value: "propose", action: "Propose an action" },
-      { name: "Get Action", value: "get", action: "Get an action's state" },
-      { name: "List Actions", value: "list", action: "List actions" },
-      { name: "Get Budget", value: "getBudget", action: "Get the budget" },
-      { name: "Get Receipt", value: "getReceipt", action: "Get an action's receipt" },
-      { name: "Issue Execution Token", value: "issueExecutionToken", action: "Issue a token" },
-      { name: "Report Result", value: "reportResult", action: "Report what happened" },
       {
         name: "Verify",
         value: "verify",
@@ -48,6 +42,13 @@ const properties: INodeProperties[] = [
         value: "getVerification",
         action: "Get a verification's state",
       },
+      { name: "Propose Action", value: "propose", action: "Propose an action" },
+      { name: "Get Action", value: "get", action: "Get an action's state" },
+      { name: "List Actions", value: "list", action: "List actions" },
+      { name: "Get Budget", value: "getBudget", action: "Get the budget" },
+      { name: "Get Receipt", value: "getReceipt", action: "Get an action's receipt" },
+      { name: "Issue Execution Token", value: "issueExecutionToken", action: "Issue a token" },
+      { name: "Report Result", value: "reportResult", action: "Report what happened" },
       {
         name: "Get Confirmations",
         value: "getConfirmations",
@@ -274,7 +275,8 @@ const properties: INodeProperties[] = [
     default: "",
     required: true,
     placeholder: "notion.create_page",
-    description: "The action type of the write to verify, one the API lists as verifiable",
+    description:
+      "One of notion.create_page, notion.update_page, shopify.publish_product, shopify.publish_article and shopify.refund_order: the types that can be checked today",
     displayOptions: on("verify"),
   },
   {
@@ -293,7 +295,7 @@ const properties: INodeProperties[] = [
     type: "string",
     default: "",
     description:
-      "The provider's id of the object, as the writing node reported it. Empty for a type found by key.",
+      "The provider's id of the object, as the writing node reported it. Needed for notion.create_page and shopify.refund_order; leave it empty for the shopify.publish types.",
     displayOptions: on("verify"),
   },
   {
@@ -312,7 +314,7 @@ const properties: INodeProperties[] = [
     required: true,
     placeholder: "2026-12-24T10:00:00.000Z",
     description:
-      "RFC 3339 UTC with milliseconds, taken BEFORE the writing node ran (the object must not be made or changed before it): set it in a node before the write, e.g. {{ $now.toUTC().toISO() }}, and pass it here. Never compute it in this node: Retry On Fail would then make a new verification.",
+      "RFC 3339 UTC with milliseconds, taken BEFORE the writing node ran (the object must not be made or changed before it): set it in a node before the write, e.g. {{ $now.toUTC().minus({ minutes: 1 }).toISO() }}, and pass it here. Never compute it in this node: Retry On Fail would then make a new verification.",
     displayOptions: on("verify"),
   },
   {

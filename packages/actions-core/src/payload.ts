@@ -1,4 +1,4 @@
-import { type Json, jcs } from "@levyrail/contracts";
+import { type Json, jcs, marksInLimit } from "@levyrail/contracts";
 
 /** Closed list (docs/lev-013/spec.md §2). The API answers each with `422 invalid_payload`. */
 export const PAYLOAD_ERROR_CODES = [
@@ -29,7 +29,8 @@ export const MAX_PAYLOAD_BYTES = 65_536;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 function text(s: string, path: string): string {
-  if (LONE_SURROGATE.test(s)) throw new PayloadError("string_invalid", path);
+  // too many combining marks in a row: refused before anything normalises them
+  if (LONE_SURROGATE.test(s) || !marksInLimit(s)) throw new PayloadError("string_invalid", path);
   return s.normalize("NFC");
 }
 

@@ -200,8 +200,10 @@
           </p>
           <p>
             A receipt with no signature is unsigned, not invalid. It says why: not signed yet, held
-            for review, made before signing started, or a sandbox action. Sandbox actions are never
-            signed.
+            for review, made before signing started, a sandbox action, or a payment on a test
+            network. Sandbox actions are never signed. A payment on a test network is never signed
+            either. On a public receipt, no signature is shown when the receipt names a private
+            address.
           </p>
           <h2 id="write">Writing your own verifier</h2>
           <p>
