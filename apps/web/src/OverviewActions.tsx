@@ -101,7 +101,7 @@ export function OverviewActions({
               Offer ends
             </span>
           ),
-          cell: (a) => <Time at={a.expires_at} />,
+          cell: (a) => <Time at={a.expires_at} exact />,
         }
       : {
           key: "when",
