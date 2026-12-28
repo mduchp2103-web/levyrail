@@ -9,8 +9,9 @@ and no budget for this.
 
 ## Before you start
 
-1. **Connect the source.** In the Levyrail dashboard, open Connections and connect Notion or Shopify with
-   read-only access. In Notion, share the parent page with that integration too.
+1. **Connect the source.** In the Levyrail dashboard, open Connections and connect Notion with read-only access.
+   In Notion, share the parent page with that connection too, so that Levyrail can read it. A Shopify store has no
+   button there yet: it is connected [through the API](../docs/integrations/connectors.md#connect-your-read-only-key).
 2. **Take an agent key** from the dashboard, a live one: a sandbox key cannot check a real source. Keep it in
    your tool's own store for secrets, never in a step's text or a screenshot. It is `{{agent_key}}` below.
 
