@@ -22,6 +22,9 @@ import { ReceiptAnchors, checkAnchorFields } from "./receipt-anchor.js";
  * the route cannot drift apart; `null` is an address no account can have.
  */
 export const normalizeEmail = (raw: string): string | null => {
+  // NFC makes at most four characters into one, so a longer text is over 254 bytes after it: the
+  // same answer without the work (8 leaves room, as in `freeText`).
+  if (raw.trim().length > 254 * 8) return null;
   const email = raw.normalize("NFC").trim().toLowerCase().normalize("NFC");
   if (new TextEncoder().encode(email).length > 254) return null;
   // No whitespace, control or invisible format character anywhere.
@@ -352,6 +355,8 @@ const PublicLink = z
   .max(2048)
   .refine(
     (u) => {
+      // zod runs this even after `z.url` failed; an unparseable value is that check's refusal.
+      if (!URL.canParse(u)) return false;
       const url = new URL(u);
       return (
         url.username === "" &&
@@ -433,10 +438,13 @@ export const PublicReceiptV1 = z
         link: PublicLink.optional(),
       })
       .strict()
-      .refine((t) => t.link === undefined || new URL(t.link).hostname === t.host, {
-        message: "the link is on the target host",
-        path: ["link"],
-      })
+      .refine(
+        (t) => t.link === undefined || !URL.canParse(t.link) || new URL(t.link).hostname === t.host,
+        {
+          message: "the link is on the target host",
+          path: ["link"],
+        },
+      )
       .optional(),
     authorization: z
       .object({

@@ -21,7 +21,20 @@ try {
 }
 const handle = createHttpHandler(config, { rate });
 
-const server = createServer((incoming, outgoing) => {
+// Node's own bounds, for what never reaches the handler: headers that do not end, and the rest of a
+// request that was answered without reading it (the handler bounds the body itself, more tightly)
+const TIMES = {
+  headersTimeout: 10_000,
+  requestTimeout: 15_000,
+  connectionsCheckingInterval: 2_000,
+};
+
+/** The most of an unread body that is read away before the connection is closed. */
+const MAX_READ_AWAY_BYTES = 8 * 1024 * 1024;
+/** And the most pieces: each costs work, so 8 MiB in one-byte pieces would hold every other caller. */
+const MAX_READ_AWAY_PIECES = 2_048;
+
+const server = createServer(TIMES, (incoming, outgoing) => {
   // The whole listener is inside the try: nothing a client sends can throw out of it. Only the
   // path is read from the URL (the base is fixed), never the client's Host header.
   void (async () => {
@@ -37,6 +50,20 @@ const server = createServer((incoming, outgoing) => {
       const response = await handle(request, { remoteAddress: incoming.socket.remoteAddress });
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));
       outgoing.end(Buffer.from(await response.arrayBuffer()));
+      // answered without reading the body: the rest is read away, unkept, or the caller gets a reset in
+      // place of the answer, and so does its next call on the connection. `requestTimeout` and
+      // the two limits above end it.
+      if (!incoming.complete && !incoming.destroyed) {
+        let away = 0;
+        let pieces = 0;
+        incoming.removeAllListeners("data");
+        incoming.on("data", (piece: Buffer) => {
+          away += piece.byteLength;
+          pieces += 1;
+          if (away > MAX_READ_AWAY_BYTES || pieces > MAX_READ_AWAY_PIECES) incoming.destroy();
+        });
+        incoming.resume();
+      }
     } catch {
       // nothing from the cause is written: it could carry the key; a bad request line is a 400
       if (!outgoing.headersSent) outgoing.writeHead(400, { "content-type": "application/json" });
