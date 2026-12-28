@@ -54,6 +54,10 @@ const utcTime = (ms: number) =>
     timeZone: "UTC",
   });
 
+// Defaults made once, not on each render: a new function each time would change `read` and run
+// its effect again, a read in a loop (C12 8138858970).
+const browserFetch = (input: string, init?: RequestInit) => fetch(input, init);
+
 type State =
   | { kind: "reading" }
   | { kind: "code"; refused?: boolean }
@@ -61,8 +65,8 @@ type State =
   | { kind: "ready"; totals: OwnerTotals };
 
 export function OwnerPage({
-  fetcher = (input, init) => fetch(input, init),
-  now = () => Date.now(),
+  fetcher = browserFetch,
+  now = Date.now,
 }: {
   fetcher?: (input: string, init?: RequestInit) => Promise<Response>;
   now?: () => number;

@@ -290,3 +290,27 @@ describe("anyone but the owner (C14 8138567459)", () => {
     expect(none).not.toMatch(/Accounts|Checks|\d{2,}/);
   });
 });
+
+describe("the page as built, with no fetcher given (C12 8138858970)", () => {
+  it("reads the totals once, on the code step and after a wrong code", async () => {
+    const real = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
+      calls.push(typeof input === "string" ? input : "not a string");
+      return Promise.resolve(new Response('{"error":"not_found"}', { status: 404 }));
+    });
+    try {
+      render(<OwnerPage />);
+      fireEvent.change(await screen.findByLabelText("Code from your authenticator app"), {
+        target: { value: "000000" },
+      });
+      await new Promise((r) => setTimeout(r, 100));
+      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      await screen.findByRole("alert");
+      await new Promise((r) => setTimeout(r, 100));
+      expect(calls).toEqual(["/v1/owner/totals", "/v1/owner/step-up"]);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+});
