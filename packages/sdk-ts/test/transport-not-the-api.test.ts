@@ -2,7 +2,7 @@
 // from a gateway that may have handed the request on, so the write may be done. The same rule as
 // the Python SDK.
 import { describe, expect, it } from "vitest";
-import { LevyrailError } from "../src/index.js";
+import { LevyrailError, createClient } from "../src/index.js";
 import { type Call, createTransport } from "../src/transport.js";
 
 const KEY = "lr_test_abcd1234_" + "A".repeat(43);
@@ -41,6 +41,22 @@ describe("a write answered by something that is not the API", () => {
           expect(n).toBe(1);
         }
       });
+
+  it("the client, which can send again, does not: one request, and the key is handed back", async () => {
+    let n = 0;
+    const client = createClient({
+      apiKey: KEY,
+      baseUrl: "https://api.example.test",
+      newIdempotencyKey: () => "key-1",
+      fetch: () => {
+        n++;
+        return Promise.resolve(new Response("", { status: 408 }));
+      },
+    });
+    const e: unknown = await client.actions.propose({} as never).catch((x: unknown) => x);
+    expect(e).toMatchObject({ status: 408, outcomeUnknown: true, idempotencyKey: "key-1" });
+    expect(n).toBe(1);
+  });
 
   it("a read, another bare 4xx and the API's own 408 stay as they were", async () => {
     const own = JSON.stringify({ code: "request_timeout", status: 408, retryable: false });

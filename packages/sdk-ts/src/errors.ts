@@ -37,8 +37,8 @@ export class LevyrailError extends Error {
   /** How many times the SDK sent the request (1 when it was not retried). */
   readonly attempts: number;
   /**
-   * The request changes state and the answer is not one the API itself gave (a gateway error with
-   * no problem body): the server may have done it. Settle it by reading; resend only a create, with
+   * The request changes state and the answer is not one the API itself gave (a 5xx, a 408 or
+   * a 499 with no problem body): the server may have done it. Settle it by reading; resend only a create, with
    * `idempotencyKey`. An answer that is a problem of the API is a refusal, never an unknown.
    */
   readonly outcomeUnknown: boolean;
