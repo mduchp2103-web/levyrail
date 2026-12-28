@@ -14,6 +14,7 @@ import { OAUTH_COOKIE, OAUTH_COOKIE_CLEAR, oauthCookie } from "../auth/oauth-log
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { checkBody, readBounded } from "./actions.js";
+import { DEADLINE, EXCHANGE_DEADLINE_MS, withinDeadline } from "./provider-deadline.js";
 import { type ActiveSession, signedInGate } from "./signed-in.js";
 import {
   type SlackClient,
@@ -104,6 +105,8 @@ export interface SlackInstallDeps {
   /** Seals the bot token for exactly this binding, with the connector key (packages/db). */
   readonly sealInstallation: (binding: SlackSealBinding, token: string) => SealedSecret;
   readonly logger?: ApiDeps["logger"];
+  /** One deadline for the exchange with Slack, ms (default 8 000, below the request's limit). */
+  readonly exchangeDeadlineMs?: number;
 }
 
 /** The closed list after `/settings/notifications?error=` (api-spec §4.15). */
@@ -212,10 +215,14 @@ export function registerSlackInstallRoutes(app: Hono<Env>, slack: SlackInstallDe
     // 3. The grant: one call, never retried (rule 5).
     let grant: SlackGrant;
     try {
-      grant = await exchangeSlackCode(
-        { client: slack.client, code, redirectUri: slackCallbackUrl(appOrigin) },
-        slack.fetch,
+      const got = await withinDeadline(slack.exchangeDeadlineMs ?? EXCHANGE_DEADLINE_MS, () =>
+        exchangeSlackCode(
+          { client: slack.client, code, redirectUri: slackCallbackUrl(appOrigin) },
+          slack.fetch,
+        ),
       );
+      if (got === DEADLINE) return failed("provider_unavailable");
+      grant = got;
     } catch (e) {
       const unavailable = e instanceof OAuthError && e.code === "provider_unavailable";
       return failed(unavailable ? "provider_unavailable" : "oauth_failed");
