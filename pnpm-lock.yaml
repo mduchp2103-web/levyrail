@@ -6,6 +6,8 @@ settings:
 
 overrides:
   '@esbuild-kit/core-utils>esbuild': ^0.25.0
+  cross-spawn@<7.1.1: ^7.1.1
+  hono@<4.13.26: 4.13.26
 
 importers:
 
@@ -46,7 +48,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: ^1.19.0
-        version: 1.19.19(hono@4.13.19)
+        version: 1.19.19(hono@4.13.26)
       '@levyrail/actions-core':
         specifier: workspace:*
         version: link:../../packages/actions-core
@@ -87,8 +89,8 @@ importers:
         specifier: ^0.45.4
         version: 0.45.4(@electric-sql/pglite@0.3.16)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
       hono:
-        specifier: 4.13.19
-        version: 4.13.19
+        specifier: 4.13.26
+        version: 4.13.26
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -789,7 +791,7 @@ importers:
         version: 2.31.0
       '@x402/hono':
         specifier: 2.31.0
-        version: 2.31.0(hono@4.13.19)(typescript@6.0.3)
+        version: 2.31.0(hono@4.13.26)(typescript@6.0.3)
       '@x402/next':
         specifier: 2.31.0
         version: 2.31.0(next@16.4.6(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3)
@@ -797,8 +799,8 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
       hono:
-        specifier: ^4.13.19
-        version: 4.13.19
+        specifier: 4.13.26
+        version: 4.13.26
       jose:
         specifier: 6.2.17
         version: 6.2.17
@@ -1360,7 +1362,7 @@ packages:
     resolution: {integrity: sha512-Fy9R7PACOzHU9LDpfnuzVyuVYevKQRcEG2mZhmfc+DRdmayEd3RVfa2XOt2IgGcPNgA77Yk63KBszepcMFK5Ng==}
     engines: {node: '>=18.14.1'}
     peerDependencies:
-      hono: ^4
+      hono: 4.13.26
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -2542,7 +2544,7 @@ packages:
     resolution: {integrity: sha512-+QM8Kr4rCvxIb7RT7ELnNc0bEzwX7v2e6OUclqRK3LyTmzgoSmSm/PA+vrXc3HMySCfHNQIQOYGGwUhz8nBsZg==}
     peerDependencies:
       '@x402/paywall': ^2.31.0
-      hono: '>=4.13.7 <5.0.0'
+      hono: 4.13.26
     peerDependenciesMeta:
       '@x402/paywall':
         optional: true
@@ -2828,8 +2830,8 @@ packages:
   crelt@1.0.7:
     resolution: {integrity: sha512-aK6BbWfhf4U/wCcLHKPJl/xa6VkVstRaPywWtMKGwuOLc/wZTyQYuoxgvZnNsBvv7Kg3YTBQYYBCggcviQczuA==}
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   crypt@0.0.2:
@@ -3315,8 +3317,8 @@ packages:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
 
-  hono@4.13.19:
-    resolution: {integrity: sha512-KmXvQAXwcAHV+muzbIwoJ23niEB5nMoDVr9WcRkU8mvjUECm/1+7v4Jgp7P7a+H6MLFrh+vXrGonGrGS+RQfkA==}
+  hono@4.13.26:
+    resolution: {integrity: sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ==}
     engines: {node: '>=16.9.0'}
 
   hookified@1.15.1:
@@ -4952,9 +4954,9 @@ snapshots:
     optionalDependencies:
       '@noble/hashes': 2.5.1
 
-  '@hono/node-server@1.19.19(hono@4.13.19)':
+  '@hono/node-server@1.19.19(hono@4.13.26)':
     dependencies:
-      hono: 4.13.19
+      hono: 4.13.26
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -5178,7 +5180,7 @@ snapshots:
     dependencies:
       '@modelcontextprotocol/core': 2.6.0
       '@opentelemetry/api': 1.9.1
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.1.1
       jose: 6.2.17
@@ -5193,17 +5195,17 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.2.0)(zod@4.6.7)':
     dependencies:
-      '@hono/node-server': 1.19.19(hono@4.13.19)
+      '@hono/node-server': 1.19.19(hono@4.13.26)
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
       cors: 2.8.6
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.1.1
       express: 5.3.0
       express-rate-limit: 8.7.5(express@5.3.0)
-      hono: 4.13.19
+      hono: 4.13.26
       jose: 6.2.17
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.2
@@ -6247,11 +6249,11 @@ snapshots:
     dependencies:
       '@x402/core': 2.31.0
 
-  '@x402/hono@2.31.0(hono@4.13.19)(typescript@6.0.3)':
+  '@x402/hono@2.31.0(hono@4.13.26)(typescript@6.0.3)':
     dependencies:
       '@x402/core': 2.31.0
       '@x402/extensions': 2.31.0(typescript@6.0.3)
-      hono: 4.13.19
+      hono: 4.13.26
     transitivePeerDependencies:
       - bufferutil
       - ethers
@@ -6542,7 +6544,7 @@ snapshots:
 
   crelt@1.0.7: {}
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -6760,7 +6762,7 @@ snapshots:
       '@humanwhocodes/retry': 0.4.3
       '@types/estree': 1.0.10
       ajv: 6.15.0
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@10.2.2)
       escape-string-regexp: 4.0.0
       eslint-scope: 9.1.2
@@ -6824,7 +6826,7 @@ snapshots:
 
   execa@5.1.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       get-stream: 6.0.1
       human-signals: 2.1.0
       is-stream: 2.0.1
@@ -7028,7 +7030,7 @@ snapshots:
     dependencies:
       function-bind: 1.1.2
 
-  hono@4.13.19: {}
+  hono@4.13.26: {}
 
   hookified@1.15.1: {}
 

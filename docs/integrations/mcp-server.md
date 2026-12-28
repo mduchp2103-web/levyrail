@@ -63,6 +63,15 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 - **Only the path of the request line is read**; the client's `Host` header is never parsed, and a
   request that cannot be read is `400`, so no request can stop the process.
 
+- **Bodies** are read before the API has checked any key, so what they can hold is bounded
+  (`src/body-budget.ts`). A whole body has 10 seconds to arrive, else `408` `{"error":"body_timeout"}`.
+  One address (an IPv6 client by its /64) may have 8 MiB of bodies in the process at once, and all
+  callers together 32 MiB, else `503` `{"error":"too_many_bodies"}` with `Retry-After: 1`. The first
+  64 KiB of a body may go to 12 MiB and 48 MiB, so large bodies do not refuse ordinary calls, and
+  small ones are bounded too. A body counts until its answer is ready. On both answers the connection
+  is closed; headers that do not end in about 10 seconds close it too. The numbers are per process,
+  and are bytes as they arrive: in memory a body takes several times that.
+
 Tests: the shell tests of `docs/debut/install-spec.md` §5.5 plus the rules above (`test/http.test.ts`):
 two keys in one process see only their own data; the key appears in no response or captured output; a
 foreign `Origin` is `403`; `GET`/`DELETE` are `405`; a body over 1 MiB is `413`; broken JSON is `400`;
