@@ -13,7 +13,8 @@ unchanged. The contract is the spec and `apps/api/openapi.json`; where this page
   have no Node or no terminal, the **HTTP entry** below (`src/http-main.ts`). The stdio process
   opens no port.
 - **Configuration:** environment variables only. `LEVYRAIL_API_URL` (https, or http to localhost,
-  checked like the SDK's `baseUrl`) and `LEVYRAIL_API_KEY` (an **agent** key). A missing or invalid
+  checked like the SDK's `baseUrl`; `LEVYRAIL_BASE_URL`, the name in the SDKs' examples, is read when
+  it is not set) and `LEVYRAIL_API_KEY` (an **agent** key). A missing or invalid
   value stops the process at start with a message that never contains the key. Optional:
   `LEVYRAIL_MCP_VERIFY` (`auto`, `on` or `off`; see "verify", rule 2).
 - **Tenant scope comes from the key and nowhere else.** No tool takes an org, client, agent or key
