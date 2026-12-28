@@ -95,7 +95,7 @@ function Frame({
 
 /**
  * Segments of a line, broken at each null (a gap, never a zero). `floor` is the value drawn at
- * the bottom: 0 by default; a running total is drawn from its first value, or growth looks flat.
+ * the bottom: 0 by default; a running total is drawn from its smallest value, or growth looks flat.
  */
 export function lineSegments(
   values: readonly (number | null)[],
@@ -142,7 +142,7 @@ export function LineChart({
   values: readonly (number | null)[];
   unit?: string;
   height?: number;
-  /** A running total: drawn from its first value, with both end values written under it. */
+  /** A running total: drawn from its smallest value (its first, as it only grows), with both end values written under it. */
   fromFirst?: boolean;
 }) {
   const empty = values.every((v) => v === null);
