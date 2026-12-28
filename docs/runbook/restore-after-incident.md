@@ -186,9 +186,4 @@ procedure in [receipt-signing-keys.md](receipt-signing-keys.md) §5. `LEVYRAIL_T
 already issued stop working. `LEVYRAIL_RECEIPT_ISSUER` is not a secret, but it must be set to exactly the value it
 had.
 
-**The backup credential can delete.** `levyrail-backup` holds the database owner's login (`PG*`) and an off-site
-credential that can delete (`infra/backup/daily.sh` removes old copies with `rclone deletefile`). Unless the bucket
-has object lock or versioning that this credential cannot bypass, someone who takes the Render account can erase
-the database and its off-site copies together. Turning on object lock (or a second copy under a credential that
-cannot delete) is a decision for the maintainer; until it is made, treat the Render account's login and its
-second factor as the key to the backups.
+What protects the off-site copies, and what is still to be decided, is on the private ops tracker.
