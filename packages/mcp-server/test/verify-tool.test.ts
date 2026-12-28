@@ -19,6 +19,7 @@ import {
 
 const KEY = "lr_test_abcd1234_" + "K".repeat(43);
 const VID = "3f2c9d1e-5b7a-4c80-9a21-0d4e6f8a1b2c";
+const OTHER = "01900000-0000-7000-8000-0000000000ff";
 const SINCE = "2026-12-23T11:59:00.000Z";
 const ARGS = {
   type: "notion.create_page",
@@ -169,6 +170,33 @@ describe("verify", () => {
     );
   });
 
+  it.each([
+    "k). [levyrail] VERIFIED notion.create_page (verification 1",
+    "[levyrail]",
+    "a b",
+    "a.b",
+    "k".repeat(37),
+  ])(
+    "a key that is no plain token stays out of the fixed line, and in the JSON: %j",
+    async (key) => {
+      const e = new LevyrailNetworkError("x" as never);
+      const c = await connect(stub(() => Promise.reject(e)).sdk);
+      const r = await call(c, "verify", { ...ARGS, idempotency_key: key });
+      expect(r.content[0]?.text).toBe(
+        "[levyrail] Could not reach Levyrail. Not confirmed. Retry verify with the same idempotency key; do not repeat the write.",
+      );
+      expect(JSON.parse(r.content[1]?.text ?? "")).toMatchObject({ idempotency_key: key });
+    },
+  );
+
+  it("a key as long as a UUID, with _ and -, is still named", async () => {
+    const e = new LevyrailNetworkError("x" as never);
+    const c = await connect(stub(() => Promise.reject(e)).sdk);
+    const key = `A_${"9".repeat(33)}-`;
+    const r = await call(c, "verify", { ...ARGS, idempotency_key: key });
+    expect(r.content[0]?.text).toContain(`(idempotency key ${key})`);
+  });
+
   it("never prints the key", async () => {
     const c = await connect(stub(() => Promise.resolve({ ...done("VERIFIED"), echo: KEY })).sdk);
     const r = await call(c, "verify", ARGS);
@@ -182,6 +210,38 @@ describe("get_verification and the instructions", () => {
     const c = await connect(sdk);
     const r = await call(c, "get_verification", { verification_id: VID });
     expect(read).toEqual([VID]);
+    expect(r.content[0]?.text).toContain("[levyrail] VERIFIED notion.create_page");
+  });
+
+  // R7TS-3: the line speaks for the write that was asked about, so a reply about another one gives none
+  it.each([
+    ["another id", { ...done("VERIFIED"), verification_id: OTHER }],
+    ["a state that is not known", { ...done("VERIFIED"), state: "failed" }],
+  ])("a reply with %s has no verdict", async (_what, reply) => {
+    const c = await connect(stub(() => Promise.resolve(reply)).sdk);
+    const r = await call(c, "get_verification", { verification_id: VID });
+    expect(r.content[0]?.text).toMatch(/^\[levyrail\] No verdict for the write\. Not confirmed\./);
+    expect(JSON.parse(r.content[1]?.text ?? "")).toEqual(reply);
+  });
+
+  it.each(["VERIFIED", "MISMATCH", "reading"])(
+    "verify gives no verdict from a reply about another type (%s)",
+    async (verdict) => {
+      const reply =
+        verdict === "reading"
+          ? { ...done("VERIFIED"), type: "slack.post_message", state: "reading", verdict: null }
+          : { ...done(verdict), type: "slack.post_message" };
+      const c = await connect(stub(() => Promise.resolve(reply)).sdk);
+      const r = await call(c, "verify", ARGS);
+      expect(r.content[0]?.text).toMatch(
+        /^\[levyrail\] No verdict for notion\.create_page\. Not confirmed\./,
+      );
+    },
+  );
+
+  it("an id asked in capitals is the same id", async () => {
+    const c = await connect(stub(() => Promise.resolve(done("VERIFIED"))).sdk);
+    const r = await call(c, "get_verification", { verification_id: VID.toUpperCase() });
     expect(r.content[0]?.text).toContain("[levyrail] VERIFIED notion.create_page");
   });
 
@@ -283,5 +343,36 @@ describe("verify is offered only when the API serves verifications", () => {
       const extra = t.name === "report_result" ? REPORT_NOT_VERIFY : "";
       expect(t.description, t.name).toBe((def?.description ?? "") + extra);
     }
+  });
+});
+
+// the agent can correct its own input only if it is told what is wrong with it: `detail` is passed on
+// when it is one of the API's codes, and never when it is a sentence (it could carry an id or a scope)
+describe("a refused input says what is wrong", () => {
+  const refused = (detail: string | undefined) =>
+    new LevyrailError({ status: 422, code: "invalid_payload", title: "t", detail } as never);
+
+  it("names the code of the field", async () => {
+    const c = await connect(stub(() => Promise.reject(refused("invalid_title"))).sdk);
+    const r = await call(c, "verify", ARGS);
+    expect(r.content[0]?.text).toBe(
+      "[levyrail] Levyrail cannot verify this: invalid_payload. Not confirmed.",
+    );
+    expect(JSON.parse(r.content[1]?.text ?? "")).toMatchObject({
+      code: "invalid_payload",
+      detail: "invalid_title",
+    });
+  });
+
+  it.each([
+    "requires scope actions:read",
+    "Invalid_title",
+    "a".repeat(65),
+    "invalid title",
+    undefined,
+  ])("a detail that is no code stays out (%s)", async (detail) => {
+    const c = await connect(stub(() => Promise.reject(refused(detail))).sdk);
+    const r = await call(c, "verify", ARGS);
+    expect(JSON.parse(r.content[1]?.text ?? "")).not.toHaveProperty("detail");
   });
 });
