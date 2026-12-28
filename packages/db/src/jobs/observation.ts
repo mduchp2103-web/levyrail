@@ -80,7 +80,8 @@ async function ofThisActionOnly(
         eq(actionObservations.orgId, job.orgId),
         ne(actionObservations.actionId, job.actionId),
         eq(actionObservations.result, "present"),
-        // R7-C16-2: an action whose check failed holds no object.
+        // R7-C16-2: an action whose check then failed (the object changed after its read passed)
+        // no longer holds it; its own report, if any, still does (below).
         ne(actions.verificationStatus, "FAILED"),
         sql`${actionObservations.evidence}->>'provider' = ${provider}`,
         sql`${actionObservations.evidence}->>'object_id' = ${object}`,
@@ -109,8 +110,9 @@ async function ofThisActionOnly(
         ne(executionReports.actionId, job.actionId),
         or(eq(executionReports.externalActionId, object), byLastPart),
         ne(executionReports.outcome, "failed"),
-        // R7-C16-2: a report that came after its token (late) is no claim on the object.
-        eq(executionReports.late, false),
+        // R7-C16-2: a late report still holds the object. It was late only because its token had
+        // ended (expired, or revoked by a switch), and the object it names can be its own: ignoring
+        // it would let this action take and verify another's refund. That case waits for a person.
         sql`starts_with(${actions.type}, ${`${provider}.`})`,
         sameKind,
       ),

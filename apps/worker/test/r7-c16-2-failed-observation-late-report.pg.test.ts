@@ -1,7 +1,8 @@
 // REAL POSTGRES + a fake Stripe over HTTPS, R7-C16-2 (low): the reconcile read of a delegated action
 // whose execution is UNKNOWN is held back (`object_reused`) by another action's claim on the same
-// object. A report that came late (after its token, `late`), and a passing observation of an action
-// whose check then FAILED, claimed it too, so the action waited for a person. They no longer do.
+// object. A passing observation of an action whose check then FAILED claimed it too, so the action
+// waited for a person: it no longer does. A late report (its token had ended) still holds the object,
+// since the object can be its own (review at 37832c3e: otherwise a false VERIFIED, rules 5 and 6).
 // The setup is that of observe-connector.pg.test.ts (F16-13). Two tenants, each with its Stripe account.
 import { randomBytes } from "node:crypto";
 import { actionSnapshot, createRegistry, customAdapter } from "@levyrail/actions-core";
@@ -276,11 +277,11 @@ describePg("reconcile job of a delegated stripe.refund: connector_read (real Pos
     return withOrg(pgx.worker, ten.B.org, (tx) => recordObservation(tx, job, read, new Date()));
   };
 
-  it("a late report of the same refund by another action stands in nobody's way", async () => {
+  it("a late report of the same refund by another action still holds it: the action waits for a person", async () => {
     for (const k of ["A", "B"] as const) {
       const other = await proposed(k, "stripe.refund", refundOf(`pi_l${k}`));
       await reported(k, other, "succeeded", `re_l${k}`);
-      // The report came after its token had expired (late): it is no claim on the object.
+      // The report came after its token had ended (late): the refund can still be that action's.
       await pgx.admin.transaction(async (tx) => {
         await tx.execute(sql`set local session_replication_role = replica`);
         await tx.execute(
@@ -289,15 +290,15 @@ describePg("reconcile job of a delegated stripe.refund: connector_read (real Pos
       });
       const id = await lost(k, `pi_l${k}`);
       serve(`pi_l${k}`, [refund(`re_l${k}`, `pi_l${k}`, later())]);
-      expect(await reconcile(id)).toBe("succeeded");
-      expect((await state(id))?.exec).toBe("SUCCEEDED");
+      expect(await reconcile(id)).toBe("retry_scheduled");
+      expect((await state(id))?.exec).toBe("UNKNOWN");
     }
   });
 
   it("a passing observation of an action whose check then failed stands in nobody's way", async () => {
     const other = await lost("B", "pi_f");
     expect(await seen(other, "stripe", "re_f")).toBe("succeeded");
-    // Its check failed afterwards: the object was not that action's.
+    // Its check failed afterwards (the object changed after its read passed).
     await pgx.admin.transaction(async (tx) => {
       await tx.execute(sql`set local session_replication_role = replica`);
       await tx.execute(
