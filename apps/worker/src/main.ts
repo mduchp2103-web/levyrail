@@ -56,6 +56,7 @@ import { boundedViesClient } from "./vat.js";
 import { wordPressFactory } from "./wordpress.js";
 import { DEFAULT_REGISTRY, UNDO_SETTLE_MS } from "./run.js";
 import { type VerifyDeps, connectorPortFor } from "./verify/run.js";
+import { publicCheckOn, publicCheckPass } from "./verify/public-check-pass.js";
 import { type VerifyPassDeps, runVerifyPass, verifyLeaseSeconds } from "./verify/verify-pass.js";
 
 /**
@@ -229,6 +230,15 @@ export async function main(
         // ...and the verify-only reads (ADR-032 §3.4): always on, because a job exists only once
         // the API stored a verification; each read uses the org's own pinned account.
         verify: verifyLoopSettings(db, publicCheck, connector, config.leaseSeconds),
+        // ...and the checks of public pages (ADR-038): with the switch off it only ends what waits.
+        publicChecks: {
+          run: publicCheckPass({
+            on: publicCheckOn(env),
+            log: (l) => {
+              console.error(l);
+            },
+          }),
+        },
       },
       stop.signal,
     );
