@@ -115,6 +115,12 @@ only by this sentence and the section above; it is not weakened for any other pu
    erasure never turns an unknown outcome into a lost one, and overwriting an `UNKNOWN` action would
    remove the read-only reconciliation that rule 5 relies on. `AUTHORIZED` and `PENDING` actions
    that have not started are left as they are; they cannot run (point 1).
+   **Verify-only reads count** (F16-1, 28/12): a queued or claimed read of a verification refuses the
+   erasure too; an open signing job does not (ADR-018a). **One moment stays open** (F16-10): an
+   e-mail, chat message or webhook that the worker has already taken to send at the moment of the
+   erasure still goes out, to the address it had. The database records an attempt before the call
+   and its outcome after it, so it cannot tell "leaving now" from "outcome unknown"; the send itself
+   ends within its own deadline of seconds.
 3. **A reviewer cannot approve erased content.** An action that is `PENDING` and erased is
    shown by the web with the existing "no content to review" message (`snapshot.content` is
    `null`) and no decision is offered.
