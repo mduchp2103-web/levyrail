@@ -13,7 +13,8 @@ unchanged. The contract is the spec and `apps/api/openapi.json`; where this page
   have no Node or no terminal, the **HTTP entry** below (`src/http-main.ts`). The stdio process
   opens no port.
 - **Configuration:** environment variables only. `LEVYRAIL_API_URL` (https, or http to localhost,
-  checked like the SDK's `baseUrl`) and `LEVYRAIL_API_KEY` (an **agent** key). A missing or invalid
+  checked like the SDK's `baseUrl`; `LEVYRAIL_BASE_URL`, the name in the SDKs' examples, is read when
+  it is not set) and `LEVYRAIL_API_KEY` (an **agent** key). A missing or invalid
   value stops the process at start with a message that never contains the key. Optional:
   `LEVYRAIL_MCP_VERIFY` (`auto`, `on` or `off`; see "verify", rule 2).
 - **Tenant scope comes from the key and nowhere else.** No tool takes an org, client, agent or key
@@ -51,7 +52,7 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
   rebinding: a request with an `Origin` header is refused (`403`) unless that origin is listed in
   `LEVYRAIL_MCP_ALLOWED_ORIGINS` (comma-separated, exact match). Agents and command-line clients
   send none and are not affected. The default list is empty.
-- **Configuration, from the environment only:** `LEVYRAIL_API_URL` (as for stdio), `PORT` (default
+- **Configuration, from the environment only:** `LEVYRAIL_API_URL` (the same check as for stdio; only this name is read), `PORT` (default
   3000), `LEVYRAIL_MCP_ALLOWED_ORIGINS` (default empty), `LEVYRAIL_MCP_VERIFY` (optional; see
   "verify", rule 2), `LEVYRAIL_MCP_FORWARD_SECRET` (optional; 32 or more visible ASCII characters,
   the same value as on `levyrail-api`, typed at the deploy and never in `render.yaml`; see point 6 of
@@ -62,6 +63,15 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
   own limits and quotas still apply to the key on top of these.
 - **Only the path of the request line is read**; the client's `Host` header is never parsed, and a
   request that cannot be read is `400`, so no request can stop the process.
+
+- **Bodies** are read before the API has checked any key, so what they can hold is bounded
+  (`src/body-budget.ts`). A whole body has 10 seconds to arrive, else `408` `{"error":"body_timeout"}`.
+  One address (an IPv6 client by its /64) may have 8 MiB of bodies in the process at once, and all
+  callers together 32 MiB, else `503` `{"error":"too_many_bodies"}` with `Retry-After: 1`. The first
+  64 KiB of a body may go to 12 MiB and 48 MiB, so large bodies do not refuse ordinary calls, and
+  small ones are bounded too. A body counts until its answer is ready. On both answers the connection
+  is closed; headers that do not end in about 10 seconds close it too. The numbers are per process,
+  and are bytes as they arrive: in memory a body takes several times that.
 
 Tests: the shell tests of `docs/debut/install-spec.md` §5.5 plus the rules above (`test/http.test.ts`):
 two keys in one process see only their own data; the key appears in no response or captured output; a
@@ -97,7 +107,10 @@ Rules:
    Two keys behind one address each get their own per-key allowance, and share only the broad
    per-address cap. A request is counted only when **every** bucket that applies lets it through: a
    refusal by the address cap spends none of the tenant's own count, and a refusal by the tenant's
-   count spends none of the address cap.
+   count spends none of the address cap. A **quarter** of the address cap is closed to keys the API has not
+   accepted (point 7), so junk keys sent from a hosted client's address leave that much to the
+   accepted keys behind the same address. It helps only a key accepted before, in this process: during
+   such a flood a key that is new, or not seen since a restart, waits like the junk (point 7).
 3. **The address is read as the API reads it:** `LEVYRAIL_MCP_TRUSTED_PROXY_HOPS` (default `0`; with
    `NODE_ENV=production`, as the image sets, the process refuses to start without it) is the MCP's own
    number of proxies in front, set in `render.yaml` (levyrail-mcp), and the address is the element that many places **from the right** of
@@ -197,6 +210,9 @@ bad configuration is refused.
 | `get_receipt`    | `GET /v1/actions/{id}/receipt`               | `action_id` (a UUID)                                                                                                                                                                                                                                                                                                             | the API's `ActionReceiptV1` as JSON, untouched                                     |
 | `get_action`     | `GET /v1/actions/{id}` (`getAction`)         | `action_id` (a UUID)                                                                                                                                                                                                                                                                                                             | the API's `ActionStatusV1` as JSON, untouched                                      |
 | `list_actions`   | `GET /v1/actions` (`listActions`, spec §4.8) | optional `approval_status` (it filters the API's `authorization_status`, same values; `AUTHORIZED` may be by policy, not only by a person; the name avoids auth, which no tool field may contain), `execution_status`, `verification_status`, `execution_mode` (each one of the API's values), `type`, `limit` (1–100), `cursor` | the API's `ListActionsResponse` as JSON, untouched: one page and its `next_cursor` |
+
+Where the API serves verifications, `verify` and `get_verification` (docs/integrations/agent-discovery.md §3)
+stand before these in the list, because a client shows the tools in the server's order.
 
 Rules for the results:
 
@@ -404,7 +420,7 @@ Tests: `test/confirmations-tool.test.ts`.
 
 A failed call is a tool result with `isError: true` whose text is JSON with `code`, `status` (`null`
 for a network failure), `retryable`, `outcome_unknown`, `attempts`, `idempotency_key` and, when the
-API sent them, `retry_after_seconds`, the field `errors`, `scope` (of a `kill_switch_active`), and
+API sent them, `retry_after_seconds`, `detail` when it is a code such as `invalid_title` (never a sentence), the field `errors`, `scope` (of a `kill_switch_active`), and
 `limit` and `held` (of a `wallet_limit_exceeded`; `held` only for `per_day` or `per_month`, a
 decimal string of atomic units), and `reason` (of a `not_undoable`). It never contains the key, the request body or the URL's
 credentials.

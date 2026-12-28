@@ -262,7 +262,7 @@ function appOrigin(env: Env, mode: RuntimeEnv): string {
 }
 
 /** The login role a connection URL names, or null when it is not a PostgreSQL URL with one. */
-function urlUser(raw: string): string | null {
+export function urlUser(raw: string): string | null {
   try {
     const url = new URL(raw);
     if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") return null;

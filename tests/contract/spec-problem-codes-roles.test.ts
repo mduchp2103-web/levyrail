@@ -1,8 +1,9 @@
 // §6.3b of the spec names the problem codes of ADR-017 in "Problem answers (added to `PROBLEMS` by C2
 // with the routes)". `insufficient_role` is added with the first route that answers it (the audit
 // export, ADR-027 §2.7): it is in PROBLEMS with the status and retry flag of the table, and its
-// member `required_role` is in the Problem object. `last_owner` and `not_account_holder` are not
-// added until the routes that answer them are (the members routes); this test says so, so that the
+// member `required_role` is in the Problem object. `not_account_holder` came with
+// `POST /v1/clients` (§2.5). `last_owner` is not added until the route that answers it is (the
+// members routes); this test says so, so that the
 // day one of them is added without its row, or a row loses its code, it fails.
 import { readFileSync } from "node:fs";
 import { PROBLEMS, Problem, problem } from "../../packages/contracts/src/problem.js";
@@ -16,11 +17,15 @@ const rows = [
     .matchAll(/^\| `([a-z_]+)` *\| (\d{3}) +\| (yes|no) +\|/gm),
 ].map((m) => ({ code: m[1] as string, status: Number(m[2]), retryable: m[3] === "yes" }));
 const table = PROBLEMS as Record<string, { status: number; retryable: boolean } | undefined>;
-const LATER = ["last_owner", "not_account_holder"];
+const LATER = ["last_owner"];
 
 describe("the problem codes of ADR-017 (§6.3b)", () => {
   it("the table lists the three codes", () => {
-    expect(rows.map((r) => r.code)).toEqual(["insufficient_role", "last_owner", ...LATER.slice(1)]);
+    expect(rows.map((r) => r.code)).toEqual([
+      "insufficient_role",
+      "last_owner",
+      "not_account_holder",
+    ]);
   });
 
   it("insufficient_role is a 403 that is not retryable", () => {
@@ -38,7 +43,7 @@ describe("the problem codes of ADR-017 (§6.3b)", () => {
     }
   });
 
-  it("the codes of the members routes are not in PROBLEMS yet", () => {
+  it("last_owner is not in PROBLEMS yet", () => {
     for (const c of LATER) expect(table[c], c).toBeUndefined();
   });
 

@@ -37,6 +37,7 @@ describe("no verdict (§4 cases 7, 8)", () => {
     [refused(422, "object_required"), "rejected"],
     [refused(422, "sandbox_not_verifiable"), "rejected"],
     [refused(418, "teapot"), "rejected"],
+    [refused(429, "quota_exceeded"), "quota_exceeded"],
   ])("%s: the tool's result comes back, and the gate fails in both modes", async (e, reason) => {
     for (const onNoVerdict of ["closed", "open"] as const) {
       const lr = handle(port([e]).p, { onNoVerdict, minVerified: 0 });
@@ -49,8 +50,8 @@ describe("no verdict (§4 cases 7, 8)", () => {
   });
 
   it.each([
+    // A spent quota is in the table above: it fails the gate in both modes (§2.3).
     [offline(), "levyrail_unavailable"],
-    [refused(429, "quota_exceeded"), "quota_exceeded"],
   ])("%s: closed fails the gate; open lets it through as not checked", async (e, reason) => {
     const at = async (onNoVerdict: "closed" | "open") => {
       const lr = handle(port([e]).p, { onNoVerdict, minVerified: 0 });

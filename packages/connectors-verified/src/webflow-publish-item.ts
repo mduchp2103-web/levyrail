@@ -99,7 +99,7 @@ export const webflowPublishItemAdapter: Adapter = {
     const fields: Record<string, NotionPropertyValue> = {};
     for (const [name, v] of Object.entries(p.fields)) {
       const e = plainFieldValue(v);
-      if (e === null) return [];
+      if (e === null || !validFieldName(name)) return [];
       fields[name] = e;
     }
     if (Object.keys(fields).length === 0) return [];

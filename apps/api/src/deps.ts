@@ -11,6 +11,7 @@ import type { ErrorCounter } from "./error-counter.js";
 import type { SignInCodeCounter } from "./signin-code-counter.js";
 import type { ChatRouteDeps } from "./routes/chat.js";
 import type { PlanReservationDeps } from "./routes/plan-reservations.js";
+import type { PublicChecksDeps } from "./routes/public-checks.js";
 import type { BrandingStore } from "./routes/report-branding.js";
 import type { WebhookDeliveryStore, WebhookStore } from "./routes/webhooks.js";
 import type { ExportStore } from "./routes/report-export.js";
@@ -25,9 +26,12 @@ import type { MailchimpNetwork } from "./mailchimp-connect/checks.js";
 import type { SlackInstallDeps, SlackSeal } from "./routes/slack-install.js";
 import type { ConfirmationEmailRouteDeps } from "./routes/confirmation-email.js";
 import type { EmailCheckRouteDeps } from "./routes/email-checks.js";
+import type { OwnerDeps } from "./routes/owner.js";
 
 export interface ApiDeps {
   readonly db: Db;
+  /** The owner's page of totals (ADR-005 §18). Absent → nobody is the owner and the routes are not registered. */
+  readonly owner?: OwnerDeps;
   /**
    * Unused since LEV-005a (tax routes archived): nothing reads `quote` or `webhookSecrets`. They
    * stay optional only so the existing test fixtures that still pass them keep compiling; they
@@ -55,6 +59,12 @@ export interface ApiDeps {
    */
   readonly planReservations?: PlanReservationDeps;
   /**
+   * `POST /public/checks` and the asker's read and withdrawal (ADR-038). Absent → the routes are not
+   * registered; present with `enabled: false` → asking a check is the router's own 404 while the
+   * asker's read and withdrawal keep working.
+   */
+  readonly publicChecks?: PublicChecksDeps;
+  /**
    * `GET /internal/e2e/outbox` (ADR-005 §8 item 1). Present only with the `outbox` e-mail
    * provider; absent → the route is not registered.
    */
@@ -78,6 +88,10 @@ export interface ApiDeps {
   readonly runtimeEnv?: RuntimeEnv;
   /** Budget per request, ms (default 10 000). */
   readonly timeoutMs?: number;
+  /** ADR-005 §16: the most requests this process handles at once; over it the answer is a 503 with `Retry-After`. Absent: no ceiling (tests); `main` always gives one. */
+  readonly maxInFlight?: number;
+  /** ADR-005 §16 point 6: ms a request may take to send its whole body before it holds a slot (default 2 000). */
+  readonly bodyDeadlineMs?: number;
   /** The count of server errors shown on `/ready` (issue #302). Default: one per app; tests give a clock. */
   readonly errorCounter?: ErrorCounter;
   /** The count of refused sign-in codes shown on `/ready` (ADR-005b §8, #2235). Default: one per app; tests give a clock. */

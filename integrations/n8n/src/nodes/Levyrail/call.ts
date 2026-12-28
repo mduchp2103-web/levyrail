@@ -94,6 +94,17 @@ const object = (v: unknown, name: string): Record<string, unknown> => {
   const parsed: unknown = typeof v === "string" ? parseJson(v) : v;
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
     throw new ParameterError(`${name} must be a JSON object`);
+  // the SDK refuses these too, but there an error no longer says that nothing was sent
+  try {
+    JSON.stringify(parsed, (_key, x: unknown) => {
+      if (typeof x === "number" && !Number.isFinite(x))
+        throw new ParameterError(`${name} holds a number that is too large for JSON`);
+      return x;
+    });
+  } catch (e) {
+    if (e instanceof RangeError) throw new ParameterError(`${name} is nested too deeply`);
+    throw e;
+  }
   return parsed as Record<string, unknown>;
 };
 const LIST_FILTERS: Record<string, string> = {
@@ -196,7 +207,7 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
       const filters = object(p("filters"), "filters");
       const query = Object.fromEntries(
         Object.entries(filters).flatMap(([k, v]) =>
-          LIST_FILTERS[k] === undefined || v === "" ? [] : [[LIST_FILTERS[k], v]],
+          Object.hasOwn(LIST_FILTERS, k) && v !== "" ? [[LIST_FILTERS[k], v]] : [],
         ),
       ) as ListActionsQuery;
       return read(() => client.actions.list(query));
@@ -387,7 +398,10 @@ export function failure(e: unknown, idempotencyKey: string | null): Record<strin
 
 // a server's text in an n8n message stays on one line
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f]+/g;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
+
+// ... and its `code` is named there only when it has the shape of one, as in the SDK
+const CODE = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 /** One item: the reply as the API gave it, or the failure (as output, or thrown). */
 export async function runItem(
@@ -430,7 +444,8 @@ export async function runItem(
             .slice(0, 200)
         : f.message;
     const detail = typeof said === "string" && said !== "" ? `: ${said}` : "";
-    const message = `Levyrail ${String(f.code)}${status}, outcome_unknown: ${String(f.outcome_unknown)}${detail}`;
+    const code = typeof f.code === "string" && CODE.test(f.code) ? f.code : "invalid_code";
+    const message = `Levyrail ${code}${status}, outcome_unknown: ${String(f.outcome_unknown)}${detail}`;
     const description =
       f.outcome_unknown === true && key !== null
         ? `The call may have been done. Run it again with the idempotency key ${key}, never with a new key. ${JSON.stringify(f)}`
