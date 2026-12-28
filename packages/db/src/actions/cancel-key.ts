@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { sqlStateOf } from "../receipt-signer.js";
 import { actions } from "../schema.js";
@@ -34,9 +34,11 @@ export interface CancelKeyActionsResult {
 
 /**
  * SQLSTATEs of a race with another writer on one action (a decision, an execution token, the
- * worker's claim): that action is skipped, its savepoint rolled back, the rest go on.
+ * worker's claim), and `55P03`, a lock wait that ran out under the caller's `lock_timeout`
+ * (ADR-005 §19): that action is skipped, its savepoint rolled back, the rest go on. `57014`, the
+ * statement's own limit, is not here: it ends the call.
  */
-const RACE = new Set(["40001", "40P01", "23514"]);
+const RACE = new Set(["40001", "40P01", "23514", "55P03"]);
 
 /**
  * L1-3: cancels, as a person of the key's org, the actions `apiKeyId` proposed that have not
@@ -49,6 +51,9 @@ const RACE = new Set(["40001", "40P01", "23514"]);
  * `skipped`; it is never retried here. Run inside `withOrg` of `principal.orgId`: a key of another
  * org reaches nothing (the org filter and RLS). The caller checks the person's role; it is best
  * run in its own transaction, after the key's revocation has committed.
+ *
+ * A person's undo copies the key of the action it undoes (ADR-020) but is that person's request:
+ * an action with a `proposed_by_user_id` is never looked at (ADR-005 §19).
  *
  * Not covered: actions dispatching or with an execution token (they end by report or expiry), and
  * older actions with no `api_key_id`.
@@ -72,6 +77,7 @@ export async function cancelOpenActionsOfKey(
       and(
         eq(actions.orgId, principal.orgId),
         eq(actions.apiKeyId, apiKeyId),
+        isNull(actions.proposedByUserId),
         inArray(actions.authorizationStatus, ["PENDING", "AUTHORIZED"]),
         inArray(actions.executionStatus, ["NOT_STARTED", "QUEUED"]),
         after === undefined
