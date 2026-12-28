@@ -2,9 +2,11 @@
 // and PostgreSQL's code, never the statement, a value, the server's text or the connection.
 // Two-tenant data: N/A (migration bookkeeping; no tenant row is read or written).
 import { randomBytes } from "node:crypto";
+import { MIGRATIONS_FOLDER } from "@levyrail/db";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadMigrateConfig, migrateDiagnostic } from "../src/config.js";
+import { migrationNames } from "../src/failure.js";
 import { runMigrations } from "../src/main.js";
 
 const admin = process.env.DATABASE_URL;
@@ -56,13 +58,14 @@ describe.skipIf(admin === undefined)("migration job: what a failure says (real P
     databases.push(db);
     return db;
   };
-  const line = (db: string) =>
+  const line = (db: string, onBusy: (line: string) => void = () => undefined) =>
     runMigrations(
       loadMigrateConfig({
         LEVYRAIL_ENV: "development",
         MIGRATION_DATABASE_URL: urlFor(db, owner),
         LEVYRAIL_RUNTIME_ROLE: `levyrail_frt_${suffix}`,
       }),
+      { pauseMs: 20, onBusy },
     ).then(
       () => "no error",
       (e: unknown) => migrateDiagnostic(e),
@@ -102,5 +105,56 @@ describe.skipIf(admin === undefined)("migration job: what a failure says (real P
     });
     // the server says why it ended the session; a cut without a word has the driver's error
     expect(text).toBe("migration job stopped: unexpected error (57P01; details withheld)");
+  }, 60_000);
+
+  /** Another session is about to make a table of the first migration, so the job waits for it. */
+  const inTheWay = async (
+    db: string,
+    f: (letGo: () => Promise<unknown>) => Promise<void>,
+  ): Promise<void> => {
+    await withClient(urlFor(db), (c) =>
+      c.query(`alter role ${owner} in database ${db} set lock_timeout = '150ms'`),
+    );
+    await withClient(urlFor(db, owner), async (other) => {
+      await other.query("begin");
+      await other.query("create table organizations (v text)");
+      await f(() => other.query("rollback"));
+    });
+  };
+  const recorded = async (db: string) =>
+    (
+      await withClient(urlFor(db), (c) =>
+        c.query<{ n: number }>("select count(*)::int as n from drizzle.__drizzle_migrations"),
+      )
+    ).rows[0]?.n;
+
+  it("F16-33: a lock that is taken is tried again, and every migration is applied once", async () => {
+    const db = await fresh();
+    const said: string[] = [];
+    await inTheWay(db, async (letGo) => {
+      let free: Promise<unknown> = Promise.resolve();
+      const text = await line(db, (l) => {
+        said.push(l);
+        free = letGo();
+      });
+      await free;
+      expect(text).not.toMatch(/55P03/);
+    });
+    expect(said).toEqual([
+      expect.stringMatching(
+        /^busy, trying again \(2 of 3\): a statement of migration 0000_[a-z0-9_]+ failed \(55P03\); no migration of this run was applied$/,
+      ),
+    ]);
+    expect(await recorded(db)).toBe(migrationNames(MIGRATIONS_FOLDER).length);
+  }, 60_000);
+
+  it("F16-33: it gives up after the third try, with nothing applied", async () => {
+    const db = await fresh();
+    const said: string[] = [];
+    await inTheWay(db, async () => {
+      expect(await line(db, (l) => said.push(l))).toMatch(/0000_[a-z0-9_]+ failed \(55P03\)/);
+    });
+    expect(said).toHaveLength(2);
+    expect(await recorded(db)).toBe(0);
   }, 60_000);
 });
