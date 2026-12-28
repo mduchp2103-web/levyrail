@@ -146,6 +146,30 @@ function sameTarget(status: ActionStatus, target: ReceiptTarget): boolean {
  * buttons exist only while the status answer names the same hash. After every decision, accepted
  * or refused, the action is loaded again; a decision is never sent a second time by the page.
  */
+/**
+ * R6-12f: while the decision bar shows, its height is kept on the page's root, so the scroll
+ * padding (styles.css) stops a focused control above it, not under it. A callback ref: the bar
+ * comes and goes with the decision, and its height grows with the reject question.
+ */
+const BAR_HEIGHT = "--lr-decision-bar-height";
+function useBarHeight(): (el: HTMLDivElement | null) => void {
+  const observer = useRef<ResizeObserver | null>(null);
+  return useCallback((el: HTMLDivElement | null) => {
+    observer.current?.disconnect();
+    observer.current = null;
+    const root = document.documentElement.style;
+    if (el === null || typeof ResizeObserver === "undefined") {
+      root.removeProperty(BAR_HEIGHT);
+      return;
+    }
+    const ro = new ResizeObserver(() => {
+      root.setProperty(BAR_HEIGHT, `${String(Math.ceil(el.getBoundingClientRect().height))}px`);
+    });
+    ro.observe(el);
+    observer.current = ro;
+  }, []);
+}
+
 export function ActionDetail({ api, id }: { api: Api; id: string }) {
   const cache = useReadCache();
   const [state, setState] = useState<State>(() => {
@@ -180,6 +204,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   // is gone; the notice that says what happened takes the focus, which also has it read out.
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
+  const barRef = useBarHeight();
   const backToCancel = useRef(false);
   const shown = state.kind === "ready" && notice !== null && sending === null;
   useLayoutEffect(() => {
@@ -633,7 +658,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       {decidable && (
         // Web v3: one bar holds the decision and names the version Approve binds to (C12's
         // approval.html item 4); styles.css keeps it on screen.
-        <div role="group" aria-label="Decision" className="decision-bar">
+        <div role="group" aria-label="Decision" className="decision-bar" ref={barRef}>
           <p className="decision-version" data-testid="bar-version">
             Approves version {shortHash(snapshot.hash)}
           </p>
