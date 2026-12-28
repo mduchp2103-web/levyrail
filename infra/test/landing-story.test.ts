@@ -9,7 +9,8 @@ const text = (file: string) =>
   readFileSync(resolve(root, file), "utf8")
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ");
-const lead = "Levyrail checks what your AI agents did, at the source, and keeps a signed receipt.";
+const lead =
+  "Levyrail checks what your AI agents did, at the source where it can, and keeps a signed receipt.";
 
 describe("the landing's story leads with checks and receipts", () => {
   it("the docs lead and llms.txt open with the same sentence", () => {
