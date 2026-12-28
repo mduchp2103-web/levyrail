@@ -584,7 +584,10 @@ async function read(
       const page = bodyOf(r);
       const id = str(page.id);
       const edited = iso(page.last_edited_time);
-      if (id === null || edited === null) throw new Unavailable("read_failed");
+      const trashed = page.archived === true || page.in_trash === true;
+      // A page that does not say whether it is archived proves nothing (hard rule 6).
+      if (id === null || edited === null || (!trashed && page.archived !== false))
+        throw new Unavailable("read_failed");
       const all = isObj(page.properties) ? page.properties : {};
       const properties: Record<string, NotionPropertyValue> = {};
       // Only the properties the plan names: the rest of the page is never read into Levyrail.
@@ -597,7 +600,7 @@ async function read(
           {
             id,
             last_edited_time: edited,
-            archived: page.archived === true || page.in_trash === true,
+            archived: trashed,
             properties,
           },
         ],
