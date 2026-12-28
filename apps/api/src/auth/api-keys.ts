@@ -377,12 +377,10 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
       // Only `true` (ADR-014 §2.1): absent is a real key; false, null or a string is not a flag.
       if ("sandbox" in body && sandbox !== true)
         return refused("validation_failed", "sandbox is only ever true");
-      // ADR-005 §10 item 1: a boolean, and not on a sandbox key ("not a sandbox key"); `false` is an
+      // ADR-005 §10 item 1: a boolean; independent of `sandbox` (ADR-014 B-Q4); `false` is an
       // ordinary key. A person's key never gets here with it: its only field is `kind`.
       if ("trial" in body && typeof trial !== "boolean")
         return refused("validation_failed", "trial must be true or false");
-      if (trial === true && sandbox === true)
-        return refused("validation_failed", "a trial key is not a sandbox key");
       if (typeof agentName !== "string" || !AGENT_NAME.test(agentName))
         return refused("validation_failed", "agent_name is not valid");
     }

@@ -2,7 +2,7 @@
 // stops working 24 hours after it is made. The database half (0070: the expiry, the check, the key
 // count, the audit event) has its own tests; this file proves the route half. Two tenants (A, B):
 // the expiry is set by the server and shown in the answer and the list; an ordinary key and a
-// person's key show `null`; `trial` is only a boolean, only on an agent key, never on a sandbox key;
+// person's key show `null`; `trial` is only a boolean, only on an agent key, and independent of a sandbox key;
 // a refusal writes no key and no event; an expired key of A changes nothing for B.
 import { createHmac, randomUUID } from "node:crypto";
 import { CreateApiKeyResponse, ListApiKeysResponse } from "@levyrail/contracts/api";
@@ -114,6 +114,16 @@ describePg("trial keys over POST /v1/api-keys (ADR-005 §10, real Postgres)", ()
     expect(JSON.stringify(list)).not.toContain(made.key);
   });
 
+  it("a key may be both a trial key and a sandbox key (ADR-014 B-Q4: the two are independent)", async () => {
+    const r = await make(a, { kind: "agent", agent_name: "both", trial: true, sandbox: true });
+    expect(r.status).toBe(201);
+    const made = CreateApiKeyResponse.parse(await r.json());
+    expect(made).toMatchObject({ kind: "agent", sandbox: true });
+    expect(Date.parse(made.expires_at ?? "") - Date.parse(made.created_at)).toBe(24 * 3600 * 1000);
+    const seen = await verifyApiKey(pg.app, made.key, { pepper: PEPPER });
+    expect(seen.sandbox).toBe(true);
+  });
+
   it("an ordinary agent key, one with trial:false and a person's key show expires_at null", async () => {
     const plain = CreateApiKeyResponse.parse(
       await (await make(b, { kind: "agent", agent_name: "plain" })).json(),
@@ -132,7 +142,6 @@ describePg("trial keys over POST /v1/api-keys (ADR-005 §10, real Postgres)", ()
     ["a string", { kind: "agent", agent_name: "t1", trial: "true" }],
     ["a number", { kind: "agent", agent_name: "t2", trial: 1 }],
     ["null", { kind: "agent", agent_name: "t3", trial: null }],
-    ["a sandbox key", { kind: "agent", agent_name: "t4", trial: true, sandbox: true }],
   ])("refuses %s with 400 validation_failed: no key, no audit event", async (_name, body) => {
     const [keys, events] = [(await rowsOf(a.org)).length, await created(a.org)];
     const r = await make(a, body);
