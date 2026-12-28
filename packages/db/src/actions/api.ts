@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { actionEvents, actions, approvals, users } from "../schema.js";
 import { cancelAction, decideApproval, type Decision } from "./decide.js";
+import { sqlStateOf } from "../receipt-signer.js";
 import { ActionError } from "./errors.js";
 import type { UserPrincipal } from "./principals.js";
 import { lockAction } from "./transitions.js";
@@ -52,7 +53,21 @@ export interface RecordedDecision {
 
 export type DecisionOutcome =
   | { readonly outcome: "recorded" | "replayed"; readonly approval: RecordedDecision }
-  | { readonly outcome: "expired" | "mismatch" | "not_pending" | "not_found" };
+  | {
+      readonly outcome: "expired" | "mismatch" | "not_pending" | "not_found" | "role_refused";
+    };
+
+/**
+ * R7-12a: the approvals trigger (0110) refuses a decider whose role is not `owner`, `admin` or
+ * `approver`, with 42501 and this text. Only that refusal is `role_refused`; any other 42501 is
+ * thrown as before.
+ */
+function isRoleRefusal(e: unknown): boolean {
+  if (sqlStateOf(e) !== "42501") return false;
+  for (let x: unknown = e; x instanceof Error; x = x.cause)
+    if (x.message.includes("the approver's role may not decide")) return true;
+  return false;
+}
 
 async function existingDecision(db: Db, actionId: string): Promise<RecordedDecision | undefined> {
   const [r] = await db
@@ -108,8 +123,14 @@ export async function decideApprovalOutcome(
       if (e.code === "snapshot_mismatch") return { outcome: "mismatch" };
       if (e.code === "not_found") return { outcome: "not_found" };
     }
+    // R7-12a: a role lowered after the route read it meets the trigger. Nothing was written.
+    if (isRoleRefusal(e)) return { outcome: "role_refused" };
     // not_pending, a unique violation or the approval trigger: another decision got there first.
-    const after = await replay();
+    // An error outside a savepoint (a lock not given in time) has ended this transaction too: the read
+    // then fails with 25P02, which would hide it, so the first error is the one thrown (F14-9).
+    const after = await replay().catch((again: unknown) => {
+      throw sqlStateOf(again) === "25P02" ? e : again;
+    });
     if (after !== undefined) return after;
     if (e instanceof ActionError && e.code === "not_pending") return { outcome: "not_pending" };
     throw e;

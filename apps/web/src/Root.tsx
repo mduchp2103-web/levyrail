@@ -3,7 +3,7 @@ import { AnchorsPage } from "./Anchors.js";
 import { rootsPageOn } from "./public-anchors.js";
 import { App, type AppProps } from "./App.js";
 import { BusyMark } from "./busy.js";
-import { createApiClient } from "./api.js";
+import { type ApiClient, createApiClient } from "./api.js";
 import { PlanReservationPage } from "./PlanReservation.js";
 import { PublicMetricsPage } from "./PublicMetrics.js";
 import { PublicReceiptFrame, PublicReceiptPage } from "./PublicReceipt.js";
@@ -11,8 +11,10 @@ import {
   PUBLIC_VERIFICATION_TITLE,
   PublicVerificationFrame,
   PublicVerificationPage,
+  type VerificationCheck,
   verificationCheck,
 } from "./PublicVerification.js";
+import { PublicFoot } from "./PublicFoot.js";
 import { CONFIRM_PATH } from "./confirm-link.js";
 import { ConfirmRoute } from "./ConfirmPage.js";
 import { receiptSignatureCheck } from "./receipt-check.js";
@@ -109,48 +111,20 @@ function Screens({
   useEffect(() => {
     if (title !== null) document.title = title;
   }, [title]);
-  if (isPublic) {
-    // Exactly one segment is a public id; anything else under /r/ is the same 404.
-    const encoded = /^\/r\/([^/]+)$/.exec(path)?.[1];
-    try {
-      if (encoded !== undefined)
-        return (
-          <PublicReceiptPage
-            client={anonymous}
-            publicId={decodeURIComponent(encoded)}
-            signatureCheck={receiptSignatureCheck()}
-          />
-        );
-    } catch {
-      // A malformed escape is not an id.
-    }
+  if (isPublic)
     return (
-      <PublicReceiptFrame>
-        <p role="alert">{NOT_PUBLIC}</p>
-      </PublicReceiptFrame>
+      <>
+        <PublicReceiptRoute path={path} client={anonymous} />
+        <PublicFoot />
+      </>
     );
-  }
-  if (isVerification) {
-    // As /r/: exactly one segment is a public id; anything else is the same 404.
-    const encoded = /^\/rv\/([^/]+)$/.exec(path)?.[1];
-    try {
-      if (encoded !== undefined)
-        return (
-          <PublicVerificationPage
-            client={anonymous}
-            publicId={decodeURIComponent(encoded)}
-            check={vCheck}
-          />
-        );
-    } catch {
-      // A malformed escape is not an id.
-    }
+  if (isVerification)
     return (
-      <PublicVerificationFrame>
-        <p role="alert">There is no public verification at this address.</p>
-      </PublicVerificationFrame>
+      <>
+        <PublicVerificationRoute path={path} client={anonymous} check={vCheck} />
+        <PublicFoot />
+      </>
     );
-  }
   if (confirm) return <ConfirmRoute client={anonymous} />;
   if (numbers) return <PublicMetricsPage client={anonymous} />;
   if (anchors) return <AnchorsPage client={anonymous} />;
@@ -173,5 +147,57 @@ function Screens({
       <App client={api} {...(humanCheck === undefined ? {} : { humanCheck })} />
       <BusyMark />
     </>
+  );
+}
+
+/** `/r/<id>`: exactly one segment is a public id; anything else under /r/ is the same 404. */
+function PublicReceiptRoute({ path, client }: { path: string; client: ApiClient }) {
+  const encoded = /^\/r\/([^/]+)$/.exec(path)?.[1];
+  try {
+    if (encoded !== undefined)
+      return (
+        <PublicReceiptPage
+          client={client}
+          publicId={decodeURIComponent(encoded)}
+          signatureCheck={receiptSignatureCheck()}
+        />
+      );
+  } catch {
+    // A malformed escape is not an id.
+  }
+  return (
+    <PublicReceiptFrame>
+      <p role="alert">{NOT_PUBLIC}</p>
+    </PublicReceiptFrame>
+  );
+}
+
+/** `/rv/<id>`: as /r/, exactly one segment is a public id; anything else is the same 404. */
+function PublicVerificationRoute({
+  path,
+  client,
+  check,
+}: {
+  path: string;
+  client: ApiClient;
+  check: VerificationCheck | undefined;
+}) {
+  const encoded = /^\/rv\/([^/]+)$/.exec(path)?.[1];
+  try {
+    if (encoded !== undefined)
+      return (
+        <PublicVerificationPage
+          client={client}
+          publicId={decodeURIComponent(encoded)}
+          check={check}
+        />
+      );
+  } catch {
+    // A malformed escape is not an id.
+  }
+  return (
+    <PublicVerificationFrame>
+      <p role="alert">There is no public verification at this address.</p>
+    </PublicVerificationFrame>
   );
 }

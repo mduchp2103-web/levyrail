@@ -11,6 +11,7 @@ import {
   type WeekSummary,
 } from "./overview-stats.js";
 import type { PlannedApi } from "./planned.js";
+import { type ReadCache, useReadCache } from "./read-cache.js";
 import { Link } from "./router.js";
 import { BUDGETS_PATH } from "./routes.js";
 import { Sparkline } from "./ui/Sparkline.js";
@@ -43,7 +44,35 @@ const reviewLine = (r: { count: string; one: boolean }) =>
  * The Overview's four KPI cards (redesign spec v1, data plan 7828338696). Each card has its own
  * read, so one that fails leaves the others standing. The org is the session's (hard rule 2).
  */
+/** A closed day's counts barely move: kept for ten minutes (R6-12a: the 7-day line cost 7 reads). */
+const CLOSED_DAY_MS = 10 * 60_000;
+/** Today's window, the budget: kept half a minute, so a return a few seconds later asks nothing. */
+const SHORT_MS = 30_000;
+
+/**
+ * A read through the session cache (one per session: hard rule 2): a kept value younger than
+ * `maxAge` answers without a request. A failed read rejects with its error, as the API call did;
+ * so does a failed refresh of a kept value (C7 S1 on #2625): the cache keeps the old value, but the
+ * card shows "—", never an old figure as the current one, until a refresh succeeds.
+ */
+async function cached<T>(
+  cache: ReadCache,
+  key: string,
+  read: () => Promise<T>,
+  maxAge?: number,
+): Promise<T> {
+  const value = await cache.load(key, read, false, maxAge);
+  const entry = cache.peek(key);
+  if (entry?.kind === "failed") throw entry.error;
+  if (entry?.kind === "ready" && entry.refreshError !== undefined) {
+    const failure: unknown = entry.refreshError; // as the API call threw it
+    throw failure;
+  }
+  return (entry?.kind === "ready" ? entry.value : value) as T;
+}
+
 export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => Date }) {
+  const cache = useReadCache();
   const [week, setWeek] = useState<Read<WeekSummary>>(undefined);
   const [waiting, setWaiting] = useState<Read<string>>(undefined);
   // Actions whose outcome is UNKNOWN need a person too (hard rule 5): counted on their own line.
@@ -60,7 +89,25 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
       (v: Read<T>) => {
         if (live) f(v);
       };
-    Promise.all(lastSevenDays(now()).map((w) => api.verifiedRates(w))).then(
+    const days = lastSevenDays(now());
+    Promise.all(
+      days.map((w, i) =>
+        i === days.length - 1
+          ? cached(
+              cache,
+              // Under its own date: across midnight, yesterday's "today" never stands for it.
+              `overview-rates:today:${w.since.toISOString()}`,
+              () => api.verifiedRates(w),
+              SHORT_MS,
+            )
+          : cached(
+              cache,
+              `overview-rates:${w.since.toISOString()}`,
+              () => api.verifiedRates(w),
+              CLOSED_DAY_MS,
+            ),
+      ),
+    ).then(
       (days) => {
         set(setWeek)(summarizeWeek(days));
       },
@@ -68,7 +115,9 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
         set(setWeek)("failed");
       },
     );
-    api.listActions({ authorization_status: "PENDING", limit: PAGE }).then(
+    cached(cache, "overview-count:PENDING", () =>
+      api.listActions({ authorization_status: "PENDING", limit: PAGE }),
+    ).then(
       (page) => {
         set(setWaiting)(formatWaiting(page.data.length, page.next_cursor !== null));
       },
@@ -76,7 +125,9 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
         set(setWaiting)("failed");
       },
     );
-    api.listActions({ execution_status: "UNKNOWN", limit: PAGE }).then(
+    cached(cache, "overview-count:UNKNOWN", () =>
+      api.listActions({ execution_status: "UNKNOWN", limit: PAGE }),
+    ).then(
       (page) => {
         const more = page.next_cursor !== null;
         set(setReview)({
@@ -88,7 +139,7 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
         set(setReview)("failed");
       },
     );
-    api.getBudget().then(
+    cached(cache, "overview-budget", () => api.getBudget(), SHORT_MS).then(
       (b) => {
         set(setSpend)(formatSpend(b));
       },
@@ -102,7 +153,7 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
     return () => {
       live = false;
     };
-  }, [api, now]);
+  }, [api, now, cache]);
 
   const w = week === "failed" ? undefined : week;
   return (
