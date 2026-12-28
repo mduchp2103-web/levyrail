@@ -210,6 +210,9 @@ bad configuration is refused.
 | `get_action`     | `GET /v1/actions/{id}` (`getAction`)         | `action_id` (a UUID)                                                                                                                                                                                                                                                                                                             | the API's `ActionStatusV1` as JSON, untouched                                      |
 | `list_actions`   | `GET /v1/actions` (`listActions`, spec §4.8) | optional `approval_status` (it filters the API's `authorization_status`, same values; `AUTHORIZED` may be by policy, not only by a person; the name avoids auth, which no tool field may contain), `execution_status`, `verification_status`, `execution_mode` (each one of the API's values), `type`, `limit` (1–100), `cursor` | the API's `ListActionsResponse` as JSON, untouched: one page and its `next_cursor` |
 
+Where the API serves verifications, `verify` and `get_verification` (docs/integrations/agent-discovery.md §3)
+stand before these in the list, because a client shows the tools in the server's order.
+
 Rules for the results:
 
 1. **Values come from the API, not from the server.** Amounts stay decimal strings of micro-units
