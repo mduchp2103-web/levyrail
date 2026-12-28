@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./ui/Icon.js";
+import { CONNECTORS_PATH, type ConnectorsApi } from "./connectors.js";
 import type { OnboardingApi, OnboardingSteps } from "./onboarding.js";
 import { Link } from "./router.js";
 import { Checklist } from "./ui/Checklist.js";
@@ -26,6 +27,21 @@ const STEPS: readonly { key: keyof OnboardingSteps; label: string; to: string }[
   },
   { key: "policy_published", label: "Publish your policy", to: POLICIES_PATH },
 ];
+
+/**
+ * The first step on the path that needs no plan (maintainer 8135868321, C9 row 1): a source that
+ * verify can read. Ticked from the connector list, the API's word too: one live Notion account.
+ * Shopify, which verify also takes, is not named: the dashboard cannot connect it yet (C12, C9
+ * 8137410799). A first check cannot be ticked: verify writes
+ * no action and §4.17 has no key for it, so no step is offered for it.
+ */
+const SOURCE = {
+  key: "source_connected",
+  label: "Connect Notion",
+  to: CONNECTORS_PATH,
+} as const;
+const VERIFIABLE: ReadonlySet<string> = new Set(["notion"]);
+type SourceApi = Pick<ConnectorsApi, "listConnectorAccounts">;
 
 /** The steps an API without §4.17 can tell (as /start's fallback): a decision is not tracked. */
 const FALLBACK_KEYS: readonly (keyof OnboardingSteps)[] = [
@@ -101,7 +117,7 @@ export function OverviewSetup({
   who,
 }: {
   /** The fallback reads are optional: without them a 404 shows no card. */
-  api: OnboardingApi & Partial<FallbackApi>;
+  api: OnboardingApi & Partial<FallbackApi> & Partial<SourceApi>;
   /**
    * `org:user` of the signed-in person (IA v2 Recommendations): each step not done can then be
    * dismissed, for this person in this org only. Without it nothing can be dismissed.
@@ -109,6 +125,9 @@ export function OverviewSetup({
   who?: string;
 }) {
   const [steps, setSteps] = useState<Read | "failed" | "hidden" | undefined>(undefined);
+  // The source step, only where the connector list can be read: done, not done, or (a failed
+  // read) not done either, since nothing is ticked on a guess.
+  const [source, setSource] = useState<boolean | undefined>(undefined);
   const [dismissed, setDismissed] = useState(() => ({ who, ids: readDismissed(who) }));
   // Another person or org: their own dismissals, never the last person's.
   const hidden = dismissed.who === who ? dismissed.ids : readDismissed(who);
@@ -154,6 +173,17 @@ export function OverviewSetup({
           });
       },
     );
+    const listSources = api.listConnectorAccounts;
+    if (listSources !== undefined)
+      listSources().then(
+        (page) => {
+          if (live)
+            setSource(page.data.some((a) => a.revoked_at === null && VERIFIABLE.has(a.provider)));
+        },
+        () => {
+          if (live) setSource(false);
+        },
+      );
     return () => {
       live = false;
     };
@@ -166,8 +196,17 @@ export function OverviewSetup({
         Could not check your setup. <Link to="/start">See the steps</Link>
       </p>
     );
-  const tracked = STEPS.filter((s) => steps.keys.includes(s.key));
-  const isDone = (key: keyof OnboardingSteps) => steps.ticks[key] === true;
+  // The source step comes first once its read is in; without the read, the steps as before.
+  if (api.listConnectorAccounts !== undefined && source === undefined) return null;
+  const tracked: readonly { key: string; label: string; to: string }[] = [
+    ...(source === undefined ? [] : [SOURCE]),
+    ...STEPS.filter((s) => steps.keys.includes(s.key)),
+  ];
+  const ticks: Readonly<Record<string, boolean | undefined>> = {
+    ...steps.ticks,
+    [SOURCE.key]: source,
+  };
+  const isDone = (key: string) => ticks[key] === true;
   if (tracked.every((s) => isDone(s.key))) return null;
   // A step is hidden only while not done: once done it shows as done again.
   const shown = tracked.filter((s) => isDone(s.key) || !hidden.has(s.key));

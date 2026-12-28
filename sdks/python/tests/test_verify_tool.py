@@ -146,7 +146,7 @@ def test_verify_is_offered_only_with_verify_true() -> None:
     default = tools.definitions()
     assert "verify" not in json.dumps(default)
     on = tools.definitions(verify=True)
-    assert [t["name"] for t in on][-2:] == ["verify", "get_verification"]
+    assert [t["name"] for t in on][:2] == ["verify", "get_verification"]
     report = next(t for t in on if t["name"] == "report_result")
     assert report["description"].endswith(tools.REPORT_NOT_VERIFY)
     assert (
@@ -156,7 +156,7 @@ def test_verify_is_offered_only_with_verify_true() -> None:
     )
     for shape in (tools.anthropic_tools, tools.openai_tools, tools.openai_responses_tools):
         assert len(shape(verify=True)) == len(shape()) + 2
-    for t in on[-2:]:
+    for t in on[:2]:
         assert t["input_schema"]["additionalProperties"] is False
         for f in t["input_schema"]["properties"]:
             assert not any(w in f for w in ("org", "client", "agent", "tenant", "token", "auth"))

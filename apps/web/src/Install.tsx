@@ -100,7 +100,7 @@ export function Install({
             Press the button, then paste the text into the AI agent you already use (Claude Code,
             Cursor and the like). It must be an agent that can change its own settings or use tools.
             The agent adds Levyrail and runs one check: it makes a test page in your Notion, where
-            you say, and Levyrail looks whether the page is there. No policy and no approval.
+            you say, and Levyrail checks whether the page is there. No policy and no approval.
             Connect Notion first on the <Link to="/connections">Connections</Link> page. Without it,
             the agent sends one harmless test action instead, which you approve yourself on the
             Approvals page.
