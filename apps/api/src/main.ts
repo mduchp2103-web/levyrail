@@ -63,6 +63,8 @@ export interface ApiConfig {
   readonly costCurrency: string;
   /** Budget of one request, ms. The same value ends its statements in the database. */
   readonly requestTimeoutMs: number;
+  /** `LEVYRAIL_MAX_IN_FLIGHT` (ADR-005 §16, default 200, 10 to 5000): requests handled at once; over it a 503 with `Retry-After`. */
+  readonly maxInFlight: number;
   /**
    * `LEVYRAIL_KILL_SWITCH_WAIT_MS` (docs/lev-012/spec.md §5.1, default 20 000): the most a kill
    * switch setter waits for its locks. The route still holds it under the request budget.
@@ -174,6 +176,7 @@ export function loadApiConfig(env: Env): ApiConfig {
     poolMax: integer(env, "LEVYRAIL_DB_POOL_MAX", 10, 1, 100),
     costCurrency,
     requestTimeoutMs: integer(env, "LEVYRAIL_REQUEST_TIMEOUT_MS", 10_000, 1_000, 60_000),
+    maxInFlight: integer(env, "LEVYRAIL_MAX_IN_FLIGHT", 200, 10, 5_000),
     // At most the runtime roles' `transaction_timeout` (60 s): the database ends the setter there.
     // A wait below the roles' idle limit (15 s) is accepted: the setter then may not outlast an
     // idle holder and the person sends the request again (spec §5.1; issue #542 item 2).
@@ -512,6 +515,7 @@ async function startApi(
     runtimeEnv,
     costCurrency: config.costCurrency,
     timeoutMs: config.requestTimeoutMs,
+    maxInFlight: config.maxInFlight,
     killSwitchWaitMs: config.killSwitchWaitMs,
     ...(config.tokenKeys === null ? {} : { tokenKeys: config.tokenKeys }),
     tokenTtlSeconds: config.tokenTtlSeconds,

@@ -61,12 +61,13 @@ describe("the ceiling on requests in flight (ADR-005 §16)", () => {
   });
 
   it("never refuses /health or /ready for load", async () => {
-    const a = app(1, 400);
+    const a = app(1, 1500);
     const held = usage(a);
     await tick(30);
     expect((await a.request("/health")).status).toBe(200);
-    expect(await busy(await a.request("/ready"))).toBe(false);
+    const ready = a.request("/ready"); // may wait on the database: it is not refused for load
     expect(await busy(await usage(a))).toBe(true);
+    expect(await busy(await ready)).toBe(false);
     await held;
   });
 
