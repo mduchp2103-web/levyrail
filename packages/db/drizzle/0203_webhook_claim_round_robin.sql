@@ -16,6 +16,7 @@ DECLARE
   cand uuid;
   new_id uuid;
   locked uuid[] := '{}';
+  turn uuid[];
   busy integer;
 BEGIN
   -- The in-flight count below must see a claim that committed while this one waited for the
@@ -81,6 +82,12 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtextextended('outbox_deliveries:' || cand::text, 0));
     locked := locked || cand;
   END LOOP;
+  -- 0203 (R7-4): the locked orgs, the one served least recently first (never served first of
+  -- all): one index probe per org (the partial index below), before the scan.
+  turn := ARRAY(SELECT l.org FROM unnest(locked) AS l(org)
+                 ORDER BY (SELECT f.recorded_at FROM public.outbox_deliveries f
+                            WHERE f.org_id = l.org AND f.status = 'claimed'
+                            ORDER BY f.recorded_at DESC LIMIT 1) ASC NULLS FIRST, l.org);
   FOR cand IN
     SELECT x.id FROM (
       SELECT o.id, o.org_id, o.next_attempt_at,
@@ -102,10 +109,7 @@ BEGIN
     -- the one served least recently first (never served first of all); inside one org the due order
     -- is unchanged. In due order alone, one org's earlier backlog filled every batch, and with 20 or
     -- more backlogged orgs a plain round robin still kept a later org's event waiting.
-    ORDER BY x.rn,
-             (SELECT max(f.recorded_at) FROM public.outbox_deliveries f
-               WHERE f.org_id = x.org_id AND f.status = 'claimed') ASC NULLS FIRST,
-             x.next_attempt_at, x.id
+    ORDER BY x.rn, array_position(turn, x.org_id), x.next_attempt_at, x.id
     LIMIT p_limit
   LOOP
     SELECT o.* INTO d FROM public.outbox_deliveries o WHERE o.id = cand
@@ -135,3 +139,6 @@ BEGIN
   END LOOP;
 END
 $$;
+--> statement-breakpoint
+-- The last claim of an org, read once per locked org by the claim above.
+CREATE INDEX "outbox_deliveries_org_claimed_idx" ON "outbox_deliveries" USING btree ("org_id","recorded_at" DESC NULLS LAST) WHERE "outbox_deliveries"."status" = 'claimed';
