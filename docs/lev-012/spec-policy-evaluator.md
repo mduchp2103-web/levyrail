@@ -94,11 +94,14 @@ matches when the part of `input.action_type` before its first `.` equals `<domai
     `/` (the root is the empty string) and `U` the URL's normalised `pathname`: `U === P`, or
     `U` starts with `P + "/"`. Case-sensitive. So `/v1` matches `/v1`, `/v1/x` and `/v%31`, not
     `/v10` and not `/V1`.
-  - The URL prefix entries **cannot be evaluated** for a target whose path (as given and as
+  - An entry whose scheme, host name or port is not the URL's does not match, whatever the path is
+    (unless the URL holds a backslash: another reader may take another host from it).
+  - The other URL prefix entries **cannot be evaluated** for a target whose path (as given and as
     parsed) contains `%2e`, `%2f` or `%5c` in any letter case, a backslash, a `%` that is not
     followed by two hex digits, an encoded `%` (`%25`: a server that decodes twice serves `/%2561dmin` as `/admin`), a `;` (some servers drop `;params`, so `/admin;x` may be served
     as `/admin`), an escaped control character (`%00` to `%1f`, `%7f`), escapes that are not
-    valid UTF-8 (overlong `%c0%ae` is `.` to a broken decoder), or an empty segment (`//`). The query and fragment play no part.
+    valid UTF-8 (overlong `%c0%ae` is `.` to a broken decoder), a
+    segment of only dots and spaces with a space in it (`..%20` is `..` to some servers), or an empty segment (`//`). The query and fragment play no part.
 - Host entries are still evaluated when only the URL entries cannot be; the condition is
   `match` if any entry matches, else `cannot evaluate` if the URL entries could not be
   evaluated, else `no match`.

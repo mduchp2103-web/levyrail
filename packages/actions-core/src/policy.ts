@@ -66,13 +66,18 @@ const UNCOMPARABLE_PATH = /%2e|%2f|%5c|%25|\\|;|%(?![0-9a-f]{2})/i;
 /** A control character escaped (`%00` to `%1f`, `%7f`): no prefix is compared with it (L1-2). */
 const CONTROL_ESCAPE = /%(?:[01][0-9a-f]|7f)/i;
 
+/** A segment of only dots and spaces, with a space in it: `..%20` is `..` to some servers. */
+const dotsAndSpaces = (segment: string): boolean =>
+  /%20| /.test(segment) && /^(?:\.|%20| )+$/.test(segment);
+
 /**
  * True when no prefix can be compared with this path: the forms above, an escaped control
- * character, or escapes that are not valid UTF-8 (overlong `%c0%ae` is `.` to a broken decoder;
+ * character, a segment of only dots and spaces, or escapes that are not valid UTF-8 (overlong `%c0%ae` is `.` to a broken decoder;
  * L1-2). `decodeURIComponent` refuses exactly the escapes that are not valid UTF-8.
  */
 function uncomparable(path: string): boolean {
   if (UNCOMPARABLE_PATH.test(path) || CONTROL_ESCAPE.test(path)) return true;
+  if (path.split("/").some(dotsAndSpaces)) return true;
   try {
     decodeURIComponent(path);
     return false;
@@ -92,11 +97,8 @@ function normalisedPath(path: string): string {
   });
 }
 
-function prefixMatches(prefix: string, url: URL, path: string): boolean {
-  const p = new URL(prefix);
-  if (p.protocol !== url.protocol || p.hostname !== url.hostname || p.port !== url.port)
-    return false;
-  const full = normalisedPath(p.pathname);
+function prefixMatches(prefix: URL, path: string): boolean {
+  const full = normalisedPath(prefix.pathname);
   const base = full.endsWith("/") ? full.slice(0, -1) : full;
   return path === base || path.startsWith(`${base}/`);
 }
@@ -123,10 +125,14 @@ function targetMatches(
   if ((c.hosts ?? []).some((h) => hostMatches(h, url.hostname))) return "match";
   if (c.url_prefixes === undefined) return "no";
   const rawPath = target.url.split(/[?#]/, 1)[0] ?? "";
+  // An entry of another place does not match, whatever the path. With a backslash another reader
+  // may take another host from the URL (`https://a\@b/`), so there every entry counts.
+  const here = c.url_prefixes.map((p) => new URL(p)).filter((p) => p.origin === url.origin);
+  if (here.length === 0 && !rawPath.includes("\\")) return "no";
   if (uncomparable(rawPath) || uncomparable(url.pathname)) return "unknown";
   if (url.pathname.includes("//")) return "unknown";
   const path = normalisedPath(url.pathname);
-  return c.url_prefixes.some((p) => prefixMatches(p, url, path)) ? "match" : "no";
+  return here.some((p) => prefixMatches(p, path)) ? "match" : "no";
 }
 
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
