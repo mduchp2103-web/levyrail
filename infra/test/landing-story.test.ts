@@ -24,7 +24,7 @@ describe("the landing's story leads with checks and receipts", () => {
   it("the FAQ says what happens after the agent acts before the proposal steps", () => {
     const t = text("infra/landing/public/faq.html");
     const after = t.indexOf(
-      "After your agent acts, Levyrail reads the result at the source and answers a verdict in a signed receipt.",
+      "After your agent acts, Levyrail reads the result at the source where it can and gives a verdict in a signed receipt.",
     );
     expect(after).toBeGreaterThan(-1);
     expect(t.indexOf("If you want a say before it acts, each action is proposed")).toBeGreaterThan(
