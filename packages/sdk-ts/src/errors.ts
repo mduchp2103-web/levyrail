@@ -66,7 +66,9 @@ export class LevyrailError extends Error {
     idempotencyKey?: string;
   }) {
     // named only when it has the shape of a code: a server's text cannot write lines into a log
-    super(`${CODE.test(init.code) ? init.code : "invalid_code"} (${String(init.status)})`);
+    // and so is `detail`, which says what is wrong with an `invalid_payload` (never a sentence)
+    const why = init.detail !== undefined && CODE.test(init.detail) ? `: ${init.detail}` : "";
+    super(`${CODE.test(init.code) ? init.code : "invalid_code"}${why} (${String(init.status)})`);
     this.outcomeUnknown = init.outcomeUnknown ?? false;
     if (init.idempotencyKey !== undefined) this.idempotencyKey = init.idempotencyKey;
     this.code = init.code;

@@ -19,3 +19,11 @@ it.each([
 ])("%s is not; `code` stays as it was sent", (_name, code) => {
   expect(failed(code)).toMatchObject({ message: "invalid_code (400)", code });
 });
+
+it("a `detail` that is a code is named too: it says what is wrong with the payload", () => {
+  const e = (detail: string) =>
+    new LevyrailError({ status: 422, code: "invalid_payload", detail, retryable: false, attempts: 1 }); // prettier-ignore
+  expect(e("invalid_parent").message).toBe("invalid_payload: invalid_parent (422)");
+  for (const text of ["The title is too long", "bad\nINFO approved", ""])
+    expect(e(text)).toMatchObject({ message: "invalid_payload (422)", detail: text });
+});
