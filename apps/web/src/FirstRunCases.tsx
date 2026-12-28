@@ -10,11 +10,11 @@ const INSTALL = "/install";
 
 /** What a new workspace can do, each with the page that does it (IA v2 point 8). */
 const CASES: readonly { icon: IconName; title: string; line: string; to: string; go: string }[] = [
-  // The path that needs no plan comes first (maintainer 8135868321; C9's words 8137037674).
+  // The path that needs no plan comes first (maintainer 8135868321; C9's words 8137037674, 8137410799).
   {
     icon: "verified",
     title: "Check what your agent wrote",
-    line: "Connect Notion or a Shopify store. After your agent writes there, it calls verify; Levyrail reads the source and gives a receipt.",
+    line: "Connect Notion. After your agent writes there, it calls verify; Levyrail reads the source and gives a receipt.",
     to: CONNECTORS_PATH,
     go: "Connect a source",
   },
