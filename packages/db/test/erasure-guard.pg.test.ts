@@ -118,7 +118,8 @@ describePg("erasure write guard, append-only content (0065, real Postgres)", () 
       "cost_alerts tombstone data",
       "cost_events tombstone reason,data",
       "evidence_packs refuse",
-      "execution_reports tombstone usage_result",
+      "execution_reports tombstone usage_result,idempotency_key=id,external_action_id=id",
+      "execution_tokens refuse",
       "idempotency_keys tombstone response_body",
       "outbox_deliveries tombstone error",
       // Its own function (0066): the event keeps its id and type.
@@ -133,10 +134,11 @@ describePg("erasure write guard, append-only content (0065, real Postgres)", () 
       "verification_anchor_leaves refuse",
       "verification_checks tombstone evidence",
       "verification_results tombstone evidence",
-      "verifications tombstone external,payload",
+      "verifications tombstone external,payload,idempotency_key=id",
       "verification_signatures refuse",
       "wallet_limit_events tombstone before,after",
       "webhook_endpoints refuse",
+      "workflows refuse",
     ]);
     // The kill switch has its own guard: it must not take the erasure lock (lock order).
     const ks = await queryRows<{ f: string }>(

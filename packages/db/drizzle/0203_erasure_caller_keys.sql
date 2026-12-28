@@ -1,9 +1,9 @@
 -- R6PD-2 group 1 (ADR-010 §2.11, PR #2836): the strings the caller chose are erased too. Six
 -- columns: actions, workflows, execution_tokens and verifications .idempotency_key, and
 -- execution_reports .idempotency_key and .external_action_id.
---  * Tombstones: kind 'id' (erased:<row id>) for workflows, execution_tokens and execution_reports;
---    a new kind 'key' for actions and verifications, which keeps a person's user:<user id>: prefix
---    (their CHECK and guard ask for it).
+--  * Tombstones: kind 'id' (erased:<row id>) for workflows, execution_tokens, execution_reports and
+--    verifications; a new kind 'key' for actions only, which keeps a person's user:<user id>: prefix
+--    (its CHECK asks for it; in verifications an agent may store any user:<uuid>: string, so 'id').
 --  * workflows and execution_reports are append-only: their columns become rows of the catalog.
 --    actions, execution_tokens and verifications have guards of their own and stay out of it
 --    (the catalog's tables all carry reject_append_only_change): a new erasure_redact_keys() changes
@@ -26,11 +26,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
                            ELSE '{"erased":true}'::jsonb END
   END;
 $$;
---> statement-breakpoint
-ALTER TABLE "erasure_columns" DROP CONSTRAINT "erasure_columns_kind_known";
---> statement-breakpoint
-ALTER TABLE "erasure_columns" ADD CONSTRAINT "erasure_columns_kind_known"
-  CHECK ("erasure_columns"."kind" IN ('plain', 'id', 'url', 'name', 'event', 'key'));
 --> statement-breakpoint
 INSERT INTO "erasure_columns" ("tbl", "col", "kind", "pos") VALUES
   ('execution_reports', 'idempotency_key', 'id', 2), ('execution_reports', 'external_action_id', 'id', 3),
@@ -87,7 +82,7 @@ CREATE TRIGGER zz_erasure_guard BEFORE INSERT ON "execution_reports"
 DROP TRIGGER zz_erasure_guard ON "verifications";
 --> statement-breakpoint
 CREATE TRIGGER zz_erasure_guard BEFORE INSERT ON "verifications"
-  FOR EACH ROW EXECUTE FUNCTION erasure_guard('tombstone', 'external', 'payload', 'idempotency_key=key');
+  FOR EACH ROW EXECUTE FUNCTION erasure_guard('tombstone', 'external', 'payload', 'idempotency_key=id');
 --> statement-breakpoint
 -- A new workflow or token of an erased org has no meaning (its keys are revoked), as a snapshot.
 CREATE TRIGGER zz_erasure_guard BEFORE INSERT ON "workflows"
@@ -220,7 +215,7 @@ BEGIN
      AND EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = OLD.org_id)
      AND OLD.idempotency_key IS NOT NULL
      AND (to_jsonb(NEW) - 'idempotency_key') = (to_jsonb(OLD) - 'idempotency_key')
-     AND NEW.idempotency_key = public.erasure_tombstone('key', to_jsonb(OLD.idempotency_key), OLD.id::text) #>> '{}' THEN
+     AND NEW.idempotency_key = public.erasure_tombstone('id', to_jsonb(OLD.idempotency_key), OLD.id::text) #>> '{}' THEN
     RETURN NEW;
   END IF;
   IF (SELECT bool_or(to_jsonb(OLD) -> f IS DISTINCT FROM to_jsonb(NEW) -> f) FROM unnest(fixed) f)
@@ -272,7 +267,7 @@ BEGIN
   -- by one, newest first: a key can name only an id that was committed before it was stored, so the
   -- row that names another is the newer one, and its own tombstone frees that value first (#2836).
   -- Then the rest in one statement: each tombstone holds its own row id, so they cannot collide.
-  FOR g IN SELECT * FROM (VALUES ('actions', 'key'), ('verifications', 'key'), ('workflows', 'id')) AS x(name, kind) LOOP
+  FOR g IN SELECT * FROM (VALUES ('actions', 'key'), ('verifications', 'id'), ('workflows', 'id')) AS x(name, kind) LOOP
     FOR rid IN EXECUTE format(
         'SELECT id FROM public.%I WHERE org_id = $1 AND idempotency_key ~ %L
                 AND idempotency_key <> public.erasure_tombstone(%L, to_jsonb(idempotency_key), id::text) #>> ''{}''
@@ -297,9 +292,9 @@ BEGIN
   GET DIAGNOSTICS n = ROW_COUNT;
   tbl := 'execution_tokens'; rows := n; RETURN NEXT;
   UPDATE public.verifications v
-     SET idempotency_key = public.erasure_tombstone('key', to_jsonb(v.idempotency_key), v.id::text) #>> '{}'
+     SET idempotency_key = public.erasure_tombstone('id', to_jsonb(v.idempotency_key), v.id::text) #>> '{}'
    WHERE v.org_id = p_org AND v.idempotency_key IS NOT NULL
-     AND v.idempotency_key <> public.erasure_tombstone('key', to_jsonb(v.idempotency_key), v.id::text) #>> '{}';
+     AND v.idempotency_key <> public.erasure_tombstone('id', to_jsonb(v.idempotency_key), v.id::text) #>> '{}';
   GET DIAGNOSTICS n = ROW_COUNT;
   tbl := 'verifications'; rows := n; RETURN NEXT;
   -- The workflows' other keys are left to erasure_redact() (catalog), which runs after this.

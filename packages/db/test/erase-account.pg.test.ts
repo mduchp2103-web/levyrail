@@ -78,6 +78,9 @@ const HANDLED = [
   "slack_installation_secrets",
   "slack_installations",
   "verification_anchor_leaves",
+  // 0203 (R6PD-2, ADR-010 §2.11): the caller's keys become their tombstone (erasure_redact_keys).
+  "actions",
+  "execution_tokens",
   // 0151 (ADR-032 §3.9): payload and external become the tombstone; hashes and verdicts stay.
   "verifications",
   "wallet_limits",
@@ -92,7 +95,6 @@ const HANDLED = [
 ];
 /** Kept: ids, states, hashes, amounts and times only, or kept on a legal basis (data-map.md). */
 const KEPT = [
-  "actions",
   "allocations",
   "anomaly_alerts",
   "anomaly_locks",
@@ -112,7 +114,6 @@ const KEPT = [
   "cost_reservations",
   "erasure_gates",
   "evidence_pack_sign_jobs",
-  "execution_tokens",
   "facts_snapshots",
   "identifiers",
   "inbox_events",
@@ -160,7 +161,6 @@ const KEPT = [
   "wallet_spend",
   "wallet_spend_events",
   "webhook_endpoint_events",
-  "workflows",
   "x402_reports",
   // LEV-005a archive, legal basis 6(1)(c), retention by tax law (docs/privacy/data-map.md)
   "parties",

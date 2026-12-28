@@ -129,6 +129,8 @@ describePg("R6PD-2: the caller's keys are erased (real Postgres)", () => {
     personA = await w.person(A, "owner");
     const personKey = await w.key(A, { user: personA });
     await w.create(A, { agent: null, user: personA, key: personKey, idem: `user:${personA}:mine` });
+    // An agent's verification key that only looks like a person's does not keep the uuid.
+    await w.create(A, { idem: `user:${randomUUID()}:customer-name` });
     // A chain: X (newer) holds what Y's tombstone will be.
     chainY = await bareAction(A, `chain-y-${randomUUID()}`);
     chainX = await bareAction(A, `erased:${chainY}`);
@@ -137,7 +139,7 @@ describePg("R6PD-2: the caller's keys are erased (real Postgres)", () => {
     await pgx.close();
   });
 
-  it("A's keys become tombstones (a person's keeps its prefix), everything else of A and all of B unchanged", async () => {
+  it("A's keys become tombstones (no user:<uuid>: kept outside actions), everything else of A and all of B unchanged", async () => {
     const bKeys = await keys(B.org);
     const bRest = await rest(B.org);
     const aRest = await rest(A.org);
@@ -152,11 +154,8 @@ describePg("R6PD-2: the caller's keys are erased (real Postgres)", () => {
         expect(x.v, x.t).toBeNull();
         continue;
       }
-      const tomb = x.t === "actions" || x.t === "verifications" ? "key" : "id";
-      const prefix = x.t === "verifications" && x.v?.startsWith("user:") ? `user:${personA}:` : "";
-      expect(x.v, `${x.t} ${tomb}`).toBe(`${prefix}erased:${x.id}`);
+      expect(x.v, x.t).toBe(`erased:${x.id}`);
     }
-    expect(after.some((x) => x.v === `user:${personA}:erased:${x.id}`)).toBe(true);
     expect(after.find((x) => x.id === chainX)?.v).toBe(`erased:${chainX}`);
     expect(after.find((x) => x.id === chainY)?.v).toBe(`erased:${chainY}`);
     expect(await rest(A.org)).toEqual(aRest);
@@ -264,5 +263,17 @@ describePg("R6PD-2: the caller's keys are erased (real Postgres)", () => {
     await redact(B.org);
     const left = (await keys(B.org)).filter((k) => k.v !== null && !k.v.includes("erased:"));
     expect(left).toEqual([]);
+  });
+  it("kind key keeps exactly a person's user:<user id>: prefix (an action proposed by a person, an undo)", async () => {
+    const id = randomUUID();
+    const rows = await queryRows<{ a: string; b: string; c: string }>(
+      pgx.admin,
+      sql`select erasure_tombstone('key', to_jsonb(${`user:${personA}:mine`}::text), ${id}) #>> '{}' as a,
+                 erasure_tombstone('key', to_jsonb('order-1234'::text), ${id}) #>> '{}' as b,
+                 erasure_tombstone('key', to_jsonb(${`user:${personA.toUpperCase()}:x`}::text), ${id}) #>> '{}' as c`,
+    );
+    expect(rows).toEqual([
+      { a: `user:${personA}:erased:${id}`, b: `erased:${id}`, c: `erased:${id}` },
+    ]);
   });
 });
