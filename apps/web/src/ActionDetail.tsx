@@ -349,6 +349,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     return (
       <>
         <h1>Action</h1>
+        {/* A decision, cancel or answer just sent says what became of it even when the page
+            cannot be read again (R6-12b): the person must know whether it counted. */}
+        {notice !== null && <p role="status">{notice}</p>}
         <LoadFailed
           onRetry={() => {
             setNotice(null);
