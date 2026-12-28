@@ -46,3 +46,16 @@ Run them from a folder that holds `r6/` (state files, logs).
 | `land.cjs`                          | Landing: axe, focus marks, 320 reflow and 200% text, on every page                                                                                 |
 
 The findings are on the private tracker. The pictures are in `png/`.
+
+## Round 7: rights that change while a page is open
+
+Findings: ops #2 8134266939. `PGHOST`, `PGUSER` and `PGPASSWORD` come from the caller's environment;
+`R7_ORG` and `R7_USER` name the signed-in person's org and user.
+
+| Script       | What it does                                                                                                               |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `r7.cjs`     | `node r7.cjs <role\|session\|lock\|pause> <action id>`: changes a right while an action page is open, then presses Approve |
+| `pause.cjs`  | Reads the "Pause all agents" dialog                                                                                        |
+| `resume.cjs` | Resumes the agents after a run                                                                                             |
+| `pub.cjs`    | The public receipt `/r/<id>` and its 404, signed out: axe, landmarks, headings, sideways scroll                            |
+| `vt3.cjs`    | Measures how long a landing page change lasts (`pagereveal` to `viewTransition.finished`)                                  |
