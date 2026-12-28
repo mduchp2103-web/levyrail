@@ -7,7 +7,9 @@
  * query is not a stall: the loop reports it and asks again, so a database that is away ends nothing.
  *
  * Ending is safe at every step, as after a crash: a job keeps its claim until the lease ends, and a
- * recorded attempt is then only read back, never sent again (hard rule 5).
+ * recorded attempt is then only read back, never sent again (hard rule 5). A message that a pass
+ * beside the loop is sending at that moment stays `unknown`, as after any restart. A lock held in the
+ * database for longer than the limit looks the same as a silent path, and ends the process too.
  */
 
 /** The shortest time without progress that ends the process. */
@@ -16,8 +18,10 @@ export const STALL_MS = 300_000;
 export const STALL_CHECK_MS = 10_000;
 
 /**
- * The limit for these settings: never less than three leases with their pauses. One step of the loop
- * (a job, the signing passes, a pause) is far shorter: a job starts only when it fits in the lease.
+ * The limit for these settings: never less than three leases with their pauses. The longest honest
+ * step is the last job of a batch with both signing passes and a pause after it: a job may take the
+ * job budget (two site or connector deadlines and 5 s: below one lease), and a signing pass hands a
+ * job back once half its lease is gone. With a lease of 60 s that is about 95 s.
  */
 export function stallLimitMs(s: {
   readonly leaseSeconds: number;
