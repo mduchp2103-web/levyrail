@@ -30,6 +30,8 @@ const v = await client.verify({
   expected: { parent: { page_id: parentId }, title: "Launch notes" }, // the id in lower case, with dashes
   object: { id: page.id },
   since,
+  tier: "lite",
+  wait: "sync", // waits up to 10 seconds for the verdict
 });
 console.log(v.verdict, v.failed); // VERIFIED null, or MISMATCH title: the place that differs
 ```
