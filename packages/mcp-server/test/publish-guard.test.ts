@@ -1,6 +1,8 @@
 // The package is published only by pnpm, which applies `publishConfig` (the `dist` exports) and
 // rewrites `workspace:` versions. Packed by npm, the tarball points at `src/`, which it does not
 // hold, and cannot be imported. `prepack` refuses any other packer, then builds `dist` fresh.
+// `--ignore-scripts` skips `prepack` and so bypasses this guard; the tarball checks of the publish
+// steps stay the gate for that case.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -10,7 +12,8 @@ const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url),
   files: string[];
 };
 const prepack = pkg.scripts.prepack ?? "";
-const guard = prepack.split(" && ")[0] ?? "";
+const parts = prepack.split(" && ");
+const guard = parts[0] ?? "";
 
 const run = (agent: string) =>
   spawnSync("sh", ["-c", guard], {
@@ -23,6 +26,9 @@ describe("publishing: pnpm only, from a fresh build", () => {
     for (const agent of ["npm/10.9.2 node/v24.1.0 linux x64", "yarn/4.5.0 npm/? node/v24", ""]) {
       expect(run(agent).status, agent).toBe(1);
     }
+  });
+  it("is exactly the guard, then the build", () => {
+    expect(parts).toHaveLength(2);
   });
   it("lets pnpm pack, then builds dist", () => {
     expect(run("pnpm/10.12.1 npm/? node/v24.1.0 linux x64").status).toBe(0);
