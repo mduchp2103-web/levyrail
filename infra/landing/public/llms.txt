@@ -1,6 +1,6 @@
 # Levyrail
 
-> Levyrail checks what your AI agents did, at the source, and keeps a signed receipt. Levyrail checks the result itself where it can read it back.
+> Levyrail checks what your AI agents did, at the source, and keeps a signed receipt. Levyrail checks the result at the source where it can.
 
 How Levyrail works at launch: your agent does the work itself. Levyrail decides, checks and records, but never carries out the action for you. An agent key can never approve.
 
