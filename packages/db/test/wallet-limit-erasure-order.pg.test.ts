@@ -1,9 +1,19 @@
 // REAL POSTGRES, F16-61 (ADR-010, the lock order of an erasure): a save of a wallet limit passes the
-// erasure gate before it locks the wallet, as every writer of content does. Before, it locked the
+// erasure gate before it locks the wallet, and so does the token of a payment. Before, it locked the
 // wallet first; an erasure under way holds the gate and wants the wallets, so the two ended each other.
+import { createRegistry } from "@levyrail/actions-core";
+import { x402PaymentAdapter } from "@levyrail/x402-payment";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { putWalletLimit } from "../src/index.js";
+import {
+  actions,
+  decideApproval,
+  issueExecutionTokenChecked,
+  proposeGenericAction,
+  putWalletLimit,
+  withOrg,
+} from "../src/index.js";
+import { hex } from "./action-fixtures.js";
 import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
 
@@ -68,6 +78,63 @@ describePg("a wallet limit saved while its account is erased (real Postgres)", (
       await x.query("rollback");
       x.release();
     }
+  });
+
+  // The token of a payment locks the wallet too: it passes the gate first, or the three end each other.
+  it("a token, a save and an erasure that will be refused all go through, one after another", async () => {
+    const now = new Date();
+    const HOUR = 3_600_000;
+    const { actionId } = await withOrg(pgx.app, b.org, (tx) =>
+      proposeGenericAction(tx, { orgId: b.org, agentId: b.agent }, {
+        idempotencyKey: "gate-pay",
+        type: "x402.payment",
+        payload: { wallet: W1, network: BASE, asset: USDC, pay_to: W2, amount: "50", resource: "https://api.example.com/v1/report" }, // prettier-ignore
+        estimate: { amount_micros: "10", currency: "USD" },
+        expiresAt: new Date(now.getTime() + HOUR),
+        maxExpiresAt: new Date(now.getTime() + 24 * HOUR),
+        registry: createRegistry([x402PaymentAdapter]),
+        refuseUnderKillSwitch: true,
+        apiKeyId: b.keys[0],
+      }, now)); // prettier-ignore
+    await withOrg(pgx.app, b.org, async (tx) => {
+      const [r] = await tx.select({ h: actions.snapshotHash }).from(actions).where(sql`${actions.id} = ${actionId}`); // prettier-ignore
+      await decideApproval(tx, { orgId: b.org, userId: b.user }, actionId, { decision: "approve", snapshotHash: r?.h ?? "" }, new Date()); // prettier-ignore
+    });
+    const [p] = await queryRows<{ id: string }>(pgx.admin, sql`select person_id as id from users where id = ${b.user}::uuid`); // prettier-ignore
+    const x = await pgx.adminPool.connect();
+    let done: PromiseSettledResult<unknown>[];
+    try {
+      // the token waits at its cost reservation, with the wallet locked
+      await x.query("begin");
+      await x.query("select 1 from cost_reservations where org_id = $1 for update", [b.org]);
+      const token = issueExecutionTokenChecked(pgx.app, b.org, {
+        actionId,
+        tokenId: crypto.randomUUID(),
+        apiKeyId: b.keys[0],
+        kid: "k1",
+        tokenHash: hex("gate-token"),
+        expiresAt: new Date(Math.floor(Date.now() / 1000) * 1000 + 300_000),
+        idempotencyKey: "gate-issue",
+      }, new Date()); // prettier-ignore
+      await waiting(1);
+      const late = save(b, W1, 2_000n, 2);
+      await waiting(2);
+      // the account is not locked, so this one is refused, after it has taken the gate
+      const erase = pgx.adminPool.query("select erase_account($1::uuid, 'operator one', 'request', true)", [p?.id]); // prettier-ignore
+      await waiting(3);
+      const all = Promise.allSettled([token, late, erase]);
+      await x.query("rollback");
+      done = await all;
+    } finally {
+      await x.query("rollback");
+      x.release();
+    }
+    const [token, late, erase] = done;
+    expect(token).toMatchObject({ status: "fulfilled", value: { tokenId: expect.any(String) as string } }); // prettier-ignore
+    expect(late).toMatchObject({ status: "fulfilled", value: { limit: { version: 3 } } });
+    expect(erase?.status === "rejected" ? String(erase.reason) : "done").toMatch(
+      /account_not_locked/,
+    );
   });
 
   it("an erasure under way ends, and the save is refused as erased, not as a deadlock", async () => {
