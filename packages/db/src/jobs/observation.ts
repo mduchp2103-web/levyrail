@@ -80,6 +80,8 @@ async function ofThisActionOnly(
         eq(actionObservations.orgId, job.orgId),
         ne(actionObservations.actionId, job.actionId),
         eq(actionObservations.result, "present"),
+        // R7-C16-2: an action whose check failed holds no object.
+        ne(actions.verificationStatus, "FAILED"),
         sql`${actionObservations.evidence}->>'provider' = ${provider}`,
         sql`${actionObservations.evidence}->>'object_id' = ${object}`,
         sameKind,
@@ -107,6 +109,8 @@ async function ofThisActionOnly(
         ne(executionReports.actionId, job.actionId),
         or(eq(executionReports.externalActionId, object), byLastPart),
         ne(executionReports.outcome, "failed"),
+        // R7-C16-2: a report that came after its token (late) is no claim on the object.
+        eq(executionReports.late, false),
         sql`starts_with(${actions.type}, ${`${provider}.`})`,
         sameKind,
       ),
