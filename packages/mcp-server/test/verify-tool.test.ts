@@ -352,12 +352,12 @@ describe("verify is offered only when the API serves verifications", () => {
     }
   });
 
-  // R11-9: a source is readable only once the person connected it; Shopify cannot be connected yet
-  it("verify names its sources as ones the person connected, never as readable by default", async () => {
+  // R11-9: a source is readable only once it is connected
+  it("verify names its sources as connected ones, never as readable by default", async () => {
     const c = await connect(stub(() => Promise.resolve(null)).sdk);
     const { tools } = await c.listTools();
     const verify = tools.find((t) => t.name === "verify")?.description ?? "";
-    expect(verify).toContain("through a source you connected to Levyrail");
+    expect(verify).toContain("through a source connected to Levyrail");
     expect(verify).not.toContain("something Levyrail can read (");
   });
 });
