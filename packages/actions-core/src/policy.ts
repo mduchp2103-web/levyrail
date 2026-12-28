@@ -67,18 +67,31 @@ const UNCOMPARABLE_PATH = /%2e|%2f|%5c|%25|\\|;|%(?![0-9a-f]{2})/i;
 const CONTROL_ESCAPE = /%(?:[01][0-9a-f]|7f)/i;
 
 /**
+ * A decoded character a server may drop or fold (R7API-4): a control (C0 and C1), a format
+ * character (bidi overrides and isolates, zero-width characters, U+FEFF), any other default
+ * ignorable character (variation selectors, U+034F, the Hangul fillers), a separator other than
+ * the plain space U+0020 (U+00A0, U+2028, U+2029 and the other spaces), or a slash look-alike
+ * that best-fit conversion maps to `/` (U+2044, U+2215, U+29F8).
+ */
+const DROPPED_OR_FOLDED =
+  /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\u2044\u2215\u29f8]/u;
+
+/**
  * True when no prefix can be compared with this path: the forms above, an escaped control
- * character, or escapes that are not valid UTF-8 (overlong `%c0%ae` is `.` to a broken decoder;
- * L1-2). `decodeURIComponent` refuses exactly the escapes that are not valid UTF-8.
+ * character, escapes that are not valid UTF-8 (overlong `%c0%ae` is `.` to a broken decoder;
+ * L1-2), or a decoded path with a character a server may drop or fold, or that NFKC changes
+ * (fullwidth `／` and `．` are `/` and `.` to a server that normalises; R7API-4).
+ * `decodeURIComponent` refuses exactly the escapes that are not valid UTF-8.
  */
 function uncomparable(path: string): boolean {
   if (UNCOMPARABLE_PATH.test(path) || CONTROL_ESCAPE.test(path)) return true;
+  let decoded: string;
   try {
-    decodeURIComponent(path);
-    return false;
+    decoded = decodeURIComponent(path);
   } catch {
     return true;
   }
+  return DROPPED_OR_FOLDED.test(decoded) || decoded.normalize("NFKC") !== decoded;
 }
 
 /**

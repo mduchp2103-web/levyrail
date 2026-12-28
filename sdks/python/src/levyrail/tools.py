@@ -80,11 +80,12 @@ _UNKNOWN_OUTCOME = (
 def definitions(*, verify: bool = False) -> list[dict[str, Any]]:
     """The tools as ``{name, description, input_schema}`` (JSON Schema, draft 7), a fresh copy.
 
-    ``verify=True`` adds ``verify`` and ``get_verification``; pass ``verify_available(client)``.
+    ``verify=True`` puts ``verify`` and ``get_verification`` before them; pass
+    ``verify_available(client)``.
     """
     if not verify:
         return copy.deepcopy(_TOOLS)
-    tools = copy.deepcopy(_TOOLS + _VERIFY_TOOLS)
+    tools = copy.deepcopy(_VERIFY_TOOLS + _TOOLS)
     for t in tools:
         if t["name"] == "report_result":
             t["description"] += REPORT_NOT_VERIFY
@@ -240,6 +241,9 @@ def _failure(e: Exception, key: str | None) -> dict[str, Any]:
         }
         if e.retry_after_seconds is not None:
             out["retry_after_seconds"] = e.retry_after_seconds
+        # which field, as the API's code for it; a sentence stays out (it can carry an id)
+        if _safe(_CODE, e.detail) is not None:
+            out["detail"] = e.detail
         if e.errors is not None:
             out["errors"] = [{"path": f.path, "message": f.message} for f in e.errors]
         for name in ("scope", "limit", "held", "reason"):
