@@ -151,6 +151,11 @@ export function createApp(deps: ApiDeps): Hono<Env> {
           : c.req.method === "POST" && c.req.path === "/public/checks"
             ? publicCheckBudgetMs(deps, timeoutMs)
             : timeoutMs;
+    // The start of the request, for the steps that use part of the budget (ADR-005 §19).
+    (c as unknown as { set(key: string, ms: unknown): void }).set(
+      "requestStartedAt",
+      performance.now(),
+    );
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((resolve) => {
       timer = setTimeout(() => {
@@ -427,6 +432,16 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       ...(deps.apiKey === undefined ? {} : { apiKey: deps.apiKey }),
       ...(deps.maxLiveKeys === undefined ? {} : { maxLiveKeys: deps.maxLiveKeys }),
       credentialLimit: (bucket) => credentialLimit(deps, bucket),
+      ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }),
+      ...(deps.logger?.info === undefined
+        ? {}
+        : {
+            logger: {
+              info: (message: string) => {
+                deps.logger?.info?.(message);
+              },
+            },
+          }),
     });
 
   app.notFound((c) => problemResponse(c, "not_found"));
