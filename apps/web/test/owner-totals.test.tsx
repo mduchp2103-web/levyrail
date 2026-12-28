@@ -324,3 +324,13 @@ describe("the end after a reload, and after sleep (C14 on part 2)", () => {
     expect(screen.getByRole("group", { name: "Accounts" })).toBeTruthy();
   });
 });
+
+describe("a day that is not on the calendar (C7 on #2719)", () => {
+  it("is refused even when it would follow the day before it", async () => {
+    const { readTotals } = await import("../src/owner/totals.js");
+    const d0 = sample().days[0];
+    const days = ["2026-02-27", "2026-02-28", "2026-02-29"].map((day) => ({ ...d0, day }));
+    expect(readTotals({ ...sample(), days: days.slice(0, 2) })).not.toBeNull();
+    expect(readTotals({ ...sample(), days })).toBeNull();
+  });
+});
