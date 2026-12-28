@@ -63,6 +63,24 @@ function hostMatches(pattern: string, host: string): boolean {
  */
 const UNCOMPARABLE_PATH = /%2e|%2f|%5c|%25|\\|;|%(?![0-9a-f]{2})/i;
 
+/** A control character escaped (`%00` to `%1f`, `%7f`): no prefix is compared with it (L1-2). */
+const CONTROL_ESCAPE = /%(?:[01][0-9a-f]|7f)/i;
+
+/**
+ * True when no prefix can be compared with this path: the forms above, an escaped control
+ * character, or escapes that are not valid UTF-8 (overlong `%c0%ae` is `.` to a broken decoder;
+ * L1-2). `decodeURIComponent` refuses exactly the escapes that are not valid UTF-8.
+ */
+function uncomparable(path: string): boolean {
+  if (UNCOMPARABLE_PATH.test(path) || CONTROL_ESCAPE.test(path)) return true;
+  try {
+    decodeURIComponent(path);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /**
  * The one normalisation of docs/api-spec-v1.md §4.5, applied to both sides: an escape of an
  * unreserved character is decoded (`%61` is `a`), the hex of every other escape is upper-cased.
@@ -105,7 +123,7 @@ function targetMatches(
   if ((c.hosts ?? []).some((h) => hostMatches(h, url.hostname))) return "match";
   if (c.url_prefixes === undefined) return "no";
   const rawPath = target.url.split(/[?#]/, 1)[0] ?? "";
-  if (UNCOMPARABLE_PATH.test(rawPath) || UNCOMPARABLE_PATH.test(url.pathname)) return "unknown";
+  if (uncomparable(rawPath) || uncomparable(url.pathname)) return "unknown";
   if (url.pathname.includes("//")) return "unknown";
   const path = normalisedPath(url.pathname);
   return c.url_prefixes.some((p) => prefixMatches(p, url, path)) ? "match" : "no";
