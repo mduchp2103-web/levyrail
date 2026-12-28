@@ -132,3 +132,24 @@ describe.each([
     await screen.findByRole("button", { name: "Resume this key (it stays revoked)" });
   });
 });
+
+describe.each([
+  ["a", ORG_A, KEY_A],
+  ["b", ORG_B, KEY_B],
+])("the rest of the card (C12 on the second part, workspace %s)", (_o, org, keyId) => {
+  it("the heading, the key's line and the picker speak of pausing", async () => {
+    const { api } = await setup(org, {
+      scope: "api_key",
+      api_key_id: keyId,
+      state: "on",
+      reason: "x",
+    });
+    render(<UsageAndSwitch api={api} />);
+    await screen.findByRole("heading", { name: "Pause one key" });
+    expect(screen.getByText(new RegExp(`^Key ${keyId}: paused since`))).toBeTruthy();
+    const options = Array.from(screen.getAllByRole("option")).map((o) => o.textContent);
+    expect(options[0]).toMatch(/\): paused$/);
+    expect(options.slice(1).every((t) => t.endsWith("): not paused"))).toBe(true);
+    expect(document.body.textContent).not.toMatch(/Switch one key|: switch (on|off)|Turned on/);
+  });
+});
