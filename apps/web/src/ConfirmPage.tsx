@@ -69,6 +69,14 @@ function Frame({
   );
 }
 
+/** The latest of the checks' times (R10-F5). The contract sends one check or more. */
+function latestCheck(checks: readonly { checked_at: string }[]): string {
+  return checks.reduce(
+    (latest, c) => (Date.parse(c.checked_at) > Date.parse(latest) ? c.checked_at : latest),
+    checks[0]?.checked_at ?? "",
+  );
+}
+
 export function ConfirmPage({
   api,
   token,
@@ -220,6 +228,10 @@ export function ConfirmPage({
           <dd>
             <Badge tone="success">Verified</Badge>
           </dd>
+          {/* R10-F5: the one time that tells two receipts of one type apart at a glance, the
+              latest signed check time (the view has at least one). The table keeps each. */}
+          <dt>Checked</dt>
+          <dd>{absoluteUtc(latestCheck(view.checks))}</dd>
           <dt>Signature</dt>
           <dd>Signed by Levyrail</dd>
         </dl>
