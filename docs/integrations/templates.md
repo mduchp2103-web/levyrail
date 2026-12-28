@@ -5,6 +5,14 @@ ship for four tools, and, as important, what we do **not** claim. The contract i
 [`docs/api-spec-v1.md`](../api-spec-v1.md) and `apps/api/openapi.json`; where this page differs,
 they win. The sample workflow is the one of [`quickstart.md`](quickstart.md).
 
+## Where to start
+
+With a check, not with an approval: [`templates/verify-first.md`](../../templates/verify-first.md) is one
+request that any HTTP step can send, and
+[`templates/n8n/verify-notion-page.json`](../../templates/n8n/verify-notion-page.json) is the same as an n8n
+workflow to import. Both need a connected source and an agent key, and no policy, approval or budget
+(ADR-032). The rest of this page is the full workflow, for an action that is proposed first.
+
 ## What is shipped
 
 | Tool      | What                                                                                        | Form                         | How it is checked                                               |

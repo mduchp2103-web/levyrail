@@ -4,7 +4,7 @@
 > nodes and the credential load, and a workflow with the Levyrail node (propose, get, getBudget) ran
 > against the contract mock of this repository
 > ([`tests/contract/mock`](https://github.com/mduchp2103-web/levyrail/tree/main/tests/contract/mock)). It was not run against a
-> live Levyrail account, the Connector node was not run, and the importable workflow below was not
+> live Levyrail account, the Connector node was not run, and the two importable workflows below were not
 > imported. n8n's verification scanner (`@n8n/scan-community-package`) does not pass yet: the package's
 > bundled SDK uses timers the scanner restricts.
 
@@ -15,6 +15,9 @@ where this page differs, they win). They call the API through the TypeScript SDK
 SDK's retry rule applies unchanged. Levyrail is the control layer between an agent's action and its
 effect: you propose the action, a person (or your policy) approves it, your workflow does the work, and
 Levyrail checks the result where it can read it and keeps one receipt.
+
+**You can use its check alone:** your workflow writes with its own key, then the **Verify** operation asks
+Levyrail to read the source and gives a signed verdict. [Start with that](#start-here-check-one-write).
 
 ## Install
 
@@ -44,6 +47,27 @@ message that does not repeat the value.
 checks the key's shape and the base URL (https, or http to `localhost`) first and sends nothing when
 either is wrong. A refused key reads "The API refused the key (401)". No message repeats the key or the
 address.
+
+## Start here: check one write
+
+[`templates/n8n/verify-notion-page.json`](https://github.com/mduchp2103-web/levyrail/blob/main/templates/n8n/verify-notion-page.json) is an n8n workflow file (Workflows → Import from file). It
+makes a Notion page with **your own** Notion key, then the Levyrail node reads the page at the source and
+answers a verdict. It needs no policy, approval or budget. Not imported into n8n: the repository runs its
+expressions and the Verify step against the contract mock
+([`test/template-verify.test.ts`](https://github.com/mduchp2103-web/levyrail/blob/main/integrations/n8n/test/template-verify.test.ts)).
+
+1. In the Levyrail dashboard, open Connections and connect Notion with read-only access. Share one parent page
+   with that integration, and with a second one of your own that may insert content.
+2. In the workflow, set the **Levyrail API** credential on **Verify** (an agent key, not a sandbox one) and a
+   **Notion API** credential, your second integration, on **Create page in Notion**.
+3. In the **Page** node, paste the address or the id of the parent page, and run.
+
+The run ends at **The page is there** only for `VERIFIED`. Every other verdict, and no verdict yet, ends at
+**Not confirmed**: read `verdict`, `code` and `failed` in its input, and do not make the page again. **Do not
+turn on Retry On Fail** for the Notion node: a page that may have been made is never made again by the workflow.
+
+To check a write of a workflow you already have, take the time in a node **before** the write
+(`{{ $now.toUTC().minus({ minutes: 1 }).toISO() }}`) and put **Verify** after it.
 
 ## Operations
 
@@ -169,7 +193,7 @@ To refund a Stripe payment, Propose Action takes Type `stripe.refund` and the pa
 is the sample workflow below. Your workflow makes the Stripe call itself (an HTTP Request node with
 your key), reports the refund id as the External Action ID, and the receipt shows what Levyrail read.
 
-## The importable workflow
+## The importable workflow with an approval
 
 [`templates/n8n/verified-action.json`](https://github.com/mduchp2103-web/levyrail/blob/main/templates/n8n/verified-action.json) is an n8n workflow file (Workflows → Import from file). It
 proposes a Slack message through the Connector node, waits for a person to approve it in the
@@ -194,7 +218,7 @@ the Levyrail node only.)
 
 ## The sample workflow
 
-The six steps of [`templates/sample-workflow.json`](https://github.com/mduchp2103-web/levyrail/blob/main/templates/sample-workflow.json), for any action type. A ready file for a Slack message is [above](#the-importable-workflow); for any other work, build the flow from these nodes:
+The six steps of [`templates/sample-workflow.json`](https://github.com/mduchp2103-web/levyrail/blob/main/templates/sample-workflow.json), for any action type. A ready file for a Slack message is [above](#the-importable-workflow-with-an-approval); for any other work, build the flow from these nodes:
 
 1. Levyrail, **Propose Action**: Type `http.request`, Payload `{"method", "url", "summary"}`,
    Estimate, Currency, Expires At, Idempotency Key from your stable ID.

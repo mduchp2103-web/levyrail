@@ -1,0 +1,243 @@
+{
+  "name": "Levyrail: make a Notion page and check that it is there",
+  "nodes": [
+    {
+      "parameters": {},
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "parent_page",
+              "type": "string",
+              "value": "PASTE THE ADDRESS OR ID OF THE PARENT PAGE"
+            },
+            {
+              "id": "a2",
+              "name": "title",
+              "type": "string",
+              "value": "Launch notes"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Page",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1",
+              "name": "parent_id",
+              "type": "string",
+              "value": "={{ ($json.parent_page.split('?')[0].replaceAll('-', '').toLowerCase().match(/[0-9a-f]{32}$/)?.[0] ?? '').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5') }}"
+            },
+            {
+              "id": "b2",
+              "name": "title",
+              "type": "string",
+              "value": "={{ $json.title }}"
+            },
+            {
+              "id": "b3",
+              "name": "since",
+              "type": "string",
+              "value": "={{ $now.toUTC().minus({ minutes: 1 }).toISO() }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Before the write",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ parent: { page_id: $json.parent_id }, properties: { title: { title: [{ text: { content: $json.title } }] } } }) }}",
+        "options": {}
+      },
+      "name": "Create page in Notion (your own key)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 300],
+      "retryOnFail": false,
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion API (your agent's own integration)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "verify",
+        "verifyType": "notion.create_page",
+        "expected": "={{ JSON.stringify({ parent: { page_id: $('Before the write').item.json.parent_id }, title: $('Before the write').item.json.title }) }}",
+        "objectId": "={{ $json.id }}",
+        "since": "={{ $('Before the write').item.json.since }}"
+      },
+      "name": "Verify",
+      "type": "@levyrail/n8n-nodes-levyrail.levyrail",
+      "typeVersion": 1,
+      "position": [880, 300],
+      "credentials": {
+        "levyrailApi": {
+          "id": "",
+          "name": "Levyrail API (agent key)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.verdict ?? '' }}",
+              "rightValue": "VERIFIED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Verified?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1100, 300]
+    },
+    {
+      "parameters": {},
+      "name": "The page is there",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1320, 200]
+    },
+    {
+      "parameters": {},
+      "name": "Not confirmed",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1320, 400]
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Page": {
+      "main": [
+        [
+          {
+            "node": "Before the write",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Before the write": {
+      "main": [
+        [
+          {
+            "node": "Create page in Notion (your own key)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create page in Notion (your own key)": {
+      "main": [
+        [
+          {
+            "node": "Verify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify": {
+      "main": [
+        [
+          {
+            "node": "Verified?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verified?": {
+      "main": [
+        [
+          {
+            "node": "The page is there",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Not confirmed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "description": "Make a Notion page with your own Notion key, then have Levyrail read it at the source. No approval, policy or budget is needed. Not tested inside n8n; see integrations/n8n/README.md."
+  }
+}
