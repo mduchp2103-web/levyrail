@@ -53,10 +53,13 @@ describe("what verify says of its fields", () => {
   });
 
   it.each(verifiable)("%s: object_id is asked for, or not, as the API's rule has it", (t, a) => {
-    const [required = "", leaveOut = ""] = objectId.description.split("Leave it out for");
+    const [required = "", leaveOut = "", repeat = ""] = objectId.description.split(
+      /Leave it out for|they are found by handle\./,
+    );
     const rule = a.verify_only?.rule.kind;
     expect(required.includes(t)).toBe(rule === "from_caller");
     expect(leaveOut.includes(t)).toBe(rule === "by_key");
+    expect(repeat.includes(t)).toBe(rule === "in_payload");
   });
 
   it("the amount of the example is the one it says in words", () => {

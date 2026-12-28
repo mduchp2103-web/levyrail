@@ -276,7 +276,7 @@ export const TOOL_INPUTS = {
         optional: true,
         description:
           "The id your write tool returned. Required for notion.create_page (the page's id) and shopify.refund_order " +
-          "(the refund's id, digits only). Leave it out for shopify.publish_product and shopify.publish_article: they are found by handle.",
+          "(the refund's id, digits only). Leave it out for shopify.publish_product and shopify.publish_article: they are found by handle. For notion.update_page it may only repeat page_id.",
       },
       since: {
         type: "string",

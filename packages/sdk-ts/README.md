@@ -36,7 +36,8 @@ const v = await client.verify({
 console.log(v.verdict, v.failed); // VERIFIED null, or MISMATCH title: the place that differs
 ```
 
-- **Before the first call,** connect the source in the dashboard under Connections, with read-only access.
+- **Before the first call,** connect Notion in the dashboard under Connections, with read-only access. A
+  Shopify store is connected [through the API](../../docs/integrations/connectors.md#connect-your-read-only-key) for now.
   You need no policy, approval or budget for this.
 - **What can be checked today, and what `expected` holds for each type,** is in the description of `verify` in
   `TOOL_INPUTS.verify`, which this package exports ([source](src/tool-inputs.ts)). A type that is not there is `type_not_verifiable`. An `expected` that

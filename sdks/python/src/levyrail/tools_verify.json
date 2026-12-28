@@ -16,7 +16,7 @@
           "additionalProperties": true
         },
         "object_id": {
-          "description": "The id your write tool returned. Required for notion.create_page (the page's id) and shopify.refund_order (the refund's id, digits only). Leave it out for shopify.publish_product and shopify.publish_article: they are found by handle.",
+          "description": "The id your write tool returned. Required for notion.create_page (the page's id) and shopify.refund_order (the refund's id, digits only). Leave it out for shopify.publish_product and shopify.publish_article: they are found by handle. For notion.update_page it may only repeat page_id.",
           "type": "string",
           "pattern": "^[\\x21-\\x7E]{1,255}$"
         },
