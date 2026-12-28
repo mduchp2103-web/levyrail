@@ -295,11 +295,19 @@ def _safe(pattern: re.Pattern[str], value: object) -> str | None:
     return value if isinstance(value, str) and pattern.fullmatch(value) else None
 
 
-def verification_line(reply: object, asked_type: str) -> str:
+def verification_line(
+    reply: object, asked_type: str, asked_id: str | None = None, *, type_known: bool = True
+) -> str:
     """The fixed line of agent-discovery 3.1, as the MCP server writes it: the type, the verdict,
     the id and a phrase from ADR-033 2.5's table, never content. Every line but VERIFIED says "not
-    confirmed" and never invites the write again (rule 5)."""
+    confirmed" and never invites the write again (rule 5). A reply about another verification (not
+    ``asked_id``) or another type (not ``asked_type``, when ``type_known``) has no verdict here
+    (R6PY-3)."""
     r = reply if isinstance(reply, dict) else {}
+    if (asked_id is not None and r.get("verification_id") != asked_id) or (
+        type_known and r.get("type", asked_type) != asked_type
+    ):
+        r = {}
     type_ = _safe(_TYPE, r.get("type")) or asked_type
     vid = _safe(_VID, r.get("verification_id"))
     verdict = r.get("verdict")
@@ -494,7 +502,8 @@ def _run(client: Client, name: str, arguments: dict[str, Any] | str | None) -> T
             got: Any = client.get_verification(args["verification_id"])
         except Exception as e:
             return ToolResult(_dumps(_failure(e, None)), True)
-        return ToolResult(verification_line(got, "the write") + "\n" + _dumps(got), False)
+        line = verification_line(got, "the write", args["verification_id"], type_known=False)
+        return ToolResult(line + "\n" + _dumps(got), False)
 
     key: str | None = None
     try:
