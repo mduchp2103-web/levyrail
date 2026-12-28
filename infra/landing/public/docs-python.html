@@ -121,7 +121,7 @@ result = client.verify(
         &quot;since&quot;: since,
     }
 )
-print(result[&quot;state&quot;], result[&quot;verdict&quot;])  # done VERIFIED, or MISMATCH, NOT_FOUND, UNVERIFIABLE</code></pre>
+print(result[&quot;state&quot;], result[&quot;verdict&quot;])  # done VERIFIED, or MISMATCH, NOT_FOUND, PENDING, UNVERIFIABLE</code></pre>
           </div>
           <p>
             Only <code>VERIFIED</code> means it happened as claimed; after any other answer, do not

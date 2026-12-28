@@ -148,12 +148,12 @@ curl -sS &quot;https://api.levyrail.com/v1/verifications&quot; \
           <p>
             <code>since</code> is taken before the write, as a UTC time with three fraction digits.
             The answer is <code>VERIFIED</code>, <code>MISMATCH</code> with the first check that
-            differs, <code>NOT_FOUND</code> or <code>UNVERIFIABLE</code>. Only
-            <code>VERIFIED</code> means it happened as claimed; after any other answer, do not
-            repeat the write. A <code>202</code> means Levyrail is still reading: send the same
-            request again with the same Idempotency-Key. The verification&#x27;s page is your
-            dashboard&#x27;s address followed by <code>/v/</code> and its
-            <code>verification_id</code>.
+            differs, <code>NOT_FOUND</code>, <code>PENDING</code> (not decided yet, such as a
+            scheduled post) or <code>UNVERIFIABLE</code>. Only <code>VERIFIED</code> means it
+            happened as claimed; after any other answer, do not repeat the write. A
+            <code>202</code> means Levyrail is still reading: send the same request again with the
+            same Idempotency-Key. The verification&#x27;s page is your dashboard&#x27;s address
+            followed by <code>/v/</code> and its <code>verification_id</code>.
           </p>
           <h2 id="propose">Propose an action</h2>
           <div class="code" tabindex="0" role="group" aria-labelledby="propose">
