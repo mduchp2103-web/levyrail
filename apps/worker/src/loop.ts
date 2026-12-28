@@ -28,6 +28,9 @@ import { runVerificationSignPass } from "./verification-sign-job.js";
  */
 export const SLOW_ORG_MS = 5_000;
 
+/** A site read at most this long is a working site's answer: it never counts toward SLOW_ORG_MS. */
+export const QUICK_READ_MS = 2_000;
+
 /** runJob results of a job that stopped before reading the site. */
 const NO_READ: ReadonlySet<string> = new Set(["skipped", "claim_lost", "paused", "refused"]);
 
@@ -729,8 +732,11 @@ export async function runLoop(
       }
       if (!site) continue;
       // A dispatch that wrote something has moved on (published, failed, UNKNOWN): its time is
-      // not a hang. A reconcile or a check is a read: all of its time counts.
-      const spent = dispatch && !wroteNothing ? 0 : deps.now().getTime() - started;
+      // not a hang. A reconcile or a check is a read: its time counts, but only when it took
+      // longer than a working site needs (QUICK_READ_MS), so many quick reads never add up to a
+      // slow org (C14's gate finding on #2606).
+      const took = deps.now().getTime() - started;
+      const spent = (dispatch && !wroteNothing) || took <= QUICK_READ_MS ? 0 : took;
       const total = (siteMs.get(job.orgId) ?? 0) + spent;
       siteMs.set(job.orgId, total);
       if (total > SLOW_ORG_MS) {
@@ -743,6 +749,8 @@ export async function runLoop(
         // The probe read the site in time: the org is not slow any more.
         slowUntil.delete(job.orgId);
         owed.set(job.orgId, { slow: false, at: deps.now().getTime() });
+        // Its slot goes back, so the next suspect org is probed in this lease too (C14's nit).
+        lastProbe = probeBefore;
       } else if (slow && !readSite) {
         // The probe read nothing: its slot goes to the next suspect job.
         lastProbe = probeBefore;
