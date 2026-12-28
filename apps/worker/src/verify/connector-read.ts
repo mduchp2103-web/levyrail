@@ -76,6 +76,7 @@ const mailchimpDataCenter = (host: string | null): string | null => {
   return DATA_CENTER.test(dc) ? dc : null;
 };
 const MAILCHIMP_FIELDS = "id,status,create_time,settings.subject_line,recipients.list_id";
+// From 2026-03-11 Notion no longer sends `archived`, which the page reads below require.
 const NOTION_VERSION = "2022-06-28";
 
 export interface ConnectorReadDeps {
@@ -552,6 +553,7 @@ async function read(
           created === null ||
           parentId === null ||
           typeof page.archived !== "boolean" ||
+          (page.in_trash !== undefined && typeof page.in_trash !== "boolean") ||
           titles.length !== 1 ||
           !isObj(title)
         )
@@ -584,12 +586,24 @@ async function read(
       const page = bodyOf(r);
       const id = str(page.id);
       const edited = iso(page.last_edited_time);
-      if (id === null || edited === null) throw new Unavailable("read_failed");
-      const all = isObj(page.properties) ? page.properties : {};
+      const trashed = page.archived === true || page.in_trash === true;
+      const live =
+        page.archived === false && (page.in_trash === undefined || page.in_trash === false);
+      const names = Object.keys(req.params.properties);
+      const all = isObj(page.properties) ? page.properties : null;
+      // A page that does not say its state, or shows no properties when some are asked for, proves
+      // nothing (hard rule 6).
+      if (
+        id === null ||
+        edited === null ||
+        !(trashed || live) ||
+        (all === null && names.length > 0)
+      )
+        throw new Unavailable("read_failed");
       const properties: Record<string, NotionPropertyValue> = {};
       // Only the properties the plan names: the rest of the page is never read into Levyrail.
-      for (const name of Object.keys(req.params.properties)) {
-        const v = Object.hasOwn(all, name) ? notionValue(all[name]) : null;
+      for (const name of names) {
+        const v = all !== null && Object.hasOwn(all, name) ? notionValue(all[name]) : null;
         if (v !== null) properties[name] = v;
       }
       return ok(
@@ -597,7 +611,7 @@ async function read(
           {
             id,
             last_edited_time: edited,
-            archived: page.archived === true || page.in_trash === true,
+            archived: trashed,
             properties,
           },
         ],
