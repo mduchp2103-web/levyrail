@@ -37,7 +37,7 @@ describe("R7-12i: the empty status line takes no room", () => {
 describe("R7-12i: 'Terms' is not alone on its line", () => {
   it("the footer's first link takes a whole line", () => {
     expect(css("styles.css")).toMatch(
-      /\.public-foot a:first-child\s*\{[^}]*flex-basis:\s*100%;[^}]*justify-content:\s*center;/,
+      /@media \(max-width: 479px\) \{\s*\.public-foot a:first-child\s*\{[^}]*flex-basis:\s*100%;[^}]*justify-content:\s*center;/,
     );
   });
 });
