@@ -10,14 +10,22 @@ const Uuid = z.uuid();
 const Rfc3339 = z.iso.datetime({ offset: true });
 const Hash = z.string().regex(/^[0-9a-f]{64}$/);
 
+/** The database takes no NUL, and the snapshot hash no surrogate without its pair. */
+const UNSTORABLE = /[\0\p{Cs}]/u;
+
 const normalizedLength = (min: number, max: number) =>
-  z.string().refine(
-    (s) => {
-      const n = Array.from(normalizeText(s)).length; // code points
-      return n >= min && n <= max;
-    },
-    { message: `must be ${String(min)}–${String(max)} characters after NFC/LF normalisation` },
-  );
+  z
+    .string()
+    .refine(
+      (s) => {
+        const n = Array.from(normalizeText(s)).length; // code points
+        return n >= min && n <= max;
+      },
+      { message: `must be ${String(min)}–${String(max)} characters after NFC/LF normalisation` },
+    )
+    .refine((s) => !UNSTORABLE.test(s), {
+      message: "must hold no NUL and no surrogate without its pair",
+    });
 
 export const OpenWorkflowRequest = z.object({ site_id: Uuid }).strict();
 export type OpenWorkflowRequest = z.infer<typeof OpenWorkflowRequest>;

@@ -2,6 +2,9 @@
 
 Not tested inside Zapier. These steps are replayed against a mock of the API; check them in your own account.
 
+**New here? Start with [one request that checks one write](../verify-first.md):** no policy, approval or budget
+needed. This page is the full workflow, for an action that a person approves first.
+
 This is a template, not an official Zapier app and not a Zap to import. It is the six calls of the
 [quickstart](../../docs/integrations/quickstart.md), taken from
 [`templates/sample-workflow.json`](../sample-workflow.json); where they differ, the file and

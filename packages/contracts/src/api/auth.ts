@@ -352,6 +352,8 @@ const PublicLink = z
   .max(2048)
   .refine(
     (u) => {
+      // zod runs this even after `z.url` failed; an unparseable value is that check's refusal.
+      if (!URL.canParse(u)) return false;
       const url = new URL(u);
       return (
         url.username === "" &&
@@ -433,10 +435,13 @@ export const PublicReceiptV1 = z
         link: PublicLink.optional(),
       })
       .strict()
-      .refine((t) => t.link === undefined || new URL(t.link).hostname === t.host, {
-        message: "the link is on the target host",
-        path: ["link"],
-      })
+      .refine(
+        (t) => t.link === undefined || !URL.canParse(t.link) || new URL(t.link).hostname === t.host,
+        {
+          message: "the link is on the target host",
+          path: ["link"],
+        },
+      )
       .optional(),
     authorization: z
       .object({
