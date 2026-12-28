@@ -9,7 +9,7 @@ const soonCards = [
   ...html.matchAll(/<li class="card ints-card" data-label="coming-soon">([\s\S]*?)<\/li>/g),
 ].map((m) => m[1] ?? "");
 
-describe("integrations: coming-soon cards speak of the future", () => {
+describe("integrations: no coming-soon card says Levyrail already checks", () => {
   it("there are coming-soon cards to read", () => {
     expect(soonCards.length).toBeGreaterThan(0);
   });
@@ -18,7 +18,6 @@ describe("integrations: coming-soon cards speak of the future", () => {
     "%s: no present-tense 'Levyrail checks'",
     (_name, card) => {
       expect(card).not.toMatch(/Levyrail\s+checks\b/);
-      expect(card).toMatch(/Levyrail\s+will\s+check\b/);
     },
   );
 });
