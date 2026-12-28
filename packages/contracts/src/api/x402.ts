@@ -15,6 +15,9 @@ import { AsciiId, Hash, OutRfc3339 } from "./common.js";
 export const AtomicAmount = z.string().regex(/^(0|[1-9][0-9]{0,77})$/, { abort: true });
 export type AtomicAmount = z.infer<typeof AtomicAmount>;
 
+/** 2^256 - 1. The pattern has no upper bound: 78 digits can say more, and the database refuses it. */
+const UINT256_MAX = 2n ** 256n - 1n;
+
 /** An EVM address in a request: `0x` and 40 hex digits, either case (the route lower-cases it). */
 const AddressIn = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
 /** The same in an answer: lower-case, as stored. */
@@ -39,7 +42,10 @@ export const X402Report = z
     asset: AddressIn,
     payer: AddressIn,
     pay_to: AddressIn,
-    amount: AtomicAmount,
+    // The pattern aborts first, so `BigInt` reads digits only.
+    amount: AtomicAmount.refine((v) => BigInt(v) <= UINT256_MAX, {
+      message: "an amount is at most 2^256 - 1",
+    }),
     transaction: AsciiId,
   })
   .strict();

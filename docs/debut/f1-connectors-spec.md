@@ -163,7 +163,10 @@ text_sha256, posted_at}`: it hashes the text and discards it. Checks, in order: 
   (`C…`, `G…` or `D…`, never a name), `text_sha256` as above, `summary` 1 to 200 characters on one
   line, optional `account`. Closed codes: `unknown_field`, `missing_field`, `invalid_channel`,
   `invalid_text_hash`, `invalid_summary`, `invalid_account`. Target `slack.com`. The evidence holds
-  the message id and time, never the text or its hash.
+  the message id and time, never the text or its hash. The hash of the empty text is refused
+  (`invalid_text_hash`): a message of blocks or files only has it, so it would say nothing. Blocks,
+  files and attachments are not in the payload and are not checked: a message that carries any of
+  them still verifies on its `text`, as for Discord and Teams.
 
 ## 5. Where the credential lives (needs C1's migration)
 
