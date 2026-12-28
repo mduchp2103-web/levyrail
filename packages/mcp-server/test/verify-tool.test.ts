@@ -188,6 +188,14 @@ describe("verify", () => {
     },
   );
 
+  it("a key as long as a UUID, with _ and -, is still named", async () => {
+    const e = new LevyrailNetworkError("x" as never);
+    const c = await connect(stub(() => Promise.reject(e)).sdk);
+    const key = `A_${"9".repeat(33)}-`;
+    const r = await call(c, "verify", { ...ARGS, idempotency_key: key });
+    expect(r.content[0]?.text).toContain(`(idempotency key ${key})`);
+  });
+
   it("never prints the key", async () => {
     const c = await connect(stub(() => Promise.resolve({ ...done("VERIFIED"), echo: KEY })).sdk);
     const r = await call(c, "verify", ARGS);

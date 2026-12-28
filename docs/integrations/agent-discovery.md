@@ -104,7 +104,7 @@ the lines name only the type:
 | Network failure, outcome unknown                              | `[levyrail] Could not reach Levyrail (idempotency key <key>). Not confirmed. Retry verify with the same idempotency key; do not repeat the write.` |
 | Any other answer (`400`, `404`, `409`, any status not listed) | `[levyrail] Levyrail cannot verify this: <status> <code>. Not confirmed.`                                                                          |
 
-`(idempotency key <key>)` stands in the line only for a key of 1 to 64 letters, digits, `_` and `-`:
+`(idempotency key <key>)` stands in the line only for a key of 1 to 36 letters, digits, `_` and `-`:
 the agent may choose the key, and no text of its own belongs in a fixed line. Any other key is only in
 the JSON below the line.
 
