@@ -152,7 +152,7 @@ describe("the sentence next to a proposal", () => {
   const PROPOSAL = {
     type: "custom.hello",
     payload: {},
-    estimate: { state: "unknown" },
+    estimate: { amount_micros: "0", currency: "USD" },
     expires_at: "2099-01-01T00:00:00Z",
   };
   const NONE = "no decision known: treat as not allowed. Nothing has been executed.";
