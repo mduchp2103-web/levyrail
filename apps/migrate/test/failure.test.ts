@@ -2,7 +2,7 @@
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { describe, expect, it } from "vitest";
 import { MigrateError, failureCode, migrateDiagnostic } from "../src/config.js";
-import { migrationFailure } from "../src/failure.js";
+import { TRIES, migrationFailure, whileBusy } from "../src/failure.js";
 
 const NAMES = ["0000_first", "0001_second", "0002_third"];
 const LOCAL = [
@@ -51,5 +51,30 @@ describe("a code", () => {
     expect(failureCode(new Error("x", { cause: withCode("ENOTFOUND") }))).toBe("ENOTFOUND");
     for (const bad of ["pw-canary", "postgres://o:p@h/d", "40p01", "", 42, null])
       expect(failureCode(withCode(bad)), String(bad)).toBeNull();
+  });
+});
+
+describe("F16-33: another try", () => {
+  const withCode = (code?: string) =>
+    Object.assign(new Error("x"), code === undefined ? {} : { code });
+  const tries = async (codes: (string | undefined)[]) => {
+    let n = 0;
+    const end = await whileBusy(
+      () => {
+        const code = codes[n++];
+        return code === undefined ? Promise.resolve() : Promise.reject(withCode(code));
+      },
+      { pauseMs: 0 },
+    ).then(
+      () => "done",
+      (e: unknown) => failureCode(e),
+    );
+    return [n, end];
+  };
+  it("follows a deadlock or a busy lock only, three tries at most", async () => {
+    expect(await tries(["40P01", "55P03", undefined])).toEqual([3, "done"]);
+    expect(await tries(["40P01", "40P01", "40P01", undefined])).toEqual([TRIES, "40P01"]);
+    for (const code of ["42P07", "57P01", "57014", "23505", "ECONNRESET"])
+      expect(await tries([code, undefined]), code).toEqual([1, code]);
   });
 });
