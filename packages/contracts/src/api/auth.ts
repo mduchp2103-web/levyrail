@@ -1,10 +1,14 @@
 import { z } from "zod";
+import { ConfirmationList, PublicConfirmation } from "./confirmations.js";
+import { EmailIn, normalizeEmail } from "./email.js";
 import { Hash, OutRfc3339, Uuid } from "./common.js";
 import { PublicCostV1 } from "./cost.js";
 import { ActionTypeName } from "./delegated.js";
 import { MemberRole } from "./members.js";
 import { PublicUnsignedReason, ReceiptSignatures, checkSigningFields } from "./signed-receipt.js";
 import { ReceiptAnchors, checkAnchorFields } from "./receipt-anchor.js";
+
+export { EmailIn, normalizeEmail };
 
 /**
  * The public shapes of ADR-005 (docs/api-spec-v1.md §6): magic link, session, API keys, usage,
@@ -15,33 +19,6 @@ import { ReceiptAnchors, checkAnchorFields } from "./receipt-anchor.js";
  * document opens response objects so a client ignores fields it does not know (spec §1.5, §1.9).
  */
 
-/**
- * The address as the server keeps it (ADR-005 §2.1, §7.3): NFC, trimmed, lower case and NFC again
- * (lower-casing can leave a letter and its accent uncomposed), one `@`, at most 254 bytes of
- * UTF-8 counted after that. The server uses this function, not a copy of it, so the document and
- * the route cannot drift apart; `null` is an address no account can have.
- */
-export const normalizeEmail = (raw: string): string | null => {
-  // NFC makes at most four characters into one, so a longer text is over 254 bytes after it: the
-  // same answer without the work (8 leaves room, as in `freeText`).
-  if (raw.trim().length > 254 * 8) return null;
-  const email = raw.normalize("NFC").trim().toLowerCase().normalize("NFC");
-  if (new TextEncoder().encode(email).length > 254) return null;
-  // No whitespace, control or invisible format character anywhere.
-  if (/[\s\p{Cc}\p{Cf}]/u.test(email)) return null;
-  const at = email.indexOf("@");
-  return at <= 0 || at !== email.lastIndexOf("@") || at === email.length - 1 ? null : email;
-};
-/** A request may send the address as typed; the server normalises it. */
-export const EmailIn = z
-  .string()
-  .refine((s) => normalizeEmail(s) !== null, {
-    message: "an address with one @, no blank or control character, at most 254 bytes",
-  })
-  .meta({
-    description:
-      "An address with one `@`, no blank or control character, at most 254 bytes of UTF-8 after the server normalises it (NFC, trimmed, lower case; spec §6.2).",
-  });
 /** An answer shows it in its normal form. */
 const EmailOut = z.string().refine((s) => normalizeEmail(s) === s, {
   message: "an address in its normal form: NFC, trimmed and lower case",
@@ -538,6 +515,13 @@ export const PublicReceiptV1 = z
      * `signatures`.
      */
     anchors: ReceiptAnchors.optional(),
+    /**
+     * ADR-034 §3.2 (amended 25/12/2026): the receipt's confirmations, as
+     * `GET /v1/actions/{id}/confirmations` lists them, since publishing shows them. A `host_private`
+     * receipt lists each one's side, time and state only: a confirmation's JWS holds a hash of the
+     * payload that names the owner's host. `planned`: absent until the projection serves it.
+     */
+    confirmations: z.union([ConfirmationList, z.array(PublicConfirmation).max(1000)]).optional(),
   })
   .strict()
   .superRefine((r, ctx) => {
@@ -584,6 +568,22 @@ export const PublicReceiptV1 = z
     // a host the page does not show (a shop's own, ADR-037 §4) and read as payload_mismatch
     if (connector && (r.signatures?.length ?? 0) > 0 && r.target === undefined)
       fail(["target"], "a signed connector receipt shows its provider's host");
+    if (r.confirmations !== undefined) {
+      const stateOnly = Array.isArray(r.confirmations);
+      if (stateOnly !== (r.unsigned_reason === "host_private"))
+        fail(
+          ["confirmations"],
+          "a host_private receipt lists state only, every other receipt the whole list",
+        );
+      if (!Array.isArray(r.confirmations))
+        r.confirmations.data.forEach((c, i) => {
+          if (
+            c.receipt_kind !== "action" ||
+            c.receipt_id.toLowerCase() !== r.action_id.toLowerCase()
+          )
+            fail(["confirmations", "data", i], "a row confirms this action's receipt");
+        });
+    }
     if (r.unsigned_reason === "host_private") {
       if (!connector) fail(["unsigned_reason"], "host_private is a connector receipt's");
       if ((r.signatures?.length ?? 0) > 0 || r.anchors !== undefined || r.target !== undefined)
