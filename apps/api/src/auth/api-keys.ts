@@ -52,11 +52,20 @@ export const REVOKE_CANCEL_MAX_BATCHES = 20;
 /** ADR-005 §19: the longest wait for one lock while cancelling, ms. */
 export const REVOKE_CANCEL_LOCK_WAIT_MS = 250;
 
+/** `performance.now()` at the start of the request (the budget middleware sets it), else now. */
+function requestStartedAt(c: Context): number {
+  const v: unknown = (c as unknown as { get(key: string): unknown }).get("requestStartedAt");
+  return typeof v === "number" ? v : performance.now();
+}
+
 /**
  * ADR-005 §19: after a key's revocation has committed, cancels the actions it proposed that have not
  * started, as the signed-in person, in batches that each commit on their own, inside half of the
- * request's budget. It never throws and never changes the answer: a failure, a lower role or the
- * budget ends the loop and is counted in the one log line (counts only, no id).
+ * request's budget (`started` is `performance.now()` at the request's start). It never throws and
+ * never changes the answer: the loop is raced against a timer at the deadline, so a batch that waits
+ * for a pool connection or for many locks cannot hold the answer back (the batch then ends by
+ * itself, starts no further one, and its late counts are not logged). A failure, a lower role or
+ * the budget ends the loop and is counted in the one log line (counts only, no id).
  */
 export async function cancelOpenActionsAfterRevoke(
   deps: Pick<ApiKeyRouteDeps, "db" | "timeoutMs" | "logger">,
@@ -66,30 +75,28 @@ export async function cancelOpenActionsAfterRevoke(
   maxBatches: number = REVOKE_CANCEL_MAX_BATCHES,
 ): Promise<void> {
   const deadline = started + Math.floor((deps.timeoutMs ?? 10_000) / 2);
-  let cancelled = 0;
-  let skipped = 0;
-  let more = false;
-  let failed = false;
+  const left = () => Math.floor(deadline - performance.now());
+  const c = { cancelled: 0, skipped: 0, more: false, failed: false };
   const roleRefused = !roleAtLeast(who.role, "approver");
-  if (!roleRefused) {
+  let stopped = false;
+  const run = async (): Promise<void> => {
     let after: CancelKeyCursor | undefined;
-    for (let batch = 0; batch < maxBatches + 1; batch++) {
-      if (batch === maxBatches) {
-        more = true;
-        break;
-      }
-      const left = deadline - Date.now();
-      if (left <= 0) {
-        more = true;
-        break;
+    for (let batch = 0; ; batch++) {
+      if (stopped) return;
+      if (batch >= maxBatches || left() < 1) {
+        c.more = true;
+        return;
       }
       try {
         const done = await withOrg(deps.db, who.orgId, async (tx) => {
-          // A statement limit no longer than the time left, and a short wait for each lock: one
-          // locked action does not use up the batch (it is skipped, 55P03; the cursor moves past it).
+          // Read after the pool wait: a statement limit no longer than the time left, and a short
+          // wait for each lock, so that one locked action does not use up the batch (it is
+          // skipped, 55P03; the cursor moves past it).
+          const time = left();
+          if (stopped || time < 1) throw new RangeError("the budget of the cancels is spent");
           await tx.execute(
-            sql`select set_config('statement_timeout', ${String(left)}, true),
-                       set_config('lock_timeout', ${String(Math.min(REVOKE_CANCEL_LOCK_WAIT_MS, left))}, true)`,
+            sql`select set_config('statement_timeout', ${String(time)}, true),
+                       set_config('lock_timeout', ${String(Math.min(REVOKE_CANCEL_LOCK_WAIT_MS, time))}, true)`,
           );
           const at = await databaseClock(tx);
           return cancelOpenActionsOfKey(
@@ -100,19 +107,43 @@ export async function cancelOpenActionsAfterRevoke(
             after === undefined ? {} : { after },
           );
         });
-        cancelled += done.cancelled;
-        skipped += done.skipped.length;
-        if (done.next === null) break;
+        if (stopped) return;
+        c.cancelled += done.cancelled;
+        c.skipped += done.skipped.length;
+        if (done.next === null) return;
         after = done.next;
       } catch {
-        failed = true;
-        break;
+        c.failed = true;
+        c.more = true;
+        return;
       }
     }
+  };
+  if (!roleRefused) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((resolve) => {
+      timer = setTimeout(
+        () => {
+          resolve("late");
+        },
+        Math.max(0, left()),
+      );
+    });
+    const work = run().catch(() => undefined);
+    const won = await Promise.race([work.then(() => "done" as const), late]);
+    clearTimeout(timer);
+    if (won === "late") {
+      stopped = true;
+      c.more = true;
+    }
   }
-  deps.logger?.info(
-    `api key revoked: cancelled ${String(cancelled)}, skipped ${String(skipped)}, more ${String(more)}, role not allowed ${String(roleRefused)}, failed ${String(failed)}`,
-  );
+  try {
+    deps.logger?.info(
+      `api key revoked: cancelled ${String(c.cancelled)}, skipped ${String(c.skipped)}, more ${String(c.more)}, role not allowed ${String(roleRefused)}, failed ${String(c.failed)}`,
+    );
+  } catch {
+    // a log line never changes the answer
+  }
 }
 
 /** Scopes are fixed by the kind of key, never chosen by the caller (ADR-005 §2.9). */
@@ -397,7 +428,7 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
   });
 
   app.post("/v1/api-keys/:id/revoke", async (c) => {
-    const started = Date.now();
+    const started = requestStartedAt(c);
     const state = await signedIn(c);
     if (state instanceof Response) return state;
     const id = c.req.param("id");

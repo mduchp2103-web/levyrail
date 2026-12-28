@@ -148,6 +148,11 @@ export function createApp(deps: ApiDeps): Hono<Env> {
         : c.req.method === "POST" && c.req.path === "/v1/verifications"
           ? verifySyncBudgetMs(deps, timeoutMs)
           : timeoutMs;
+    // The start of the request, for the steps that use part of the budget (ADR-005 §19).
+    (c as unknown as { set(key: string, value: number): void }).set(
+      "requestStartedAt",
+      performance.now(),
+    );
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((resolve) => {
       timer = setTimeout(() => {

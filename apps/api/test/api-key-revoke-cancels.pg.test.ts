@@ -18,7 +18,7 @@ import {
 } from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
 import { PEPPER } from "./actions-harness.js";
-import { proposeGenericAction, withOrg } from "@levyrail/db";
+import { type Db, decideApproval, proposeGenericAction, withOrg } from "@levyrail/db";
 
 const SECRET = "s".repeat(40);
 const HOUR = 3_600_000;
@@ -164,7 +164,7 @@ describePg("revoking a key cancels what it has open (ADR-005 §19, real Postgres
       { db: pgx.app, logger: { info: (m) => void lines.push(m) } },
       { orgId: ten.A.org, userId: ten.A.user, role: "viewer" },
       ten.A.keys[1],
-      Date.now(),
+      performance.now(),
     );
     expect(await status(a.actionId)).toBe("PENDING");
     expect(lines).toEqual([
@@ -212,9 +212,9 @@ describePg("revoking a key cancels what it has open (ADR-005 §19, real Postgres
     lines.length = 0;
     const who = { orgId: t.org, userId: t.user, role: "owner" };
     const deps = { db: pgx.app, logger: { info: (m: string) => void lines.push(m) } };
-    await cancelOpenActionsAfterRevoke(deps, who, t.keys[0], Date.now(), 1); // one batch of 50
+    await cancelOpenActionsAfterRevoke(deps, who, t.keys[0], performance.now(), 1); // one batch of 50
     expect(await open()).toBe(2);
-    await cancelOpenActionsAfterRevoke(deps, who, t.keys[0], Date.now(), 1);
+    await cancelOpenActionsAfterRevoke(deps, who, t.keys[0], performance.now(), 1);
     expect(await open()).toBe(0);
     expect(lines[0]).toBe("api key revoked: cancelled 50, skipped 0, more true, role not allowed false, failed false"); // prettier-ignore
     expect(lines[1]).toBe("api key revoked: cancelled 2, skipped 0, more false, role not allowed false, failed false"); // prettier-ignore
@@ -227,9 +227,107 @@ describePg("revoking a key cancels what it has open (ADR-005 §19, real Postgres
       { db: pgx.app, timeoutMs: 2, logger: { info: (m) => void lines.push(m) } },
       { orgId: ten.A.org, userId: ten.A.user, role: "owner" },
       ten.A.keys[1],
-      Date.now() - 1000,
+      performance.now() - 1000,
     );
     expect(await status(a.actionId)).toBe("PENDING");
+    expect(lines).toEqual([
+      "api key revoked: cancelled 0, skipped 0, more true, role not allowed false, failed false",
+    ]);
+  });
+
+  const approve = async (k: K, actionId: string) => {
+    const [h] = await queryRows<{ h: string }>(
+      pgx.admin,
+      sql`select snapshot_hash as h from actions where id = ${actionId}::uuid`,
+    );
+    return withOrg(pgx.app, ten[k].org, (tx) =>
+      decideApproval(
+        tx,
+        { orgId: ten[k].org, userId: ten[k].user },
+        actionId,
+        { decision: "approve", snapshotHash: h?.h ?? "" },
+        new Date(),
+      ),
+    );
+  };
+  const setRole = (k: K, role: string) =>
+    pgx.admin.execute(sql`update users set role = ${role} where id = ${ten[k].user}::uuid`);
+
+  it("an admin's revoke cancels an authorized action too, with the person as actor and the reason, its hold released", async () => {
+    await setRole("A", "admin");
+    const a = await propose("A", 0);
+    await approve("A", a.actionId);
+    const heldNow = async () =>
+      (
+        await queryRows<{ n: number }>(
+          pgx.admin,
+          sql`select count(*)::int as n from cost_reservations where org_id = ${ten.A.org}::uuid and status = 'RESERVED'`,
+        )
+      )[0]?.n ?? 0;
+    const heldBefore = (await heldNow()) - 1; // this action's hold goes, the others stay
+    const [before] = await queryRows<{ s: string }>(
+      pgx.admin,
+      sql`select authorization_status || '/' || execution_status as s from actions where id = ${a.actionId}::uuid`,
+    );
+    expect(before?.s).toBe("AUTHORIZED/NOT_STARTED");
+    // keys[0] of A was revoked in the first case: a fresh key of the same agent for this one
+    const [k2] = await queryRows<{ id: string }>(
+      pgx.admin,
+      sql`select id::text as id from api_keys where id = ${ten.A.keys[0]}::uuid`,
+    );
+    expect(k2?.id).toBe(ten.A.keys[0]);
+    expect((await revoke("A", ten.A.keys[0])).status).toBe(200); // already revoked: the second call
+    expect(await status(a.actionId)).toBe("CANCELLED");
+    const events = await queryRows<{ actor: string; reason: string | null }>(
+      pgx.admin,
+      sql`select actor_id::text as actor, reason from action_events
+           where action_id = ${a.actionId}::uuid and to_status = 'CANCELLED'`,
+    );
+    expect(events.length).toBeGreaterThan(0);
+    expect(events.map((e) => e.actor)).toContain(ten.A.user);
+    expect(events.map((e) => e.reason)).toContain("the key that proposed it was revoked");
+    const [held] = await queryRows<{ n: number }>(
+      pgx.admin,
+      sql`select count(*)::int as n from cost_reservations where org_id = ${ten.A.org}::uuid and status = 'RESERVED'`,
+    );
+    expect(held?.n).toBe(heldBefore);
+    await setRole("A", "owner");
+  });
+
+  it("a viewer's revoke of an agent key is a 403, as before, and cancels nothing; an unknown id is a 404", async () => {
+    await setRole("A", "viewer");
+    const a = await propose("A", 1);
+    const res = await revoke("A", ten.A.keys[1]);
+    expect(res.status).toBe(403);
+    expect(await status(a.actionId)).toBe("PENDING");
+    expect((await revoke("A", randomUUID())).status).toBe(404);
+    expect(await status(a.actionId)).toBe("PENDING");
+    await setRole("A", "owner");
+  });
+
+  it("a failing batch ends the loop with the answer untouched; a batch that never answers does not hold the call back", async () => {
+    const failing = { transaction: () => Promise.reject(new Error("boom")) } as unknown as Db;
+    lines.length = 0;
+    const who = { orgId: ten.A.org, userId: ten.A.user, role: "owner" };
+    await cancelOpenActionsAfterRevoke(
+      { db: failing, logger: { info: (m) => void lines.push(m) } },
+      who,
+      ten.A.keys[1],
+      performance.now(),
+    );
+    expect(lines).toEqual([
+      "api key revoked: cancelled 0, skipped 0, more true, role not allowed false, failed true",
+    ]);
+    const hanging = { transaction: () => new Promise(() => undefined) } as unknown as Db;
+    const t0 = Date.now();
+    lines.length = 0;
+    await cancelOpenActionsAfterRevoke(
+      { db: hanging, timeoutMs: 400, logger: { info: (m) => void lines.push(m) } },
+      who,
+      ten.A.keys[1],
+      performance.now(),
+    );
+    expect(Date.now() - t0).toBeLessThan(1500); // the deadline is 200 ms; never the 10 s of a hang
     expect(lines).toEqual([
       "api key revoked: cancelled 0, skipped 0, more true, role not allowed false, failed false",
     ]);
