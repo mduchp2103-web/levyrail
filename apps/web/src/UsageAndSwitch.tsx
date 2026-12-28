@@ -337,8 +337,8 @@ export function UsageAndSwitch({
             </form>
             <h3>Pause one key</h3>
             <p>
-              A key's own switch refuses new proposals and execution tokens of that key only; the
-              other keys of the workspace go on.
+              Pausing one key refuses new proposals and execution tokens of that key only; the other
+              keys of the workspace go on.
             </p>
             {keys.kind === "loading" && <Loading>Loading the keys…</Loading>}
             {keys.kind === "failed" && (

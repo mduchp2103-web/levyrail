@@ -146,6 +146,9 @@ describe.each([
     });
     render(<UsageAndSwitch api={api} />);
     await screen.findByRole("heading", { name: "Pause one key" });
+    expect(
+      screen.getByText(/^Pausing one key refuses new proposals and execution tokens/),
+    ).toBeTruthy();
     expect(screen.getByText(new RegExp(`^Key ${keyId}: paused since`))).toBeTruthy();
     const options = Array.from(screen.getAllByRole("option")).map((o) => o.textContent);
     expect(options[0]).toMatch(/\): paused$/);
