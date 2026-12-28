@@ -41,10 +41,15 @@ export interface VerifyAfterOptions {
   readonly gate?: GateMode;
   /**
    * The `VERIFIED` writes a run needs to pass the gate: a whole number from 0 to 1000, default 1.
+   * It counts writes, not objects: creating a page and updating it are two.
    * 0 means "no write needed": a run with no mapped call then passes with nothing verified, so show
    * that as "no write", never as a verified run.
    */
   readonly minVerified?: number;
+  /**
+   * `closed` (default): a call that was not checked fails the gate. `open`: it does not when Levyrail
+   * could not be reached. A spent quota fails the gate in both modes.
+   */
   readonly onNoVerdict?: OnNoVerdict;
   readonly maxGateRounds?: number;
   readonly sinceMarginMs?: number;
