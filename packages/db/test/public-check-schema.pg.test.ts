@@ -1,10 +1,16 @@
 // The schema of a check of a public page without an account (ADR-038), beside two customer orgs:
-// whose rows may be of its type, what of a row may change, and what the four replaced functions do
+// whose rows may be of its type, what of a row may change, and what the replaced functions do
 // for it. Rows are written here by the owner; its own functions are in public-check.pg.test.ts.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { PUBLIC_CHECK_ACTOR, PUBLIC_CHECK_ORG, withOrg } from "../src/index.js";
+import {
+  createPublicCheck,
+  newPublicVerificationId,
+  PUBLIC_CHECK_ACTOR,
+  PUBLIC_CHECK_ORG,
+  withOrg,
+} from "../src/index.js";
 import { describePg, type FreshPostgres, freshPostgres, queryRows } from "./pg.js";
 import { H, H2, type Org, verificationWorld } from "./verification-fixtures.js";
 
@@ -19,6 +25,8 @@ describePg("a check of a public page, the schema (ADR-038, real Postgres)", () =
     pgx = await freshPostgres();
     w = verificationWorld(pgx, "public-check");
     [a, b] = await w.pair();
+    // The first check makes the organization.
+    await createPublicCheck(pgx.app, { verificationId: randomUUID(), publicId: newPublicVerificationId(), url: URL_, contains: "The library is open today", expectedSha256: H, secretSha256: H2 }); // prettier-ignore
   }, 60_000);
   afterAll(async () => {
     await pgx.close();

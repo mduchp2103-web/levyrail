@@ -101,6 +101,14 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
     return "accepted";
   };
 
+  it("the first check makes the organization and its actor, once, also from callers at once", async () => {
+    const there = () => queryRows(pgx.admin, sql`select o.internal, u.id from organizations o join users u on u.org_id = o.id where o.id = ${PUBLIC_CHECK_ORG}::uuid`); // prettier-ignore
+    expect(await there(), "not before it").toEqual([]);
+    expect(await claimPublicCheck(pgx.worker, ON), "and the lane runs without them").toBeNull();
+    await Promise.all([make(), make(), make()]);
+    expect(await there()).toEqual([{ internal: true, id: PUBLIC_CHECK_ACTOR }]);
+  });
+
   it("stores the check, its event and its job for the system organization, together", async () => {
     const m = await make({ url: "https://www.example.org/a" });
     expect(await w.verification(m.id)).toMatchObject({
