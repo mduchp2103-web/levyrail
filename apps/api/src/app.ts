@@ -112,6 +112,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       "*",
       inFlightLimit({
         max: deps.maxInFlight,
+        ...(deps.bodyDeadlineMs === undefined ? {} : { bodyDeadlineMs: deps.bodyDeadlineMs }),
         ...(logger === undefined
           ? {}
           : {
