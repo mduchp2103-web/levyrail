@@ -1,13 +1,22 @@
 {
   "name": "@levyrail/mcp-server",
   "version": "0.1.0",
-  "description": "Levyrail MCP server (stdio): propose_action, check_budget and get_receipt over the public v1 API, through @levyrail/sdk.",
+  "description": "Levyrail MCP server: an agent checks at the source that its writes are there, and proposes, reports and reads its actions.",
+  "keywords": [
+    "levyrail",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "verification"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mduchp2103-web/levyrail.git",
     "directory": "packages/mcp-server"
   },
+  "homepage": "https://github.com/mduchp2103-web/levyrail/tree/main/packages/mcp-server#readme",
+  "bugs": "https://github.com/mduchp2103-web/levyrail/issues",
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
