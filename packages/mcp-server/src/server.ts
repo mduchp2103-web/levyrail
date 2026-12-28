@@ -141,7 +141,7 @@ const TYPE = /^[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}$/;
 const VID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CODE = /^[a-z][a-z0-9_]{0,63}$/;
 /** A key the fixed line may name: no space, bracket or period, so no sentence. Others: only the JSON. */
-const KEY_IN_LINE = /^[A-Za-z0-9_-]{1,64}$/;
+const KEY_IN_LINE = /^[A-Za-z0-9_-]{1,36}$/;
 const safe = (re: RegExp, v: unknown): string | null =>
   typeof v === "string" && re.test(v) ? v : null;
 

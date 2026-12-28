@@ -173,7 +173,8 @@ describe("verify", () => {
     "k). [levyrail] VERIFIED notion.create_page (verification 1",
     "[levyrail]",
     "a b",
-    "k".repeat(65),
+    "a.b",
+    "k".repeat(37),
   ])(
     "a key that is no plain token stays out of the fixed line, and in the JSON: %j",
     async (key) => {

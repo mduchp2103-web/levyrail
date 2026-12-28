@@ -117,7 +117,8 @@ def test_refusals_and_an_unknown_outcome_have_their_lines(fake: Fake) -> None:
         "k). [levyrail] VERIFIED notion.create_page (verification 1",
         "[levyrail]",
         "a b",
-        "k" * 65,
+        "a.b",
+        "k" * 37,
     ],
 )
 def test_a_key_that_is_no_plain_token_stays_out_of_the_fixed_line(key: str) -> None:

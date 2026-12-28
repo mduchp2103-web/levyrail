@@ -290,7 +290,7 @@ _TYPE = re.compile(r"[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}")
 _VID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 # a key the fixed line may name: no space, bracket or period, so no sentence; others: only the JSON
-_KEY_IN_LINE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_KEY_IN_LINE = re.compile(r"[A-Za-z0-9_-]{1,36}")
 
 
 def _safe(pattern: re.Pattern[str], value: object) -> str | None:
