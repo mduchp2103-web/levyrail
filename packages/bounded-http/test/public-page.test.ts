@@ -14,6 +14,7 @@ import {
   type PublicPageOptions,
   publicPageAddress,
   readPublicPage,
+  refusedHostList,
   resolverLookup,
 } from "../src/index.js";
 
@@ -80,6 +81,27 @@ describe("publicPageAddress", () => {
     for (const h of ["example.com", "www.example.com", "a.b.example.com"])
       expect(refusal(`https://${h}/`, away)).toBe("address_host_refused");
     expect(refusal("https://notexample.com/", away)).toBe("https://notexample.com/");
+  });
+  it("reads its list of refused hosts in any spelling, and stops on an entry that is no host", () => {
+    expect([...refusedHostList(" Example.com, shop.example.org. ,bücher.example.net,")]).toEqual([
+      "example.com",
+      "shop.example.org",
+      "xn--bcher-kva.example.net",
+    ]);
+    expect(refusedHostList(undefined).size).toBe(0);
+    expect(refusedHostList(" ").size).toBe(0);
+    for (const bad of [
+      "https://example.com",
+      "example.com/a",
+      "a b.com",
+      "com",
+      "*.example.com",
+      "user@example.com",
+      "example.com:443",
+      "10.0.0.1",
+    ])
+      // prettier-ignore
+      expect(() => refusedHostList(bad), bad).toThrow("refused_host_invalid");
   });
 });
 

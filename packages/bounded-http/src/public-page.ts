@@ -61,6 +61,26 @@ export function publicPageAddress(
   return { url, host };
 }
 
+/**
+ * The refused hosts of a configuration value: names separated by commas, each in the form a URL gives
+ * it. Each stands for everything under it too, so an owner who writes about `www.example.com` is
+ * entered as `example.com`. Throws `refused_host_invalid` on an entry that is no public name: one
+ * that refuses nothing must not pass in silence.
+ */
+export function refusedHostList(value: string | undefined): ReadonlySet<string> {
+  const hosts = new Set<string>();
+  for (const entry of (value ?? "").split(",").map((e) => e.trim().replace(/\.$/, ""))) {
+    if (entry === "") continue;
+    const read = /[:/?#@*%]/.test(entry)
+      ? { refused: "address_invalid" as const }
+      : publicPageAddress(`https://${entry}/`, { refusedHosts: hosts });
+    if ("refused" in read && read.refused !== "address_host_refused")
+      throw new Error("refused_host_invalid");
+    if ("host" in read) hosts.add(read.host);
+  }
+  return hosts;
+}
+
 export interface PublicPageOptions extends Pick<
   BoundedGetOptions,
   "devPrivateHosts" | "timeoutMs" | "maxBytes" | "ca" | "lookup" | "env"
