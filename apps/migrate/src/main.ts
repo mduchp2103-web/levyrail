@@ -8,6 +8,7 @@ import {
   AUTH_ROLE,
   type MigrateConfig,
   MigrateError,
+  OWNER_READ_ROLE,
   RUNTIME_LIMITS,
   type RoleFacts,
   WORKER_ROLE,
@@ -16,6 +17,7 @@ import {
   loadMigrateConfig,
   loginProblems,
   migrateDiagnostic,
+  ownerReadGroupProblems,
   roleProblems,
   scramVerifier,
   workerGroupProblems,
@@ -235,12 +237,31 @@ export async function checkNoApiLoginInWorker(
   if (bad.length > 0) throw new MigrateError(bad.join("; "));
 }
 
+/** ADR-005 §18, the group role `levyrail_owner_read` (migration 0196): the plain group. */
+export async function checkOwnerReadGroup(c: pg.ClientBase): Promise<void> {
+  const group = await roleFacts(c, OWNER_READ_ROLE);
+  if (group === undefined) throw new MigrateError(`role ${OWNER_READ_ROLE} does not exist`);
+  const bad = ownerReadGroupProblems(group);
+  if (bad.length > 0) throw new MigrateError(bad.join("; "));
+}
+
+/** ADR-005 §18 point 7: the login of the owner's page, a member of `levyrail_owner_read` only. */
+export async function checkOwnerReadLogin(c: pg.ClientBase, role: string): Promise<void> {
+  const login = await roleFacts(c, role);
+  if (login === undefined) throw new MigrateError(`owner-read runtime role ${role} does not exist`);
+  const label = `owner-read runtime role ${role}`;
+  const bad = [...loginProblems(label, login, OWNER_READ_ROLE), ...limitProblems(label, login)];
+  if (bad.length > 0) throw new MigrateError(bad.join("; "));
+}
+
 export interface MigrateResult {
   readonly lastMigrationHash: string;
   readonly runtimeRole: string;
   readonly authRuntimeRole?: string;
   /** Absent: `levyrail_worker` does not exist yet (before migration B of ADR-015), or no login role. */
   readonly workerRuntimeRole?: string;
+  /** Absent: the login of the owner's page is not configured (the page is off). */
+  readonly ownerReadRuntimeRole?: string;
 }
 
 /** Runs the migrations as the owner, then prepares and checks the runtime roles. */
@@ -322,6 +343,16 @@ export async function runMigrations(
       throw new MigrateError(
         `LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD is required once ${WORKER_ROLE} exists (ADR-015 §2.4)`,
       );
+    const ownerReadLogin = config.ownerReadRuntimeRole;
+    if (ownerReadLogin !== undefined && config.ownerReadRuntimePassword !== undefined)
+      await ensureLoginRole(
+        client,
+        ownerReadLogin,
+        config.ownerReadRuntimePassword,
+        OWNER_READ_ROLE,
+        "LEVYRAIL_OWNER_READ_RUNTIME_ROLE",
+        `owner-read runtime role ${ownerReadLogin}`,
+      );
     const workerLogin = workerGroupExists ? config.workerRuntimeRole : undefined;
     if (workerGroupExists)
       await checkNoApiLoginInWorker(client, [
@@ -333,15 +364,22 @@ export async function runMigrations(
     if (workerGroupExists) await checkWorkerGroup(client);
     if (config.authRuntimeRole !== undefined) await checkAuthLogin(client, config.authRuntimeRole);
     if (workerLogin !== undefined) await checkWorkerLogin(client, workerLogin);
+    await checkOwnerReadGroup(client);
+    if (ownerReadLogin !== undefined) await checkOwnerReadLogin(client, ownerReadLogin);
+    const ownerReadRoles = [
+      OWNER_READ_ROLE,
+      ...(ownerReadLogin === undefined ? [] : [ownerReadLogin]),
+    ];
     const workerRoles = workerGroupExists
       ? [WORKER_ROLE, ...(workerLogin === undefined ? [] : [workerLogin])]
       : [];
-    await checkPrivileges(client, { ...config, workerRoles });
+    await checkPrivileges(client, { ...config, workerRoles, ownerReadRoles });
     await checkNoTemporary(client, [
       config.runtimeRole,
       APP_ROLE,
       ...(config.authRuntimeRole === undefined ? [] : [config.authRuntimeRole, AUTH_ROLE]),
       ...workerRoles,
+      ...ownerReadRoles,
     ]);
     const last = await client.query<{ hash: string }>(
       "select hash from drizzle.__drizzle_migrations order by created_at desc limit 1",
@@ -353,6 +391,7 @@ export async function runMigrations(
       runtimeRole: config.runtimeRole,
       ...(config.authRuntimeRole === undefined ? {} : { authRuntimeRole: config.authRuntimeRole }),
       ...(workerLogin === undefined ? {} : { workerRuntimeRole: workerLogin }),
+      ...(ownerReadLogin === undefined ? {} : { ownerReadRuntimeRole: ownerReadLogin }),
     };
   } finally {
     await client.end();
@@ -377,8 +416,12 @@ if (import.meta.url === `file://${process.argv[1] ?? ""}`) {
         r.workerRuntimeRole === undefined
           ? "; worker login role not configured or levyrail_worker not created yet (not checked)"
           : `; worker role ${r.workerRuntimeRole} ok`;
+      const ownerRead =
+        r.ownerReadRuntimeRole === undefined
+          ? "; owner page login not configured (not checked)"
+          : `; owner page role ${r.ownerReadRuntimeRole} ok`;
       console.log(
-        `migrated: last migration ${r.lastMigrationHash}; runtime role ${r.runtimeRole} ok${auth}${worker}`,
+        `migrated: last migration ${r.lastMigrationHash}; runtime role ${r.runtimeRole} ok${auth}${worker}${ownerRead}`,
       );
     })
     .catch((e: unknown) => {
