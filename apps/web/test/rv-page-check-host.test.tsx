@@ -87,8 +87,10 @@ describe.each([
 ])("/rv, a page check %s with its host", (id, host) => {
   it("shows the host as plain text, the fixed sentences, and no 'Checked since'", async () => {
     open(id, answer({ host }), checkAs("web.page_contains"));
-    const site = await screen.findByText(host);
-    expect(site.tagName).toBe("CODE");
+    await screen.findByText(MEANS);
+    const site = document.querySelector("dd code.public-host");
+    expect(site?.textContent).toBe(host);
+    if (site === null) return;
     expect(site.closest("a")).toBeNull();
     expect(document.querySelector("dl")?.textContent).toContain(`Site${host}`);
     expect(screen.getByText(OTHERS)).toBeTruthy();
@@ -135,5 +137,38 @@ describe("/rv, a host where none may be", () => {
     await screen.findByText("Could not load this verification.");
     expect(document.body.textContent).not.toContain(String(host));
     expect(screen.queryByText("Verified")).toBeNull();
+  });
+});
+
+// C12 8163103489: a long host broke after a hyphen at 320, so part of a label read as a name of its
+// own. Each label now stands whole, with its dot; a line may break only after a dot.
+describe("/rv, a long host breaks only after a dot", () => {
+  it.each([
+    [
+      "pub_a",
+      "a-very-long-subdomain-name-for-testing.another-long-label.example-company-store.co.uk",
+    ],
+    ["pub_b", "shop.xn--bcher-kva.example"],
+  ])("%s", async (id, host) => {
+    open(id, answer({ host }), checkAs("web.page_contains"));
+    await screen.findByText(MEANS);
+    const code = document.querySelector("dd code.public-host");
+    expect(code?.textContent).toBe(host);
+    const labels = [...(code?.querySelectorAll(":scope > span.public-host-label") ?? [])];
+    const parts = host.split(".");
+    expect(labels.map((l) => l.textContent)).toEqual(
+      parts.map((p, i) => (i < parts.length - 1 ? `${p}.` : p)),
+    );
+    // A break opportunity after each dot, and nowhere else between labels.
+    expect(code?.querySelectorAll(":scope > wbr").length).toBe(parts.length - 1);
+  });
+
+  it("the label is one box that breaks inside only when wider than the line", () => {
+    const css = readFileSync(join(__dirname, "../src/styles.css"), "utf8");
+    const at = css.indexOf("\n.public-host-label {");
+    const rule = at < 0 ? "" : css.slice(at, css.indexOf("}", at));
+    expect(rule).toMatch(/display: inline-block;/);
+    expect(rule).toMatch(/max-width: 100%;/);
+    expect(rule).toMatch(/overflow-wrap: anywhere;/);
   });
 });
