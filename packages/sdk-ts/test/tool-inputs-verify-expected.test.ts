@@ -4,17 +4,21 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Adapter } from "../../actions-core/src/adapter.js";
+import { DEFAULT_REGISTRY } from "../../../apps/api/src/routes/delegated.js";
 import * as connectors from "../../connectors-verified/src/index.js";
 import { TOOL_INPUTS } from "../src/index.js";
 
 const { type, expected, object_id: objectId } = TOOL_INPUTS.verify.fields;
 const UUID = "0b8c1a52-7d0e-4f6b-9a51-3c2d1e0f9a8b";
-/** Every type whose adapter says how a verification finds its object. */
+/** The types the API's own registry can check: `verify_only`, and no provider with one account per site. */
 const verifiable = Object.values(connectors as Record<string, unknown>)
-  .filter((a): a is Adapter => typeof a === "object" && a !== null && "verify_only" in a)
-  .flatMap((a) =>
-    (Array.isArray(a.types) ? (a.types as string[]) : []).map((t): [string, Adapter] => [t, a]),
-  );
+  .filter((a): a is Adapter => typeof a === "object" && a !== null && "types" in a)
+  .flatMap((a) => (Array.isArray(a.types) ? (a.types as string[]) : []))
+  .map((t): [string, Adapter | { refused: string }] => [
+    t,
+    DEFAULT_REGISTRY.resolve(t, "delegated"),
+  ])
+  .filter((x): x is [string, Adapter] => "verify_only" in x[1]);
 
 /** The example the text gives for a type, with its placeholders filled. */
 const example = (name: string): Parameters<Adapter["prepare"]>[0] => {
@@ -50,6 +54,18 @@ describe("what verify says of its fields", () => {
     const rule = a.verify_only?.rule.kind;
     expect(required.includes(t)).toBe(rule === "from_caller");
     expect(leaveOut.includes(t)).toBe(rule === "by_key");
+  });
+
+  it("the amount of the example is the one it says in words", () => {
+    const { amount } = example("shopify.refund_order") as { amount?: { amount_micros?: string } };
+    expect(amount?.amount_micros).toBe("50000000");
+    expect(expected.description).toContain("(50.00 USD)");
+  });
+
+  it("says which writes cannot be confirmed, so a landed one is not called a mismatch", () => {
+    expect(expected.description).toContain("other kinds cannot be compared");
+    expect(expected.description).toContain("an edit of one already live cannot be confirmed");
+    expect(objectId.description).toContain("digits only");
   });
 
   it("the Python SDK's copy says the same", () => {

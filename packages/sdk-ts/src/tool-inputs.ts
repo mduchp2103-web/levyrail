@@ -264,10 +264,10 @@ export const TOOL_INPUTS = {
         type: "payload",
         description:
           "What the write should have left at the source: exactly the fields of the example for its type, with your values. " +
-          'For notion.create_page: {"parent":{"page_id":"<uuid>"},"title":"Launch notes"} ("database_id" when the parent is a database). ' +
-          'For notion.update_page: {"page_id":"<uuid>","properties":{"Status":"Done"}}, only the properties you changed. ' +
-          'For shopify.publish_product: {"shop":"<shop>.myshopify.com","handle":"blue-mug","title":"Blue mug"}. ' +
-          'For shopify.publish_article: {"shop":"<shop>.myshopify.com","blog_id":"123","handle":"blue-mugs","title":"Blue mugs"}. ' +
+          'For notion.create_page: {"parent":{"page_id":"<uuid>"},"title":"Launch notes"} ("database_id" when the parent is a database; ids in lower case with dashes). ' +
+          'For notion.update_page: {"page_id":"<uuid>","properties":{"Status":"Done"}}, only the text, select, date, checkbox or whole-number properties you changed, as text, true or false, or a number; other kinds cannot be compared. ' +
+          'For shopify.publish_product: {"shop":"<shop>.myshopify.com","handle":"blue-mug","title":"Blue mug"}, for a product you published after `since`: an edit of one already live cannot be confirmed. ' +
+          'For shopify.publish_article: {"shop":"<shop>.myshopify.com","blog_id":"123","handle":"blue-mugs","title":"Blue mugs"}, the same way. ' +
           'For shopify.refund_order: {"shop":"<shop>.myshopify.com","order_id":"123","amount":{"amount_micros":"50000000","currency":"USD"},"reason":"damaged"} (50.00 USD).',
       },
       object_id: {

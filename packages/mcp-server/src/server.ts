@@ -544,7 +544,7 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
       {
         description:
           "Ask Levyrail to check at the source that a write you made with another tool really " +
-          "happened. Call it after a tool created, changed, published, sent or paid for something " +
+          "happened. Call it after a tool created, changed, published or refunded something " +
           "Levyrail can read (a Notion page, a Shopify product or article, a Shopify refund), and " +
           "before you tell the user it is done. Do not call it for a write you proposed to Levyrail " +
           "with propose_action and reported with report_result: Levyrail checks those already.\n" +
