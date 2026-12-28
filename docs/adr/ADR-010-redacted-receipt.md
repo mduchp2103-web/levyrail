@@ -239,6 +239,8 @@ Classified here by C1 with the migration, as ADR-009 §5 asks:
 - `wallet_limits`: the row is never deleted (ADR-009 §2.4). At erasure every limit becomes zero and
   `allowed_recipients` becomes the empty list, so the wallet is closed and its list of recipients is
   gone. The key (`network`, `asset`, `wallet`) is **kept**: it is what the ledger rows refer to.
+  _Amended, F16-61 (29/12/2026):_ a save of a limit passes the erasure gate before it locks the row
+  (§2.8), and one that comes to it after the erasure is refused, so a closed wallet stays closed.
 - `wallet_limit_events.before` / `.after` (limits and recipient lists as a person set them): become
   the tombstone, under the same narrow exception as the other append-only content columns (§2.3).
 - `wallet_spend` and `wallet_spend_events` (wallet, `pay_to`, amounts, day, state): **kept** by
