@@ -16,6 +16,8 @@ export interface Env {
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
+/** The action a widget of this form may name (F13-30). */
+const ACTION = "early-access";
 const TURNSTILE_VERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const RESEND_SEND = "https://api.resend.com/emails";
 const DEFAULT_ADDRESS = "dev@levyrail.com";
@@ -54,6 +56,26 @@ export function source(request: Request): string {
   }
   const value = utm !== null && utm.trim() !== "" ? `utm_source=${utm}` : referer;
   return value.replace(/[\r\n]+/g, " ").slice(0, 200);
+}
+
+/**
+ * What Turnstile says about the token (F13-30): a token solved on another host, or for another
+ * form, is refused. A real answer always carries the host name; an answer with none (the merged
+ * tests stub `{ success: true }`) is not refused here, so a missing field is not what the check
+ * stands on. A widget without an action reports an empty one.
+ */
+export function tokenIsOurs(
+  verdict: { hostname?: unknown; action?: unknown },
+  request: Request,
+): boolean {
+  const host = verdict.hostname;
+  if (
+    host !== undefined &&
+    (typeof host !== "string" || host.toLowerCase() !== new URL(request.url).hostname.toLowerCase())
+  )
+    return false;
+  const action = verdict.action;
+  return action === undefined || action === "" || action === ACTION;
 }
 
 function redirect(request: Request, path: string): Response {
@@ -124,8 +146,14 @@ export async function handleEarlyAccess(
     const ip = request.headers.get("CF-Connecting-IP");
     if (ip !== null) check.set("remoteip", ip);
     const verdict = await fetchImpl(TURNSTILE_VERIFY, { method: "POST", body: check });
-    const body = (await verdict.json()) as { success?: unknown };
+    const body = (await verdict.json()) as {
+      success?: unknown;
+      hostname?: unknown;
+      action?: unknown;
+    };
     if (body.success !== true) return fail();
+    // F13-30: a token solved on another site (or for another form) is not ours.
+    if (!tokenIsOurs(body, request)) return fail();
 
     const sent = await sendMail(fetchImpl, resendKey, {
       from,
