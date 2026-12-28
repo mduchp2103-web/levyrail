@@ -22,6 +22,7 @@ export const NOT_CHECKED_REASONS = [
   "unauthorized",
   "rejected",
   "quota_exceeded",
+  "rate_limited",
 ] as const;
 export type NotCheckedReason = (typeof NOT_CHECKED_REASONS)[number];
 
@@ -84,6 +85,7 @@ const REASON_PHRASES: Readonly<Record<string, string>> = {
   levyrail_unavailable: "Levyrail could not be reached",
   unauthorized: "the Levyrail key was refused",
   quota_exceeded: "the verification quota is spent",
+  rate_limited: "too many requests were sent, so Levyrail did not check it",
 };
 
 const FIX_MISMATCH = "Correct it with an update tool, or report it as not done.";
