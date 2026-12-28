@@ -29,6 +29,9 @@ const TIMES = {
   connectionsCheckingInterval: 2_000,
 };
 
+/** The most of an unread body that is read away before the connection is closed. */
+const MAX_READ_AWAY_BYTES = 8 * 1024 * 1024;
+
 const server = createServer(TIMES, (incoming, outgoing) => {
   // The whole listener is inside the try: nothing a client sends can throw out of it. Only the
   // path is read from the URL (the base is fixed), never the client's Host header.
@@ -45,10 +48,16 @@ const server = createServer(TIMES, (incoming, outgoing) => {
       const response = await handle(request, { remoteAddress: incoming.socket.remoteAddress });
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));
       outgoing.end(Buffer.from(await response.arrayBuffer()));
-      // answered without reading the body: the rest is read away, unkept (`requestTimeout` ends it), or
-      // the caller gets a reset in place of the answer, and so does its next call on the connection
+      // answered without reading the body: the rest is read away, unkept, or the caller gets a reset in
+      // place of the answer, and so does its next call on the connection. `requestTimeout` and
+      // MAX_READ_AWAY_BYTES end it.
       if (!incoming.complete && !incoming.destroyed) {
+        let away = 0;
         incoming.removeAllListeners("data");
+        incoming.on("data", (piece: Buffer) => {
+          away += piece.byteLength;
+          if (away > MAX_READ_AWAY_BYTES) incoming.destroy();
+        });
         incoming.resume();
       }
     } catch {

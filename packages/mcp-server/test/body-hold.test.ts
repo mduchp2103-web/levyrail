@@ -268,7 +268,7 @@ describe("the real process", () => {
   it("a refused body is read away: the answer arrives, and the kept connection serves the next call", async () => {
     // one connection for all calls, as a client's pool keeps it; the second of each pair is an ordinary call
     const agent = new Agent({ keepAlive: true, maxSockets: 1 });
-    const send = (key: string | null, bytes: number) =>
+    const send = (key: string | null, bytes: number, declared = true) =>
       new Promise<number | string>((resolve) => {
         const r = httpRequest(
           {
@@ -279,7 +279,7 @@ describe("the real process", () => {
             agent,
             headers: {
               "content-type": "application/json",
-              "content-length": bytes,
+              ...(declared ? { "content-length": bytes } : { "transfer-encoding": "chunked" }),
               ...(key === null ? {} : { authorization: `Bearer ${key}` }),
             },
           },
@@ -299,10 +299,34 @@ describe("the real process", () => {
     for (let i = 0; i < 4; i++) {
       got.push(await send(KEY_A, MAX_BODY_BYTES + 100_000), await send(KEY_B, PING.length));
       got.push(await send(null, 900_000), await send(KEY_B, PING.length));
+      got.push(await send(KEY_A, 3_000_000, false), await send(KEY_B, PING.length));
     }
     agent.destroy();
-    expect(got).toEqual(Array.from({ length: 4 }, () => [413, 200, 401, 200]).flat());
+    expect(got).toEqual(Array.from({ length: 4 }, () => [413, 200, 401, 200, 413, 200]).flat());
   }, 40_000);
+
+  it("no more than a fixed amount of a refused body is read away", async () => {
+    const socket = connect(port, "127.0.0.1");
+    socket.on("error", () => undefined); // the reset at the end is expected
+    const closed = new Promise<void>((resolve) =>
+      socket.on("close", () => {
+        resolve();
+      }),
+    );
+    let answer = "";
+    socket.on("data", (d: Buffer) => (answer += d.toString("latin1")));
+    socket.write("POST /mcp HTTP/1.1\r\nHost: x\r\nContent-Length: 1000000000\r\n\r\n");
+    const piece = Buffer.alloc(65_536, 32);
+    const began = Date.now();
+    const feed = setInterval(() => {
+      while (!socket.destroyed && socket.writableLength < 1_000_000) socket.write(piece);
+    }, 5);
+    await closed;
+    clearInterval(feed);
+    expect(answer).toMatch(/^HTTP\/1\.1 401 /);
+    expect(Date.now() - began).toBeLessThan(8_000); // by its size, long before the 15 s of a request
+    expect(socket.bytesWritten).toBeLessThan(40_000_000);
+  }, 30_000);
 
   /** The most memory, in MiB, that any process of the entry has had so far (Linux's `VmHWM`). */
   const peak = () => {
