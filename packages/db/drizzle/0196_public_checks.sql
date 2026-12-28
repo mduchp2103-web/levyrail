@@ -25,10 +25,10 @@ ALTER TABLE "verifications" ADD CONSTRAINT "verifications_public_check" CHECK ((
 -- * The address stays 90 days, or until the asker withdraws the check or its host is refused; then it
 --   only becomes null. The public id and the hash of the asker's secret never change.
 -- * public_check_refused_hosts: no tenant data. Only the owner reads and writes it.
--- * Six functions are replaced, each with its last body and one change for this type:
+-- * Seven functions are replaced, each with its last body and one change for this type:
 --   verification_payload_core (0163), verification_publishable and stamp_verification_publication
 --   (0185), claim_verification_job (0153), record_verification_read (0154), evidence_pack_signable
---   (0177). Owner and grants stay.
+--   (0177), rate_limit_hit (0035). Owner and grants stay.
 INSERT INTO "organizations" ("id", "kind", "name", "internal")
   VALUES ('00000000-0000-4000-8000-000000000038', 'platform', 'Levyrail public checks', true);
 --> statement-breakpoint
@@ -364,6 +364,31 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
                     AND v.type <> 'web.page_contains')
 $$;
 --> statement-breakpoint
+-- 0035's body; new: the two counters of create_public_check move only inside it.
+CREATE OR REPLACE FUNCTION rate_limit_hit(p_bucket text, p_window_seconds integer, p_max integer)
+RETURNS TABLE(allowed boolean, max_hits integer, remaining integer, reset_at timestamptz)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  t timestamptz := clock_timestamp();
+  w timestamptz;
+  n integer;
+BEGIN
+  IF p_bucket IS NULL OR p_window_seconds IS NULL OR p_max IS NULL
+     OR p_window_seconds < 1 OR p_window_seconds > 86400 OR p_max < 1
+     OR p_bucket LIKE 'signup:%' OR p_bucket ~ '^public_check_(all|site):' THEN
+    RAISE EXCEPTION 'rate_limit_hit: invalid argument' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  w := to_timestamp(floor(extract(epoch FROM t) / p_window_seconds) * p_window_seconds);
+  INSERT INTO public.rate_limit_buckets AS b (bucket, window_seconds, window_start, count)
+    VALUES (p_bucket, p_window_seconds, w, 1)
+    ON CONFLICT (bucket, window_seconds, window_start)
+      DO UPDATE SET count = CASE WHEN b.count < 2147483647 THEN b.count + 1 ELSE b.count END
+    RETURNING b.count INTO n;
+  RETURN QUERY SELECT n <= p_max, p_max, greatest(p_max - n, 0),
+                      w + make_interval(secs => p_window_seconds);
+END
+$$;
+--> statement-breakpoint
 -- The functions. None takes an organization: the system one is fixed here (hard rule 2).
 --
 -- create_public_check (the app, no org in the session): the check in `reading`, its event and its job
@@ -574,14 +599,14 @@ BEGIN
       AND NOT EXISTS (
         SELECT 1 FROM pg_catalog.jsonb_each(p_evidence) e
          WHERE (CASE e.key
-                  WHEN 'fetched_at' THEN e.value::text ~ '^"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z"$'
+                  WHEN 'fetched_at' THEN e.value::text ~ '^"20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3])(:[0-5][0-9]){2}[.][0-9]{3}Z"$'
                   WHEN 'status' THEN e.value::text ~ '^[1-5][0-9]{2}$'
                   WHEN 'type' THEN e.value IN ('"text/html"', '"text/plain"')
                   WHEN 'bytes' THEN e.value::text ~ '^[0-9]{1,7}$'
                   WHEN 'redirects' THEN e.value::text ~ '^[0-3]$'
                   WHEN 'address_class' THEN e.value IN ('"public"', '"dev_allowed"')
                 END) IS NOT TRUE)
-      AND (NOT matched OR p_evidence ? 'fetched_at')
+      AND (NOT (matched OR p_evidence ? 'status') OR p_evidence ? 'fetched_at')
       AND (NOT matched OR p_evidence ?& ARRAY['type', 'bytes'] OR coalesce(p_code IN ('content_type', 'charset'), false))) IS NOT TRUE THEN
     RAISE EXCEPTION 'record_public_check: not the evidence of this read' USING ERRCODE = 'check_violation';
   END IF;

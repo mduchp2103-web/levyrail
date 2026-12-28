@@ -137,6 +137,9 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
   });
 
   it("makes at most 50 of one site and 1,000 in all a day, also from callers at once", async () => {
+    // The count is per UTC day: not across its end.
+    const left = 86_400_000 - (Date.now() % 86_400_000);
+    if (left < 4_000) await new Promise((r) => setTimeout(r, left));
     const many = async (k: number, url: (i: number) => string) => {
       const out = await Promise.all(Array.from({ length: k }, (_, i) => code(make({ url: url(i) })))); // prettier-ignore
       return { ok: out.filter((x) => x === "accepted").length, ceiling: out.filter((x) => x === "ceiling").length }; // prettier-ignore
@@ -148,6 +151,12 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
     const counters = await queryRows<{ bucket: string; count: number }>(pgx.admin, sql`select bucket, count from rate_limit_buckets where bucket like 'public_check%' order by count desc`); // prettier-ignore
     expect(counters.filter((c) => c.count === 50)).toHaveLength(1);
     expect(counters.every((c) => /^public_check_(?:site|all):[0-9a-f]{64}$/.test(c.bucket))).toBe(true); // prettier-ignore
+    // Whole UTC days, and no counter of the routes: `rate_limit_hit` takes neither name.
+    const windows = await queryRows<{ ok: boolean }>(pgx.admin, sql`select window_seconds = 86400 and window_start = date_trunc('day', now(), 'UTC') as ok from rate_limit_buckets where bucket like 'public_check%'`); // prettier-ignore
+    expect(windows.length > 0 && windows.every((w_) => w_.ok)).toBe(true);
+    for (const { bucket } of counters.slice(0, 2))
+      expect(await code(pgx.app.execute(sql`select * from rate_limit_hit(${bucket}, 86400, 50)`))).toBe("22023"); // prettier-ignore
+    expect(await code(pgx.app.execute(sql`select * from rate_limit_hit('public_check:caller', 86400, 50)`))).toBe("accepted"); // prettier-ignore
     await pgx.admin.execute(sql`update rate_limit_buckets set count = 997 where bucket like 'public_check_all:%'`); // prettier-ignore
     expect(await many(8, (i) => `https://last${String(i)}.example.net/`)).toEqual({ ok: 3, ceiling: 5 }); // prettier-ignore
     // the next day
@@ -250,6 +259,7 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
       ["VERIFIED", "text", evidence()],
       ["MISMATCH", null, evidence()],
       ["MISMATCH", "text", evidence(500)],
+      ["NOT_FOUND", "page_not_found", { status: 404 }],
       ["NOT_FOUND", "page_not_found", evidence()],
       ["UNVERIFIABLE", null, evidence()],
       ["UNVERIFIABLE", "http_status", evidence()],
@@ -260,7 +270,7 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
       ["FAILED", null, evidence()],
     ];
     for (const [v, c, ev] of table) expect(await rec(v, c, ev), `${v} ${String(c)}`).toBe("22023");
-    const forms = [{ url: "https://x.example" }, { host: "x" }, { type: "https://x.example/secret" }, { type: ["x"] }, { type: null }, { type: undefined }, { fetched_at: "/etc/passwd" }, { fetched_at: undefined }, { status: 200.5 }, { bytes: -1 }, { bytes: "9" }, { bytes: undefined }, { redirects: 4 }, { redirects: 1.5 }, { address_class: "The library is open" }]; // prettier-ignore
+    const forms = [{ url: "https://x.example" }, { host: "x" }, { type: "https://x.example/secret" }, { type: ["x"] }, { type: null }, { type: undefined }, { fetched_at: "/etc/passwd" }, { fetched_at: undefined }, { fetched_at: "2026-99-99T99:99:99.999Z" }, { status: 200.5 }, { bytes: -1 }, { bytes: "9" }, { bytes: undefined }, { redirects: 4 }, { redirects: 1.5 }, { address_class: "The library is open" }]; // prettier-ignore
     for (const extra of forms)
       expect(await rec("VERIFIED", null, { ...evidence(), ...extra }), JSON.stringify(extra)).toMatch(/^(?:23514|22023)$/); // prettier-ignore
     for (const status of [0, -5, 600, 1e9])
