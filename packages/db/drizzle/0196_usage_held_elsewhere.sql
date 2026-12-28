@@ -52,7 +52,7 @@ BEGIN
   IF r.status <> 'PENDING' THEN
     RAISE EXCEPTION 'hold_not_pending: the hold is %', r.status USING ERRCODE = 'check_violation';
   END IF;
-  -- 0194 (C-4): a hold left PENDING by usage held elsewhere waits for an operator; it is not
+  -- 0196 (C-4): a hold left PENDING by usage held elsewhere waits for an operator; it is not
   -- reported a second time.
   IF EXISTS (SELECT 1 FROM public.cost_alerts ca
                WHERE ca.operation_id = o.id AND ca.kind = 'usage_held_elsewhere')
@@ -93,7 +93,7 @@ BEGIN
         VALUES (usage_id, org, o.id, p, rid, 'self_reported', amount);
     EXCEPTION WHEN unique_violation THEN
       status := 'duplicate';
-      -- 0194 (C-4, hard rule 7): an id held by a row of ANOTHER operation is not this
+      -- 0196 (C-4, hard rule 7): an id held by a row of ANOTHER operation is not this
       -- operation's metering. The item is kept for an operator and the hold stays PENDING.
       SELECT u.operation_id INTO holder FROM public.usage_records u
         WHERE u.org_id = org AND u.provider = p AND u.provider_request_id = rid

@@ -21,13 +21,34 @@ function money(v: unknown): string | null {
   return shown === null ? null : `${groupThousands(shown)} ${currency}`;
 }
 
-/** The rows to show, in order; none for content that is not a generic action snapshot. */
-export function askedMoney(content: unknown): readonly (readonly [string, string])[] {
+/**
+ * The action types whose adapter acts on `payload.amount` itself (the verified refunds, each
+ * validating `amount_micros` and `currency` before the call). For any other type the field is
+ * only what the agent chose to write, and its tool may act on another (round 5, L1-W1).
+ */
+const ACTS_ON_AMOUNT: ReadonlySet<string> = new Set([
+  "stripe.refund",
+  "shopify.refund_order",
+  "woocommerce.refund_order",
+]);
+
+/** The label of the agent's own figure where no adapter acts on it (C9, L1-W1). */
+export const AGENT_AMOUNT = "Amount, as the agent states it";
+
+/**
+ * The rows to show, in order; none for content that is not a generic action snapshot. "Amount"
+ * only for a type whose adapter acts on it; elsewhere the agent's figure under its own label.
+ */
+export function askedMoney(
+  content: unknown,
+  actionType: string,
+): readonly (readonly [string, string])[] {
   const c = obj(content);
   if (c === null || c["schema"] !== "levyrail.action.v1") return [];
   const rows: (readonly [string, string])[] = [];
   const amount = money(obj(c["payload"])?.["amount"]);
-  if (amount !== null) rows.push(["Amount", amount]);
+  if (amount !== null)
+    rows.push([ACTS_ON_AMOUNT.has(actionType) ? "Amount" : AGENT_AMOUNT, amount]);
   const e = obj(c["estimate"]);
   if (e?.["state"] === "not_applicable") rows.push(["Estimate", "not applicable"]);
   else if (e?.["state"] === "known") {

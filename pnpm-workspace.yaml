@@ -11,6 +11,13 @@ packages:
 overrides:
   # drizzle-kit pulls an old esbuild through @esbuild-kit (GHSA-67mh-4wv8-2f99, dev-only).
   "@esbuild-kit/core-utils>esbuild": "^0.25.0"
+  # Advisories on cross-spawn 7.0.6 (critical and high, fixed in 7.1.1; Windows command-line
+  # handling) and on hono below 4.13.26 (low, AWS Lambda adapter). The advisories are not reachable
+  # from production code (hono itself does run there, in apps/api). The dependents ask for
+  # cross-spawn ^7.0.3 to ^7.0.6 and for hono ^4.11.4 or ^4.13.19, so these only keep the lockfile
+  # on the fixed releases.
+  "cross-spawn@<7.1.1": "^7.1.1"
+  "hono@<4.13.26": "4.13.26"
 
 # The Claude Agent SDK ships the Claude Code CLI as one binary package per platform (about 310 MB
 # each). `packages/claude-agent-sdk` needs only its types, so none of them is installed.

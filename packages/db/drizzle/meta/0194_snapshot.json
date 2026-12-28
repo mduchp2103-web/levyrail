@@ -1,5 +1,5 @@
 {
-  "id": "19fd50dc-8c95-47ab-9bba-8dee464dbca8",
+  "id": "d01b5128-cafc-4d29-8e61-636461f2dd3a",
   "prevId": "3ef7e75f-43fa-47f0-bc95-9a6cb416c711",
   "version": "7",
   "dialect": "postgresql",
@@ -5930,7 +5930,7 @@
       "checkConstraints": {
         "cost_alerts_kind_known": {
           "name": "cost_alerts_kind_known",
-          "value": "\"cost_alerts\".\"kind\" IN ('usage_mismatch', 'unsettled_report', 'usage_held_elsewhere')"
+          "value": "\"cost_alerts\".\"kind\" IN ('usage_mismatch', 'unsettled_report')"
         }
       },
       "isRLSEnabled": false
@@ -10329,6 +10329,63 @@
         "org_daily_usage_verifications_nonnegative": {
           "name": "org_daily_usage_verifications_nonnegative",
           "value": "\"org_daily_usage\".\"verifications\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.org_site_slowness": {
+      "name": "org_site_slowness",
+      "schema": "",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "slow_until": {
+          "name": "slow_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "strikes": {
+          "name": "strikes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "org_site_slowness_org_id_organizations_id_fk": {
+          "name": "org_site_slowness_org_id_organizations_id_fk",
+          "tableFrom": "org_site_slowness",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "org_site_slowness_strikes": {
+          "name": "org_site_slowness_strikes",
+          "value": "\"org_site_slowness\".\"strikes\" BETWEEN 0 AND 12"
         }
       },
       "isRLSEnabled": false

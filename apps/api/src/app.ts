@@ -2,6 +2,7 @@ import { type Context, Hono } from "hono";
 import { connectorKeyFromEnv } from "@levyrail/db";
 import { type Env, credentialLimit } from "./auth.js";
 import { ipRateLimit } from "./auth/rate-limit.js";
+import { inFlightLimit } from "./in-flight-limit.js";
 import { registerE2eOutboxRoute } from "./auth/e2e-outbox.js";
 import {
   providersOn,
@@ -102,6 +103,26 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     const out = withSecurityHeaders(c.res);
     if (out !== c.res) c.res = out;
   });
+
+  // ADR-005 §16 (L2-1): a ceiling on requests in flight, outside the time budget and every limiter,
+  // so that a refusal for load costs no database call and no counter write; a body is received first (point 6).
+  if (deps.maxInFlight !== undefined) {
+    const logger = deps.logger;
+    app.use(
+      "*",
+      inFlightLimit({
+        max: deps.maxInFlight,
+        ...(deps.bodyDeadlineMs === undefined ? {} : { bodyDeadlineMs: deps.bodyDeadlineMs }),
+        ...(logger === undefined
+          ? {}
+          : {
+              log: (m: string) => {
+                logger.error(m);
+              },
+            }),
+      }),
+    );
+  }
 
   // An answer to a live session names that session (`Levyrail-Session`, ADR-005 §9), whatever its
   // status: outside the time budget below, so the 503 of a request that ran out of time carries
