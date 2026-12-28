@@ -122,7 +122,7 @@ BEGIN
                            WHERE e.action_id = a.id AND e.kind <> 'HELD') THEN
     RETURN 'wallet_hold_missing';
   END IF;
-  -- 0204: the erasure gate before both. An erased org is stopped by the caller, as before.
+  -- 0204: the erasure gate before both. It decides nothing here: an erased org is locked, and the kill switch refuses its token.
   PERFORM public.erasure_pass(o);
   -- 0203: the budget of the action's hold first, as start_call and release_hold lock it.
   PERFORM 1 FROM public.budgets bu
