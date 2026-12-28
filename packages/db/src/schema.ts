@@ -6022,7 +6022,7 @@ export const receiptConfirmations = pgTable(
     unique("receipt_confirmations_request_id_key").on(t.requestId),
     index("receipt_confirmations_action_idx").on(t.actionId, t.confirmedAt),
     index("receipt_confirmations_verification_idx").on(t.verificationId, t.confirmedAt),
-    index("receipt_confirmations_org_idx").on(t.orgId),
+    index("receipt_confirmations_org_time_idx").on(t.orgId, t.confirmedAt),
     oneOf("receipt_confirmations", t.party, "party", CONFIRMATION_PARTIES),
     check(
       "receipt_confirmations_receipt",
@@ -6171,4 +6171,23 @@ export const confirmationAnchorLeaves = pgTable(
     index("confirmation_anchor_leaves_org_idx").on(t.orgId),
     index("confirmation_anchor_leaves_confirmation_idx").on(t.confirmationId),
   ],
+);
+
+/**
+ * F16-48 + L1-1 (0194): an org whose own site reads were slow in a lease. Written only by
+ * `note_site_read` (the worker role, from a job row it holds); read only by `claim_jobs`, which
+ * hands out that org's site-reading jobs after every other due job while `slow_until` is ahead.
+ * Row-level security with no policy and no grant: no runtime role reads or writes it directly.
+ */
+export const orgSiteSlowness = pgTable(
+  "org_site_slowness",
+  {
+    orgId: uuid("org_id")
+      .primaryKey()
+      .references(() => organizations.id),
+    slowUntil: tstz("slow_until").notNull(),
+    strikes: integer("strikes").notNull().default(0),
+    updatedAt: tstz("updated_at").notNull(),
+  },
+  (t) => [check("org_site_slowness_strikes", sql`${t.strikes} BETWEEN 0 AND 12`)],
 );

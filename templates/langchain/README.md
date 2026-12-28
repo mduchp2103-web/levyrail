@@ -49,6 +49,10 @@ tool says so in its description). The SDK already resends a proposal with its ow
 network error or a retryable answer (spec §1.6–§1.8); this covers the call that still has no
 answer after that.
 
+The key of such a call with **other** content is refused by the tool itself with
+`idempotency_key_mismatch`, and nothing is sent: a decision is never shown for content it was not
+made for.
+
 ## The key
 
 Keep `LEVYRAIL_API_KEY` in your secret store or environment, never in a prompt, a tool input or a
