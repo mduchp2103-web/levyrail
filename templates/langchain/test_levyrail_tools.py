@@ -368,3 +368,12 @@ def test_a_422_says_there_is_no_such_action_so_a_new_time_is_a_new_proposal(api:
     assert json.loads(propose.invoke(later))["action_id"] == ID
     assert api.seen[-1]["body"] == later
     assert api.seen[-1]["headers"]["idempotency-key"] != f'"{key}"'
+
+
+def test_a_body_the_api_refuses_can_be_corrected(api: Api) -> None:
+    tools = api.tools(None, None, None, problem(400, "validation_failed"), (201, {"action_id": ID}))
+    propose = tools["propose_action"]
+    propose.invoke({**PROPOSE, "expires_at": "2027-01-01"})
+    assert json.loads(propose.invoke(PROPOSE))["error"]["code"] == "validation_failed"
+    assert json.loads(propose.invoke(PROPOSE))["action_id"] == ID  # not the bad body for ever
+    assert api.seen[-1]["body"] == PROPOSE
