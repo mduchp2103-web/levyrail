@@ -10,7 +10,7 @@ import type { Context, MiddlewareHandler } from "hono";
 export function noStoreUnderV1(): MiddlewareHandler {
   return async (c: Context, next) => {
     await next();
-    if (!new URL(c.req.url).pathname.startsWith("/v1/")) return;
+    if (!c.req.path.startsWith("/v1/")) return;
     if (c.res.headers.has("Cache-Control")) return;
     // In place; an answer whose headers are immutable (made by `fetch`) is copied (as for the
     // security headers, review of #2271: under `serve()` a copy can drop headers set in place).

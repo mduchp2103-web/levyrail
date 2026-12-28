@@ -1140,7 +1140,7 @@ the token exists and a new sign-in error code in the closed list of ADR-011 §2.
 
 **Decision.**
 
-1. **One rule for the whole prefix.** An answer to a request whose path starts with `/v1/` carries `Cache-Control: no-store` **unless its route set a `Cache-Control` of its own**. It applies to every status: a refusal, a `404`, the `503` of the time budget and of the closed gate, a `500`. A route's own value wins, so an answer that is cacheable on purpose keeps its value. Paths outside `/v1/` (`/health`, `/ready`, `/openapi.json`, `/.well-known/*`, `/public/*`, the anchor and receipt-key lists) are not touched.
+1. **One rule for the whole prefix.** An answer to a request whose path (decoded, as the router reads it) starts with `/v1/` carries `Cache-Control: no-store` **unless its route set a `Cache-Control` of its own**. It applies to every status: a refusal, a `404`, the `503` of the time budget and of the closed gate, a `500`. A route's own value wins, so an answer that is cacheable on purpose keeps its value. Paths outside `/v1/` (`/health`, `/ready`, `/openapi.json`, `/.well-known/*`, `/public/*`, the anchor and receipt-key lists) are not touched.
 2. **Where.** One middleware in `apps/api/src/app.ts`, at the layer of the security headers (outside the time budget and the limiters), in `apps/api/src/no-store.ts`. The header is set in place; an answer with immutable headers is copied, as for the security headers.
 3. **What it does not do.** It adds no `Vary` (a `no-store` answer is not stored, so the cache key does not matter), changes no status or body, and reads no tenant data (two tenants: not applicable). A new route under `/v1` is covered without anyone remembering it.
 

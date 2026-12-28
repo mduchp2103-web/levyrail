@@ -39,6 +39,15 @@ describe("Cache-Control: no-store on every /v1 answer without its own (ADR-005 Â
     expect(slow.headers.get("Cache-Control")).toBe("no-store");
   });
 
+  it("a percent-encoded /v1 reaches the same route and carries the header too", async () => {
+    const a = app();
+    for (const path of ["/%761/usage", "/v%31/usage"]) {
+      const r = await a.request(path);
+      expect([path, r.status]).toEqual([path, 401]);
+      expect([path, r.headers.get("Cache-Control")]).toEqual([path, "no-store"]);
+    }
+  });
+
   it("a route's own Cache-Control wins, and a path outside /v1 is not touched", async () => {
     const a = app();
     const r = await a.request("/openapi.json");
