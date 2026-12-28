@@ -44,8 +44,10 @@ print(v["state"], v["verdict"], v["code"])  # only VERIFIED means it happened as
 
 `state` is `reading` while Levyrail still reads (ask again with `client.get_verification(v["verification_id"])`);
 any `verdict` other than `VERIFIED` is not "done": do not repeat the write because of it.
-A `MISMATCH` gives the failing check in `failed` (for example `title`). The signed receipt of a
-verification is checked off-line with `verify_verification_receipt` (below). To check every write tool of an agent, see
+A `MISMATCH` gives the failing check in `failed` (for example `title`). `v["signature"]` is
+`"pending"` right after the call: read the verification again with
+`client.get_verification(v["verification_id"])` and it holds `{"kid", "jws"}` once Levyrail has signed
+it. That signed receipt is checked off-line with `verify_verification_receipt` (below). To check every write tool of an agent, see
 [`levyrail.verify_after`](VERIFY_AFTER.md).
 
 ## Quickstart: propose, approve, execute (against the local mock)
