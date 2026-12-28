@@ -1,20 +1,30 @@
 {
   "name": "@levyrail/sdk",
   "version": "0.1.0",
-  "description": "Levyrail TypeScript SDK: typed calls of the public v1 API with the retry rule of docs/api-spec-v1.md \u00a71.8.",
+  "description": "Levyrail TypeScript SDK: check at the source that what an AI agent wrote is there, and get a receipt you can check yourself.",
+  "keywords": [
+    "levyrail",
+    "ai-agents",
+    "verification",
+    "receipt",
+    "audit"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mduchp2103-web/levyrail.git",
     "directory": "packages/sdk-ts"
   },
+  "homepage": "https://github.com/mduchp2103-web/levyrail/tree/main/packages/sdk-ts#readme",
+  "bugs": "https://github.com/mduchp2103-web/levyrail/issues",
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
     "generate": "openapi-typescript ../../apps/api/openapi.json -o src/generated/openapi.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --coverage",
-    "build": "rm -rf dist && tsc -p tsconfig.build.json"
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "node -e \"if(!/^pnpm\\//.test(process.env.npm_config_user_agent??'')){console.error('Pack and publish with pnpm only: it applies publishConfig (the dist exports) and rewrites workspace versions.');process.exit(1)}\" && pnpm run build"
   },
   "devDependencies": {
     "openapi-typescript": "7.13.0"
