@@ -58,7 +58,8 @@ const second = (v: unknown): number => Math.floor(parseTime(v) / 1000);
  * Providers stamp a whole second, so both times are compared by the second and an object stamped in
  * the very second of the token cannot be told from one made just before it: it is `unknown`
  * (`same_second_as_token`), never a pass. Anything else is a mismatch, never a pass; no answer is
- * `unknown`, never a fail. That one provider object verifies at
+ * `unknown`, never a fail. A second refund like it, not provably older than the token, is `ambiguous`,
+ * also when the agent names one of the two. That one provider object verifies at
  * most one action per org is enforced where the evidence is stored (`object_id` is its key).
  */
 export function judgeRefunds(want: Expected, read: ConnectorRead<Candidate>): ConnectorCheckRead {
@@ -97,11 +98,25 @@ export function judgeRefunds(want: Expected, read: ConnectorRead<Candidate>): Co
     return { result: "pass", evidence: evidence(provider, "pass", o, { matched_by }) };
   };
 
+  /** A refund like the wanted one, gone through or on its way, and not provably older than the token. */
+  const alike = (o: Candidate): boolean =>
+    o.parent === want.parent &&
+    (o.status === want.success || o.status === "pending") &&
+    o.currency === want.currency &&
+    o.amount_minor === want.amount_minor &&
+    !(second(o.created_at) < issued);
+
   const reported = read.context.reported_object_id;
   if (reported !== null) {
     const o = read.objects.find((x) => x.id === reported);
     // The agent named an id that is not among this payment's or order's refunds: say so.
-    return o === undefined ? unknown("reported_not_in_payment") : check(o, "reported");
+    if (o === undefined) return unknown("reported_not_in_payment");
+    const verdict = check(o, "reported");
+    // The same refund a second time: the read shows the money going back twice, so it does not prove
+    // that this one refund was made (ADR-032 §3.7). A person looks; the agent's id does not settle it.
+    return verdict.result === "pass" && read.objects.some((x) => x.id !== o.id && alike(x))
+      ? unknown("ambiguous", o, "reported")
+      : verdict;
   }
   // Nothing was reported: only a single refund made after the token that matches can be this one.
   const passing = read.objects.map((o) => check(o, "search")).filter((r) => r.result === "pass");
