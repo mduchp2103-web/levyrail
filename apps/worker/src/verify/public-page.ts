@@ -1,5 +1,14 @@
 import type { PublicPageRead, UnreadCode } from "@levyrail/bounded-http";
-import { looseText, pageText, textOfPage, unescaped, UNREAD, withEdges } from "./page-text.js";
+import {
+  EDGES,
+  foreign,
+  looseText,
+  MAYBE_EDGE,
+  pageText,
+  textOfPage,
+  unescaped,
+  withEdges,
+} from "./page-text.js";
 
 export type PublicPageCode =
   | UnreadCode
@@ -52,17 +61,20 @@ function holds(
 const NO_SPACES =
   "\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Thai}\\p{sc=Lao}\\p{sc=Khmer}\\p{sc=Myanmar}";
 /** What stands between words as a space does. */
-const BREAK = new RegExp(`[\\s\\u2014\\u2026${NO_SPACES}]`, "u");
+const BREAK = new RegExp(`[\\s\\ufdd1\\u2014\\u2026${NO_SPACES}]`, "u");
 const ENDS_WITHOUT_SPACES = new RegExp(`[${NO_SPACES}][^\\p{L}\\p{N}]*$`, "u");
 const STARTS_WITHOUT_SPACES = new RegExp(`^[^\\p{L}\\p{N}]*[${NO_SPACES}]`, "u");
 /** Percent and the like, degrees, minutes and seconds, and every currency. */
 const UNIT = "%\\u066a\\u2030\\u2031\\u00b0\\u2032\\u2033\\ufe6a\\uff05\\p{Sc}";
 /** A sign, or none, between two numbers that may make them one: "1 – 2", "100 000", "3 : 2". */
-const BETWEEN = " ?(?:[\\p{Pd}\\p{Sm}~:/\\u00b7\\u2026_'\u2019\"\u201d\\u2032\\u2033] ?)?";
+const BETWEEN = "(?: ?(?:(?!\\|)[\\p{Pd}\\p{Sm}~/\\u2026_'’\"”\\u2032\\u2033] ?)?|:| : )";
 /** A number with what is written before and after it: "$5", ".5", "10 €". */
 const STARTS_WITH_NUMBER = /^[\p{Sc}.,]* ?\p{N}/u;
 const ENDS_WITH_NUMBER = new RegExp(`\\p{N} ?[${UNIT}]*$`, "u");
-const AFTER_NUMBER = new RegExp(`^(?: ?[${UNIT}]|\\p{Sm}|${BETWEEN}[\\p{Sc}.]? ?\\p{N})`, "u");
+const AFTER_NUMBER = new RegExp(
+  `^(?: ?[${UNIT}]|(?!\\|)\\p{Sm}|\\ufffc|${BETWEEN}(?:[\\p{Sc}.] ?)?\\p{N})`,
+  "u",
+);
 const BEFORE_NUMBER = new RegExp(
   `(?:[\\p{Sm}\\p{Sc}\\u002d\\u2010-\\u2013\\uff0d~.,]|[\\p{Sc}\\u2212\\u00b1] |\\p{N}(?: ?[${UNIT}])?${BETWEEN})$`,
   "u",
@@ -82,18 +94,23 @@ const AROUND = 64;
  */
 const standsAlone = (text: string) => (start: number, end: number) => {
   const notes = (around: string) => around.replace(/\[[1-9]\p{Nd}{0,2}\]/gu, "");
-  const left = notes(text.slice(Math.max(0, start - AROUND), start));
-  const right = notes(text.slice(end, end + AROUND));
+  const before = text.slice(Math.max(0, start - AROUND), start);
+  const after = text.slice(end, end + AROUND);
+  const left = notes(before).replaceAll(MAYBE_EDGE, " ");
+  const right = notes(after).replaceAll(MAYBE_EDGE, " ");
   const first = text.slice(start, Math.min(end, start + AROUND));
   const last = text.slice(Math.max(start, end - AROUND), end);
   const touchingLeft = left.split(BREAK).at(-1) ?? "";
   const touchingRight = right.split(BREAK)[0] ?? "";
   if (touchingLeft.length >= AROUND || touchingRight.length >= AROUND) return false;
-  const goesOn = (touching: string) => /[\p{L}\p{M}\p{N}]/u.test(touching);
+  const goesOn = (touching: string) => /[\p{L}\p{M}\p{N}\ufdd0]/u.test(touching);
   return !(
     // A mark belongs to the sign before it, in every writing.
     /^\p{M}/u.test(right) ||
     /^\p{M}/u.test(first) ||
+    // Two components side by side, or one word in two: a small letter goes on.
+    (before.endsWith(MAYBE_EDGE) && /^\p{Ll}/u.test(first)) ||
+    (after.startsWith(MAYBE_EDGE) && /^.\p{Ll}/u.test(after)) ||
     (goesOn(touchingLeft) && !STARTS_WITHOUT_SPACES.test(first)) ||
     (goesOn(touchingRight) && !ENDS_WITHOUT_SPACES.test(last)) ||
     (STARTS_AS_NUMBER.test(first) && ENDS_AS_NUMBER.test(left)) ||
@@ -160,16 +177,21 @@ function compared(
   const looseExpected = looseText(expected);
   // An empty text stands on every page; the contract refuses it, and it is never a VERIFIED here.
   // Half a character cannot be stored, so nobody could check it later; `UNREAD` is no text.
-  if (looseExpected === "" || /[\p{Cs}\ufffc]/u.test(expected)) return doubt("differs_in_form");
+  if (
+    looseExpected === "" ||
+    /[\p{Cs}\ufffc]/u.test(expected) ||
+    foreign(asked.expected) !== asked.expected
+  )
+    return doubt("differs_in_form");
   const characterSets = ["utf-8", "windows-1252", read.characterSet];
   if (fromAddress([asked.address, read.finalUrl], characterSets, looseExpected))
     return doubt("text_in_address");
   const page =
     read.type === "text/html"
       ? textOfPage(read.text)
-      : { shown: read.text, rest: "", withReadings: "" };
+      : { shown: foreign(read.text), rest: "", withReadings: "" };
   const edges = withEdges(page.shown);
-  const text = edges.replaceAll("\u2029", " ");
+  const text = edges.replace(EDGES, " ");
   // All of this before the next verdict: whether a page can be read does not hang on what it shows.
   const inForm = holds(looseText(text), looseExpected);
   let inRest = holds(looseText(page.withReadings), looseExpected);
@@ -182,7 +204,7 @@ function compared(
   // A browser may show it after all, so the page is not said to lack it.
   if (inRest) return doubt("not_in_page_text");
   if (!read.wholeBody) return doubt("body_end_unknown");
-  if (read.type === "text/html" && text.replaceAll(UNREAD, "").length < MIN_PAGE_CHARACTERS)
+  if (read.type === "text/html" && text.replace(/[\ufffc\ufdd0]/g, "").length < MIN_PAGE_CHARACTERS)
     return doubt("page_needs_script");
   return { verdict: "MISMATCH", code: null };
 }

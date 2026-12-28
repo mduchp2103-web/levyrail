@@ -26,22 +26,34 @@ function refuseMarkRuns(text: string): string {
  * only say where a word may break, each run of white space one space. Nothing else is changed. What
  * is left out goes first: it may stand between two runs of marks.
  */
-export const pageText = (text: string) => withEdges(text).replaceAll(EDGE, " ");
+export const pageText = (text: string) => withEdges(text).replace(EDGES, " ");
 
+// Signs of this reader's own. They are no characters of Unicode, and none comes in with a page.
 /** Between two blocks: a space to every comparison, but not one between two parts of a number. */
-const EDGE = "\u2029";
+export const EDGE = "\ufdd1";
+/** At an element no standard names: a box of its own, or a part of a word. */
+export const MAYBE_EDGE = "\ufdd2";
 /**
- * Stands where a browser shows something this reader has no text for: a picture, a field, a list to
- * choose from. No match goes over it, so "we do [list] offer" is not "we do offer".
+ * Stands where a browser shows something this reader has no text for: a picture, a field. No match
+ * goes over it, so "we do [picture] offer" is not "we do offer".
  */
 export const UNREAD = "\ufffc";
+/** The same for text that may be shown there, or is crossed out: beside it a word may go on. */
+export const UNREAD_TEXT = "\ufdd0";
+export const EDGES = /[\ufdd1\ufdd2]/g;
+const OWN = /[\ufdd0-\ufdd2]/g;
 
-/** `pageText`, of the same length, with the spaces between two blocks as `EDGE`. */
+/** A text without this reader's own signs. */
+export const foreign = (text: string) => text.replace(OWN, " ");
+
+/** `pageText`, of the same length, with the spaces at elements as `EDGE` and `MAYBE_EDGE`. */
 export const withEdges = (text: string) =>
   refuseMarkRuns(text.replace(/[\u00ad\u200b\u2060\ufeff]/g, ""))
     .normalize("NFC")
-    .replace(/\s+/g, (space) => (space.includes(EDGE) ? EDGE : " "))
-    .trim();
+    .replace(/[\s\ufdd1\ufdd2]+/g, (space) =>
+      space.includes(EDGE) ? EDGE : /\s/.test(space) ? " " : MAYBE_EDGE,
+    )
+    .replace(/^[\s\ufdd1\ufdd2]|[\s\ufdd1\ufdd2]$/g, "");
 
 /**
  * The letters alone, in one form: without what typography, a style sheet, a keyboard or copying
@@ -49,7 +61,7 @@ export const withEdges = (text: string) =>
  * texts are the same; it only shows where that may be. Throws past `MAX_LOOSE`.
  */
 export function looseText(text: string): string {
-  const seen = text.replace(/[\p{Default_Ignorable_Code_Point}\0\u0640\ufffc]/gu, ""); // U+0640 stretches a word
+  const seen = text.replace(/[\p{Default_Ignorable_Code_Point}\0\u0640\ufffc\ufdd0-\ufdd2]/gu, ""); // U+0640 stretches a word
   const plain = foldTitle(refuseMarkRuns(seen)).normalize("NFKD");
   if (plain.length > MAX_LOOSE) throw new Error("the text grows too large");
   // Upper case, as a style sheet writes it: `ß` is `SS` there, and both forms of a sigma are one.
@@ -64,13 +76,15 @@ const NOT_SHOWN_FOREIGN = words("script style desc title metadata annotation ann
 /** Something else is shown in the place of their content, or their content somewhere or by some browsers. */
 const IN_ITS_PLACE = words("iframe object canvas video audio select progress meter applet");
 const IN_ITS_PLACE_FOREIGN = words("defs symbol clipPath mask pattern marker mphantom use image");
+/** Of these, what is a box beside the text and no part of a word. */
+const BOX = words("iframe object canvas video audio select progress meter img input embed");
 /** Words crossed out: the page no longer says them. */
 const CROSSED_OUT = words("s strike del");
-/** Elements that begin a line or a box of their own. Every other one breaks no word, as in a browser. */
+/** Elements that begin a line or a box of their own. Every other one that HTML names breaks no word. */
 const BLOCK = words(
   "address article aside blockquote body br button caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html legend li listing main menu nav ol optgroup option p plaintext pre search section summary table tbody td textarea tfoot th thead title tr ul xmp",
 );
-const BLOCK_FOREIGN = words("svg g text title desc foreignObject");
+const BLOCK_FOREIGN = words("g text title desc foreignObject");
 const HTML = "http://www.w3.org/1999/xhtml";
 /** A style as a browser reads it: without comments, and with its escapes read (`displa\\79 `). */
 const plainStyle = (style: string) =>
@@ -89,11 +103,22 @@ const isElement = (n: Node): n is Element => "tagName" in n;
 const attribute = (e: Element, name: string) => e.attrs.find((a) => a.name === name)?.value;
 const has = (e: Element, name: string) => attribute(e, name) !== undefined;
 
+const isHtml = (e: Element) => (e.namespaceURI as string) === HTML;
+
+/** What stands at the two ends of an element. */
+function edgeOf(e: Element, display: string): string {
+  if (/^(?:inline|contents)/.test(display)) return "";
+  if (/^(?:block|flex|grid|table|list-item|flow-root)/.test(display)) return EDGE;
+  if ((isHtml(e) ? BLOCK : BLOCK_FOREIGN).has(e.tagName)) return EDGE;
+  return e.tagName === "svg" || (isHtml(e) && e.tagName.includes("-")) ? MAYBE_EDGE : "";
+}
+
 /** The values that count in a style: the last of each property, or the last that is `!important`. */
 function styleOf(e: Element): ReadonlyMap<string, string> {
   const values = new Map<string, string>();
   const forced = new Set<string>();
-  for (const part of plainStyle(attribute(e, "style") ?? "").split(";")) {
+  const style = plainStyle(attribute(e, "style") ?? "").replace(/"[^"]*"|'[^']*'/g, "");
+  for (const part of style.split(";")) {
     const colon = part.indexOf(":");
     const name = part.slice(0, Math.max(colon, 0)).trim().toLowerCase();
     const value = part.slice(colon + 1).toLowerCase();
@@ -111,9 +136,8 @@ function styleOf(e: Element): ReadonlyMap<string, string> {
  * it hides counts as shown. So does a closed `details`: a reader opens it, and many sites keep their
  * answers there.
  */
-function fate(e: Element): "shown" | "hidden" | "replaced" {
-  const html = (e.namespaceURI as string) === HTML;
-  const style = styleOf(e);
+function fate(e: Element, style: ReadonlyMap<string, string>): "shown" | "hidden" | "replaced" {
+  const html = isHtml(e);
   // A drawing has these as attributes too.
   const value = (name: string) =>
     style.get(name) ?? (html ? "" : (attribute(e, name) ?? "").trim().toLowerCase());
@@ -175,18 +199,19 @@ export function textOfPage(html: string): PageText {
     if (typeof node === "string") write(node, kind);
     else if (isElement(node)) {
       for (const a of node.attrs) besides.push(" ", a.value, " ");
-      const how = fate(node);
+      const style = styleOf(node);
+      const how = fate(node, style);
       const beside = how === "replaced" || node.tagName === "rt";
       readings ||= beside;
       const inside = kind === "hidden" || how === "shown" ? kind : beside ? "reading" : "hidden";
-      const block = (node.namespaceURI as string) === HTML ? BLOCK : BLOCK_FOREIGN;
-      const edge = block.has(node.tagName) ? EDGE : "";
+      const edge = edgeOf(node, style.get("display") ?? "");
       write(edge, kind);
-      if (how === "replaced" && kind !== "hidden") write(UNREAD, kind);
+      if (how === "replaced" && kind !== "hidden")
+        write(BOX.has(node.tagName) ? UNREAD : UNREAD_TEXT, kind);
       stack.push({ node: edge, kind });
       push(node.childNodes, inside);
       if ("content" in node) push(node.content.childNodes, "hidden");
-    } else if (node.nodeName === "#text" && "value" in node) write(node.value, kind);
+    } else if (node.nodeName === "#text" && "value" in node) write(foreign(node.value), kind);
     else if (node.nodeName === "#comment" && "data" in node) besides.push(" ", node.data, " ");
   }
   return {
