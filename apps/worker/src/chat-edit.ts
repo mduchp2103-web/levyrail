@@ -20,9 +20,9 @@ import { errorLabel } from "./error-label.js";
 
 // The editor of sent approval prompts (docs/debut/f2-chat-approval-spec.md §3 and §5, migration
 // 0103). Once an action is no longer pending, each message that offered it is replaced by fixed
-// words and the action's status as it is now, without buttons. An edit writes the same message
-// however often it is made, so unlike a send (hard rule 5) a call whose fate is unknown is simply
-// tried again, within the limits of `finish_chat_prompt_edit` (five attempts, 24 hours).
+// words and the action's status as it is now, without buttons. Repeating an edit is harmless (it
+// replaces the text, whose minute may differ), so unlike a send (hard rule 5) a call whose fate
+// is unknown is simply tried again, within the limits of `finish_chat_prompt_edit` (five attempts, 24 hours).
 
 /** One `editMessageText` of one message. It reports what happened and never throws on purpose. */
 export type TelegramEdit = (
@@ -35,8 +35,6 @@ export interface ChatEditDeps {
   readonly db: Db;
   /** Absent: no bot token is configured and every Telegram edit ends `channel_not_available`. */
   readonly telegram?: TelegramEdit | undefined;
-  /** The clock of the edit (tests); defaults to now. */
-  readonly now?: () => Date;
 }
 
 export interface ChatEditReport {
@@ -61,7 +59,7 @@ const WORDS: Readonly<Record<string, string>> = {
  * the action is cancelled, expires or is invalidated before it runs. It says so.
  */
 const AFTER_APPROVAL =
-  "It can still be cancelled, expire or be invalidated before it runs. The dashboard shows its current state.";
+  "This is the approval, not the result. Until it runs, it can still be cancelled, expire or be invalidated. The dashboard shows its current state.";
 const TYPE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,3}$/;
 const MESSAGE_ID = /^[1-9][0-9]{0,14}$/;
 const html = (s: string): string =>
@@ -131,10 +129,7 @@ async function verdictOf(
     return { result: "retry", reason: "not_attempted" };
   }
   if (action === "erased") return { result: "failed", reason: "content_erased" };
-  const body =
-    action === null
-      ? null
-      : renderPromptEdit(action.type, action.status, (deps.now ?? (() => new Date()))());
+  const body = action === null ? null : renderPromptEdit(action.type, action.status, new Date());
   if (body === null) return { result: "failed", reason: "unrenderable" };
   let attempt: DeliveryAttempt;
   try {

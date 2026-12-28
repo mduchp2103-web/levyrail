@@ -9,12 +9,12 @@ import { renderPromptEdit } from "../src/chat-edit.js";
 const AT = new Date("2026-12-28T18:31:07.123Z");
 
 describe("F8-9: the closed prompt says when, and that an approval is not the end", () => {
-  it("AUTHORIZED: the time of the read, and that it may still be cancelled, expire or be invalidated", () => {
+  it("AUTHORIZED: the time of the read, and that the approval is not the result", () => {
     const m = renderPromptEdit("http.request", "AUTHORIZED", AT);
     expect(m?.text).toContain("Status as of 2026-12-28 18:31 UTC");
     expect(m?.text).toContain("Approved.");
     expect(m?.text).toContain(
-      "It can still be cancelled, expire or be invalidated before it runs. The dashboard shows its current state.",
+      "This is the approval, not the result. Until it runs, it can still be cancelled, expire or be invalidated. The dashboard shows its current state.",
     );
     expect(m?.reply_markup).toEqual({ inline_keyboard: [] });
   });
@@ -23,7 +23,7 @@ describe("F8-9: the closed prompt says when, and that an approval is not the end
     for (const status of ["REJECTED", "DENIED", "EXPIRED", "CANCELLED", "INVALIDATED"]) {
       const m = renderPromptEdit("http.request", status, AT);
       expect(m?.text).toContain("Status as of 2026-12-28 18:31 UTC");
-      expect(m?.text).not.toContain("before it runs");
+      expect(m?.text).not.toContain("not the result");
     }
   });
 
