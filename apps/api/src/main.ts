@@ -26,6 +26,7 @@ import {
 import { type EmailSender, OutboxEmailSender, consoleEmailSender } from "./auth/email-sender.js";
 import { fakeHumanCheck, turnstileHumanCheck } from "./auth/human-check.js";
 import { RESERVATION_HUMAN_CHECK_ACTION } from "./routes/plan-reservations.js";
+import { PUBLIC_CHECK_HUMAN_CHECK_ACTION } from "./routes/public-checks.js";
 import { resendEmailSender } from "./auth/resend-sender.js";
 import { dbBrandingStore } from "./db-branding-store.js";
 import { dbClientsStore } from "./db-clients-store.js";
@@ -630,6 +631,27 @@ async function startApi(
                 secret: auth.reservations.humanCheck.secret,
                 hostname: auth.reservations.humanCheck.hostname,
                 action: RESERVATION_HUMAN_CHECK_ACTION,
+              }),
+      appOrigin: auth.reservations?.appOrigin ?? null,
+      ipHashKey: auth.ipHashKey,
+      trustedProxyHops: auth.trustedProxyHops,
+      clientAddress: auth.clientAddress,
+      logger,
+    },
+    // ADR-038: the check of a public page without an account. Only the exact value `on` turns asking
+    // on; unset or anything else is off. Without a configured human check it answers 503.
+    publicChecks: {
+      db,
+      enabled: env.LEVYRAIL_PUBLIC_CHECK === "on",
+      humanCheck:
+        auth.reservations === null
+          ? null
+          : auth.reservations.humanCheck.kind === "fake"
+            ? fakeHumanCheck()
+            : turnstileHumanCheck({
+                secret: auth.reservations.humanCheck.secret,
+                hostname: auth.reservations.humanCheck.hostname,
+                action: PUBLIC_CHECK_HUMAN_CHECK_ACTION,
               }),
       appOrigin: auth.reservations?.appOrigin ?? null,
       ipHashKey: auth.ipHashKey,

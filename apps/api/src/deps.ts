@@ -11,6 +11,7 @@ import type { ErrorCounter } from "./error-counter.js";
 import type { SignInCodeCounter } from "./signin-code-counter.js";
 import type { ChatRouteDeps } from "./routes/chat.js";
 import type { PlanReservationDeps } from "./routes/plan-reservations.js";
+import type { PublicChecksDeps } from "./routes/public-checks.js";
 import type { BrandingStore } from "./routes/report-branding.js";
 import type { WebhookDeliveryStore, WebhookStore } from "./routes/webhooks.js";
 import type { ExportStore } from "./routes/report-export.js";
@@ -57,6 +58,12 @@ export interface ApiDeps {
    * `humanCheck: null` → it answers 503 until the check is configured.
    */
   readonly planReservations?: PlanReservationDeps;
+  /**
+   * `POST /public/checks` and the asker's read and withdrawal (ADR-038). Absent → the routes are not
+   * registered; present with `enabled: false` → asking a check is the router's own 404 while the
+   * asker's read and withdrawal keep working.
+   */
+  readonly publicChecks?: PublicChecksDeps;
   /**
    * `GET /internal/e2e/outbox` (ADR-005 §8 item 1). Present only with the `outbox` e-mail
    * provider; absent → the route is not registered.
