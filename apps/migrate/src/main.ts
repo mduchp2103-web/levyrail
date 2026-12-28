@@ -237,7 +237,7 @@ export async function checkNoApiLoginInWorker(
   if (bad.length > 0) throw new MigrateError(bad.join("; "));
 }
 
-/** ADR-005 §18, the group role `levyrail_owner_read` (migration 0196): the plain group. */
+/** ADR-005 §18, the group role `levyrail_owner_read` (migration 0197): the plain group. */
 export async function checkOwnerReadGroup(c: pg.ClientBase): Promise<void> {
   const group = await roleFacts(c, OWNER_READ_ROLE);
   if (group === undefined) throw new MigrateError(`role ${OWNER_READ_ROLE} does not exist`);

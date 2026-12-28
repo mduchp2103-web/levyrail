@@ -38,21 +38,21 @@ guess.** The commands that restore a file are in [infra/RUNBOOK.md](../../infra/
 Render's recovery: follow its page until it says the new instance is _Available_, then go to step 4.
 
 The file: in the recovery environment, following [infra/RUNBOOK.md](../../infra/RUNBOOK.md): the
-four group roles **must exist before the restore** (`levyrail_app`, `levyrail_auth`, `levyrail_worker`,
-`levyrail_ops`, each `NOLOGIN NOSUPERUSER NOBYPASSRLS`; the text is in the runbook); the restore script
+five group roles **must exist before the restore** (`levyrail_app`, `levyrail_auth`, `levyrail_worker`,
+`levyrail_ops`, `levyrail_owner_read`, each `NOLOGIN NOSUPERUSER NOBYPASSRLS`; the text is in the runbook); the restore script
 names a missing one and stops without leaving a half-made database.
 
 After the file is restored, as the database owner: `GRANT CONNECT ON DATABASE <new name> TO PUBLIC;`
 (`restore.sh` takes `CONNECT` away from `PUBLIC`; every new database has it). Without it no service can
-connect: "User does not have CONNECT privilege". Do **not** grant `CONNECT` to the three login roles one by
+connect: "User does not have CONNECT privilege". Do **not** grant `CONNECT` to the login roles one by
 one: the next run of `levyrail-migrate` then stops with "runtime role … has direct privileges". The
 database is reachable only inside Render, and the row rules do not change. (Render's recovery does not use
 `restore.sh`; this step is for the file only.)
 
 ## 4. Point the services at it
 
-The three login roles (`levyrail_runtime`, `levyrail_auth_runtime`, `levyrail_worker_runtime`) are **not**
-in the restored data. Do not type their passwords again by hand: the migration job makes them.
+The login roles (`levyrail_runtime`, `levyrail_auth_runtime`, `levyrail_worker_runtime` and, once it was
+made, `levyrail_owner_read_runtime`) are **not** in the restored data. Do not type their passwords again by hand: the migration job makes them.
 
 1. `levyrail-migrate` → **Environment** → set `MIGRATION_DATABASE_URL` to the **owner's** connection
    string of the new database (the internal one). Save.
@@ -61,7 +61,7 @@ in the restored data. Do not type their passwords again by hand: the migration j
    (After a restore from the file, the `CONNECT` line of §3 comes first.)
 3. In `render.yaml`, `levyrail-backup` and `levyrail-migrate` take the host, user and password from the
    database `levyrail-db` itself; the API and the worker do **not**: their `DATABASE_URL` (and the API's
-   `DATABASE_URL_AUTH`) are typed by hand with the old host in them. For each of `levyrail-api` and
+   `DATABASE_URL_AUTH`, and `LEVYRAIL_OWNER_DATABASE_URL` when it is set) are typed by hand with the old host in them. For each of `levyrail-api` and
    `levyrail-worker`: Environment → change **only the host part** of those values to the new internal
    host, keep the user and the password → Save.
    **Right:** after the Save, the service restarts; `/ready` of the API (and the worker's log line at start) is
