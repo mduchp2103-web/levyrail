@@ -39,6 +39,43 @@ describe("the Turnstile answer must be ours (F13-30)", () => {
     expect(r.location).toBe("https://levyrail.com/thanks");
     expect(r.mails).toBe(2);
   });
+  it("a preview host that solved and posts on itself goes on; so does an answer without a host", async () => {
+    const posted = async (host: string | undefined) => {
+      const mails: string[] = [];
+      const impl = (url: string): Promise<Response> => {
+        if (url.includes("turnstile"))
+          return Promise.resolve(
+            Response.json(
+              host === undefined ? { success: true } : { success: true, hostname: host },
+            ),
+          );
+        mails.push(url);
+        return Promise.resolve(new Response("{}"));
+      };
+      const res = await handleEarlyAccess(
+        new Request("https://x.levyrail-landing.pages.dev/api/early-access", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            email: "ana@example.com",
+            consent: "yes",
+            "cf-turnstile-response": "tok",
+          }),
+        }),
+        ENV,
+        impl,
+      );
+      return { to: res.headers.get("Location"), mails: mails.length };
+    };
+    expect(await posted("x.levyrail-landing.pages.dev")).toEqual({
+      to: "https://x.levyrail-landing.pages.dev/thanks",
+      mails: 2,
+    });
+    expect(await posted(undefined)).toEqual({
+      to: "https://x.levyrail-landing.pages.dev/thanks",
+      mails: 2,
+    });
+  });
   it("a token solved on another host is refused and nothing is mailed", async () => {
     const r = await post({ success: true, hostname: "attacker.example", action: "" });
     expect(r.location).toBe("https://levyrail.com/try-again");
