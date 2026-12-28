@@ -1,0 +1,106 @@
+// F14-5 (round 2, should-fix before mainnet): a person's cancel that is included uses the nonce,
+// so the check records `nonce_consumed`, never leaves the address busy for good (ADR-023 §6.1).
+// A cancel is a transaction of the anchor address to itself, value 0 and no data. Read as the
+// cancel's own attempt, both sources agreeing that it is final makes it `nonce_used`; anything
+// else with other data stays `sources_disagree`, for a person. Fake ports, no network.
+import {
+  type ChainCall,
+  type ChainReadAnswer,
+  type ChainSource,
+  baseAnchorAddress,
+  loadChainSources,
+} from "@levyrail/connectors-verified/chain";
+import type { AnchorOpenAttempt } from "@levyrail/db";
+import { describe, expect, it } from "vitest";
+import {
+  type BaseAnchorConfig,
+  baseAnchorReader,
+  baseRecordData,
+  localBaseSigner,
+} from "../src/anchor-base.js";
+import type { ChainRpcPort } from "../src/chain-rpc.js";
+
+const BASE = "eip155:8453";
+const KEY = new Uint8Array(32).fill(5);
+const ADDRESS = baseAnchorAddress(KEY);
+const RECORD = { period: "2026-12-16", treeSize: 64, root: new Uint8Array(32).map((_, i) => i) };
+const DATA = baseRecordData(RECORD);
+const TX = `0x${"aa".repeat(32)}`;
+const BLOCK_HASH = `0x${"bb".repeat(32)}`;
+const hexq = (n: bigint) => `0x${n.toString(16)}`;
+
+type Script = Record<string, (params: readonly unknown[]) => ChainReadAnswer>;
+const ok = (value: unknown): ChainReadAnswer => ({ result: "ok", value });
+const down: ChainReadAnswer = { result: "unavailable", code: "unreachable" };
+const port =
+  (scripts: Record<string, Script>): ChainRpcPort =>
+  (source: ChainSource, call: ChainCall) => {
+    const f = scripts[source.label]?.[call.method];
+    return Promise.resolve(f === undefined ? down : f(call.params));
+  };
+const sources = (): readonly ChainSource[] =>
+  loadChainSources({
+    LEVYRAIL_CHAIN_RPC_BASE_1: "one|https://one.test/k",
+    LEVYRAIL_CHAIN_RPC_BASE_2: "two|https://two.test/k",
+  }).sources[BASE] ?? [];
+const config = (p: ChainRpcPort): BaseAnchorConfig => ({
+  chain: BASE,
+  signer: localBaseSigner(KEY),
+  minBalance: 10n ** 15n,
+  maxFeePerGas: 1_000_000_000n,
+  sources: sources(),
+  send: p,
+  read: p,
+  now: () => new Date("2026-12-17T00:17:00.000Z"),
+});
+const attempt = (o: Partial<AnchorOpenAttempt> = {}): AnchorOpenAttempt => ({
+  attemptId: "00000000-0000-4000-8000-000000000002",
+  attempt: 2,
+  fromAddress: ADDRESS,
+  txId: TX,
+  nonce: 4n,
+  lastValidBlockHeight: null,
+  recordedAt: new Date("2026-12-17T00:00:00Z"),
+  sentAt: new Date("2026-12-17T00:00:01Z"),
+  lastState: "replacement_sent",
+  ...o,
+});
+/** A source that has the transaction in block 0x10, finalized at `final`. */
+const has = (o: { input?: string; to?: string; value?: string; final?: string } = {}): Script => ({
+  eth_getTransactionReceipt: () =>
+    ok({ transactionHash: TX, blockNumber: "0x10", blockHash: BLOCK_HASH, status: "0x1", gasUsed: hexq(21_000n), effectiveGasPrice: hexq(10n ** 9n), l1Fee: "0x1" }), // prettier-ignore
+  eth_getTransactionByHash: () =>
+    ok({ hash: TX, blockHash: BLOCK_HASH, from: ADDRESS, to: o.to ?? ADDRESS, value: o.value ?? "0x0", input: o.input ?? DATA }), // prettier-ignore
+  eth_getBlockByNumber: (p) =>
+    p[0] === "finalized" ? ok({ number: o.final ?? "0x20" }) : ok({ number: "0x10", hash: BLOCK_HASH, timestamp: "0x67609a04" }), // prettier-ignore
+});
+const read = (one: Script, two: Script, a = attempt()) =>
+  baseAnchorReader(config(port({ one, two }))).read(a, RECORD);
+
+describe("F14-5: a person's cancel on the anchor nonce", () => {
+  it("final on both sources, to itself, value 0, no data: the nonce is used", async () => {
+    const cancel = { input: "0x" };
+    expect(await read(has(cancel), has(cancel))).toEqual({ outcome: "nonce_used" });
+  });
+
+  it("not final yet, or seen on one source only: not settled", async () => {
+    expect(await read(has({ input: "0x", final: "0x0f" }), has({ input: "0x" }))).toEqual({
+      outcome: "not_found",
+    });
+    expect(await read(has({ input: "0x" }), has())).toEqual({ outcome: "sources_disagree" });
+  });
+
+  it("other data, another recipient, a value, or another address's attempt: for a person", async () => {
+    const wrong = baseRecordData({ ...RECORD, treeSize: 128 });
+    for (const o of [
+      { input: wrong },
+      { input: "0x", to: `0x${"ef".repeat(20)}` },
+      { input: "0x", value: "0x1" },
+    ])
+      expect(await read(has(o), has(o))).toEqual({ outcome: "sources_disagree" });
+    const other = attempt({ fromAddress: `0x${"ef".repeat(20)}` });
+    expect(await read(has({ input: "0x" }), has({ input: "0x" }), other)).toEqual({
+      outcome: "sources_disagree",
+    });
+  });
+});
