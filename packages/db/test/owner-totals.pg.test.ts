@@ -83,13 +83,15 @@ describePg("owner_totals() and its role (0199, real Postgres)", () => {
       c.query(
         `insert into verifications (id, org_id, agent_id, api_key_id, type, provider, since, tier, wait,
            idempotency_key, request_sha256, expected_sha256, state, verdict, code, failed, matched_by,
-           created_at, decided_at)
-         values ($1::uuid, $2, $3, $4, 'notion.create_page', $5, now(), 'lite', 'sync', $1::text, repeat('a', 64),
+           created_at, decided_at, public_check_id, public_check_url, check_secret_sha256)
+         values ($1::uuid, $2, $3, $4, case when $11 then 'web.page_contains' else 'notion.create_page' end, $5, now(), 'lite', 'sync', $1::text, repeat('a', 64),
            repeat('b', 64), case when $6::text is null then 'reading' else 'done' end, $6,
            case when $6 <> 'VERIFIED' then $7 end, case when $6 = 'MISMATCH' then 'title' end,
            case when $6 = 'VERIFIED' then 'reported' end, $8::timestamptz - $9 * interval '1 day',
-           case when $6 is not null then $8::timestamptz - $10 * interval '1 day' + interval '1 hour' end)`,
-        [id, t.org, t.agent, t.key, o.provider ?? "notion", verdict, o.code ?? "text_differs", at, ago, o.answered ?? ago], // prettier-ignore
+           case when $6 is not null then $8::timestamptz - $10 * interval '1 day' + interval '1 hour' end,
+           case when $11 then left(translate($1::text, '-', ''), 21) || 'A' end,
+           case when $11 then 'https://page.example/' end, case when $11 then repeat('c', 64) end)`,
+        [id, t.org, t.agent, t.key, o.provider ?? "notion", verdict, o.code ?? "text_differs", at, ago, o.answered ?? ago, t.org === PUBLIC_ORG], // prettier-ignore
       ),
     );
     return id;
@@ -259,7 +261,7 @@ describePg("owner_totals() and its role (0199, real Postgres)", () => {
 
   it("the org of public checks is no account; its checks are counted, as a source of their own", async () => {
     const c = await change(async () => {
-      const id = await org({ id: PUBLIC_ORG });
+      const id = await org({ id: PUBLIC_ORG, internal: true }); // as 0198 makes it
       await check(caller("A", id), 1, { provider: "web" });
     });
     expect(c).toEqual({
