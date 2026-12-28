@@ -672,6 +672,12 @@ export function App({ client, humanCheck }: AppProps) {
             onSignedIn={(session) => {
               signedIn(session, OVERVIEW_PATH);
             }}
+            // F13-28: a live session is named before a link replaces it, and can be kept.
+            sessionMayBeLive={() => base.hasSessionCookie?.() === true}
+            onStay={() => {
+              window.history.replaceState(null, "", OVERVIEW_PATH);
+              load();
+            }}
           />
         </AuthFrame>
       );

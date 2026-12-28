@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem, RequestTimeout, type ApiClient } from "./api.js";
+import { Button } from "./ui/Button.js";
 
 export interface SignedIn {
   readonly user: {
@@ -39,29 +40,39 @@ export function isSignedIn(a: unknown): a is SignedIn {
 /**
  * `/auth/callback#token=…` (ADR-005 §2.1). The token is in the fragment, so it never reaches a
  * server; the page removes it from the address bar before posting it, and posts it once.
+ *
+ * F13-28: a link would replace a live session with the account it was sent for, so a link sent by
+ * someone else could sign the opener into their account. When a session may be live (its cookie is
+ * there), the page asks the session first; if one answers, it names that address and posts the
+ * token only after a press. "Stay signed in" keeps the session and never posts the token.
  */
 export function Callback({
   api,
   onSignedIn,
+  sessionMayBeLive = () => api.hasSessionCookie?.() === true,
+  onStay = () => {
+    window.location.assign("/");
+  },
 }: {
   api: ApiClient;
   onSignedIn: (s: SignedIn) => void;
+  /** Whether a session cookie is there (the CSRF cookie that comes with it). */
+  sessionMayBeLive?: () => boolean;
+  onStay?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);
   const started = useRef(false);
+  const token = useRef<string | null>(null);
 
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    const token = new URLSearchParams(window.location.hash.slice(1)).get("token");
-    window.history.replaceState(null, "", window.location.pathname);
-    if (token === null || token === "") {
-      setError("This sign-in link is not valid. Please request a new one.");
-      return;
-    }
+  const verify = useCallback(() => {
+    const t = token.current;
+    if (t === null) return;
+    token.current = null; // posted once
+    setAsking(null);
     api.resetScope();
     api
-      .request<unknown>("POST", "/v1/auth/magic-link/verify", { token })
+      .request<unknown>("POST", "/v1/auth/magic-link/verify", { token: t })
       .then((answer) => {
         // The client does not check shapes; only a real session may reach the signed-in state.
         if (isSignedIn(answer)) onSignedIn(answer);
@@ -98,5 +109,54 @@ export function Callback({
       });
   }, [api, onSignedIn]);
 
-  return error === null ? <p role="status">Signing you in…</p> : <p role="alert">{error}</p>;
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    const t = new URLSearchParams(window.location.hash.slice(1)).get("token");
+    window.history.replaceState(null, "", window.location.pathname);
+    if (t === null || t === "") {
+      setError("This sign-in link is not valid. Please request a new one.");
+      return;
+    }
+    token.current = t;
+    if (!sessionMayBeLive()) {
+      verify();
+      return;
+    }
+    // Any answer but a live session (401, an error, no network) leaves nothing to replace.
+    api.request<unknown>("GET", "/v1/session").then(
+      (s) => {
+        if (isSignedIn(s)) setAsking(s.user.email);
+        else verify();
+      },
+      () => {
+        verify();
+      },
+    );
+  }, [api, verify, sessionMayBeLive]);
+
+  if (asking !== null)
+    return (
+      <div role="alertdialog" aria-labelledby="callback-ask" className="callback-ask">
+        <p id="callback-ask">
+          You are signed in as <strong>{asking}</strong>. This link signs this browser into the
+          account it was sent to instead. Only go on if you asked for this link yourself.
+        </p>
+        <p>
+          <Button
+            autoFocus // the safe default takes the focus
+            variant="primary"
+            onClick={() => {
+              token.current = null;
+              onStay();
+            }}
+          >
+            Stay signed in as {asking}
+          </Button>{" "}
+          <Button onClick={verify}>Sign in with the link</Button>
+        </p>
+      </div>
+    );
+  if (error !== null) return <p role="alert">{error}</p>;
+  return <p role="status">Signing you in…</p>;
 }
