@@ -1,7 +1,8 @@
 // R7-12g (C12, round 7, medium for the 5-minute goal): Connections ended with no next step, and
 // did not say where to call verify from. A last card, "Next: check a result", names the four
 // places (MCP, the Python or TypeScript SDK, the API, n8n) and links to where the calls are
-// written. With one live account that verify can check (Notion, Shopify) it names that account;
+// written. With one live Notion account it names that account (C9 8137410799: no Shopify until
+// this page can connect it);
 // otherwise a general line (C9). R7-12h: the WordPress line comes before
 // the connect cards, not under them. Two workspaces.
 import { cleanup, render, screen, within } from "@testing-library/react";
@@ -32,7 +33,7 @@ const apiOf = (data: ReturnType<typeof account>[]): ConnectorsApi => ({
   startWooCommerceConnect: () => Promise.reject(new Error("not used")),
 });
 const GENERAL =
-  "Your agent can ask Levyrail to check what it wrote in a connected Notion or Shopify account.";
+  "Your agent can ask Levyrail to check what it wrote in a connected Notion workspace.";
 const next = () => screen.getByRole("region", { name: "Next: check a result" });
 
 describe.each([
@@ -76,6 +77,18 @@ describe.each([
     render(
       <Connectors
         api={apiOf([account(id, label, null, "mailchimp")])}
+        owner={{}}
+        open={() => undefined}
+      />,
+    );
+    await screen.findByText(label);
+    expect(within(next()).getByText(GENERAL)).toBeTruthy();
+  });
+
+  it("one live Shopify account, which this page cannot connect, gets the general line", async () => {
+    render(
+      <Connectors
+        api={apiOf([account(id, label, null, "shopify")])}
         owner={{}}
         open={() => undefined}
       />,

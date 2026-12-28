@@ -515,11 +515,14 @@ export function Connectors({
 /** Where the verify calls are written: the landing's MCP, SDK, API and n8n tabs (C6's anchors). */
 const VERIFY_DOCS = "https://levyrail.com/#ctabs-h";
 
-/** The providers whose writes verify can check today (`notion.*`, `shopify.*`; C9 on R7-12g). */
-const VERIFIABLE: ReadonlySet<string> = new Set(["notion", "shopify"]);
+/**
+ * The provider named here: Notion. verify takes `shopify.*` too, but this page cannot connect
+ * Shopify yet, so it is not named (C12, C9 8137410799).
+ */
+const VERIFIABLE: ReadonlySet<string> = new Set(["notion"]);
 
 /**
- * "Next: check a result" (R7-12g): one live account that verify can check is named; none,
+ * "Next: check a result" (R7-12g): one live Notion account is named; none,
  * several or another provider's, none is. Words: C9.
  */
 function NextStep({
@@ -533,7 +536,7 @@ function NextStep({
       <h2 id="connectors-next">Next: check a result</h2>
       <p>
         {only === undefined
-          ? "Your agent can ask Levyrail to check what it wrote in a connected Notion or Shopify account."
+          ? "Your agent can ask Levyrail to check what it wrote in a connected Notion workspace."
           : `Your agent can now ask Levyrail to check what it wrote in ${only.label}.`}
       </p>
       <p>
