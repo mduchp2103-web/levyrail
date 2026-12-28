@@ -223,6 +223,8 @@ type Seen =
       readonly ok: boolean;
       readonly fee: bigint;
       readonly dataOk: boolean;
+      /** A person's cancel: this hash, to the sender itself, value 0, no data (F14-5). */
+      readonly cancel: boolean;
     };
 
 const seenOn = async (
@@ -253,6 +255,13 @@ const seenOn = async (
       tx.to === address &&
       quantity(tx.value) === 0n &&
       tx.input === data;
+    const cancel =
+      tx.hash === txId &&
+      tx.blockHash === blockHash &&
+      tx.from === address &&
+      tx.to === address &&
+      quantity(tx.value) === 0n &&
+      tx.input === "0x";
     const fin = await result(c.read, s, "eth_getBlockByNumber", ["finalized", false]);
     const at = await result(c.read, s, "eth_getBlockByNumber", [`0x${block.toString(16)}`, false]);
     if (!isRecord(fin) || !isRecord(at)) return { kind: "unusable" };
@@ -268,6 +277,7 @@ const seenOn = async (
       ok: status === "0x1",
       fee: gasUsed * price + l1Fee,
       dataOk,
+      cancel,
     };
   } catch (e) {
     if (e instanceof AnchorRpcError) return { kind: "unusable" };
@@ -291,6 +301,10 @@ export const baseAnchorReader = (c: BaseAnchorConfig): AnchorChainReader => {
       if (a.kind === "seen" && b.kind === "seen") {
         const same =
           a.block === b.block && a.blockHash === b.blockHash && a.ok === b.ok && a.fee === b.fee;
+        // F14-5, ADR-023 §6.1: a person's cancel of this wallet, final on both sources, used
+        // the nonce, so no attempt on it can land: the check records `nonce_consumed`.
+        if (same && a.cancel && b.cancel && from === address)
+          return a.final && b.final ? { outcome: "nonce_used" } : { outcome: "not_found" };
         // An attempt of another address (one open across a key rotation, ADR-023 §5.4) is never
         // this wallet's anchor: it stays open for a person's `record_anchor_manual`.
         if (!same || !a.dataOk || !b.dataOk || from !== address) return { outcome: "sources_disagree" }; // prettier-ignore
