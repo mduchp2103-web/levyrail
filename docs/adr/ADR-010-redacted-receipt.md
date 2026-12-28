@@ -269,12 +269,16 @@ were not on the list, so they stayed in clear. This section adds them.
    fits every length and charset CHECK. Nothing of the customer's is in it except the opaque user id
    that the ledger keeps as the actor id anyway (§2.2). `erasure_columns_kind_known` allows the new
    kind.
-2. **A tombstone must not collide with a key the caller chose.** The unique keys on these columns
-   are not deferrable, so a caller who stored `erased:<another row's id>` could make the erasure
-   fail on a duplicate. A new value of these columns that starts with `erased:` (after the optional
-   `user:<user id>:`) is therefore refused at insert, with the contract's existing error for an
-   invalid key (the contract line is C3's); rows already stored are not touched. A migration that
-   adds this check first counts the existing rows it would refuse and says the number.
+2. **A tombstone must not collide with a key the caller chose.** Only `actions`, `workflows` and
+   `verifications` have a unique key on `idempotency_key`, and it is not deferrable: a caller who
+   stored `erased:<another row's id>` there could make the erasure fail on a duplicate. A new value
+   of those three columns that starts with `erased:` (after the optional `user:<user id>:`) is
+   therefore refused at insert, by a BEFORE INSERT trigger that sorts before `zz_erasure_guard` and
+   not by a CHECK (a CHECK would refuse the tombstone itself) and not in the API (a stored key must
+   still replay). The other columns are not refused: a result report is accepted whatever its
+   `external_action_id` says. The migration first counts the stored rows that start with `erased:`;
+   a count above zero stops it, and what to do with those rows is C1's and the maintainer's, because
+   such a row would abort an erasure. The contract line for the refusal is C3's.
 3. **Group 1, decided here by the rule of §2.1:** `actions.idempotency_key`,
    `workflows.idempotency_key`, `execution_tokens.idempotency_key`,
    `execution_reports.idempotency_key`, `execution_reports.external_action_id` and
@@ -300,7 +304,10 @@ were not on the list, so they stayed in clear. This section adds them.
      `null` for an erased org, not the tombstone (§2.5); the reader change is C1's.
 4. **Group 2, not decided here (the maintainer's, §4 point 2):** provider object ids that the
    customer's agent can also write: `verifications.object_id`, `verifications.object_key`,
-   `connector_evidence_keys.object_id`, `x402_reports.transaction`, and the provider's request or
+   `connector_evidence_keys.object_id`, `x402_reports.transaction` (the same string as the
+   reporter's `external_action_id` for x402; the table has no `id` column, its key is `report_id`, so
+   `erasure_redact()` would pass NULL and kind `key` would give NULL: the function takes the id from
+   `report_id` for that table; until then this copy stays in clear), and the provider's request or
    reference ids in the usage and cost tables (`provider_request_id`, `source_ref`: C1 classifies
    each, "erase" or "kept: the provider's id, not the customer's", with the reason). They are kept
    until the maintainer answers. If the answer is "erase":
@@ -355,6 +362,8 @@ C1 read this ADR at `10f37de8` and agrees with §2 with the three corrections no
    decides whether to redact them, in which case they are replaced by their hash and the
    completeness test of spec-erasure §8 item 6 changes with it. All other evidence is redacted by
    one rule, so the function never reads content to decide.
+   (Amended 28/12/2026: §2.11 point 4 lists the columns of this kind and what "erase" means for
+   each; it replaces the words "replaced by their hash".)
 3. **`refused_active_actions`: settled** as "any unfinished job, or an action `IN_PROGRESS` or
    `UNKNOWN`" (§2.4 point 2). If the founder prefers erasure to proceed over an `UNKNOWN` action,
    hard rule 5 must be restated instead; this ADR recommends the refusal.
