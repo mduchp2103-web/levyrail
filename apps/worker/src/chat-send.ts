@@ -61,6 +61,8 @@ export interface ChatSendDeps {
   readonly dashboardOrigin: string;
   /** The clock of the weekly report's week; the database's own unless a test gives one. */
   readonly now?: () => Date;
+  /** True once the worker is told to stop: what the pass has claimed and not tried goes back. */
+  readonly stopped?: (() => boolean) | undefined;
 }
 
 export interface ChatSendReport {
@@ -315,12 +317,18 @@ function verdictFrom(attempt: DeliveryAttempt): ChatDeliveryVerdict {
 
 /**
  * Claims up to `limit` due deliveries (all orgs) and sends each once. One delivery that fails
- * never stops the others. The report holds counts only.
+ * never stops the others. The report holds counts only. A claim is already written as an attempt of
+ * unknown fate, so at a stop the ones not yet tried are handed back (`not_attempted`): nothing left
+ * this process for them, and they would otherwise never be sent.
  */
 export async function sendChatDeliveries(deps: ChatSendDeps, limit = 20): Promise<ChatSendReport> {
   const report: ChatSendReport = { sent: 0, retry: 0, unknown: 0, failed: 0, unrecorded: 0 };
+  const stopped = () => deps.stopped?.() === true;
+  if (stopped()) return report;
   for (const d of await claimChatDeliveries(deps.db, limit)) {
-    const verdict = await verdictOf(deps, d);
+    const verdict: ChatDeliveryVerdict = stopped()
+      ? { result: "retry", reason: "not_attempted" }
+      : await verdictOf(deps, d);
     try {
       const wrote = await finishChatDelivery(deps.db, {
         deliveryId: d.deliveryId,
