@@ -5496,7 +5496,7 @@ export const verifications = pgTable(
         AND (${t.type} = 'web.page_contains' OR ${t.publicCheckUrl} IS NULL)
         AND (${t.publicCheckId} IS NULL OR ${t.publicCheckId} ~ '^[A-Za-z0-9_-]{21}[AQgw]$')
         AND (${t.checkSecretSha256} IS NULL OR ${t.checkSecretSha256} ~ '^[0-9a-f]{64}$')
-        AND (${t.publicCheckUrl} IS NULL OR (${t.publicCheckUrl} ~ '^https://[a-z0-9.-]+(/[\x21-\x7e]*)?$' AND octet_length(${t.publicCheckUrl}) <= 2048))`,
+        AND (${t.publicCheckUrl} IS NULL OR (${t.publicCheckUrl} ~ '^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z]([a-z0-9-]*[a-z0-9])?(/[\x21-\x7e]*)?$' AND octet_length(${t.publicCheckUrl}) <= 2048))`,
     ),
   ],
 );
