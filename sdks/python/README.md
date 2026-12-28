@@ -19,7 +19,7 @@ enabled (without `LEVYRAIL_VERIFY_HASH_KEY` it answers `503`); it has no policy,
 `shopify.publish_product`, `shopify.publish_article` and `shopify.refund_order` (the body is in
 `docs/api-spec-v1.md` §4.20; a type that is not verifiable is `422 type_not_verifiable`).
 
-```python
+```py
 import os
 from datetime import datetime, timedelta, timezone
 
