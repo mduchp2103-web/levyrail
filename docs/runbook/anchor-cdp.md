@@ -32,14 +32,15 @@ CDP's own pages (read 28/12/2026):
 1. **Facts that hold** (CDP, "Policy Engine" and "Test and Debug Policies"): an operation that no rule
    names is **accepted** (`no_rule_for_operation`), and one that a rule names but none matches is
    rejected (`no_rule_matched`). So "one accept rule and nothing else" is **not** default deny; the policy
-   of point 3 names every operation. Export exists for API-key accounts, needs the key's **Export** scope
-   and cannot be named in a rule; ADR-023a §1 and §7 hold as they are written (export is possible and does
-   not reopen the ADR). EIP-7702 delegation cannot be named in a rule either.
+   of point 3 names every EVM operation of an API-key account (the amended ADR-023a §6 says the same).
+   Export exists for API-key accounts, needs the key's **Export** scope and cannot be named in a rule;
+   neither can the EIP-7702 delegation call. Both stay outside any policy and are the residual risk of
+   the "both credentials" row in §5.
 2. Create a **new CDP project for anchoring only**, with a second sign-in factor by a **security key** (not
    SMS). Generate the **wallet secret** once (the portal shows it once) and create one EVM account in it
    (`cdp evm accounts create name=levyrail-anchor`). Put each secret in the password manager as you create
    it.
-3. **The policy** (ADR-023a §6, as amended 28/12 for CDP-1): one **project** policy, created in the
+3. **The policy** (ADR-023a §6, as amended 28/12 after CDP's own text showed that it does not deny by default): one **project** policy, created in the
    portal (Non-custodial Wallet, Security, Create project policy), holding every rule, the accept
    included (CDP stops at the first policy that has a matching rule, so an accept and its rejects are never
    split). **No account policy is attached** to the anchor account, and the project policy's status is
@@ -82,13 +83,17 @@ CDP's own pages (read 28/12/2026):
    2. On `levyrail-worker` (Environment, _Save only_), set the five variables of §1 and **remove
       `LEVYRAIL_ANCHOR_KEY_BASE`**. Then _Deploy a specific commit `<SHA>`_ (the release commit).
       Until the address is in the list, Base stays off with the note `address_not_published`.
-   3. Fund the account on **Base mainnet** with a small float only. Post on levyrail-ops #5 only the
-      **address** and "deploy done". C13 then checks the published list and the first anchor transaction.
-      There is no staging rehearsal (ADR-023a §7 item 4): the first mainnet transaction is the test.
+   3. Fund the account on **Base mainnet** with a small float only (the floor of `anchor-wallets.md` §4).
+      Post on levyrail-ops #5 only the **address** and "deploy done". There is no staging rehearsal for
+      this account (ADR-023a §7 item 4; the staging week of `anchor-wallets.md` is about measuring
+      cost): the first mainnet transaction is the test. C13 checks it on chain and with both verifier
+      libraries within the hour. **Any `anchor_signer_*` line in the worker log during that hour:** unset
+      `LEVYRAIL_ANCHOR_CHAINS` on the worker and deploy (§4), then tell C13.
 
 ## 3. Rotation (ADR-023a §6)
 
-- **Wallet secret and API key:** rotate in the portal; the address does not change. Update the two
+- **Wallet secret and API key:** rotate in the portal; the address does not change. A new API key is made
+  as in §2 point 5 (Manage and Export off); a default key is wider. Update the two
   variables in Render, then _Deploy a specific commit `<SHA>`_ on the worker. Check on the next anchor
   that neither `anchor_signer_unavailable` (a 401 from a wrong or stale credential) nor `anchor_signer_mismatch` appears.
 - **The address** does not rotate. Leaving it is the move of `anchor-wallets.md` §6.2: a new address
@@ -120,6 +125,6 @@ CDP's own pages (read 28/12/2026):
 | Coinbase's service itself | **Move to a new address** (`anchor-wallets.md` §6.2), on CDP or a plain key                                                         |
 
 Whether the "both" case is bounded to gas (the key cannot be exported, the API key cannot change
-policies) is what §2 point 5 sets up and does not prove: **assume the key itself is out** (ADR-023a §5). A transaction from the anchor address that Levyrail did not record raises `nonce_consumed` at the next
-attempt and stops Base sends until a person clears it (`anchor-wallets.md` §5). Tell C13 on any suspected
+policies) is what §2 point 5 sets up and does not prove: **assume the key itself is out** (ADR-023a §5). A transaction from the anchor address that Levyrail did not record raises
+`nonce_consumed` at the next attempt and stops Base sends until a person clears it (`anchor-wallets.md` §5). Tell C13 on any suspected
 leak.
