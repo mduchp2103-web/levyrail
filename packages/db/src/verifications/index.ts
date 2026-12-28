@@ -78,7 +78,7 @@ export interface VerificationDbCause {
   readonly routine: string | undefined;
 }
 
-const causeOf = (err: unknown): VerificationDbCause => {
+export const verificationDbCause = (err: unknown): VerificationDbCause => {
   const e = (err instanceof DrizzleQueryError ? err.cause : err) as Record<string, unknown> | null;
   const field = (k: string) => (typeof e?.[k] === "string" ? e[k] : undefined);
   return { code: sqlStateOf(err), constraint: field("constraint"), routine: field("routine") };
@@ -94,7 +94,7 @@ async function call<T>(fn: string, run: () => Promise<T>, refusals = false): Pro
     if (refusals && code === "LRV05") throw new VerificationQuotaExceeded();
     if (refusals && code !== undefined && Object.hasOwn(REFUSALS, code))
       throw new VerificationRefused(REFUSALS[code] as VerificationRefusal);
-    throw new VerificationDbError(fn, code, causeOf(err));
+    throw new VerificationDbError(fn, code, verificationDbCause(err));
   }
 }
 
@@ -419,5 +419,6 @@ export const recordVerificationRead = async (
     if (outcome !== "done" && outcome !== "reread") throw new Error(`${fn}: unexpected outcome`);
     return { outcome, duplicateOf: strOrNull(fn, row?.duplicate_of ?? null) };
   });
+export * from "./public-check.js";
 export * from "./publication.js";
 export * from "./sign.js";
