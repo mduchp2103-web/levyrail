@@ -1,5 +1,6 @@
 import { verifyVerificationReceipt, type VerificationReceiptPayload } from "@levyrail/sdk";
-import { type ReactNode, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { checkWords } from "./check-words.js";
 import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { RECEIPT_KEYS_PATH } from "./receipt-verdict.js";
@@ -133,6 +134,26 @@ type State =
       readonly retired: boolean;
       readonly jws: string;
     };
+
+/**
+ * R7-12f: a check's name as `/rv` shows it. The public receipt's words where it has them, the name
+ * kept in `title`; else the name as given, breaking only after an underscore, never inside a word.
+ */
+export function CheckName({ check }: { check: string }) {
+  const words = checkWords(check);
+  if (words !== undefined) return <span title={check}>{words}</span>;
+  const parts = check.split(/(?<=_)/);
+  return (
+    <code>
+      {parts.map((p, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          {p}
+        </Fragment>
+      ))}
+    </code>
+  );
+}
 
 export function PublicVerificationFrame({ children }: { children: ReactNode }) {
   return (
@@ -308,7 +329,7 @@ export function PublicVerificationPage({
             {p.checks.map((c) => (
               <tr key={`${c.check}-${c.checked_at}`}>
                 <td>
-                  <code>{c.check}</code>
+                  <CheckName check={c.check} />
                 </td>
                 <td>{CHECK_WORDS[c.result]}</td>
                 <td>{absoluteUtc(c.checked_at)}</td>
