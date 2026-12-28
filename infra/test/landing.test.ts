@@ -125,7 +125,7 @@ describe("landing pages: structure", () => {
         }
         if (EXTERNAL_OK.test(url)) continue;
         if (url === TURNSTILE && formPages.includes(page)) continue;
-        if (url === "/api/early-access" && formPages.includes(page)) continue;
+        if (url === "/api/early-access" && page === "early-access.html") continue;
         if (url === "/api/check" && page === "check.html") continue;
         if (url.startsWith("#")) {
           expect(html, `${page}: ${url}`).toContain(`id="${url.slice(1)}"`);
@@ -218,7 +218,7 @@ describe("landing pages: the name under the icon on a phone home screen", () => 
 });
 
 describe("landing pages: the early access form", () => {
-  it.each(formPages)(
+  it.each(["early-access.html"])(
     "%s: email required, the agents question optional, a GDPR box, Turnstile",
     (page) => {
       const html = read(page);
