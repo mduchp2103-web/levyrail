@@ -179,7 +179,7 @@ app_current_org_id())` — an agency session can read its clients' policies but 
 - **Settled where it is created** (ADR-008 §2.2, §4 rule 3): at commit of the transaction that
   inserts it, an `ALLOW` action is no longer `PENDING` and a `DENY` action is `DENIED` (deferred
   constraint). For both, the only event accepted from `PENDING` is the decision itself: they
-  never end `REJECTED`, `CANCELLED` or `EXPIRED` in its place.
+  never end `REJECTED`, `CANCELLED`, `EXPIRED` or `INVALIDATED` in its place.
 - `check_action_event_evidence` (deferred, at commit), replacing the `AUTHORIZED` rule of
   ADR-001a §1:
   - `→ AUTHORIZED` with `source = 'policy'`: the action's `policy_decision` is `ALLOW`, the
