@@ -48,28 +48,50 @@ export function looseText(text: string): string {
 const words = (list: string) => new Set(list.split(" "));
 /** Elements whose content is not text of the page, or is the reading beside a sign (`rt`). */
 const NOT_SHOWN = words(
-  "script style noscript iframe noembed noframes object canvas video audio datalist rp rt",
+  "script style noscript iframe noembed noframes object canvas video audio datalist select progress meter applet rp rt",
 );
 /** The same, for elements of a drawing or a formula: an HTML `title` is shown, as the tab's name. */
-const NOT_SHOWN_FOREIGN = words("script style desc title metadata annotation annotation-xml");
+const NOT_SHOWN_FOREIGN = words(
+  "script style desc title metadata annotation annotation-xml defs symbol clipPath mask pattern marker mphantom",
+);
 /** Elements that do not break a line: words around their tags stay one word. */
 const INLINE = words(
   "a abbr acronym b bdi bdo big cite code data del dfn em font i ins kbd label mark nobr q ruby s samp small span strike strong sub sup time tt u var wbr rp rt",
 );
 const HTML = "http://www.w3.org/1999/xhtml";
-const HIDDEN_BY_STYLE = /display\s*:\s*none|visibility\s*:\s*hidden/i;
+const HIDDEN_BY_STYLE = /display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)/i;
+/** A style as a browser reads it: without comments, and with its escapes read (`displa\\79 `). */
+const plainStyle = (style: string) =>
+  style
+    .replace(/\/\*[^]*?(?:\*\/|$)/g, "")
+    .replace(/\\(?:([0-9a-f]{1,6})\s?|([^]))/gi, (_all, code?: string, one?: string) =>
+      code === undefined
+        ? (one ?? "")
+        : String.fromCodePoint(Math.min(parseInt(code, 16), 0x10ffff)),
+    );
 
 type Node = DefaultTreeAdapterTypes.ChildNode;
 type Element = DefaultTreeAdapterTypes.Element;
 const isElement = (n: Node): n is Element => "tagName" in n;
 
+const has = (e: Element, name: string) => e.attrs.some((a) => a.name === name);
+
 /** What the page's own markup hides. A style sheet is not read, so what it hides counts as shown. */
-const isHidden = (e: Element): boolean =>
-  ((e.namespaceURI as string) === HTML ? NOT_SHOWN : NOT_SHOWN_FOREIGN).has(e.tagName) ||
-  e.attrs.some(
-    (a) => a.name === "hidden" || (a.name === "style" && HIDDEN_BY_STYLE.test(a.value)),
-  ) ||
-  (e.tagName === "dialog" && !e.attrs.some((a) => a.name === "open"));
+const isHidden = (e: Element): boolean => {
+  const html = (e.namespaceURI as string) === HTML;
+  return (
+    (html ? NOT_SHOWN : NOT_SHOWN_FOREIGN).has(e.tagName) ||
+    has(e, "hidden") ||
+    has(e, "popover") ||
+    (e.tagName === "dialog" && !has(e, "open")) ||
+    e.attrs.some(
+      (a) =>
+        (a.name === "style" && HIDDEN_BY_STYLE.test(plainStyle(a.value))) ||
+        // A drawing has these as attributes too.
+        (!html && HIDDEN_BY_STYLE.test(`${a.name}:${a.value}`)),
+    )
+  );
+};
 
 export interface PageText {
   /** The text of the page as sent, in document order. */
@@ -112,7 +134,14 @@ export function textOfPage(html: string): PageText {
       const edge = INLINE.has(node.tagName) ? "" : " ";
       write(edge, kind);
       stack.push({ node: edge, kind });
-      push(node.childNodes, inside);
+      if (node.tagName === "details" && !has(node, "open")) {
+        // Closed, it shows its first summary only.
+        const first = node.childNodes.find((n) => isElement(n) && n.tagName === "summary");
+        const at = first === undefined ? -1 : node.childNodes.indexOf(first);
+        push(node.childNodes.slice(at + 1), "hidden");
+        if (first !== undefined) push([first], inside);
+        push(node.childNodes.slice(0, Math.max(at, 0)), "hidden");
+      } else push(node.childNodes, inside);
       if ("content" in node) push(node.content.childNodes, "hidden");
     } else if (node.nodeName === "#text" && "value" in node) write(node.value, kind);
     else if (node.nodeName === "#comment" && "data" in node) besides.push(" ", node.data, " ");

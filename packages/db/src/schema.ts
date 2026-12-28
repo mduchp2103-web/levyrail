@@ -1603,7 +1603,8 @@ export const people = pgTable(
 /**
  * Fixed-window request counters (ADR-005 §2.5). No tenant data and no address in clear: a bucket
  * is a class and an opaque id (`ip:<hmac>`, `key:<api key id>`, …). No runtime role has a grant;
- * rows are written only by `rate_limit_hit()`.
+ * rows are written only by `rate_limit_hit()`, and by the functions whose names it refuses
+ * (`signup:`, `public_check_all:`, `public_check_site:`).
  */
 export const rateLimitBuckets = pgTable(
   "rate_limit_buckets",
