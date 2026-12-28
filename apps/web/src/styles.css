@@ -1260,6 +1260,16 @@ html.no-splash #splash {
 .activity-filters > .activity-type-hint {
   flex-basis: 100%;
   margin: 0;
+  /* Its words change when the first types land ("…, such as <type>."): its size and two lines'
+     place on a phone are set here, so the tabs below do not move (L3-F5). */
+  font-size: var(--lr-text-sm);
+  line-height: 1.4;
+}
+/* Over ui/stat.css's one-line .lr-stat-hint, which a lazy page loads after this file. */
+@media (max-width: 479px) {
+  .activity-filters > .activity-type-hint.lr-stat-hint {
+    min-height: 2.8em;
+  }
 }
 .activity-more {
   margin-top: var(--lr-space-4);
@@ -2283,6 +2293,16 @@ html:has(.decision-bar) {
   }
   .decision-buttons > button:last-child {
     flex: 1;
+  }
+}
+/* Narrower still (a 320 px phone, or 400% zoom): side by side, Reject fell off the left edge
+   (R6-12d). Approve first, Reject under it, each the full width. */
+@media (max-width: 379px) {
+  .decision-buttons {
+    flex-direction: column;
+  }
+  .decision-buttons > button {
+    inline-size: 100%;
   }
 }
 .decision-version {

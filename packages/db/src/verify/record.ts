@@ -148,3 +148,28 @@ export async function endVerifyOfErased(
     throw e;
   }
 }
+
+/**
+ * F16-52: ends the verify job of an action whose stored plan is not the plan this build computes
+ * (proposed under an older build), with nothing read and nothing stored: verification stays as
+ * it is (ADR-006 §7.2 item 6). Returns "claim_lost" when the claim is no longer this worker's.
+ */
+export async function endVerifyUnplanned(
+  db: Db,
+  job: HeldJob,
+  now: Date,
+): Promise<true | "claim_lost"> {
+  try {
+    return await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select assert_job_claim(${job.jobId}::uuid, ${job.claimToken}::uuid, 'verify', ${job.actionId}::uuid, ${job.orgId}::uuid, ${now.toISOString()}::timestamptz)`,
+      );
+      await finish(tx, job);
+      return true as const;
+    });
+  } catch (e) {
+    for (let x: unknown = e; x instanceof Error; x = x.cause)
+      if (x.message.includes("not a live")) return "claim_lost";
+    throw e;
+  }
+}
