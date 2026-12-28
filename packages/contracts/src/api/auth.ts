@@ -517,9 +517,10 @@ export const PublicReceiptV1 = z
     anchors: ReceiptAnchors.optional(),
     /**
      * ADR-034 §3.2 (amended 25/12/2026): the receipt's confirmations, as
-     * `GET /v1/actions/{id}/confirmations` lists them, since publishing shows them. A `host_private`
-     * receipt lists each one's side, time and state only: a confirmation's JWS holds a hash of the
-     * payload that names the owner's host. `planned`: absent until the projection serves it.
+     * `GET /v1/actions/{id}/confirmations` lists them, since publishing shows them. A connector
+     * receipt that does not show its host (`host_private` among them) lists each one's side, time
+     * and state only: a confirmation's JWS holds a hash of the payload that names the owner's host.
+     * `planned`: absent until the projection serves it.
      */
     confirmations: z.union([ConfirmationList, z.array(PublicConfirmation).max(1000)]).optional(),
   })
@@ -569,11 +570,13 @@ export const PublicReceiptV1 = z
     if (connector && (r.signatures?.length ?? 0) > 0 && r.target === undefined)
       fail(["target"], "a signed connector receipt shows its provider's host");
     if (r.confirmations !== undefined) {
-      const stateOnly = Array.isArray(r.confirmations);
-      if (stateOnly !== (r.unsigned_reason === "host_private"))
+      // a confirmation's JWS holds a hash of the payload, which names a connector's signed host: a
+      // page that does not show that host lists state only (ADR-034 §3.2; host_private is one)
+      const hidesHost = connector && r.target === undefined;
+      if (Array.isArray(r.confirmations) !== hidesHost)
         fail(
           ["confirmations"],
-          "a host_private receipt lists state only, every other receipt the whole list",
+          "a receipt that does not show its host lists state only, every other the whole list",
         );
       if (!Array.isArray(r.confirmations))
         r.confirmations.data.forEach((c, i) => {
@@ -582,17 +585,6 @@ export const PublicReceiptV1 = z
             c.receipt_id.toLowerCase() !== r.action_id.toLowerCase()
           )
             fail(["confirmations", "data", i], "a row confirms this action's receipt");
-          // a confirmation's JWS holds a hash of the payload, which names a connector's signed
-          // host: a page that does not show that host does not show the JWS either (ADR-037 §4)
-          if (
-            connector &&
-            r.target === undefined &&
-            (c.signatures.length > 0 || c.anchors.length > 0)
-          )
-            fail(
-              ["confirmations", "data", i],
-              "a receipt that shows no host shows no confirmation JWS",
-            );
         });
     }
     if (r.unsigned_reason === "host_private") {
