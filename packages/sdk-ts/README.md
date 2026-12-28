@@ -10,7 +10,38 @@ Node project cannot install the folder itself: build and pack it
 (`pnpm --filter @levyrail/sdk build && (cd packages/sdk-ts && pnpm pack --pack-destination <folder outside the repository>)`),
 then install the tarball.
 
-## Quickstart (against the local mock)
+## First check: a write you made yourself (no policy, no approval)
+
+`client.verify(body)` (spec §4.20) asks Levyrail to read the source after your agent wrote there with its
+own tools, and `client.getVerification(id)` reads the answer again.
+
+```ts
+const since = new Date(Date.now() - 60_000).toISOString(); // a minute before the write
+const page = await notion.pages.create({ parent: { page_id: parentId }, properties }); // your own call
+
+const v = await client.verify({
+  type: "notion.create_page",
+  expected: { parent: { page_id: parentId }, title: "Launch notes" }, // the id in lower case, with dashes
+  object: { id: page.id },
+  since,
+});
+console.log(v.verdict, v.failed); // VERIFIED null, or MISMATCH title: the place that differs
+```
+
+- **Before the first call,** connect the source in the dashboard under Connections, with read-only access.
+  You need no policy, approval or budget for this.
+- **What can be checked today, and what `expected` holds for each type,** is in the description of `verify` in
+  `TOOL_INPUTS.verify`, which this package exports ([source](src/tool-inputs.ts)). A type that is not there is `type_not_verifiable`. An `expected` that
+  does not fit its type is `invalid_payload`, and `error.detail` names what is wrong, such as `invalid_parent`.
+- **Only `verdict: "VERIFIED"` means it happened as claimed.** After any other answer, do not repeat the
+  write: `MISMATCH`, `NOT_FOUND`, `PENDING` and `UNVERIFIABLE` are answers, not errors.
+- **`state: "reading"` (a `202`) has no verdict yet:** read it again with `getVerification`.
+- **It is a write call with a key,** so the rules of [What it resends](#what-it-resends-and-what-it-never-does) hold. After an unknown outcome, resend with the
+  same `idempotencyKey`.
+
+[Verify after every write tool](#verify-after-every-write-tool) does this for an agent's tools.
+
+## Quickstart: propose, approve, run, report (against the local mock)
 
 ```sh
 pnpm install
@@ -90,37 +121,6 @@ the header is read; the Python SDK ([`sdks/python`](../../sdks/python/README.md)
 (`timeoutMs` at least 1); anything else throws a `TypeError`. The API key goes to `baseUrl` with every
 request, so `baseUrl` must be `https://` (or `http://` to `localhost`, `127.0.0.1` or `[::1]`) with no
 user name, query or fragment.
-
-## Verify a write you made yourself
-
-`client.verify(body)` (spec §4.20) asks Levyrail to read the source after your agent wrote there with its
-own tools, and `client.getVerification(id)` reads the answer again.
-
-```ts
-const since = new Date(Date.now() - 60_000).toISOString(); // a minute before the write
-const page = await notion.pages.create({ parent: { page_id: parentId }, properties }); // your own call
-
-const v = await client.verify({
-  type: "notion.create_page",
-  expected: { parent: { page_id: parentId }, title: "Launch notes" }, // the id in lower case, with dashes
-  object: { id: page.id },
-  since,
-});
-console.log(v.verdict, v.failed); // VERIFIED null, or MISMATCH title: the place that differs
-```
-
-- **Before the first call,** connect the source in the dashboard under Connections, with read-only access.
-  You need no policy, approval or budget for this.
-- **What can be checked today, and what `expected` holds for each type,** is in the description of `verify` in
-  `TOOL_INPUTS.verify`, which this package exports ([source](src/tool-inputs.ts)). A type that is not there is `type_not_verifiable`. An `expected` that
-  does not fit its type is `invalid_payload`, and `error.detail` names what is wrong, such as `invalid_parent`.
-- **Only `verdict: "VERIFIED"` means it happened as claimed.** After any other answer, do not repeat the
-  write: `MISMATCH`, `NOT_FOUND`, `PENDING` and `UNVERIFIABLE` are answers, not errors.
-- **`state: "reading"` (a `202`) has no verdict yet:** read it again with `getVerification`.
-- **It is a write call with a key,** so the rules above hold. After an unknown outcome, resend with the
-  same `idempotencyKey`.
-
-[Verify after every write tool](#verify-after-every-write-tool) does this for an agent's tools.
 
 ## The public receipt
 
