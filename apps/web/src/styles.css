@@ -946,6 +946,9 @@ main.auth-card {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--lr-tap-target);
+  /* The tap area stays 44 px, but no longer sets the line's height (C12 on #2816): with it, a
+     linked step's state sat 35 px under its label and an unlinked step's 24 px. */
+  margin-block: calc((1lh - var(--lr-tap-target)) / 2);
 }
 .setup-mark {
   display: inline-block;
@@ -955,7 +958,12 @@ main.auth-card {
 .setup-checklist li[data-state="done"] .setup-mark {
   color: var(--ok);
 }
+/* A step's state has a line of its own, under the label (R7-C6-1, C6 8160883284): at 390 px
+   "…first action: Checking…" took two lines and "…: Done" one, so the list jumped when the
+   answer came. The padding is the mark's width and the space after it. */
 .setup-state {
+  display: block;
+  padding-inline-start: calc(1.25rem + 0.25em);
   color: var(--muted);
 }
 
