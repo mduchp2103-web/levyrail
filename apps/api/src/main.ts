@@ -247,6 +247,10 @@ export function createPool(
   const pool = createPinnedPool({
     connectionString: config.databaseUrl,
     max: config.poolMax,
+    // A request that waits for a connection longer than its budget has been answered already (the
+    // budget does not cancel the handler); the wait ends there, so abandoned work cannot pile up
+    // behind a stalled database (ADR-005 §16, review of L2-1).
+    connectionTimeoutMillis: config.requestTimeoutMs,
     // The request budget only answers the client. These end the work in the database too, so a
     // request that ran out of time (a lock, a slow plan) gives its connection back.
     statement_timeout: config.requestTimeoutMs,

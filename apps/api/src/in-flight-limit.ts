@@ -15,7 +15,8 @@ export interface InFlightLimitOptions {
  * At most `max` requests are handled at once by this process (ADR-005 §16, L2-1). A request over
  * the ceiling is refused at once with `503` and `Retry-After: 1`, before its body is read, before
  * any database call and before the per-address counter. A request counts from its arrival until its
- * answer leaves (the 503 of the time budget included). It is not an error of the service: the caller
+ * answer is ready (the 503 of the time budget included; the handler of a request that ran out of time may
+ * still wait for a connection, which the pool's own timeout ends). It is not an error of the service: the caller
  * sends it again, and `/ready`'s error count does not move.
  */
 export function inFlightLimit(opts: InFlightLimitOptions): MiddlewareHandler {

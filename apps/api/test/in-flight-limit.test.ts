@@ -72,7 +72,7 @@ describe("the ceiling on requests in flight (ADR-005 §16)", () => {
   });
 
   it("frees the slot when a request ends, by its answer or by the time budget", async () => {
-    const a = app(1, 120);
+    const a = app(1, 400);
     const held = usage(a);
     await tick(20);
     expect(await busy(await usage(a))).toBe(true);
@@ -115,5 +115,35 @@ describe("LEVYRAIL_MAX_IN_FLIGHT (ADR-005 §16 point 1)", () => {
         /LEVYRAIL_MAX_IN_FLIGHT/,
       );
     }
+  });
+});
+
+describe("the log line of the ceiling (ADR-005 §16 point 4)", () => {
+  it("is one line a minute at most, with counts only", async () => {
+    const { inFlightLimit } = await import("../src/in-flight-limit.js");
+    const { Hono } = await import("hono");
+    let t = 1_000_000;
+    const lines: string[] = [];
+    const a = new Hono();
+    a.use("*", inFlightLimit({ max: 1, now: () => t, log: (m) => lines.push(m) }));
+    let release: () => void = () => undefined;
+    a.get("/x/:secret", async (c) => {
+      await new Promise<void>((r) => {
+        release = r;
+      });
+      return c.text("ok");
+    });
+    const held = a.request("/x/secret-canary-1");
+    await tick(10);
+    for (let i = 0; i < 3; i++) expect((await a.request("/x/secret-canary-2")).status).toBe(503);
+    expect(lines).toHaveLength(1); // the first refusal writes, the next two within the minute do not
+    t += 61_000;
+    expect((await a.request("/x/secret-canary-3")).status).toBe(503);
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain("ceiling 1");
+    expect(lines[1]).toMatch(/\b3 refused\b/); // the two since the first line plus this one
+    for (const l of lines) expect(l).not.toMatch(/secret-canary|\/x\//);
+    release();
+    expect((await held).status).toBe(200);
   });
 });
