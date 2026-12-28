@@ -78,7 +78,7 @@
         >
         <nav class="nav" id="site-nav" aria-label="Sections">
           <a href="#connect">Connect</a>
-          <a href="#how">How it works</a>
+          <a href="#demo">How it works</a>
           <a href="/integrations">Integrations</a>
           <a href="#pricing">Pricing</a>
           <a href="/docs">Docs</a>
@@ -226,21 +226,21 @@
                   <li class="ch-msg ch-m3 lp-a">
                     <span class="ch-who">Agent</span>
                     <span class="ch-text"
-                      >I sent one harmless test action. It waits for your approval.</span
+                      >I made a test page and asked Levyrail to check it: VERIFIED.</span
                     >
                   </li>
                   <li class="ch-msg ch-you ch-m4 lp-a">
                     <span class="ch-who">You, in the dashboard</span>
                     <span class="ch-approve"
-                      ><span class="ch-btn lp-a" aria-hidden="true">Approve</span
-                      ><span class="ch-done lp-a">Approved by you</span></span
+                      ><span class="ch-btn lp-a" aria-hidden="true">Open receipt</span
+                      ><span class="ch-done lp-a">You open the receipt</span></span
                     >
                   </li>
                   <li class="ch-msg ch-m5 lp-a">
                     <span class="ch-who">Levyrail</span>
                     <span class="ch-receipt"
                       ><span class="ch-rk">First receipt</span
-                      ><span class="ch-rv">Your agent asked. You said yes. Signed.</span></span
+                      ><span class="ch-rv">Read at the source. Verified. Signed.</span></span
                     >
                   </li>
                 </ol>
@@ -363,10 +363,63 @@ verify = create_verify_after(
         </div>
       </section>
 
+      <section id="demo" class="sec dark band-ink" aria-labelledby="demo-h">
+        <div class="wrap split">
+          <div class="sec-text">
+            <p class="eyebrow"><span class="sec-n">02</span> · Verify</p>
+            <h2 id="demo-h">Levyrail checks the source.</h2>
+            <p class="lead">
+              It reads the result back itself and keeps what it read. A success reply from the agent
+              is not enough.
+            </p>
+            <p class="sec-link">
+              <a href="/verify-ai-agent-actions"
+                >Verifying what an agent did <span aria-hidden="true">→</span></a
+              >
+            </p>
+          </div>
+          <div class="sec-pic">
+            <input class="pause-in" type="checkbox" id="pause-verify" />
+            <div class="vf lp-fig clip-slot" data-clip-slot="verify">
+              <div class="vf-page">
+                <p class="vf-cap">Source page</p>
+                <p class="vf-title">Launch notes</p>
+                <dl class="vf-props">
+                  <dt>Status</dt>
+                  <dd>Published</dd>
+                  <dt>Title</dt>
+                  <dd>Launch notes</dd>
+                  <dt>Edited</dt>
+                  <dd>after the start time</dd>
+                </dl>
+              </div>
+              <span class="vf-light lp-a" aria-hidden="true"></span>
+              <div class="vf-read">
+                <p class="vf-cap">What Levyrail read</p>
+                <ol class="vf-lines" role="list">
+                  <li class="vf-l1 lp-a">Status = Published, as claimed</li>
+                  <li class="vf-l2 lp-a">Title = Launch notes, as claimed</li>
+                  <li class="vf-l3 lp-a">Edited after the start time</li>
+                </ol>
+                <p class="vf-end lp-a">
+                  <span class="badge b-ok">VERIFIED</span
+                  ><span class="vf-say">Read at the source.</span>
+                </p>
+              </div>
+            </div>
+            <div class="pic-controls">
+              <button type="button" class="clip-play" data-clip="verify">Play the clip</button>
+              <span class="illus">Illustration with sample data</span>
+              <label class="pause-l" for="pause-verify">Pause the animation</label>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section id="how" class="sec" aria-labelledby="how-h">
         <div class="wrap split">
           <div class="sec-text">
-            <p class="eyebrow"><span class="sec-n">02</span> · Control</p>
+            <p class="eyebrow"><span class="sec-n">03</span> · Control</p>
             <h2 id="how-h">Actions pass your <span class="accent">rules</span> before they run.</h2>
             <p class="lead">
               Your policy allows, refuses or asks a person. Every workspace has a spending limit,
@@ -459,59 +512,6 @@ verify = create_verify_after(
               <button type="button" class="clip-play" data-clip="control">Play the clip</button>
               <span class="illus">Illustration with sample data</span>
               <label class="pause-l" for="pause-control">Pause the animation</label>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section id="demo" class="sec dark band-ink" aria-labelledby="demo-h">
-        <div class="wrap split">
-          <div class="sec-text">
-            <p class="eyebrow"><span class="sec-n">03</span> · Verify</p>
-            <h2 id="demo-h">Then Levyrail checks the source.</h2>
-            <p class="lead">
-              It reads the result back itself and keeps what it read. A success reply from the agent
-              is not enough.
-            </p>
-            <p class="sec-link">
-              <a href="/verify-ai-agent-actions"
-                >Verifying what an agent did <span aria-hidden="true">→</span></a
-              >
-            </p>
-          </div>
-          <div class="sec-pic">
-            <input class="pause-in" type="checkbox" id="pause-verify" />
-            <div class="vf lp-fig clip-slot" data-clip-slot="verify">
-              <div class="vf-page">
-                <p class="vf-cap">Source page</p>
-                <p class="vf-title">Launch notes</p>
-                <dl class="vf-props">
-                  <dt>Status</dt>
-                  <dd>Published</dd>
-                  <dt>Title</dt>
-                  <dd>Launch notes</dd>
-                  <dt>Edited</dt>
-                  <dd>after the start time</dd>
-                </dl>
-              </div>
-              <span class="vf-light lp-a" aria-hidden="true"></span>
-              <div class="vf-read">
-                <p class="vf-cap">What Levyrail read</p>
-                <ol class="vf-lines" role="list">
-                  <li class="vf-l1 lp-a">Status = Published, as claimed</li>
-                  <li class="vf-l2 lp-a">Title = Launch notes, as claimed</li>
-                  <li class="vf-l3 lp-a">Edited after the start time</li>
-                </ol>
-                <p class="vf-end lp-a">
-                  <span class="badge b-ok">VERIFIED</span
-                  ><span class="vf-say">Read at the source.</span>
-                </p>
-              </div>
-            </div>
-            <div class="pic-controls">
-              <button type="button" class="clip-play" data-clip="verify">Play the clip</button>
-              <span class="illus">Illustration with sample data</span>
-              <label class="pause-l" for="pause-verify">Pause the animation</label>
             </div>
           </div>
         </div>
@@ -961,10 +961,10 @@ verify = create_verify_after(
             <h2>Features</h2>
             <ul>
               <li><a href="/#connect">Connect agents</a></li>
-              <li><a href="/#how">Rules and approvals</a></li>
               <li><a href="/#demo">Checks at the source</a></li>
               <li><a href="/#receipt">Receipts</a></li>
               <li><a href="/#proof">Proof outside us</a></li>
+              <li><a href="/#how">Rules and approvals</a></li>
             </ul>
           </div>
           <div>

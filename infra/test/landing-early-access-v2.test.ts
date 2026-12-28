@@ -23,7 +23,7 @@ const main = /<main id="main"[\s\S]*?<\/main>/.exec(page)?.[0] ?? "";
 const header = (html: string) => /<header class="top">[\s\S]*?<\/header>/.exec(html)?.[0] ?? "";
 const NAV = [
   ["/#connect", "Connect"],
-  ["/#how", "How it works"],
+  ["/#demo", "How it works"],
   ["/integrations", "Integrations"],
   ["/#pricing", "Pricing"],
   ["/docs", "Docs"],

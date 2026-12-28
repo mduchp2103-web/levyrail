@@ -34,7 +34,7 @@ describe("home page: verify only (#connect)", () => {
     const nav = /<nav class="nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
     expect([...nav.matchAll(/href="([^"]+)"/g)].map((m) => m[1]).slice(0, 2)).toEqual([
       "#connect",
-      "#how",
+      "#demo",
     ]);
   });
 
