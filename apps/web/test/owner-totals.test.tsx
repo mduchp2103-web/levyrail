@@ -314,3 +314,42 @@ describe("the page as built, with no fetcher given (C12 8138858970)", () => {
     }
   });
 });
+
+describe("the code step's other answers (C2's route, #2691)", () => {
+  const stepAnswering = (res: () => Response) =>
+    vi.fn((url: string) =>
+      Promise.resolve(
+        url === "/v1/owner/step-up"
+          ? res()
+          : new Response('{"error":"not_found"}', { status: 404 }),
+      ),
+    );
+  const sendCode = async () => {
+    fireEvent.change(await screen.findByLabelText("Code from your authenticator app"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    return (await screen.findByRole("alert")).textContent;
+  };
+
+  it("429: too many codes, with the wait in whole minutes from Retry-After", async () => {
+    render(
+      <OwnerPage
+        fetcher={stepAnswering(
+          () => new Response("{}", { status: 429, headers: { "Retry-After": "610" } }),
+        )}
+      />,
+    );
+    expect(await sendCode()).toBe("Too many codes. Try again in 11 min.");
+  });
+
+  it("429 without Retry-After: too many codes, try again later", async () => {
+    render(<OwnerPage fetcher={stepAnswering(() => new Response("{}", { status: 429 }))} />);
+    expect(await sendCode()).toBe("Too many codes. Try again later.");
+  });
+
+  it("503: the code could not be checked, which is not a refusal", async () => {
+    render(<OwnerPage fetcher={stepAnswering(() => new Response("{}", { status: 503 }))} />);
+    expect(await sendCode()).toBe("Could not check the code just now. Try again.");
+  });
+});

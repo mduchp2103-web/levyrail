@@ -58,9 +58,24 @@ const utcTime = (ms: number) =>
 // its effect again, a read in a loop (C12 8138858970).
 const browserFetch = (input: string, init?: RequestInit) => fetch(input, init);
 
+/**
+ * The step's answer other than 204, in words. Only the owner's own session reaches the count of
+ * tries (429) or the read of the code (503); anyone else gets the same 404 (ADR-005 §18).
+ */
+function stepLine(r: Response): string {
+  if (r.status === 429) {
+    const after = Number(r.headers.get("Retry-After"));
+    return Number.isSafeInteger(after) && after > 0
+      ? `Too many codes. Try again in ${String(Math.ceil(after / 60))} min.`
+      : "Too many codes. Try again later.";
+  }
+  if (r.status === 503) return "Could not check the code just now. Try again.";
+  return "The code was not accepted.";
+}
+
 type State =
   | { kind: "reading" }
-  | { kind: "code"; refused?: boolean }
+  | { kind: "code"; refused?: string }
   | { kind: "failed" }
   | { kind: "ready"; totals: OwnerTotals };
 
@@ -120,7 +135,7 @@ export function OwnerPage({
         body: JSON.stringify({ code }),
       });
       if (r.status !== 204) {
-        setState({ kind: "code", refused: true });
+        setState({ kind: "code", refused: stepLine(r) });
         return;
       }
       setEnds(started + STEP_MS);
@@ -145,7 +160,7 @@ export function OwnerPage({
       </header>
       <main className="owner-main">
         {state.kind === "reading" && <Loading>Reading the totals…</Loading>}
-        {state.kind === "code" && <CodeForm refused={state.refused === true} onSend={send} />}
+        {state.kind === "code" && <CodeForm refused={state.refused} onSend={send} />}
         {state.kind === "failed" && (
           <LoadFailed
             onRetry={() => {
@@ -166,7 +181,7 @@ function CodeForm({
   refused,
   onSend,
 }: {
-  refused: boolean;
+  refused: string | undefined;
   onSend: (code: string) => Promise<void>;
 }) {
   const [code, setCode] = useState("");
@@ -200,7 +215,7 @@ function CodeForm({
       <Button type="submit" variant="primary" loading={busy}>
         Check
       </Button>
-      {refused && <p role="alert">The code was not accepted.</p>}
+      {refused !== undefined && <p role="alert">{refused}</p>}
     </form>
   );
 }
