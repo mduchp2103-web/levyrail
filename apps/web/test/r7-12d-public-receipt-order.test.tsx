@@ -11,7 +11,7 @@ import { PublicReceiptPage } from "../src/PublicReceipt.js";
  */
 afterEach(cleanup);
 
-const RECEIPT = (host: string) => ({
+const RECEIPT = (host: string, signed = false) => ({
   schema: "levyrail.public_receipt.v1",
   action_id: "00000000-0000-4000-8000-000000000a01",
   type: "cms.publish_post",
@@ -20,13 +20,20 @@ const RECEIPT = (host: string) => ({
   verification: {
     checks: [{ check: "public_url", result: "pass", checked_at: "2026-12-01T10:00:00Z" }],
   },
+  ...(signed
+    ? {
+        signatures: [
+          { receipt_version: 1, kid: "k1", jws: "h.p.s", signed_at: "2026-12-01T10:01:00Z" },
+        ],
+      }
+    : {}),
 });
 
-function show(publicId: string, host: string) {
+function show(publicId: string, host: string, signed = false) {
   const client = createApiClient(
     () =>
       Promise.resolve(
-        new Response(JSON.stringify(RECEIPT(host)), {
+        new Response(JSON.stringify(RECEIPT(host, signed)), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         }),
@@ -71,5 +78,24 @@ describe("R7-12d: the public receipt says what it is before what to download", (
     expect(before(pack, fold as Element)).toBe(true);
     expect(code.value).toContain(`/r/${id}"`);
     expect(before(lead, pack)).toBe(true);
+  });
+
+  // C7 S1 on #2706: a signed receipt's signature line is in "Check it yourself", after the checks
+  // and under the pack, and not under the verdict box.
+  it.each([
+    ["pub_a", "a.example"],
+    ["pub_b", "b.example"],
+  ])("%s, signed: the signature line is in 'Check it yourself'", async (id, host) => {
+    show(id, host, true);
+    const yourself = await screen.findByRole("region", { name: "Check it yourself" });
+    const verdict = screen.getByRole("region", { name: "Verified by Levyrail" });
+    const checks = screen.getByRole("heading", { name: "Checks that passed" });
+    const how = within(yourself).getByText(/^Anyone can check this receipt.s signature/);
+    expect(how.closest("section")).toBe(yourself);
+    expect(within(verdict).queryByText(/Anyone can check/)).toBeNull();
+    expect(before(checks, how)).toBe(true);
+    const pack = within(yourself).getByRole("button", { name: /Download evidence pack/ });
+    expect(before(pack, how)).toBe(true);
+    expect(screen.getAllByText(/Anyone can check/)).toHaveLength(1);
   });
 });

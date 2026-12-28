@@ -352,7 +352,7 @@ export function PublicReceiptPage({
         ))}
       </ul>
       {limit !== null && <p className="public-receipt-limit">{limit}</p>}
-      <section className="public-receipt-yourself" aria-labelledby={yourselfId}>
+      <section aria-labelledby={yourselfId}>
         <h2 id={yourselfId}>Check it yourself</h2>
         <EvidencePackButton pack={pack} target={{ kind: "public", publicId }} />
         {/* Only when there is a signature to check (C7 8052412117); `host_private` says why not. */}
