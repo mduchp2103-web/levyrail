@@ -66,7 +66,7 @@ describe("early access emails", () => {
 
   it("the source is one line of at most 200 characters", () => {
     const long = new Request("https://levyrail.com/api/early-access", {
-      headers: { Referer: `https://levyrail.com/early-access?x=${"a".repeat(400)}` },
+      headers: { Referer: `https://levyrail.com/early-access/${"a".repeat(400)}` },
     });
     expect(source(long)).toHaveLength(200);
     const odd = new Request("https://levyrail.com/", { headers: { Referer: "not a url" } });
