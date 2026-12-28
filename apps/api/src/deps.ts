@@ -25,9 +25,12 @@ import type { MailchimpNetwork } from "./mailchimp-connect/checks.js";
 import type { SlackInstallDeps, SlackSeal } from "./routes/slack-install.js";
 import type { ConfirmationEmailRouteDeps } from "./routes/confirmation-email.js";
 import type { EmailCheckRouteDeps } from "./routes/email-checks.js";
+import type { OwnerDeps } from "./routes/owner.js";
 
 export interface ApiDeps {
   readonly db: Db;
+  /** The owner's page of totals (ADR-005 §18). Absent → nobody is the owner and the routes are not registered. */
+  readonly owner?: OwnerDeps;
   /**
    * Unused since LEV-005a (tax routes archived): nothing reads `quote` or `webhookSecrets`. They
    * stay optional only so the existing test fixtures that still pass them keep compiling; they
