@@ -46,6 +46,13 @@ describe("R7API-4: characters a server may drop or fold", () => {
       "/public/%ef%bc%8e%ef%bc%8e%ef%bc%8fadmin", // fullwidth ．．／
       "/public/%ef%bc%8fadmin", // fullwidth ／
       "/public/%e2%80%a4%e2%80%a4/admin", // U+2024 ONE DOT LEADER, NFKC "."
+      "/public/a%e1%9a%80b", // U+1680 OGHAM SPACE MARK (NFKC keeps it)
+      "/public/.%ef%b8%8f./admin", // U+FE0F VARIATION SELECTOR-16 (default ignorable)
+      "/public/.%cd%8f./admin", // U+034F COMBINING GRAPHEME JOINER (default ignorable)
+      "/public/a%e1%85%9fb", // U+115F HANGUL CHOSEONG FILLER (default ignorable)
+      "/public/..%e2%88%95admin", // U+2215 DIVISION SLASH (a best-fit `/`)
+      "/public/..%e2%81%84admin", // U+2044 FRACTION SLASH
+      "/public/..%e2%a7%b8admin", // U+29F8 BIG SOLIDUS
       "/public/a\u00a0b", // raw: escaped only by the URL parser
       "/public/\uff0e\uff0e\uff0fadmin",
     ]) {
