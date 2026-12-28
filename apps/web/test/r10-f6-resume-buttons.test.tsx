@@ -70,7 +70,7 @@ describe.each([
     expect(screen.queryByRole("button", { name: "Switch off" })).toBeNull();
     fireEvent.change(screen.getByLabelText(/^Reason \(required/), { target: { value: "fixed" } });
     fireEvent.click(resume);
-    await screen.findByText("Workspace switch OFF.");
+    await screen.findByText("Agents not paused.");
     expect(sent).toEqual([{ scope: "org", state: "off", reason: "fixed" }]);
   });
 
@@ -86,14 +86,14 @@ describe.each([
     expect(screen.queryByRole("button", { name: "Switch this key off" })).toBeNull();
     fireEvent.change(screen.getByLabelText(/^Why this key/), { target: { value: "fixed" } });
     fireEvent.click(resume);
-    await screen.findByText(new RegExp(`^Key ${keyId}: switch off since`));
+    await screen.findByText(new RegExp(`^Key ${keyId}: not paused since`));
     expect(sent).toEqual([{ scope: "api_key", api_key_id: keyId, state: "off", reason: "fixed" }]);
   });
 
   it("the buttons that stop keep their words", async () => {
     const { api } = await setup(org, { scope: "org", state: "off", reason: "x" });
     render(<UsageAndSwitch api={api} />);
-    await screen.findByRole("button", { name: "Switch on: refuse new proposals and tokens" });
-    screen.getByRole("button", { name: "Switch this key on: refuse its proposals and tokens" });
+    await screen.findByRole("button", { name: "Pause all agents" });
+    screen.getByRole("button", { name: "Pause this key" });
   });
 });
