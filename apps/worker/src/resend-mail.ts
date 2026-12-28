@@ -1,5 +1,6 @@
 import type { DeliveryAttempt } from "@levyrail/notify";
 import type { EmailSend } from "./chat-send.js";
+import { neverConnected } from "./never-connected.js";
 
 // The weekly report e-mail through Resend (ADR-027 §2.5, hard rule 5). One POST per call, never
 // repeated here: what the call proves is told to `classifyDelivery`, which says what may be tried
@@ -19,21 +20,6 @@ export interface ResendMailOptions {
   readonly timeoutMs?: number;
   readonly fetch?: typeof fetch;
 }
-
-// Failures that happen before any byte of the request is written: the name does not resolve, the
-// connection is refused, the certificate is refused. Anything else (a reset, a timeout, a cut
-// answer, a TLS error that is not about the certificate) may have come after the provider took the
-// message: under TLS 1.3 an alert or a broken record can follow the request.
-const NOT_CONNECTED =
-  /^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ERR_TLS_(CERT_|HANDSHAKE_TIMEOUT)|CERT_|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO_(GET|VERIFY)|HOSTNAME_MISMATCH)/;
-
-const neverConnected = (e: unknown): boolean => {
-  for (let x: unknown = e; x instanceof Error; x = x.cause) {
-    const c = (x as { code?: unknown }).code;
-    if (typeof c === "string" && NOT_CONNECTED.test(c)) return true;
-  }
-  return false;
-};
 
 /** `Retry-After` as whole seconds, or undefined (a date or anything else is not used). */
 const waitOf = (h: string | null): number | undefined =>
