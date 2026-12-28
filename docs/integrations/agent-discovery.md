@@ -108,7 +108,7 @@ the lines name only the type:
 the agent may choose the key, and no text of its own belongs in a fixed line. Any other key is only in
 the JSON below the line.
 
-In the MCP server, a reply about another verification than the one asked for (`get_verification`), about another type than
+A reply about another verification than the one asked for (`get_verification`), about another type than
 the one asked for (`verify`), or in an unknown `state` gives
 `[levyrail] No verdict for <type>. Not confirmed. Do not repeat the write; report it as not confirmed.`
 
