@@ -2,7 +2,7 @@ import { z } from "zod";
 import { PublicHost } from "./auth.js";
 import { ReceiptSignatures, UnsignedReason, checkSigningFields } from "./signed-receipt.js";
 import { ReceiptAnchors, checkAnchorFields } from "./receipt-anchor.js";
-import { PublicUrlEvidence, RestReadbackEvidence } from "../action-api.js";
+import { PublicUrlEvidence, REST_READBACK_ERRORS, RestReadbackEvidence } from "../action-api.js";
 import { AsciiId, Hash, OutRfc3339, Uuid, freeText } from "./common.js";
 import { CostV1 } from "./cost.js";
 import { ReceiptVat } from "./vat.js";
@@ -166,6 +166,53 @@ const httpCheckResult = resultOf("http_check", HttpCheckEvidence).superRefine((r
 const restReadbackResult = resultOf("rest_readback", RestReadback).superRefine((r, ctx) => {
   const { checks, error } = r.evidence;
   const allTrue = checks !== null && checks.post_id && checks.published && checks.content;
+  if (r.result === "pass" && (error !== null || !allTrue))
+    ctx.addIssue({
+      code: "custom",
+      message: "a pass has no error and every check true",
+      path: ["result"],
+    });
+  if (r.result === "fail" && (error !== null || checks === null || allTrue))
+    ctx.addIssue({
+      code: "custom",
+      message: "a fail is positive evidence: a read with no error and a check that is false",
+      path: ["result"],
+    });
+});
+
+/**
+ * `rest_readback` of an undo (`cms.unpublish_post`, ADR-020 §3.2): is the post a draft again,
+ * changed after the undo's attempt started (`token_at`), with the original's content? It stores ids,
+ * states and times only: no hash and no link. A variant of its own, so that the frozen results keep
+ * their shapes (spec §1.9); the key `token_at` tells the two apart.
+ */
+const UndoReadback = z
+  .object({
+    ...RestReadback.pick({ fetched_at: true, post_id: true, status: true, modified_gmt: true })
+      .shape,
+    /** Null when nothing could be compared (`no_undo_target`); never on a pass. */
+    token_at: OutRfc3339.nullable(),
+    checks: z
+      .object({
+        post_id: z.boolean(),
+        draft: z.boolean(),
+        content: z.boolean(),
+        after_token: z.boolean(),
+      })
+      .strict()
+      .nullable(),
+    /**
+     * `same_second_as_token`: the change is not shown to be after the attempt. `no_undo_target`: the
+     * attempt or the original's hash is missing, so nothing was read.
+     */
+    error: z
+      .enum([...REST_READBACK_ERRORS, "same_second_as_token", "no_undo_target", "unrecognised"])
+      .nullable(),
+  })
+  .strict();
+const undoReadbackResult = resultOf("rest_readback", UndoReadback).superRefine((r, ctx) => {
+  const { checks, error } = r.evidence;
+  const allTrue = checks !== null && Object.values(checks).every(Boolean);
   if (r.result === "pass" && (error !== null || !allTrue))
     ctx.addIssue({
       code: "custom",
@@ -1001,7 +1048,7 @@ export const ActionReceiptV1 = z
           .max(8)
           .refine((c) => new Set(c).size === c.length, { message: "a check is planned once" }),
         /** The rows the latest verification cites, by check then result id; empty before one. */
-        results: z.array(z.union([VerificationResult, ErasedResult])).max(50),
+        results: z.array(z.union([VerificationResult, undoReadbackResult, ErasedResult])).max(50),
         /**
          * "Reported done, but the read-back does not see it" (LEV-021, f8 spec §5): who claimed the
          * success (`report`: the customer's result report; `dispatch`: Levyrail's own executor) and
@@ -1059,8 +1106,12 @@ export const ActionReceiptV1 = z
     // The shape of the action follows its mode (ADR-006 §2.7, ADR-007 §2.2).
     if (r.target.kind === "cms_post" && r.execution_mode !== "managed")
       fail(["execution_mode"], "an action with a CMS target is managed");
-    if ((r.target.kind === "cms_post") !== (r.type === "cms.publish_post"))
-      fail(["type"], "a CMS target is the target of cms.publish_post, and of no other action");
+    const unpublish = r.type === "cms.unpublish_post";
+    if ((r.target.kind === "cms_post") !== (r.type === "cms.publish_post" || unpublish))
+      fail(
+        ["type"],
+        "a CMS target is the target of cms.publish_post and its undo, and of no other action",
+      );
     if (r.execution_mode === "delegated") {
       if (r.workflow_id !== null) fail(["workflow_id"], "a delegated action has no workflow");
       if (r.execution.attempts.length > 0)
@@ -1284,9 +1335,16 @@ export const ActionReceiptV1 = z
 
     // What was planned is what the action is (hard rule 6, docs/lev-013/spec.md §5a): a managed
     // WordPress action is verified by the two WordPress reads, both, and by nothing else, so a
-    // receipt cannot be VERIFIED on a plan that never read the post back.
+    // receipt cannot be VERIFIED on a plan that never read the post back. Its undo is verified by
+    // the read-back alone (ADR-020 §3.2).
+    if (unpublish && !(planned_checks.length === 1 && planned_checks[0] === "rest_readback"))
+      fail(
+        ["verification", "planned_checks"],
+        "the undo of a WordPress post plans one check: rest_readback",
+      );
     if (
       r.target.kind === "cms_post" &&
+      !unpublish &&
       !(
         planned_checks.length === 2 &&
         planned_checks.includes("rest_readback") &&
@@ -1407,10 +1465,34 @@ export const ActionReceiptV1 = z
     });
 
     // The WordPress read-back passes only for this post, published, with the approved content (the
-    // worker computes the three checks from exactly these values).
+    // worker computes the three checks from exactly these values); an undo's only for this post, a
+    // draft, changed in a later second than its attempt started.
     results.forEach((x, i) => {
-      if (x.check !== "rest_readback" || x.result !== "pass" || x.evidence === null) return;
+      if (x.check !== "rest_readback" || x.evidence === null) return;
       const e = x.evidence;
+      if ("token_at" in e !== unpublish)
+        fail(
+          ["verification", "results", i, "evidence"],
+          "a read-back is of its action: an undo's has token_at, a publish's has not",
+        );
+      if (x.result !== "pass") return;
+      if ("token_at" in e) {
+        const token = e.token_at === null ? NaN : Date.parse(e.token_at);
+        const began = Date.parse(r.execution.attempts.at(-1)?.started_at ?? "");
+        if (
+          r.target.kind !== "cms_post" ||
+          e.post_id !== r.target.post_id ||
+          e.status !== "draft" ||
+          e.modified_gmt === null ||
+          token !== Math.floor(began / 1000) * 1000 ||
+          Date.parse(`${e.modified_gmt}Z`) <= token
+        )
+          fail(
+            ["verification", "results", i, "result"],
+            "a pass read this post back, a draft, changed after the undo's attempt started",
+          );
+        return;
+      }
       if (
         r.target.kind !== "cms_post" ||
         e.post_id !== r.target.post_id ||

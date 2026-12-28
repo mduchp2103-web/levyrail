@@ -235,9 +235,10 @@ export const STATE_COUNTS: readonly (readonly [
   "invalidated" | "expired" | "verification_failed",
   string,
 ])[] = [
-  ["invalidated", "Invalidated by a change"],
-  ["expired", "Expired before it ran"],
-  ["verification_failed", "Levyrail's read did not match"],
+  // The monthly mail's words (C9 8114418595 §2): the dashboard says what the mail says.
+  ["invalidated", "Did not run, because it changed"],
+  ["expired", "Did not run in time"],
+  ["verification_failed", "Levyrail's check did not find what was declared"],
 ];
 
 /**

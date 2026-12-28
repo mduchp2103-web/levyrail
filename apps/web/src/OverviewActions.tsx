@@ -18,9 +18,14 @@ type Load = readonly ActionStatus[] | "loading" | "failed" | "no-role" | "no-sco
  * (api-spec §4.9); anything else claimed as VERIFIED reads UNKNOWN (hard rule 6).
  */
 
+/** Decisions after which an action never runs; one still queued was withdrawn (F8-8). */
+const ENDED = new Set(["DENIED", "REJECTED", "EXPIRED", "INVALIDATED", "CANCELLED"]);
+
 export function resultOf(a: ActionStatus): string {
   const { authorization, execution } = a.status;
   if (execution === "NOT_STARTED") return authorization;
+  // Withdrawn while queued (0028): it will never run, so the decision is its result.
+  if (execution === "QUEUED" && ENDED.has(authorization)) return authorization;
   if (execution !== "SUCCEEDED") return execution;
   return shownVerification(a);
 }

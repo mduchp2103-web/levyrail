@@ -289,8 +289,27 @@ export function workerGroupProblems(group: RoleFacts): string[] {
   return bad.map((w) => `role ${WORKER_ROLE} ${w}`);
 }
 
-/** What the job prints when it stops: only messages that are fixed and secret-free. */
+/**
+ * The code of a failed query or connection: PostgreSQL's SQLSTATE (`55P03`), or the system's word
+ * (`ECONNRESET`). It says what went wrong and carries no value; anything that does not look like one
+ * is not a code. Drizzle keeps the driver's error in `cause`.
+ */
+export function failureCode(e: unknown): string | null {
+  for (let x = e, depth = 0; x instanceof Error && depth < 4; x = x.cause, depth++) {
+    const code = (x as { code?: unknown }).code;
+    if (typeof code === "string" && /^(?:[0-9A-Z]{5}|E[A-Z_]{3,30})$/.test(code)) return code;
+  }
+  return null;
+}
+
+/**
+ * What the job prints when it stops: only messages that are fixed and secret-free. An error the job
+ * does not know gives its code (F16-36), never its text: that may hold a value or the connection.
+ */
 export function migrateDiagnostic(e: unknown): string {
   if (e instanceof MigrateError || e instanceof RuntimeEnvError) return `${e.name}: ${e.message}`;
-  return "migration job stopped: unexpected error (details withheld)";
+  const code = failureCode(e);
+  return code === null
+    ? "migration job stopped: unexpected error (details withheld)"
+    : `migration job stopped: unexpected error (${code}; details withheld)`;
 }

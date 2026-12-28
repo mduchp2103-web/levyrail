@@ -539,8 +539,8 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     turned an `UNKNOWN` into `SUCCEEDED` (source `reconcile`), never as `FAILED`.
 13. **A check passes only on its evidence, and `VERIFIED` is every planned check passing.**
     `verification.planned_checks` lists the checks planned for what was approved (for a managed
-    WordPress action **exactly** `rest_readback` and `public_url`, whatever has been checked so
-    far; those of the adapter's plan for a delegated one; empty:
+    WordPress action **exactly** `rest_readback` and `public_url`, for its undo `rest_readback`,
+    whatever has been checked so far; those of the adapter's plan for a delegated one; empty:
     the action cannot be verified and its verification stays `NOT_CHECKED`). Any status other than
     `NOT_CHECKED` cites at least one stored result. `VERIFIED` has a `pass` for each planned check,
     no other result of a planned check, and no `fail` anywhere; a result of a check that was not
@@ -548,7 +548,13 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     result is shown once. A `rest_readback` passes with no error and every check true, and it
     read **this** post back (`post_id` is the target's), `status` is `publish`, and the content
     hash is the approved one (`content_hash` equals a non-null `expected_content_hash`); it fails
-    with no error and a check that is false. A `public_url` passes with no error, a 2xx page, both
+    with no error and a check that is false. The **undo** of a WordPress post
+    (`cms.unpublish_post`, ADR-020 §3.2) is a managed action with a `cms_post` target too: it plans
+    `rest_readback` alone, and the `checks` of that read are `post_id`, `draft`, `content` and
+    `after_token` (no `published`). A pass read this post, a `draft`, with a `modified_gmt` in a
+    later second than `token_at`, the start of the undo's attempt; the same second is `unknown`
+    with the error `same_second_as_token`, and an earlier one is a fail (`after_token` false). That evidence has no content hash and no link; it is a variant of
+    its own, told apart by the key `token_at`. A `public_url` passes with no error, a 2xx page, both
     markers true and an address class, and fails on a 2xx page whose markers are those of another
     post (`postid_class: "other"`); anything else it cannot decide is `unknown`. An
     `http_check` with no error, the **expected status** (`checks.status` is true exactly when the
@@ -2059,6 +2065,15 @@ The agents of a client org never appear in the agency's answer, nor the reverse.
   - `denied_by_policy`, `rejected`, `invalidated` and `lapsed` are outside the rate: they are the
     control working, not the agent failing. `pending` and `sandbox` are outside it too (ADR-016
     §2.3).
+  - **What the rate does not say.** It counts each action's current verification state, nothing
+    after it: an action that Levyrail's undo later reversed (ADR-020) stays `verified`, and the undo
+    is itself an action of the same agent, counted in its own class (a verified undo adds one more
+    `verified`). An authorized delegated action whose agent never takes its execution token stays
+    `pending` until it is cancelled or expires (at its `expires_at`, at most 7 days after the
+    proposal), then `lapsed`: outside the rate either way. An agent that runs only the calls it
+    expects to work is never marked down for the others; a token taken and never reported ends
+    `unknown`, which does count against it. Read the rate beside `pending` and `lapsed`, never
+    alone. These are the org's own numbers: the route is session only, never public.
 - **Counts are integers**, a JSON number each. They are counts, not money (rule 1 does not apply).
 - **Order and paging:** by `agent_name`, then `agent_id`. This read is a deliberate exception to the
   cursor convention of §1.9: one answer holds every agent of the org. A cursor would be an
@@ -2693,19 +2708,19 @@ generic fields above keep their meaning. Every field is copied from an allowed r
 action (lev-002 §4.3 "Provenance"); a field that cannot be shown that way is left out, never sent
 empty.
 
-| Field                   | Notes                                                                                                                                                                                                                                                                                                            |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `snapshot.schema`       | `levyrail.cms_publish.v1`                                                                                                                                                                                                                                                                                        |
-| `snapshot.title`        | The snapshot title, only when the passing `rest_readback` row matched the content hash (`checks.content` true; lev-002 §4.3). Otherwise absent.                                                                                                                                                                  |
-| `target.host`           | As above (public host only).                                                                                                                                                                                                                                                                                     |
-| `target.post_id`        | `post_id` of the passing `rest_readback` row, a string of digits.                                                                                                                                                                                                                                                |
-| `target.link`           | `url` of the passing `public_url` row, rebuilt as `https://` + host (+ `:port` if not 443) + path; no userinfo, query or fragment. Its host is `target.host`.                                                                                                                                                    |
-| `authorization`         | `{ "status": "AUTHORIZED", "approval": null \| { "decision": "approve", "decided_at", "approved_by": "client_approver" } }`. `approval` is `null` when policy allowed it.                                                                                                                                        |
-| `execution`             | `{ "status": "SUCCEEDED", "closed_at", "attempts": [{ "started_at", "outcome" }] }`; the number of attempts is the array's length.                                                                                                                                                                               |
-| `verification.status`   | `VERIFIED`                                                                                                                                                                                                                                                                                                       |
-| `verification.checks[]` | As above, plus `url` on a `public_url` row (its `url`, rebuilt as `target.link`) and `content_match` on a `rest_readback` row (its `checks.content`).                                                                                                                                                            |
-| `cost`                  | `{ "currency", "lines": [{ "kind", "cost_status", "amount" }], "total" }`, the amounts of §4.9 (strings of micro-units, tagged). A line keeps the status table of §4.9 for its `amount` and the total is pending exactly when a line is (§3.2 rule 3), so a pending cost is never shown as 0. No `operation_id`. |
-| `events[]`              | `{ "seq", "axis", "from", "to", "actor": { "kind" }, "source", "reason", "occurred_at" }`; `reason` only when `actor.kind` is `system` (a code the server wrote), else `null`.                                                                                                                                   |
+| Field                   | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `snapshot.schema`       | `levyrail.cms_publish.v1`                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `snapshot.title`        | The snapshot title, only when the passing `rest_readback` row matched the content hash (`checks.content` true; lev-002 §4.3). Otherwise absent.                                                                                                                                                                                                                                                                                                                |
+| `target.host`           | As above (public host only).                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `target.post_id`        | `post_id` of the passing `rest_readback` row, a string of digits.                                                                                                                                                                                                                                                                                                                                                                                              |
+| `target.link`           | `url` of the passing `public_url` row, rebuilt as `https://` + host (+ `:port` if not 443) + path; no userinfo, query or fragment. Its host is `target.host`.                                                                                                                                                                                                                                                                                                  |
+| `authorization`         | `{ "status": "AUTHORIZED", "approval": null \| { "decision": "approve", "decided_at", "approved_by": "client_approver" } }`. `approval` is `null` when policy allowed it. `approved_by` names a role, never a person or an employer: someone who held the approver role or above in the client org when deciding (ADR-017 §2.2). That can be an agency member with a role in the client org (ADR-034 §3.2), so the value never means "the client's own staff". |
+| `execution`             | `{ "status": "SUCCEEDED", "closed_at", "attempts": [{ "started_at", "outcome" }] }`; the number of attempts is the array's length.                                                                                                                                                                                                                                                                                                                             |
+| `verification.status`   | `VERIFIED`                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `verification.checks[]` | As above, plus `url` on a `public_url` row (its `url`, rebuilt as `target.link`) and `content_match` on a `rest_readback` row (its `checks.content`).                                                                                                                                                                                                                                                                                                          |
+| `cost`                  | `{ "currency", "lines": [{ "kind", "cost_status", "amount" }], "total" }`, the amounts of §4.9 (strings of micro-units, tagged). A line keeps the status table of §4.9 for its `amount` and the total is pending exactly when a line is (§3.2 rule 3), so a pending cost is never shown as 0. No `operation_id`.                                                                                                                                               |
+| `events[]`              | `{ "seq", "axis", "from", "to", "actor": { "kind" }, "source", "reason", "occurred_at" }`; `reason` only when `actor.kind` is `system` (a code the server wrote), else `null`.                                                                                                                                                                                                                                                                                 |
 
 Never in it, besides the list above: `workflow_id`, `site_id`, `draft_version`, the snapshot
 content, the approver's name or id, HTTP statuses, error classes, raw responses, IPs,
