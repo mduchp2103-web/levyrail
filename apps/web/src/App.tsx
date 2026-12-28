@@ -203,7 +203,8 @@ const CHANNEL = "levyrail-session";
 type State =
   | { readonly kind: "loading" }
   | { readonly kind: "unreachable" }
-  | { readonly kind: "signed-out" }
+  /** `ended`: the dashboard path a session ended under (R7-12b), to say so and go back to it. */
+  | { readonly kind: "signed-out"; readonly ended?: string }
   | { readonly kind: "locked" }
   | { readonly kind: "signed-in"; readonly session: SignedIn };
 
@@ -325,6 +326,20 @@ export function App({ client, humanCheck }: AppProps) {
     base.resetScope();
     setState({ kind: "signed-out" });
   }, [base]);
+  // The server ended the session under an open page (R7-12b): the sign-in card says so, and a
+  // sign-in on this tab goes back to that page. Only a path of this dashboard, never another origin.
+  const endedUnder = useCallback(() => {
+    base.resetScope();
+    const here = `${window.location.pathname}${window.location.search}`;
+    const back =
+      stateNow.current.kind === "signed-in" &&
+      here.startsWith("/") &&
+      !here.startsWith("//") &&
+      !here.startsWith("/auth")
+        ? here
+        : undefined;
+    setState(back === undefined ? { kind: "signed-out" } : { kind: "signed-out", ended: back });
+  }, [base]);
   const lock = useCallback(() => {
     base.resetScope();
     setState({ kind: "locked" });
@@ -333,13 +348,13 @@ export function App({ client, humanCheck }: AppProps) {
   const guard = useMemo(
     () =>
       createSessionGuard(base, {
-        ended: end,
+        ended: endedUnder,
         locked: lock,
         check: () => {
           loadLatest.current(true);
         },
       }),
-    [base, end, lock],
+    [base, endedUnder, lock],
   );
   const api = guard.client;
   const planned = useMemo(() => createPlannedApi(api), [api]);
@@ -659,6 +674,12 @@ export function App({ client, humanCheck }: AppProps) {
       );
     return (
       <AuthFrame title="Sign in to Levyrail" lead="Trust your agents. Verify their work.">
+        {state.ended !== undefined && (
+          <p role="status" className="session-ended">
+            Your session ended, so nothing more was recorded. Sign in again to go back to the page
+            you were on.
+          </p>
+        )}
         <SignIn
           api={api}
           humanCheck={check}
@@ -666,9 +687,10 @@ export function App({ client, humanCheck }: AppProps) {
             forgetSignInError();
             setOauthErrorPassed(true);
           }}
-          // The e-mail's code signs in as its link does: the Overview, as after the callback.
+          // The e-mail's code signs in as its link does: the Overview, as after the callback; after
+          // a session that ended under a page, that page (R7-12b).
           onSignedIn={(session) => {
-            signedIn(session, OVERVIEW_PATH);
+            signedIn(session, state.ended ?? OVERVIEW_PATH);
           }}
         />
         <OAuthSignIn
