@@ -21,6 +21,7 @@ import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { notFound, parseBody } from "./actions.js";
 import { agentPrincipal } from "./agent-principal.js";
+import { busyAnswer, databaseBusy } from "./database-busy.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -137,6 +138,8 @@ export function registerExecutionResultRoute(app: Hono<Env>, deps: ApiDeps): voi
       };
       return c.json(res, report.replayed ? 200 : 201);
     } catch (e) {
+      // F14-9: a wait or an order the database ended. The one transaction above rolled back whole.
+      if (databaseBusy(e)) return busyAnswer(c);
       if (!(e instanceof ExecutionReportError)) throw e;
       switch (e.code) {
         case "action_not_found":
