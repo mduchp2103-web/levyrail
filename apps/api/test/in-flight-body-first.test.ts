@@ -109,13 +109,13 @@ describe("a request that is still being sent holds no slot (ADR-005 §16 point 6
     expect(await empty.text()).toBe("");
   });
 
-  it("reads that wait are gated: over the gate, a request is refused at once", async () => {
+  it("reads that wait are gated: a full gate ends the oldest read at once (400)", async () => {
     const { Hono } = await import("hono");
     const { inFlightLimit } = await import("../src/in-flight-limit.js");
     const h = new Hono();
     h.use(
       "*",
-      inFlightLimit({ max: 50, bodyDeadlineMs: 400, waitingReads: { small: 2, large: 1 } }),
+      inFlightLimit({ max: 50, bodyDeadlineMs: 1_500, waitingReads: { small: 2, large: 1 } }),
     );
     h.post("/x", (c) => c.text("ok"));
     const post = (announced: number) => {
@@ -127,15 +127,18 @@ describe("a request that is still being sent holds no slot (ADR-005 §16 point 6
         duplex: "half",
       } as RequestInit);
     };
-    const held = [post(100), post(100)];
+    const [a, b] = [post(100), post(100)];
     await tick(30);
-    const over = await post(100);
-    expect(over.status).toBe(503);
-    expect(over.headers.get("Retry-After")).toBe("1");
-    const large = [post(100_000)];
+    const c3 = post(100); // the gate of 2 is full: `a`, the oldest, is ended now
+    const first = await Promise.race([a, tick(300).then(() => "pending" as const)]);
+    expect(first).not.toBe("pending");
+    expect((first as Response).status).toBe(400);
+    const l1 = post(100_000);
     await tick(30);
-    expect((await post(100_000)).status).toBe(503);
-    for (const r of [...held, ...large]) expect((await r).status).toBe(400);
+    const l2 = post(100_000); // the large gate of 1: `l1` is ended now
+    const second = await Promise.race([l1, tick(300).then(() => "pending" as const)]);
+    expect((second as Response).status).toBe(400);
+    for (const r of [b, c3, l2]) expect((await r).status).toBe(400); // their own deadline
   });
 });
 
@@ -146,15 +149,17 @@ describe("review of #2631: unannounced bodies, abort, announced size", () => {
     const h = new Hono();
     h.use(
       "*",
-      inFlightLimit({ max: 50, bodyDeadlineMs: 400, waitingReads: { small: 5, large: 1 } }),
+      inFlightLimit({ max: 50, bodyDeadlineMs: 1_500, waitingReads: { small: 5, large: 1 } }),
     );
     h.post("/x", (c) => c.text("ok"));
     const chunked = () =>
       h.request("/x", { method: "POST", body: stalled(0).body, duplex: "half" } as RequestInit);
     const first = chunked();
     await tick(30);
-    expect((await chunked()).status).toBe(503); // large gate of 1 is taken by the first
-    expect((await first).status).toBe(400);
+    const second = chunked(); // the large gate of 1 is full: the first is ended now
+    const done = await Promise.race([first, tick(300).then(() => "pending" as const)]);
+    expect((done as Response).status).toBe(400);
+    expect((await second).status).toBe(400);
   });
 
   it("the client's abort signal still reaches the route", async () => {
@@ -252,20 +257,25 @@ describe("C14's second review of #2631: the small gate, and one-byte pieces over
     await new Promise((r) => sock.once("connect", r));
     sock.write("POST /x HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n");
     let sent = 0;
-    let closed = false;
+    const state = { closed: false };
     sock.on("close", () => {
-      closed = true;
+      state.closed = true;
     });
     sock.on("error", () => undefined);
     const deadline = Date.now() + 4_000;
-    while (!closed && Date.now() < deadline && sent < 20_000) {
-      if (!sock.write("1\r\na\r\n")) await new Promise((r) => sock.once("drain", r));
+    while (!state.closed && Date.now() < deadline && sent < 20_000) {
+      if (!sock.write("1\r\na\r\n"))
+        await new Promise((r) => {
+          sock.once("drain", r);
+          sock.once("close", r);
+        });
       sent += 1;
       if (sent % 200 === 0) await tick(1);
     }
-    expect(closed).toBe(true);
+    expect(state.closed).toBe(true);
     expect(sent).toBeLessThan(4_000); // 2,048 pieces, with some in flight
     sock.destroy();
+    (server as unknown as { closeAllConnections(): void }).closeAllConnections();
     server.close();
   }, 15_000);
 });

@@ -21,9 +21,24 @@ export interface InFlightLimitOptions {
 }
 
 type Received = Uint8Array<ArrayBuffer> | "too_large" | "late";
+/** More pieces than this is "too large" whatever their size: a body sent byte by byte (ADR-005 §16 point 6). */
+const MAX_PIECES = 2_048;
 
-/** The body, whole, within the size and time bounds; the stream is cancelled when a bound is hit. */
-async function receive(body: ReadableStream<Uint8Array>, deadlineMs: number): Promise<Received> {
+/** One body being received: the gate can end it (`end`), as can its deadline. */
+interface Waiting {
+  end(): void;
+}
+
+/**
+ * The body, whole, within the size, piece and time bounds, in one buffer that grows (a list of
+ * tiny pieces costs far more than their bytes). The stream is cancelled when a bound is hit or
+ * when the gate ends this read.
+ */
+async function receive(
+  body: ReadableStream<Uint8Array>,
+  deadlineMs: number,
+  me: Waiting & { ended: Promise<"late"> },
+): Promise<Received> {
   const reader = body.getReader();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<"late">((resolve) => {
@@ -31,22 +46,31 @@ async function receive(body: ReadableStream<Uint8Array>, deadlineMs: number): Pr
       resolve("late");
     }, deadlineMs);
   });
-  const chunks: Uint8Array[] = [];
+  let buffer = new Uint8Array(new ArrayBuffer(1_024));
   let size = 0;
+  let pieces = 0;
   try {
     for (;;) {
-      const next = await Promise.race([reader.read(), late]);
+      const next = await Promise.race([reader.read(), late, me.ended]);
       if (next === "late") {
         void reader.cancel().catch(() => undefined);
         return "late";
       }
       if (next.done) break;
+      pieces += 1;
       size += next.value.byteLength;
-      if (size > MAX_RECEIVED_BODY) {
+      if (size > MAX_RECEIVED_BODY || pieces > MAX_PIECES) {
         void reader.cancel().catch(() => undefined);
         return "too_large";
       }
-      chunks.push(next.value);
+      if (size > buffer.byteLength) {
+        const wider = new Uint8Array(
+          new ArrayBuffer(Math.min(MAX_RECEIVED_BODY, Math.max(size, 2 * buffer.byteLength))),
+        );
+        wider.set(buffer.subarray(0, size - next.value.byteLength));
+        buffer = wider;
+      }
+      buffer.set(next.value, size - next.value.byteLength);
     }
   } catch {
     return "late"; // a client that aborted: no body, nothing to run
@@ -54,11 +78,7 @@ async function receive(body: ReadableStream<Uint8Array>, deadlineMs: number): Pr
     clearTimeout(timer);
   }
   const all = new Uint8Array(new ArrayBuffer(size));
-  let at = 0;
-  for (const chunk of chunks) {
-    all.set(chunk, at);
-    at += chunk.byteLength;
-  }
+  all.set(buffer.subarray(0, size));
   return all;
 }
 
@@ -75,7 +95,9 @@ export function inFlightLimit(opts: InFlightLimitOptions): MiddlewareHandler {
   const now = opts.now ?? Date.now;
   const deadline = opts.bodyDeadlineMs ?? BODY_DEADLINE_MS;
   const gates = { small: opts.waitingReads?.small ?? 1_000, large: opts.waitingReads?.large ?? 20 };
-  const waiting = { small: 0, large: 0 };
+  // The reads still waiting for their bytes, oldest first. A full gate ends the oldest (honest senders
+  // finish in milliseconds, so the oldest is almost always a stalled one) and takes the new request.
+  const waiting = { small: new Set<Waiting>(), large: new Set<Waiting>() };
   let inFlight = 0;
   let refused = 0;
   let lastLog = 0;
@@ -113,18 +135,38 @@ export function inFlightLimit(opts: InFlightLimitOptions): MiddlewareHandler {
         return;
       }
       const gate = announced <= SMALL_BODY ? "small" : "large";
-      if (waiting[gate] >= gates[gate]) {
-        c.res = busy(c);
-        return;
+      const queue = waiting[gate];
+      if (queue.size >= gates[gate]) {
+        const oldest = queue.values().next().value;
+        oldest?.end();
+        if (oldest !== undefined) queue.delete(oldest);
       }
-      waiting[gate] += 1;
+      let end: () => void = () => undefined;
+      const ended = new Promise<"late">((resolve) => {
+        end = () => {
+          resolve("late");
+        };
+      });
+      const me: Waiting & { ended: Promise<"late"> } = { end, ended };
+      queue.add(me);
       let got: Received;
       try {
-        got = await receive(raw.body, deadline);
+        got = await receive(raw.body, deadline, me);
       } finally {
-        waiting[gate] -= 1;
+        queue.delete(me);
       }
       if (got === "late" || got === "too_large") {
+        // The sender may still be sending: close the connection once the answer is out, so its
+        // bytes stop arriving (the stream's cancel alone leaves the socket reading).
+        const env = c.env as
+          | {
+              incoming?: { socket?: { destroy(): void } };
+              outgoing?: { once(e: string, f: () => void): void };
+            }
+          | undefined;
+        env?.outgoing?.once("finish", () => {
+          env.incoming?.socket?.destroy();
+        });
         c.res = problemResponse(c, "validation_failed", {
           detail: got === "late" ? "the body did not arrive in time" : "body too large",
         });
