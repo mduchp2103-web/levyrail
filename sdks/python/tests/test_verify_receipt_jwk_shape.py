@@ -1,7 +1,7 @@
-"""A key of the JWKS is used only when it has exactly the shape of ADR-018 section 5: a public
-signing key. One that is marked for another use (``use`` not ``sig``, ``key_ops`` without
-``verify``) or that carries a private member (``d``) is treated as absent (Fable audit round 6;
-the docstring of the key lookup already said so). The published key has ``use: "sig"``."""
+"""A key of the JWKS is used only when it has the shape of ADR-018 section 5 and section 6 "Keys",
+as amended: a public signing key. One that is marked for another use (``use`` not ``sig``,
+``key_ops`` other than exactly ``["verify"]``) or that carries a private member (``d``) is
+treated as absent (Fable audit round 6). The published key has ``use: "sig"``."""
 
 from __future__ import annotations
 
@@ -37,6 +37,8 @@ def test_the_published_shape_is_valid() -> None:
         {"use": ""},
         {"use": None},
         {"key_ops": ["encrypt"]},
+        {"key_ops": ["sign", "verify"]},
+        {"key_ops": None},
         {"key_ops": []},
         {"key_ops": "verify"},
         {"d": "AAAA"},
@@ -46,6 +48,8 @@ def test_the_published_shape_is_valid() -> None:
         "use empty",
         "use null",
         "key_ops encrypt",
+        "key_ops sign and verify",
+        "key_ops null",
         "key_ops empty",
         "key_ops text",
         "d",

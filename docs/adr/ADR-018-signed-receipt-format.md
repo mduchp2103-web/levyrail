@@ -202,8 +202,11 @@ amended #1404). Reads only
   so a JWKS an attacker hands over with a borrowed `issuer` and their own key cannot make their JWS
   `valid` unless the caller chose to trust that JWKS for that issuer.
 - **Keys:** only a JWK with `kty` `OKP`, `crv` `Ed25519`, `alg` `EdDSA` and an `x` of exactly 32
-  bytes is used; a listed key of any other shape is treated as absent (`unknown_kid`), never tried. A
-  `status` the library does not know counts as `revoked`.
+  bytes is used; a listed key of any other shape is treated as absent (`unknown_kid`), never tried.
+  _Amended, R6PY JWK shape (28/12/2026):_ a key that lists a private member `d`, a `use` other than
+  `sig`, or `key_ops` other than exactly `["verify"]` is a key of another shape too. The published
+  keys carry `use` `sig` and neither of the others (§5), so this refuses only a JWKS that is not
+  Levyrail's. A `status` the library does not know counts as `revoked`.
 - **Steps, in this order:** parse the compact form (exactly three parts, canonical base64url
   without padding: no non-zero trailing bits; the header exactly as §4, so `crit`, `b64` or any other
   member is `malformed`) → find the `kid` in the JWKS → check the Ed25519 signature over the received bytes (RFC 8032 strict: `S` < `L`, a
