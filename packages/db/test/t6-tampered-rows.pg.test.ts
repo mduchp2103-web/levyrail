@@ -1,6 +1,7 @@
 // REAL POSTGRES. T6-6, T6-7 and T6-8: guards that hold even when a stored row is not what the code wrote
-// (hard rules 4 and 6), and that no test held. The rows are changed by the database's superuser with the
-// triggers off, because the append-only tables refuse it otherwise. Two tenants, each with its own site.
+// (hard rules 4 and 6), and that no test held. The first two change a row as the database's superuser with
+// the triggers off, because the append-only tables refuse it otherwise; the third writes its event past
+// `record_verification`. Two tenants, each with its own site.
 import type { CmsPost } from "@levyrail/contracts";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -68,7 +69,7 @@ describePg("a stored row that is not what the code wrote (real Postgres)", () =>
       }),
     );
   /** A publish of `k`, approved where its policy asks for it, and queued. */
-  async function queued(k: K) {
+  async function queued(k: K, decision: "ALLOW" | "REQUIRE_APPROVAL") {
     const t = ten[k];
     const key = `t${String(++n)}`;
     const p = await inOrg(k, async (tx) => {
@@ -89,7 +90,8 @@ describePg("a stored row that is not what the code wrote (real Postgres)", () =>
       );
     });
     const [a] = await pgx.admin.select().from(actions).where(eq(actions.id, p.actionId));
-    if (a?.policyDecision === "REQUIRE_APPROVAL")
+    expect(a?.policyDecision).toBe(decision);
+    if (decision === "REQUIRE_APPROVAL")
       await inOrg(k, (tx) =>
         decideApproval(
           tx,
@@ -110,7 +112,7 @@ describePg("a stored row that is not what the code wrote (real Postgres)", () =>
   /** What the dispatch of the action answers, its two states after it, and how many attempts it has. */
   async function dispatch(k: K, actionId: string) {
     const now = new Date(T0.getTime() + 1000);
-    claimed.push(...(await claimJobs(pgx.admin, now, 60)));
+    claimed.push(...(await claimJobs(pgx.admin, now, 60, 50)));
     const job = claimed.find((j) => j.actionId === actionId);
     if (job?.kind !== "dispatch") throw new Error("no dispatch job");
     const r = await inOrg(k, (tx) => beginDispatch(tx, cms, job, now));
@@ -131,7 +133,7 @@ describePg("a stored row that is not what the code wrote (real Postgres)", () =>
   it("allowed by the policy alone: a snapshot with another text than the action's hash is not sent (T6-6)", async () => {
     for (const k of KS) {
       await policy(k, "ALLOW");
-      const [changed, untouched] = [await queued(k), await queued(k)];
+      const [changed, untouched] = [await queued(k, "ALLOW"), await queued(k, "ALLOW")];
       await tamper(
         sql`update action_snapshots set content = jsonb_set(content, '{content}', '"Another text"')
              where action_id = ${changed} returning id`,
@@ -144,7 +146,10 @@ describePg("a stored row that is not what the code wrote (real Postgres)", () =>
   it("an action whose recorded decision is a rejection is not sent (T6-7)", async () => {
     for (const k of KS) {
       await policy(k, "REQUIRE_APPROVAL");
-      const [rejected, untouched] = [await queued(k), await queued(k)];
+      const [rejected, untouched] = [
+        await queued(k, "REQUIRE_APPROVAL"),
+        await queued(k, "REQUIRE_APPROVAL"),
+      ];
       await tamper(
         sql`update approvals set decision = 'reject' where action_id = ${rejected} returning id`,
       );
@@ -157,8 +162,8 @@ describePg("a stored row that is not what the code wrote (real Postgres)", () =>
     /** An action of `k` that ran, and two passing rows of its verify job. */
     const ran = async (k: K) => {
       await policy(k, "ALLOW");
-      const id = await queued(k);
-      await dispatch(k, id);
+      const id = await queued(k, "ALLOW");
+      expect((await dispatch(k, id))[0]).toMatchObject({ outcome: "dispatch" });
       await inOrg(k, (tx) =>
         tx.insert(actionEvents).values({
           orgId: ten[k].org,
