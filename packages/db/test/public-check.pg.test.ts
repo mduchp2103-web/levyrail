@@ -155,7 +155,7 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
     const windows = await queryRows<{ ok: boolean }>(pgx.admin, sql`select window_seconds = 86400 and window_start = date_trunc('day', now(), 'UTC') as ok from rate_limit_buckets where bucket like 'public_check%'`); // prettier-ignore
     expect(windows.length > 0 && windows.every((w_) => w_.ok)).toBe(true);
     for (const { bucket } of counters.slice(0, 2))
-      expect(await code(pgx.app.execute(sql`select * from rate_limit_hit(${bucket}, 86400, 50)`))).toBe("22023"); // prettier-ignore
+      expect(await code(pgx.app.execute(sql`select * from rate_limit_hit(${bucket}, 86400, 50)`))).toMatch(/invalid argument/); // prettier-ignore
     expect(await code(pgx.app.execute(sql`select * from rate_limit_hit('public_check:caller', 86400, 50)`))).toBe("accepted"); // prettier-ignore
     await pgx.admin.execute(sql`update rate_limit_buckets set count = 997 where bucket like 'public_check_all:%'`); // prettier-ignore
     expect(await many(8, (i) => `https://last${String(i)}.example.net/`)).toEqual({ ok: 3, ceiling: 5 }); // prettier-ignore
@@ -259,7 +259,6 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
       ["VERIFIED", "text", evidence()],
       ["MISMATCH", null, evidence()],
       ["MISMATCH", "text", evidence(500)],
-      ["NOT_FOUND", "page_not_found", { status: 404 }],
       ["NOT_FOUND", "page_not_found", evidence()],
       ["UNVERIFIABLE", null, evidence()],
       ["UNVERIFIABLE", "http_status", evidence()],
@@ -274,7 +273,10 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
     for (const extra of forms)
       expect(await rec("VERIFIED", null, { ...evidence(), ...extra }), JSON.stringify(extra)).toMatch(/^(?:23514|22023)$/); // prettier-ignore
     for (const status of [0, -5, 600, 1e9])
-      expect(await rec("UNVERIFIABLE", "http_status", { status }), String(status)).toBe("23514");
+      expect(await rec("UNVERIFIABLE", "http_status", { ...evidence(), status }), String(status)).toBe("23514"); // prettier-ignore
+    expect(await rec("NOT_FOUND", "page_not_found", { status: 404 }), "when was it read").toBe(
+      "23514",
+    );
     // the customers' record function does not take this job
     expect(await code(queryRows(pgx.worker, sql`select * from record_verification_read(${job.jobId}::uuid, ${job.claimToken}::uuid, '[{"check":"anything","result":"pass","code":null,"evidence":{"text":"x"},"checked_at":"2026-12-24T12:00:03.120Z"}]'::jsonb, 'VERIFIED', null, null, 'search', null)`))).toMatch(/not a live claim/); // prettier-ignore
     expect(await code(recordPublicCheck(pgx.worker, { ...job, claimToken: randomUUID() }, verified()))).toBe("55P03"); // prettier-ignore
