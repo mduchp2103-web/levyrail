@@ -29,6 +29,7 @@ NOT_CHECKED_REASONS = (
     "unauthorized",
     "rejected",
     "quota_exceeded",
+    "rate_limited",
 )
 
 #: ADR-032 §3.2: the values of ``external.source``.
@@ -90,6 +91,7 @@ _REASON_PHRASES: dict[str, str] = {
     "levyrail_unavailable": "Levyrail could not be reached",
     "unauthorized": "the Levyrail key was refused",
     "quota_exceeded": "the verification quota is spent",
+    "rate_limited": "too many requests were sent, so Levyrail did not check it yet",
 }
 
 _FIX_MISMATCH = "Correct it with an update tool, or report it as not done."
