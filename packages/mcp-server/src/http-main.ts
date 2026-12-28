@@ -31,6 +31,8 @@ const TIMES = {
 
 /** The most of an unread body that is read away before the connection is closed. */
 const MAX_READ_AWAY_BYTES = 8 * 1024 * 1024;
+/** And the most pieces: each costs work, so 8 MiB in one-byte pieces would hold every other caller. */
+const MAX_READ_AWAY_PIECES = 2_048;
 
 const server = createServer(TIMES, (incoming, outgoing) => {
   // The whole listener is inside the try: nothing a client sends can throw out of it. Only the
@@ -50,13 +52,15 @@ const server = createServer(TIMES, (incoming, outgoing) => {
       outgoing.end(Buffer.from(await response.arrayBuffer()));
       // answered without reading the body: the rest is read away, unkept, or the caller gets a reset in
       // place of the answer, and so does its next call on the connection. `requestTimeout` and
-      // MAX_READ_AWAY_BYTES end it.
+      // the two limits above end it.
       if (!incoming.complete && !incoming.destroyed) {
         let away = 0;
+        let pieces = 0;
         incoming.removeAllListeners("data");
         incoming.on("data", (piece: Buffer) => {
           away += piece.byteLength;
-          if (away > MAX_READ_AWAY_BYTES) incoming.destroy();
+          pieces += 1;
+          if (away > MAX_READ_AWAY_BYTES || pieces > MAX_READ_AWAY_PIECES) incoming.destroy();
         });
         incoming.resume();
       }

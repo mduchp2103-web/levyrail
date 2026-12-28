@@ -328,6 +328,25 @@ describe("the real process", () => {
     expect(socket.bytesWritten).toBeLessThan(40_000_000);
   }, 30_000);
 
+  it("a refused body in very small pieces is ended by their number, long before its size", async () => {
+    const socket = connect(port, "127.0.0.1");
+    socket.on("error", () => undefined); // the reset at the end is expected
+    const closed = new Promise<string>((resolve) =>
+      socket.on("close", () => {
+        resolve("closed");
+      }),
+    );
+    let answer = "";
+    socket.on("data", (d: Buffer) => (answer += d.toString("latin1")));
+    socket.write("POST /mcp HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n");
+    // 4,000 pieces of one byte, then silence: only the count of pieces can end it this early
+    socket.write("1\r\n \r\n".repeat(4_000));
+    const left = new Promise<string>((resolve) => setTimeout(resolve, 5_000, "open"));
+    expect(await Promise.race([closed, left])).toBe("closed");
+    socket.destroy();
+    expect(answer).toMatch(/^HTTP\/1\.1 401 /);
+  }, 20_000);
+
   /** The most memory, in MiB, that any process of the entry has had so far (Linux's `VmHWM`). */
   const peak = () => {
     const field = (pid: number, name: string) =>
