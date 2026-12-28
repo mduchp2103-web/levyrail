@@ -156,7 +156,7 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
     expect(windows.length > 0 && windows.every((w_) => w_.ok)).toBe(true);
     for (const { bucket } of counters.slice(0, 2))
       expect(await code(pgx.app.execute(sql`select * from rate_limit_hit(${bucket}, 86400, 50)`))).toMatch(/invalid argument/); // prettier-ignore
-    expect(await code(pgx.app.execute(sql`select * from rate_limit_hit('public_check:caller', 86400, 50)`))).toBe("accepted"); // prettier-ignore
+    expect(await code(pgx.app.execute(sql`select * from rate_limit_hit(${`public_check:${hash('caller')}`}, 86400, 50)`))).toBe("accepted"); // prettier-ignore
     await pgx.admin.execute(sql`update rate_limit_buckets set count = 997 where bucket like 'public_check_all:%'`); // prettier-ignore
     expect(await many(8, (i) => `https://last${String(i)}.example.net/`)).toEqual({ ok: 3, ceiling: 5 }); // prettier-ignore
     // the next day
@@ -269,10 +269,10 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
       ["FAILED", null, evidence()],
     ];
     for (const [v, c, ev] of table) expect(await rec(v, c, ev), `${v} ${String(c)}`).toBe("22023");
-    const forms = [{ url: "https://x.example" }, { host: "x" }, { type: "https://x.example/secret" }, { type: ["x"] }, { type: null }, { type: undefined }, { fetched_at: "/etc/passwd" }, { fetched_at: undefined }, { fetched_at: "2026-99-99T99:99:99.999Z" }, { status: 200.5 }, { bytes: -1 }, { bytes: "9" }, { bytes: undefined }, { redirects: 4 }, { redirects: 1.5 }, { address_class: "The library is open" }]; // prettier-ignore
+    const forms = [{ url: "https://x.example" }, { host: "x" }, { type: "https://x.example/secret" }, { type: ["x"] }, { type: null }, { type: undefined }, { fetched_at: "/etc/passwd" }, { fetched_at: undefined }, { fetched_at: "2026-99-99T99:99:99.999Z" }, { status: 200.5 }, { bytes: -1 }, { bytes: "9" }, { bytes: undefined }, { redirects: 5 }, { redirects: 1.5 }, { address_class: "The library is open" }]; // prettier-ignore
     for (const extra of forms)
       expect(await rec("VERIFIED", null, { ...evidence(), ...extra }), JSON.stringify(extra)).toMatch(/^(?:23514|22023)$/); // prettier-ignore
-    for (const status of [0, -5, 600, 1e9])
+    for (const status of [-5, 1000, 1e9, 404.5])
       expect(await rec("UNVERIFIABLE", "http_status", { ...evidence(), status }), String(status)).toBe("23514"); // prettier-ignore
     expect(await rec("NOT_FOUND", "page_not_found", { status: 404 }), "when was it read").toBe(
       "23514",
@@ -296,13 +296,18 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
       ["NOT_FOUND", "page_not_found", 404, null],
       ["NOT_FOUND", "page_not_found", 410, null],
       ["UNVERIFIABLE", "http_status", 503, null],
+      // what no standard names, and sites answer all the same
+      ["UNVERIFIABLE", "http_status", 999, null],
+      ["UNVERIFIABLE", "http_status", 0, null],
+      // the lane, for an answer the table does not take
+      ["UNVERIFIABLE", "read_interrupted", null, null],
       ...none.map((c) => ["UNVERIFIABLE", c, null, null] as [PublicCheckRecord["verdict"], string, null, null]), // prettier-ignore
       ...read.map((c) => ["UNVERIFIABLE", c, 200, "reported"] as [PublicCheckRecord["verdict"], string, number, string]), // prettier-ignore
     ];
     for (const [i, [verdict, c, status, matched]] of cases.entries()) {
       const m = await make();
       const checkedAt = new Date(Date.now() + (i % 2 === 0 ? 1 : -1) * 3_600_000);
-      await recordPublicCheck(pgx.worker, await claim(), { verdict, code: c, evidence: status === null ? {} : evidence(status), checkedAt }); // prettier-ignore
+      await recordPublicCheck(pgx.worker, await claim(), { verdict, code: c, evidence: status === null ? {} : { ...evidence(status), redirects: 4 }, checkedAt }); // prettier-ignore
       expect(await w.verification(m.id), c).toMatchObject({ verdict, code: c, matched_by: matched, failed: verdict === "MISMATCH" ? "text" : null, payload: null }); // prettier-ignore
       const [ch] = await w.rows("verification_checks", m.id);
       expect(ch, c).toMatchObject({ check: "page_text", result: verdict === "MISMATCH" ? "fail" : "unknown", code: c }); // prettier-ignore
