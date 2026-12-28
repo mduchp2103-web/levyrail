@@ -327,18 +327,23 @@ export function App({ client, humanCheck }: AppProps) {
     setState({ kind: "signed-out" });
   }, [base]);
   // The server ended the session under an open page (R7-12b): the sign-in card says so, and a
-  // sign-in on this tab goes back to that page. Only a path of this dashboard, never another origin.
+  // sign-in by the e-mail's code on this tab goes back to that page. Only a path of this dashboard,
+  // never another origin. The page's other requests meet a 401 too: the first one decides, and the
+  // later ones keep what it said.
   const endedUnder = useCallback(() => {
     base.resetScope();
     const here = `${window.location.pathname}${window.location.search}`;
     const back =
-      stateNow.current.kind === "signed-in" &&
-      here.startsWith("/") &&
-      !here.startsWith("//") &&
-      !here.startsWith("/auth")
+      here.startsWith("/") && !here.startsWith("//") && !here.startsWith("/auth")
         ? here
         : undefined;
-    setState(back === undefined ? { kind: "signed-out" } : { kind: "signed-out", ended: back });
+    setState((s) =>
+      s.kind === "signed-out"
+        ? s
+        : s.kind !== "signed-in" || back === undefined
+          ? { kind: "signed-out" }
+          : { kind: "signed-out", ended: back },
+    );
   }, [base]);
   const lock = useCallback(() => {
     base.resetScope();
@@ -676,8 +681,7 @@ export function App({ client, humanCheck }: AppProps) {
       <AuthFrame title="Sign in to Levyrail" lead="Trust your agents. Verify their work.">
         {state.ended !== undefined && (
           <p role="status" className="session-ended">
-            Your session ended, so nothing more was recorded. Sign in again to go back to the page
-            you were on.
+            Your session ended, so nothing more was recorded. Sign in again.
           </p>
         )}
         <SignIn

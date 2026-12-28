@@ -14,7 +14,7 @@ afterEach(async () => {
   await new Promise((r) => setTimeout(r, 50));
 });
 
-const ENDED = "Your session ended, so nothing more was recorded.";
+const ENDED = "Your session ended, so nothing more was recorded. Sign in again.";
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const session = (who: string, org: string) => ({
@@ -24,13 +24,14 @@ const session = (who: string, org: string) => ({
   locked: false,
 });
 
-async function server(script: Record<string, (() => Response)[]>) {
+async function server(script: Record<string, (() => Response)[]>, otherwise?: () => Response) {
   // From the same module instance as App, so its ApiProblem is the one App knows.
   const { createApiClient } = await import("../src/api.js");
   const fetchImpl = (url: RequestInfo | URL, init?: RequestInit) => {
     const key = `${init?.method ?? "GET"} ${url instanceof Request ? url.url : url.toString()}`;
     const next = script[key]?.shift();
-    return next ? Promise.resolve(next()) : Promise.reject(new TypeError("network"));
+    if (next) return Promise.resolve(next());
+    return otherwise ? Promise.resolve(otherwise()) : Promise.reject(new TypeError("network"));
   };
   return createApiClient(fetchImpl, () => "__Host-levyrail_csrf=csrf-a");
 }
@@ -86,5 +87,22 @@ describe.each([
     fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     await screen.findByLabelText("E-mail");
     expect(screen.queryByText(ENDED, { exact: false })).toBeNull();
+  });
+});
+
+describe.each([
+  ["anna", "a"],
+  ["ben", "b"],
+])("the first 401 from a page's own requests (%s; C12 on R7-12b)", (who, org) => {
+  it("says the session ended, even when more 401s follow it", async () => {
+    window.history.replaceState(null, "", "/overview");
+    const client = await server({ "GET /v1/session": [() => json(200, session(who, org))] }, () =>
+      json(401, { code: "unauthorized" }),
+    );
+    const App = await app();
+    render(<App client={client} humanCheck={noHumanCheck} />);
+    expect((await screen.findByText(ENDED)).getAttribute("role")).toBe("status");
+    await new Promise((r) => setTimeout(r, 50)); // the other reads' 401s land too
+    expect(screen.getByText(ENDED)).toBeTruthy();
   });
 });
