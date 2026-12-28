@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { freeText } from "./api/common.js";
-import { normalizeText } from "./cms-snapshot.js";
+import { MAX_MARKS_IN_A_ROW, marksInLimit, normalizeText } from "./cms-snapshot.js";
 
 /**
  * Request and response bodies of the action routes (docs/lev-002/api-spec.md §2). Strict: a
@@ -16,6 +16,11 @@ const UNSTORABLE = /[\0\p{Cs}]/u;
 const normalizedLength = (min: number, max: number) =>
   z
     .string()
+    // first, and alone when it fails: nothing below normalises such a text
+    .refine(marksInLimit, {
+      message: `must hold at most ${String(MAX_MARKS_IN_A_ROW)} combining marks in a row`,
+      abort: true,
+    })
     .refine(
       (s) => {
         const n = Array.from(normalizeText(s)).length; // code points
