@@ -4,7 +4,7 @@
   (levyrail-ops #4, 7835113051). Wave 2, undo. Amendment A1 (§8) was accepted on 18/12/2026
   (levyrail-ops #4, 7843798518). Amendments A2 (§9) and A3 (§10) were accepted on 18/12/2026
   (levyrail-ops #4, 7854460735). Amendment A4 (§11, the Webflow reverse) was accepted on 21/12/2026
-  (levyrail-ops #4, 7912616913).
+  (levyrail-ops #4, 7912616913). Amendment A6 (§13, the public view of an undo) is proposed.
 - Date: 2026-12-13
 - Ticket: wave 2 · hard rules 2, 3, 4, 5, 6, 7 and 16
 - Agreed so far, on issue #278:
@@ -12,7 +12,8 @@
   - the split, and "an undo always needs approval" as the proposed default for C4 to confirm,
     coordinator 7667927629.
 - Amends: ADR-006 (a new column on `actions`), ADR-008 (the policy cannot ALLOW an undo), ADR-018
-  (two receipt fields, §2.7). Code starts on 17/12, after this ADR merges (rule 8).
+  (two receipt fields, §2.7); A6 adds an unsigned `undone` to the public receipt (spec §6.6). Code
+  starts on 17/12, after this ADR merges (rule 8).
 - Owners of the code that follows:
   - C1: the migration, the two columns, their checks and index, the database functions and their
     tests (§2, §4, §5 items 1–12), and the worker's `cms.unpublish_post` with test 27 (§6 item 2a)
@@ -671,13 +672,14 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
 
 ## 13. Amendment A6 (proposed 28/12/2026): what the public view says about an undo
 
-- Status: **Proposed** on 28/12/2026; needs maintainer decision. Raised by the audit findings
+- Status: **Proposed** on 28/12/2026; needs maintainer approval. Raised by the audit findings
   R4-4 (= F14-19) and F14-16; C16 sent both to the contract first (levyrail-ops #5, 8160537424).
   Numbered A6 because a draft A5 (§12, why a payload was refused) is still open. Nothing here
-  changes a signed body, a schema or a state of the database.
+  changes a signed body, a signed schema or a state of the database: the public receipt gains one
+  unsigned field (item 2), a new key on the strict `PublicReceiptV1`.
 - **Why.**
-  - **R4-4 / F14-19.** A public receipt and the public check page keep saying "Verified by
-    Levyrail" after Levyrail's own undo reversed the action. §2.7 keeps the original's signed body
+  - **R4-4 / F14-19.** A public receipt keeps saying "Verified by Levyrail" after an undo,
+    verified by Levyrail, reversed the action. §2.7 keeps the original's signed body
     unchanged and `undone_by` unsigned and private, and decides nothing about the public view.
   - **F14-16.** §2.4 makes a policy ALLOW into REQUIRE_APPROVAL for an undo, and a trigger refuses
     an undo stored with ALLOW. No contract says so. The receipt contract (`ReceiptV1`) does not yet
@@ -689,18 +691,21 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
 **Decision proposed.**
 
 1. **The signed receipt is unchanged** (§2.7). No new `receipt_version`, no new signed field, no
-   new schema. `levyrail.signed_receipt.v2` stays as it is.
+   new signed schema. `levyrail.signed_receipt.v2` stays as it is.
 2. **The public receipt** (`PublicReceiptV1`, spec §6.6) gains one unsigned, optional field,
    `undone`:
    - `null`, or `{ "at": <RFC 3339> }`: when the live undo's verification became `VERIFIED`;
    - read at request time, under the same rule as `undone_by` (§2.7): only an undo whose
      verification is `VERIFIED` (rule 6);
-   - it names no undo id, no person, no reason and no target;
+   - it names no undo id, no person, no reason and no target. It is a verification time, not an
+     approval time, but it does show activity after the owner published the receipt: the publish
+     dialog says that a later verified undo is shown, and the page shows the date only;
    - `planned`: absent until the projection serves it.
-3. **The public verification answer** (`PublicVerificationV1`, spec §6.6k) carries the same
-   `undone` field when the check is of an action that was undone. Its signature check is unchanged.
-4. **The public page** shows, above the verified line: "Reversed by Levyrail on <date>. This receipt
-   shows what was done and checked before." The verified line stays, because it is still true of
+3. **The public verification answer** (`PublicVerificationV1`, spec §6.6k) is unchanged: a
+   verification is of no Levyrail action (ADR-032 §3.6a), so nothing undoes it.
+4. **The public page** shows, above the verified line: "Reversed on <date>, verified by Levyrail.
+   This receipt shows what was done and checked before." (A delegated undo is reversed by the
+   agent, §10; Levyrail verifies both kinds.) The verified line stays, because it is still true of
    what was done. An undo still in progress, failed or `UNKNOWN` shows nothing (rule 6).
 5. **An undo is never authorized by a policy ALLOW** (F14-16).
    - When `ReceiptV1` gains `undoes`, with the v2 signed body of §3.6, its contract refuses a
@@ -713,7 +718,7 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
    no: the history stays checkable, and item 4 says what changed.
 
 **Owners.** The contract, spec and OpenAPI: C3, after this is accepted (rule 8). The projection
-and `undone` read: C1. The pages `/r` and `/v`: C8. Each part gets a red-first test with two orgs:
+and `undone` read: C1. The page `/r` and the publish dialog: C8. Each part gets a red-first test with two orgs:
 org B's public receipt is unchanged when org A's action is undone.
 
 **Rejected.** Signing the undo into a new version of the original: the original's state did not
