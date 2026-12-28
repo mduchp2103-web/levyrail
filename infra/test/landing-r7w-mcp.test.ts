@@ -28,7 +28,7 @@ describe("R7W-2: the MCP page and the README do not call get_confirmations a che
       expect(m).toBe(
         "Connect an agent to the Levyrail MCP server with one header. Seven tools propose, report and read; two check results; one reads confirmations. None can approve.",
       );
-      expect(m.length).toBeLessThanOrEqual(160);
+      expect(m?.length).toBeLessThanOrEqual(160);
     }
   });
 
