@@ -98,7 +98,11 @@ matches when the part of `input.action_type` before its first `.` equals `<domai
     parsed) contains `%2e`, `%2f` or `%5c` in any letter case, a backslash, a `%` that is not
     followed by two hex digits, an encoded `%` (`%25`: a server that decodes twice serves `/%2561dmin` as `/admin`), a `;` (some servers drop `;params`, so `/admin;x` may be served
     as `/admin`), an escaped control character (`%00` to `%1f`, `%7f`), escapes that are not
-    valid UTF-8 (overlong `%c0%ae` is `.` to a broken decoder), or an empty segment (`//`). The query and fragment play no part.
+    valid UTF-8 (overlong `%c0%ae` is `.` to a broken decoder), a decoded character a server may
+    drop or fold (a C0 or C1 control, a format character such as a bidi override or a zero-width
+    character, a line or paragraph separator, or a space other than U+0020), a decoded path that
+    NFKC changes (fullwidth `／` and `．` are `/` and `.` to a server that normalises), or an empty
+    segment (`//`). The query and fragment play no part.
 - Host entries are still evaluated when only the URL entries cannot be; the condition is
   `match` if any entry matches, else `cannot evaluate` if the URL entries could not be
   evaluated, else `no match`.
