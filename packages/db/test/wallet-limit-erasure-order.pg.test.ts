@@ -3,7 +3,7 @@
 // wallet first; an erasure under way holds the gate and wants the wallets, so the two ended each other.
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { setWalletLimit } from "../src/index.js";
+import { putWalletLimit } from "../src/index.js";
 import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
 
@@ -21,16 +21,21 @@ describePg("a wallet limit saved while its account is erased (real Postgres)", (
   let pgx: FreshPostgres;
   let [a, b] = [] as unknown as [DelegatedTenant, DelegatedTenant];
   const save = (t: DelegatedTenant, wallet: string, perDay: bigint, ifVersion: number | null) =>
-    setWalletLimit(pgx.app, t.org, t.user, {
-      network: BASE,
-      asset: USDC,
-      wallet,
-      maxPerPayment: 100n,
-      maxPerDay: perDay,
-      maxPerMonth: 100_000n,
-      allowedRecipients: null,
+    putWalletLimit(
+      pgx.app,
+      t.org,
+      t.user,
+      {
+        network: BASE,
+        asset: USDC,
+        wallet,
+        maxPerPayment: 100n,
+        maxPerDay: perDay,
+        maxPerMonth: 100_000n,
+        allowedRecipients: null,
+      },
       ifVersion,
-    });
+    );
   const limits = (t: DelegatedTenant) =>
     queryRows<{ wallet: string; day: string }>(pgx.admin, sql`select wallet, max_per_day::text as day from wallet_limits where org_id = ${t.org}::uuid order by wallet`); // prettier-ignore
   /** Until `n` sessions of this database wait for a lock. */
@@ -56,9 +61,9 @@ describePg("a wallet limit saved while its account is erased (real Postgres)", (
       await waiting(1);
       const free = pgx.adminPool.query("select 1 from wallet_limits where org_id = $1 for update nowait", [a.org]); // prettier-ignore
       await expect(free).resolves.toMatchObject({ rowCount: 1 });
-      expect((await save(b, W1, 2_000n, 1)).version).toBe(2);
+      expect((await save(b, W1, 2_000n, 1)).limit.version).toBe(2);
       await x.query("rollback");
-      expect((await late).version).toBe(2);
+      expect((await late).limit.version).toBe(2);
     } finally {
       await x.query("rollback");
       x.release();
