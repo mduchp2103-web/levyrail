@@ -1,7 +1,7 @@
 {
   "name": "@levyrail/sdk",
   "version": "0.1.0",
-  "description": "Levyrail TypeScript SDK: check at the source that what an AI agent wrote is there, get a signed receipt, and verify that receipt yourself.",
+  "description": "Levyrail TypeScript SDK: check at the source that what an AI agent wrote is there, and get a receipt you can check yourself.",
   "keywords": [
     "levyrail",
     "ai-agents",

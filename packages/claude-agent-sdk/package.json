@@ -1,7 +1,7 @@
 {
   "name": "@levyrail/claude-agent-sdk",
   "version": "0.1.0",
-  "description": "Levyrail for the Claude Agent SDK: every mapped write tool is verified at its source, and a run does not end as done without a verified write.",
+  "description": "Levyrail for the Claude Agent SDK: after each mapped write tool, Levyrail checks the result at its source, and a run does not end as done unless the check says VERIFIED.",
   "keywords": [
     "levyrail",
     "claude-agent-sdk",

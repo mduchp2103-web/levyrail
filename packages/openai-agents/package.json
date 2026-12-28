@@ -1,7 +1,7 @@
 {
   "name": "@levyrail/openai-agents",
   "version": "0.1.0",
-  "description": "Levyrail for the OpenAI Agents SDK: every mapped function tool is verified at its source, and a run does not end as done without a verified write.",
+  "description": "Levyrail for the OpenAI Agents SDK: after each mapped function tool, Levyrail checks the result at its source, and a run does not end as done unless the check says VERIFIED.",
   "keywords": [
     "levyrail",
     "openai-agents",
