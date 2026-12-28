@@ -329,7 +329,8 @@ export function UsageAndSwitch({
                 disabled={busy}
                 aria-disabled={reason.trim() === "" ? true : undefined}
               >
-                {turnTo === "on" ? "Switch on: refuse new proposals and tokens" : "Switch off"}
+                {/* R10-F6: the button that turns the switch off says it resumes the agents. */}
+                {turnTo === "on" ? "Switch on: refuse new proposals and tokens" : "Resume agents"}
               </button>
             </form>
             <h3>Switch one key</h3>
@@ -403,7 +404,7 @@ export function UsageAndSwitch({
                 >
                   {keyTurnTo === "on"
                     ? "Switch this key on: refuse its proposals and tokens"
-                    : "Switch this key off"}
+                    : "Resume this key"}
                 </button>
               </form>
             )}
