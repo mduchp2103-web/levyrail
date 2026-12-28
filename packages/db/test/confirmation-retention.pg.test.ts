@@ -8,6 +8,7 @@ import {
   authHousekeeping,
   claimConfirmationMail,
   confirmByLink,
+  finishConfirmationMail,
   requestClientConfirmation,
   viewConfirmationLink,
   withOrg,
@@ -166,5 +167,96 @@ describePg("the retention of a confirmation request's address (real Postgres)", 
     }
     await sweep();
     for (const r of [busy, erasing]) expect(await row(r.id)).toMatchObject({ address: false });
+  });
+
+  it("the mail job of a swept request ends, or records what it knew; the receipt can be asked again", async () => {
+    const receipt = await w.action(A);
+    const ask = async () => {
+      const r = await withOrg(pgx.app, A.org, (tx) =>
+        requestClientConfirmation(tx, {
+          userId: user.get(A.org) ?? "",
+          kind: "action",
+          receiptId: receipt,
+        }),
+      );
+      if (r.outcome !== "requested") throw new Error(r.outcome);
+      return r.requestId;
+    };
+    const hash = () => randomBytes(32).toString("hex");
+    // swept before its e-mail was ever claimed
+    const first = await ask();
+    await age(first, "31 days");
+    await sweep();
+    expect(await claimConfirmationMail(pgx.worker, hash())).toBe("ended");
+    expect(await row(first)).toMatchObject({ address: false, link: false, status: "expired" });
+    // swept between the claim and its result
+    const second = await ask();
+    const mail = await claimConfirmationMail(pgx.worker, hash());
+    if (mail === null || mail === "ended") throw new Error("no mail");
+    await age(second, "31 days");
+    await sweep();
+    expect(
+      await finishConfirmationMail(pgx.worker, {
+        requestId: second,
+        attempt: mail.attempt,
+        verdict: { result: "sent" },
+      }),
+    ).toBe("recorded");
+    const third = await ask();
+    expect(await claimConfirmationMail(pgx.worker, hash())).toMatchObject({ requestId: third });
+    for (const id of [first, second])
+      expect((await row(id))?.["events"]).toEqual([...asked, "confirmation.request_expired"]);
+    const foreign = await queryRows(
+      pgx.admin,
+      sql`select 1 from confirmation_events e join confirmation_requests q on q.id = e.request_id
+           where e.org_id <> q.org_id`,
+    );
+    expect(foreign).toEqual([]);
+  });
+
+  it("a voided request keeps its state; an org's erasure and the sweep do not disturb each other", async () => {
+    const [voided, swept, other] = [
+      await request(A, null),
+      await request(A, "31 days"),
+      await request(B, "31 days"),
+    ];
+    await pgx.admin.execute(sql`with gone as (
+        update confirmation_requests set status = 'voided', closed_at = now() where id = ${voided.id}::uuid returning id, org_id)
+      insert into confirmation_events (id, org_id, type, request_id, occurred_at)
+        select gen_random_uuid(), org_id, 'confirmation.request_voided', id, now() from gone`);
+    await age(voided.id, "31 days");
+    const before = await row(voided.id);
+    await sweep();
+    expect(await row(voided.id)).toEqual({ ...before, address: false, link: false });
+    const [a, b] = [await row(swept.id), await row(other.id)];
+    // an erased org is passed over, its rows as the erasure left them
+    const late = await request(A, "31 days");
+    const held = await row(late.id);
+    await pgx.adminPool.query(
+      `begin; set local session_replication_role = replica;
+       update erasure_holds set erased = true where org_id = '${A.org}'; commit;`,
+    );
+    await sweep();
+    expect(await row(late.id)).toEqual(held);
+    await pgx.adminPool.query(
+      `begin; set local session_replication_role = replica;
+       update erasure_holds set erased = false where org_id = '${A.org}'; commit;`,
+    );
+    expect([await row(swept.id), await row(other.id)]).toEqual([a, b]);
+  });
+
+  it("the setting gives the API's role nothing", async () => {
+    const old = await request(A, "31 days");
+    const got = await pgx.app.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('levyrail.retention', 'on', true)`);
+      return [await viewConfirmationLink(tx, old.hash), await confirmByLink(tx, old.hash)];
+    });
+    expect(got).toEqual([null, null]);
+    expect(
+      await sqlstate(
+        pgx.app.execute(sql`update confirmation_requests set email = null, token_hash = null`),
+      ),
+    ).toBe("42501");
+    expect(await row(old.id)).toMatchObject({ address: true, link: true, status: "open" });
   });
 });

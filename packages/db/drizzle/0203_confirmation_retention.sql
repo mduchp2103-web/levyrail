@@ -76,6 +76,8 @@ $$;
 -- The sweep, called by auth_housekeeping() (hourly, in the worker). It never waits: a request in use
 -- and an org whose erasure is running are passed over, and the next run takes them. A share of the
 -- org's hold row keeps an erasure from starting on the same rows in between (0064).
+-- An error here fails the whole housekeeping run, as an error in any of its other sweeps does: the
+-- worker logs it and the next hour tries again.
 CREATE FUNCTION confirmation_requests_retire() RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE

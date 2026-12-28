@@ -5761,7 +5761,7 @@ export const confirmationRequests = pgTable(
     email: text("email"),
     /** When that address was checked with its code (§3.3, "Except through the address"). */
     emailCheckedAt: tstz("email_checked_at").notNull(),
-    /** SHA-256 of the token's 22 characters, hex; null until the link is sent. */
+    /** SHA-256 of the token's 22 characters, hex; null until the link is sent, and with `email`. */
     tokenHash: text("token_hash"),
     status: text("status").notNull().default("open"),
     createdAt: tstz("created_at").notNull(),
