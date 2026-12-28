@@ -378,7 +378,7 @@ export function NotificationSettings({
                 can read these messages.
               </p>
               <fieldset>
-                <legend>Chat limit</legend>
+                <legend>Estimated cost limit for chat</legend>
                 <label>
                   Amount{" "}
                   <input
