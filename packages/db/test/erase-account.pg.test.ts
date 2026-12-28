@@ -124,7 +124,7 @@ const KEPT = [
   "notification_settings",
   "notification_settings_events",
   "org_daily_usage",
-  // F16-48 + L1-1 (0195): an org's slow site, ids and times only.
+  // F16-48 + L1-1 (0194): an org's slow site, ids and times only.
   "org_site_slowness",
   "payout_items",
   "payouts",
