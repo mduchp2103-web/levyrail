@@ -678,8 +678,8 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
   changes a signed body, a signed schema or a state of the database: the public receipt gains one
   unsigned field (item 2), a new key on the strict `PublicReceiptV1`.
 - **Why.**
-  - **R4-4 / F14-19.** A public receipt keeps saying "Verified by Levyrail" after an undo,
-    verified by Levyrail, reversed the action. §2.7 keeps the original's signed body
+  - **R4-4 / F14-19.** A public receipt keeps saying "Verified by Levyrail" after a verified undo
+    reversed the action. §2.7 keeps the original's signed body
     unchanged and `undone_by` unsigned and private, and decides nothing about the public view.
   - **F14-16.** §2.4 makes a policy ALLOW into REQUIRE_APPROVAL for an undo, and a trigger refuses
     an undo stored with ALLOW. No contract says so. The receipt contract (`ReceiptV1`) does not yet
@@ -703,9 +703,9 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
    - `planned`: absent until the projection serves it.
 3. **The public verification answer** (`PublicVerificationV1`, spec §6.6k) is unchanged: a
    verification is of no Levyrail action (ADR-032 §3.6a), so nothing undoes it.
-4. **The public page** shows, above the verified line: "Reversed on <date>, verified by Levyrail.
-   This receipt shows what was done and checked before." (A delegated undo is reversed by the
-   agent, §10; Levyrail verifies both kinds.) The verified line stays, because it is still true of
+4. **The public page** shows, above the verified line: "Undone on <date>; Levyrail verified the
+   undo. This receipt shows what was done and checked before it." ("Undo" is the word of the
+   dashboard and of this ADR; the line is true of a delegated undo too, §10.) The verified line stays, because it is still true of
    what was done. An undo still in progress, failed or `UNKNOWN` shows nothing (rule 6).
 5. **An undo is never authorized by a policy ALLOW** (F14-16).
    - When `ReceiptV1` gains `undoes`, with the v2 signed body of §3.6, its contract refuses a
