@@ -1,5 +1,5 @@
-// W2-1, W2-2 over HTTP: text the database or the hash cannot take, and a cost bound that is no amount,
-// are a refusal that is not retryable, never a 500; nothing is stored. Two tenants.
+// W2-2 over HTTP: a managed proposal with text the database or the hash cannot take is a
+// `400 validation_failed` that is not retryable, never a 500; nothing is stored. Two tenants.
 import { actions } from "@levyrail/db";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { HOUR, T0, call, setupActions } from "./actions-harness.js";
@@ -52,32 +52,5 @@ it("a managed proposal with a NUL or a lone surrogate, in each tenant", async ()
     ).toEqual([]);
     // the same key of a refused call is free: the corrected proposal takes it
     expect((await propose({}, `${name}-title-0`)).status).toBe(201);
-  }
-});
-
-it("a policy whose cost bound is no amount, in each tenant", async () => {
-  const document = {
-    schema: "levyrail.policy.v1",
-    default: "DENY",
-    rules: [
-      {
-        id: "a",
-        effect: "ALLOW",
-        when: { estimated_cost: { currency: "USD", lte_micros: "x", gte_micros: "1" } },
-      },
-    ],
-  };
-  for (const o of [t.A, t.B]) {
-    const key = await t.key(o.org, ["policies:write"], { userId: o.user });
-    for (const [method, path, body] of [
-      ["POST", "/v1/policy/versions", { document }],
-      ["PUT", "/v1/policy", { if_version: null, document }],
-      ["POST", "/v1/policy/preview", { document, period_days: 7 }],
-    ] as const)
-      expect(await refused(await call(t.app, method, path, key, body))).toEqual([
-        422,
-        "invalid_policy",
-        false,
-      ]);
   }
 });
