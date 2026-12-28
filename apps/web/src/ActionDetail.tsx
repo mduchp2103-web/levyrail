@@ -545,17 +545,6 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
               ),
             )}
           </dd>
-          {/* Only while the offer is open: once decided or lapsed, nothing is left to end (walk 4). */}
-          {authorization.status === "PENDING" && (
-            <>
-              <dt title="After this time the approval request expires and the action will not run.">
-                Offer ends
-              </dt>
-              <dd>
-                <Time at={authorization.expires_at} />
-              </dd>
-            </>
-          )}
           {approval !== null && (
             <>
               <dt>Decision</dt>
@@ -578,6 +567,18 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
             ))}
             <dt>Snapshot hash</dt>
             <dd data-testid="snapshot-hash">{snapshot.hash}</dd>
+            {/* Only while the offer is open: once decided or lapsed, nothing is left to end (walk
+                4). "Approve by" says it in sight; the exact moment stays here (C12's nit 3). */}
+            {authorization.status === "PENDING" && (
+              <>
+                <dt title="After this time the approval request expires and the action will not run.">
+                  Offer ends
+                </dt>
+                <dd>
+                  <Time at={authorization.expires_at} />
+                </dd>
+              </>
+            )}
           </dl>
         </details>
       </PlainCard>
