@@ -23,7 +23,11 @@ export interface ProblemExtra {
  * names the path, whatever built it (the time budget, the closed gate, the 404), and such an answer
  * is never stored. (The second prefix: C2's OK, levyrail-ops #5 8069849708.)
  */
-const BEARER_PREFIXES = ["/public/receipts/", "/public/verifications/"] as const;
+const BEARER_PREFIXES = [
+  "/public/receipts/",
+  "/public/verifications/",
+  "/public/checks/", // the id of a check names it to its asker (ADR-038 §2.6)
+] as const;
 
 function instanceOf(c: Context): string | undefined {
   // The routed path (decoded: `/public/%72eceipts/<id>` reaches the same handler as the plain one),
