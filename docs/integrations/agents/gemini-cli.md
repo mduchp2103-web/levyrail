@@ -97,7 +97,24 @@ Seven tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `ge
 `report_result` and `undo_action` (it proposes the undo of an action; a person approves it). None of
 them approves an action. A person approves in the dashboard.
 
+Two more, `verify` and `get_verification`, when the server offers checks: Levyrail reads the source
+and says whether what the agent wrote is there. They need no policy and no approval.
+
 ## Check that it works
+
+### First: a check at the source
+
+You need Notion connected on the **Connections** page of your dashboard, and a tool in this agent that
+makes Notion pages. (`verify` also reads Shopify products, articles and refunds.)
+
+1. Ask Gemini CLI: "Make a page titled Levyrail test under my Notion page, then verify it with Levyrail." Say
+   which page.
+2. The answer should start with `VERIFIED` and give a verification ID. Any other verdict means the
+   page is not confirmed. `still reading` means: ask for the verification again later.
+
+### Or: a proposal that you approve
+
+This needs no connected source.
 
 1. Ask Gemini CLI: "Propose a custom.hello action with Levyrail." It should tell you that the action needs
    approval and give you the action's ID.
