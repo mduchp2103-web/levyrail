@@ -462,8 +462,18 @@ class Transport:
         # A 2xx is the answer, whatever it says (a 202, an UNKNOWN outcome): a value, never an error
         # to retry. One that is not JSON is not an answer to rely on; an empty one is only a 204.
         if ok:
-            return Ok(value) if parsed and (text != "" or status == 204) else invalid()
+            if not parsed or (text == "" and status != 204):
+                return invalid()
+            # Every JSON route answers an object (or a list); a bare null, number or string on a
+            # 200 is not an answer the SDK can hand to a caller (R6PY-5).
+            if text != "" and not isinstance(value, (dict, list)):
+                return invalid()
+            return Ok(value)
 
+        # An answer that is not the API's own problem document and that a gateway gives after the
+        # request may have been handled (a final 1xx, 408, 499) does not prove that nothing was
+        # done (R6PY-4); a bare 5xx never did (hard rule 5). Any other bare 4xx stays a refusal.
+        unproven = changes_state and (status >= 500 or status < 200 or status in (408, 499))
         asked = parse_retry_after(res.getheader("Retry-After"), self._now())
         seconds = asked.seconds if asked is not None else None
         after_unreadable = asked is not None and asked.unreadable
@@ -517,9 +527,9 @@ class Transport:
             code="unknown",
             retryable=False,
             retry_after_seconds=seconds,
-            **known(gateway_5xx),
+            **known(unproven),
         )
-        return Failed(HttpFailure(status, seconds, after_unreadable), gateway_5xx, error)
+        return Failed(HttpFailure(status, seconds, after_unreadable), unproven, error)
 
     def send(self, call: Call) -> Any:
         """Checks the call, sends it once, returns the value or raises the error."""
