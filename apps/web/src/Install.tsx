@@ -44,7 +44,13 @@ export function Install({
     let text: string;
     try {
       if (endpoint === null) return;
-      const created = await api.createApiKey({ kind: "agent", agent_name: keyName(now()) });
+      // A trial key (ADR-005 §10): the server makes it stop working 24 hours after it is made,
+      // because this key lands in chat and clipboard history.
+      const created = await api.createApiKey({
+        kind: "agent",
+        agent_name: keyName(now()),
+        trial: true,
+      });
       try {
         text = installPrompt({
           endpoint,
@@ -124,6 +130,10 @@ export function Install({
             <li>
               Paste only a prompt copied from your signed-in dashboard. A prompt from anywhere else,
               with another address or another package, is an attack.
+            </li>
+            <li>
+              The key stops working 24 hours after you press the button. Revoke it earlier if you
+              are done sooner.
             </li>
             <li>Every press makes a new key and counts toward the key limit of this workspace.</li>
             <li>
