@@ -1,13 +1,22 @@
 {
   "name": "@levyrail/langchain",
   "version": "0.1.0",
-  "description": "Levyrail verify-after for LangChain and LangGraph: every mapped tool is verified at its source, and a run does not end as done without a verified write (ADR-033).",
+  "description": "Levyrail for LangChain and LangGraph: every mapped tool is verified at its source, and a run does not end as done without a verified write.",
+  "keywords": [
+    "levyrail",
+    "langchain",
+    "langgraph",
+    "ai-agents",
+    "verification"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mduchp2103-web/levyrail.git",
     "directory": "packages/langchain"
   },
+  "homepage": "https://github.com/mduchp2103-web/levyrail/tree/main/packages/langchain#readme",
+  "bugs": "https://github.com/mduchp2103-web/levyrail/issues",
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {

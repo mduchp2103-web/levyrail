@@ -1,13 +1,21 @@
 {
   "name": "@levyrail/claude-agent-sdk",
   "version": "0.1.0",
-  "description": "Levyrail verify-after for the Claude Agent SDK: every mapped write tool is verified at its source, and a run does not end as done without a verified write (ADR-033).",
+  "description": "Levyrail for the Claude Agent SDK: every mapped write tool is verified at its source, and a run does not end as done without a verified write.",
+  "keywords": [
+    "levyrail",
+    "claude-agent-sdk",
+    "ai-agents",
+    "verification"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mduchp2103-web/levyrail.git",
     "directory": "packages/claude-agent-sdk"
   },
+  "homepage": "https://github.com/mduchp2103-web/levyrail/tree/main/packages/claude-agent-sdk#readme",
+  "bugs": "https://github.com/mduchp2103-web/levyrail/issues",
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
