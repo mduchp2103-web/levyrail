@@ -43,6 +43,8 @@ console.log(v.verdict, v.failed); // VERIFIED null, or MISMATCH title: the place
   does not fit its type is `invalid_payload`, and `error.detail` names what is wrong, such as `invalid_parent`.
 - **Only `verdict: "VERIFIED"` means it happened as claimed.** After any other answer, do not repeat the
   write: `MISMATCH`, `NOT_FOUND`, `PENDING` and `UNVERIFIABLE` are answers, not errors.
+- **The receipt is on the dashboard** at `https://<your dashboard>/v/<verification_id>`, with the public link and
+  the evidence pack.
 - **`state: "reading"` (a `202`) has no verdict yet:** read it again with `getVerification`.
 - **It is a write call with a key,** so the rules of [What it resends](#what-it-resends-and-what-it-never-does) hold. After an unknown outcome, resend with the
   same `idempotencyKey`.
