@@ -214,7 +214,7 @@ Otherwise the action stays `self_reported` with the reason visible and is **neve
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | A different amount, currency or status, or an older refund | `mismatch`, with the failing check named                                        |
 | The refund id is already the proof of another action       | `mismatch`, `object_reused`                                                     |
-| Stripe says `pending`                                      | pending, not passed                                                             |
+| Stripe says `pending` or `requires_action`                 | pending, not passed                                                             |
 | The id your agent reported is a refund of ANOTHER payment  | `mismatch`, `wrong_parent` (Stripe only: Shopify has no lookup by refund id)    |
 | The id your agent reported is not a refund of this payment | `reported_not_in_payment`; nothing is concluded                                 |
 | A refund stamped in the same second as the token           | `same_second_as_token`; nothing is concluded (Stripe and Shopify stamp seconds) |
@@ -277,7 +277,7 @@ propose (`422 invalid_payload`, `account_mismatch`) and again when the read is m
 Levyrail reads the order's refunds and shows `verified` only if the refund belongs to that order,
 every refund transaction succeeded, the transactions add up to the amount and currency, and it was
 created after your token (by the second; the token's own second proves nothing), and no other action already used it. The table above
-applies unchanged; Shopify's `pending` is pending; `failure` and `error` are a `mismatch`.
+applies unchanged; Shopify's `pending`, and a status Levyrail does not know, are pending; `failure` and `error` are a `mismatch`.
 
 **The `reason` is not compared**: it is for the approver only, is not read from Shopify and is never
 in the evidence, so a refund made with another reason is still `verified`.

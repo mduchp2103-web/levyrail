@@ -95,8 +95,9 @@ export function judgeRefunds(want: Expected, read: ConnectorRead<Candidate>): Co
       evidence: evidence(provider, "mismatch", o, { failed, matched_by }),
     });
     if (o.parent !== want.parent) return mismatch("wrong_parent");
-    if (o.status === "pending") return unknown("pending", o, matched_by);
-    if (o.status !== want.success) return mismatch("status");
+    if (ENDED_WITHOUT_MONEY.has(o.status)) return mismatch("status");
+    // On its way, waiting for a step of the customer, or a status that is not known: not settled.
+    if (o.status !== want.success) return unknown("pending", o, matched_by);
     if (o.currency !== want.currency) return mismatch("currency");
     if (o.amount_minor !== want.amount_minor) return mismatch("amount");
     const made = second(o.created_at);
