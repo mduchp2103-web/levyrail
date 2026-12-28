@@ -133,6 +133,8 @@ export type AddClientOrgResult =
   /** The key is in use with another fingerprint: `409 idempotency_key_mismatch`. */
   | { readonly kind: "idempotency_conflict" }
   | { readonly kind: "limit_reached" }
+  /** The person does not hold the account (ADR-017 §2.5): `403 not_account_holder`. */
+  | { readonly kind: "not_account_holder" }
   | { readonly kind: "invalid_session" }
   | { readonly kind: "locked" };
 
@@ -141,7 +143,8 @@ export type AddClientOrgResult =
  * sign-up makes for a client (the org, the person's user, the budget, the default policy, the
  * agent) plus `client_added`, in one transaction. It does not switch.
  * `limit_reached`: the account has `maxClients` client orgs already; the count is taken under a
- * row lock on the account org. `locked`: the session's org or the account is locked.
+ * row lock on the account org. `not_account_holder`: the session's person is not the holder of the
+ * account, or it has none; a repeated key is answered before this. `locked`: the session's org or the account is locked.
  * Nothing is written unless `added`.
  *
  * `idempotencyKey` (the header, 1 to 255 printable ASCII characters) and `fingerprint` (SHA-256
@@ -176,6 +179,7 @@ export async function addClientOrg(
   if (r === undefined) throw new Error("add_client_org returned no row");
   if (
     r.outcome === "limit_reached" ||
+    r.outcome === "not_account_holder" ||
     r.outcome === "invalid_session" ||
     r.outcome === "locked" ||
     r.outcome === "idempotency_conflict"

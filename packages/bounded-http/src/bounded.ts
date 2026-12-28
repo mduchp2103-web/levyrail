@@ -1,6 +1,6 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import type { IncomingMessage } from "node:http";
-import type { LookupFunction } from "node:net";
+import { type LookupFunction, isIP } from "node:net";
 import { request } from "node:https";
 import { classifyAddress, isMetadataAddress } from "./address.js";
 
@@ -309,8 +309,10 @@ async function bounded(
       )
         throw new Stop("blocked_host");
       // The lookup counts against the same deadline as the request and the body.
+      // A host that is an address is checked itself (F16-25): the socket asks no lookup for it.
+      const literal = isIP(host);
       const addresses = await Promise.race([
-        lookup(host),
+        literal === 0 ? lookup(host) : [{ address: host, family: literal }],
         new Promise<never>((_, reject) => {
           if (signal.aborted) reject(new Stop("timeout"));
           signal.addEventListener(

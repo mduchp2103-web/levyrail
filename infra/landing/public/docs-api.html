@@ -146,9 +146,10 @@
           </p>
           <h2 id="approve">Approve it</h2>
           <p>
-            With <code>REQUIRE_APPROVAL</code>, a person approves it. From a script, a person&#x27;s
-            key approves the <code>snapshot_hash</code> the proposal returned. An agent key cannot
-            approve.
+            With <code>REQUIRE_APPROVAL</code>, a person approves it. A person approves in the
+            dashboard or, if you turn it on, in a linked chat account. From a script, a
+            person&#x27;s key approves the <code>snapshot_hash</code> the proposal returned. An
+            agent key cannot approve.
           </p>
           <div class="code" tabindex="0" role="group" aria-labelledby="approve">
             <pre><code>curl -sS -X POST &quot;https://api.levyrail.com/v1/approvals/$ACTION_ID/decision&quot; \

@@ -19,6 +19,8 @@
 - Amended 25/12/2026 (§9 point 5 decided "publishing as for an action, in a later PR"; C8's
   proposal, levyrail-ops #5 8062812671 and 8063255151): §3.6a, publishing a verification, its
   public read and its data. It also amends ADR-017 §2.2 (the route's minimum role, `admin`).
+- Amended 28/12/2026 (accepted, levyrail-ops #5, 8150709470): §3.7, a refund made twice is not
+  verified as one, in a verification and in an action's own check.
 - Owner of what follows:
   - **C3:** the spec, the contract, the OpenAPI, the verdict table, and the SDK, MCP and n8n
     methods;
@@ -477,8 +479,9 @@ points fixed for this kind, and the shared vectors
 unchanged. Its salt is a fresh 32-byte CSPRNG value per signature, kept in the verification's own
 leaf row and never in the batch row. The two kinds cannot collide: the JWS signs `schema` and its
 header's `typ` differs. C3 writes this into the ADR-023 amendment; C13 gates it. **Amended 24/12:**
-verification leaves enter the daily batch from January 2027; until then a verification receipt is
-signed and not anchored, and nothing public says it is anchored.
+verification leaves enter the daily batch as soon as anchoring is turned on, which stays off until
+January 2027 (no date in the code holds them back); until then a verification receipt is signed and
+not anchored, and nothing public says it is anchored.
 
 **The page.** A verification is private to its org, and the owner sees it at `<app>/v/<id>`. A
 public page needs the same act of publishing as an action's (spec §6.6), as §3.6a sets out. Its
@@ -537,9 +540,10 @@ within seconds of `done`, and `GET` then carries the JWS. Lite does not wait for
 - it is not a re-check (`rechecks_of` is `null`). ADR-034 keeps re-checks off public pages, and a
   re-check's own page needs its own decision;
 - it is signed: a `verification_signatures` row exists whose `kid` is not revoked (ADR-018 §5).
-  Verification receipts are not anchored before January 2027, so with every key revoked nothing is
-  left that a visitor could check: the page becomes the generic `404`. Once the verification is
-  signed again under a current key (ADR-018a §2.5, §2.7), the same `public_id` answers again;
+  Verification receipts are not anchored while anchoring is off (until January 2027), so with
+  every key revoked nothing is left that a visitor could check: the page becomes the generic
+  `404`. Once the verification is signed again under a current key (ADR-018a §2.5, §2.7), the
+  same `public_id` answers again;
 - the org's content is not erased.
 
 `MISMATCH`, `NOT_FOUND`, `PENDING` and `UNVERIFIABLE` are never public. A page is a claim the org
@@ -575,8 +579,8 @@ its public verification pages, and `DELETE …?withdraw_public_links=true` withd
 - **Never in it:** `external`, `expected`, the object's id or URL, the account, or any tenant,
   client, user, agent, key or site id.
 - **Not in this version**, each needing its own amendment:
-  - `anchors`: verification leaves enter the daily batch from January 2027 (§3.6), and until then
-    nothing public says a verification is anchored;
+  - `anchors`: verification leaves enter the daily batch once anchoring is turned on (§3.6), and
+    until then nothing public says a verification is anchored;
   - a public evidence pack: ADR-034 §4.1's public pack is an action's;
   - `confirmations`: ADR-034 §3 lists them on a verification's public page "once that page
     ships". That list comes with its own amendment of ADR-034, not here.
@@ -641,6 +645,18 @@ route is gated by C14.
 | 10. Seconds, or async                    | §3.2                                                                                                                                                                                                                                                                             | C3                                                                                                            |
 | `PENDING` re-reads                       | §3.3. Each read is recorded before it is made, and no read is ever a write                                                                                                                                                                                                       | C1                                                                                                            |
 | A per-field diff                         | Needs judges and ports to return each compared field's keyed hash: a change to every adapter, in its own ADR                                                                                                                                                                     | C3                                                                                                            |
+
+**A refund made twice (amended 28/12/2026).** A refund passes every check, and the read shows a
+second one of the same payment or order, with the same amount and currency, not failed or canceled,
+and not provably made before the time the check counts from (the token's, or `since`). Then the
+answer is `unknown` / `ambiguous`, which a verification shows as `UNVERIFIABLE`: "more than one
+object matches". It is so also when the agent names one of the two: the source shows the money going
+back twice, and one of them may be a mistake, so a person looks. Two equal refunds that were both
+intended get the same answer. A refund of another amount or currency, one that failed or was
+canceled, and one made before that time do not count as the second. A verdict already stored is not
+changed by a refund made later; a new check sees it. In WooCommerce, where one recorded by hand
+counts too, a reported refund is still read alone: there the rule holds only when no id was
+reported, until its port reads the order's list as well.
 
 ### 3.8 The counter and the quota
 
