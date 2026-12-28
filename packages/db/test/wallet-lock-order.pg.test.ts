@@ -150,6 +150,13 @@ describePg("the budget is locked before the wallet's limits (F14-9, real Postgre
     }
   });
 
+  it("an approval that goes through does too", async () => {
+    for (const t of [a, b]) {
+      const id = await pay(t, 10n);
+      expect(await between(t, () => approve(t, id))).toBe(true);
+    }
+  });
+
   it("an approval that finds the limit changed does too, and gives both holds back", async () => {
     for (const t of [a, b]) {
       const id = await pay(t, 10n);
@@ -175,6 +182,6 @@ describePg("the budget is locked before the wallet's limits (F14-9, real Postgre
     const done = await Promise.allSettled(
       [...Array(30).keys()].map((i) => flow(i % 5 === 0 ? b : a)),
     );
-    expect(done.filter((r) => r.status === "rejected")).toEqual([]);
+    expect(done.filter((r) => r.status === "rejected" || !r.value)).toEqual([]);
   });
 });

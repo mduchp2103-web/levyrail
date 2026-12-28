@@ -2,7 +2,8 @@
 -- limits (0055, 0060). The approval and the token of an x402.payment locked the wallet here and the budget
 -- after it (release_hold, start_call), so payments of one wallet at the same time ended each other as
 -- deadlocks. wallet_recheck (0061) now takes the budget first, whether or not the caller needs it later:
--- one order on every path. Nothing else of it changes; grants stay (REPLACE).
+-- one order of these two on every path. The lock is held to the caller's commit; under REPEATABLE READ (no
+-- caller uses it) an approval can now get 40001, as a proposal does. Grants stay (REPLACE).
 CREATE OR REPLACE FUNCTION wallet_recheck(p_action uuid) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
