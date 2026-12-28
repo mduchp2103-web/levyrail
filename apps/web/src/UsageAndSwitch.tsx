@@ -195,8 +195,10 @@ export function UsageAndSwitch({
       await api.setKillSwitch(request);
       setDone(
         request.scope === "org"
-          ? `Workspace switch is now ${request.state.toUpperCase()}.`
-          : `Key switch for ${keyName(request.api_key_id)} is now ${request.state.toUpperCase()}.`,
+          ? request.state === "on"
+            ? "All agents are now paused."
+            : "Agents are no longer paused."
+          : `${keyName(request.api_key_id)} is ${request.state === "on" ? "now paused" : "no longer paused"}.`,
       );
       if (request.scope === "org") setReason("");
       else setKeyReason("");
@@ -280,10 +282,10 @@ export function UsageAndSwitch({
             )}
             <p data-testid="org-switch" tabIndex={-1}>
               {org.state === "on"
-                ? `Workspace switch ON since ${org.since === null ? "an unknown time" : utcText(org.since)}: Levyrail refuses new proposals and execution tokens for this workspace.`
+                ? `Agents paused since ${org.since === null ? "an unknown time" : utcText(org.since)}: Levyrail refuses new proposals and execution tokens for this workspace.`
                 : othersOn
-                  ? "Workspace switch OFF, but another switch above or below still applies."
-                  : "Workspace switch OFF."}
+                  ? "Agents not paused here, but another pause above or below still applies."
+                  : "Agents not paused."}
             </p>
             {org.state === "on" && setBy(org) !== "" && <p>{setBy(org).trim()}</p>}
             {status.value.api_keys.length > 0 && (
@@ -298,8 +300,8 @@ export function UsageAndSwitch({
             )}
             <p>
               {org.state === "on"
-                ? "Switching off restores nothing by itself: revoked tokens stay revoked, and actions that became UNKNOWN stay UNKNOWN until someone settles them."
-                : "Switching on makes Levyrail refuse every new proposal and execution token of this workspace, revoke the tokens already issued (their actions become UNKNOWN unless a result was reported) and stop its own dispatch. It cannot stop a call your agent has already started. Approvals, rejections, cancels, result reports and reads continue."}
+                ? "Resuming restores nothing by itself: revoked tokens stay revoked, and actions that became UNKNOWN stay UNKNOWN until someone settles them."
+                : "Pausing makes Levyrail refuse every new proposal and execution token of this workspace, revoke the tokens already issued (their actions become UNKNOWN unless a result was reported) and stop its own dispatch. It cannot stop a call your agent has already started. Approvals, rejections, cancels, result reports and reads continue."}
             </p>
             <form
               className="lr-switch-form"
@@ -329,8 +331,8 @@ export function UsageAndSwitch({
                 disabled={busy}
                 aria-disabled={reason.trim() === "" ? true : undefined}
               >
-                {/* R10-F6: the button that turns the switch off says it resumes the agents. */}
-                {turnTo === "on" ? "Switch on: refuse new proposals and tokens" : "Resume agents"}
+                {/* R10-F6: the buttons say what pressing does, as the top bar does. */}
+                {turnTo === "on" ? "Pause all agents" : "Resume agents"}
               </button>
             </form>
             <h3>Switch one key</h3>
@@ -403,8 +405,10 @@ export function UsageAndSwitch({
                   aria-disabled={keyReason.trim() === "" ? true : undefined}
                 >
                   {keyTurnTo === "on"
-                    ? "Switch this key on: refuse its proposals and tokens"
-                    : "Resume this key"}
+                    ? "Pause this key"
+                    : chosen.revoked_at !== null
+                      ? "Resume this key (it stays revoked)"
+                      : "Resume this key"}
                 </button>
               </form>
             )}
