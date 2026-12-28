@@ -4,6 +4,7 @@
 // variable and never its value; the API still starts.
 import { createPinnedPool } from "@levyrail/db";
 import type { OwnerDeps } from "../routes/owner.js";
+import { urlUser } from "../auth/config.js";
 import { ownerConfig } from "./step-up.js";
 
 /** The one function the page reads: no parameter, totals only, executable by its own role (C1). */
@@ -37,6 +38,39 @@ function databaseUrlRight(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** The logins of the other roles of the API's own environment: the owner's page never uses one of them. */
+const OTHER_LOGINS = [
+  "levyrail_runtime",
+  "levyrail_auth_runtime",
+  "levyrail_worker_runtime",
+  // The database's own owner (render.yaml): the API does not carry its URL, but it can be pasted.
+  "levyrail_owner",
+] as const;
+const OTHER_URLS = ["DATABASE_URL", "DATABASE_URL_AUTH", "MIGRATION_DATABASE_URL"] as const;
+
+/** The login that `pg` would use for a URL (a `user` parameter wins over the userinfo), lower case. */
+function userOf(url: string | undefined): string | undefined {
+  if (url === undefined || url === "") return undefined;
+  return urlUser(url)?.toLowerCase();
+}
+
+/**
+ * True when the owner's URL names the same login as the runtime, the auth or the migration URL of this
+ * environment, or one of the fixed runtime logins (ADR-005 §18: "never the runtime login"). The page
+ * would then read with a role that can do more than call the one function. Compared by user, never
+ * printed.
+ */
+function sameLoginAsAnother(
+  env: Readonly<Record<string, string | undefined>>,
+  url: string,
+): boolean {
+  const mine = userOf(url);
+  // A login that cannot be read is refused: `pg` may still resolve it to one of the others.
+  if (mine === undefined) return true;
+  const others = [...OTHER_LOGINS, ...OTHER_URLS.map((n) => userOf(env[n]))];
+  return others.some((u) => u !== undefined && u === mine);
 }
 
 export function ownerFromEnv(
@@ -76,7 +110,8 @@ export function ownerFromEnv(
     LEVYRAIL_OWNER_TOTP_SECRET: env.LEVYRAIL_OWNER_TOTP_SECRET ?? "",
   });
   if (secretOnly === null) wrong.push("LEVYRAIL_OWNER_TOTP_SECRET");
-  if (!databaseUrlRight(url)) wrong.push("LEVYRAIL_OWNER_DATABASE_URL");
+  if (!databaseUrlRight(url) || sameLoginAsAnother(env, url))
+    wrong.push("LEVYRAIL_OWNER_DATABASE_URL");
   if (config === null || wrong.length > 0) {
     log(`owner page off: ${[...new Set(wrong)].join(", ")} not set or not right`);
     return undefined;

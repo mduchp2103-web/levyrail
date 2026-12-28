@@ -171,6 +171,9 @@ export function Confirmations({
   const [done, setDone] = useState("");
   const [asking, setAsking] = useState(false);
   const withdrawWrap = useRef<HTMLSpanElement>(null);
+  // R10-F7: the client's link is sent only after one line says where it goes.
+  const [askingLink, setAskingLink] = useState(false);
+  const linkWrap = useRef<HTMLSpanElement>(null);
   const latest = useRef(0);
   const heads = {
     agency: useRef<HTMLHeadingElement>(null),
@@ -263,21 +266,22 @@ export function Confirmations({
   const clientActive = clientParty.active;
 
   const sendLink = (
-    <Button
-      icon={<Icon name="mail" />}
-      loading={busy === "client"}
-      onClick={() => {
-        if (busy === null)
-          void act(
-            "client",
-            () => api.requestConfirmationLink(actionId),
-            "Link sent to the client's address.",
-          );
-      }}
-    >
-      Send a confirmation link
-    </Button>
+    <span ref={linkWrap}>
+      <Button
+        icon={<Icon name="mail" />}
+        loading={busy === "client"}
+        onClick={() => {
+          if (busy === null) setAskingLink(true);
+        }}
+      >
+        Send a confirmation link
+      </Button>
+    </span>
   );
+  const backToLink = () => {
+    setAskingLink(false);
+    linkWrap.current?.querySelector("button")?.focus();
+  };
 
   return (
     <section aria-label="Confirmations" className="lr-card receipt-card">
@@ -398,6 +402,46 @@ export function Confirmations({
           />
         )}
       </ul>
+      {askingLink && client.kind !== "sent" && client.kind !== "no_address" && (
+        // Away from the first button, so the second click of a double click cannot send (R10-F7).
+        <div
+          role="alertdialog"
+          aria-labelledby="link-ask"
+          className="lr-confirm-dialog"
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            backToLink();
+          }}
+        >
+          <p id="link-ask">
+            Send the link by e-mail to the address the agency registered for this client? It is
+            valid for 7 days.
+          </p>
+          <p>
+            <Button
+              variant="primary"
+              onClick={() => {
+                if (busy !== null) return;
+                setAskingLink(false);
+                void act(
+                  "client",
+                  () => api.requestConfirmationLink(actionId),
+                  "Link sent to the client's address.",
+                );
+              }}
+            >
+              Send the link
+            </Button>{" "}
+            <Button
+              autoFocus // the safe default takes the focus
+              onClick={backToLink}
+            >
+              Cancel
+            </Button>
+          </p>
+        </div>
+      )}
       {asking && active !== null && (
         // Away from the first button, so the second click of a double click cannot confirm.
         <div
