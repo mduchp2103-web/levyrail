@@ -67,7 +67,7 @@ describe("a stored change is announced (W11-5)", () => {
     await screen.findByText(/^Workspace switch ON since/);
     expect(live()).toContain("Workspace switch is now ON.");
     fireEvent.change(reason(), { target: { value: "rotated" } });
-    fireEvent.click(screen.getByRole("button", { name: "Switch off" }));
+    fireEvent.click(screen.getByRole("button", { name: "Resume agents" }));
     await screen.findByText(
       "Workspace switch OFF, but another switch above or below still applies.",
     );
@@ -76,7 +76,7 @@ describe("a stored change is announced (W11-5)", () => {
     expect(sent.map((s) => s.state)).toEqual(["on", "off"]);
     // A key's change is said with the key's name (C9, 8040398776).
     fireEvent.change(screen.getByLabelText(/^Why this key/), { target: { value: "rotated" } });
-    fireEvent.click(screen.getByRole("button", { name: "Switch this key off" }));
+    fireEvent.click(screen.getByRole("button", { name: "Resume this key" }));
     await screen.findByText(new RegExp(`^Key ${KEY_B}: switch off since`));
     expect(live()).toContain("Key switch for sample-agent is now OFF.");
   });
