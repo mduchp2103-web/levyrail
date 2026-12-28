@@ -322,9 +322,49 @@ describe("publicPageVerdict: not found", () => {
     for (const [html, asked] of [
       ["The ticket price is 100<price-cents>.50</price-cents> euros", "The ticket price is 100"],
       ["The ticket price is 100<output>.50</output> euros", "The ticket price is 100"],
+      ["The ticket price is 100<s>.50</s> euros", "The ticket price is 100"],
+      ["The ticket price is 100<select><option>000</select> euros", "The ticket price is 100"],
+      ["The ticket price is 100<img src=000.png> euros", "The ticket price is 100"],
+      ["The ticket price is 100<svg></svg>000 euros", "The ticket price is 100"],
+      ["The ticket price is 100\u2029000 euros", "The ticket price is 100"],
+      ["The ticket price is 100&#xfdd1;000 euros", "The ticket price is 100"],
+      [
+        "The ticket price is 100<button style='display:inline'>.50</button> euros",
+        "The ticket price is 100",
+      ],
+      ["Our library shop is open<s>ing soon</s>", "Our library shop is open"],
+      ["Our library shop is re<x-more>open again today</x-more>", "open again today"],
       ["Our library shop is open<x-more>ing soon</x-more>", "Our library shop is open"],
     ] as const)
       expect(says(page(`<p>${html}</p>`), asked), html).toBe("UNVERIFIABLE differs_in_form");
+  });
+
+  it("pages of components, without a space between their tags, are read by their parts", () => {
+    const cards = "<my-card><my-title>We launched on 28 December</my-title><my-text>The town was glad of it.</my-text></my-card>"; // prettier-ignore
+    for (const asked of [
+      "We launched on 28 December",
+      "The town was glad of it.",
+      "28 December The town was glad",
+    ])
+      expect(says(page(cards), asked), asked).toBe("VERIFIED");
+    expect(says(page("<p>Hours<svg></svg>Open until late today</p>"), "Open until late today")).toBe("VERIFIED"); // prettier-ignore
+    expect(says(page("<span style='display:block'>Open until late today</span><b>Hours</b>"), "Open until late today")).toBe("VERIFIED"); // prettier-ignore
+  });
+
+  it("the reader's own signs mean nothing in a page or in what is asked", () => {
+    const text = `The ticket price is 100\ufdd1000 euros. ${"More words. ".repeat(20)}`;
+    expect(says(page("", { type: "text/plain", text }), "The ticket price is 100")).toBe("UNVERIFIABLE differs_in_form"); // prettier-ignore
+    expect(says(page("<p>The ticket price</p><p>is 100 euros</p>"), "The ticket price\ufdd1is 100 euros")).toBe("UNVERIFIABLE differs_in_form"); // prettier-ignore
+    expect(says(page("<p>Entry:<img src=coin.png>5 euros for each visitor</p>"), "5 euros for each visitor")).toBe("VERIFIED"); // prettier-ignore
+  });
+
+  it("a date before another number of its line is whole", () => {
+    for (const after of [" · 5 min read", " | 12 comments", ": 15 000 people came"])
+      expect(says(page(`<p>Published on 28 December 2026${after}</p>`), "Published on 28 December 2026"), after).toBe("VERIFIED"); // prettier-ignore
+  });
+
+  it("a name in a style that looks like a rule is none", () => {
+    expect(says(page(`<p style="font-family:'a;display:none;b'">${TEXT}</p>`))).toBe("VERIFIED");
   });
 
   it("numbers in two blocks are two numbers", () => {
