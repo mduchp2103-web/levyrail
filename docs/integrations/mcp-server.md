@@ -63,6 +63,15 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 - **Only the path of the request line is read**; the client's `Host` header is never parsed, and a
   request that cannot be read is `400`, so no request can stop the process.
 
+- **Bodies** are read before the API has checked any key, so what they can hold is bounded
+  (`src/body-budget.ts`). A whole body has 10 seconds to arrive, else `408` `{"error":"body_timeout"}`.
+  One address (an IPv6 client by its /64) may have 8 MiB of bodies in the process at once, and all
+  callers together 32 MiB, else `503` `{"error":"too_many_bodies"}` with `Retry-After: 1`. The first
+  64 KiB of a body may go to 12 MiB and 48 MiB, so large bodies do not refuse ordinary calls, and
+  small ones are bounded too. A body counts until its answer is ready. On both answers the connection
+  is closed; headers that do not end in about 10 seconds close it too. The numbers are per process,
+  and are bytes as they arrive: in memory a body takes several times that.
+
 Tests: the shell tests of `docs/debut/install-spec.md` §5.5 plus the rules above (`test/http.test.ts`):
 two keys in one process see only their own data; the key appears in no response or captured output; a
 foreign `Origin` is `403`; `GET`/`DELETE` are `405`; a body over 1 MiB is `413`; broken JSON is `400`;
@@ -97,7 +106,10 @@ Rules:
    Two keys behind one address each get their own per-key allowance, and share only the broad
    per-address cap. A request is counted only when **every** bucket that applies lets it through: a
    refusal by the address cap spends none of the tenant's own count, and a refusal by the tenant's
-   count spends none of the address cap.
+   count spends none of the address cap. A **quarter** of the address cap is closed to keys the API has not
+   accepted (point 7), so junk keys sent from a hosted client's address leave that much to the
+   accepted keys behind the same address. It helps only a key accepted before, in this process: during
+   such a flood a key that is new, or not seen since a restart, waits like the junk (point 7).
 3. **The address is read as the API reads it:** `LEVYRAIL_MCP_TRUSTED_PROXY_HOPS` (default `0`; with
    `NODE_ENV=production`, as the image sets, the process refuses to start without it) is the MCP's own
    number of proxies in front, set in `render.yaml` (levyrail-mcp), and the address is the element that many places **from the right** of
@@ -404,7 +416,7 @@ Tests: `test/confirmations-tool.test.ts`.
 
 A failed call is a tool result with `isError: true` whose text is JSON with `code`, `status` (`null`
 for a network failure), `retryable`, `outcome_unknown`, `attempts`, `idempotency_key` and, when the
-API sent them, `retry_after_seconds`, the field `errors`, `scope` (of a `kill_switch_active`), and
+API sent them, `retry_after_seconds`, `detail` when it is a code such as `invalid_title` (never a sentence), the field `errors`, `scope` (of a `kill_switch_active`), and
 `limit` and `held` (of a `wallet_limit_exceeded`; `held` only for `per_day` or `per_month`, a
 decimal string of atomic units), and `reason` (of a `not_undoable`). It never contains the key, the request body or the URL's
 credentials.

@@ -599,6 +599,18 @@ describe("(f) review of the node by an independent reader", () => {
     expect(sent(from)).toHaveLength(0);
   });
 
+  it("a payload that cannot be written as JSON is refused here, not called an unknown outcome", async () => {
+    const from = mock.requests.length;
+    const deep = "[".repeat(50_000) + "]".repeat(50_000);
+    for (const n of ["1e400", deep]) {
+      const payload = `{"method":"GET","url":"https://a.example","summary":"t","n":${n}}`;
+      expect(await one(propose("x", { payload }), { cof: true })).toMatchObject({
+        error: { code: "invalid_parameter", attempts: 0, outcome_unknown: false },
+      });
+    }
+    expect(sent(from)).toHaveLength(0);
+  });
+
   it("an error that is not the API's: a keyed call may have been done, a read has nothing to settle", () => {
     expect(failure(new Error("boom"), "k1")).toMatchObject({
       code: "unknown_error",
