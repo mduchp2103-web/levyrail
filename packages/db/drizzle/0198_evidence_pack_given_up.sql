@@ -1,9 +1,9 @@
 -- F16-5 (ADR-034 §4.2, §4.3): a list whose build was given up is not served as current.
 CREATE INDEX "evidence_pack_sign_jobs_ended_idx" ON "evidence_pack_sign_jobs" USING btree (coalesce("action_id", "verification_id"),"audience","created_at") WHERE "evidence_pack_sign_jobs"."status" IN ('done', 'cancelled');--> statement-breakpoint
 -- 0177's body and one case more: also while the receipt's latest job was given up (its lease lapsed ten
--- times, claim_evidence_pack_sign_job). The change that asked for that list is in no list, and its PDF may
--- show what is no longer so, such as the address of a page that was withdrawn (§4.3). The pack is then
--- served unsigned, and that download asks for a new job, the latest from there on.
+-- times, claim_evidence_pack_sign_job). The change that asked for that list is in no list yet, so the
+-- stored one is not the current one (§4.3). The pack is then served unsigned, and that download asks for a
+-- new job, the latest from there on.
 -- A job is given up while it is claimed, and a queued one waits for the claimed one, so the latest by
 -- created_at is the last one handed out.
 -- Each part reads one index of the receipt: the two of 0176 for a job that waits or runs, the new one for the
