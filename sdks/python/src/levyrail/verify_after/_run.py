@@ -149,8 +149,25 @@ def classify_error(exc: BaseException) -> Outcome:
     return Outcome("NOT_CHECKED", reason="rejected", code="client_error")
 
 
-def outcome_of(answer: object) -> Outcome:
-    """The server's answer as an outcome: one of the five verdicts, or ``READING``."""
+def _about(answer: Mapping[str, Any], expected_type: str | None, call_id: str | None) -> bool:
+    """Whether the answer can be about this write. A field the answer carries must match what was
+    asked: the type of the mapped tool and the call id sent as ``external.action_id`` (R6PY-2).
+    A field it leaves out is not held against it."""
+    if expected_type is not None and answer.get("type", expected_type) != expected_type:
+        return False
+    external = answer.get("external")
+    if external is None:
+        return True
+    if not isinstance(external, Mapping):
+        return False
+    return call_id is None or external.get("action_id", call_id) == call_id
+
+
+def outcome_of(
+    answer: object, *, expected_type: str | None = None, call_id: str | None = None
+) -> Outcome:
+    """The server's answer as an outcome: one of the five verdicts, or ``READING``. With the type
+    and call id that were asked, an answer about another write is not a verdict."""
     bad = Outcome("NOT_CHECKED", reason="rejected", code="invalid_response")
     if not isinstance(answer, Mapping):
         return bad
@@ -160,9 +177,16 @@ def outcome_of(answer: object) -> Outcome:
         if vid is None:
             return bad
         if isinstance(verdict, str) and verdict in text.VERDICTS:
+            # a verdict only from a finished record
+            if answer.get("state") not in (None, "done") or not _about(
+                answer, expected_type, call_id
+            ):
+                return bad
             code, failed = text.safe_code(answer.get("code")), text.safe_code(answer.get("failed"))
             return Outcome(verdict, vid, code=code, failed=failed)
         if verdict is None and answer.get("state") == "reading":
+            if not _about(answer, expected_type, call_id):
+                return bad
             return Outcome("READING", vid)
     except Exception:  # an answer that raises when read is not an answer
         return bad
@@ -464,7 +488,11 @@ class Run:
                 continue
             answer: Outcome | None
             try:
-                answer = outcome_of(self._port.get(o.verification_id))
+                answer = outcome_of(
+                    self._port.get(o.verification_id),
+                    expected_type=self._tools[call.tool].type,
+                    call_id=call.call_id,
+                )
             except Exception:  # still reading: the next round reads again
                 answer = None
             if (
@@ -595,7 +623,10 @@ class Run:
         assert call.body is not None  # noqa: S101
         key = text.idempotency_key(self.run_id, call.call_id, call.attempt, call.since)
         answer = self._port.create(call.body, idempotency_key=key)
-        return self._set(call, outcome_of(answer))
+        return self._set(
+            call,
+            outcome_of(answer, expected_type=self._tools[call.tool].type, call_id=call.call_id),
+        )
 
 
 def new_run_id(framework_id: object = None) -> str:

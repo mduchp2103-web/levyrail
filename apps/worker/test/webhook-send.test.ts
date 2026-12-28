@@ -91,3 +91,31 @@ it("a request is not made once the lease guard has passed since the claim; the a
   expect(post).toHaveBeenCalledTimes(1);
   expect(answers[1]).toEqual({ kind: "error", error: "timeout", requestSent: false });
 });
+
+it("a stop in the middle of a pass: no new request leaves, and what was not sent says so", async () => {
+  claimDueDeliveries.mockResolvedValue(Array.from({ length: 12 }, (_, i) => claim(i)));
+  let stop = false;
+  const post = vi.fn(() => {
+    stop = true;
+    return Promise.resolve(sent);
+  });
+  const answers: unknown[] = [];
+  deliver.mockImplementation(
+    async (_db: unknown, _kek: unknown, _c: unknown, send: (r: object) => Promise<unknown>) => {
+      answers.push(await send({ url: "https://a.example/h", headers: {}, body: "{}" }));
+      return "retry";
+    },
+  );
+  await sendWebhooks({ ...deps(post), stopped: () => stop });
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(answers).toHaveLength(12);
+  expect(answers.slice(1)).toEqual(
+    Array(11).fill({ kind: "error", error: "timeout", requestSent: false }),
+  );
+});
+
+it("stopped before the pass: nothing is claimed", async () => {
+  claimDueDeliveries.mockClear();
+  await sendWebhooks({ ...deps(() => Promise.resolve(sent)), stopped: () => true });
+  expect(claimDueDeliveries).not.toHaveBeenCalled();
+});
