@@ -64,7 +64,7 @@ describe("home page navigation", () => {
   it("has the same five items for desktop and the phone menu", () => {
     expect([...nav.matchAll(/<a href="([^"]+)">([^<]+)</g)].map((m) => [m[1], m[2]])).toEqual([
       ["#connect", "Connect"],
-      ["#how", "How it works"],
+      ["#demo", "How it works"],
       ["/integrations", "Integrations"],
       ["#pricing", "Pricing"],
       ["/docs", "Docs"],
