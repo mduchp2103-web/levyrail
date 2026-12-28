@@ -35,8 +35,9 @@ export async function decideApproval(
 ): Promise<"approved" | "rejected"> {
   // R6-14a: the action lock first, as the cancel, the resolution and the job outcomes take it. A
   // decision that meets a cancel then reads the state the cancel committed (→ not_pending), and a
-  // cancel that meets a decision waits for it and cancels after it: neither ends in a 40001 from
-  // `apply_action_event`. Held to the end of the caller's transaction (`withOrg`).
+  // cancel that meets a decision waits for it and cancels after it. Held to the end of the caller's
+  // transaction (`withOrg`). Not every writer takes this lock: `expire_action` (0053) takes only
+  // the row, so an expiry that commits between this read and the event still ends in a 40001.
   await lockAction(db, actionId);
   const [a] = await db
     .select()

@@ -46,6 +46,24 @@ describePg("R6-14a: approval or token against a cancel of the same action (real 
     const a = rows.find((r) => r.id === id);
     return `${a?.authorizationStatus}/${a?.executionStatus}`;
   };
+  // Polls until another backend shows `what` (a lock wait, or the token's pg_sleep), so each case
+  // really races instead of depending on how long the second call takes to arrive.
+  const until = async (what: "lock" | "sleep") => {
+    const cond =
+      what === "lock"
+        ? "wait_event_type = 'Lock'"
+        : "wait_event_type = 'Timeout' and wait_event = 'PgSleep'";
+    for (let i = 0; i < 200; i++) {
+      const r = await pgx.admin.execute(
+        sql.raw(`select count(*)::int as n from pg_stat_activity
+                  where datname = current_database() and ${cond}`),
+      );
+      const n = (r as { rows: { n: number }[] }).rows[0]?.n ?? 0;
+      if (n > 0) return;
+      await wait(25);
+    }
+    throw new Error(`no backend reached ${what} within 5 s`);
+  };
   const cancel = (org: string, userId: string, id: string) =>
     withOrg(app, org, (tx) => cancelActionOutcome(tx, { orgId: org, userId }, id, T0, null));
 
@@ -64,7 +82,7 @@ describePg("R6-14a: approval or token against a cancel of the same action (real 
         );
         expect(r.outcome).toBe("recorded");
         cancelled = cancel(t.org, t.user, a.id);
-        await wait(300);
+        await until("lock");
       });
       expect((await cancelled).outcome).toBe("cancelled");
       expect((await state(a.id)).startsWith("CANCELLED/")).toBe(true);
@@ -86,7 +104,7 @@ describePg("R6-14a: approval or token against a cancel of the same action (real 
             T0,
           ),
         );
-        await wait(300);
+        await until("lock");
       });
       expect((await decided).outcome).toBe("not_pending");
       expect(await state(a.id)).toBe("CANCELLED/NOT_STARTED");
@@ -100,7 +118,7 @@ describePg("R6-14a: approval or token against a cancel of the same action (real 
     // Holds the token's transaction open after its insert, so the cancel arrives in the middle.
     await pgx.admin.execute(
       sql.raw(`create function r614_slow() returns trigger language plpgsql as $$
-        begin perform pg_sleep(0.4); return new; end $$`),
+        begin perform pg_sleep(1); return new; end $$`),
     );
     await pgx.admin.execute(
       sql.raw(`create trigger r614_slow after insert on execution_tokens for each row
@@ -121,7 +139,7 @@ describePg("R6-14a: approval or token against a cancel of the same action (real 
         },
         T0,
       );
-      await wait(150);
+      await until("sleep");
       const c = await cancel(t.org, t.user, s.action);
       const tok = await issued;
       expect("refused" in tok).toBe(false);
