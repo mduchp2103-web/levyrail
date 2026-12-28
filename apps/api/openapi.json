@@ -25690,17 +25690,6 @@
                                 }
                               ]
                             },
-                            "failed": {
-                              "anyOf": [
-                                {
-                                  "type": "string",
-                                  "enum": ["object_older_than_token", "unrecognised"]
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
                             "error": {
                               "anyOf": [
                                 {
@@ -25726,7 +25715,6 @@
                             "modified_gmt",
                             "token_at",
                             "checks",
-                            "failed",
                             "error"
                           ]
                         }

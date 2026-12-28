@@ -215,7 +215,7 @@ describePg("the receipt of an undo (real Postgres)", () => {
     expect(older.outcome).toBe("FAILED");
     expect((await receiptOf(t, older.u.id)).verification.results[0]).toMatchObject({
       result: "fail",
-      evidence: { checks: { draft: true, after_token: false }, failed: "object_older_than_token" },
+      evidence: { modified_gmt: at(-5), checks: { draft: true, after_token: false }, error: null },
     });
   });
 

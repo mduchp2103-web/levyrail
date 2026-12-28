@@ -201,8 +201,6 @@ const UndoReadback = z
       })
       .strict()
       .nullable(),
-    /** Of a change stamped before the attempt; another failed check is said by `checks`. */
-    failed: z.enum(["object_older_than_token", "unrecognised"]).nullable(),
     /**
      * `same_second_as_token`: the change is not shown to be after the attempt. `no_undo_target`: the
      * attempt or the original's hash is missing, so nothing was read.

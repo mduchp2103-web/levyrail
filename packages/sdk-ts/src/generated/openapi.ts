@@ -2783,7 +2783,6 @@ export interface components {
                             content: boolean;
                             after_token: boolean;
                         } | null;
-                        failed: ("object_older_than_token" | "unrecognised") | null;
                         error: ("read_failed" | "incomplete_readback" | "same_second_as_token" | "no_undo_target" | "unrecognised") | null;
                     };
                 } | {

@@ -553,8 +553,7 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     `rest_readback` alone, and the `checks` of that read are `post_id`, `draft`, `content` and
     `after_token` (no `published`). A pass read this post, a `draft`, with a `modified_gmt` in a
     later second than `token_at`, the start of the undo's attempt; the same second is `unknown`
-    with the error `same_second_as_token`, and an earlier one is a fail that says
-    `object_older_than_token`. That evidence has no content hash and no link; it is a variant of
+    with the error `same_second_as_token`, and an earlier one is a fail (`after_token` false). That evidence has no content hash and no link; it is a variant of
     its own, told apart by the key `token_at`. A `public_url` passes with no error, a 2xx page, both
     markers true and an address class, and fails on a 2xx page whose markers are those of another
     post (`postid_class: "other"`); anything else it cannot decide is `unknown`. An

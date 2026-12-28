@@ -19,7 +19,6 @@ const evidence: Obj = {
   modified_gmt: "2026-12-28T10:00:01",
   checks: { post_id: true, draft: true, content: true, after_token: true },
   token_at: T,
-  failed: null,
   error: null,
 };
 const row = (over: Obj = {}, result = "pass"): Obj => ({

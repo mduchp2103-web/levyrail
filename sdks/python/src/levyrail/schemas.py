@@ -760,7 +760,6 @@ class ActionReceiptV1VerificationResultsOption5Evidence(TypedDict):
     modified_gmt: str | None
     token_at: str | None
     checks: ActionReceiptV1VerificationResultsOption5EvidenceChecksOption0 | None
-    failed: Literal["object_older_than_token", "unrecognised"] | None
     error: Literal["read_failed", "incomplete_readback", "same_second_as_token", "no_undo_target", "unrecognised"] | None
 
 class ActionReceiptV1VerificationResultsOption5(TypedDict):

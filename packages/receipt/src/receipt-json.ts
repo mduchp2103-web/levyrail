@@ -309,7 +309,6 @@ export function verificationItem(
         typeof c.after_token === "boolean"
           ? { post_id: c.post_id, draft: c.draft, content: c.content, after_token: c.after_token }
           : null;
-      const failed = known(["object_older_than_token"] as const, e.failed);
       const error =
         e.error === "same_second_as_token" || e.error === "no_undo_target"
           ? e.error
@@ -319,7 +318,7 @@ export function verificationItem(
         {
           ...base,
           check: "rest_readback",
-          evidence: { ...read, token_at, checks, failed, error },
+          evidence: { ...read, token_at, checks, error },
         },
       ];
     }
