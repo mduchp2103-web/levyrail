@@ -40,4 +40,44 @@ describe("the connector callback has one deadline for the exchange and the key c
     expect(Date.now() - started).toBeGreaterThanOrEqual(250);
     expect(Date.now() - started).toBeLessThan(1_500);
   }, 5_000);
+
+  it("a key check that hangs after the grant is logged as the key check, once, and nothing is stored", async () => {
+    const logged: string[] = [];
+    const granted: FetchLike = () =>
+      Promise.resolve({
+        status: 200,
+        text: () =>
+          Promise.resolve(
+            JSON.stringify({ access_token: "secret_tokenvalue", refresh_token: null }),
+          ),
+      });
+    const connect = {
+      providers: { notion: { clientId: "notion-client-id", clientSecret: "notion-secret-0123" } },
+      flows: {
+        hasLiveAccount: () => Promise.resolve(false),
+        begin: () => Promise.resolve("begun"),
+        find: () => Promise.resolve({ orgId: "org-a", host: null }),
+        complete: () => Promise.reject(new Error("not reached")),
+      },
+      fetch: granted,
+      appOrigin: ORIGIN,
+      signedIn: () => Promise.reject(new Error("not reached")),
+      key: {} as never,
+      get: () => new Promise<never>(() => undefined),
+      logger: { error: (m: string) => logged.push(m) },
+      exchangeDeadlineMs: 300,
+    } as unknown as ConnectOAuthDeps;
+    const app = new Hono<Env>();
+    registerConnectOAuthRoutes(app, connect);
+    const r = await app.request(`/v1/connectors/oauth/notion/callback?code=c1&state=${STATE}`, {
+      headers: { Cookie: `__Host-levyrail_oauth=${STATE}` },
+    });
+    expect(r.headers.get("Location")).toBe(`${ORIGIN}/connections?error=provider_unavailable`);
+    expect(logged).toEqual([
+      "connect callback failed: provider=notion reason=key_check_unavailable",
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(logged).toHaveLength(1);
+    expect(logged.join(" ")).not.toContain("secret_tokenvalue");
+  }, 5_000);
 });

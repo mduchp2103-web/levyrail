@@ -244,9 +244,19 @@ export function registerConnectOAuthRoutes(app: Hono<Env>, connect: ConnectOAuth
 
     // 3. The grant, then the same read-only check as a pasted key (F1 §5b step 2). One deadline
     // for both (F16-55): past it the person is sent back with provider_unavailable.
+    // The work returns what happened; the log line is written here, once, after the race, so a
+    // late result never logs a second reason and a late token never starts the key check.
+    type Phase = "exchange" | "key_check";
+    const progress: { phase: Phase; expired: boolean } = { phase: "exchange", expired: false };
     const exchanged = await withinDeadline(
       connect.exchangeDeadlineMs ?? EXCHANGE_DEADLINE_MS,
-      async () => {
+      async (): Promise<
+        | { readonly refused: ConnectError; readonly reason: ConnectFailReason }
+        | {
+            readonly token: string;
+            readonly checked: Awaited<ReturnType<typeof checkPastedKeyGrants>>;
+          }
+      > => {
         let token: string;
         try {
           token = await exchangeConnectCode(
@@ -256,13 +266,15 @@ export function registerConnectOAuthRoutes(app: Hono<Env>, connect: ConnectOAuth
           );
         } catch (e) {
           if (e instanceof OAuthError && e.code === "provider_unavailable")
-            return failedBecause("provider_unavailable", provider, "exchange_unavailable");
-          return failedBecause(
-            "oauth_failed",
-            provider,
-            e instanceof ConnectExchangeRefused ? e.reason : "exchange_refused",
-          );
+            return { refused: "provider_unavailable", reason: "exchange_unavailable" };
+          return {
+            refused: "oauth_failed",
+            reason: e instanceof ConnectExchangeRefused ? e.reason : "exchange_refused",
+          };
         }
+        if (progress.expired)
+          return { refused: "provider_unavailable", reason: "exchange_unavailable" };
+        progress.phase = "key_check";
         const checked = await checkPastedKeyGrants(
           { provider, host: flow.host, secret: token },
           connect.get,
@@ -270,9 +282,15 @@ export function registerConnectOAuthRoutes(app: Hono<Env>, connect: ConnectOAuth
         return { token, checked };
       },
     );
-    if (exchanged === DEADLINE)
-      return failedBecause("provider_unavailable", provider, "exchange_unavailable");
-    if (exchanged instanceof Response) return exchanged;
+    if (exchanged === DEADLINE) {
+      progress.expired = true;
+      return failedBecause(
+        "provider_unavailable",
+        provider,
+        progress.phase === "exchange" ? "exchange_unavailable" : "key_check_unavailable",
+      );
+    }
+    if ("refused" in exchanged) return failedBecause(exchanged.refused, provider, exchanged.reason);
     const { token, checked } = exchanged;
     if (checked.result === "can_write")
       return failedBecause("scope_refused", provider, "scope_refused");
