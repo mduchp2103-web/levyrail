@@ -98,9 +98,14 @@ describe.each([
 });
 
 describe("/rv, a host where none may be", () => {
+  it("the answer says a page check, the signed type does not: nothing is shown", async () => {
+    open("pub_a", answer({ host: "a.example" }), checkAs(null));
+    await screen.findByText("Could not load this verification.");
+    expect(document.body.textContent).not.toContain("a.example");
+  });
+
   it("a page check without a host: the sentences, no Site row", async () => {
-    const { host: _none, ...plain } = answer({ host: "x.example" });
-    open("pub_a", plain, checkAs("web.page_contains"));
+    open("pub_a", answer({}), checkAs("web.page_contains"));
     await screen.findByText(OTHERS);
     expect(screen.queryByText("Site")).toBeNull();
   });
