@@ -4,7 +4,7 @@
 // so nothing was written and the answer is the retryable `503 service_unavailable` with
 // `Retry-After`, as the confirmation routes answer (audit A14-2). Used by the two publication routes,
 // whose database functions take the row `FOR UPDATE` (0097, 0185), and by the proposal, the undo, the
-// decision, the cancel and the token (F14-9), whose locks on the budget, the wallet and the action can cross.
+// decision, the cancel, the token and the result (F14-9), whose locks on the budget, the wallet and the action can cross.
 import type { Context } from "hono";
 import { problemResponse } from "../problems.js";
 import { sqlState } from "../sql-state.js";
