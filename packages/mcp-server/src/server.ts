@@ -357,9 +357,9 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
         description:
           "Ask Levyrail to check at the source that a write you made with another tool really " +
           "happened. Call it after a tool created, changed, published or refunded something " +
-          "Levyrail can read (a Notion page, a Shopify product or article, a Shopify refund), and " +
-          "before you tell the user it is done. Do not call it for a write you proposed to Levyrail " +
-          "with propose_action and reported with report_result: Levyrail checks those already.\n" +
+          "Levyrail can read through a source connected to Levyrail (such as a Notion page), " +
+          "and before you tell the user it is done. Do not call it for a write you proposed to " +
+          "Levyrail with propose_action and reported with report_result: Levyrail checks those already.\n" +
           "Give `since`: the time just before you made the write. Use the time your host gives you; " +
           "if you have none, use the time shown in your write tool's result, minus one minute.\n" +
           "The answer is a verdict. Only VERIFIED means it is done. MISMATCH, NOT_FOUND, PENDING, " +

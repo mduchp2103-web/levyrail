@@ -105,6 +105,7 @@ export interface ClientsStore {
     | { kind: "replayed"; orgId: string; name: string }
     | { kind: "idempotency_conflict" }
     | { kind: "limit_reached" }
+    | { kind: "not_account_holder" }
     | { kind: "invalid_session" }
     | { kind: "locked" }
   >;
@@ -241,6 +242,9 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
         return problemResponse(c, "idempotency_key_mismatch", {}, NO_STORE);
       case "limit_reached":
         return problemResponse(c, "client_limit_reached", {}, NO_STORE);
+      // ADR-017 §2.5: the role is enough, holding the account is what is missing.
+      case "not_account_holder":
+        return problemResponse(c, "not_account_holder", {}, NO_STORE);
       case "invalid_session":
         return unauthorized({ kind: "invalid" });
       case "locked":

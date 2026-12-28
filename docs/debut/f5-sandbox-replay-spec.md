@@ -52,6 +52,7 @@ Two things a new customer needs before they trust a policy with a real agent:
   contract is reported as `unreadable` (the live rule, ADR-008 §2.3, would `DENY`), never skipped.
 - A cost the policy cannot read (`estimate` unknown) is `unknown` for a cost condition and is
   decided as the policy engine decides it (ADR-008 §2.3), the same function, not a copy.
+  An undo that the draft would allow is `REQUIRE_APPROVAL` here too (ADR-020 §2.4).
 - The result states plainly: "A preview. It changes nothing and does not predict what agents will
   propose next."
 
