@@ -12,14 +12,10 @@ from levyrail import Client, LevyrailError
 
 
 def _client(fake: Fake, *replies: object) -> Client:
+    # the default retries: an unreadable answer to a change of state must still go out only once
     fake.script(*replies)  # type: ignore[arg-type]
     n = iter(range(1, 100))
-    return Client(
-        api_key=KEY,
-        base_url=fake.url,
-        max_retries=0,
-        new_idempotency_key=lambda: f"key-{next(n)}",
-    )
+    return Client(api_key=KEY, base_url=fake.url, new_idempotency_key=lambda: f"key-{next(n)}")
 
 
 @pytest.mark.parametrize("body", [b"[]", b'["x"]', b'[{"action_id": "a"}]'])
@@ -62,6 +58,6 @@ def test_a_201_list_for_the_propose_tool_never_reads_as_allowed_and_keeps_its_ke
     assert result.is_error
     assert "ALLOW: policy allows" not in result.content
     assert '"outcome_unknown":true' in result.content
-    assert '"idempotency_key":null' not in result.content
-    assert '"idempotency_key":"' in result.content
+    sent = fake.seen[0].headers["Idempotency-Key"].strip('"')
+    assert f'"idempotency_key":"{sent}"' in result.content
     assert len(fake.seen) == 1  # never sent a second time
