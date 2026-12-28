@@ -54,12 +54,12 @@ describePg("a proposal and a publish of one org, in order (F16-42, real Postgres
   const waiting = async () =>
     (await queryRows<{ c: number }>(pgx.admin, sql`select count(*)::int as c from pg_stat_activity
       where datname = current_database() and wait_event_type = 'Lock'`))[0]?.c ?? 0; // prettier-ignore
-  /** True once a backend waits; false when `other` finished first. */
-  const waits = async (other: Promise<unknown>) => {
+  /** True once that many backends wait; false when `other` finished first. */
+  const waits = async (other: Promise<unknown>, backends = 1) => {
     const at = { done: false };
     void other.finally(() => (at.done = true)).catch(() => undefined);
     for (;;) {
-      if ((await waiting()) > 0) return true;
+      if ((await waiting()) >= backends) return true;
       if (at.done) return false;
       await new Promise((r) => setTimeout(r, 10));
     }
@@ -97,13 +97,19 @@ describePg("a proposal and a publish of one org, in order (F16-42, real Postgres
     expect([r?.decision, await version(r?.actionId ?? "")]).toEqual(["DENY", v]);
   });
 
-  it("two proposals of one org do not wait for each other", async () => {
+  it("a proposal that comes later does not overtake a publish that waits", async () => {
     await publish(a, ALLOW);
+    let late: Promise<unknown> = Promise.resolve();
+    let after: ReturnType<typeof proposeIn> | undefined;
     await withOrg(pgx.app, a.org, async (tx) => {
       await proposeIn(tx, a);
-      const other = withOrg(pgx.app, a.org, (inner) => proposeIn(inner, a));
-      expect(await waits(other)).toBe(false);
-      expect((await other).decision).toBe("ALLOW");
+      late = publish(a, DENY);
+      expect(await waits(late)).toBe(true);
+      after = withOrg(pgx.app, a.org, (inner) => proposeIn(inner, a));
+      // It waits behind the publish: were it let through, a busy agent could hold a new policy off.
+      expect(await waits(after, 2)).toBe(true);
     });
+    await late;
+    expect((await after)?.decision).toBe("DENY");
   });
 });
