@@ -53,7 +53,8 @@ const TARGET =
 const BAD_PATH =
   "the target's URL before `?` or `#`, or its path, has `;`, a backslash, an encoded `.`, `/`, " +
   "`\\` or `%`, a `%` without two hex digits, an escaped control character (`%00` to `%1f`, " +
-  "`%7f`) or escapes that are not valid UTF-8, or its path has `//`";
+  "`%7f`) or escapes that are not valid UTF-8, or its path has `//`, an escaped `?`, `#` or `;`, " +
+  "or a segment that starts or ends with a space or ends with a dot";
 const NEVER = "; no target can match this entry: ";
 const BY_PREFIX =
   "; no target can match this entry by prefix: this path and every path below it have ";
