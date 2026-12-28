@@ -56,7 +56,7 @@ describe.each([
     fireEvent.click(revoke);
     const q = await screen.findByRole("alertdialog", { name: "Confirm revoke" });
     expect(q.textContent).toContain(
-      "Requests with this key are refused at once. This cannot be undone.",
+      "Requests with this key are refused at once, and its actions that have not started are cancelled. This cannot be undone.",
     );
   });
 });
