@@ -37,7 +37,9 @@ describe.each(ORGS)("R6-12g, org %s: Offer ends shows its exact instant", (org, 
     const time = term.nextElementSibling?.querySelector("time");
     expect(time?.getAttribute("datetime")).toBe(at);
     const exact = time?.querySelector(".lr-time-exact");
-    expect(exact?.textContent).toBe(` · ${absoluteUtc(at)}`);
+    // What a person reads: the words, then " · " and the instant (the break before "·" is #2757's).
+    expect(exact?.textContent.trim()).toBe(`· ${absoluteUtc(at)}`);
+    expect(time?.textContent.endsWith(` · ${absoluteUtc(at)}`)).toBe(true);
     expect(time?.querySelector(".lr-visually-hidden")).toBeNull();
   });
 });
