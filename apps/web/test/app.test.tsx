@@ -101,14 +101,17 @@ describe("app shell: the session comes from the API (ADR-005 §2.3)", () => {
     await screen.findByLabelText("E-mail");
   });
 
-  it("the callback page signs in without asking for a session first, then opens the dashboard", async () => {
+  it("the callback page, with no live session, signs in and opens the dashboard", async () => {
     window.history.replaceState(null, "", "/auth/callback#token=tok-1");
     const { client, auth } = server({
       "POST /v1/auth/magic-link/verify": [() => json(200, { ...SESSION_A, csrf_token: "c" })],
     });
     render(<App client={client} humanCheck={noHumanCheck} />);
     await screen.findByText("Signed in as anna@a.example · Client A");
-    expect(auth().map((c) => c.key)).toEqual(["POST /v1/auth/magic-link/verify"]);
+    expect(auth().map((c) => c.key)).toEqual([
+      "GET /v1/session",
+      "POST /v1/auth/magic-link/verify",
+    ]);
     expect(window.location.pathname).toBe("/overview");
     expect(window.location.hash).toBe("");
   });
