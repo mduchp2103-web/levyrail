@@ -75,6 +75,7 @@ export function Callback({
   const [asking, setAsking] = useState<string | null>(null);
   const started = useRef(false);
   const token = useRef<string | null>(null);
+  const pressed = useRef(false);
 
   const verify = useCallback(() => {
     const t = token.current;
@@ -162,7 +163,9 @@ export function Callback({
     return (
       <div
         role="alertdialog"
+        // The first sentence names the dialog; the rest describes it (review of #2755, nit 6).
         aria-labelledby="callback-ask"
+        aria-describedby="callback-ask-more"
         className="callback-ask"
         onKeyDown={(e) => {
           if (e.key !== "Escape") return;
@@ -170,16 +173,20 @@ export function Callback({
           stay();
         }}
       >
-        <p id="callback-ask">
-          {asking === "" ? (
-            <>You may already be signed in on this browser.</>
-          ) : (
-            <>
-              You are signed in as <strong>{asking}</strong>.
-            </>
-          )}{" "}
-          This link signs this browser into the account it was sent to instead. Only go on if you
-          asked for this link yourself.
+        <p>
+          <span id="callback-ask">
+            {asking === "" ? (
+              <>You may already be signed in on this browser.</>
+            ) : (
+              <>
+                You are signed in as <strong>{asking}</strong>.
+              </>
+            )}
+          </span>{" "}
+          <span id="callback-ask-more">
+            This link signs this browser into the account it was sent to instead. Only go on if you
+            asked for this link yourself.
+          </span>
         </p>
         <p>
           <Button
@@ -189,10 +196,31 @@ export function Callback({
           >
             Stay signed in
           </Button>{" "}
-          <Button onClick={verify}>Sign in with the link</Button>
+          <Button
+            onClick={() => {
+              pressed.current = true;
+              verify();
+            }}
+          >
+            Sign in with the link
+          </Button>
         </p>
       </div>
     );
-  if (error !== null) return <p role="alert">{error}</p>;
-  return <p role="status">Signing you in…</p>;
+  // After "Sign in with the link" the pressed button is gone: the focus moves to what replaced it,
+  // not to the page's body (review of #2755, nit 6).
+  const takeFocus = (p: HTMLParagraphElement | null) => {
+    if (p !== null && pressed.current) p.focus();
+  };
+  if (error !== null)
+    return (
+      <p role="alert" tabIndex={-1} ref={takeFocus}>
+        {error}
+      </p>
+    );
+  return (
+    <p role="status" tabIndex={-1} ref={takeFocus}>
+      Signing you in…
+    </p>
+  );
 }

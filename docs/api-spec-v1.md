@@ -3502,9 +3502,9 @@ another tenant's: the **same generic `404`**. The body `PublicVerificationV1` is
 | `published_at`                                         | The `occurred_at` of the publishing row that stands (never `since`)                                                          |
 
 Never: `external`, `expected`, the object's id or URL, the account, or any tenant, client, user,
-agent, key or site id. Not in this version: `anchors` (none before January 2027), `confirmations`
-and a public evidence pack. The JWS shows its whole signed payload (ADR-032 §3.6a lists what that
-adds), and the publish dialog says so before the person confirms.
+agent, key or site id. Not in this version: `anchors` (none while anchoring is off, until January
+2027), `confirmations` and a public evidence pack. The JWS shows its whole signed payload
+(ADR-032 §3.6a lists what that adds), and the publish dialog says so before the person confirms.
 
 ### 6.7 Problem codes of ADR-005
 
