@@ -47,12 +47,20 @@ describe.each([
     expect(rest).toEqual([]);
     expect(approve?.confirm).toMatchObject({
       title: { type: "plain_text", text: "Approve this action?" },
+      text: {
+        type: "plain_text",
+        text: "It can be carried out as soon as you approve it. Check the details in the message first.",
+      },
       confirm: { type: "plain_text", text: "Approve" },
       deny: { type: "plain_text", text: "Go back" },
       style: "primary",
     });
     expect(reject?.confirm).toMatchObject({
       title: { type: "plain_text", text: "Reject this action?" },
+      text: {
+        type: "plain_text",
+        text: "The agent gets no permission for it. This decision is final.",
+      },
       confirm: { type: "plain_text", text: "Reject" },
       deny: { type: "plain_text", text: "Go back" },
       style: "danger",
@@ -86,7 +94,7 @@ describe.each([
     expect(json({ ...input(promptId), ended: "approved" })).not.toContain("confirm");
   });
 
-  it("the press that follows is read as before: Slack repeats the question in it", () => {
+  it("the press that follows is read as before, also with the question repeated in it", () => {
     for (const [b, decision] of [
       [buttons(input(promptId))[0], "approve"],
       [buttons(input(promptId))[1], "reject"],

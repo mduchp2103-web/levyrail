@@ -70,7 +70,10 @@ export function renderSlack(m: ApprovalMessage): SlackMessage {
           value: m.promptId,
           style: "danger",
           text: { type: "plain_text", text: "Reject" },
-          confirm: confirm("Reject", "It will not be carried out. This decision is final."),
+          confirm: confirm(
+            "Reject",
+            "The agent gets no permission for it. This decision is final.",
+          ),
         },
       );
     } else
