@@ -83,6 +83,8 @@ describe("publicPageAddress", () => {
   });
 });
 
+const withoutCa = (o: PublicPageOptions) =>
+  Object.fromEntries(Object.entries(o).filter(([k]) => k !== "ca")) as unknown as PublicPageOptions;
 const HOST = "page.test";
 const HTML = "Content-Type: text/html; charset=utf-8\r\n";
 const whole = (body: string, headers = HTML) =>
@@ -176,7 +178,7 @@ describe("readPublicPage", () => {
 
   it("outside development the exceptions for a local host and port do not hold", async () => {
     answers["/a"] = whole("<p>x</p>");
-    const { ca: _ca, ...rest } = base;
+    const rest = withoutCa(base);
     const r = await readPublicPage(`https://${HOST}:${String(port)}/a`, {
       ...rest,
       env: { LEVYRAIL_ENV: "production" },
@@ -320,7 +322,7 @@ describe("readPublicPage", () => {
 
   it("a failed certificate is no reading", async () => {
     answers["/a"] = whole("<p>x</p>");
-    const { ca: _ca, ...rest } = base;
+    const rest = withoutCa(base);
     expect(code(await readPublicPage(`https://${HOST}:${String(port)}/a`, rest))).toBe("transport");
   });
 });

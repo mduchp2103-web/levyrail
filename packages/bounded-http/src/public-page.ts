@@ -1,0 +1,219 @@
+import { createHash } from "node:crypto";
+import { isIP } from "node:net";
+import { type BoundedGetOptions, type FetchFailure, boundedGet } from "./bounded.js";
+import { resolverLookup } from "./resolver-lookup.js";
+
+/** Who reads: a site can tell this reader from others, and refuse it. */
+export const PAGE_READER = "LevyrailBot/0.1 (+https://levyrail.com/bot)";
+export const MAX_ADDRESS_LENGTH = 2048;
+
+export type AddressRefusal =
+  | "address_invalid"
+  | "address_not_https"
+  | "address_has_user"
+  | "address_has_query"
+  | "address_has_fragment"
+  | "address_port"
+  | "address_not_a_public_name"
+  | "address_host_refused";
+
+/** Ends of names that never belong to a public site (RFC 6761, 6762, 7686, 8375, and in use inside networks). */
+const NOT_PUBLIC =
+  /\.(?:localhost|local|internal|intranet|private|corp|home|lan|localdomain|arpa|onion|test|invalid|example)$/;
+
+export interface AddressRules {
+  /** Hosts whose owner asked not to be read; each stands for every name under it too. */
+  readonly refusedHosts: ReadonlySet<string>;
+  /** In development only: hosts for which a local name and any port are taken (ADR-001b). */
+  readonly localHosts?: ReadonlySet<string>;
+}
+
+/**
+ * Whether a stranger's text is the address of a public page this product reads: https, the usual
+ * port, a public name, and nothing that often carries a secret (a user name, a query, a fragment).
+ * Looks nothing up. The text is judged as written, before the URL parser repairs it.
+ */
+export function publicPageAddress(
+  text: string,
+  rules: AddressRules,
+): { readonly url: URL; readonly host: string } | { readonly refused: AddressRefusal } {
+  const refused = (code: AddressRefusal) => ({ refused: code });
+  // White space, control characters and `\` are what a URL parser drops or reads as something else.
+  // eslint-disable-next-line no-control-regex
+  if (text === "" || text.length > MAX_ADDRESS_LENGTH || /[\u0000-\u0020\u007f\\]/.test(text))
+    return refused("address_invalid");
+  if (!/^https:\/\//i.test(text)) return refused("address_not_https");
+  const authority = /^[^/?#]*/.exec(text.slice("https://".length))?.[0] ?? "";
+  if (authority === "" || !URL.canParse(text)) return refused("address_invalid");
+  const url = new URL(text);
+  if (authority.includes("@")) return refused("address_has_user");
+  if (text.includes("#")) return refused("address_has_fragment");
+  if (text.includes("?")) return refused("address_has_query");
+  const host = url.hostname;
+  if (rules.localHosts?.has(host) !== true) {
+    if (url.port !== "") return refused("address_port");
+    if (host.startsWith("[") || isIP(host) !== 0 || !host.includes(".") || host.endsWith("."))
+      return refused("address_not_a_public_name");
+    if (NOT_PUBLIC.test(host)) return refused("address_not_a_public_name");
+  }
+  for (const away of rules.refusedHosts)
+    if (host === away || host.endsWith(`.${away}`)) return refused("address_host_refused");
+  return { url, host };
+}
+
+export interface PublicPageOptions extends Pick<
+  BoundedGetOptions,
+  "devPrivateHosts" | "timeoutMs" | "maxBytes" | "ca" | "lookup" | "env"
+> {
+  readonly refusedHosts: ReadonlySet<string>;
+  /** Tests only: the name servers to ask. */
+  readonly dnsServers?: readonly string[];
+}
+
+export type UnreadCode =
+  | AddressRefusal
+  | Exclude<FetchFailure, "http_error" | "invalid_url">
+  | "http_status"
+  | "compressed"
+  | "content_type"
+  | "charset";
+
+export type PublicPageRead =
+  | {
+      readonly kind: "page";
+      readonly host: string;
+      readonly status: 200;
+      readonly redirects: number;
+      /** Where the page was in the end: origin and path. */
+      readonly finalUrl: string;
+      readonly type: "text/html" | "text/plain";
+      readonly text: string;
+      readonly bytes: number;
+      /** Of the body's bytes, in hex. */
+      readonly sha256: string;
+      /** False when nothing said where the body ends: text that is missing may have been cut off. */
+      readonly wholeBody: boolean;
+    }
+  | {
+      readonly kind: "not_found";
+      readonly host: string;
+      readonly status: number;
+      readonly redirects: number;
+    }
+  | {
+      readonly kind: "unread";
+      readonly code: UnreadCode;
+      readonly host: string | null;
+      readonly status: number | null;
+      readonly redirects: number;
+    };
+
+/** The page's own word for its character set, in its first 1,024 bytes and outside a comment. */
+const ownCharset = (body: Buffer) =>
+  /<meta\s[^>]*?charset\s*=\s*["']?\s*([\w:.-]+)/i.exec(
+    body
+      .subarray(0, 1024)
+      .toString("latin1")
+      .replace(/<!--[^]*?(?:-->|$)/g, ""),
+  )?.[1];
+
+/** The text, or null when the character set is unknown or the bytes are not in it: never a guess. */
+function decoded(body: Buffer, named: string | undefined, html: boolean): string | null {
+  const mark = body.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))
+    ? "utf-8"
+    : /^(?:fffe|feff)/.exec(body.subarray(0, 2).toString("hex"))?.[0];
+  const label =
+    mark === "fffe"
+      ? "utf-16le"
+      : mark === "feff"
+        ? "utf-16be"
+        : (mark ?? named ?? (html ? ownCharset(body) : undefined) ?? "utf-8");
+  try {
+    return new TextDecoder(label, { fatal: true }).decode(body);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One anonymous read of a public page a stranger named: `boundedGet` with `publicPageAddress` for
+ * the first address and for every redirect, which may only lead to the same name or its `www.`
+ * twin. One `GET`, never sent again. `unread` says why there is no reading; it never means that
+ * something is missing from the page. Nothing here is a verdict.
+ */
+export async function readPublicPage(
+  address: string,
+  opts: PublicPageOptions,
+): Promise<PublicPageRead> {
+  const { refusedHosts, dnsServers, ...rest } = opts;
+  const development = (opts.env ?? process.env).LEVYRAIL_ENV === "development";
+  const rules: AddressRules = development
+    ? { refusedHosts, localHosts: opts.devPrivateHosts }
+    : { refusedHosts };
+  const first = publicPageAddress(address, rules);
+  if ("refused" in first)
+    return { kind: "unread", code: first.refused, host: null, status: null, redirects: 0 };
+  const { host } = first;
+  const twin = host.startsWith("www.") ? host.slice("www.".length) : `www.${host}`;
+  const dns = opts.lookup === undefined ? resolverLookup(dnsServers) : undefined;
+  try {
+    const read = await boundedGet(
+      first.url.href,
+      {
+        ...rest,
+        ...(dns !== undefined ? { lookup: dns.lookup } : {}),
+        allowedHosts: new Set([host, twin]),
+        acceptUrl: (url) => !("refused" in publicPageAddress(url.href, rules)),
+        userAgent: PAGE_READER,
+        keepHeaders: ["content-encoding", "content-type"],
+        withFacts: true,
+      },
+      "text/html, text/plain;q=0.5",
+    );
+    const redirects = read.redirects.length;
+    const unread = (code: UnreadCode, status: number | null = null): PublicPageRead => ({
+      kind: "unread",
+      code,
+      host,
+      status,
+      redirects,
+    });
+    if (read.kind === "error") {
+      if (read.error === "http_error")
+        return read.status === 404 || read.status === 410
+          ? { kind: "not_found", host, status: read.status, redirects }
+          : unread("http_status", read.status);
+      return unread(read.error === "invalid_url" ? "address_invalid" : read.error);
+    }
+    if (read.status !== 200) return unread("http_status", read.status);
+    const repeated = read.facts?.repeatedHeaders ?? [];
+    const encoding = read.headers?.["content-encoding"]?.trim().toLowerCase() ?? "";
+    if (repeated.includes("content-encoding") || (encoding !== "" && encoding !== "identity"))
+      return unread("compressed", 200);
+    const [type = "", ...params] = (read.headers?.["content-type"] ?? "")
+      .split(";")
+      .map((part) => part.trim());
+    const kind = type.toLowerCase();
+    if (repeated.includes("content-type") || (kind !== "text/html" && kind !== "text/plain"))
+      return unread("content_type", 200);
+    const named = params
+      .map((p) => /^charset\s*=\s*"?([^"]*)"?$/i.exec(p)?.[1])
+      .find((label) => label !== undefined);
+    const text = decoded(read.body, named, kind === "text/html");
+    if (text === null) return unread("charset", 200);
+    return {
+      kind: "page",
+      host,
+      status: 200,
+      redirects,
+      finalUrl: read.finalUrl,
+      type: kind,
+      text,
+      bytes: read.body.length,
+      sha256: createHash("sha256").update(read.body).digest("hex"),
+      wholeBody: read.facts?.endKnown === true,
+    };
+  } finally {
+    dns?.cancel();
+  }
+}
