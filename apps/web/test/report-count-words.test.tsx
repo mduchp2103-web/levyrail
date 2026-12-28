@@ -35,6 +35,7 @@ function report(org: "a" | "b"): MonthlyReport {
     x402_payments: [],
     budget: null,
     rows: [],
+    more: false,
   };
 }
 
