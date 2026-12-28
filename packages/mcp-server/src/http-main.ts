@@ -45,6 +45,12 @@ const server = createServer(TIMES, (incoming, outgoing) => {
       const response = await handle(request, { remoteAddress: incoming.socket.remoteAddress });
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));
       outgoing.end(Buffer.from(await response.arrayBuffer()));
+      // answered without reading the body: the rest is read away, unkept (`requestTimeout` ends it), or
+      // the caller gets a reset in place of the answer, and so does its next call on the connection
+      if (!incoming.complete && !incoming.destroyed) {
+        incoming.removeAllListeners("data");
+        incoming.resume();
+      }
     } catch {
       // nothing from the cause is written: it could carry the key; a bad request line is a 400
       if (!outgoing.headersSent) outgoing.writeHead(400, { "content-type": "application/json" });

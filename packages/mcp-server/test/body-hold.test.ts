@@ -3,6 +3,7 @@
 // much all of them may. Two tenants, several addresses; the real process over raw sockets last.
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { Agent, request as httpRequest } from "node:http";
 import { type Socket, connect, createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -262,6 +263,45 @@ describe("the real process", () => {
     expect(b.ms).toBeLessThan(15_000);
     expect(h.ms).toBeLessThan(20_000);
     expect((await fetch(`http://127.0.0.1:${String(port)}/healthz`)).status).toBe(200);
+  }, 40_000);
+
+  it("a refused body is read away: the answer arrives, and the kept connection serves the next call", async () => {
+    // one connection for all calls, as a client's pool keeps it; the second of each pair is an ordinary call
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    const send = (key: string | null, bytes: number) =>
+      new Promise<number | string>((resolve) => {
+        const r = httpRequest(
+          {
+            port,
+            host: "127.0.0.1",
+            path: "/mcp",
+            method: "POST",
+            agent,
+            headers: {
+              "content-type": "application/json",
+              "content-length": bytes,
+              ...(key === null ? {} : { authorization: `Bearer ${key}` }),
+            },
+          },
+          (answer) => {
+            answer.resume();
+            answer.on("end", () => {
+              resolve(answer.statusCode ?? 0);
+            });
+          },
+        );
+        r.on("error", (e: NodeJS.ErrnoException) => {
+          resolve(e.code ?? "error");
+        });
+        r.end(bytes === PING.length ? PING : " ".repeat(bytes));
+      });
+    const got: (number | string)[] = [];
+    for (let i = 0; i < 4; i++) {
+      got.push(await send(KEY_A, MAX_BODY_BYTES + 100_000), await send(KEY_B, PING.length));
+      got.push(await send(null, 900_000), await send(KEY_B, PING.length));
+    }
+    agent.destroy();
+    expect(got).toEqual(Array.from({ length: 4 }, () => [413, 200, 401, 200]).flat());
   }, 40_000);
 
   /** The most memory, in MiB, that any process of the entry has had so far (Linux's `VmHWM`). */
