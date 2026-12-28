@@ -5,6 +5,7 @@ import { PolicyScreen } from "../src/PolicyScreen.js";
 import {
   createPolicyApi,
   type PolicyApi,
+  type PolicyDocument,
   type PolicyPublishApi,
   type PolicyVersion,
 } from "../src/policy.js";
@@ -18,7 +19,11 @@ import {
  */
 afterEach(cleanup);
 
-const DOC = { schema: "levyrail.policy.v1", default: "REQUIRE_APPROVAL", rules: [] } as const;
+const DOC: PolicyDocument = {
+  schema: "levyrail.policy.v1",
+  default: "REQUIRE_APPROVAL",
+  rules: [],
+};
 const held = (version: number | null): PolicyVersion =>
   version === null
     ? { version: null }

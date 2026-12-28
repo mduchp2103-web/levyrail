@@ -129,15 +129,17 @@ export function PublishPolicy({
     setAfterUnknown(false);
     onPublished(null);
     try {
-      await publishOnce(document, mine);
+      await publishOnce(document, current, mine);
     } finally {
       sending.current = false;
     }
   }
 
-  async function publishOnce(document: unknown, mine: number) {
+  async function publishOnce(document: unknown, from: number | null, mine: number) {
     try {
-      const published = await api.publishPolicy(document);
+      // The version this page shows, so a version published elsewhere since is not replaced
+      // unseen (R10-F3): the server refuses with policy_version_conflict.
+      const published = await api.publishPolicy(document, from);
       if (!alive.current || mine !== epoch.current) return;
       setText("");
       setNotice(null);
@@ -160,6 +162,8 @@ export function PublishPolicy({
             : `Not published (${code}).`,
       );
       setPhase({ kind: "edit" });
+      // Another version is active: read it, so the page shows what this one would replace.
+      if (code === "policy_version_conflict") void read();
     }
   }
 
