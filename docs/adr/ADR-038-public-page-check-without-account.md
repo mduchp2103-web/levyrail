@@ -28,7 +28,7 @@
     `levyrail.public_verification.v1` (§2.5), a new §4.24 for the routes (planned).
 - No new receipt schema, no change to the signed form and no second signing path. A check is an
   ADR-032 verification, signed as `levyrail.verification_receipt.v1` by the existing signer and
-  anchored as a verification leaf (ADR-023 §2.1).
+  anchored as a verification leaf once anchoring is on (ADR-023 §2.1).
 - Owners:
   - C3: this ADR, the spec and the contract;
   - C16: the migration, the database functions (moved from C1 by the coordinator, 8139734771) and
