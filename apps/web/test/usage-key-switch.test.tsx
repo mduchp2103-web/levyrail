@@ -72,18 +72,18 @@ const optionTexts = (select: HTMLSelectElement) =>
 const giveReason = (text: string) => {
   fireEvent.change(screen.getByLabelText(/^Why this key/), { target: { value: text } });
 };
-const KEY_ON = "Switch this key on: refuse its proposals and tokens";
+const KEY_ON = "Pause this key";
 
 describe("the switch of one key (api-spec §4.6)", () => {
   it("offers the keys of the signed-in org only, and not a revoked one", async () => {
     render(<UsageAndSwitch api={setup(ORG_A).api} />);
     expect(optionTexts(await keySelect())).toEqual([
-      "lr_test_aaaaaa01 (agent-01): switch off",
-      "lr_test_aaaaaa02 (agent-02): switch off",
+      "lr_test_aaaaaa01 (agent-01): not paused",
+      "lr_test_aaaaaa02 (agent-02): not paused",
     ]);
     cleanup();
     render(<UsageAndSwitch api={setup(ORG_B).api} />);
-    expect(optionTexts(await keySelect())).toEqual(["lr_test_bbbbbb01 (agent-01): switch off"]);
+    expect(optionTexts(await keySelect())).toEqual(["lr_test_bbbbbb01 (agent-01): not paused"]);
   });
 
   it("switches the chosen key on with the reason typed, and says the workspace is still not clear", async () => {
@@ -92,12 +92,12 @@ describe("the switch of one key (api-spec §4.6)", () => {
     fireEvent.change(await keySelect(), { target: { value: KEY_A2 } });
     giveReason("  leaked in a log  ");
     fireEvent.click(screen.getByRole("button", { name: KEY_ON }));
-    await screen.findByText(new RegExp(`^Key ${KEY_A2}: switch on since`));
+    await screen.findByText(new RegExp(`^Key ${KEY_A2}: paused since`));
     expect(sent).toEqual([
       { scope: "api_key", api_key_id: KEY_A2, state: "on", reason: "leaked in a log" },
     ]);
     expect((await screen.findByTestId("org-switch")).textContent).toMatch(
-      /^Workspace switch OFF, but another switch/,
+      /^Agents not paused here, but another pause/,
     );
     expect(screen.queryByText(new RegExp(`^Key ${KEY_A1}`))).toBeNull();
   });
@@ -109,12 +109,12 @@ describe("the switch of one key (api-spec §4.6)", () => {
     render(<UsageAndSwitch api={api} />);
     const select = await keySelect();
     expect(select.value).toBe(KEY_A1);
-    expect(optionTexts(select)[0]).toBe("lr_test_aaaaaa01 (agent-01): switch on");
+    expect(optionTexts(select)[0]).toBe("lr_test_aaaaaa01 (agent-01): paused");
     giveReason("fixed");
-    fireEvent.click(screen.getByRole("button", { name: "Switch this key off" }));
-    await screen.findByText(new RegExp(`^Key ${KEY_A1}: switch off since`));
+    fireEvent.click(screen.getByRole("button", { name: "Resume this key" }));
+    await screen.findByText(new RegExp(`^Key ${KEY_A1}: not paused since`));
     expect(sent).toEqual([{ scope: "api_key", api_key_id: KEY_A1, state: "off", reason: "fixed" }]);
-    expect(optionTexts(await keySelect())[1]).toBe("lr_test_aaaaaa02 (agent-02): switch off");
+    expect(optionTexts(await keySelect())[1]).toBe("lr_test_aaaaaa02 (agent-02): not paused");
   });
 
   it("a revoked key is offered only while its switch is still on", async () => {
@@ -122,7 +122,7 @@ describe("the switch of one key (api-spec §4.6)", () => {
     await fake.setKillSwitch({ scope: "api_key", api_key_id: KEY_A_OLD, state: "on", reason: "x" });
     render(<UsageAndSwitch api={api} />);
     expect(optionTexts(await keySelect())).toContain(
-      "lr_test_aaaaaa03 (agent-03, revoked): switch on",
+      "lr_test_aaaaaa03 (agent-03, revoked): paused",
     );
   });
 
@@ -150,7 +150,7 @@ describe("the switch of one key (api-spec §4.6)", () => {
     fireEvent.click(screen.getByRole("button", { name: KEY_ON }));
     await screen.findByText(/may or may not have changed/);
     expect(document.body.textContent).not.toMatch(/was not changed/);
-    await screen.findByText(new RegExp(`^Key ${KEY_A1}: switch on since`));
+    await screen.findByText(new RegExp(`^Key ${KEY_A1}: paused since`));
   });
 
   it("a definite refusal says so with the server's code and leaves the key off", async () => {
@@ -162,7 +162,7 @@ describe("the switch of one key (api-spec §4.6)", () => {
     giveReason("leak");
     fireEvent.click(screen.getByRole("button", { name: KEY_ON }));
     await screen.findByText("The switch was not changed (not_found).");
-    expect(optionTexts(await keySelect())[0]).toBe("lr_test_aaaaaa01 (agent-01): switch off");
+    expect(optionTexts(await keySelect())[0]).toBe("lr_test_aaaaaa01 (agent-01): not paused");
   });
 
   it("a key list that cannot be read is an error, not an empty list", async () => {

@@ -253,6 +253,8 @@ function prefixPlace(prefix: string, alone: boolean): PolicyTextPart[] {
     ...[";", "%25"].filter((s) => path.includes(s)).map((s) => [code(s)]),
     ...(CONTROL_ESCAPE.test(path) ? [[text("an escaped control character")]] : []),
     ...(validUtf8Escapes(path) ? [] : [[text("escapes that are not valid UTF-8")]]),
+    ...(SPLIT_ESCAPE.test(url.pathname) ? [ESCAPED_SPLIT()] : []),
+    ...(TRIMMED_SEGMENT.test(url.pathname) ? [[text(TRIMMED_TEXT)]] : []),
   ];
   return [
     code(shown),
@@ -331,6 +333,23 @@ const WHOLE_TARGET =
   "URL's host and port, or a host name that ends with a dot";
 /** An escaped control character (`%00` to `%1f`, `%7f`), as the evaluator reads it (L1-2). */
 const CONTROL_ESCAPE = /%(?:[01][0-9a-f]|7f)/i;
+
+/**
+ * The evaluator's forms a server may split or trim (F14-18, `TRIMMED_OR_SPLIT` in actions-core):
+ * an escaped `?`, `#` or `;`, and a segment that starts or ends with a space or ends with a dot.
+ */
+const SPLIT_ESCAPE = /%3f|%23|%3b/i;
+const TRIMMED_SEGMENT = /\/(?: |%20)|(?: |%20|\.)(?:\/|$)/i;
+const TRIMMED_TEXT = "a segment that starts or ends with a space or ends with a dot";
+const ESCAPED_SPLIT = (): PolicyTextPart[] => [
+  text("an escaped "),
+  code("?"),
+  text(", "),
+  code("#"),
+  text(" or "),
+  code(";"),
+];
+
 /** Whether every escape of a path decodes as UTF-8 (the evaluator's `decodeURIComponent` test). */
 const validUtf8Escapes = (path: string): boolean => {
   try {
@@ -367,6 +386,9 @@ const uncomparablePath = (): PolicyTextPart[] => [
   code("%7f"),
   text(") or escapes that are not valid UTF-8, or its path has "),
   code("//"),
+  text(", "),
+  ...ESCAPED_SPLIT(),
+  text(`, or ${TRIMMED_TEXT}`),
 ];
 
 /** Evaluator §3: a condition that cannot be evaluated counts against the caller. */
@@ -415,6 +437,14 @@ function describeRule(rule: PolicyRule): PolicyRuleText {
 }
 
 /**
+ * F14-15: a refund's estimate is always 0, and a payment's is the number the agent gives, so a cost
+ * limit never caps the amount an action moves. Said once, in the summary, when a rule has one.
+ */
+const NOT_THE_AMOUNT =
+  "A cost limit caps what an action may cost to run, not the amount it moves. A refund of any " +
+  "size passes it. For stablecoin payments, set the limits of the wallet.";
+
+/**
  * Describes a parsed policy document, or `null` for an org with no policy (ADR-025 §2). One
  * sentence per rule in document order; rules are never merged, reordered or simplified.
  */
@@ -428,6 +458,9 @@ export function describePolicy(document: PolicyDocument | null): PolicyText {
         "When several rules match, the most restrictive wins: deny, then ask a person, then " +
           "allow. The order of the rules does not matter.",
       ),
+      ...(document.rules.some((r) => r.when?.estimated_cost !== undefined)
+        ? [text(` ${NOT_THE_AMOUNT}`)]
+        : []),
     ],
     rules: document.rules.map(describeRule),
     default: [

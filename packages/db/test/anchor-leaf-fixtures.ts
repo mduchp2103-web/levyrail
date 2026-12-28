@@ -153,6 +153,8 @@ export async function anchorLeafWorld(pgx: FreshPostgres, label: string) {
     });
   /** Erases `k`'s account with erase_account, as the operator does; returns its counts. */
   const erase = async (k: "A" | "B") => {
+    // The signatures above are written without a read: end the reads first (F16-1: one still open holds an erasure up).
+    await raw((c) => c.query("update verification_jobs set status = 'done' where org_id = $1 and status = 'queued'", [ten[k].org])); // prettier-ignore
     await q("select lock_account($1::uuid, 'operator one', 'erasure request')", [ten[k].org]);
     const out = await q<{ class: string; rows: string }>(
       "select class, rows from erase_account($1::uuid, 'operator one', 'request', false)",

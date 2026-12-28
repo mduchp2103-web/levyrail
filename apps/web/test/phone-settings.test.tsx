@@ -100,6 +100,6 @@ describe("the kill switch's reason on a phone", () => {
     expect(form?.classList.contains("lr-switch-form")).toBe(true);
     expect(reason.parentElement?.tagName).toBe("LABEL");
     expect(reason.parentElement?.parentElement).toBe(form);
-    expect(within(form as HTMLElement).getByRole("button").textContent).toMatch(/^Switch o/);
+    expect(within(form as HTMLElement).getByRole("button").textContent).toMatch(/^(Pause|Resume) /);
   });
 });

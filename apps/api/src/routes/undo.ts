@@ -34,6 +34,7 @@ import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse, sendProblem } from "../problems.js";
 import { DEFAULT_DAILY_ACTIONS, notFound, parseBody } from "./actions.js";
+import { busyAnswer, databaseBusy } from "./database-busy.js";
 import { DEFAULT_REGISTRY } from "./delegated.js";
 
 /** The offer of an undo lasts as long as the longest forward proposal may ask (spec §4.1). */
@@ -210,6 +211,7 @@ export function registerUndoRoute(app: Hono<Env>, deps: ApiDeps): void {
           return sendProblem(
             problem("not_undoable", { reason: e.reason, instance: new URL(c.req.url).pathname }),
           );
+        if (databaseBusy(e)) return busyAnswer(c);
         if (!(e instanceof ActionError)) throw e;
         // Another agent's or org's action, or none: the generic 404, never `not_undoable`.
         if (e.code === "not_found") return notFound();

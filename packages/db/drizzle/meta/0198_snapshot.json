@@ -1,5 +1,5 @@
 {
-  "id": "49d63637-6148-4ff8-976d-b9f2575beb63",
+  "id": "40a6738d-8368-4bbf-979d-8cb534debbc7",
   "prevId": "2b9e2af2-09f8-49f8-be77-0b0daaf79a40",
   "version": "7",
   "dialect": "postgresql",
@@ -7020,34 +7020,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "evidence_pack_sign_jobs_ended_idx": {
-          "name": "evidence_pack_sign_jobs_ended_idx",
-          "columns": [
-            {
-              "expression": "coalesce(\"action_id\", \"verification_id\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "audience",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"evidence_pack_sign_jobs\".\"status\" IN ('done', 'cancelled')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -12022,6 +11994,37 @@
         "price_versions_named": {
           "name": "price_versions_named",
           "value": "\"price_versions\".\"model\" <> '' AND \"price_versions\".\"checked_by\" <> ''"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.public_check_refused_hosts": {
+      "name": "public_check_refused_hosts",
+      "schema": "",
+      "columns": {
+        "host": {
+          "name": "host",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "added_at": {
+          "name": "added_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "public_check_refused_hosts_form": {
+          "name": "public_check_refused_hosts_form",
+          "value": "\"public_check_refused_hosts\".\"host\" ~ '^([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z0-9]([a-z0-9-]*[a-z0-9])?$' AND \"public_check_refused_hosts\".\"host\" !~ '^www[.]' AND octet_length(\"public_check_refused_hosts\".\"host\") <= 253"
         }
       },
       "isRLSEnabled": false
@@ -19472,6 +19475,24 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "public_check_id": {
+          "name": "public_check_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "public_check_url": {
+          "name": "public_check_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "check_secret_sha256": {
+          "name": "check_secret_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -19627,6 +19648,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "verifications_public_check_url_idx": {
+          "name": "verifications_public_check_url_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"verifications\".\"public_check_url\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -19723,7 +19760,15 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "verifications_public_check_id_unique": {
+          "name": "verifications_public_check_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "public_check_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "verifications_tier_known": {
@@ -19765,6 +19810,10 @@
         "verifications_object_key": {
           "name": "verifications_object_key",
           "value": "\"verifications\".\"object_key\" IS NULL OR (\"verifications\".\"object_key\" ~ '^[!-~]+$' AND octet_length(\"verifications\".\"object_key\") <= 512)"
+        },
+        "verifications_public_check": {
+          "name": "verifications_public_check",
+          "value": "(\"verifications\".\"type\" = 'web.page_contains') = (\"verifications\".\"org_id\" = '00000000-0000-4000-8000-000000000038'::uuid)\n        AND (\"verifications\".\"type\" = 'web.page_contains') = (\"verifications\".\"public_check_id\" IS NOT NULL)\n        AND (\"verifications\".\"type\" = 'web.page_contains') = (\"verifications\".\"check_secret_sha256\" IS NOT NULL)\n        AND (\"verifications\".\"type\" = 'web.page_contains' OR \"verifications\".\"public_check_url\" IS NULL)\n        AND (\"verifications\".\"public_check_id\" IS NULL OR \"verifications\".\"public_check_id\" ~ '^[A-Za-z0-9_-]{21}[AQgw]$')\n        AND (\"verifications\".\"check_secret_sha256\" IS NULL OR \"verifications\".\"check_secret_sha256\" ~ '^[0-9a-f]{64}$')\n        AND (\"verifications\".\"public_check_url\" IS NULL OR (\"verifications\".\"public_check_url\" ~ '^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z]([a-z0-9-]*[a-z0-9])?(/[!-~]*)?$' AND octet_length(\"verifications\".\"public_check_url\") <= 2048))"
         }
       },
       "isRLSEnabled": false

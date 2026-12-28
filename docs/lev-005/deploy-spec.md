@@ -95,6 +95,7 @@ lists each one). Non-secret values are plain `value:` entries.
 | `LEVYRAIL_OWNER_USER_ID` (ADR-005 §18)                                                      | api                         | no                                       | not set: the owner's page of totals does not exist (every request to `/v1/owner/*` is the router's own 404). The id of the one account that may read it (a UUID); a wrong value is refused at start-up with one line that names the variable |
 | `LEVYRAIL_OWNER_TOTP_SECRET` (ADR-005 §18)                                                  | api                         | yes                                      | not set: as above. Base32, at least 160 bits (`openssl rand 20 \| base32`); the second step of the page is a 6-digit code made from it                                                                                                       |
 | `LEVYRAIL_OWNER_DATABASE_URL` (ADR-005 §18)                                                 | api                         | yes                                      | not set: as above. The login of the one role that may call the totals function, never the runtime login; one connection, 3 s statement limit                                                                                                 |
+| `LEVYRAIL_PUBLIC_CHECK` (ADR-038 §2.1)                                                      | api                         | no                                       | not set or any value but the exact `on`: off. Off, asking a check (`POST /public/checks`) is the router's own 404 and nothing is written; the asker's read and withdrawal keep working. Do not turn it on before F14-1 is measured and fixed |
 | `LEVYRAIL_FREE_DAILY_ACTIONS`, `LEVYRAIL_FREE_MAX_KEYS`, `LEVYRAIL_SIGNUPS_PER_IP_DAY`      | api                         | no                                       | launch values `100`, `10`, `3` (ADR-005 defaults 100, 10, 5; the maintainer's launch values of 25/12); one-line edit                                                                                                                         |
 | `LEVYRAIL_FREE_BUDGET_MICROS`, `LEVYRAIL_RL_VERIFY_IP_PER_HOUR`                             | api                         | no                                       | not set: ADR-005 defaults `5000000` (bigint, micro-units) and `30` (#512)                                                                                                                                                                    |
 | `LEVYRAIL_MODEL_ID`, `LEVYRAIL_GEN_*`, `LEVYRAIL_COST_CURRENCY`, worker timings             | as LEV-005 §1.4             | no                                       | as in LEV-005 §1.4                                                                                                                                                                                                                           |
@@ -174,6 +175,15 @@ signal into a failed cron run:
 - `infra/alerts/probe.ts` fetches `GET /ready` and `GET /health` of `LEVYRAIL_PROBE_API_URL` and
   evaluates the rules; exit code 1 when a rule is breached, printing only rule ids and fixed
   messages (no tenant data, no URL with secrets). `LEVYRAIL_PROBE_API_URL` is an origin only.
+  **Pinned signing keys (R9-9, optional):** when `LEVYRAIL_PROBE_PINNED_KIDS` is set on the probe
+  (comma-separated `kid:x` pairs, `x` being the `x` of the key list, base64url; not a secret), the run
+  also reads `/.well-known/levyrail-receipt-keys.json` and is red (`receipt_keys_unpinned`) when the
+  list holds a key that is not pinned (a pinned kid with another `x` counts), is empty, or cannot be
+  read. **Pin every key ever published for the issuer, retired and revoked ones too, and never remove
+  one**: they stay listed for ever. A pinned key that is not listed yet is no alarm, so a new key is
+  pinned first and added after (`docs/runbook/receipt-signing-keys.md` §3 and §4). Unset: the check is
+  off and the output is unchanged; set, the "ok" line says "pinned signing keys checked". Nothing of a
+  key is printed.
 - **Now:** API answers `200` within 2 s; the worker heartbeat in `/ready`
   (`worker.heartbeat_age_ms`, LEV-005 §1.6) is no older than 2 minutes. The worker beats before each
   claim and a claimed batch may run for a whole 60 s lease, so a threshold of three polls (3 s)
